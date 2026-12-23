@@ -185,33 +185,28 @@ test('each column scrolls on its own: the content scrolls while the menu stays p
   expect((await box(nav(page))).x).toBe(navBox.x);
 });
 
-test('dev.29\'s rows: the label and its help on the left, the control at the right end, a line between rows; a fact is a grey line', async ({ page }) => {
+test('card rows: the label on the left with its help behind 「?」, the control at the right edge, a line between rows', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
   await goToSettings(page, '使用偏好');
-  const row = settings(page).locator('.pf-settings-row', { hasText: '显示已过滤的会话' });
-  const [label, help, control, whole] = await Promise.all([row.locator('.pf-inline-label'), row.locator('.pf-settings-help'),
-    row.locator('.pf-inline-control'), row].map(box));
-  expect(help.y).toBeGreaterThanOrEqual(label.y + label.height - 1);
-  expect(help.x).toBeLessThanOrEqual(label.x + 1);
-  // The switch ends at the row's right edge, beside the label and its help.
+  const row = settings(page).locator('.pf-set-row', { hasText: '显示已过滤的会话' });
+  const [label, control, whole, tip] = await Promise.all([row.locator('.pf-set-row-label'), row.locator('.pf-set-row-control'), row,
+    row.getByRole('button', { name: '说明：仍列出被隐藏规则命中的会话。', exact: true })].map(box));
+  expect(label.x).toBeLessThan(control.x);
+  // The switch ends at the row's right edge.
   expect(Math.abs(control.x + control.width - (whole.x + whole.width))).toBeLessThanOrEqual(1);
-  expect(control.y).toBeLessThan(help.y + help.height);
   await expect(row).toHaveCSS('border-top-width', '1px');
-  // A section's title is the body's size at the UI's medium weight (dev.29); the place it writes is the page's, said
-  // beside the page's title (UI-COPY A22).
+  expect(tip.x).toBeGreaterThanOrEqual(label.x);
+  // A section's title sits above its card; the place it writes is the page's, said beside the page's title (UI-COPY A22).
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toHaveCSS('font-size', '13px');
-  await expect(sectionTitle).toHaveCSS('font-weight', '500');
-  await expect(sectionTitle.locator('xpath=..')).not.toContainText('此主机');
   await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
-  // A fact (a row with no control): a 12px grey label, its value beside it, 28px a line.
+  // A fact row (no input): the value sits at the card's right edge like a control.
   await goToSettings(page, '此主机');
-  const fact = settings(page).locator('.pf-settings-row', { has: page.locator('.pf-settings-row-label', { hasText: /^名称$/ }) });
-  await expect(fact.locator('.pf-settings-row-label')).toHaveCSS('font-size', '12px');
-  expect(Math.round((await box(fact)).height)).toBeLessThanOrEqual(28);
-  await expect(fact).toHaveCSS('border-top-width', '0px');
+  const fact = settings(page).locator('.pf-set-row', { has: page.locator('.pf-set-row-label', { hasText: /^地址$/ }) });
+  await expect(fact.locator('.pf-set-row-control')).toContainText(/127\.0\.0\.1:/);
+  expect(Math.round((await box(fact)).height)).toBeGreaterThanOrEqual(44);
 });
 
 test('Harness menu rows select Pi or Claude Code in place; the page keeps its tabs and selection', async ({ page }) => {

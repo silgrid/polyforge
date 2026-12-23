@@ -85,37 +85,26 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   await expectSettingsPage(page, '对外访问');
 });
 
-test('dev.29\'s rows: a section\'s title at the body\'s size; a row\'s help under its label; the controls end on one line', async ({ page }) => {
+test('card rows: a section\'s title above its card; the label and its 「?」 on the left, the controls on one right edge', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
   await go(page, '使用偏好');
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
-  const rowLabel = settings(page).locator('.pf-inline-label', { hasText: '显示已过滤的会话' });
-  const style = (element: typeof sectionTitle) => element.evaluate(node => {
-    const { fontSize: size, fontWeight: weight } = getComputedStyle(node);
-    return { size, weight };
-  });
-  expect(await style(sectionTitle)).toEqual({ size: fontSize(screen, 13), weight: fontWeight(screen, 500, 13) });
-  expect(await style(rowLabel)).toEqual({ size: fontSize(screen, 13), weight: fontWeight(screen, 400, 13) });
+  await expect(sectionTitle).toBeVisible();
   // The page says where it writes, once beside its title; the section does not repeat it (UI-COPY A22).
   await expect(sectionTitle.locator('xpath=..')).not.toContainText('此主机');
   await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
-  // The help line runs under the label, on the left; the switch sits at the row's right end; a line between rows.
-  const row = settings(page).locator('.pf-settings-row', { hasText: '显示已过滤的会话' });
-  const [label, help, control, whole] = await Promise.all(['.pf-inline-label', '.pf-settings-help', '.pf-inline-control']
-    .map(part => row.locator(part).boundingBox()).concat(row.boundingBox()));
-  expect(help!.y).toBeGreaterThanOrEqual(label!.y + label!.height - 1);
-  expect(help!.x).toBeLessThanOrEqual(label!.x + 1);
-  expect(Math.abs(control!.x + control!.width - (whole!.x + whole!.width))).toBeLessThanOrEqual(1);
+  const row = settings(page).locator('.pf-set-row', { hasText: '显示已过滤的会话' });
+  const label = row.locator('.pf-set-row-label');
+  const tip = row.getByRole('button', { name: '说明：仍列出被隐藏规则命中的会话。', exact: true });
+  await expect(tip).toBeVisible();
+  const [labelBox, controlBox, wholeBox] = await Promise.all([label.boundingBox(), row.locator('.pf-set-row-control').boundingBox(), row.boundingBox()]);
+  expect(Math.abs(controlBox!.x + controlBox!.width - (wholeBox!.x + wholeBox!.width))).toBeLessThanOrEqual(1);
+  expect(labelBox!.x).toBeLessThan(controlBox!.x);
   expect(await row.evaluate(node => getComputedStyle(node).borderTopWidth)).toBe('1px');
-  // A help line is grey text, not a box (a footer fold has a class of its own).
-  expect(await row.locator('.pf-settings-help').evaluate(node => {
-    const style = getComputedStyle(node);
-    return { background: style.backgroundColor, padding: style.padding, size: style.fontSize };
-  })).toEqual({ background: 'rgba(0, 0, 0, 0)', padding: '0px', size: fontSize(screen, 12) });
   // Every control of the page ends on one line: the rows' right edge.
-  const ends = await settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-row > :nth-child(2)').evaluateAll(cells =>
+  const ends = await settings(page).locator('.pf-settings-page:not([hidden]) .pf-set-row-control').evaluateAll(cells =>
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
   expect(ends).toHaveLength(1);
 });

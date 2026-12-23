@@ -12,7 +12,7 @@ import { changeGitHub, githubDeviceUrl, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from '@polyforge/ui/kit/components';
 import type { InlinePhase } from '@polyforge/ui/kit/components';
-import { Button, DownloadBar, Empty, Help, Icon, installStepText, PageHead, ReadState, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, DownloadBar, Empty, HelpTip, Icon, installStepText, PageBody, ReadState, ScopeTag, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-github.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -181,20 +181,19 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
   const refresh = <Button size="small" icon={<Icon name="refresh" />} disabled={!connected || reading || Boolean(pending)}
     onClick={() => { setFailure(undefined); void load(true); }}>刷新</Button>;
 
-  return <section className="pf-settings-github" aria-label="GitHub 授权">
-    {!status && <Section id="account" title="GitHub 账号" scope="account">
-      <Help>{accountHelp}</Help>
+  return <PageBody><div className="pf-settings-github" role="region" aria-label="GitHub 授权">
+    {!status && <SettingsSection id="account" title="GitHub 账号"
+      actions={<><ScopeTag scope="account" /><HelpTip label="账号说明">{accountHelp}</HelpTip></>}>
       {connected ? <ReadState loading={reading || !readError} error={readError} what="GitHub 状态" onRetry={() => void load(true)} />
         : <Empty>未连接主机</Empty>}
-    </Section>}
+    </SettingsSection>}
     {status && readError && <ErrorDetail className="pf-settings-error">{readError}</ErrorDetail>}
     {status?.issue && <p className="pf-settings-error" role="note">{status.issue}</p>}
 
     {status && <>
-      <Section id="account" title="GitHub 账号" scope="account" actions={refresh}>
-        <Help>{accountHelp}</Help>
+      <SettingsSection id="account" title="GitHub 账号" actions={<><ScopeTag scope="account" />{refresh}</>}>
         <div role="group" aria-label="GitHub 账号">
-        <Row label="账号" error={account?.state === 'error' ? account.error : undefined}>
+        <SettingRow label="账号" help={accountHelp} error={account?.state === 'error' ? account.error : undefined}>
           <span role="status"><StatusBadge label={accountBadge[0]} tone={accountBadge[1]} /></span>
           {login && <strong>{login}</strong>}
           {!loggingIn && account?.state !== 'signed-in' && !installing && <Button kind="primary" size="small" icon={<Icon name="key" />}
@@ -202,17 +201,17 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
             {account?.state === 'error' ? '重新登录' : gh?.state === 'ready' ? '登录 GitHub' : '安装 gh 并登录'}</Button>}
           {!loggingIn && login && <Button size="small" disabled={blocked} onClick={() => { setFailure(undefined); open({ localOnly: false }); }}>
             退出 GitHub</Button>}
-        </Row>
-        {!account && gh?.state !== 'ready' && !running && <small className="pf-settings-help">登录时会先安装 gh。</small>}
+        </SettingRow>
+        {!account && gh?.state !== 'ready' && !running && <SettingRow label="登录前"><span className="pf-set-value">登录时会先安装 gh。</span></SettingRow>}
         {account?.state === 'signed-in' && <>
-          <Row label="权限范围">{account.scopes.length ? <span className="pf-settings-github-scopes">
-            {account.scopes.map(scope => <code key={scope}>{scope}</code>)}</span> : '（无）'}</Row>
-          <Row label="git 推送">
+          <SettingRow label="权限范围">{account.scopes.length ? <span className="pf-settings-github-scopes">
+            {account.scopes.map(scope => <code key={scope}>{scope}</code>)}</span> : '（无）'}</SettingRow>
+          <SettingRow label="git 推送">
             <span>{account.git ? '已配置：git 的 HTTPS 凭据由 gh 提供' : '未配置'}</span>
             {!account.git && <Button size="small" disabled={blocked} onClick={() => void run({ action: 'setup-git' })}>配置 git 推送</Button>}
             <InlineStatus phase={gitPhase} />
-          </Row>
-          <Row label="凭据位置"><code>{status.configDir}</code></Row>
+          </SettingRow>
+          <SettingRow label="凭据位置"><code>{status.configDir}</code></SettingRow>
         </>}
         </div>
 
@@ -239,16 +238,16 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
         {job?.kind === 'login' && job.state === 'cancelled' && <p className="pf-settings-muted" role="status">{job.error ?? '已取消登录。'}</p>}
         {job?.state === 'done' && job.kind === 'login' && account?.state === 'signed-in' && <p className="pf-settings-muted" role="status">
           已登录 GitHub{account.git ? '，git 推送已配置' : ''}。</p>}
-      </Section>
+      </SettingsSection>
 
       {/* gh is a desktop's: a phone sees whether it works in 健康检查. */}
-      {!phone && <Section id="gh" title="gh 命令行" scope="host">
-        <div role="group" aria-label="gh 命令行"><Row label="gh" help={gh?.state === 'ready' ? `gh ${gh.version} · ${status.location}` : gh?.state === 'outdated' ? `gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`
+      {!phone && <SettingsSection id="gh" title="gh 命令行">
+        <div role="group" aria-label="gh 命令行"><SettingRow label="gh" help={gh?.state === 'ready' ? `gh ${gh.version} · ${status.location}` : gh?.state === 'outdated' ? `gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`
           : gh?.state === 'broken' ? gh.error : `用到时从 GitHub 官方下载到 ${status.location}，并核对校验和。`}>
           <span role="status"><StatusBadge label={ghBadge[0]} tone={ghBadge[1]} /></span>
           {gh?.state !== 'ready' && !installing && <Button size="small" icon={<Icon name="download" />} disabled={blocked}
             onClick={() => void run({ action: 'install' })}>{gh?.state === 'missing' ? '安装 gh' : '更新 gh'}</Button>}
-        </Row></div>
+        </SettingRow></div>
         {installing && <div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="gh 安装进度">
           <p role="status">{installText(job)} · 已用 {formatDuration(job.elapsedMs + since)}</p>
           {job.step === 'download' && <DownloadBar download={job.download} />}
@@ -257,7 +256,7 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
         </div>}
         {job?.kind === 'install' && job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
         {job?.kind === 'install' && job.state === 'cancelled' && <p className="pf-settings-muted" role="status">{job.error ?? '已取消安装。'}</p>}
-      </Section>}
+      </SettingsSection>}
     </>}
     {pollError && <p className="pf-settings-error" role="status">无法读取进度，正在重试。</p>}
     {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.message}</ErrorDetail>}
@@ -269,5 +268,5 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
         {confirming.localOnly && <p>只删此主机上的登录，令牌不吊销。</p>}
         {confirming.failure && <ErrorDetail className="pf-settings-error" detail={confirming.failure.detail}>{confirming.failure.message}</ErrorDetail>}
       </div>} />}
-  </section>;
+  </div></PageBody>;
 }

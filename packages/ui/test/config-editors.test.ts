@@ -26,7 +26,7 @@ test('host fields present the actual values including ordered model candidates a
   assert.match(html, /1h30m/);
   assert.match(html, /pi:demo\nclaude:fast/);
   assert.match(html, /value="4"/);
-  assert.match(html, /disabled/);
+  assert.match(html, /readonly|data-readonly/);
 });
 
 test('hub details show the server and a blank password field even if given extra data', () => {

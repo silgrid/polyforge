@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { HostConfig, HubSection, Patch, Snapshot, Version } from '@polyforge/settings';
-import { Field, lines, number } from '../kit/settings/field.tsx';
+import { InlineField, InlineSecret } from '../kit/settings/inline.tsx';
+import { SettingRow } from '../kit/settings/layout.tsx';
 
 export type Edit<T> = (patch: Patch<T>, version: Version) => Promise<unknown>;
 
@@ -16,18 +17,26 @@ const hostFields = {
 } satisfies { [K in keyof HostConfig]-?: [string, HostConfig[K] extends number | undefined ? 'number' :
   HostConfig[K] extends string[] | undefined ? 'list' : 'text'] };
 
+const capacityKeys = ['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold', 'default_models', 'step_timeout', 'stall_window'];
+
+/** How many of the advanced host settings have a value in the file (the folded section's summary). */
+export const hostAdvancedChanged = (value: HostConfig) =>
+  (Object.keys(hostFields) as (keyof HostConfig)[]).filter(key => !capacityKeys.includes(key) && value[key] !== undefined).length;
+
 export function HostEditor({ snapshot, update, extraOnly }: {
   snapshot: Snapshot<HostConfig>; update?: Edit<HostConfig>; extraOnly?: boolean;
 }) {
   return <section key={snapshot.cas} aria-label="主机配置">
     {(Object.keys(hostFields) as (keyof HostConfig)[]).map(key => {
-      if (extraOnly && ['max_jobs', 'max_tasks', 'heavy_slots', 'heavy_load_threshold', 'default_models', 'step_timeout', 'stall_window'].includes(key)) return null;
+      if (extraOnly && capacityKeys.includes(key)) return null;
       const [label, kind] = hostFields[key];
       const value = snapshot.value[key];
-      return <Field key={key} label={label} multiline={kind === 'list'} placeholder={kind === 'list' ? '每行一项' : '默认'}
-        value={Array.isArray(value) ? value.join('\n') : String(value ?? '')}
-        save={update && (s => update({ [key]: !s.trim() ? null : kind === 'number' ? number(s) :
-          kind === 'list' ? lines(s) : s.trim() }, { cas: snapshot.cas }))} />;
+      return <SettingRow key={key} label={label}>
+        <InlineField label={label} layout="bare" multiline={kind === 'list'} placeholder={kind === 'list' ? '每行一项' : '默认'}
+          value={Array.isArray(value) ? value.join('\n') : String(value ?? '')}
+          onSave={update && (async s => { await update({ [key]: !s.trim() ? null : kind === 'number' ? number(s) :
+            kind === 'list' ? lines(s) : s.trim() }, { cas: snapshot.cas }); })} />
+      </SettingRow>;
     })}
   </section>;
 }
@@ -45,22 +54,35 @@ export function HubEditor({ snapshot, update, setServer, rotateKey, heartbeatOnl
   return <section key={cas} aria-label="AIHub 配置">
     {!heartbeatOnly && <>
     {editing ? <>
-      <Field label="AIHub 地址" autoFocus value={value.server} save={setServer && (async s => {
-        await setServer(s.trim(), { cas });
-        setEditing(false);
+      <SettingRow label="AIHub 地址">
+        <InlineField label="AIHub 地址" layout="bare" autoFocus value={value.server} onSave={setServer && (async s => {
+          await setServer(s.trim(), { cas });
+          setEditing(false);
+        })} />
+        <button type="button" onClick={() => setEditing(false)}>取消</button>
+      </SettingRow>
+    </> : <SettingRow label="AIHub 地址">
+      <code>{value.server}</code>
+      <button type="button" disabled={!setServer} onClick={() => setEditing(true)}>修改</button>
+    </SettingRow>}
+    <SettingRow label="机器 ID"><code>{value.machine_id ?? '未知'}</code></SettingRow>
+    <SettingRow label="AIHub 密钥">
+      <InlineSecret label="AIHub 密钥" layout="bare" configured={false} placeholder="输入新密钥" trim={false} onSave={rotateKey && (async s => {
+        if (!s || /\s/.test(s)) throw new Error('请输入新的 AIHub 密钥。');
+        await rotateKey(s, { cas });
       })} />
-      <button type="button" onClick={() => setEditing(false)}>取消</button>
-    </> : <div>AIHub 地址 <code>{value.server}</code>
-      <button type="button" disabled={!setServer} onClick={() => setEditing(true)}>修改</button></div>}
-    <div>机器 ID <code>{value.machine_id ?? '未知'}</code></div>
-    <Field label="AIHub 密钥" secret placeholder="输入新密钥" save={rotateKey && (async s => {
-      if (!s || /\s/.test(s)) throw new Error('请输入新的 AIHub 密钥。');
-      return rotateKey(s, { cas });
-    })} />
-    <Field label="并发上限" value={String(value.max_jobs ?? '')} placeholder="沿用主机上限"
-      save={update && (s => update({ max_jobs: number(s) }, { cas }))} />
+    </SettingRow>
+    <SettingRow label="并发上限">
+      <InlineField label="并发上限" layout="bare" value={String(value.max_jobs ?? '')} placeholder="沿用主机上限"
+        onSave={update && (async s => { await update({ max_jobs: number(s) }, { cas }); })} />
+    </SettingRow>
     </>}
-    <Field label="心跳间隔" value={value.heartbeat_every}
-      save={update && (s => update({ heartbeat_every: s.trim() || null }, { cas }))} />
+    <SettingRow label="心跳间隔">
+      <InlineField label="心跳间隔" layout="bare" value={value.heartbeat_every ?? ''}
+        onSave={update && (async s => { await update({ heartbeat_every: s.trim() || null }, { cas }); })} />
+    </SettingRow>
   </section>;
 }
+
+const lines = (value: string) => value.split('\n').map(s => s.trim()).filter(Boolean);
+const number = (value: string) => value.trim() ? Number(value) : null;

@@ -15,8 +15,8 @@ import { RepinHostPanel } from './SshLoginPanel.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from '@polyforge/ui/settings/capacity';
 import { DefaultChainSection } from '@polyforge/ui/settings/models';
-import { HostSection } from '../pages/ConfigSections.tsx';
-import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab } from '@polyforge/ui/kit/components';
+import { HostAdvanced } from '../pages/ConfigSections.tsx';
+import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';import { Button, Empty, Icon, PageBody, PageHead, PageTabs, ScopeTag, SettingRow, SettingsSection, StatusBadge, usePageTab } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
 
 const { settings: copy, dialog: dialogCopy, menu, err } = WORKSTATION_COPY;
@@ -82,38 +82,39 @@ function ShownHost({ props, target, navigate, hosts }: {
   }, [editable?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const parts = useHostTabs({ connection: Boolean(workstation), install: Boolean(workstation) }, Boolean(hosts), target.section);
 
-  return <>
+  return <PageBody>
     <PageHead title={copy.nav} badge={workstation ? { label: connected ? copy.connected : copy.disconnected, tone: connected ? 'green' : undefined }
       : undefined} />
     {!workstation && <Empty>{copy.notConnected}</Empty>}
     {parts.tabs}
     <div role="tabpanel" hidden={parts.hidden('connection')}>
-    {editable && hosts ? <Section title={copy.record} scope="device">
+    {editable && hosts ? <SettingsSection title={copy.record} actions={<ScopeTag scope="device" />}>
       <HostConnection ref={currentEdit} row={editable} hosts={hosts} />
-    </Section> : workstation && <Section title={copy.record}>
-      <Row label={copy.name}>{shown?.name ?? workstation.name}</Row>
-      <Row label={copy.address}><code>{workstation.address}</code></Row>
-    </Section>}
+    </SettingsSection> : workstation && <SettingsSection title={copy.record}>
+      <SettingRow label={copy.name}>{shown?.name ?? workstation.name}</SettingRow>
+      <SettingRow label={copy.address}><code>{workstation.address}</code></SettingRow>
+    </SettingsSection>}
     {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
     </div>
     <div role="tabpanel" hidden={parts.hidden('install')}>
-    {workstation && <Section id="versions" title={copy.versions} scope="host" actions={connected && <Button size="small" icon={<Icon name="refresh" />}
+    {workstation && <SettingsSection id="versions" title={copy.versions} actions={connected && <Button size="small" icon={<Icon name="refresh" />}
       busy={refreshing.isBusy('refresh')} onClick={() => void refreshing.run(async () => { await props.onRefreshSettings?.(); }, { key: 'refresh', slow: copy.refreshing })}>刷新</Button>}>
-      <Row label={copy.bundleVersion}>
+      <SettingRow label={copy.bundleVersion}>
         <span className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code></span>
-      </Row>
-      {navigate && <Row label={copy.harness} help={copy.harnessHelp}>
+      </SettingRow>
+      {navigate && <SettingRow label={copy.harness} help={copy.harnessHelp}>
         <Button size="small" icon={<Icon name="arrow" />} onClick={() => navigate('models')}>{copy.toHarness}</Button>
-      </Row>}
+      </SettingRow>}
       <ActionFeedback action={refreshing} at="refresh" />
       {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}
-    </Section>}
-    {workstation && <HostCapacity props={props} hostSection={<HostSection />} />}
+    </SettingsSection>}
+    {workstation && <HostCapacity props={props} />}
+    {workstation && <HostAdvanced defaultOpen={target.section === 'capacity'} />}
     {workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}
     </div>
     {/* A phone app signs in itself (owner Q1): its page has no 「退出此浏览器」. A browser has no tabs: it stays last. */}
     {connected && props.onSignOut && !phoneShell() && <SignOut onSignOut={props.onSignOut} />}
-  </>;
+  </PageBody>;
 }
 
 /** Puts the caret in a host's key field (HostConnection inside `box`), after the host refused its saved key. */
@@ -151,16 +152,23 @@ function HostConnection({ ref, row, hosts, onSaved }: {
   }
 
   return <div ref={ref} className="pf-settings-host-edit">
-    <InlineField label={copy.name} value={row.name} placeholder={dialogCopy.namePlaceholder} maxLength={120}
-      validate={value => nameIssue(value, others.map(other => other.name))?.message} onSave={name => save({ name }, false)} />
-    <InlineGroup<Link> label={copy.link} values={{ origin: row.origin, key: '' }} onSave={draft => {
+    <SettingRow label={copy.name}>
+      <InlineField label={copy.name} layout="bare" value={row.name} placeholder={dialogCopy.namePlaceholder} maxLength={120}
+        validate={value => nameIssue(value, others.map(other => other.name))?.message} onSave={name => save({ name }, false)} />
+    </SettingRow>
+    <InlineGroup<Link> label={copy.link} layout="bare" values={{ origin: row.origin, key: '' }} onSave={draft => {
       const parsed = parseOrigin(draft.origin);
       const origin = parsed.ok && parsed.origin !== row.origin ? parsed.origin : undefined;
       return save({ ...(origin && { origin }), ...(draft.key && { key: draft.key }) }, row.current && !origin && Boolean(draft.key));
     }}>
-      <GroupField name="origin" label={copy.address} layout="row" mono description={<HttpWarning />} validate={addressProblem} />
-      <GroupSecret name="key" label={dialogCopy.key} layout="row" configured trim={false}
-        validate={value => value ? keyIssue(value)?.message : undefined} />
+      <SettingRow label={copy.address}>
+        <GroupField name="origin" label={copy.address} layout="bare" mono validate={addressProblem} />
+        <HttpWarning />
+      </SettingRow>
+      <SettingRow label={dialogCopy.key}>
+        <GroupSecret name="key" label={dialogCopy.key} layout="bare" configured trim={false}
+          validate={value => value ? keyIssue(value)?.message : undefined} />
+      </SettingRow>
     </InlineGroup>
   </div>;
 }
@@ -213,7 +221,7 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
     onBack();
   }
 
-  return <section aria-label={row.name}>
+  return <PageBody><section aria-label={row.name}>
     <Button kind="plain" size="small" icon={<Icon name="back" />} className="pf-settings-host-back" onClick={onBack}>{copy.back}</Button>
     <div ref={heading}><PageHead object title={row.name} badge={{ label: copy.status[row.status], tone: statusTones[row.status] }}
       description={row.local ? menu.localHint : undefined}
@@ -223,12 +231,12 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
     {error && <p className="pf-settings-error" role="alert">{error}</p>}
     {parts.tabs}
     <div role="tabpanel" hidden={parts.hidden('connection')}>
-    {row.local ? <Section title={copy.record}><Row label={copy.address}><code>{row.origin}</code></Row></Section>
-      : <Section title={copy.record} scope="device"><HostConnection ref={edit} row={row} hosts={hosts} onSaved={() => setError('')} /></Section>}
+    {row.local ? <SettingsSection title={copy.record}><SettingRow label={copy.address}><code>{row.origin}</code></SettingRow></SettingsSection>
+      : <SettingsSection title={copy.record} actions={<ScopeTag scope="device" />}><HostConnection ref={edit} row={row} hosts={hosts} onSaved={() => setError('')} /></SettingsSection>}
     {!row.local && <HostNetwork row={row} hosts={hosts} />}
-    {!row.local && <Section title={copy.certificate} scope="device">
-      <Row label={copy.certFingerprint}><code>{row.certificate?.fingerprint256 ?? copy.certUnpinned}</code></Row>
-      {row.certificate?.validTo && <Row label={copy.certificate}>{copy.certExpiry(row.certificate.validTo)}</Row>}
+    {!row.local && <SettingsSection title={copy.certificate} actions={<ScopeTag scope="device" />}>
+      <SettingRow label={copy.certFingerprint}><code>{row.certificate?.fingerprint256 ?? copy.certUnpinned}</code></SettingRow>
+      {row.certificate?.validTo && <SettingRow label={copy.certificate}>{copy.certExpiry(row.certificate.validTo)}</SettingRow>}
       {repinDone && <p role="status">{copy.repinDone}</p>}
       {repinOpen && ssh && native
         ? <RepinHostPanel ssh={ssh} bridge={native} row={{ id: row.id, name: row.name }}
@@ -236,16 +244,16 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
           onDone={() => { setRepinOpen(false); setRepinDone(true); hosts.refresh(); }} />
         : <div className="desktop-dialog-actions"><Button size="small" disabled={!ssh || !native || !native.action}
           onClick={() => { setRepinDone(false); setRepinOpen(true); }}>{copy.repin}</Button></div>}
-    </Section>}
-    {!row.local && <DangerZone>
-      <Row label={copy.remove} help={copy.removeHelp}>
+    </SettingsSection>}
+    {!row.local && <SettingsSection title="危险操作" className="pf-settings-danger-zone">
+      <SettingRow label={copy.remove} help={copy.removeHelp}>
         <Button size="small" disabled={removing.busy} onClick={() => removing.ask(true)}>{copy.remove}</Button>
-      </Row>
-    </DangerZone>}
+      </SettingRow>
+    </SettingsSection>}
     </div>
     <ConfirmActionDialog action={removing} title={copy.removeTitle(row.name)} points={copy.removeBody} confirmLabel={copy.removeConfirm}
       onConfirm={remove} result={copy.removed(row.name)} />
-  </section>;
+  </section></PageBody>;
 }
 
 /**
@@ -254,13 +262,13 @@ function HostDetail({ row, hosts, askKey, onBack }: { row: ClientWorkstation; ho
  */
 function SignOut({ onSignOut }: { onSignOut: () => void | Promise<void> }) {
   const asking = useConfirmAction();
-  return <Section title={copy.signIn} scope="device">
-    <Row label={copy.signOutLabel} help={copy.signOutHelp}>
+  return <SettingsSection title={copy.signIn} actions={<ScopeTag scope="device" />}>
+    <SettingRow label={copy.signOutLabel} help={copy.signOutHelp}>
       <Button size="small" disabled={asking.busy} onClick={() => asking.ask(true)}>{copy.signOut}</Button>
-    </Row>
+    </SettingRow>
     <ConfirmActionDialog action={asking} title={copy.signOutTitle} points={[copy.signOutBody]} confirmLabel={copy.signOutConfirm}
       onConfirm={() => onSignOut()} />
-  </Section>;
+  </SettingsSection>;
 }
 
 /**
@@ -275,7 +283,9 @@ function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHost
     if (!result.ok) throw new InlineRefusal(result.message);
   }
 
-  return <Section title={copy.network} scope="device">
-    <InlineSwitch label={copy.proxy} description={copy.proxyHint} checked={row.proxy === 'direct'} onChange={setDirect} />
-  </Section>;
+  return <SettingsSection title={copy.network} actions={<ScopeTag scope="device" />}>
+    <SettingRow label={copy.proxy} help={copy.proxyHint}>
+      <InlineSwitch label={copy.proxy} layout="bare" checked={row.proxy === 'direct'} onChange={setDirect} />
+    </SettingRow>
+  </SettingsSection>;
 }

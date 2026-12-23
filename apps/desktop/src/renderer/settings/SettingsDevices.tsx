@@ -12,7 +12,7 @@ import { SETTINGS_TERMS } from '@polyforge/ui/kit/components';
 import { cancelPairing, cleartextOrigin, createPairing, loopbackOrigin, readDevices, removeDevice } from '@polyforge/ui/settings/read';
 import type { DeviceList, Pairing, PairedDevice } from '@polyforge/ui/settings/read';
 import { QrCode } from './QrCode.tsx';
-import { Button, Empty, Help, Icon, LearnMore, ReadState, Row, SectionHead, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, Empty, HelpTip, Icon, ReadState, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 import './settings-devices.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
@@ -158,28 +158,28 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
   const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={loading} onClick={() => void read()}>刷新</Button>;
   const add = !phone && canPair && list && <Button size="small" kind="primary" icon={<Icon name="plus" />} data-settings-target="pair"
     disabled={pending === 'pair' || full} onClick={() => void pair()}>{pending === 'pair' ? '正在生成…' : '添加手机'}</Button>;
-  return <section ref={ref} id="settings-devices" className="pf-settings-group pf-settings-devices" aria-label="手机" tabIndex={-1}
+  const help = <HelpTip label="添加手机说明">
+    <p>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</p>
+    <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
+      <li>Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。</li>
+      <li>iPhone 与其他手机浏览器：远程主机先装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后扫码。</li>
+    </ul>
+    <p>网址码只打开页面，要输入主机密钥。</p>
+    <p>主屏幕上的 Polyforge 与 Safari 不共用登录：打开时要求登录，就再生成一个码，点「复制配对链接」粘贴进去，或输入主机密钥。</p>
+    <p>每台设备有自己的登录，可在下面单独移除。</p>
+  </HelpTip>;
+  return <div ref={ref} id="settings-devices" className="pf-settings-devices" tabIndex={-1}
     data-settings-section="devices" data-settings-target={!phone && !canPair && !loading ? 'pair' : undefined}>
-    <SectionHead title="手机" scope="host" actions={(add || refresh) && <>{add}{refresh}</>} />
+    <SettingsSection title="手机" actions={<>{help}{add}{refresh}</>}>
     {!connected ? <Empty>未连接主机</Empty> : <>
       {addressQr}
-      {phone ? <Help>添加手机请在电脑上操作；这里可以移除已添加的手机。</Help> : <>
-        {full && canPair && <Help>已满 {list!.max} 台，请先移除不用的手机。</Help>}
-        {list && !list.canPair && <p className="pf-settings-note" role="note">只有用主机密钥登录的页面能添加手机。</p>}
-        <div className="pf-settings-actions">
+      {phone ? <SettingBlock><p className="pf-settings-note" role="note">添加手机请在电脑上操作；这里可以移除已添加的手机。</p></SettingBlock> : <>
+        {full && canPair && <SettingBlock><p className="pf-settings-note" role="note">已满 {list!.max} 台，请先移除不用的手机。</p></SettingBlock>}
+        {list && !list.canPair && <SettingBlock><p className="pf-settings-note" role="note">只有用主机密钥登录的页面能添加手机。</p></SettingBlock>}
+        <SettingBlock><div className="pf-settings-actions">
           <a className="desktop-button" data-kind="secondary" data-size="small" href={androidApp.downloadUrl} target="_blank" rel="noreferrer noopener">
             <Icon name="download" />下载安卓 App</a>
-        </div>
-        <LearnMore>
-          <p>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</p>
-          <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
-            <li>Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。</li>
-            <li>iPhone 与其他手机浏览器：远程主机先装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后扫码。</li>
-          </ul>
-          <p>网址码只打开页面，要输入主机密钥。</p>
-          <p>主屏幕上的 Polyforge 与 Safari 不共用登录：打开时要求登录，就再生成一个码，点「复制配对链接」粘贴进去，或输入主机密钥。</p>
-          <p>每台设备有自己的登录，可在下面单独移除。</p>
-        </LearnMore>
+        </div></SettingBlock>
         {shown && <div className="pf-settings-panel pf-settings-devices-pair" role="group" aria-label="配对二维码">
           <div className="pf-settings-devices-scan">
             <div className="pf-settings-devices-code" data-expired={expired || undefined}>
@@ -203,14 +203,14 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
               </div>
             </div>
           </div>
-          {shown.cleartext && <div className="pf-settings-devices-warning" role="note">{cleartextWarning}<LearnMore>{cleartextMore}</LearnMore></div>}
+          {shown.cleartext && <div className="pf-settings-devices-warning" role="note">{cleartextWarning}<HelpTip label="明文说明">{cleartextMore}</HelpTip></div>}
           {loopbackOrigin(shown.origin) && <p className="pf-settings-devices-warning" role="note">
             此地址手机打不开：请从局域网地址或主机的 ts.net 地址打开此页。</p>}
         </div>}
         {added && <p className="pf-settings-muted" role="status">{added}</p>}
       </>}
       <h4 className="pf-settings-subhead">已添加的手机</h4>
-      {!list ? (readError?.status === 404 ? <Help>此主机版本过旧，不支持添加手机。请先更新主机。</Help>
+      {!list ? (readError?.status === 404 ? <SettingBlock><p className="pf-settings-note" role="note">此主机版本过旧，不支持添加手机。请先更新主机。</p></SettingBlock>
         : <ReadState loading={loading} error={readError?.message ?? '无法读取手机列表。'} what="手机列表" onRetry={() => void read()} />)
         : <DeviceRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
     </>}
@@ -218,14 +218,15 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
     <ConfirmActionDialog action={removing} title={`移除「${removing.subject?.name ?? ''}」？`} confirmLabel="移除" onConfirm={remove}
       points={['该设备立即退出登录，再连需重新扫码。',
         ...removing.subject?.current ? [phone ? SETTINGS_TERMS.phoneCutOff : '这是此设备：移除后此页也会退出。'] : []]} />
-  </section>;
+    </SettingsSection>
+  </div>;
 }
 
 export function AndroidSigningCertificate() {
   const fingerprint = androidApp.certificateSha256;
   return <div role="group" aria-label="安卓 App">
-    <Row label="签名证书 SHA-256" className="pf-settings-devices-cert">{fingerprint ? <code>{fingerprintText(fingerprint)}</code>
-      : <span className="pf-settings-muted">尚未发布</span>}</Row>
+    <SettingRow label="签名证书 SHA-256" className="pf-settings-devices-cert">{fingerprint ? <code>{fingerprintText(fingerprint)}</code>
+      : <span className="pf-set-value">尚未发布</span>}</SettingRow>
   </div>;
 }
 
@@ -237,7 +238,7 @@ function DeviceRows({ list, pending, onRemove }: { list: DeviceList; pending: bo
   if (!list.devices.length) return <Empty>还没有添加手机</Empty>;
   return <>
     <ul className="pf-settings-devices-list" aria-label="已添加的手机">
-      {list.devices.map(device => <li key={device.id} className="pf-settings-card pf-settings-devices-row" aria-label={device.name}>
+      {list.devices.map(device => <li key={device.id} className="pf-set-card pf-settings-devices-row" aria-label={device.name}>
         <span className="pf-settings-devices-icon" data-platform={device.platform} aria-hidden="true"><Icon name="phone" /></span>
         <div className="pf-settings-grow">
           <div className="pf-settings-devices-name">{device.name}

@@ -133,7 +133,9 @@ test.afterEach(async () => {
 test('installs gh on the host with progress, then offers the login', async ({ page }) => {
   await openGitHub(page);
   await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
-  await expect(ghRow(page)).toContainText('用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。');
+  await ghRow(page).getByRole('button', { name: '说明：用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。', exact: true }).click();
+  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。');
+  await ghRow(page).getByRole('button', { name: '说明：用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。', exact: true }).click();
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
   await expect(accountRow(page).getByRole('button', { name: '安装 gh 并登录' })).toBeEnabled();
 
@@ -148,7 +150,9 @@ test('installs gh on the host with progress, then offers the login', async ({ pa
   release.mode.hold = false;
   release.release();
   await expect(ghRow(page).getByRole('status')).toHaveText('已安装');
-  await expect(ghRow(page)).toContainText('gh 2.106.0 · ~/.local/bin/gh');
+  await ghRow(page).getByRole('button', { name: '说明：gh 2.106.0 · ~/.local/bin/gh', exact: true }).click();
+  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('gh 2.106.0 · ~/.local/bin/gh');
+  await ghRow(page).getByRole('button', { name: '说明：gh 2.106.0 · ~/.local/bin/gh', exact: true }).click();
   await expect(progress).toHaveCount(0);
   await expect(accountRow(page).getByRole('button', { name: '登录 GitHub' })).toBeEnabled();
 });

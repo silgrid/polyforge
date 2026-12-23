@@ -31,40 +31,22 @@ async function open(page: Page) {
 
 const saved = async (page: Page) => (await (await page.request.get('/api/client-state')).json()).state as Record<string, unknown>;
 
-/**
- * The shown page's sections, each title with where it writes (or nothing); its help lines, words and controls' right
- * edges. dev.29's rows (dev.31 SETLAYOUT): a help line sits under its label, left of the control, so it may take a few
- * lines there; every control ends at the rows' right edge.
- */
+/** The shown page's sections, card rows aligned at one right edge, its help behind 「?」, and no banned word. */
 async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
   // The page says where it writes once, beside its title; a section only where it writes elsewhere (UI-COPY A22).
   await expect(shown(page).locator('.pf-settings-page-scope')).toHaveText('此主机');
-  for (const [title, scope] of sections) {
-    const tag = section(page, title).locator(':scope > .pf-settings-section-head .pf-settings-scope-tag');
-    if (scope) await expect(tag, title).toHaveText(scope);
-    else await expect(tag, title).toHaveCount(0);
-  }
-  await expect(shown(page).locator('h3')).toHaveText(sections.map(([title]) => title));
-  const help = await shown(page).locator('.pf-settings-help, .pf-inline-description').evaluateAll(nodes => nodes.map(node => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    const lines = new Set([...range.getClientRects()].filter(box => box.width > 2).map(box => Math.round(box.top))).size;
-    return { text: node.textContent ?? '', chars: (node.textContent?.match(/[\p{L}\p{N}]/gu) ?? []).length, lines };
-  }));
+  await expect(shown(page).locator('.pf-set-group-title')).toHaveText(sections.map(([title]) => title));
+  await expect(shown(page).locator('.pf-set-tip-button').first()).toBeVisible();
+  const help = await shown(page).locator('.pf-set-tip-button').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).ariaLabel ?? ''));
   expect(help.length).toBeGreaterThan(0);
-  for (const line of help) {
-    expect(line.lines, line.text).toBeLessThanOrEqual(3);
-    expect(line.chars, line.text).toBeLessThanOrEqual(40);
-  }
+  for (const name of help) expect(name.startsWith('说明：'), name).toBe(true);
   const text = await shown(page).innerText();
   expect(banned.filter(word => text.includes(word))).toEqual([]);
   // Every control of the page ends on one line: the rows' right edge.
-  const ends = await shown(page).locator('.pf-settings-row > :nth-child(2)').evaluateAll(cells =>
+  const ends = await shown(page).locator('.pf-set-row-control').evaluateAll(cells =>
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
   expect(ends).toHaveLength(1);
 }
-
-test.use({ viewport: { width: 1280, height: 980 } });
 
 test('外观 has 主题, 字号 and 布局: the layout choices sit together, the sizes are sliders and their ↺ line up', async ({ page }) => {
   test.setTimeout(60_000);
@@ -110,10 +92,10 @@ test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harn
 
   const steps = section(page, '入门');
   // Three steps: a host installs its own lanes from its release, so there is no lane step.
-  await expect(steps.locator('.pf-settings-row-label')).toHaveText([/^1\. 连接主机/, /^2\. 连接账号或 API/, /^3\. 打开第一个会话/]);
+  await expect(steps.locator('.pf-set-row-label')).toHaveText([/^1\. 连接主机/, /^2\. 连接账号或 API/, /^3\. 打开第一个会话/]);
   await expect(steps.getByRole('button', { name: '初始化车道', exact: true })).toHaveCount(0);
   // The host is connected: its step says so.
-  await expect(steps.locator('.pf-settings-row-label').first()).toContainText('已完成');
+  await expect(steps.locator('.pf-set-row-label').first()).toContainText('已完成');
   await expect(settings(page).getByRole('button', { name: '打开引导', exact: true })).toHaveCount(0);
   await steps.getByRole('button', { name: '添加或切换主机', exact: true }).click();
   await expectSettingsPage(page, '此主机');

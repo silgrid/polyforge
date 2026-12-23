@@ -180,6 +180,15 @@ test('{ page: models, harness, section: subagents | types } opens that Harness\'
   }
 });
 
+test('{ page: workstation, section: capacity } opens 此主机 at its capacity with 高级 unfolded', async ({ page }) => {
+  await openAt(page, { page: 'workstation', section: 'capacity' });
+  await expect(current(page)).toHaveText('此主机');
+  const advanced = settings(page).locator('details.pf-set-advanced');
+  await expect(advanced).toHaveAttribute('open', '');
+  await expect(advanced.locator('summary')).toContainText('已改 1 项');
+  await expect(advanced.getByLabel('套接字', { exact: true })).toHaveValue('/tmp/pf-fixture.sock');
+});
+
 test('{ page: remote, section: devices, focus: pair } opens 对外访问 at 手机 with the caret on 添加手机', async ({ page }) => {
   test.setTimeout(90_000);
   await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { devices: [], max: 32, canPair: true } }));
