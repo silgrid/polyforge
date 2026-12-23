@@ -21,9 +21,9 @@ const bundle = (code: string) => buildSync({
 async function mount(
   page: import('@playwright/test').Page,
   code: string,
-  options: { theme?: 'light' | 'dark' | 'mist'; phone?: boolean; width?: number } = {},
+  options: { theme?: 'light' | 'dark' | 'mist'; phone?: boolean; width?: number; prelude?: string } = {},
 ) {
-  const { theme = 'light', phone = false, width = 1280 } = options;
+  const { theme = 'light', phone = false, width = 1280, prelude = '' } = options;
   await page.setViewportSize({ width, height: 800 });
   await page.setContent('<div id="app"></div>');
   await page.addStyleTag({ content: style });
@@ -33,6 +33,7 @@ async function mount(
       ${phone ? 'data-phone="true"' : ''} aria-label="设置">
       <div className="pf-settings-content">{children}</div>
     </dialog>;
+    ${prelude}
     root.render(${code});
   `) });
 }
@@ -76,6 +77,17 @@ test('cards keep labels and control edges aligned, without horizontal scroll at 
     const docScroll = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
     expect(docScroll).toBeLessThanOrEqual(1);
   }
+});
+
+test('a section heading keeps its own name while its ? sits beside it', async ({ page }) => {
+  await mount(page, `shell(<PageBody>
+    <SettingsSection title="同时运行的上限" help="这是节标题的说明。">
+      <SettingRow label="工单" htmlFor="jobs"><input id="jobs" className="pf-set-input" /></SettingRow>
+    </SettingsSection>
+  </PageBody>)`);
+  await expect(page.getByRole('heading', { name: '同时运行的上限', exact: true, level: 3 })).toBeVisible();
+  await expect(page.locator('h3 .pf-set-tip-button')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '说明：这是节标题的说明。', exact: true })).toBeVisible();
 });
 
 test('long help in a section title and the first row stays inside the visible content box at 1280 and 390', async ({ page }) => {
@@ -172,17 +184,19 @@ test('? opens on hover and toggles by state, without changing the control name; 
   await expect(tooltip).toBeHidden();
 });
 
+const draftComponent = `const Draft = () => {
+  const [value, setValue] = useState('原值');
+  return <PageBody>
+    <SettingsSection title="密钥">
+      <SettingRow label="密钥" help="这是一段说明。">
+        <InlineField label="密钥" layout="bare" value={value} onSave={async next => { setValue(next); }} />
+      </SettingRow>
+    </SettingsSection>
+  </PageBody>;
+};`;
+
 test('clicking ? keeps the focused field draft instead of blurring and reverting it', async ({ page }) => {
-  await mount(page, `shell((() => {
-    const [value, setValue] = useState('原值');
-    return <PageBody>
-      <SettingsSection title="密钥">
-        <SettingRow label="密钥" help="这是一段说明。">
-          <InlineField label="密钥" layout="bare" value={value} onSave={async next => { setValue(next); }} />
-        </SettingRow>
-      </SettingsSection>
-    </PageBody>;
-  })())`);
+  await mount(page, `shell(<Draft />)`, { prelude: draftComponent });
   const field = page.getByRole('textbox', { name: '密钥', exact: true });
   await field.fill('新草稿');
   await field.focus();
@@ -193,8 +207,19 @@ test('clicking ? keeps the focused field draft instead of blurring and reverting
   await expect(page.locator('[role="tooltip"]')).toBeVisible();
 });
 
+test('clicking the row label keeps the focused field draft instead of blurring and reverting it', async ({ page }) => {
+  await mount(page, `shell(<Draft />)`, { prelude: draftComponent });
+  const field = page.getByRole('textbox', { name: '密钥', exact: true });
+  await field.fill('新草稿');
+  await field.focus();
+  await page.locator('.pf-set-row-label > label').click();
+  await page.waitForTimeout(100);
+  await expect(field).toHaveValue('新草稿');
+  await expect(field).toBeFocused();
+});
+
 test('a row names its control with one htmlFor: clicking the label toggles the switch and ? is aria-describedby', async ({ page }) => {
-  await mount(page, `shell((() => {
+  await mount(page, `shell(<AutoRun />)`, { prelude: `const AutoRun = () => {
     const [on, setOn] = useState(false);
     return <PageBody>
       <SettingsSection title="管家">
@@ -203,15 +228,47 @@ test('a row names its control with one htmlFor: clicking the label toggles the s
         </SettingRow>
       </SettingsSection>
     </PageBody>;
-  })())`);
+  };` });
   const tooltipId = await page.locator('[role="tooltip"]').getAttribute('id');
   expect(tooltipId).toBeTruthy();
-  const toggle = page.getByRole('checkbox', { name: '就绪工单自动开跑', exact: true });
-  // The accessible name stays the label, not the explanation.
+  const toggle = page.getByRole('switch', { name: '就绪工单自动开跑', exact: true });
+  // The accessible name stays the label, not the explanation; the description is linked on first render.
+  await expect.poll(async () => (await toggle.getAttribute('aria-describedby')) ?? '').toContain(tooltipId!);
   await expect(toggle).not.toBeChecked();
-  expect((await toggle.getAttribute('aria-describedby'))?.split(' ')).toContain(tooltipId!);
   await page.getByText('就绪工单自动开跑', { exact: true }).click();
   await expect(toggle).toBeChecked();
+});
+
+test('a field error and a row error keep the row help in aria-describedby', async ({ page }) => {
+  await mount(page, `shell(<ErrorRows />)`, { prelude: `const ErrorRows = () => {
+    const [value, setValue] = useState('旧');
+    return <PageBody>
+      <SettingsSection title="名称">
+        <SettingRow label="名称" help="字段出错的说明。">
+          <InlineField label="名称" layout="bare" value={value} validate={v => v ? undefined : '请填写名称。'}
+            onSave={async next => { setValue(next); }} />
+        </SettingRow>
+        <SettingRow label="其它" help="行错误的说明。" error="行上报错">
+          <input type="text" aria-label="其它" />
+        </SettingRow>
+      </SettingsSection>
+    </PageBody>;
+  };` });
+  const tooltips = page.locator('[role="tooltip"]');
+  const firstTip = await tooltips.nth(0).getAttribute('id');
+  const secondTip = await tooltips.nth(1).getAttribute('id');
+  const field = page.getByRole('textbox', { name: '名称', exact: true });
+  await expect.poll(async () => (await field.getAttribute('aria-describedby')) ?? '').toContain(firstTip!);
+  await field.fill('');
+  await field.press('Enter');
+  await expect(page.getByRole('alert').filter({ hasText: '请填写名称。' })).toBeVisible();
+  const described = (await field.getAttribute('aria-describedby')) ?? '';
+  expect(described.split(' ')).toContain(firstTip!);
+  expect(described.split(' ').some(id => id.endsWith('-error'))).toBe(true);
+  const other = page.getByRole('textbox', { name: '其它', exact: true });
+  await expect.poll(async () => (await other.getAttribute('aria-describedby')) ?? '').toContain(secondTip!);
+  await expect(page.getByRole('alert').filter({ hasText: '行上报错' })).toBeVisible();
+  expect(((await other.getAttribute('aria-describedby')) ?? '').split(' ')).toContain(secondTip!);
 });
 
 test.describe('on a phone', () => {
