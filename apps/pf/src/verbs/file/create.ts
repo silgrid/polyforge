@@ -203,8 +203,6 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   const useStdin = f.bool('stdin', false, 'read the full create-body JSON from stdin');
   const suggestLane = f.bool('suggest-lane', false, "no lane yet: the pre-submit analysis suggests one, and a person confirms it (pf file analysis confirm); not with --bundle");
   const afterCutoff = f.bool('after-cutoff', false, "file it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
-  const ready = f.bool('ready', false, "the butler only (PF_ACTOR=butler): file it ready on a lane the project's .polyforge/butler.conf lists (ready_lanes=), with --idem, from the user's primary host");
-  const idem = f.string('idem', '', 'the butler only: an idempotency key — a later create with the key answers the work item it filed');
   f.var(repos, 'repo', 'project repo this work item works in (repeatable; only these are cloned at claim)');
   f.var(after, 'after', 'execution ticket (id or slug) that must be DONE before this one is claimed (repeatable; a blocks edge, written atomically with the create)');
   f.var(relations, 'relation', 'KIND:ID — an edge from work item ID (id or slug) to the new one, written atomically with the create (repeatable; KIND fixes, follows_up, supersedes, related or blocks)');
@@ -240,12 +238,9 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     if (b !== '' && b !== 'null' && b !== '[]') throw new Error("stdin JSON: repo_inventory_base is not supported; omit it (the work machine clones each repo's default branch)");
   }
   const butler = isButler(cli.env);
-  if ((ready.value || idem.value !== '') && !butler) throw new Error('file create: --ready and --idem are the butler\'s (PF_ACTOR=butler)');
   // the station stamps a create ai unless it says butler: only the butler's pf says so
   if (butler) req.source = wistatus.SourceButler;
   else delete req.source;
-  if (idem.value !== '') req.idempotency_key = idem.value;
-  if (ready.value) req.status = wistatus.StatusReady;
   if (project.value !== '') req.project = project.value;
   if (goal.value !== '') req.goal = goal.value;
   if (!req.project) {

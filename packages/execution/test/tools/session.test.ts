@@ -214,11 +214,8 @@ test('one session records a failed command and a handoff; a changed head invalid
   assert.deepEqual(await check(), ['stale', 'stale', 'stale']);
 });
 
-test('the ticket-butler role queues a background start and rejects invalid candidates before queuing', async t => {
+test('agent start serves the step role only', async t => {
   const w = world(t, header);
-  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'ticket-butler', wi: w.wi, harness: 'pi' }), /expected --model/);
-  const queued = await w.tools.call(w.owner, '/agent/start', { role: 'ticket-butler', wi: w.wi, context: 'ticket context', cwd: '/tmp' });
-  assert.deepEqual(queued, { state: 'queued' });
-  for (let i = 0; i < 100 && !w.guard.list().some(run => run.wi === w.wi); i++) await new Promise(resolve => setTimeout(resolve, 10));
-  assert.equal(w.guard.list().some(run => run.wi === w.wi), true);
+  await w.start();
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'ticket-butler', wi: w.wi } as never), /Expected --role step/);
 });

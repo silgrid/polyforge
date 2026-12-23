@@ -6,7 +6,7 @@ import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, t
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailDispatch, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
-import { asPfError, errorText, write } from '@polyforge/kernel';
+import { errorText, PfError, write } from '@polyforge/kernel';
 import { memberSteps, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
@@ -52,9 +52,6 @@ export type StartOptions = {
   workspaceOf?(project: string): string | undefined;
   sessionHarness?(id: string): Harness | undefined;
   log?(line: string): void;
-  bindTicket?(project: string, wi: string, binding: { cwd?: string; context?: string; candidate?: string }): void;
-  resolveTicketProject?(wi: string): Promise<string | undefined> | string | undefined;
-  ticketStartFailed?(input: { project?: string; wi: string; error: string; code?: string }): void;
 };
 
 type WorkspaceRules = { readonly path: string; readonly content: string };
@@ -321,7 +318,8 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     await guard.stopAll(wi, 'stopped');
     return guard.get(wi);
   }
-  async function step(input: Extract<ToolInputs['/agent/start'], { role: 'step' }>, p: ToolPrincipal, signal?: AbortSignal) {
+  async function step(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
+    if (input.role !== 'step') throw new PfError('DAEMON-400', 'Expected --role step');
     if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
     if (guard.get(input.wi).status === 'active') await acquireSlot(input.wi, signal);
     return stepQueue(input.wi, input.step, () => runStep(input, p, signal));
@@ -456,7 +454,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     }
     return { session, step, round: active.round };
   }
-  async function runStep(input: Extract<ToolInputs['/agent/start'], { role: 'step' }>, p: ToolPrincipal, signal?: AbortSignal) {
+  async function runStep(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
     const { wi, step, resume, context, harness, model, effort } = input;
     const dispatchOf = options.dispatch;
     if (!sessions || !dispatchOf) throw new Error('Step session service unavailable');
@@ -620,49 +618,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
       }
     });
   }
-  function ticketCandidate(harness?: string, model?: string, effort?: string) {
-    const explicit = candidateSpec(harness, model, effort);
-    if (!explicit) return undefined;
-    const candidate = readCandidate(explicit);
-    if (!candidate.ok) throw new Error(`Invalid model candidate: ${candidate.refusal}`);
-    const picks = candidatePicksOf(candidate);
-    if (picks === undefined || !modelRef(picks.requested.model)) throw new Error('Invalid session model candidate');
-    if (harnessFacts[candidate.harness].model.requiresProvider && picks.requested.model.provider === undefined) {
-      throw new Error(`${harnessFacts[candidate.harness].displayName} candidate requires provider/model`);
-    }
-    return explicit;
-  }
-  async function ticketButlerRole(input: Extract<ToolInputs['/agent/start'], { role: 'ticket-butler' }>, p: ToolPrincipal, signal?: AbortSignal) {
-    if (!input.wi.trim()) throw new Error('Expected work item');
-    const candidate = ticketCandidate(input.harness, input.model, input.effort);
-    if (input.cwd !== undefined && (typeof input.cwd !== 'string' || !input.cwd.trim())) throw new Error('Expected --cwd path');
-    const project = input.project ?? await Promise.resolve(options.resolveTicketProject?.(input.wi)).catch(() => undefined);
-    if (project) options.bindTicket?.(project, input.wi, {
-      ...(input.cwd !== undefined && { cwd: input.cwd }),
-      ...(input.context !== undefined && { context: input.context }),
-      ...(candidate !== undefined && { candidate }),
-    });
-    void start({ wi: input.wi }, p, signal).catch(async error => {
-      const text = errorText(error);
-      const refusal = asPfError(error);
-      const code = refusal?.code;
-      let claimHeld = /CLAIM_HELD/.test(text);
-      if (!claimHeld && refusal?.code === 'CORE-409' && refusal.extra?.text) {
-        try { claimHeld = JSON.parse(refusal.extra.text)?.reason === 'CLAIM_HELD'; } catch { /* not the structured claim hold */ }
-      }
-      if (claimHeld) { options.log?.(`ticket-butler ${input.wi}: ${text}`); return; }
-      const owner = project ?? await Promise.resolve(options.resolveTicketProject?.(input.wi)).catch(() => undefined);
-      options.ticketStartFailed?.({ ...(owner && { project: owner }), wi: input.wi, error: text, ...(code && { code }) });
-      options.log?.(`ticket-butler ${input.wi}: ${text}`);
-    });
-    return { state: 'queued' };
-  }
-  async function agent(input: ToolInputs['/agent/start'], p: ToolPrincipal, signal?: AbortSignal) {
-    if (input.role === 'step') return step(input, p, signal);
-    if (input.role === 'ticket-butler') return ticketButlerRole(input, p, signal);
-    throw new Error('Expected --role ticket-butler|step');
-  }
   /** A dispatch or promotion notice still waits for the session to accept it. */
   const undelivered = (session: string) => issued.get(session)?.stopBrief !== undefined;
-  return { undelivered, start, agent, stop, ended, close, release, takeBrief, wake, withSteps };
+  return { undelivered, start, step, stop, ended, close, release, takeBrief, wake, withSteps };
 }

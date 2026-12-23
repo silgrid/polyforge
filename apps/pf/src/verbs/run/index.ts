@@ -76,25 +76,18 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     return send({ project: name, from: values.from as string, to: values.to as string });
   }
   if (path === '/agent/start') {
-    const { values, positionals } = parse(args, ['--role', '--harness', '--model', '--effort', '--cwd', '--context'], ['--resume']);
+    const { values, positionals } = parse(args, ['--role', '--harness', '--model', '--effort', '--context'], ['--resume']);
     const role = values.role;
-    if (role !== 'step' && role !== 'ticket-butler') throw new Error('Expected --role ticket-butler|step');
+    if (role !== 'step') throw new Error('Expected --role step');
     const [wi, step] = positionals;
     if (!wi || wi.startsWith('--')) throw new Error('Expected work item');
-    const common = {
+    if (!step || positionals.length !== 2) throw new Error('Expected step name');
+    return send({ role, wi, step,
       ...(values.harness !== undefined && { harness: values.harness }),
       ...(values.model !== undefined && { model: values.model }),
       ...(values.effort !== undefined && { effort: values.effort }),
       ...(values.context !== undefined && { context: body(values.context as string) }),
-    };
-    if (role === 'step') {
-      if (!step || positionals.length !== 2) throw new Error('Expected step name');
-      if (values.cwd !== undefined) throw new Error('Unexpected --cwd');
-      return send({ role, wi, step, ...common, ...(values.resume && { resume: true }) });
-    }
-    if (positionals.length !== 1) throw new Error('Unexpected ticket-butler argument');
-    if (values.resume) throw new Error('Unexpected --resume');
-    return send({ role, wi, ...common, ...(values.cwd !== undefined && { cwd: values.cwd }) });
+      ...(values.resume && { resume: true }) });
   }
   const [wi, ...tail] = args;
   if (!wi || wi.startsWith('--')) throw new Error('Expected work item');

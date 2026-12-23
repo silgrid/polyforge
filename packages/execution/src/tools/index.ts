@@ -34,9 +34,7 @@ export type ToolOptions = StartOptions & ProjectServices & {
 type Ticket = { wi: string };
 export type ToolInputs = {
   '/run/start': Ticket;
-  '/agent/start':
-    | (Ticket & { role: 'step'; step: string; resume?: boolean; harness?: CandidateHarness; model?: string; effort?: string; context?: string })
-    | (Ticket & { role: 'ticket-butler'; harness?: CandidateHarness; model?: string; effort?: string; cwd?: string; context?: string; project?: string });
+  '/agent/start': Ticket & { role: 'step'; step: string; resume?: boolean; harness?: CandidateHarness; model?: string; effort?: string; context?: string };
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
@@ -96,7 +94,7 @@ export function runTools(options: ToolOptions) {
     '/run/sync': gitTool(options, 'sync', life),
     '/run/publish': gitTool(options, 'publish', life),
     '/run/merge': gitTool(options, 'merge', life),
-    '/agent/start': life.agent,
+    '/agent/start': life.step,
     '/run/stop': life.stop,
     '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
     '/step/run': command,

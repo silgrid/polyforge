@@ -1,16 +1,10 @@
-// ready.ts — the rules a ticket filed straight to ready keeps when the butler files it (PF_ACTOR=butler): the source
-// it stamps, and the lane list, the idempotency key and the primary-host check. AIHub admits a ready create from the
-// butler on any lane; the station's create route enforces these, as a guard against the butler's own slips: a batch
-// filed twice, or filed by two hosts of one person.
+// ready.ts — the lanes a project's schedule may file ready tickets on.
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, decode } from '@polyforge/contract/host';
 import { ReposDir } from '@polyforge/workspace';
-import { PfError } from '@polyforge/kernel';
-import type { AihubClient } from '@polyforge/hub';
 
-/** The repository file that names the lanes the butler may file ready, one `ready_lanes=a,b` line. */
+/** The repository file that names the lanes a schedule may file ready, one `ready_lanes=a,b` line. */
 export const ButlerConf = '.polyforge/butler.conf';
 
 /** The `ready_lanes=` of one butler.conf text (null = the file declares none). */
@@ -26,7 +20,7 @@ export function readyLanesOf(text: string): string[] | null {
   return out;
 }
 
-/** The lanes the butler may file ready in the workspace at ws: what its clones declare (none declared: none). */
+/** The lanes a schedule may file ready in the workspace at ws: what its clones declare (none declared: none). */
 export function readyLanes(ws: string): string[] {
   let names: string[] = [];
   try {
@@ -45,23 +39,4 @@ export function readyLanes(ws: string): string[] {
     declared.push(...(readyLanesOf(text) ?? []));
   }
   return declared;
-}
-
-/**
- * Refuses the butler's ready create that breaks a rule: a lane off the list, no idempotency key, or a host that is not
- * its user's primary (another host of the same person files it).
- */
-export async function checkButlerReady(client: Pick<AihubClient, 'me'>, here: string, ws: string, project: string, lane: string, key: string): Promise<void> {
-  if (!lane.trim()) throw new PfError('DAEMON-400', 'file create --ready: name the lane with --bundle');
-  if (!key.trim()) throw new PfError('DAEMON-400', 'file create --ready: the butler files a ready ticket with --idem <key>, so a rerun or another host files it once');
-  const lanes = readyLanes(ws);
-  if (!lanes.includes(lane)) {
-    const listed = lanes.length === 0 ? `no lane: no repository of ${project} declares ready_lanes= in ${ButlerConf}` : `only on ${lanes.join(', ')} (${ButlerConf} ready_lanes=)`;
-    throw new PfError('DAEMON-403', `file create --ready: the butler files ready ${listed}; file ${lane} as a draft for a person to approve`);
-  }
-  const me = decode(api.Me, ((await client.me()) ?? Buffer.from('{}')).toString('utf8')) ?? {};
-  const primary = me.primary_machine_id ?? '';
-  if (!primary || primary !== here) {
-    throw new PfError('DAEMON-403', `file create --ready: this host (${here || 'unknown'}) is not the primary host of ${me.display_name || me.id || 'this user'} (${primary || 'none'}): the primary host files the butler's tickets`);
-  }
 }
