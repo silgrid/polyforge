@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { sessions, type Adapter } from '@polyforge/session/service';
-import type { FrozenSettings } from '@polyforge/workspace';
+import { freezeSettings, type FrozenSettings } from '@polyforge/workspace';
 import { runTools } from '@polyforge/execution';
 import { world } from './world.ts';
 
@@ -44,6 +44,29 @@ test('session dispatch takes the explicit candidate or the frozen step then proj
     ['claude', { model: { id: 'project' }, effort: 'high' }],
     ['pi', { model: { provider: 'fixture', id: 'explicit' }, effort: 'off' }],
   ]);
+});
+
+test('a project step candidate reaches its harness with its effort', async t => {
+  const cases = [
+    ['claude:opus:high', ['claude', { model: { id: 'opus' }, effort: 'high' }]],
+    ['pi:p/qwen3:32b:low', ['pi', { model: { provider: 'p', id: 'qwen3:32b' }, effort: 'low' }]],
+    ['pi:p/qwen3:32b', ['pi', { model: { provider: 'p', id: 'qwen3:32b' } }]],
+  ] as const;
+  for (const [candidate, expected] of cases) {
+    const w = world(t, header);
+    const launches: unknown[] = [];
+    const adapter = (harness: string): Adapter => ({ available: async () => true, async start(input) {
+      launches.push([harness, input.requested]);
+      return { async prompt() {}, async abort() {}, close() {} };
+    } });
+    const settings = freezeSettings({ workflows: { demo: { step: { work: { models: [candidate] } } } } }, 'demo');
+    const driver = sessions({ state: join(w.root, 'state'), workspace: w.root, adapters: { pi: adapter('pi'), claude: adapter('claude') } });
+    const tools = runTools({ ...w.options, sessions: driver, claim: async wi => ({ ...await w.options.claim!(wi), settings }) });
+    await tools.call(w.owner, '/run/start', { wi: w.wi });
+    await tools.call(w.owner, '/agent/start', { role: 'step', wi: w.wi, step: 'work' });
+    await tools.call(w.owner, '/run/stop', { wi: w.wi });
+    assert.deepEqual(launches, [expected], candidate);
+  }
 });
 
 test('invalid candidates fail before issuing a dispatch, even with a usable next candidate', async t => {

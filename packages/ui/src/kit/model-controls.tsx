@@ -41,9 +41,14 @@ export type ModelPickerSource = {
   change: (picks: HarnessPicks) => unknown;
 };
 
-export function ModelControls({ options, disabled, harness, harnessId, harnessChoice, onManageConnections }: {
+export function ModelControls({ options, disabled, harness, harnessId, harnessChoice, onManageConnections,
+  allowDefaultEffort = false, offerEffort }: {
   options: ModelPickerSource; disabled: boolean; harness: string; harnessId: Harness | 'unknown'; harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
+  /** A chain row offers clearing the level: the first choice reads 「默认」 and clears it. */
+  allowDefaultEffort?: boolean;
+  /** Overrides whether the Effort picker shows; a chain row hides it for a model that reports no levels. */
+  offerEffort?: boolean;
 }) {
   const [open, setOpen] = useState<Picker>();
   const root = useRef<HTMLDivElement>(null);
@@ -120,12 +125,16 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
     key: modelKey({ id, provider }), label: name, description: providerName ?? provider ?? resolvedModel,
     choose: () => void change({ model: provider ? { id, provider } : { id } }),
   }));
-  const effortRows = (efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) }));
+  const effortRows: Row[] = [
+    ...(allowDefaultEffort ? [{ key: '', label: '默认', choose: () => void change({ effort: '' }) }] : []),
+    ...(efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) })),
+  ];
   const harnessRows = (harnessChoice?.options ?? []).map(({ id, label, blocked }): Row => ({
     key: id, label, description: blocked, disabled: Boolean(blocked), choose: () => { if (id !== harnessChoice?.current) harnessChoice?.choose(id); },
   }));
   const harnessName = harnessChoice?.options.find(item => item.id === harnessChoice.current)?.label ?? harness;
-  const effortOffered = harnessId === 'unknown' || harnessFacts[harnessId].effortFlag !== null;
+  const offered = offerEffort ?? (harnessId === 'unknown' || harnessFacts[harnessId].effortFlag !== null);
+  const effortText = effort ? effortName(effort) : allowDefaultEffort ? '默认' : '—';
 
   function picker(kind: Picker, name: string, caption: string, title: string, heading: string, rows: Row[], selected?: string) {
     const expanded = kind === open;
@@ -183,8 +192,9 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
       harnessChoice.current)}
     {picker('model', '选择模型', modelLabel, [`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；'),
       '选择模型', modelRows, active && modelKey(active))}
-    {effortOffered && picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,
-      !efforts?.length && catalog ? '此模型不支持 Effort' : `调整 Effort，当前为${effort ? effortName(effort) : '未设置'}`,
-      `${harness} · ${modelLabel} · Effort`, effortRows, effort)}
+    {offered && picker('effort', '选择 Effort', `Effort ${effortText}`,
+      !efforts?.length && catalog && !allowDefaultEffort ? '此模型不支持 Effort'
+        : `调整 Effort，当前为${effort ? effortName(effort) : allowDefaultEffort ? '默认' : '未设置'}`,
+      `${harness} · ${modelLabel} · Effort`, effortRows, allowDefaultEffort ? effort ?? '' : effort)}
   </div>;
 }
