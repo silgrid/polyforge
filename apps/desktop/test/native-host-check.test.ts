@@ -122,7 +122,9 @@ test('a dropped reused connection logs in once more on the next request', async 
   assert.equal((await f.core.savedHostCheck(1, hostId, { action: 'status' })).ok, true);
   assert.equal(f.server.open, 1);
   f.server.drop();
-  assert.equal(await until(() => f.server.open === 0), true);
+  const dropped = () => (f.core as unknown as { savedChecks: Map<string, { connection?: { alive?: boolean } }> })
+    .savedChecks.get(`1:${hostId}`)?.connection;
+  assert.equal(await until(() => f.server.open === 0 && dropped()?.alive !== true), true);
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
   assert.equal(f.server.open, 1);
 });
