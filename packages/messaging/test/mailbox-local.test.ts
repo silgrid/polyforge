@@ -519,6 +519,11 @@ test('a letter to butler goes to the butler of the running ticket it names, else
   const report = await mine.send({ to: box, text: 'report', workItem: 'wi_a' });
   assert.deepEqual([report.to, report.state], [human, 'delivered']);
   assert.equal((await owner.reply(report.id, { text: 'thanks' })).to, `session:${butlerA}`);
+  f.admit = () => ({ outcome: 'failed', reason: 'refused' });
+  const boxA = f.service.for({ kind: 'butler', wi: 'wi_a' }, scope);
+  const failed = await boxA.send(box, `session:${idA}`, { text: 'x', ref: { wi: 'wi_a' } });
+  assert.ok((await boxA.inbox(box)).some(message => message.id === `failure:${failed.id}`), 'its butler reads why a letter failed');
+  f.admit = () => ({ outcome: 'accepted' });
   const bound = await f.service.for({ kind: 'butler', wi: 'wi_a' }, scope).send(box, box, { text: 'bound', ref: { wi: 'wi_a' } });
   assert.equal((await f.service.message(scope, bound.id))?.to, human);
 
@@ -535,8 +540,9 @@ test('a letter to butler goes to the butler of the running ticket it names, else
 test('all undelivered mail of a replaced ticket butler session follows its ticket once, waiting while no butler is up', async t => {
   const newId = '2faf1898-ea66-41bb-8a09-6fa48381bdee';
   let up = false;
-  const f = fixture(t, { resolveButler: () => up ? `session:${newId}` : undefined,
+  const f = fixture(t, { resolveButler: () => up ? `session:${newId}` : undefined, butlerTicket: id => id === idA || id === newId ? 'wi_a' : undefined,
     dispatchOf: id => id === newId ? { session: newId, generation: 4 } : undefined });
+  const report = await f.service.local({ kind: 'butler', address: `session:${idA}`, generation: 3 }).send({ to: 'butler:red/demo', text: 'report', workItem: 'wi_a', scope });
   f.admit = () => ({ outcome: 'deferred', reason: 'offline', wait: false });
   const seed = f.service.local(user);
   for (const [text, wi] of [['own', 'wi_a'], ['about another', 'wi_b'], ['unnamed', undefined]] as const) {
@@ -551,6 +557,11 @@ test('all undelivered mail of a replaced ticket butler session follows its ticke
   await f.service.migrateSession(scope, idA, 'wi_a');
   assert.deepEqual(texts(`session:${newId}`), ['own', 'about another', 'unnamed']);
   assert.equal(rows(f.state, `session:${newId}`)[0]?.toGeneration, 4);
+  const reply = await seed.reply(report.id, { text: 'thanks' });
+  assert.equal(reply.to, `session:${newId}`, 'a reply to the replaced session finds the present one');
+  assert.equal(rows(f.state, `session:${newId}`).find(row => row.id === reply.id)?.toGeneration, 4);
+  up = false;
+  assert.equal((await seed.reply(report.id, { text: 'later' })).to, 'butler:red/demo');
 });
 
 test('a butler that comes up takes only the letters of its own ticket', async t => {

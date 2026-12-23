@@ -9,10 +9,12 @@ interface Options {
   guard: Guard;
   claims: { sessionID(wi: string): string | undefined; forget(wi: string): void };
   verify(wi: string, id: string): Promise<{ matches: boolean; status: string }>;
+  /** This host no longer holds the ticket: called before its records move away. */
+  lost(wi: string, project: string): Promise<void>;
   log(message: string): void;
 }
 
-export function revalidation({ root, guard, claims, verify, log }: Options) {
+export function revalidation({ root, guard, claims, verify, lost, log }: Options) {
   const events = releaseEvents(dirname(root));
   function record(wi: string, last: number, missing: boolean) {
     events.record(wi, last, missing);
@@ -41,6 +43,8 @@ export function revalidation({ root, guard, claims, verify, log }: Options) {
       claims.forget(wi);
       return false;
     }
+    const opened = guard.ledger(wi)[0]?.change;
+    if (opened?.kind === 'run.opened') await lost(wi, opened.lane.project);
     await guard.discard(wi, () => {
       const last = guard.ledger(wi).at(-1)?.seq ?? 0;
       record(wi, last, missing);

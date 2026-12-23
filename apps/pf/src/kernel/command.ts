@@ -114,7 +114,7 @@ export const commands: readonly Command[] = [
   row('fleet', GroupData, 'fleet', "The fleet as AIHub sees it, read only: every reporting host's running jobs, steps, models and slots (pf watch --host for this host)"),
   row('feedback', GroupData, 'feedback', 'Report a problem or a suggestion to the harness maintainers: preview the draft, then print a prefilled GitHub issue link to submit'),
   row('submit', GroupExec, 'exec', 'Submit a WI for execution on this machine (claim)'),
-  row('answer', GroupExec, 'exec', "Speak to a WI's current step agent: interject, or continue a parked or paused WI with your words (the one way to talk to a running WI; the butler's)"),
+  row('answer', GroupExec, 'exec', "Speak to a WI's current step agent: interject, or continue a parked or paused WI with your words (the one way to talk to a running WI; a person's, never a butler's)"),
   row('pause', GroupExec, 'exec', 'Pause a running work item, or pause host admissions with --host'),
   row('resume', GroupExec, 'exec', 'Resume a work item, or reopen host admissions with --host'),
   row('run', GroupExec, 'run', 'Inspect a run and dispatch execution tools'),

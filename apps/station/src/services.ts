@@ -29,6 +29,7 @@ export interface Connected {
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   cardFacts?(): Promise<import('@polyforge/contract').LocalCardFacts>;
   retryClaimed?(wi: string): unknown;
+  parkOf?(run: Run): 'parked' | 'paused' | undefined;
   answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined>;
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
@@ -490,7 +491,11 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           row.message.requestId === message.id && (!formalOwner(message) || row.message.text === message.text));
       } catch { return false; }
     },
-    validateReply({ target }) {
+    validateReply({ original, target }) {
+      const { hub, project } = original;
+      const wi = service.store.sessions.get(sessionIDOf(target) ?? '')?.butler?.wi;
+      const run = hub !== undefined && project !== undefined ? runForWi({ hub, project }, wi)?.run : undefined;
+      if (run?.status === 'done' || run?.status === 'fail') throw new PfError('CORE-409', '票已结束');
       if (memberFor(target)) return;
       if (!target.startsWith('session:')) return;
       const id = target.slice('session:'.length);

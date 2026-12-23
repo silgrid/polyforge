@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import test from 'node:test';
 import { formatLane } from '@polyforge/workflow';
 import { butlerAddress } from '@polyforge/messaging';
+import type { Connection } from '@polyforge/execution';
 import { executionPages } from '../../src/faces/execution.ts';
 import { signedIn } from '../faces/accounts-page.ts';
 import { Readable } from 'node:stream';
@@ -32,12 +33,13 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   commit(source);
   const item = { id: 'wi_local', project: 'demo', slug: 'demo#1', bundle_name: 'sample', seq: 1, status: 'ready', goal: 'test' };
   const comment = Promise.withResolvers<string>();
-  let held = true, clean = false, paused = false, refuseCancel = true;
+  let lost = false, failClaim = false, held = true, clean = false, paused = false, refuseCancel = true;
   const hub = await recordingHub(t, ({ uri, body, method }) => {
     const json = (data: unknown, status = 200) => ({ status, body: JSON.stringify(data) });
     const req = body.length ? JSON.parse(body.toString()) : {};
     if (uri.includes('/ready-queue')) return json({ items: [{ ...item, held_by: held ? 'component taken by another ticket' : '' }] });
     if (uri.endsWith('/projects/demo')) return json({ repos: [{ name: 'present' }, { name: 'missing' }] });
+    if (uri.endsWith('/claim') && failClaim) return json({ code: 'CORE-500', detail: 'down' }, 500);
     if (uri.endsWith('/claim')) return json({ claim: { repos: [{ name: 'present', url: source }] }, work_item: { ...item, lane_pin: req.lane_pin } });
     if (uri.endsWith('/cancel')) {
       if (refuseCancel) return json({ code: 'CORE-409', detail: 'not canceled' }, 409);
@@ -53,7 +55,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
       clean = req.clean_pause === true;
       return json({});
     }
-    if (uri.endsWith('/session-verify')) return json({ matches: true, status: paused ? 'paused' : 'running', clean_pause: clean,
+    if (uri.endsWith('/session-verify')) return json({ matches: !lost, status: paused ? 'paused' : 'running', clean_pause: clean,
       current_fingerprint: '0123456789abcdef' });
     if (uri.endsWith('/session-attach')) {
       paused = false;
@@ -197,7 +199,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   await call('/jobs/wi_local/answer', { ...input, wake: door2.park }, 409);
   const claims = () => hub.seen.filter(r => r.uri.endsWith('/claim')).map(r => JSON.parse(r.body.toString()).session_id);
   const issued = claims().length;
-  const replies = () => box.inbox(address).then(rows => rows.filter(m => m.text === input.answer_text));
+  const replies = (text = input.answer_text) => box.inbox(address).then(rows => rows.filter(m => m.text === text));
   assert.equal((await replies()).length, 1);
   item.status = 'ready';
   const continued = await call('/jobs/wi_local/answer', { ...input, wake: door2.park });
@@ -235,9 +237,43 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     assert.equal((await station.services.mailbox.ownerMessage(scope, body.id))?.text, '放行', 'it has a message id a release can quote');
     assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
   }
+  // Answered through its question, a run the owner paused, or whose claim is released, goes on just the same.
+  for (const stop of [() => call('/jobs/wi_local/pause', {}), () => decide('env: and again')]) {
+    await stop();
+    const ask = await box.send(address, 'owner', { ref: { wi: item.id }, text: '接着做吗？' });
+    const { status, body } = await page(ask.id, '接着做');
+    assert.deepEqual([status, body.id], [200, `reply:${ask.id}`]);
+    assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
+    assert.equal((await replies('接着做')).at(-1)?.id, `reply:${ask.id}`);
+    assert.deepEqual(await station.services.mailbox.questions(scope, item.id), []);
+  }
+  const forged = await engine!.router.dispatch({ method: 'POST', path: '/jobs/wi_local/answer', body: Buffer.from(JSON.stringify({ answer_text: '放行', answered_by: 'owner' })) },
+    { kind: 'butler', claims: { kind: 'butler', cell: 'default', project: 'demo', wi: item.id, step: '', round: 0, session: 'x', spawnN: 1 } });
+  assert.equal(forged.status, 403, 'a butler cannot write the words that waive its own checks');
   const early = await page(item.id, '再说一句');
   assert.deepEqual([early.status, early.body], [409, { error: '这张票没在等你，没有发出' }]);
   assert.equal((await page('wi_unknown', '放行')).status, 404);
+  await decide('env: the hub is down');
+  failClaim = true;
+  assert.equal((await page(item.id, '再来')).status, 500);
+  const between = await page(item.id, '再来');
+  assert.deepEqual([between.status, between.body], [409, { error: '这张票正在重新开跑，这句没有发出' }]);
+  failClaim = false;
+  station.services.hub('default').retryClaimed!(item.id);
+  await t.waitFor(async () => assert.deepEqual(live(), [item.id]), { timeout: 10_000 });
+
+  // Ended elsewhere: what waited for the ticket goes back and nobody is asked any more.
+  const human = station.services.mailbox.local({ kind: 'user' });
+  const waiting = await human.send({ to: address, text: 'still there?', ref: { wi: item.id }, scope });
+  assert.equal(waiting.state, 'pending');
+  await box.send(address, 'owner', { ref: { wi: item.id }, text: 'open?' });
+  lost = true;
+  await (station.services.hub('default') as Connection).verify();
+  assert.equal((await human.status(waiting.id)).reason, 'ticket-ended');
+  assert.deepEqual(await station.services.mailbox.questions(scope, item.id), []);
+  lost = false;
+  item.status = 'ready';
+  await call('/run/start', { wi: item.id });
 
   await box.send(address, 'owner', { ref: { wi: item.id }, text: 'next?' });
   await decide('question: waiting for a reply');

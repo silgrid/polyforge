@@ -610,7 +610,7 @@ test('losing the claim seals old mail before quarantine even before Guard recove
     const current = startup ? fresh() : guard;
     station.bindExecutionCell('demo', { root, guard: current });
     if (!startup) await current.recover();
-    const check = revalidation({ root, guard: current, log() {}, claims: { sessionID: () => 'old', forget() {} },
+    const check = revalidation({ root, guard: current, log() {}, async lost() {}, claims: { sessionID: () => 'old', forget() {} },
       verify: async () => ({ matches: false, status: 'ready' }) });
     assert.equal(await check.verify(['wi'], startup), 1);
     const old = (await readdir(root)).find(name => name.startsWith('wi.quarantined.'))!;

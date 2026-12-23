@@ -1572,6 +1572,7 @@ answered by its number all the same, and the answer has a message ID. Check the 
 answering. The owner must explicitly name any red result they accept. The
 butler records that decision with the owner's message ID. Answering does
 not itself merge, cancel, change the lane or replace the frozen settings.
+Only a person may answer: a step or a ticket butler is refused `DAEMON-403`.
 
 Use `pf resume <wi>` to continue a paused ticket without sending new
 instructions. Use `pf cancel <wi>` only with owner consent. `pf wrap <wi>`
