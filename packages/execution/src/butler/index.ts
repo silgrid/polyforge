@@ -48,6 +48,18 @@ function wakeQueue(options: QueueOptions) {
   function wake(key: string, event: Wake, afterMs?: number) {
     if (stopped) return;
     pending.set(key, event);
+    if (afterMs === 0) {
+      clearTimeout(window);
+      window = undefined;
+      if (!due) {
+        window = setTimeout(() => {
+          window = undefined;
+          due = true;
+          void drain();
+        }, 0);
+      }
+      return;
+    }
     if (!window && !due) {
       const delay = afterMs ?? windowMs;
       window = setTimeout(() => {
@@ -175,7 +187,7 @@ export function projectButler(options: ButlerOptions) {
         const data = { wi, lane: item.bundle_name };
         // No run exists to snapshot yet. Start at the ready event so even an immediate open is observed.
         if (!ready.has(wi)) watch(wi, bus.publish(wiTopic, 'wi.ready', data));
-        if (submitted.delete(wi)) wake(`ready:${wi}`, { kind: 'wi.submitted', wi, data });
+        if (submitted.delete(wi)) wake(`ready:${wi}`, { kind: 'wi.submitted', wi, data }, true);
         else if (!ready.has(wi)) wake(`ready:${wi}`, { kind: 'wi.ready', wi, data });
       }
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {

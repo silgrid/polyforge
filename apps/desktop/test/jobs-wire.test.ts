@@ -156,6 +156,21 @@ test('cards and watch carry the running step, in-flight model and context usage'
   assert.deepEqual(workflowSteps(detail), [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }, { name: 'merge', status: 'pending' }]);
 });
 
+test('cards keep the submitted marker and let a running row replace its submitted copy', () => {
+  const cardWith = (job: Record<string, unknown>) => ({ job: { wi, slug: 'work', profile: 'lab', status: 'running', ...job }, goal: '目标' });
+  assert.deepEqual(jobList({ pfPresent: true, cards: [cardWith({ status: 'ready', submitted: 'taking' })] }).jobs,
+    [{ wi, slug: 'work', profile: 'lab', status: 'ready', submitted: 'taking', goal: '目标' }]);
+  assert.deepEqual(jobList({ pfPresent: true, cards: [cardWith({ status: 'ready', submitted: 'waiting' })] }).jobs,
+    [{ wi, slug: 'work', profile: 'lab', status: 'ready', submitted: 'waiting', goal: '目标' }]);
+  assert.deepEqual(jobList({ pfPresent: true, cards: [cardWith({ submitted: 'later' })] }).jobs,
+    [{ wi, slug: 'work', profile: 'lab', status: 'running', goal: '目标' }]);
+  for (const cards of [[cardWith({ status: 'ready', submitted: 'taking' }), cardWith({})],
+    [cardWith({}), cardWith({ status: 'ready', submitted: 'taking' })]]) {
+    assert.deepEqual(jobList({ pfPresent: true, cards }).jobs,
+      [{ wi, slug: 'work', profile: 'lab', status: 'running', goal: '目标' }]);
+  }
+});
+
 test('candidates parse the way pf does: a trailing word of the harness effort set is the effort', () => {
   assert.deepEqual(parseCandidate('claude:claude-opus-5-5:high'), { harness: 'claude', model: 'claude-opus-5-5', effort: 'high' });
   assert.deepEqual(parseCandidate('pi:ollama/llama3:8b'), { harness: 'pi', model: 'ollama/llama3:8b' });

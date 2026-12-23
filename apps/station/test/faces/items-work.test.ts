@@ -348,6 +348,40 @@ test('cards and running read one ops status per Cell and keep its jobs in scope'
   assert.equal(partial.reason, 'other-cell：pf 返回 DAEMON-500：daemon down。');
 });
 
+test('cards carry submitted rows with their marker, dedupe ids and read submitted projects for goals', async t => {
+  const f = await fixture(t);
+  const sub = (id: string, slug: string, extra: Record<string, unknown> = {}) => ({
+    work_item_id: id, slug, project: 'polyforge', submitted_at: '2026-11-29T16:30:00Z', ...extra });
+  await f.replies({
+    'ops status': { json: { queue: {}, jobs: [], submitted: [
+      sub('wi_sub1', 'polyforge#290'), sub('wi_sub2', 'polyforge#291', { waiting_for_slot: true }),
+      sub('wi_sub1', 'polyforge#290'), sub('wi_bad', 'polyforge#292', { profile: 'other' }),
+      sub('wi_foreign', 'web#1', { project: 'web' }),
+    ] } },
+    queue: { json: { items: [
+      { ...row, id: 'wi_sub1', slug: 'polyforge#290', status: 'ready', goal: '接手中的目标' },
+      { ...row, id: 'wi_sub2', slug: 'polyforge#291', status: 'ready', goal: '等空位目标' },
+    ] } },
+  });
+  assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards, [
+    { job: { wi: 'wi_sub1', slug: 'polyforge#290', status: 'ready', profile: 'fixture-cell', project: 'polyforge', submitted: 'taking' },
+      goal: '接手中的目标' },
+    { job: { wi: 'wi_sub2', slug: 'polyforge#291', status: 'ready', profile: 'fixture-cell', project: 'polyforge', submitted: 'waiting' },
+      goal: '等空位目标' },
+  ]);
+  assert.deepEqual(unordered((await f.calls()).filter(argv => argv[0] === 'queue')), unordered(goalQueue('polyforge')));
+  await f.replies({
+    'ops status': { json: { queue: { running: 1, max_concurrent: 2 }, jobs: [
+      { work_item_id: 'wi_sub1', slug: 'polyforge#290', status: 'running' },
+    ], submitted: [sub('wi_sub1', 'polyforge#290')] } },
+    queue: { json: { items: [] } },
+    watch: { json: { known: true, work_item: 'wi_sub1', slug: 'polyforge#290', execution: { workflow_status: 'running', steps: {} } } },
+  });
+  assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards.map(({ job }: any) => job), [
+    { wi: 'wi_sub1', slug: 'polyforge#290', status: 'running', profile: 'fixture-cell', project: 'polyforge' },
+  ]);
+});
+
 test('the queue names the current step of each item this Cell runs', async t => {
   const f = await fixture(t);
   await f.replies({ queue: { json: { items: [{ ...row, id: 'wi_queued', slug: 'polyforge#287', status: 'ready', created_at: '2026-11-29T16:05:00Z' },

@@ -29,7 +29,7 @@ export type HarnessProvider = ((cell: HarnessCell) => Promise<Record<string, cli
 /** Go statusSnapshot: this Cell's GET /status answer (the Host aggregate starts from the default Cell's). */
 export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: boolean, harnesses: HarnessProvider): Promise<cli.StatusResponse> {
   const connection = h.connection(c);
-  const jobs = connection.statusJobs(), running = connection.held().length;
+  const jobs = connection.statusJobs(), running = connection.held().length, submitted = connection.submittedJobs();
   const s: cli.StatusResponse = {
     machine_id: c.cfg.machineID,
     version,
@@ -43,6 +43,7 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
     command_path: c.core.commandPath || c.host.env.PATH || '',
     step_path: c.core.commandPath || c.host.env.PATH || '',
     jobs,
+    ...(submitted.length ? { submitted } : {}),
     queue: { pending: connection.pending(), running, max_concurrent: connection.max(), max_configured: c.core.maxConfigured },
     supervision: supervisionStatus(c),
     reload: reloadStatusSnapshot(c.core),
@@ -70,6 +71,7 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
   const def = h.hubOf(h.registry.resolve('default')); // Go routeTo: DAEMON-404 when the default Cell has no runtime
   const agg = await statusSnapshot(h, def, withHarnesses, h.harnesses);
   agg.jobs = [];
+  delete agg.submitted;
   agg.queue = { ...agg.queue, pending: 0, running: 0, max_concurrent: h.slots.max('job') };
   const tasks: cli.TaskSummary = { running: 0, limit: h.taskSlots.max(), completed: 0, capped: 0, failed: 0, interrupted: 0 };
   agg.tasks = tasks;
@@ -84,6 +86,9 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
     const jobs = connection.statusJobs(), running = connection.held().length;
     for (const j of jobs) j.profile = e.profile;
     agg.jobs.push(...jobs);
+    const submitted = connection.submittedJobs();
+    for (const j of submitted) j.profile = e.profile;
+    if (submitted.length) (agg.submitted ??= []).push(...submitted);
     agg.queue.running += running;
     agg.queue.pending += connection.pending();
     const s = await connection.tasks.summarize();
