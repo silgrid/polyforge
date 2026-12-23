@@ -221,38 +221,47 @@ function rowMeta(row: WorkRow, task: boolean) {
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
 
-/** 「在会话里建」 and 「在会话里聊」: `start` opens the session, `notes` says why none opened or offers the workspaces. */
-function useSessionOpening(open: Props['onFileInSession'], label: string) {
+/**
+ * 「在会话里建」 and 「在会话里聊」: `start` opens the session, `notes` says why none opened or offers the workspaces.
+ * `draft`: the session's first words as they stand when it opens, a workspace picked later included.
+ */
+function useSessionOpening(open: Props['onFileInSession'], label: string, draft: string) {
   const closed = useClosed();
-  const [state, setState] = useState<{ reading?: true; choices?: Workspace[]; project?: string; draft?: string; note?: string }>({});
-  const openAt = (path: string, draft: string) => { setState({}); open?.(path, draft); };
+  const words = useRef(draft);
+  words.current = draft;
+  /** The start being answered; a reset leaves an earlier one unanswered. */
+  const asked = useRef(0);
+  const [state, setState] = useState<{ reading?: true; choices?: Workspace[]; project?: string; note?: string }>({});
+  const openAt = (path: string) => { setState({}); open?.(path, words.current); };
   /**
    * The workspaces of this host that map the AIHub·项目, read now (a binding may have changed since the page read them):
    * none says so and opens nothing, one opens at once, several are offered.
    */
-  async function start(profile: string, project: string, draft: string) {
+  async function start(profile: string, project: string) {
+    const ask = ++asked.current;
+    const gone = () => closed.current || ask !== asked.current;
     setState({ reading: true });
     let found: Workspace[];
     try {
       found = (await readIndex(new AbortController().signal)).workspaces
         .filter(row => row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
     } catch (error) {
-      if (!closed.current) setState({ note: `无法读取这台主机的工作空间：${errorText(error)}` });
+      if (!gone()) setState({ note: `无法读取这台主机的工作空间：${errorText(error)}` });
       return;
     }
-    if (closed.current) return;
+    if (gone()) return;
     if (!found.length) setState({ note: `项目 ${project} 还没有绑定到这台主机的工作空间，请先在「设置 › 工作空间」里绑定，再${label}。` });
-    else if (found.length === 1) openAt(found[0].path, draft);
-    else setState({ choices: found, project, draft });
+    else if (found.length === 1) openAt(found[0].path);
+    else setState({ choices: found, project });
   }
   const notes = <>
     {state.note && <p className="work-create-chat-note" role="alert">{state.note}</p>}
     {state.choices && <div className="work-create-chat-choices" role="group" aria-label="选择在哪个工作空间开会话">
       <p>项目 {state.project} 绑定在这台主机的多个工作空间，选一个开会话：</p>
-      {state.choices.map(row => <Button key={row.path} size="small" title={row.path} onClick={() => openAt(row.path, state.draft!)}>{row.name}</Button>)}
+      {state.choices.map(row => <Button key={row.path} size="small" title={row.path} onClick={() => openAt(row.path)}>{row.name}</Button>)}
     </div>}
   </>;
-  return { start, notes, reading: Boolean(state.reading), reset: () => setState({}) };
+  return { start, notes, reading: Boolean(state.reading), reset: () => { asked.current++; setState({}); } };
 }
 
 function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, catalogs, runView, decide, onFileInSession }: {
@@ -269,10 +278,10 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
   const { read, retry } = useRead(path, readDetail);
   const item = read?.value ?? row;
   useEffect(() => { if (read?.value) onRead(read.value); }, [read?.value]); // eslint-disable-line react-hooks/exhaustive-deps
-  const session = useSessionOpening(onFileInSession, '在会话里聊');
+  const session = useSessionOpening(onFileInSession, '在会话里聊',
+    `请按 ticket-talk 技能和我聊工单 ${item.slug ?? item.id}（AIHub ${item.profile}）：${item.goal}\n先读正文、评论和方案审查，再和我把它聊清楚。\n\n我想说的：`);
   const chat = onFileInSession && <>
-    <Button size="small" disabled={session.reading} onClick={() => void session.start(item.profile, item.project,
-      `请按 ticket-talk 技能和我聊工单 ${item.slug ?? item.id}（AIHub ${item.profile}）：${item.goal}\n先读正文、评论和方案审查，再和我把它聊清楚。\n\n我想说的：`)}>
+    <Button size="small" className="work-prep-chat" disabled={session.reading} onClick={() => void session.start(item.profile, item.project)}>
       {session.reading ? '正在查找工作空间…' : '在会话里聊'}</Button>
     {session.notes}
   </>;
@@ -405,11 +414,12 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
   const close = () => onClose(Boolean(state.unknown));
-  const session = useSessionOpening(onFileInSession && ((path, draft) => { onFileInSession(path, draft); onClose(false); }), '在会话里建');
 
   /** The new session's message box: the project, how the session files the work item, and what the form holds so far. */
   const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 ticket-talk 技能聊清楚再建票；`
     + `建好后给出票号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
+  const session = useSessionOpening(onFileInSession && ((path, draft) => { onFileInSession(path, draft); onClose(false); }), '在会话里建',
+    pair?.project ? opening(pair.project, pair.profile) : '');
   const unknownText = '无法确认工单是否已创建，请核对列表，勿重复创建。';
 
   async function create() {
@@ -448,7 +458,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   return <Dialog title="建工单" onClose={close} onSubmit={() => { if (valid && !locked) void create(); }} footer={<>
     <Button onClick={close}>{state.unknown ? '关闭并刷新列表' : '取消'}</Button>
     {onFileInSession && <Button className="work-create-chat" disabled={pair?.project === undefined || locked || session.reading}
-      onClick={() => { if (pair?.project) void session.start(pair.profile, pair.project, opening(pair.project, pair.profile)); }}>{session.reading ? '正在查找工作空间…' : '在会话里建'}</Button>}
+      onClick={() => { if (pair?.project) void session.start(pair.profile, pair.project); }}>{session.reading ? '正在查找工作空间…' : '在会话里建'}</Button>}
     <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : lane ? '建工单' : '存为草稿'}</Button>
   </>}>
     <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
@@ -528,10 +538,12 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const paged = usePagedRead(path, readListing, rowKey, range.params);
   const read = paged.first;
   const listing = read?.value;
-  /** The opened item as its detail read it since this list was read: the row shows the same status. */
-  const [seen, setSeen] = useState<{ item: WorkRow; listing?: WorkListing }>();
-  const rows = seen && seen.listing === listing ? paged.rows.map(row => rowKey(row) !== rowKey(seen.item) ? row
-    : { ...row, status: seen.item.status, displayStatus: seen.item.displayStatus }) : paged.rows;
+  /** The opened items as their details read them since this list was read: their rows show the same status. */
+  const [seen, setSeen] = useState<{ items: ReadonlyMap<string, WorkRow>; listing?: WorkListing }>();
+  const rows = paged.rows.map(row => {
+    const item = seen?.listing === listing ? seen?.items.get(rowKey(row)) : undefined;
+    return item ? { ...row, status: item.status, displayStatus: item.displayStatus } : row;
+  });
   const partials = paged.partials;
   const retry = paged.retry;
   /** A create may have made the work item: read the list again, and keep a way to read it once more. */
@@ -548,7 +560,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     [row.id, row.slug, row.goal, row.project].some(value => value?.toLocaleLowerCase().includes(search)));
   // The types to pick: the known ones, then any other lane the rows read so far run (a workspace's own lane).
   const typeOptions = [...types, ...[...new Set(rows.map(workType))].filter(value => !types.includes(value)).sort((a, b) => a.localeCompare(b))];
-  const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected ? linked : undefined);
+  const inScope = (row: WorkRow) => (range.option ? [range.option] : range.options).some(({ profile, project }) =>
+    profile === row.profile && (project === undefined || project === row.project));
+  const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected && inScope(linked) ? linked : undefined);
   const detailRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const listPane = useRef<HTMLElement>(null);
@@ -680,7 +694,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
-                {!task && row.brief && <BriefLines brief={row.brief} />}
+                {row.status === 'needs_owner' && row.brief && <BriefLines brief={row.brief} />}
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
               <WorkStatus value={rowStatus(row, task)} />
             </button>
@@ -696,7 +710,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
         {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
           onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide} onFileInSession={onFileInSession}
-          onRead={item => setSeen({ item, listing })}
+          onRead={item => setSeen(last => ({ listing, items: new Map([...(last && last.listing === listing ? last.items : []), [rowKey(item), item]]) }))}
           onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>

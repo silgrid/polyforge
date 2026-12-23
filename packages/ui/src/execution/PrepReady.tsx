@@ -1,20 +1,20 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorText, submitRefusal } from '@polyforge/contract';
 import type { PrepAction, SubmitReply, SubmitStage, TicketBrief, TicketReview, WorkRow } from '@polyforge/contract';
 import { HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
 
-export type PrepTarget = { wi: string; profile: string; workspace?: string };
+type PrepTarget = { wi: string; profile: string; workspace?: string };
 
 /** The one write of a person's decision on a ticket: the host's `POST /api/polyforge/prep`. */
-export function prepRequest({ wi, profile, workspace }: PrepTarget, action: PrepAction, approve = false) {
+function prepRequest({ wi, profile, workspace }: PrepTarget, action: PrepAction, approve = false) {
   return hostJson('/api/polyforge/prep', { method: 'POST', body: {
     wi, profile, ...(workspace ? { workspace } : {}), action, ...(approve ? { approve: true } : {}),
   } });
 }
 
 /** Why a decision wrote nothing: the person may not decide it, or the ticket moved on meanwhile; else the host's own words. */
-export function prepRefusal(error: Error): string {
+function prepRefusal(error: Error): string {
   const status = error instanceof HostError ? error.status : undefined;
   if (status === 403) return '只有工单的报告人、项目维护者或管理员能做这一步，什么都没有改。';
   if (status === 409) return '没有放行：工单可能已经变了，或者主机不允许这一步，原因见下。刷新后再看。';
@@ -24,7 +24,7 @@ export function prepRefusal(error: Error): string {
 type Failure = { error: string; detail?: string; stage?: SubmitStage };
 
 /** A failed confirmation as the page shows it: refused (nothing written) or unknown (it may have been written). */
-export function prepFailure(error: unknown): Failure {
+function prepFailure(error: unknown): Failure {
   return writeRefused(error) ? { error: prepRefusal(error), detail: error.message } : { error: `无法确认是否已记下：${errorText(error)}` };
 }
 
@@ -32,9 +32,27 @@ export function prepFailure(error: unknown): Failure {
 function submitFailure(error: unknown): Failure {
   const refusal = error instanceof HostError ? submitRefusal(error.body) : undefined;
   if (refusal) return { stage: refusal.stage, detail: refusal.reason, error: refusal.stage === 'before_ready'
-    ? '没有开跑，工单没有变。原因见下，处理后可以再点一次。'
-    : '工单已经就绪，但还没跑起来。原因见下，可以再点一次「开跑」。' };
+    ? '没有开跑，工单没有变。原因见下，处理后可以再点一次。' : '没有跑起来，原因见下。' };
   return writeRefused(error) ? prepFailure(error) : { error: `没有收到结果，可能已经开跑：${errorText(error)}。可以再点一次，不会重复开跑。` };
+}
+
+/**
+ * A refused submit in the words of the ticket's status as read after it: someone else may have moved it, and the AIHub
+ * sends a ticket whose predecessor failed back in the write that made it ready.
+ */
+function refusedAs(status: string, stage: SubmitStage): string | undefined {
+  if (status === 'draft') return '没有开跑，工单现在是草稿。原因见下。';
+  if (stage === 'before_ready') return;
+  return status === 'needs_owner' ? '没有跑起来，工单又回到等你确认。原因见下。' : '工单已经就绪，但还没跑起来。原因见下，可以再点一次「开跑」。';
+}
+
+/** Puts the focus a disabled button dropped back into the box when its write failed. */
+function useFocusBack(failed: boolean, item?: WorkRow) {
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (failed && document.activeElement === document.body) box.current?.querySelector<HTMLElement>('button:enabled')?.focus({ preventScroll: true });
+  }, [failed, item]);
+  return box;
 }
 
 /** A decision's failure: the friendly refusal, and the host's original words visible when they say more (e.g. a refused dependency edge). */
@@ -89,32 +107,48 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   item: WorkRow; workspace?: string; chat?: ReactNode; onDecided: (outcome: SubmitOutcome) => void;
 }) {
   const closed = useClosed();
-  const [state, setState] = useState<Partial<Failure> & { sending?: true }>({});
+  // `answered`: the ticket as shown when the answer came; the same object until the page has read it again.
+  const [state, setState] = useState<Partial<Failure> & { sending?: true; accepted?: true; answered?: WorkRow }>({});
+  const shown = useRef(item);
+  shown.current = item;
   const name = item.slug ?? item.id;
+  const reread = state.answered !== item;
+  const failure = state.stage && reread ? { ...state, error: refusedAs(item.status, state.stage) ?? state.error } : state;
+  const box = useFocusBack(Boolean(state.error), item);
+  const hidden = item.status !== 'draft' && item.status !== 'needs_owner'
+    && ((item.displayStatus ?? item.status) !== 'ready' || !item.bundle);
+  useEffect(() => {
+    if (!hidden || !state.stage) return;
+    toast(`${name} 没有开跑：${state.detail}`, { tone: 'error' });
+    setState({});
+  }, [hidden, state, name]);
   async function submit() {
     setState({ sending: true });
     try {
       const { state, queuedReason } = await prepRequest({ wi: item.id, profile: item.profile, workspace }, 'submit', item.approval) as SubmitReply;
       toast(state === 'claimed' ? `${name} 已开跑` : `${name} 已提交，在排队${queuedReason ? `：${queuedReason}` : ''}`);
-      setState({});
+      setState({ accepted: true, answered: shown.current });
       if (!closed.current) onDecided({ state: 'accepted' });
     } catch (error) {
       const failure = submitFailure(error);
       // The page moved to another ticket meanwhile: the reason has no other place to show.
       if (closed.current) return toast(`${name}：${failure.error}${failure.detail ? `（${failure.detail}）` : ''}`, { tone: 'error' });
-      setState(failure);
+      setState({ ...failure, answered: shown.current });
       onDecided({ state: failure.stage ?? 'unknown', reason: failure.detail ?? failure.error });
     }
   }
-  const run = (label: string) => <Button kind="primary" size="small" disabled={Boolean(state.sending)} onClick={() => void submit()}>
-    {state.sending ? '正在提交…' : label}</Button>;
+  const accepted = state.accepted && !reread;
+  const run = (label: string) => <Button kind="primary" size="small" className="work-prep-run" disabled={Boolean(state.sending) || accepted} onClick={() => void submit()}>
+    {state.sending ? '正在提交…' : accepted ? '已提交' : label}</Button>;
   const { review } = item;
 
+  if (hidden) return null;
   if (item.status === 'draft') return <div className="work-callout work-prep-decision" role="group" aria-label="还没聊清楚">
     <strong>还没聊清楚</strong>
     <p>先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。</p>
     {review && (review.verdict === 'revise' || review.verdict === 'reject') && <Review review={review} />}
-    <div className="work-prep-actions">{chat}</div>
+    <div ref={box} className="work-prep-actions">{chat ?? <span>现在还不能新建会话，稍后这里会出现「在会话里聊」。</span>}
+      <PrepFailure state={failure} /></div>
   </div>;
   if (item.status === 'needs_owner') {
     const predecessor = predecessorComment(item);
@@ -126,17 +160,16 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
       {review && <Review review={review} />}
       {!item.bundle && <p>这张票还没有工作流，不能开跑：先在会话里审查一次，审查通过时会绑上。</p>}
       {item.bundle && item.approval && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
-      <div className="work-prep-actions">
+      <div ref={box} className="work-prep-actions">
         {item.bundle && run('确认并开跑')}
         {chat}
-        <PrepFailure state={state} />
+        <PrepFailure state={failure} />
       </div>
     </div>;
   }
-  if ((item.displayStatus ?? item.status) !== 'ready' || !item.bundle) return null;
   return <div className="work-callout work-prep-decision" role="group" aria-label="还没开跑">
     <strong>已经就绪，还没开跑</strong>
-    <div className="work-prep-actions">{run('开跑')}<PrepFailure state={state} /></div>
+    <div ref={box} className="work-prep-actions">{run('开跑')}<PrepFailure state={failure} /></div>
   </div>;
 }
 
@@ -144,22 +177,24 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
 function ReadyButton({ target, label, sendingLabel, done, onReady }: {
   target: PrepTarget; label: string; sendingLabel: string; done: string; onReady: () => void;
 }) {
-  const [state, setState] = useState<Partial<Failure> & { sending?: true }>({});
+  const [state, setState] = useState<Partial<Failure> & { sending?: true; done?: true }>({});
+  const box = useFocusBack(Boolean(state.error));
   async function send() {
     setState({ sending: true });
     try {
       await prepRequest(target, 'confirm');
       toast(done);
-      setState({});
+      setState({ done: true });
       onReady();
     } catch (error) {
       setState(prepFailure(error));
     }
   }
-  return <>
-    <Button kind="primary" size="small" disabled={Boolean(state.sending)} onClick={() => void send()}>{state.sending ? sendingLabel : label}</Button>
+  return <div ref={box} className="work-prep-actions">
+    <Button kind="primary" size="small" disabled={Boolean(state.sending || state.done)} onClick={() => void send()}>
+      {state.sending ? sendingLabel : state.done ? '已确认' : label}</Button>
     <PrepFailure state={state} />
-  </>;
+  </div>;
 }
 
 /**
@@ -173,8 +208,6 @@ export function ReleaseDecision({ wi, profile, workspace, version, onDecided }: 
   return <div className="work-callout work-prep-decision" role="group" aria-label="确认发版">
     <strong>版本 {version} 在等维护者确认发版</strong>
     <p>发版门禁的第 1–5 项已经通过，结论写在正文的「发版门禁」一节。确认时主机会再查一遍，通过后绑定发版工作流、转为就绪，随后开始发版。只有项目维护者或管理员能确认。</p>
-    <div className="work-prep-actions">
-      <ReadyButton target={target} label="确认发版" sendingLabel="正在确认…" done={`已确认发版：版本 ${version} 转为就绪`} onReady={onDecided} />
-    </div>
+    <ReadyButton target={target} label="确认发版" sendingLabel="正在确认…" done={`已确认发版：版本 ${version} 转为就绪`} onReady={onDecided} />
   </div>;
 }

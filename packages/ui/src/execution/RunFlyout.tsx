@@ -120,8 +120,8 @@ function AnalysisDetail({ card, onDecided, onOpenWorkItem }: {
       : !item ? <p className="run-error" role="alert">无法读取工单：{read.error}</p>
       : <>
         <PrepDecision item={item} workspace={card.workspace} onDecided={({ state, reason }) => {
-          // A ready ticket has no card, so this detail closes with it: the toast keeps the reason.
-          if (state === 'after_ready') toast(`${cardLine} 已就绪，还没跑起来：${reason}。可到工单页点「开跑」重试。`, { tone: 'error', durationMs: 12_000 });
+          // The ticket's card may be gone, and this detail with it: the toast keeps the reason.
+          if (state === 'after_ready') toast(`${cardLine} 没有跑起来，可到工单页查看并重试：${reason}`, { tone: 'error', durationMs: 12_000 });
           if (state === 'after_ready' || state === 'accepted') onDecided();
         }} />
         <details className="run-section run-analysis-fold">

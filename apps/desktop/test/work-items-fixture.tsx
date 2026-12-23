@@ -108,7 +108,7 @@ function Fixture() {
     <div className="shell-main"><div className="shell-center">
       {view === 'work' && <WorkItemsView onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
         connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} decide={decide} lanes={availableLanes} projectSettings={projectSettings}
-        workspaceRevision={revision} onFileInSession={(cwd, draft) => setSession(JSON.stringify([cwd, draft]))} />}
+        workspaceRevision={revision} onFileInSession={query.get('chat') === 'none' ? undefined : (cwd, draft) => setSession(JSON.stringify([cwd, draft]))} />}
       {view === 'memory' && <MemoryView icon={Icon} target="当前会话" scope={scope} sessionWorkspace={scope.workspace}
         onToggleReference={() => undefined} />}
       {view === 'session' && <h1>会话</h1>}

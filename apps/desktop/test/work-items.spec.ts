@@ -137,7 +137,8 @@ async function mock(page: Page, options: {
   /** wi_291 has no three-line brief (the confirmation shows its title). */
   noBrief?: boolean; longBrief?: boolean;
   /** The host's refusals of the next prep writes, in order; `after_ready` leaves the ticket ready. */
-  prepRefusals?: { status?: number; error: string; stage?: 'before_ready' | 'after_ready' }[];
+  prepRefusals?: { status?: number; error: string; stage?: 'before_ready' | 'after_ready';
+    /** The ticket's status after it, when not the stage's own. */ left?: string }[];
   /** The next prep writes wait for this before the host answers. */
   prepGate?: Promise<void>;
   /** An accepted submit waits with this reason; default: taken at once. */
@@ -252,6 +253,7 @@ async function mock(page: Page, options: {
       const refusal = options.prepRefusals?.shift();
       if (refusal) {
         if (row && refusal.stage === 'after_ready') row.status = 'ready';
+        if (row && refusal.left) row.status = refusal.left;
         return send({ ok: false, outcome: 'refused', error: refusal.error, ...(refusal.stage ? { stage: refusal.stage } : {}) }, refusal.status ?? 409);
       }
       if (input.wi === 'wi_293' && options.version === 'refused') {
@@ -1324,6 +1326,156 @@ test('App 把确认区接进工单页：三句说明、提交和「在会话里�
   await expect(waiting(page).getByRole('button', { name: '在会话里聊' })).toBeVisible();
   await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
   await expect.poll(() => preps).toEqual([submitted]);
+});
+
+/** Holds the ticket's next detail reads until the gate opens. */
+async function holdDetail(page: Page, id: string) {
+  const gate = Promise.withResolvers<void>();
+  await page.route(`**/api/polyforge/work-items/${id}?*`, async route => { await gate.promise; await route.fallback(); });
+  return gate;
+}
+
+test('提交被接受后，重读完成之前不能再点一次', async ({ page }) => {
+  const { preps } = await mock(page, { prep: 'human' });
+  await openTicket(page);
+  await expect(waiting(page)).toBeVisible();
+  const gate = await holdDetail(page, 'wi_291');
+  await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
+  await expect(page.getByText('polyforge#291 已开跑')).toBeVisible();
+  await expect(waiting(page).locator('.work-prep-run')).toBeDisabled();
+  await expect(waiting(page).locator('.work-prep-run')).toHaveText('已提交');
+  gate.resolve();
+  await expect(waiting(page)).toHaveCount(0);
+  expect(preps).toEqual([submitted]);
+});
+
+test('提交被接受后重读失败，按钮也不恢复', async ({ page }) => {
+  await mock(page, { prep: 'human' });
+  await openTicket(page);
+  await expect(waiting(page)).toBeVisible();
+  await page.route('**/api/polyforge/work-items/wi_291?*', route => route.fulfill({ status: 503, json: { error: '主机正忙。' } }));
+  await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
+  await expect(detail(page)).toContainText('主机正忙。');
+  await expect(waiting(page).locator('.desktop-button[data-kind="primary"]')).toBeDisabled();
+});
+
+test('「确认发版」被接受后，重读完成之前不能再点一次', async ({ page }) => {
+  const { preps } = await mock(page, { version: 'ok' });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#293/ }).click();
+  const release = detail(page).getByRole('group', { name: '确认发版' });
+  await expect(release).toBeVisible();
+  const gate = await holdDetail(page, 'wi_293');
+  await release.getByRole('button', { name: '确认发版' }).click();
+  await expect(page.getByText('已确认发版：版本 v2 转为就绪')).toBeVisible();
+  await expect(release.getByRole('button')).toBeDisabled();
+  gate.resolve();
+  await expect(release).toHaveCount(0);
+  expect(preps).toHaveLength(1);
+});
+
+test('换到别的项目或工作空间，打开的详情就关掉', async ({ page }) => {
+  await mock(page, { prep: 'human' });
+  await openTicket(page);
+  await expect(waiting(page)).toBeVisible();
+  await pickScope(page, 'lab.sandbox');
+  await expect(detail(page)).toHaveText('从左侧选择一张工单。');
+  await openTicket(page);
+  await pickScope(page, 'public.web');
+  await expect(detail(page)).toHaveText('从左侧选择一张工单。');
+});
+
+test('「在会话里建」选工作空间时又改了字，新会话带的是改过的字', async ({ page }) => {
+  await mock(page, { create: 'ok' });
+  await page.route('**/api/workspaces', route => route.fulfill({ json: { ...index,
+    workspaces: [index.workspaces[0], { ...index.workspaces[0], path: '/workspace/two', name: 'two' }] } }));
+  await page.goto(url);
+  const dialog = await openCreate(page);
+  await dialog.getByRole('textbox', { name: '标题' }).fill('旧标题');
+  await dialog.getByRole('button', { name: '在会话里建' }).click();
+  await expect(dialog.getByRole('group', { name: '选择在哪个工作空间开会话' })).toBeVisible();
+  await dialog.getByRole('textbox', { name: '标题' }).fill('新标题');
+  await dialog.getByRole('textbox', { name: '目标' }).fill('后来写的目标');
+  await dialog.getByRole('button', { name: 'two', exact: true }).click();
+  const opened = page.getByRole('status', { name: '新会话' });
+  await expect(opened).toContainText('/workspace/two');
+  await expect(opened).toContainText('新标题\\n后来写的目标');
+  await expect(opened).not.toContainText('旧标题');
+});
+
+test('被拒时票已被别人退回草稿：草稿框里写明原因', async ({ page }) => {
+  await mock(page, { prep: 'human', prepRefusals: [{ stage: 'before_ready', error: 'STATUS_CHANGED: 票已被改过', left: 'draft' }] });
+  await openTicket(page);
+  await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
+  const draft = detail(page).getByRole('group', { name: '还没聊清楚' });
+  await expect(draft).toContainText('没有开跑，工单现在是草稿。原因见下。');
+  await expect(draft.locator('.work-prep-ready-original')).toHaveText('STATUS_CHANGED: 票已被改过');
+});
+
+test('被拒时票已不用确认（例如被取消）：原因用提示说出来', async ({ page }) => {
+  await mock(page, { prep: 'human', prepRefusals: [{ stage: 'before_ready', error: '票已取消', left: 'canceled' }] });
+  await openTicket(page);
+  await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
+  await expect(page.getByText('polyforge#291 没有开跑：票已取消')).toBeVisible();
+  await expect(waiting(page)).toHaveCount(0);
+});
+
+test('前置票失败的票转就绪后又被退回：说明又回到等你确认，不叫人点没有的「开跑」', async ({ page }) => {
+  await mock(page, { prep: 'human', prepRefusals: [{ stage: 'after_ready', error: 'polyforge#291 was not submitted', left: 'needs_owner' }] });
+  await openTicket(page);
+  await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
+  await expect(waiting(page)).toContainText('没有跑起来，工单又回到等你确认。原因见下。');
+  await expect(waiting(page).locator('.work-prep-ready-original')).toHaveText('polyforge#291 was not submitted');
+  await expect(waiting(page)).not.toContainText('已经就绪');
+  await expect(waiting(page).getByRole('button', { name: '确认并开跑' })).toBeEnabled();
+});
+
+test('打开别的票以后，刚提交的那一行仍是新状态，也不再显示三句说明', async ({ page }) => {
+  await mock(page, { prep: 'human' });
+  await openTicket(page);
+  await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
+  const row = list(page).getByRole('button', { name: /#291/ });
+  await expect(row.locator('.work-status')).toHaveText('运行中');
+  await expect(row).not.toContainText('做什么：');
+  await list(page).getByRole('button', { name: /#284/ }).click();
+  await expect(detail(page).getByRole('group', { name: '还没聊清楚' })).toBeVisible();
+  await expect(row.locator('.work-status')).toHaveText('运行中');
+});
+
+test('键盘提交被拒后，焦点回到能重试的按钮', async ({ page }) => {
+  await mock(page, { prep: 'human', prepRefusals: [{ stage: 'before_ready', error: '验收缺命令' }, { stage: 'after_ready', error: '引擎没起来' }] });
+  await openTicket(page);
+  const confirm = waiting(page).getByRole('button', { name: '确认并开跑' });
+  await confirm.focus();
+  await page.keyboard.press('Enter');
+  await expect(waiting(page)).toContainText('验收缺命令');
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(detail(page).getByRole('group', { name: '还没开跑' }).getByRole('button', { name: '开跑', exact: true })).toBeFocused();
+});
+
+test('手机上「确认并开跑」「开跑」「在会话里聊」都有 44px 高', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await mock(page, { prep: 'human', prepRefusals: [{ stage: 'after_ready', error: '引擎没起来' }] });
+  await openTicket(page);
+  const height = async (name: string) => (await detail(page).getByRole('button', { name, exact: true }).boundingBox())!.height;
+  await expect(waiting(page)).toBeVisible();
+  expect(await height('确认并开跑')).toBe(44);
+  expect(await height('在会话里聊')).toBe(44);
+  await waiting(page).getByRole('button', { name: '确认并开跑' }).tap();
+  await expect(detail(page).getByRole('group', { name: '还没开跑' })).toBeVisible();
+  expect(await height('开跑')).toBe(44);
+  await context.close();
+});
+
+test('不能新建会话时，草稿写明为什么没有「在会话里聊」', async ({ page }) => {
+  await mock(page, { prep: 'human', prepStatus: 'draft', review: null });
+  await page.goto(`${url}?chat=none`);
+  await list(page).getByRole('button', { name: /#291/ }).click();
+  const draft = detail(page).getByRole('group', { name: '还没聊清楚' });
+  await expect(draft).toContainText('现在还不能新建会话，稍后这里会出现「在会话里聊」。');
+  await expect(draft.getByRole('button')).toHaveCount(0);
 });
 
 test('前置被搁置：列表行带标记，详情写明是哪张前置工单在等人', async ({ page }) => {

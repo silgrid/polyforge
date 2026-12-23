@@ -364,7 +364,7 @@ test('a submit refused after the ticket turned ready closes the card\'s detail a
   await openPane(page, { prepRefusal: '前置票 polyforge#479 还没完成' });
   await pane(page).getByRole('button', { name: /^polyforge#480/ }).click();
   await page.getByRole('dialog', { name: '确认详情 polyforge#480' }).getByRole('button', { name: '确认并开跑' }).click();
-  await expect(page.getByText('polyforge#480 已就绪，还没跑起来：前置票 polyforge#479 还没完成。可到工单页点「开跑」重试。')).toBeVisible();
+  await expect(page.getByText('polyforge#480 没有跑起来，可到工单页查看并重试：前置票 polyforge#479 还没完成')).toBeVisible();
   await expect(page.getByRole('dialog', { name: '确认详情 polyforge#480' })).toHaveCount(0);
   await expect(pane(page).getByRole('button', { name: /^polyforge#480/ })).toHaveCount(0);
 });
