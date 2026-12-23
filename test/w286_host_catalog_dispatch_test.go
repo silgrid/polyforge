@@ -14,8 +14,6 @@ func TestHostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	inst := newV1Install(t)
 	const a, b = "pi:fixture/w286-default-a", "pi:fixture/w286-default-b"
 	d := newSessionDaemon(t, inst, optHostChain(a))
-	// Task models must never enter the step rotation.
-	setFixtureProject(t, d, taskModels("pi:fixture/w286-mid-a"))
 	cfg := d.configPath()
 	wi := w113NewWI(t, inst, "e2e", "host chain reload during fix", []map[string]any{
 		{"do": "envelope", "id": "fix", "ms": 12000, "crash": "before"},

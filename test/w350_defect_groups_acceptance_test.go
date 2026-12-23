@@ -284,7 +284,7 @@ func taskModelHost(t *testing.T, def, alpha *v1Install, wsAlpha string) *w348Hos
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 4, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
-	fixtureProjectSettings(t, alpha, "e2e", map[string]any{"task": map[string]any{"models": []string{"pi:e2e"}}})
+	h.patch("host", map[string]any{"default_models": []string{"pi:fixture/e2e"}})
 	return h
 }
 

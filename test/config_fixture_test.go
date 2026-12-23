@@ -182,10 +182,6 @@ func stepModels(step string, models ...string) map[string]any {
 	return w079Steps(map[string]any{step: w079Models(models...)})
 }
 
-func taskModels(models ...string) map[string]any {
-	return map[string]any{"task": w079Models(models...)}
-}
-
 // Malformed input must reach the reader under test, not fail in the writer first.
 func fixtureRawConfig(t *testing.T, path, body string) string {
 	t.Helper()

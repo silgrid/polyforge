@@ -51,8 +51,8 @@ func w167Daemon(t *testing.T, inst *v1Install, apiKey string) *w167Rig {
 	if apiKey != "" {
 		opts = append(opts, optAPIKey(apiKey))
 	}
+	opts = append(opts, optHostChain("pi:w167/m"))
 	d := newV1Daemon(t, inst, opts...)
-	setFixtureProject(t, d, taskModels("pi:w167/m"))
 	d.start()
 	return &w167Rig{inst: inst, d: d}
 }

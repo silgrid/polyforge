@@ -110,11 +110,8 @@ func pf246Create(t *testing.T, inst *v1Install, d *v1Daemon, goal, content strin
 
 func TestTwoStationsOneAnalysisRound(t *testing.T) {
 	inst := newV1Install(t)
-	dA := newV1Daemon(t, inst, optMachineID("m-a"))
-	dB := newV1Daemon(t, inst, optMachineID("m-b"))
-	for _, d := range []*v1Daemon{dA, dB} {
-		setFixtureProject(t, d, taskModels(w286AnalysisModel))
-	}
+	dA := newV1Daemon(t, inst, optMachineID("m-a"), optHostChain(w286AnalysisModel))
+	dB := newV1Daemon(t, inst, optMachineID("m-b"), optHostChain(w286AnalysisModel))
 	tag := strconv.FormatInt(time.Now().UnixNano(), 36)
 	hold := filepath.Join(t.TempDir(), "release-the-analyses")
 	plan, err := json.Marshal(map[string]any{
