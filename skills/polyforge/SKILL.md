@@ -58,7 +58,7 @@ zero copying. Antigravity supports interactive sessions, Steps and the butler;
 one-shot tasks are not offered there. A Bundle switch swaps it;
 the next harness session loads it. The station registers no hook and
 loads no extension from it: nothing runs when a session starts. There is
-no executor skill: the project butler opens the ticket, and its **ticket butler** reads the
+no executor skill: the host claims a submitted ticket, and its **ticket butler** reads the
 frozen lane and directs the run through the station. A user harness does not run the lane. In a chat, submit the
 intent, observe progress and relay questions and the owner's answers.
 
@@ -182,7 +182,7 @@ release, registration (the sections above); it hardcodes no project.
 ## Human decisions: the work item view
 
 The execution plane never wakes a session just because it once submitted a
-ticket. Events wake the project butler, not an arbitrary chat. Every human decision — a
+ticket. Events wake the ticket's butler, not an arbitrary chat. Every human decision — a
 question to answer or a gate to pass, a failed / blocked / completed /
 canceled workflow, a step judged dead, candidates exhausted — is the
 human's, and the host page's work item view is where the human sees and

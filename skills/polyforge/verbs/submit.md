@@ -1,7 +1,7 @@
 # submit — submit a work item for execution on this machine
 
-Ask this host's project butler to start one work item. Use `pf queue --ready`
-to inspect available work. Submission is not proof of a completed claim.
+Have this host claim one work item and start its ticket butler. Use `pf queue
+--ready` to inspect available work. Submission is not proof of a completed claim.
 
 ## Triggers
 
@@ -162,25 +162,23 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
 
 ## Success
 
-`pf submit` answers the claim's verdict. When this machine has a free
-execution slot, the daemon claims the work item at aihub before it answers;
-otherwise the entry waits on the daemon's queue and the answer says so.
-Either way the first line is `submitted <slug> (accepted by the local
-daemon)` — the daemon holds the work item.
+The host checks the ticket, writes the submission down (a restart does not lose
+it), starts it and answers without waiting for the claim. Three lines:
 
-- **Claimed** (a slot was free): the placement line follows —
-  `placement: claimed by machine <machine_id>, capsule <capsule_path>` —
-  the machine that holds the claim and the workspace / capsule landing path
-  the work item occupies. It is printed only once aihub has answered the
-  claim (the capsule clone may still be under way). A placement the daemon
-  could not resolve prints nothing beyond the acceptance line.
-- **Queued** (every slot is busy, aihub could not be reached, or the daemon
-  is shutting down): instead of the placement line, ``queued: <reason> —
-  nothing is claimed yet; follow it, and any later refusal, with
-  `pf watch <id>` ``. Nothing is claimed: the dispatcher claims it when a
-  slot frees (priority-desc against the machine's concurrency cap). A
-  refusal at that later claim is recorded as the work item's
-  `submit_rejected` event — `pf watch <id>` shows it.
+- `submitted <slug> (accepted by the local daemon)`;
+- `queued for machine <machine_id>, capsule <capsule_path>`: where it will run;
+- ``queued: <reason> — nothing is claimed yet; follow it, and any later refusal,
+  with `pf watch <id>` ``. The reason is `starting on this host` when it starts
+  now, `waiting for a free execution slot` when every slot is busy, else what it
+  waits for.
+
+From then on a hold by another ticket, an unreachable AIHub or a paused host
+only makes it wait: the host tries again by itself, at least every minute, and
+the card shows the reason. A start that fails shows 「没跑起来：<reason>」 with 「重试」 on the
+card. When the claim itself was refused the ticket is still `ready`, and after
+the cause is fixed `pf submit <id>` starts it as well; when the claim went through
+and a later part failed (a clone, say), this host holds the ticket and 「重试」 or a
+restart of the host goes on with the same claim.
 
 When the mapped workspace lacks a git clone under
 `<workspace>/.repo/<name>` for a repo the claim will clone, a warning
@@ -189,12 +187,10 @@ repo(s) <names> — the claim clones fresh`): the submit is still
 accepted — the claim clones fresh, no override flag exists.
 
 `--json`: the raw answer, with the fields `accepted`, `work_item_id`,
-`state` (`claimed` or `queued`), `queued_reason` (on `queued` only),
-`machine_id`, `capsule_path` and `missing_repos`. `machine_id` +
-`capsule_path` are present only when `state` is `claimed` and the
-placement is known; `missing_repos` is absent when every clone is present.
+`state` (`queued`), `queued_reason`, `machine_id`, `capsule_path` and
+`missing_repos` (empty when every clone is present).
 
-Relay the placement or `queued:` line and any missing-clone warning to the
+Relay the `queued` lines and any missing-clone warning to the
 owner, word for word. A warning the precheck above did not predict: tell the owner
 `pf pause <id>` / `pf cancel <id>` can stop the work item before it
 invests work.
@@ -219,7 +215,6 @@ came back on the spot or at a later claim.
 | `DAEMON-409` | The work item is already active or queued on this daemon, or a `pf wrap` / `pf pause` landed while this submit's claim was materializing | Wait for the running attempt; after a wrap or pause, `pf watch <id> --once` shows where it stands. |
 | `DAEMON-409` `execution is disabled on this Cell: <reason>` | This Cell's execution is closed — the reason names why: no `[workspace]` mapping (`no workspace configured …`), or its last workspace was removed while the submit was on its way (exit 1; nothing was claimed or kept queued) | Nothing was submitted. Relay the reason and its fix as it reads (add the mapping and reload); `pf doctor` checks the mapping. Submit again once the Cell admits work; queries, cancel and running work go on meanwhile. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |
-| (exit 0) `queued: aihub could not be reached; …` | The hub could not be reached when the daemon went to claim (transient) | Nothing was claimed yet; the entry stays queued in the daemon and is retried with backoff (1s doubling to 30s). Check aihub reachability; `pf watch <id> --once` shows it once claimed, or the `submit_rejected` event if the claim is later refused. |
 | `CORE-409` `DEPENDENCY_BLOCKED` | aihub refused the claim: a blocker of the work item (an `--after` edge, or a child of a bundle-bound parent — `waiting_for` entries with `via: "child"`) is not merged yet (exit 1). The message reads `<slug> was not submitted — aihub refused the claim; nothing stays queued: …; waiting for <blocker> (<status>) — wait until the blocker is merged (done), then pf submit <slug> again, or remove the edge: pf file dep rm <blocker> <slug>`; when it waits for a child the guidance follows each entry's via: `…, or detach the child: pf file edit <child> --parent ""` (with the edge clause too only when an edge is also unfinished) | Nothing was submitted or kept queued. Tell the user which blocker or child it waits for and its status; submit again once it is done, or — only if the owner says the dependency is wrong — `pf file dep rm <blocker> <id>` for an edge, or — only if the owner says the child no longer belongs to it — `pf file edit <child> --parent ""` for a child, then submit. If you promised the owner to submit again once it is done, how you learn the blocker is done is SKILL.md's follow-up rule (`Rules for you`, rule 4) — a monitor may run `pf submit` only with the owner's prior approval for that exact action. |
 | `CORE-4xx` (other) | aihub refused the claim for another reason, e.g. `NOT_CLAIMABLE` / `ALREADY_HELD` (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: <aihub's detail>`) | Nothing was submitted or kept queued; relay aihub's reason. Another session holding it: see the recovery section below. |
 | `CORE-403` `PROJECT_DEACTIVATED` | aihub refused the claim: the work item's project is deactivated (read-only on the server) | Nothing was submitted or kept queued; the refusal names the project and the restore command (Settings › AIHub › Projects, a maintainer or an admin). Restore first, then submit again. |
@@ -273,7 +268,7 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 - A ticket canceled before any claim took its chain leaves the staged copy
   in the daemon's data dir; `pf doctor --prune-capsules` removes it once the
   ticket is terminal past the retention (the doctor's `capsule retention` row).
-- On a team AIHub another machine's butler can claim the ticket once its
+- On a team AIHub another machine can claim the ticket once its
   lane is bound — in the moment before this command's claim, and for as long
   as that claim waits on the queue (the answer `queued: …`, no free slot):
   the ticket then sits at AIHub `ready` and bound. That machine starts it from

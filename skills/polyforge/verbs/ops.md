@@ -47,7 +47,7 @@ secret no longer matches). Before resubmitting, inspect `pf queue`:
 `## 分析` section, and `needs_owner` calls for the owner's decision.
 Use `pf submit <wi>` on the intended host when ready. The butler resumes
 from the recovered capsule. Nothing returns a silent host's work item by
-itself: a person (or the butler) runs `pf ops end-session` for it. Failures: `AUTH-403`
+itself: a person runs `pf ops end-session` for it. Failures: `AUTH-403`
 (not admin/maintainer nor the holding machine's operator), `CORE-409` (`NOT_HELD`: not running/paused, nothing to
 end), `CORE-410` (terminal).
 

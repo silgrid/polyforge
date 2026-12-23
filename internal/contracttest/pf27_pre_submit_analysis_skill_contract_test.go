@@ -100,9 +100,11 @@ func TestPlanReviewTextContract(t *testing.T) {
 	}
 }
 
-// pf27Retired matches what went with the host's own preparation. The classes
-// keep this file out of a plain search for the same words.
-var pf27Retired = regexp.MustCompile(`suggest[-]lane|allow-no[-]analysis|analysis[ ](?:redo|answer)|历次[分]析|由分析[建]议|待人[回]答|免[分]析|分析待[确]认|analysis[_]unconfirmed|pf task[ ]queue`)
+// pf27Retired matches what went with the host's own preparation and with the
+// project's own butler session. The classes keep this file out of a plain search
+// for the same words.
+var pf27Retired = regexp.MustCompile(`suggest[-]lane|allow-no[-]analysis|analysis[ ](?:redo|answer)|历次[分]析|由分析[建]议|待人[回]答|免[分]析|分析待[确]认|analysis[_]unconfirmed|pf task[ ]queue` +
+	`|(?i:project[ -]butler)|项目[管]家|等管家[验]收|--[a]ccept(?:[^a-z-]|$)|--role ticket[-]butler|butler[.]project|--idem(?:[^a-z]|$)`)
 
 func TestRetiredPreparationIsNotTaught(t *testing.T) {
 	for _, dir := range []string{"skills", "workflows", "docs"} {

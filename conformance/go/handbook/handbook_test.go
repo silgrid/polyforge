@@ -22,9 +22,6 @@ var butlerHandbooks = []handbookSpec{
 	{file: "common.md", name: "butler-common", sections: []string{
 		"必须交给人的", "查资料只取需要的部分", "「待你确认」的写法", "交接文档", "工具出问题时", "硬规矩",
 	}},
-	{file: "project.md", name: "butler-project", sections: []string{
-		"你是谁", "只管运行期",
-	}},
 	{file: "ticket.md", name: "butler-ticket", sections: []string{
 		"每次醒来", "你自己能做的", "收尾",
 	}},
@@ -161,13 +158,6 @@ func TestButlerHandbookFormat(t *testing.T) {
 			if strings.Join(handover, "|") != strings.Join(butlerHandoverSections, "|") {
 				t.Errorf("%s handover template headings = %q, want %q", path, handover, butlerHandoverSections)
 			}
-		case "project.md":
-			mustMention(t, path, butlerSection(t, path, bodies, "只管运行期"), "只管运行期",
-				"pf file followup list --project <项目> --state unclaimed",
-				"followup_cleanup=yes",
-				"满 10 条",
-				"不替用户确认",
-				"用户取消了就不再为这些条目建票")
 		case "ticket.md":
 			mustMention(t, path, butlerSection(t, path, bodies, "你自己能做的"), "你自己能做的",
 				"领", "退回", "已定范围", "重试一次", "额度",
@@ -175,7 +165,7 @@ func TestButlerHandbookFormat(t *testing.T) {
 				"每次决定都用 decide", "引用相关证据号", "--per-owner", "按台账序号写工单评论", "断线自动补写", "不要再发一份",
 				"member.failed", "转正", "--resume")
 			mustMention(t, path, butlerSection(t, path, bodies, "每次醒来"), "每次醒来",
-				"LANE.md 全文", "按当前车道正文", "不重复之前的决定")
+				"LANE.md 全文", "按当前车道正文", "不重复之前的决定", "run.stuck", "先等等")
 			mustMention(t, path, butlerSection(t, path, bodies, "收尾"), "收尾",
 				"pf file followup list --project <项目> --state unclaimed",
 				"pf queue --project <项目> --attr followup_cleanup=yes --limit 1",
@@ -193,7 +183,10 @@ func TestButlerHandbookFormat(t *testing.T) {
 				"不写验收",
 				"重查一次台账并再试一次",
 				"不替用户确认",
-				"用户取消了就不再为这些条目建票")
+				"用户取消了就不再为这些条目建票",
+				"取全部分页",
+				"列过的编号不计数",
+				"--done --why", "完成检查没过", "不能放行", "--per-owner <消息号>")
 		}
 	}
 	entries, err := os.ReadDir(handbookDir)

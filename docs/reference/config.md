@@ -162,17 +162,16 @@ Project settings live on the AIHub project, shared by every host:
 Settings › AIHub › 项目 (or `GET`/`PUT /api/projects/{hub}/{project}/settings`
 on the station, forwarded to AIHub with `expected_rev`). The host reads them
 through the AIHub client and validates them with `parseProjectSettings`;
-an unreachable AIHub or invalid settings is `DAEMON-414`, and the butler
-keeps its last in-memory values.
+an unreachable AIHub or invalid settings is `DAEMON-414`: the project claims
+no ticket until they read again, and the log names an invalid key.
 
 | Key | Meaning |
 | --- | --- |
 | `default_workflow` | Workflow bound to a ticket that names none when its plan review passes or is waived (`pf file review`). A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
-| `butler.auto_run` | Whether ready tickets start automatically on this project. |
-| `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The lane's ready-filing permission is still a repository rule. |
-| `butler.project.models` | Candidate chain for the project butler, falling back to `host.default_models`, then Pi. |
-| `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `butler.project.models`, then `host.default_models`, and Pi. |
+| `butler.auto_run` | Whether ready tickets start automatically on this project. Off, only submitted ones start. |
+| `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The host runs `count` on that interval, on the user's primary machine only, and files a `ready` ticket when it reaches `min`. The lane must be listed in the repository's [`.polyforge/butler.conf`](#polyforgebutlerconf--the-lanes-a-filing-rule-files-ready). |
+| `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `host.default_models`, then Pi. A change applies to the next ticket and to a butler restarted by hand; an open conversation keeps its model. |
 | `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow. Use `verify` for develop and epic verification. |
 | `workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane. |
 | `workflows.<lane>.step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
@@ -221,10 +220,8 @@ Antigravity candidates are
 `gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
 candidates. A step uses its own AIHub project
 `workflows.<lane>.step.<id>.models` for the ticket's workflow, otherwise
-`host.default_models`. A project's butler uses `butler.project.models`,
-otherwise `host.default_models`, otherwise the Pi default model. A ticket
-butler uses `butler.ticket.models`, otherwise `butler.project.models`,
-otherwise `host.default_models`, and Pi. An explicitly empty chain is kept
+`host.default_models`. A ticket butler uses `butler.ticket.models`, otherwise
+`host.default_models`, otherwise the Pi default model. An explicitly empty chain is kept
 and does not fall back to the next chain; when it ends empty, the butler uses
 the Pi default model.
 
@@ -548,20 +545,20 @@ step's result).
 Being on the branch it is read from, the setting changes the way any
 change there does, by a landing a maintainer lets through.
 
-## `.polyforge/butler.conf` — the lanes the butler files ready
+## `.polyforge/butler.conf` — the lanes a filing rule files ready
 
-Read by `pf file create --ready` when pf runs as the butler
-(`PF_ACTOR=butler`), from the working tree of every clone of the project
-under the workspace's `.repo/`. A work item on a listed lane is filed
-`ready` with no person's approval; on any other lane the butler files a
-draft a person approves.
+Read by the host when a filing rule of the project (`butler.file`) is due,
+from the working tree of every clone of the project under the workspace's
+`.repo/`. A rule on a listed lane files its work item `ready` with no person's
+approval; a rule on any other lane files nothing and the host logs why. No
+ticket butler files a ready work item, on any lane.
 
 | Key | Value |
 |---|---|
-| `ready_lanes=` | comma-separated lane names; several lines and several repositories add up. Nothing declared: the butler files nothing `ready` |
+| `ready_lanes=` | comma-separated lane names; several lines and several repositories add up. Nothing declared: no rule files anything |
 
 `#` lines and blank lines are ignored, and so is any other key. The check
-is a guard against the butler's slips, not a boundary: AIHub files a
+is a guard against slips, not a boundary: AIHub files a
 `butler` create `ready` on any lane.
 
 ## `.polyforge/envs/<name>.json` — environment declarations

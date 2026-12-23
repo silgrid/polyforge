@@ -95,7 +95,7 @@ test relaxed so it no longer catches what it caught is `regression`).
 The review handoff gives a verdict and the evidence behind each finding; a
 rejection returns to build, and no fixup step exists. When the lane ends,
 the ticket butler writes the wrap report and follow-ups and runs
-`pf run wrap`; the project butler does not run it again.
+`pf run wrap`, then decides `--done`, which the engine checks first.
 
 **Merge-review checklist**:
 

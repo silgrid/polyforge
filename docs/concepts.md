@@ -2,9 +2,9 @@
 
 Start with a **work item**: what result do you want, and how will you
 recognize it? Choose a **lane** for the work and submit it from the host
-that should run it. Its **project butler** starts a **ticket butler** for the
-ticket; the ticket butler follows the lane, opens sessions and records
-decisions, and the project butler checks the deliverables before closing it.
+that should run it. The host claims it and starts a **ticket butler**, which
+follows the lane, opens sessions and records decisions; the engine checks what
+a finished run must have before the ticket closes.
 You can inspect the evidence or answer a question without having to keep your
 original chat open.
 
@@ -83,23 +83,26 @@ lists the steps and what each owes. The body tells the butler when to
 proceed, go back or ask. In the workflow editor, the main path follows
 list order; `back` draws return arrows, not mandatory transitions.
 
-The **project butler** is one AI session per project on a connection. It
-opens tickets, starts a **ticket butler** for each open ticket, and checks the
-deliverables when the ticket asks for acceptance; the **ticket butler** is one
-AI session per open ticket (active, or parked without being returned to draft)
-and handles that ticket's steps, handoffs, questions, messages and recovery.
+No AI decides which ticket starts. For each project mapped on a host a
+program reads the ready queue, claims and opens the submitted tickets (every
+claimable one when the project starts ready tickets automatically), files the
+scheduled ones and reminds the owner of a ticket nobody claims. The **ticket
+butler** is one AI session per open ticket (active, or parked without being
+returned to draft); it starts by itself when the run opens and handles that
+ticket's steps, handoffs, questions, messages and recovery.
 A **tool** does a defined operation such as synchronizing a branch. The
 **guard** serializes updates, checks the expected step and round, limits
 rework, and owns the locks and capacity. It does not decide whether a review
 is persuasive. The step id `butler` is reserved: it names the ticket butler's
 fixed address in the ticket's address book, alongside every session step's
-own fixed `agent:<UUID>@localhost` address. A ticket that completes asks for
-acceptance (`--accept`); before that the ticket butler closes the run itself —
-writes the wrap report and follow-ups, runs `pf run wrap` once (which marks
-the ticket `wrapping` before writing the ledger) — and then the project butler
-checks the deliverables and decides `--done`, or returns it with
-`--rework --note`. Finished ticket sessions are archived and can be opened
-read-only.
+own fixed `agent:<UUID>@localhost` address. When the lane's steps are through,
+the ticket butler closes the run itself: it writes the wrap report and
+follow-ups, runs `pf run wrap` once (which marks the ticket `wrapping` before
+writing the ledger) and decides `--done`. The engine checks that decision
+first — nothing still running, the wrap report registered, merged commits
+verified, and what the lane lists under `done` — and a refusal names what is
+missing and changes nothing ([completing a run](reference/workflow-contract.md#completing-a-run)).
+Finished ticket sessions are archived and can be opened read-only.
 
 ### Memory
 
@@ -116,7 +119,7 @@ The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
 item that reported it a source). When the ticket butler closes a ticket, after
-`pf run wrap` and before `--accept`, it checks the ledger: when 10 or more
+`pf run wrap` and before `--done`, it checks the ledger once: when 10 or more
 items are unclaimed it files one cleanup ticket (attr `followup_cleanup=yes`)
 claiming all of them, left as a draft with no lane — it is talked
 through and reviewed when the owner wants to handle it; the ticket butler never confirms or submits it by itself. While that ticket
@@ -124,9 +127,7 @@ waits in draft or for confirmation, newly unclaimed items join it only when
 they again reach 10; while it
 is confirmed, running or parked it is left alone; if it is canceled or
 failed, the ids listed in its 「收进来的条目」 section do not count toward the
-threshold, and a later cleanup ticket collects the unclaimed items then. The
-project butler only checks the ledger once per acceptance and asks the ticket
-butler to file a missing cleanup ticket; it files none itself.
+threshold, and a later cleanup ticket collects the unclaimed items then.
 
 ### Step
 
@@ -145,7 +146,7 @@ under review or commit; only the dispatched step may hand off, so a woken
 step's reply is not a conclusion. Dispatching an awake step promotes that same
 session (the formal round arrives in the promotion notice), `--resume` keeps
 the previous session and a step that never started opens a new one. Mail from
-the owner, other tickets or the project butler only queues. A tool step
+the owner or other tickets only queues. A tool step
 (sync, publish, merge) stops all awake members before running and queues mail
 until it ends; `pf run stop` also stops them for that moment only, so later
 mail still wakes them (already queued letters may wake them immediately) —
@@ -268,11 +269,8 @@ names, `bug` for any other).
 A return to earlier work. The butler records a counted return with
 `pf run decide --rework` and names the missing evidence or correction.
 When `max_rework` is exhausted, the guard parks the next counted return.
-`pf run decide --accept` moves a run awaiting the butler to
-`awaiting: "acceptance"`, where only done, rework, park and fail are
-allowed; an acceptance rejection is also a counted return, and
-`--rework ... --note TEXT` sends the note to the butler mailbox while the
-run stays active.
+A refused `--done` is not a return: nothing is recorded, and the butler
+supplies what is missing and decides again.
 Retrying a transient error or syncing after the base moves can instead
 be a normal next action if the lane says so. The distinction is a decision,
 not a substring in a failure message.
@@ -411,14 +409,17 @@ butler across harnesses; ordinary mail keeps `user:owner@localhost` separate fro
 the formal `owner` decision box. A ticket's butler can ask the owner and park the
 item; while its ticket run is open, mail to the logical butler address goes to
 that ticket butler (or waits there until it is up), and a ticket butler reads and
-acknowledges only its own ticket's mail. Mail a ticket butler sends to the
-logical butler address goes to the project butler; when a ticket butler session
-is replaced, its undelivered mail is re-resolved by ticket state and ticket
-ownership, and the local directory lists project and ticket butlers side by
-side with each ticket channel naming its ticket butler. A step can message its
-own butler.
+acknowledges only its own ticket's mail. Other mail a session sends to that
+address — it names no ticket, the ticket is not running, or the ticket butler
+sent it itself — goes to the owner's local messages. A person writing to a
+ticket that is not running is told so and nothing is sent. When a ticket ends,
+its undelivered mail comes back to the sender as a failed delivery and its open
+questions are marked read. When a ticket butler session is replaced, its
+undelivered mail is re-resolved by ticket state and ticket ownership, and each
+ticket channel of the local directory names its ticket butler. A step can
+message its own butler.
 `pf answer` records a formal owner answer
-for the current dispatch or routes it to the butler when no step is running; a pending
+for the current dispatch or routes it to the ticket butler when no step is running; a pending
 answer stays with that dispatch and is not promised to another generation. Sending a
 message does not by itself change the ticket's state. Cancellation needs owner consent.
 

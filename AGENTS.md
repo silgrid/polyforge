@@ -174,7 +174,7 @@ The twelve domains under `packages/`, one line each:
 - `files` — workspace files, uploads, preview access.
 - `session` — harness driver, profiles, transcripts, task agents, session lifecycle.
 - `messaging` — agent mailbox, owner answers, team conversations, cross-machine delivery.
-- `execution` — plan review checks, lane analysis, project butler, guard, step services, run tools.
+- `execution` — plan review checks, lane analysis, project program, ticket butler, guard, step services, run tools.
 - `host` — health and resource probes, doctor, installation, release checks.
 
 Cross-cutting: `kernel` supplies atomic writes, exec and process groups,
