@@ -10,12 +10,13 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/kernel';
 import { ScratchDir, ScratchTasksDir, isRepoClone, repoCloneDir } from '@polyforge/workspace';
-import { runGit } from '../taskrepo/index.ts';
+import { command, runGit } from '../taskrepo/index.ts';
 import type { TaskRecord as Task } from '@polyforge/session/service';
 import type { AnalysisFace } from './face.ts';
 
 const gitTimeoutMs = 120_000;
-const refreshTimeoutMs = 30_000;
+const defaultRefreshTimeoutMs = 30_000;
+const refreshWaitDelayMs = 1_000;
 
 /** One prepared clone. */
 export interface HeadClone {
@@ -33,10 +34,25 @@ export function headCloneRoot(ws: string, taskID: string): string {
   return join(ws, ScratchDir, ScratchTasksDir, taskID, 'head');
 }
 
-const gitWith = (timeoutMs: number) => (dir: string, ...args: string[]) => runGit(dir, { timeoutMs, trim: true,
+const git = (dir: string, ...args: string[]) => runGit(dir, { timeoutMs: gitTimeoutMs, trim: true,
   error: (r, a) => new Error(`git ${a.join(' ')}: ${r.err!.message}: ${r.stderr.trim()}`) }, ...args);
-const git = gitWith(gitTimeoutMs);
-const refreshGit = gitWith(refreshTimeoutMs);
+
+/** A network git command bounded on its own process group, so a child holding the pipes cannot outlive the deadline. */
+async function refreshGit(timeoutMs: number, dir: string, ...args: string[]): Promise<string> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  const cmd = command(signal, null, dir, ...args);
+  cmd.setpgid = true;
+  cmd.waitDelayMs = refreshWaitDelayMs;
+  const r = await cmd.run();
+  if (r.err !== null) {
+    const reason = signal.reason as { name?: string } | undefined;
+    const timedOut = signal.aborted && reason?.name === 'TimeoutError';
+    const err = new Error(`git ${args.join(' ')}: ${timedOut ? 'timed out' : r.err.message}: ${r.stderr.trim()}`);
+    if (timedOut) err.name = 'TimeoutError';
+    throw err;
+  }
+  return r.stdout.trim();
+}
 
 /** Git's ref-name rules that matter for a remote head branch; anything else is not a branch to fetch. */
 function validBranchName(name: string): boolean {
@@ -66,16 +82,16 @@ function refreshFailure(stage: string, err: unknown): string {
  * Fetches only the remote default branch into src's remote-tracking refs. Answers the branch to read and whether it
  * was refreshed; on any failure the caller keeps its cached branch and the existing refs stay untouched.
  */
-async function refreshDefaultBranch(src: string, cachedBranch: string): Promise<{ branch: string; fresh: boolean; reason: string }> {
+async function refreshDefaultBranch(src: string, cachedBranch: string, timeoutMs: number): Promise<{ branch: string; fresh: boolean; reason: string }> {
   let remote = '';
   try {
-    remote = remoteHeadBranch(await refreshGit(src, 'ls-remote', '--symref', 'origin', 'HEAD'));
+    remote = remoteHeadBranch(await refreshGit(timeoutMs, src, 'ls-remote', '--symref', 'origin', 'HEAD'));
   } catch (err) {
     return { branch: cachedBranch, fresh: false, reason: refreshFailure('git ls-remote', err) };
   }
   if (remote === '') return { branch: cachedBranch, fresh: false, reason: 'ls-remote named no default branch' };
   try {
-    await refreshGit(src, 'fetch', '--no-tags', '--no-prune', '--no-recurse-submodules', '--no-write-fetch-head',
+    await refreshGit(timeoutMs, src, 'fetch', '--no-tags', '--no-prune', '--no-recurse-submodules', '--no-write-fetch-head',
       '--refmap=', 'origin', `+refs/heads/${remote}:refs/remotes/origin/${remote}`);
   } catch (err) {
     return { branch: cachedBranch, fresh: false, reason: refreshFailure('git fetch', err) };
@@ -87,7 +103,7 @@ async function refreshDefaultBranch(src: string, cachedBranch: string): Promise<
  * The clones of t's ticket's repositories at their default branch's head, made once per task (a later call finds
  * them and reads them back). [] when the task's scratch directory does not exist.
  */
-export async function prepareHeadClones(face: AnalysisFace, t: Task): Promise<HeadClone[]> {
+export async function prepareHeadClones(face: AnalysisFace, t: Task, refreshTimeoutMs = defaultRefreshTimeoutMs): Promise<HeadClone[]> {
   let ws: string;
   try {
     ws = face.ports.workspaceFor(t.spec.project);
@@ -115,7 +131,7 @@ export async function prepareHeadClones(face: AnalysisFace, t: Task): Promise<He
         } catch {
           cachedBranch = '';
         }
-        const refreshed = await refreshDefaultBranch(src, cachedBranch);
+        const refreshed = await refreshDefaultBranch(src, cachedBranch, refreshTimeoutMs);
         const branch = refreshed.fresh ? refreshed.branch : cachedBranch;
         if (!refreshed.fresh) {
           face.ports.log(`daemon: analysis ${t.id}: ${repo}: default branch refresh failed (${refreshed.reason}); using cached head`);
