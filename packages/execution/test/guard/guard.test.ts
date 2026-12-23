@@ -196,7 +196,7 @@ test('ledgers with accept from before the completion check replay: closed runs s
   const shown = (wi: string) => { const { status, awaiting, step, round, rework } = g.get(wi); return [status, awaiting, step, round, rework]; };
   assert.deepEqual(shown('closed'), ['done', null, 'build', 6, 1]);
   assert.deepEqual(shown('waiting'), ['active', 'butler', 'build', 5, 1]);
-  // The second session's handoff was stamped with round 4: both accepts still take a round.
+  // Both accepts still take a round, so the second session handed off in round 4.
   let run: Run | undefined;
   const rounds = g.ledger('closed').flatMap(entry => { run = project('closed', run, entry); return entry.change.kind === 'step.handed_off' ? [run.round] : []; });
   assert.deepEqual(rounds, [1, 4]);

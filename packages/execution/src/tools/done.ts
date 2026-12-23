@@ -87,7 +87,7 @@ async function declared(facts: Facts, key: string): Promise<Item[]> {
   return [planned ? await planEvidence(facts, key, step, planned) : roundEvidence(facts, key, step, ids)];
 }
 
-/** Every repository that really merged needs passing evidence or a done handoff at the head that went in. */
+/** Each merged repository needs passing evidence, or a step that handed off done, on the commit that went in. */
 function merged({ dir, rows, ledger }: Facts): Item[] {
   const heads = new Map<string, Set<string>>();
   for (const { change } of ledger) {
