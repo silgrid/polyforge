@@ -31,6 +31,7 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   expect(layout.labels).toHaveLength(4);
   expect(new Set(layout.labels.map(({ label }) => Math.round(label.top))).size).toBe(1);
   for (const { label, swatch } of layout.labels) {
+    expect(swatch.width).toBeGreaterThanOrEqual(60);
     expect(swatch.left).toBeGreaterThanOrEqual(label.left - 0.5);
     expect(swatch.right).toBeLessThanOrEqual(label.right + 0.5);
     expect(label.right).toBeLessThanOrEqual(layout.row.right + 0.5);

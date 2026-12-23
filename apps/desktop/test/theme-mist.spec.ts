@@ -21,6 +21,7 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   await expect.poll(() => themeSources(page)).toEqual(['system']);
   const theme = await pickTheme(page, '雾青');
   await expect(theme.locator('label')).toHaveText(['跟随系统', '浅色', '雾青', '深色']);
+  expect((await theme.locator('.pf-settings-theme-swatch').first().boundingBox())!.width).toBeGreaterThanOrEqual(100);
   const html = page.locator('html');
   const settings = settingsDialog(page);
   await expect(html).toHaveAttribute('data-theme', 'mist');

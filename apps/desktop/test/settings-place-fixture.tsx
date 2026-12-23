@@ -23,10 +23,11 @@ function Fixture() {
   const [workspaces, setWorkspaces] = useState<SettingsViewProps['workspaces']>();
   useEffect(() => { fetch('/api/workspaces').then(response => response.ok ? response.json() : undefined)
     .then(setWorkspaces, () => undefined); }, []);
-  return <ConfigSections.Provider value={place.section === 'config' ? { hubs: { team: {
-    snapshot: { value: { server: 'https://team.example.test' }, cas: 'fixture-team' },
-    update: async (...args) => record(JSON.stringify(['team', ...args])),
-  } } } : {}}>
+  return <ConfigSections.Provider value={{ host: { snapshot: { value: { socket: '/tmp/pf-fixture.sock' }, cas: 'fixture-host' } },
+    ...(place.section === 'config' ? { hubs: { team: {
+      snapshot: { value: { server: 'https://team.example.test' }, cas: 'fixture-team' },
+      update: async (...args) => record(JSON.stringify(['team', ...args])),
+    } } } : {}) }}>
     {place.section === 'config' && <output>{saved}</output>}
     <SettingsView {...settings} usersAccess={usersAccess} workspaces={workspaces} open={open} place={place} onClose={() => setOpen(false)}
       renderLaneGraph={props => <LaneGraph {...props} />}

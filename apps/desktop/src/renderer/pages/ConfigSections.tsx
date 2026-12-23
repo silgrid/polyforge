@@ -1,7 +1,8 @@
 import { createContext, useContext, type ComponentProps, type ContextType, type ReactNode } from 'react';
-import { toast } from '@polyforge/ui/kit/components';
+import { Advanced, toast } from '@polyforge/ui/kit/components';
 import type { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { HostEditor, HubEditor } from '@polyforge/ui/settings';
+import { hostAdvancedChanged } from '@polyforge/ui/settings';
 
 export const ConfigSections = createContext<{
   host?: ComponentProps<typeof HostEditor>;
@@ -33,9 +34,10 @@ export function ConfigProvider({ settings, children }: {
   return <ConfigSections.Provider value={value}>{children}</ConfigSections.Provider>;
 }
 
-export function HostSection() {
+/** 此主机's rarely changed host settings, folded; opened at capacity (a health fix) opens it. */
+export function HostAdvanced({ defaultOpen }: { defaultOpen?: boolean }) {
   const { host } = useContext(ConfigSections);
-  return host && <HostEditor {...host} />;
+  return host && <Advanced defaultOpen={defaultOpen} changed={hostAdvancedChanged(host.snapshot.value)}><HostEditor {...host} /></Advanced>;
 }
 
 export function HubSection({ profile, writable }: { profile: string; writable: boolean }) {

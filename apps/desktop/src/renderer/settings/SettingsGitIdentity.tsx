@@ -6,7 +6,7 @@ import { changeGitIdentity, conditionText, readGitIdentity } from '@polyforge/ui
 import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '@polyforge/ui/host/git-identity';
 import { GroupField, InlineAdd, InlineGroup } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { Button, Empty, Help, Icon, LearnMore, PageHead, PageNotices, ReadState, Section } from '@polyforge/ui/kit/components';
+import { Button, Empty, HelpTip, Icon, PageBody, PageHead, PageNotices, ReadState, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import { SettingsGitHub } from '@polyforge/ui/host';
 import './settings-git-identity.css';
 import { connectionLost } from '@polyforge/ui/kit/browser';
@@ -31,11 +31,11 @@ const who = (user: { name?: string; email?: string }) => user.email ? `${user.na
  * live in ui/settings (P28 moves that client into ui/host); until then the desktop assembles the page.
  */
 export function SettingsGitPage({ connected }: { connected: boolean }) {
-  return <>
+  return <PageBody>
     <PageHead title="Git 与 GitHub" description="此主机上的工单和终端共用这些设置。" />
     <GitIdentitySection connected={connected} />
     <SettingsGitHub connected={connected} />
-  </>;
+  </PageBody>;
 }
 
 /**
@@ -96,76 +96,80 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
   }
 
   const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={reading} onClick={() => void read()}>刷新</Button>;
-  const section = (children: ReactNode) => <Section id="identity" title="提交身份" scope="host" actions={refresh}
-    className="pf-settings-git-identity">
-    <Help>工单提交、封存推送和终端里的 git 都用这个身份。</Help>
+  const section = (children: ReactNode) => <SettingsSection id="identity" title="提交身份" className="pf-settings-git-identity"
+    help="工单提交、封存推送和终端里的 git 都用这个身份。" actions={refresh}>
     {children}
-  </Section>;
-  if (!connected) return section(<Empty>连接主机后可设置 Git 身份。</Empty>);
-  if (!status) return section(<ReadState loading={!readError} error={readError} what="Git 身份" onRetry={() => void read()} />);
+  </SettingsSection>;
+  if (!connected) return section(<SettingBlock><Empty>连接主机后可设置 Git 身份。</Empty></SettingBlock>);
+  if (!status) return section(<SettingBlock><ReadState loading={!readError} error={readError} what="Git 身份" onRetry={() => void read()} /></SettingBlock>);
 
   const editable = !status.issue && status.git.state === 'ready';
   const usesRemotes = status.rules.length > 0 || status.manual.some(entry => entry.conditions.some(condition => condition.startsWith('hasconfig:remote.')));
+  const notices = [
+    Boolean(status.issue) && { id: 'issue', content: status.issue },
+    status.git.state === 'missing' && { id: 'git', tone: 'error' as const, content: `此主机的 git 无法运行：${status.git.error}` },
+    status.git.state === 'ready' && !status.git.hasconfig && usesRemotes && { id: 'old-git',
+      content: `此主机的 git ${status.git.version} 低于 2.36，按远程地址的规则不生效，所有仓库都用默认身份。` },
+    (!status.default.name || !status.default.email) && { id: 'no-default', tone: 'error' as const, content: '还没有默认身份：工单里的提交和封存推送会失败。' },
+  ];
   return <>{section(<>
-    {readError && <ReadState error={readError} onRetry={() => void read()} />}
-    <PageNotices notices={[
-      Boolean(status.issue) && { id: 'issue', content: status.issue },
-      status.git.state === 'missing' && { id: 'git', tone: 'error', content: `此主机的 git 无法运行：${status.git.error}` },
-      status.git.state === 'ready' && !status.git.hasconfig && usesRemotes && { id: 'old-git',
-        content: `此主机的 git ${status.git.version} 低于 2.36，按远程地址的规则不生效，所有仓库都用默认身份。` },
-      (!status.default.name || !status.default.email) && { id: 'no-default', tone: 'error', content: '还没有默认身份：工单里的提交和封存推送会失败。' },
-    ]} />
+    {readError && <SettingBlock><ReadState error={readError} onRetry={() => void read()} /></SettingBlock>}
+    {notices.some(Boolean) && <SettingBlock><PageNotices notices={notices} /></SettingBlock>}
 
-    <h4 className="pf-settings-subhead">默认身份</h4>
-      <InlineGroup<Draft> label="默认身份" values={{ name: status.default.name ?? '', email: status.default.email ?? '' }}
+    <SettingBlock>
+      <div className="pf-identity-head"><h4 className="pf-settings-subhead">默认身份</h4>
+        <HelpTip label="默认身份说明">{phone ? '不匹配按远程地址规则的仓库，用这个身份提交。' : '不匹配下面任何规则的仓库，用这个身份提交。'}</HelpTip></div>
+      <InlineGroup<Draft> label="默认身份" layout="bare" values={{ name: status.default.name ?? '', email: status.default.email ?? '' }}
         onSave={editable ? ({ name, email }) => change({ action: 'default', name, email }) : undefined}>
-        <GroupField name="name" label="名字" layout="row" maxLength={100} validate={nameProblem(true)} placeholder="例如 Zhang San" />
-        <GroupField name="email" label="邮箱" layout="row" maxLength={254} validate={emailProblem} placeholder="例如 you@example.com" />
+        <SettingRow label="名字"><GroupField name="name" label="名字" layout="bare" maxLength={100} validate={nameProblem(true)} placeholder="例如 Zhang San" /></SettingRow>
+        <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={emailProblem} placeholder="例如 you@example.com" /></SettingRow>
       </InlineGroup>
-      <Help>{phone ? '不匹配按远程地址规则的仓库，用这个身份提交。' : '不匹配下面任何规则的仓库，用这个身份提交。'}</Help>
-    {phone ? <Help>按远程地址的身份和手工配置请在电脑上查看、修改。</Help> : <>
+      {phone && <p className="pf-settings-note" role="note">按远程地址的身份和手工配置请在电脑上查看、修改。</p>}
+    </SettingBlock>
+    {!phone && <>
+      <SettingBlock>
+        <div className="pf-identity-head"><h4 className="pf-settings-subhead">按远程地址</h4>
+          <HelpTip label="按远程地址说明">
+            <p>一条规则管一个主机或组织下的全部仓库；名字留空就用默认名字。</p>
+            <p>规则写在 {status.file} 的 <code>includeIf "hasconfig:remote.*.url:…"</code> 里，身份写在 <code>{status.managedDir}</code> 下的文件中；
+              https（含带用户名的）、ssh:// 和 <code>git@主机:组织</code> 三类地址都算。需要 git 2.36 或更新。</p>
+          </HelpTip></div>
+        {status.rules.length ? <ul className="pf-git-identity-rules" aria-label="按远程地址的规则">
+          {status.rules.map(rule => <li key={rule.id} className="pf-set-card">
+            <InlineGroup<RuleDraft> label={`规则 ${rule.remote}`} layout="bare" values={{ remote: rule.remote, name: rule.name ?? '', email: rule.email ?? '' }}
+              onSave={editable ? ({ remote, name, email }) => change({ action: 'update', id: rule.id, remote, email, ...(name && { name }) }) : undefined}>
+              <SettingRow label="远程地址"><GroupField name="remote" label="远程地址" layout="bare" mono maxLength={200} validate={remoteProblem} /></SettingRow>
+              <SettingRow label="名字"><GroupField name="name" label="名字" layout="bare" maxLength={100} validate={nameProblem(false)} placeholder="留空用默认名字" /></SettingRow>
+              <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={emailProblem} /></SettingRow>
+            </InlineGroup>
+            {editable && <div className="pf-git-identity-remove">
+              <Button size="small" aria-label={`删除规则 ${rule.remote}`} onClick={() => { setRemoveError(''); setRemoving(rule); }}>删除规则</Button>
+            </div>}
+          </li>)}
+        </ul> : <Empty>还没有规则：所有仓库都用默认身份。</Empty>}
+        {editable && <InlineAdd<RuleDraft> label="添加规则" groupLabel="新规则" values={{ remote: '', name: '', email: '' }}
+          onSave={({ remote, name, email }) => change({ action: 'add', remote, email, ...(name && { name }) })}>
+          <SettingRow label="远程地址"><GroupField name="remote" label="远程地址" layout="bare" mono maxLength={200} validate={remoteProblem} placeholder="例如 github.com/GMISWE" /></SettingRow>
+          <SettingRow label="名字"><GroupField name="name" label="名字" layout="bare" maxLength={100} validate={nameProblem(false)} placeholder="留空用默认名字" /></SettingRow>
+          <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={emailProblem} placeholder="例如 you@company.com" /></SettingRow>
+        </InlineAdd>}
+      </SettingBlock>
 
-    <h4 className="pf-settings-subhead">按远程地址</h4>
-      <Help>一条规则管一个主机或组织下的全部仓库；名字留空就用默认名字。</Help>
-      <LearnMore>
-        <p>规则写在 {status.file} 的 <code>includeIf "hasconfig:remote.*.url:…"</code> 里，身份写在 <code>{status.managedDir}</code> 下的文件中；
-          https（含带用户名的）、ssh:// 和 <code>git@主机:组织</code> 三类地址都算。需要 git 2.36 或更新。</p>
-      </LearnMore>
-      {status.rules.length ? <ul className="pf-git-identity-rules" aria-label="按远程地址的规则">
-        {status.rules.map(rule => <li key={rule.id} className="pf-settings-card">
-          <InlineGroup<RuleDraft> label={`规则 ${rule.remote}`} values={{ remote: rule.remote, name: rule.name ?? '', email: rule.email ?? '' }}
-            onSave={editable ? ({ remote, name, email }) => change({ action: 'update', id: rule.id, remote, email, ...(name && { name }) }) : undefined}>
-            <GroupField name="remote" label="远程地址" layout="row" mono maxLength={200} validate={remoteProblem} />
-            <GroupField name="name" label="名字" layout="row" maxLength={100} validate={nameProblem(false)} placeholder="留空用默认名字" />
-            <GroupField name="email" label="邮箱" layout="row" maxLength={254} validate={emailProblem} />
-          </InlineGroup>
-          {editable && <div className="pf-git-identity-remove">
-            <Button size="small" aria-label={`删除规则 ${rule.remote}`} onClick={() => { setRemoveError(''); setRemoving(rule); }}>删除规则</Button>
-          </div>}
-        </li>)}
-      </ul> : <Empty>还没有规则：所有仓库都用默认身份。</Empty>}
-      {editable && <InlineAdd<RuleDraft> label="添加规则" groupLabel="新规则" values={{ remote: '', name: '', email: '' }}
-        onSave={({ remote, name, email }) => change({ action: 'add', remote, email, ...(name && { name }) })}>
-        <GroupField name="remote" label="远程地址" layout="row" mono maxLength={200} validate={remoteProblem} placeholder="例如 github.com/GMISWE" />
-        <GroupField name="name" label="名字" layout="row" maxLength={100} validate={nameProblem(false)} placeholder="留空用默认名字" />
-        <GroupField name="email" label="邮箱" layout="row" maxLength={254} validate={emailProblem} placeholder="例如 you@company.com" />
-      </InlineAdd>}
-
-    {status.manual.length > 0 && <>
-      <h4 className="pf-settings-subhead">手工配置</h4>
-      <Help>在 {status.file} 里手写的条目，此页只显示、不修改。</Help>
-      <ul className="pf-git-identity-manual" aria-label="手工配置">
-        {status.manual.map(entry => <li key={entry.path} className="pf-settings-card">
-          <div className="pf-git-identity-patterns" role="group" aria-label="匹配条件" tabIndex={0}>
-            {entry.conditions.map((condition, index) => <code key={index}>{conditionText(condition)}</code>)}
-          </div>
-          <div className="pf-git-identity-file">
-            <code>{entry.path}</code>
-            <span className="pf-settings-muted">{entry.unreadable ? '读不到这个文件' : who(entry) || '不设身份'}</span>
-          </div>
-        </li>)}
-      </ul>
-    </>}
+      {status.manual.length > 0 && <SettingBlock>
+        <div className="pf-identity-head"><h4 className="pf-settings-subhead">手工配置</h4>
+          <HelpTip label="手工配置说明">在 {status.file} 里手写的条目，此页只显示、不修改。</HelpTip></div>
+        <ul className="pf-git-identity-manual" aria-label="手工配置">
+          {status.manual.map(entry => <li key={entry.path} className="pf-set-card">
+            <div className="pf-git-identity-patterns" role="group" aria-label="匹配条件" tabIndex={0}>
+              {entry.conditions.map((condition, index) => <code key={index}>{conditionText(condition)}</code>)}
+            </div>
+            <div className="pf-git-identity-file">
+              <code>{entry.path}</code>
+              <span className="pf-settings-muted">{entry.unreadable ? '读不到这个文件' : who(entry) || '不设身份'}</span>
+            </div>
+          </li>)}
+        </ul>
+      </SettingBlock>}
     </>}
   </>)}
     {removing && <ConfirmDialog title={`删除规则 ${removing.remote}？`} danger busy={busy} confirmLabel="删除规则"

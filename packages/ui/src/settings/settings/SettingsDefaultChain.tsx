@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { ChainField } from '../../kit/model-chain.tsx';
 import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { ErrorDetail } from '../../kit/ui/index.ts';
-import { Empty, Help, LearnMore, Section } from '../../kit/settings/ui.tsx';
+import { Empty } from '../../kit/settings/ui.tsx';
+import { SettingBlock, SettingsSection } from '../../kit/settings/layout.tsx';
 
 /*
  * 主机 › 主机默认回退链: host.default_models, the models a step tries in order when neither its lane nor the
@@ -15,11 +16,11 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
   const { tiers, onSaveTier, workstation } = props;
   const candidates = tiers?.find(tier => tier.id === 'default')?.candidates;
   const editable = Boolean(workstation?.connected && onSaveTier);
-  return <Section id="default-chain" title="主机默认回退链" scope="host" className="pf-settings-default-chain">
-    <Help>步骤没指定模型时，按顺序试这里的模型。</Help>
-    {props.failures?.tiers && <ErrorDetail className="pf-settings-error" role="note" detail={props.failures.tiers.detail}>
-      {props.failures.tiers.reason}</ErrorDetail>}
-    <ChainField candidates={candidates ?? []} catalogs={props.harnessCatalogs} editable={editable && candidates !== undefined}
+  return <SettingsSection id="default-chain" title="主机默认回退链" className="pf-settings-default-chain"
+    help="步骤没指定模型时，按顺序试这里的模型。步骤从首选模型开始，遇可回退故障时换下一个；Pi 模型须在此主机的模型连接里，没有的会被跳过。删除最后一个模型即可清空主机默认回退链。">
+    {props.failures?.tiers && <SettingBlock><ErrorDetail className="pf-settings-error" role="note" detail={props.failures.tiers.detail}>
+      {props.failures.tiers.reason}</ErrorDetail></SettingBlock>}
+    <SettingBlock><ChainField candidates={candidates ?? []} catalogs={props.harnessCatalogs} editable={editable && candidates !== undefined}
       onSave={async next => {
         if (!onSaveTier) throw new Error('主机默认回退链只读。');
         await onSaveTier({ id: 'default', candidates: next, expected: candidates?.length ? candidates : null });
@@ -32,12 +33,7 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
       noConnectionsText="请先在「安装与登录」里配置模型连接。"
       onOpenConnections={onOpenConnections} onAnnounce={setAnnouncement}
       readOnlyHelp={candidates && !editable
-        ? <Help>只读：{workstation?.connected ? '此主机不支持在这里修改主机默认回退链。' : '未连接主机。'}</Help> : undefined} />
+        ? <p className="pf-settings-note" role="note">只读：{workstation?.connected ? '此主机不支持在这里修改主机默认回退链。' : '未连接主机。'}</p> : undefined} /></SettingBlock>
     <p className="pf-settings-sr" role="status" aria-atomic="true">{announcement}</p>
-    <LearnMore summary="回退链怎么用">
-      <p>工作流或工作空间给步骤指定的模型优先。</p>
-      <p>步骤从首选模型开始，遇可回退故障时换下一个；Pi 模型须在此主机的模型连接里，没有的会被跳过。</p>
-      <p>删除最后一个模型即可清空主机默认回退链。</p>
-    </LearnMore>
-  </Section>;
+  </SettingsSection>;
 }

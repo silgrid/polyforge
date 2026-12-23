@@ -554,6 +554,10 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     await go('终端');
     await expect(themes.getByRole('radio', { name: '默认', exact: true })).toBeChecked();
     await expect(themes.getByRole('radio')).toHaveCount(10);
+    await expect(themes.locator('xpath=..').locator('.pf-set-row-label')).toContainText('主题');
+    const previewTops = await themes.locator('.pf-terminal-theme-preview').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top)));
+    expect(previewTops).toHaveLength(10);
+    expect(previewTops[1]).toBe(previewTops[0]);
     await themes.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('terminal-themes-settings.png') });
     // The previews' text is 11px or more (ui-type.spec.ts) and every line fits its preview: nothing is cut off.
