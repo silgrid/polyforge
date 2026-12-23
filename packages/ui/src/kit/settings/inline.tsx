@@ -177,6 +177,9 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   // What a save sent shows until the saved values change, so a reply that lands a moment later does not flicker.
   const [settled, setSettled] = useState<{ base: V; shown: V }>();
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  useEffect(() => {
+    if (settled && !same(settled.base, values)) setSettled(undefined);
+  }, [settled, values]);
   const { phase, refusal, error, setError, commit, busy } = useCommit();
   const fields = useRef(new Map<string, FieldEntry>());
   const box = useRef<HTMLDivElement>(null);
@@ -454,6 +457,9 @@ export function useInstant<T>(value: T, onChange?: (next: T) => InstantWork) {
   prop.current = value;
   const { phase, error, setError, commit } = useCommit();
   const current = shown && (queued > 0 || same(shown.base, value)) ? shown.value : value;
+  useEffect(() => {
+    if (queued === 0 && shown && !same(shown.base, value)) setShown(undefined);
+  }, [queued, shown, value]);
   function change(next: T) {
     if (!onChange || same(next, current)) return;
     const ticket = ++latest.current;

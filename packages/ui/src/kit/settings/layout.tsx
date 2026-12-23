@@ -38,9 +38,10 @@ export function SettingsSection({ title, help, actions, id, className, children 
   return <section className={className ? `pf-set-group ${className}` : 'pf-set-group'}
     data-settings-section={id} aria-labelledby={title === undefined ? undefined : titleId}>
     {(title !== undefined || actions) && <header className="pf-set-group-head">
-      {title !== undefined && <h3 id={titleId} className="pf-set-group-title">
-        <span>{title}</span>{hasHelp && <HelpTip>{help}</HelpTip>}
-      </h3>}
+      {title !== undefined && <>
+        <h3 id={titleId} className="pf-set-group-title"><span>{title}</span></h3>
+        {hasHelp && <HelpTip>{help}</HelpTip>}
+      </>}
       {actions && <div className="pf-set-group-actions">{actions}</div>}
     </header>}
     <SettingsCard>{children}</SettingsCard>
@@ -75,7 +76,7 @@ export function HelpTip({ children, controlId, controlRoot, label, className }: 
   const text = typeof children === 'string' ? children : undefined;
   const name = label ?? (text === undefined ? '说明' : `说明：${text}`);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const controls = controlId ? [document.getElementById(controlId)].filter((node): node is HTMLElement => node !== null)
       : controlRoot?.current ? [...controlRoot.current.querySelectorAll<HTMLElement>(
         'input:not([type="hidden"]), select, textarea, button, a[href], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [role="slider"]')] : [];
@@ -227,7 +228,7 @@ export function SettingRow({ label, help, htmlFor, controlId, error, children, c
   const controlRef = useRef<HTMLDivElement>(null);
   return <div className={className ? `pf-set-row ${className}` : 'pf-set-row'}>
     <div className="pf-set-row-label">
-      {labelFor ? <label htmlFor={labelFor}>{label}</label> : <span>{label}</span>}
+      {labelFor ? <label htmlFor={labelFor} onMouseDown={event => event.preventDefault()}>{label}</label> : <span>{label}</span>}
       {hasHelp && <HelpTip controlId={controlId ?? htmlFor} controlRoot={controlId || htmlFor ? undefined : controlRef}>{help}</HelpTip>}
     </div>
     <SettingControlId.Provider value={labelFor}>
