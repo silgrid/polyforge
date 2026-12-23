@@ -5,7 +5,7 @@
 // Reach (project rule: every entry states whether a step agent reaches it):
 //   - Host GET /profiles, POST /profiles, POST /profiles/{profile}/verify-key, POST /profiles/{profile}/prepare-server
 //     (the Cell lifecycle is the owner's: an agent never moves a Cell to another AIHub address), POST /config/reload and
-//     ANY /aihub/{path...}: no step or task token. Only the proxy also serves project butlers.
+//     ANY /aihub/{path...}: no step or task token. Only the proxy also serves ticket butlers.
 //   - Cell POST /config/check: a write — the guard refuses a step or task token DAEMON-403.
 // No handler hands an agent the Cell's AIHub key: verify-key takes a key in and never echoes it; the proxy forwards
 // on the Cell's own client inside the station.

@@ -69,7 +69,7 @@ export function taskOriginRefusal(method: string, path: string, identity: Identi
 /** Go agentRefusal: an agent's refusal on a route serving a human session only, "" for the user face. */
 export function agentRefusal(method: string, path: string, identity: Identity): string {
   if (identity.kind === 'user') return '';
-  if (identity.kind === 'butler') return `${method} ${path} refused: this route does not serve a project butler`;
+  if (identity.kind === 'butler') return `${method} ${path} refused: this route does not serve a ticket butler`;
   const who = identity.kind === 'step' ? stepCaller(identity.claims) : taskCaller(identity.claims);
   return `${method} ${path} refused: ${who} — this route serves a human session only`;
 }

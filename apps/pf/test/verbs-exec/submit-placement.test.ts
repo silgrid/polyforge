@@ -5,7 +5,7 @@ import { fakeStation, runPf } from '../verbs-step/station.ts';
 test('submit distinguishes a queued target from a confirmed claim and leaves JSON intact', async t => {
   const target = { machine_id: 'm1', capsule_path: '/data/cells/blue/capsules/w' };
   const accepted = { accepted: true, work_item_id: 'w' };
-  const queued = { ...accepted, state: 'queued', queued_reason: 'awaiting project butler', ...target, missing_repos: ['app', 'lib'] };
+  const queued = { ...accepted, state: 'queued', queued_reason: 'starting on this host', ...target, missing_repos: ['app', 'lib'] };
   let reply = { status: 200, body: JSON.stringify(queued) };
   const station = await fakeStation(req => req.url === '/jobs/w/claim' ? reply : { body: JSON.stringify({ id: 'w', status: 'ready', bundle_name: 'develop', content: '## Acceptance\n\n- AC1 ok\n\n## 分析\n\n- ok\n' }) });
   t.after(() => station.close());
@@ -15,7 +15,7 @@ test('submit distinguishes a queued target from a confirmed claim and leaves JSO
   assert.equal(waiting.code, 0, waiting.stderr);
   assert.ok(waiting.stdout.startsWith(line));
   assert.match(waiting.stdout, /queued for machine m1, capsule \/data\/cells\/blue\/capsules\/w/);
-  assert.match(waiting.stdout, /queued: awaiting project butler .*nothing is claimed yet.*pf watch w/);
+  assert.match(waiting.stdout, /queued: starting on this host .*nothing is claimed yet.*pf watch w/);
   assert.match(waiting.stdout, /warning: no local clone under .repo\/ for repo\(s\) app, lib/);
   assert.doesNotMatch(waiting.stdout, /placement:|claimed by machine/);
   const json = await submit('--json');

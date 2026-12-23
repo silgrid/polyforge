@@ -41,12 +41,12 @@ const msgVerb: Verb = {
     switch (sub) {
       case 'send': {
         const f = subFlags(cli, 'msg send');
-        const to = f.string('to', '', 'recipient address: an agent address, user:owner@localhost, or a user id');
+        const to = f.string('to', '', 'recipient address: an agent address, butler, user:owner@localhost, or a user id');
         const member = f.string('member', '', 'local directory member name (exclusive with --to)');
         const channel = f.string('channel', '', 'directory channel for --member');
         const conv = f.string('conversation', '', 'conversation id you are a member of (a group\'s address)');
         const text = f.string('text', '', 'message text (<=4096 bytes)');
-        const about = f.string('about-wi', '', 'optional work-item anchor (never a route)');
+        const about = f.string('about-wi', '', 'work item the message is about; with --to butler, the running ticket whose butler gets it (never another route)');
         const replyTo = f.string('reply-to', '', 'optional message id in the same conversation');
         const title = f.string('title', '', 'question for the owner');
         const project = f.string('project', '', 'mailbox project');
