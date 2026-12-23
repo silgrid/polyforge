@@ -255,6 +255,7 @@ dev_build_aihub_case() {   # dev_build_aihub_case T LIB REPO: fake make/go/docke
   cp "$LIBDIR/../../dev-build.sh" "$R/tools/"
   cp "$LIBDIR/aihub-build.sh" "$LIBDIR/entry.sh" "$LIBDIR/content-digest.mjs" "$LIBDIR/client-package-check.mjs" "$LIBDIR/dev-channel-version.mjs" "$R/tools/release/lib/"
   cp "$REPO0/packages/contract/src/release-order.mjs" "$R/packages/contract/src/"
+  cp "$REPO0/go.mod" "$R/go.mod"
   printf 'package main\nfunc main() {}\n' > "$R/cmd/aihub/main.go"
   printf '#!/bin/sh\n# usage: deploy.sh v<version> --on-server --package <dir>\necho deploy\n' > "$R/.polyforge/deploy.sh"
   chmod +x "$R/.polyforge/deploy.sh"
