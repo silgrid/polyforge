@@ -2,8 +2,8 @@
 # docker-restore: this run's containers, volumes and networks (names PFX*) removed, then Docker compared with the
 # baseline: every baseline container name, volume and network must still exist and none of this run's (PFX*) may be
 # left (names other concurrent work added are reported only); every container running at the
-# baseline must still run with the same start time (not restarted), except buildx builder containers
-# (buildx_buildkit_*), which Docker restarts during builds. This run's test
+# baseline must still run with the same start time (not restarted); buildx builder containers
+# (buildx_buildkit_*) are checked only for still existing, not whether they stopped or restarted. This run's test
 # images (repository PFX*) and its buildx builder go first; the other images are only reported (W/images-added.txt).
 # A rehearsal also removes its host images (host_tag): a release keeps them as the next run's smoke start, a rehearsal's
 # are test images nobody starts from.
@@ -13,7 +13,7 @@ set -euo pipefail
 need_context
 
 note "清理：名字以 $PFX 开头的容器、卷、网络，仓库名以 $PFX 开头的镜像（冒烟的测试镜像），本次的 builder $(builder_name)$( [[ $REHEARSAL != 1 ]] || printf '；演练的主机镜像 %s' "$(host_tag '{arm64,amd64}')")"
-note "docker_inventory → W/final-*.txt；与 W/baseline-*.txt 比：容器名、卷、网络必须相同；基线时运行的容器 StartedAt 不变"
+note "docker_inventory → W/final-*.txt；与 W/baseline-*.txt 比：容器名、卷、网络必须相同；基线时运行的容器 StartedAt 不变（构建器容器 buildx_buildkit_* 只核对是否还在，不核对停止或重启）"
 if dry; then exit 0; fi
 cleanup_prefix "$PFX"
 docker buildx rm "$(builder_name)" > /dev/null 2>&1 || true
