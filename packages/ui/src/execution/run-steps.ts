@@ -10,7 +10,7 @@ export type RunDecisionView = {
 };
 export type RunStepView = {
   id: string; state: RunStepState; skipped: boolean; round: number; reworks: number;
-  startedAt?: string; durationMs?: number; model?: string; budget?: string;
+  startedAt?: string; durationMs?: number; model?: string; budgetMs?: number;
   sessions: RunStepSession[]; decisions: RunDecisionView[];
 };
 export type RunSteps = {
@@ -22,6 +22,20 @@ export type RunSteps = {
 type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: number; stopped?: boolean; model?: string };
 type StepState = { attempt?: Attempt; round: number; reworks: number; sessions: RunStepSession[]; decisions: RunDecisionView[] };
 const wholeActions: readonly Decision['action'][] = ['accept', 'done', 'fail', 'park'];
+const budgetUnits: Record<string, number> = { ms: 1, s: 1_000, m: 60_000, h: 3_600_000 };
+/** A step budget such as 1h30m or 500ms as milliseconds; undefined when empty or malformed. */
+export function budgetToMs(budget: string | undefined): number | undefined {
+  const value = budget?.trim();
+  if (!value) return;
+  let total = 0, at = 0;
+  for (const match of value.matchAll(/(\d+(?:\.\d+)?)(ms|s|m|h)/g)) {
+    if (match.index !== at) return;
+    total += Number(match[1]) * budgetUnits[match[2]!]!;
+    at = match.index + match[0].length;
+  }
+  if (!at || at !== value.length) return;
+  return total;
+}
 const abnormal = (change: LedgerEntry['change']) =>
   change.kind === 'step.ended' || change.kind === 'step.overtime'
   || ((change.kind === 'step.handed_off' || change.kind === 'tool.done') && Boolean(change.cause));
@@ -84,7 +98,7 @@ export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): Run
       ...(attempt ? { startedAt: attempt.startedAt } : {}),
       ...(durationMs === undefined ? {} : { durationMs }),
       ...(attempt?.model === undefined ? {} : { model: attempt.model }),
-      ...(step.budget === undefined ? {} : { budget: step.budget }),
+      ...(budgetToMs(step.budget) === undefined ? {} : { budgetMs: budgetToMs(step.budget)! }),
       sessions: state.sessions, decisions: state.decisions,
     };
   });

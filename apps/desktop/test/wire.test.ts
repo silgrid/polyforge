@@ -53,6 +53,9 @@ test('messages keep a native time and tool rows keep bounded details', () => {
   for (const timestamp of [0, -1, 1.5, '2026-11-30T09:41:00Z', Number.MAX_VALUE]) {
     assert.deepEqual(message({ role: 'assistant', content: 'x', timestamp }), { role: 'assistant', text: 'x' });
   }
+  // A user requestId keeps any valid id, including the reply:<id> ids owner answers wear.
+  assert.deepEqual(message({ role: 'user', content: '好', requestId: 'reply:abc' }), { role: 'user', text: '好', requestId: 'reply:abc' });
+  assert.deepEqual(message({ role: 'user', content: '好', requestId: 'bad\u0001' }), { role: 'user', text: '好' });
   const key = '00000000-0000-4000-8000-000000000001';
   const agent = { status: 'running', toolCount: 3, tools: [{ name: 'Read', args: { file_path: 'a.md' }, status: 'success' }], result: '进行中' };
   const diff = { patch: '@@\n-a\n+b', added: 1, removed: 1 };
@@ -195,7 +198,7 @@ test('a message keeps the history row it names, and a user message the send it e
     { role: 'user', text: '看一下', entryId: 'row-1', requestId: 'send-1' });
   // A reply echoes no send.
   assert.deepEqual(message({ role: 'assistant', content: '好', entryId: 'row-2', requestId: 'send-1' }), { role: 'assistant', text: '好', entryId: 'row-2' });
-  assert.deepEqual(message({ role: 'user', content: '看一下', entryId: '../x', requestId: 'a'.repeat(129) }), { role: 'user', text: '看一下' });
+  assert.deepEqual(message({ role: 'user', content: '看一下', entryId: '../x', requestId: 'a'.repeat(513) }), { role: 'user', text: '看一下' });
 });
 
 test('runtimeCapability never borrows Claude availability for an unknown harness and reads Antigravity health', () => {

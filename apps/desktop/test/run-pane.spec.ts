@@ -163,25 +163,24 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(detail.getByRole('list', { name: '决定台账' })).toContainText('3 个阻断问题');
   await expect(detail.getByRole('list', { name: '决定台账' })).toContainText('review.md');
   await expect(detail).toContainText('执行人 你 · 本机');
-  const graph = detail.getByRole('img', { name: '主路径与返工' });
-  await expect(graph).toContainText('review → build');
-  await expect(graph).toContainText('会话');
-  await graph.getByRole('button', { name: '步骤 build' }).click();
+  const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
+  await expect(steps).not.toContainText('review → build');
+  await expect(steps).toContainText('审查');
+  await steps.getByRole('tab', { name: /^构建/ }).click();
   await expect(detail).toContainText('第 2 轮');
-  await graph.getByRole('button', { name: '步骤 verification' }).click();
+  await steps.getByRole('tab', { name: /^验证/ }).click();
 
   const settings = detail.getByRole('region', { name: '步骤设置' });
   await expect(settings.getByRole('table')).toHaveCount(0);
   await expect(settings.locator('[data-step]')).toHaveCount(1);
   const verification = settings.locator('[data-step="verification"]');
   await expect(verification).not.toHaveAttribute('aria-current', 'step');
+  await expect(verification).toContainText('GLM 5.3 · zai · 思考 中');
+  await expect(verification).toContainText('主机默认链');
+  await verification.locator('summary', { hasText: '下次模型' }).click();
   await expect(verification.getByRole('button', { name: '选择 Harness' })).toHaveText('Pi');
   await expect(verification.getByRole('button', { name: '选择模型' })).toHaveText('GLM 5.3');
   await expect(verification.getByRole('button', { name: '选择 Effort' })).toHaveText('Effort 中');
-  await expect.soft(verification.getByRole('list', { name: '下次派发' }).getByRole('listitem')).toHaveText([
-    'GLM 5.3 · zai · 思考 中',
-  ], { timeout: 1500 });
-  await expect(verification).toContainText('主机默认链');
 
   // Harness → 模型 → Effort: a step's choice is saved with pf override at once.
   await verification.getByRole('button', { name: '选择 Harness' }).click();
@@ -251,6 +250,7 @@ test('step model and effort menus keep a row of height and stay in the viewport'
   await openPane(page);
   await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
   const review = flyout(page).getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
+  await review.locator('summary', { hasText: '下次模型' }).click();
   const group = review.locator('.session-picker-group');
   await expect(group).toHaveCSS('display', 'flex');
   const tops = await group.locator('.session-option-anchor > .session-chip').evaluateAll(buttons =>
@@ -283,7 +283,9 @@ test('a step model menu opened while the catalog loads moves to the roomier side
   const detail = flyout(page);
   const review = detail.getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
   await expect(review).toBeVisible();
+  await review.locator('summary', { hasText: '下次模型' }).click();
   await page.locator('.run-flyout').evaluate(element => {
+    element.style.height = '140px';
     element.style.maxHeight = '140px';
     const row = element.querySelector('[data-step="review"]')!;
     element.scrollTop = row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - 35;
@@ -548,6 +550,8 @@ test('项目管家历次会话：下拉从新到旧，选旧会话只读，回�
   await expect(butler.getByText('第 2 个会话 · 只读', { exact: true })).toBeVisible();
   await expect(butler.getByRole('button', { name: '回到当前会话' })).toBeVisible();
   await expect(butler.getByText('第 2 个会话的记录')).toBeVisible();
+  await expect(butler.getByText('开场：读手册，起盯事件脚本。')).toBeVisible();
+  await expect(butler.getByRole('button', { name: '派发说明', exact: true })).toHaveCount(0);
   await expect(butler.locator('.butler-session textarea')).toHaveCount(0);
   await expect(butler.getByText('#437 已合入，已领取 #473')).toHaveCount(0);
   if (process.env.RUN_PANE_SHOTS) await shot(page, info, 'desktop-butler-history');

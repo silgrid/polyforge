@@ -2297,3 +2297,70 @@
 .app-shell[data-phone] main.session-view .session-dock:has(.session-composer:last-child > .session-composer-bar) {
   padding-block-end: 0;
 }
+
+/* Host input in a ticket or step session: one collapsed row until opened. */
+.session-message.session-host-input {
+  margin-block: 10px;
+  background: none;
+}
+.session-host-input-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  font: inherit;
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-align: start;
+}
+.session-host-input-toggle::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.session-host-input-toggle:hover {
+  color: var(--text);
+}
+.session-host-input-chevron {
+  order: 2;
+  font-size: calc(17px * var(--pf-ui-scale, 1));
+  line-height: 1;
+}
+.session-host-input[data-open] .session-host-input-chevron {
+  transform: rotate(90deg);
+}
+.session-host-input-body {
+  display: grid;
+  gap: 6px;
+  padding-top: 4px;
+}
+.session-host-input-raw {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 7px;
+  background: var(--sub);
+  color: var(--text);
+  font: calc(12px * var(--pf-ui-scale, 1)) / 1.5 var(--pf-font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.session-host-input .session-message-actions {
+  margin: 0;
+}
+.session-host-input[data-actions-shown] .session-message-actions .session-plain {
+  opacity: 1;
+}
+@media (max-width: 700px) {
+  .session-host-input-toggle {
+    min-height: 44px;
+  }
+  .session-host-input .session-message-actions .session-plain {
+    min-height: 44px;
+  }
+}

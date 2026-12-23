@@ -536,13 +536,14 @@ test('实际工单页的步骤设置读取 Antigravity 目录并保存下次派�
   const settings = execution.getByRole('region', { name: '步骤设置', exact: true });
   const review = settings.locator('[data-step="review"]');
   await expect(review).toBeVisible();
+  await review.locator('summary', { hasText: '下次模型' }).click();
   await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Antigravity', exact: true }).click();
   await review.getByRole('button', { name: '选择模型', exact: true }).click();
   await page.getByRole('option', { name: /Gemini 4 Neon Low/ }).click();
   await expect.poll(() => overrides).toEqual([{ wi: 'wi_286', profile: 'public', workspace: home, step: 'review', action: 'models',
     models: [{ harness: 'antigravity', model: 'gemini-4-neon-low' }] }]);
-  await expect(review.getByRole('list', { name: '下次派发' })).toContainText('Gemini 4 Neon Low · Antigravity');
+  await expect(review).toContainText('Gemini 4 Neon Low · Antigravity');
   await expect(review.getByRole('status')).toHaveText('已保存，下一次派发起生效');
   await expect(review.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
   expect(requests).toContain('GET /api/settings');
@@ -570,6 +571,28 @@ test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) 
   await context.close();
 });
 
+test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮 44 像素', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await mock(page);
+  await openRunningItem(page);
+  const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
+  const card = execution.locator('.run-step-card');
+  const open = execution.getByRole('button', { name: '看会话', exact: true });
+  await expect(open).toBeVisible();
+  const [cardBox, openBox] = await Promise.all([card.boundingBox(), open.boundingBox()]);
+  expect(openBox!.x + openBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
+  await open.click();
+  const popover = page.locator('.run-step-popover:visible');
+  await expect(popover).toBeVisible();
+  const close = popover.getByRole('button', { name: '关闭步骤会话' });
+  const closeBox = (await close.boundingBox())!;
+  expect(closeBox.height).toBeGreaterThanOrEqual(44);
+  expect(closeBox.width).toBeGreaterThanOrEqual(44);
+  await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('步骤正在审查');
+  await context.close();
+});
+
 test('待人确认的运行只在管家区答复：步骤视图只给跳转，答复后跳转同步消失', async ({ page }) => {
   const { acks } = await mock(page, { ownerAsk: true, pane: true });
   await openRunningItem(page);
@@ -578,7 +601,7 @@ test('待人确认的运行只在管家区答复：步骤视图只给跳转，�
   await expect(jump).toBeVisible();
   await expect(execution.getByRole('article', { name: /^待你确认/ })).toHaveCount(0);
   await expect(execution.getByRole('button', { name: /按建议|跑一遍|直接发布|已读/ })).toHaveCount(0);
-  await execution.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
+  await execution.getByRole('button', { name: '看会话', exact: true }).click();
   await expect(page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录' })).toContainText('步骤正在审查');
   await expect(jump).toBeVisible();
   await jump.click();
@@ -620,6 +643,7 @@ test('运行态页的步骤设置也列出 Antigravity 目录与模型选项', a
   const settings = page.getByRole('dialog', { name: '运行详情 polyforge#286' }).getByRole('region', { name: '步骤设置' });
   const review = settings.locator('[data-step="review"]');
   await expect(review).toBeVisible();
+  await review.locator('summary', { hasText: '下次模型' }).click();
   await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await expect(page.getByRole('option', { name: 'Antigravity', exact: true })).toBeVisible();
   await page.getByRole('option', { name: 'Antigravity', exact: true }).click();
@@ -830,7 +854,7 @@ test('运行详情把旧 Codex 模型标识只读显示为 gpt · Codex，不恢
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /^polyforge#999/ }).click();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#999' });
-  await expect(flyout.locator('dd[title="codex:gpt"]')).toHaveText('gpt · Codex');
+  await expect(flyout.locator('.run-step-fact b[title="codex:gpt"]')).toHaveText('gpt · Codex');
 });
 
 test('工单页与运行态显示模型名称：目录列出的模型显示名称而不是原始 id', async ({ page }) => {
@@ -855,8 +879,10 @@ test('工单页与运行态显示模型名称：目录列出的模型显示名�
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#286' });
-  await expect(flyout.locator('.run-kv')).toContainText('模型Opus 5.5 · Claude Code · 思考 高');
-  await expect(flyout.getByRole('list', { name: '下次派发' }).getByRole('listitem')).toHaveText(['Opus 5.5 · Claude Code · 思考 高']);
+  const modelFact = flyout.locator('.run-step-fact', { hasText: '实际模型' });
+  await expect(modelFact).toContainText('实际模型');
+  await expect(modelFact.locator('b')).toHaveText('Opus 5.5 · Claude Code · 思考 高');
+  await expect(flyout.locator('.run-step-settings-section summary')).toContainText('Opus 5.5 · Claude Code · 思考 高');
 });
 
 test('任务行与详情显示模型和用时', async ({ page }) => {
@@ -1520,12 +1546,16 @@ test('运行详情的步骤设置经主机连接读写', async ({ page }) => {
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#286' });
-  await flyout.getByRole('img', { name: '主路径与返工' }).getByRole('button', { name: '步骤 merge' }).click();
+  await flyout.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^合并/ }).click();
   const settings = flyout.getByRole('region', { name: '步骤设置' });
   await expect(settings.locator('[data-step="merge"]')).toBeVisible();
+  await settings.locator('summary', { hasText: '下次模型' }).click();
+  await expect(settings.locator('[data-step="merge"]')).toContainText('不用模型');
+  await expect(settings.locator('[data-step="merge"] .pf-settings-candidates')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('client-running-job-dispatch.png') });
   await settings.getByRole('checkbox', { name: '跳过 合并', exact: true }).check();
   await expect(settings.locator('[data-step="merge"]').getByRole('status')).toHaveText('已设为跳过');
+  await expect(settings.locator('[data-step="merge"] summary', { hasText: '下次模型' })).toContainText('已设为跳过');
   expect(overrides).toEqual([{ wi: 'wi_286', profile: 'public', step: 'merge', action: 'skip' }]);
 });
 
@@ -2198,7 +2228,7 @@ test('运行态是全局视图：读取不带工作空间，步骤对话也按 A
   await expect.poll(pane).toEqual(expect.arrayContaining(['GET /api/polyforge/cards', 'GET /api/polyforge/runs/wi_286?hub=public&project=polyforge',
     'GET /api/polyforge/override?wi=wi_286&profile=public']));
   expect(pane().some(request => request.includes('workspace='))).toBe(false);
-  await flyout.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
+  await flyout.getByRole('button', { name: '看会话', exact: true }).click();
   await expect(page.locator('.run-step-popover:visible').getByText('步骤正在审查')).toBeVisible();
   expect(requests).toContain('GET /api/sessions/step-review?tail=20');
   const record = page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录' });
@@ -3032,7 +3062,7 @@ test('工单详情显示票管家状态并能重启运行中的票管家', async
   await expect(butler).toContainText('管家运行中');
   await expect(butler.getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0);
   await expect(butler.getByRole('region', { name: '票管家会话', exact: true })).toContainText('票管家正在推进。');
-  await butler.getByRole('button', { name: '重启', exact: true }).click();
+  await butler.getByRole('button', { name: '重启票管家', exact: true }).click();
   await expect.poll(() => restarts).toEqual([{ wi: 'wi_286' }]);
 });
 
@@ -3041,7 +3071,7 @@ test('已结束的票只读显示最新一代归档票管家会话', async ({ pa
   await openRunningItem(page);
   const butler = detail(page).getByRole('region', { name: '票管家', exact: true });
   await expect(butler).toContainText('已归档');
-  await expect(butler.getByRole('button', { name: '重启', exact: true })).toHaveCount(0);
+  await expect(butler.getByRole('button', { name: '重启票管家', exact: true })).toHaveCount(0);
   await expect(butler.getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0);
   const record = butler.getByRole('region', { name: '票管家记录', exact: true });
   await expect(record).toContainText('票管家已经收尾。');

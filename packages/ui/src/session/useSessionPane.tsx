@@ -205,6 +205,8 @@ export type SessionPanelProps = {
   record?: boolean;
   /** Rendered between the conversation history and the composer (in record mode too); absent leaves no DOM. */
   beforeComposer?: ReactNode;
+  /** A user message without a requestId is the host's input; folded under this label. Absent keeps every row as written. */
+  hostInputLabel?: string;
 };
 
 export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {
@@ -214,7 +216,7 @@ export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'comp
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
-  label = '当前会话', showLocation = true, emptyNote }: PanelProps) {
+  label = '当前会话', showLocation = true, emptyNote, hostInputLabel }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const workflow = session.kind === 'workflow';
@@ -1740,8 +1742,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const entryId = message.entryId;
     const user = message.role === 'user' && entryId !== undefined && !record && !unavailable && !session.archived;
     const switchedTo = switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined;
+    const hostFolded = hostInputLabel && message.role === 'user' && message.requestId === undefined ? hostInputLabel : undefined;
     return <MessageRow key={key} value={message} messageKey={key} sessionId={id}
       switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
+      hostInputLabel={hostFolded}
       targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
       final={final} quietTime={quiet?.has(message)} actions={messageActions}
       edit={user && forkAllowed ? editing === entryId ? 'editing' : 'ready' : undefined}
@@ -1804,7 +1808,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
 
 
-  return { transport, session, location, label, emptyNote, id, key, cached, history, readFailure, live, arrivals, reply, activity,
+  return { transport, session, location, label, emptyNote, hostInputLabel, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, savePosition, followReply, runtimeModel,
