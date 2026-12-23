@@ -49,8 +49,8 @@ test('tool routes enforce the role matrix and wrong-ticket scope without rejecti
   }
 });
 
-test('job cancel and answer are confined to the ticket butler own ticket', async t => {
-  const run = async (identity: Identity, op: typeof socket.postJobsCancel | typeof socket.postJobsAnswer, wi: string) => {
+test('job cancel is confined to the ticket butler own ticket, and the owner answer is a person\'s alone', async t => {
+  const run = async (identity: Identity, op: typeof socket.postJobsCancel, wi: string) => {
     const x = setup(identity);
     const handled: string[] = [];
     const route = ((_op: unknown, handle: unknown) => handle) as never;
@@ -59,10 +59,9 @@ test('job cancel and answer are confined to the ticket butler own ticket', async
     const result = await call({ c: x.c, req: { identity, params: { wi } }, body: {} });
     return { result, handled, c: x.c, admissions: x.admissions };
   };
-  for (const op of [socket.postJobsCancel, socket.postJobsAnswer]) {
-    const own = await run(ticketA, op, 'wi_a');
-    assert.deepEqual(own.result, { handled: 'wi_a' });
-    assert.deepEqual(own.admissions, op === socket.postJobsAnswer ? ['p'] : []);
-    await assert.rejects(run(ticketA, op, 'wi_b'), /Wrong work item/);
-  }
+  const own = await run(ticketA, socket.postJobsCancel, 'wi_a');
+  assert.deepEqual(own.result, { handled: 'wi_a' });
+  assert.deepEqual(own.admissions, []);
+  await assert.rejects(run(ticketA, socket.postJobsCancel, 'wi_b'), /Wrong work item/);
+  assert.deepEqual(socket.postJobsAnswer.allow, ['user']);
 });

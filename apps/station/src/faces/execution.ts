@@ -1,4 +1,4 @@
-import { laneOps, ownerInbox, type Operation } from '@polyforge/contract';
+import { laneOps, ownerInbox, OwnerLocalAddress, type Operation } from '@polyforge/contract';
 import { ensureLaneSession, laneSessionPort, listLaneSessions, ownerReply } from '@polyforge/execution';
 import { LaneError, workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
@@ -58,17 +58,24 @@ export function executionPages(services: StationServices, factory: string, regis
       since: q.get('since') ?? undefined, unread: q.get('unread') === 'true' });
     return messages.filter(m => m.hub !== undefined && m.project !== undefined && services.hubs.get(m.hub)?.projects.rows.has(m.project));
   });
-  bind(ownerInbox.ack, async (_, { id, reply: text }) => {
+  bind(ownerInbox.ack, async ({ principal }, { id, reply: text }) => {
     if (typeof id !== 'string' || (text !== undefined && typeof text !== 'string')) throw new HttpError(400, 'Expected id and optional reply');
     for (const { pair } of all()) {
       const scope = { hub: pair.profile, project: pair.project };
-      if (await services.mailbox.message(scope, id)) return ownerReply(services, scope, id, text);
+      const found = await services.mailbox.message(scope, id);
+      if (!found || found.to === OwnerLocalAddress) continue;
+      // A question on a run whose claim is released or that the owner paused: the answer has to open that first.
+      const wi = found.to === 'owner' && !found.read && text !== undefined ? found.ref?.wi : undefined;
+      const connection = services.hubs.get(pair.profile);
+      const run = wi && connection?.guard.list().find(row => row.wi === wi);
+      return run && connection?.parkOf?.(run) ? connection.answerWaiting!(run.wi, text!) : ownerReply(services, scope, id, text);
     }
     // A run that waits for its owner without a question is answered by its work item id.
     if (text !== undefined) for (const connection of services.hubs.values()) {
       const answered = await connection.answerWaiting?.(id, text);
       if (answered) return answered;
     }
+    else if (principal.kind === 'user') return services.mailbox.local({ kind: 'user' }).read(id);
     throw new HttpError(404, 'Message not found');
   });
   function name(value: unknown) {

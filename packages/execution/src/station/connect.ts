@@ -288,7 +288,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     } else pausedFingerprints.delete(wi);
     return holder;
   }
-  const checks = revalidation({ root, guard, claims, log, verify: verifyHolder });
+  const checks = revalidation({ root, guard, claims, log, verify: verifyHolder,
+    lost: (wi, project) => mailbox.expireTicket({ hub, project }, wi).catch(error => log(errorText(error))) });
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
@@ -494,6 +495,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   /** The page's answer to a run that waits without a question; undefined: no such run here. */
   async function answerWaiting(wi: string, text: string) {
     const run = guard.list().find(row => row.wi === wi);
+    if (!run && starts.list().some(row => row.wi === wi)) throw new PfError('DAEMON-409', '这张票正在重新开跑，这句没有发出');
     if (!run) return;
     if (!text.trim()) throw new PfError('CORE-400', 'Invalid message text.');
     if (run.awaiting !== 'owner') throw new PfError('DAEMON-409', '这张票没在等你，没有发出');
