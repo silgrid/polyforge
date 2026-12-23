@@ -39,4 +39,4 @@
 .step-flyout[data-phone] .step-flyout-rounds button { min-height: 44px; }
 .step-flyout[data-phone] :is(.step-flyout-program, .run-step-next > summary, .run-step-setting-row) { min-height: 44px; }
 .step-flyout[data-phone] .step-flyout-set :is(button, select, .run-step-skip) { min-height: 44px; }
-.step-flyout[data-phone] .step-flyout-set :is(select, input) { font-size: 16px; }
+.step-flyout[data-phone] .step-flyout-set :is(select, input) { font-size: calc(16px * var(--pf-ui-scale, 1)); }

@@ -41,7 +41,7 @@ test('AIHub: 运行态势, 我的工单, then a work item\'s detail', async ({ p
 test('a running work item: its status and steps right under its title', async ({ page }) => {
   await tool(page, '运行态').click();
   await page.locator('#workstation-panels').getByRole('button', { name: /polyforge#999/ }).click();
-  await expectFirstScreen(page, '.run-flyout .run-steps', '工单详情');
+  await expectFirstScreen(page, '.run-conv-steps', '工单详情');
 });
 
 test('会话 and 记忆 keep their first screen', async ({ page }) => {

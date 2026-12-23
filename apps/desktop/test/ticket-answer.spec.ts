@@ -1,78 +1,30 @@
-// carries: packages/ui/src/execution/RunView.tsx, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/RetryButton.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/LivePanels.tsx, packages/ui/src/session/useSessionPane.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs
+// carries: packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/useAnswers.ts, packages/ui/src/execution/useTicketButler.ts, packages/ui/src/execution/RunView.tsx, packages/ui/src/execution/ButlerAsk.tsx, packages/ui/src/execution/RetryButton.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/LivePanels.tsx, packages/ui/src/session/useSessionPane.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs, apps/desktop/test/run-world.ts
 // The owner answers a ticket in its own butler conversation: a question's buttons and the composer send one formal
 // answer each and nothing to the session; a ticket that waits for nobody gets ordinary messages. A ticket that did not
 // start, or whose butler is down, says why with a 「重试」.
 import { expect, test } from '@playwright/test';
-import type { Locator, Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
+import { ask, at, broadcast, cardOf, composer, conversation, longHistory, openPane, pane, shot as capture, stepCell, thread, tool, world as tickets, writes } from './run-world.ts';
+import type { Ticket } from './run-world.ts';
 
-const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
-const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
-const flyout = (page: Page) => page.getByRole('dialog', { name: /^运行详情/ });
-const composer = (page: Page) => page.getByRole('region', { name: '票管家会话', exact: true }).getByLabel('消息', { exact: true });
-const ask = (root: Page | Locator, title: RegExp) => root.getByRole('article', { name: title });
-const at = (minutes: number) => new Date(Date.UTC(2026, 11, 23, 10, minutes)).toISOString();
-
-const header = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session' }, { id: 'review', run: 'session' }] };
+const shot = (page: Page, name: string) => capture(page, 'TICKET_ANSWER_SHOTS', name);
 const smoke = { id: 'q1', at: at(1), slug: 'wi_a', step: 'build', title: '发布前要跑冒烟测试吗？', body: '我的建议：跑一遍。',
   options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] };
 const wording = { id: 'q2', at: at(2), slug: 'wi_a', step: 'build', title: '新按钮叫什么？', options: [] };
-const card = (extra: Record<string, unknown>) => ({ key: 'wi:default:wi_a', wi: 'wi_a', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-  slug: 'polyforge#500', goal: '登录页修复', step: 'build', ...extra });
-
-/** One ticket, wi_a: its questions, its card, whether its run waits for the owner, and its butler. */
-function world({ pending = [], waiting = true, ticket = {}, card: over = {} }: {
-  pending?: unknown[]; waiting?: boolean; ticket?: Record<string, unknown> | null; card?: Record<string, unknown>;
-} = {}) {
-  const group = waiting || pending.length ? { status: 'awaiting_answer', group: 'waiting' } : { status: 'running', group: 'running' };
-  return { analyses: [], dispatch: { wi_a: { wi: 'wi_a', posture: 'running', steps: [] } }, cards: [card({ ...group, ...over })],
-    rows: [{ cell: 'default', project: 'polyforge', pending, ...(ticket && { ticket: { wi: 'wi_a', state: 'running', generation: 1,
-      sessionId: 'butler-a', harness: 'claude', cwd: '/fixture/work', ...ticket } }) }],
-    runs: { wi_a: { hub: 'default', project: 'polyforge',
-      run: { wi: 'wi_a', step: 'build', round: 1, lane: { project: 'polyforge', header }, status: waiting ? 'needs_owner' : 'active', awaiting: waiting ? 'owner' : 'butler' },
-      ledger: [{ seq: 1, at: at(0), change: { kind: 'run.opened', lane: { project: 'polyforge', header }, settings: {} } },
-        ...(waiting ? [{ seq: 2, at: at(1), change: { kind: 'decision', action: 'park', why: '返工次数已用完' } }] : [])] } },
-  };
-}
-
-/** Signs in with `butler` as the host's state and opens the panel; answers what the page sends to a session from then on. */
-async function openPane(page: Page, butler: Record<string, unknown>) {
-  expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [] },
-    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
-      cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
-  const prompts: string[] = [];
-  page.on('request', request => {
-    if (request.method() !== 'POST' || !/^\/api\/agent\/[^/]+$/.test(new URL(request.url()).pathname)) return;
-    const body = request.postDataJSON() as { type?: string; message?: string };
-    if (['prompt', 'steer', 'follow_up'].includes(body.type ?? '')) prompts.push(body.message ?? '');
-  });
-  await page.goto('/');
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  await page.getByLabel('主机密钥').fill('fixture-secret');
-  await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
-  await expect(pane(page)).toBeVisible();
-  return prompts;
-}
+/** One ticket, wi_a, stopped for its owner unless said otherwise. */
+const world = (ticket: Omit<Ticket, 'wi'> = {}) => tickets({ wi: 'wi_a', waiting: true, ...ticket });
 async function openTicket(page: Page) {
-  await pane(page).getByRole('button', { name: /^polyforge#500/ }).click();
-  await expect(flyout(page)).toBeVisible();
-  return flyout(page);
+  await cardOf(page, 'polyforge#500').click();
+  await expect(conversation(page)).toBeVisible();
+  return conversation(page);
 }
-const writes = async (page: Page) => (await page.request.get('/__fixture/butler')).json() as Promise<Record<string, unknown>[]>;
-/** Tells the page that the ticket's run, its butler and its cards may have changed. */
-async function broadcast(page: Page) {
-  const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
-  for (const stream of streams) for (const [channel, { topics }] of Object.entries(stream)) {
-    if (topics?.length) await page.request.post('/__fixture/broadcast', { data: { channel, event: { epoch: 'e', seq: Math.floor(Math.random() * 1e6) } } });
-  }
-}
-async function shot(page: Page, name: string) {
-  if (!process.env.TICKET_ANSWER_SHOTS) return;
-  for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark'], ['雾青', 'mist']] as const) {
-    await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), scheme);
-    await page.screenshot({ path: `${process.env.TICKET_ANSWER_SHOTS}/${name}-${theme}.png` });
-  }
+
+/** The run went on after the answer and stopped once more, with no question. */
+async function stopAgain(page: Page, state: ReturnType<typeof world>) {
+  const { run, ledger } = state.runs.wi_a!;
+  const later = [{ kind: 'run.resumed' }, { kind: 'decision', action: 'park', why: '又停下' }].map((change, index) => ({ seq: ledger.length + 1 + index, at: at(30), change }));
+  await page.route('**/api/polyforge/runs/wi_a?*', route => route.fulfill({ json: { run, ledger: [...ledger, ...later] } }));
+  await broadcast(page);
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -83,12 +35,18 @@ test('点选项：提问在票的对话里就地答，只发一次正式答复�
   const detail = await openTicket(page);
   const question = ask(detail, /冒烟测试/);
   await expect(composer(page)).toBeVisible();
-  await expect(detail.getByRole('button', { name: /^待你确认/ })).toHaveCount(0);
+  // After the last message, in the thread; no tag line, and the box says it takes an answer too.
+  await expect(thread(page).getByRole('article', { name: /冒烟测试/ })).toBeVisible();
+  await expect(question.locator('.butler-tag')).toHaveCount(0);
+  await expect(composer(page)).toHaveAttribute('placeholder', '也可以直接打字回答');
   await shot(page, 'desktop-question');
   await question.getByRole('button', { name: '按建议：跑一遍' }).click();
   await expect(question).toHaveAttribute('data-done', 'true');
   await expect(question).toContainText('→ 你：跑一遍');
   await expect(question.getByRole('button')).toHaveCount(0);
+  await expect(question).toBeFocused();
+  await expect(composer(page)).toHaveAttribute('placeholder', '给票管家发消息');
+  await expect(page.getByText('polyforge#500 已转到「运行中」')).toBeVisible();
   await expect(pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /^polyforge#500/ })).toBeVisible();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
   await expect(question).toContainText('→ 你：跑一遍');
@@ -115,7 +73,8 @@ test('打字：直接打字答最新的一条提问，只发一次正式答复�
 test('我来说：点的是哪条就答哪条，打到一半又来新提问也不变；那条在别处答过就改答最新的', async ({ page }) => {
   const prompts = await openPane(page, world({ pending: [smoke], waiting: false }));
   const detail = await openTicket(page);
-  const question = (item: typeof smoke | typeof wording) => ({ ...item, text: item.title, hub: 'default', project: 'polyforge', ref: { wi: 'wi_a', step: 'build' }, read: false });
+  const naming = { ...wording, options: [{ id: 'again', label: '重试' }] };
+  const question = (item: typeof smoke | typeof naming) => ({ ...item, text: item.title, hub: 'default', project: 'polyforge', ref: { wi: 'wi_a', step: 'build' }, read: false });
   let inbox = [question(smoke)];
   await page.route('**/api/inbox?*', route => route.fulfill({ json: inbox }));
   const sent: unknown[] = [];
@@ -128,7 +87,7 @@ test('我来说：点的是哪条就答哪条，打到一半又来新提问也�
   await ask(detail, /冒烟测试/).getByRole('button', { name: '我来说' }).click();
   await expect(composer(page)).toBeFocused();
   await composer(page).pressSequentially('只跑登录');
-  inbox = [question(smoke), question(wording)];
+  inbox = [question(smoke), question(naming)];
   await broadcast(page);
   await expect(ask(detail, /新按钮叫什么/)).toBeVisible();
   await expect(detail.getByText('在这里发出的话是正式答复，答的是「发布前要跑冒烟测试吗？」。', { exact: true })).toBeVisible();
@@ -136,11 +95,11 @@ test('我来说：点的是哪条就答哪条，打到一半又来新提问也�
   await expect(ask(detail, /冒烟测试/)).toContainText('→ 你：只跑登录');
   expect(sent).toEqual([{ id: 'q1', reply: '只跑登录' }]);
   // The next one: chosen, then answered elsewhere while a newer one is open.
-  const later = { ...wording, id: 'q3', at: at(3), title: '日志要留吗？' };
+  const later = { ...naming, id: 'q3', at: at(3), title: '日志要留吗？' };
   await ask(detail, /新按钮叫什么/).getByRole('button', { name: '我来说' }).click();
   inbox = [question(later)];
   await broadcast(page);
-  await expect(detail.getByText('在这里发出的话是正式答复，答的是「日志要留吗？」。', { exact: true })).toBeVisible();
+  await expect(ask(detail, /日志要留吗/)).toBeVisible();
   await composer(page).fill('留着');
   await composer(page).press('Enter');
   await expect(ask(detail, /日志要留吗/)).toContainText('→ 你：留着');
@@ -182,19 +141,22 @@ test('答复的回执比新状态慢：回执到之前再按回车或发送，�
   expect(await writes(page)).toHaveLength(1);
 });
 
-test('会话还在打开时，带选项的提问不给答复框；票等答复时不能「从此处编辑」', async ({ page }) => {
-  await page.route(/\/api\/sessions\/butler-a(\?|$)/, route => route.fulfill({ json: { sessionId: 'butler-a', context: { entryIds: ['m1', 'm2'], hasMore: false,
+test('会话还在打开时写明在打开、输入框不能用；票等答复时不能「从此处编辑」', async ({ page }) => {
+  await page.route(/\/api\/sessions\/butler-wi_a(\?|$)/, route => route.fulfill({ json: { sessionId: 'butler-wi_a', context: { entryIds: ['m1', 'm2'], hasMore: false,
     messages: [{ role: 'user', requestId: 'r1', content: [{ type: 'text', text: '先看日志' }] }, { role: 'assistant', content: [{ type: 'text', text: '好。' }] }] } } }));
-  await openPane(page, world({ pending: [smoke] }));
   let release: () => void = () => undefined;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/butler?wi=*', async route => { await gate; await route.continue(); });
-  const question = ask(await openTicket(page), /冒烟测试/);
-  await expect(question.getByRole('button', { name: '按建议：跑一遍' })).toBeVisible();
-  await expect(question.getByRole('textbox')).toHaveCount(0);
+  await openPane(page, world({ pending: [smoke] }));
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在打开票管家会话…' })).toBeVisible();
+  await expect(composer(page)).toBeDisabled();
+  await expect(conversation(page).getByRole('button', { name: '重启票管家' })).toBeDisabled();
+  await shot(page, 'desktop-opening');
   release();
+  const question = ask(conversation(page), /冒烟测试/);
   await expect(question.getByRole('button', { name: '我来说' })).toBeVisible();
   await expect(question.getByRole('textbox')).toHaveCount(0);
+  await expect(composer(page)).toBeEnabled();
   const edit = page.getByRole('region', { name: '票管家会话', exact: true }).getByRole('button', { name: /从此处编辑/ });
   await expect(edit).toBeDisabled();
   await question.getByRole('button', { name: '按建议：跑一遍' }).click();
@@ -202,33 +164,67 @@ test('会话还在打开时，带选项的提问不给答复框；票等答复�
   await expect(edit).toBeEnabled();
 });
 
-test('没有选项的提问用自己的答复框回答，也算一次正式答复', async ({ page }) => {
+test('没有选项的提问只有文字，用输入框答；票停着时没有「已读」，没停时有', async ({ page }) => {
   const prompts = await openPane(page, world({ pending: [wording] }));
   const question = ask(await openTicket(page), /新按钮叫什么/);
-  await question.getByRole('textbox', { name: '答复' }).fill('叫「再来一次」');
-  await question.getByRole('button', { name: '答复', exact: true }).click();
+  await expect(question).toBeVisible();
+  await expect(question.locator('button, textarea')).toHaveCount(0);
+  await composer(page).fill('叫「再来一次」');
+  await composer(page).press('Enter');
   await expect(question).toContainText('→ 你：叫「再来一次」');
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q2', reply: '叫「再来一次」' }]);
   expect(prompts).toEqual([]);
+  await openPane(page, world({ pending: [wording], waiting: false }));
+  await ask(await openTicket(page), /新按钮叫什么/).getByRole('button', { name: '已读' }).click();
+  await expect(ask(conversation(page), /新按钮叫什么/)).toContainText('→ 你：已读');
+  expect(await writes(page)).toEqual([{ action: 'ack', id: 'q2' }]);
 });
 
-test('票停着但没有提问：打字是给票的正式答复；票接着跑之后，打字只发给会话', async ({ page }) => {
-  const prompts = await openPane(page, world());
+test('打开有提问的票：滚到提问卡；提问比面板还高时从它的开头看起', async ({ page }) => {
+  await longHistory(page, 'butler-wi_a');
+  await openPane(page, world({ pending: [{ ...smoke, body: Array.from({ length: 60 }, (_, line) => `第 ${line} 行`).join('\n') }] }));
+  const title = ask(await openTicket(page), /冒烟测试/).getByRole('heading');
+  await expect(title).toBeInViewport();
+  const [heading, box] = await Promise.all([title.boundingBox(), thread(page).boundingBox()]);
+  expect(heading!.y - box!.y).toBeLessThan(40);
+});
+
+test('票停着但没有提问：打字是给票的正式答复；票接着跑之后，打字只发给会话；又停下时再写明停着等你', async ({ page }) => {
+  const state = world();
+  const prompts = await openPane(page, state);
   const detail = await openTicket(page);
-  await expect(detail.getByRole('region', { name: '需要人处理' })).toContainText('票停着等你。在下面票管家的输入框里写怎么做，它就接着跑。');
+  const stopped = detail.getByText('票停着等你。告诉票管家怎么做，它就接着跑。');
+  await expect(stopped).toBeVisible();
+  await expect(composer(page)).toHaveAttribute('placeholder', '告诉票管家接下来怎么做');
+  await expect(stepCell(page, '构建')).toContainText('等你');
   await shot(page, 'desktop-stopped');
   await composer(page).fill('放行');
   await composer(page).press('Enter');
   await expect(composer(page)).toHaveValue('');
+  // Answered: not said again while the page has only the run it answered.
+  await expect(stopped).toHaveCount(0);
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'wi_a', reply: '放行' }]);
   expect(prompts).toEqual([]);
   await broadcast(page);
-  await expect(detail.getByRole('region', { name: '需要人处理' })).toHaveCount(0);
-  await expect(detail.getByText('在这里发出的话是正式答复。')).toHaveCount(0);
+  await expect(composer(page)).toHaveAttribute('placeholder', '给票管家发消息');
   await composer(page).fill('先别合并');
   await composer(page).press('Enter');
   await expect.poll(() => prompts).toEqual(['先别合并']);
   expect(await writes(page)).toHaveLength(1);
+  await stopAgain(page, state);
+  await expect(stopped).toBeVisible();
+});
+
+test('答过的提问变灰后票又停下：仍写「票停着等你」', async ({ page }) => {
+  const state = world({ pending: [smoke] });
+  await openPane(page, state);
+  const detail = await openTicket(page);
+  await ask(detail, /冒烟测试/).getByRole('button', { name: '直接发布' }).click();
+  await expect(ask(detail, /冒烟测试/)).toContainText('→ 你：直接发布');
+  await expect(detail.getByText('票停着等你。')).toHaveCount(0);
+  await stopAgain(page, state);
+  await expect(detail.getByText('票停着等你。')).toBeVisible();
+  await expect(ask(detail, /冒烟测试/)).toHaveAttribute('data-done', 'true');
 });
 
 test('答复没发出去：字留在输入框并写原因；答复不收附件', async ({ page }) => {
@@ -248,18 +244,14 @@ test('答复没发出去：字留在输入框并写原因；答复不收附件',
 });
 
 test('打了一半的字、焦点和读到的位置：来了提问、重读成功或失败都还在', async ({ page }) => {
-  await page.route(/\/api\/sessions\/butler-a(\?|$)/, route => route.fulfill({ json: { sessionId: 'butler-a', context: {
-    entryIds: Array.from({ length: 40 }, (_, index) => `m${index}`), hasMore: false,
-    messages: Array.from({ length: 40 }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user',
-      ...(index % 2 ? {} : { requestId: `r${index}` }), content: [{ type: 'text', text: `第 ${index} 条记录` }] })) } } }));
+  await longHistory(page, 'butler-wi_a');
   const prompts = await openPane(page, world({ waiting: false }));
   const detail = await openTicket(page);
   await composer(page).fill('打了一半');
-  const thread = page.getByRole('region', { name: '票管家会话', exact: true }).locator('.session-thread');
-  const row = thread.getByText('第 21 条记录', { exact: true });
+  const row = thread(page).getByText('第 21 条记录', { exact: true });
   await row.evaluate(node => node.scrollIntoView({ block: 'center' }));
   await composer(page).focus();
-  const offset = () => row.evaluate(node => Math.round(node.getBoundingClientRect().top - node.closest('.session-thread')!.getBoundingClientRect().top));
+  const offset = () => row.evaluate(node => Math.round(node.getBoundingClientRect().top));
   await page.evaluate(() => new Promise(requestAnimationFrame));
   const read = await offset();
   let fail = false;
@@ -285,43 +277,88 @@ test('打了一半的字、焦点和读到的位置：来了提问、重读成�
   expect([prompts, await writes(page)]).toEqual([[], []]);
 });
 
-test('票管家没起来：卡片在「等你处理」写原因，卡片和对话处都有「重试」', async ({ page }) => {
-  const reason = '票管家没起来：票管家的模型链里没有本机可用的模型';
-  await openPane(page, world({ waiting: false, ticket: { state: 'no-model', reason: '票管家的模型链里没有本机可用的模型', sessionId: undefined },
-    card: { status: 'parked', group: 'waiting', reason, retry: 'butler' } }));
-  const waiting = pane(page).getByRole('region', { name: '等你处理' });
-  await expect(waiting.getByRole('button', { name: /^polyforge#500/ })).toContainText('出错搁置');
-  await expect(waiting.getByRole('button', { name: /^polyforge#500/ })).toContainText(reason);
-  await expect(waiting.getByRole('button', { name: '重试 polyforge#500' })).toBeVisible();
-  const butler = (await openTicket(page)).getByRole('region', { name: '票管家', exact: true });
-  await expect(butler.getByText(reason)).toBeVisible();
+test('票管家没起来：卡片写原因，对话处写原因和「重试」，输入框不能用；重试后写正在启动，起来后能用', async ({ page }) => {
+  const reason = '票管家的模型链里没有本机可用的模型';
+  const down = { state: 'no-model', reason };
+  await openPane(page, world({ waiting: false, ticket: down, card: { status: 'butler_down', group: 'waiting', reason, retry: 'butler' } }));
+  const card = pane(page).getByRole('region', { name: '等你处理' }).getByRole('button', { name: /^polyforge#500/ });
+  await expect(card).toContainText('票管家没起来');
+  await expect(card).toContainText(reason);
+  const detail = await openTicket(page);
+  const alert = detail.getByRole('alert');
+  await expect(alert).toContainText(`票管家没起来${reason}`);
+  await expect(composer(page)).toBeDisabled();
+  await expect(composer(page)).toHaveAttribute('placeholder', '票管家起来后才能发消息');
+  await expect(detail.getByRole('button', { name: '发送', exact: true })).toBeDisabled();
+  await expect(detail.getByRole('button', { name: '重启票管家' })).toBeDisabled();
   await shot(page, 'desktop-butler-down');
-  await butler.getByRole('button', { name: '重试 票管家' }).click();
-  await expect(butler).toContainText('管家启动中');
-  await expect(butler.getByText(reason)).toHaveCount(0);
+  await page.route('**/api/butler/default/polyforge/restart', route => route.fulfill({ status: 409, json: { error: '主机已暂停' } }), { times: 1 });
+  const retry = alert.getByRole('button', { name: '重试 票管家' });
+  await retry.click();
+  await expect(alert.getByRole('alert')).toHaveText('主机已暂停');
+  await expect(retry).toBeFocused();
+  // Busy until the new state is read: a second press sends nothing.
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/butler?wi=*', async route => { await gate; await route.continue(); });
+  await retry.click();
+  await expect.poll(async () => (await writes(page)).length).toBe(1);
+  await expect(retry).toHaveText('正在重试…');
+  await retry.click({ force: true });
+  release();
+  await expect(detail.getByRole('status').filter({ hasText: '正在启动票管家…' })).toBeVisible();
+  await expect(composer(page)).toBeDisabled();
+  await expect(detail.locator('.run-conv-body')).toBeFocused();
+  await shot(page, 'desktop-butler-starting');
   expect(await writes(page)).toEqual([{ action: 'restart', cell: 'default', project: 'polyforge', wi: 'wi_a' }]);
+  const up = world({ waiting: false }).rows;
+  await page.route('**/api/butler?wi=*', route => route.fulfill({ json: { rows: up, handoverThreshold: 1 } }));
+  await broadcast(page);
+  await expect(composer(page)).toBeEnabled();
 });
 
-test('票没跑起来：卡片写原因，「重试」再提交一次；重试被拒时写出原因', async ({ page }) => {
+test('票没跑起来：卡片写原因，点开的浮框里「重试」再提交一次；重试被拒时写出原因', async ({ page }) => {
   const reason = '没跑起来：前置票 polyforge#499 还没完成';
   await openPane(page, { ...world({ waiting: false, ticket: null, card: { status: 'parked', group: 'waiting', reason, retry: 'submit' } }), runs: {} });
-  const waiting = pane(page).getByRole('region', { name: '等你处理' });
-  const retry = waiting.getByRole('button', { name: '重试 polyforge#500' });
-  await expect(waiting.getByRole('button', { name: /^polyforge#500/ })).toContainText(reason);
-  const detail = await openTicket(page);
+  const card = pane(page).getByRole('region', { name: '等你处理' }).getByRole('button', { name: /^polyforge#500/ });
+  await expect(card).toContainText(reason);
+  // It has not run here: nothing stands under the cards.
+  await expect(conversation(page)).toHaveCount(0);
+  await expect(pane(page).getByText('现在没有在跑的票')).toBeVisible();
+  await card.click();
+  const detail = page.getByRole('dialog', { name: '运行详情 polyforge#500' });
   await expect(detail.getByText(reason)).toBeVisible();
-  await expect(detail.getByRole('button', { name: '重试 polyforge#500' })).toBeVisible();
   await expect(detail.getByText('本机没有此工单的运行记录')).toHaveCount(0);
   await shot(page, 'desktop-not-started');
-  await detail.getByRole('button', { name: '关闭运行详情' }).click();
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'after_ready', error: '主机已暂停' } }), { times: 1 });
+  const retry = detail.getByRole('button', { name: '重试 polyforge#500' });
   await retry.click();
-  await expect(waiting.getByRole('alert')).toHaveText('主机已暂停');
+  await expect(detail.getByRole('alert')).toHaveText('主机已暂停');
   await expect(retry).toBeFocused();
   await retry.click();
   await expect(pane(page).getByRole('region', { name: '排队中' }).getByRole('button', { name: /^polyforge#500/ })).toBeVisible();
+  await expect(detail.getByText('正在开跑')).toBeVisible();
   expect(await writes(page)).toEqual([{ prep: { wi: 'wi_a', profile: 'default', workspace: '/fixture/work', action: 'submit' } }]);
+});
+
+test('工单页的运行区照旧：没有选项的提问用自己的答复框答；票停着又没有提问时写在哪里答', async ({ page }) => {
+  const row = { id: 'wi_a', slug: 'polyforge#500', project: 'polyforge', profile: 'default', status: 'running', goal: '登录页修复', bundle_name: 'develop', updatedAt: at(0) };
+  await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')
+    ? { pairs: [{ profile: 'default', project: 'polyforge' }], items: [row] } : { item: { ...row, content: '# 登录页修复' } } }));
+  const open = async (state: ReturnType<typeof world>) => {
+    await openPane(page, state);
+    await (await openTicket(page)).getByRole('button', { name: '打开工单' }).click();
+    return page.getByRole('region', { name: '工单详情', exact: true });
+  };
+  const question = ask(await open(world({ pending: [wording] })), /新按钮叫什么/);
+  await question.getByRole('textbox', { name: '答复' }).fill('叫「再来一次」');
+  await question.getByRole('button', { name: '答复', exact: true }).click();
+  await expect(question).toContainText('→ 你：叫「再来一次」');
+  expect(await writes(page)).toEqual([{ action: 'ack', id: 'q2', reply: '叫「再来一次」' }]);
+  const detail = await open(world());
+  await expect(detail.getByRole('region', { name: '需要人处理' })).toContainText('票停着等你。在下面票管家的输入框里写怎么做，它就接着跑。');
+  await expect(detail.getByText('在这里发出的话是正式答复。', { exact: true })).toBeVisible();
 });
 
 test('票已退回草稿的提问：「等你处理」留一行，点开到工单页回答', async ({ page }) => {
@@ -349,6 +386,8 @@ test('390 宽：点开卡片就能看到提问并完成回答，按钮高 44', a
   const prompts = await openPane(page, world({ pending: [smoke, wording] }));
   await shot(page, 'phone-cards');
   const detail = await openTicket(page);
+  // A page of its own, its steps at the top; the cards are behind 「‹」.
+  await expect(pane(page).getByRole('region', { name: '运行卡片' })).toBeHidden();
   const question = ask(detail, /冒烟测试/);
   for (const button of await question.getByRole('button').all()) {
     const box = (await button.boundingBox())!;

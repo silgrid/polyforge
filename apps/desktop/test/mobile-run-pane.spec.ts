@@ -1,19 +1,12 @@
-// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
-// 运行态 on a phone, once per phone width: the panel fills the screen, a tap on a card opens the run detail over the
-// whole screen with the step settings shown but not changed.
+// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/StepFlyout.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
+// 运行态 on a phone, once per phone width: the cards fill the screen in a grid, a tap opens a ticket's conversation as a page
+// with its steps at the top, a step's flyout covers the screen and its next model can be changed there.
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
-
-const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
-const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
-const catalogs = {
-  pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
-  claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
-};
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, longHistory, openPane, pane, shot, stepCell, stepFlyout, tool, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
-test('所有卡片宽度都是 180：手机卡片一样宽且不超出容器', async ({ page, request }) => {
+test('手机卡片排成网格：一样宽、不超过 180，不超出容器', async ({ page, request }) => {
   const butler = { rows: [{ cell: 'default', project: 'polyforge', pending: [] }], analyses: [] };
   expect((await request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   const cards = [
@@ -42,7 +35,10 @@ test('所有卡片宽度都是 180：手机卡片一样宽且不超出容器', a
   const all = region.locator('.run-card');
   await expect(all).toHaveCount(3);
   const widths = await all.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
-  for (const width of widths) expect(width).toBeCloseTo(180, 1);
+  for (const width of widths) { expect(width).toBeGreaterThanOrEqual(160); expect(width).toBeLessThanOrEqual(180.1); }
+  // Two of a group stand side by side.
+  const [left, right] = await Promise.all([queued.getByRole('button').nth(0).boundingBox(), queued.getByRole('button').nth(1).boundingBox()]);
+  expect(right!.y).toBe(left!.y);
   expect(new Set(widths.map(width => Math.round(width))).size).toBe(1);
   const strip = (await running.locator('.run-strip').boundingBox())!;
   for (const width of widths) expect(width).toBeLessThanOrEqual(strip.width + 0.5);
@@ -51,7 +47,7 @@ test('所有卡片宽度都是 180：手机卡片一样宽且不超出容器', a
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-cards-180.png` });
 });
 
-test('the panel and the run detail fill the screen; step settings read only', async ({ page, request }, info) => {
+test('the cards fill the screen; a project tab filters them', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { butler: true, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -76,6 +72,7 @@ test('the panel and the run detail fill the screen; step settings read only', as
   expect.soft(await title.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
   const strip = running.locator('.run-strip');
   expect((await job.boundingBox())!.width).toBeLessThanOrEqual((await strip.boundingBox())!.width);
+  await expect(conversation(page)).toHaveCount(0);
   const tabs = cards.getByRole('group', { name: '按项目筛选' });
   await expect(tabs).toBeVisible({ timeout: 1500 });
   const tabsBox = (await tabs.boundingBox())!;
@@ -86,43 +83,84 @@ test('the panel and the run detail fill the screen; step settings read only', as
   await expect(job).toHaveCount(0);
   await tabs.getByRole('button', { name: /^polyforge/ }).click();
   await expect(cards.getByRole('button', { name: /sandbox#88/ })).toHaveCount(0);
+  for (const tab of await tabs.getByRole('button').all()) expect((await tab.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+});
 
-  await job.click();
-  const detail = page.getByRole('dialog', { name: '运行详情 polyforge#473' });
-  await expect(detail).toBeVisible();
-  const full = (await detail.boundingBox())!;
-  // Over the whole panel, under the top bar as the panel is.
-  expect(full.x).toBeLessThanOrEqual(0);
+const question = { id: 'q1', at: at(1), slug: 'wi_a', step: 'build', title: '发布前要跑冒烟测试吗？', body: '我的建议：跑一遍。',
+  options: [{ id: 'yes', label: '跑一遍', recommended: true }, { id: 'no', label: '直接发布' }] };
+
+test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页，焦点回到那张卡片；按钮高 44', async ({ page }) => {
+  await longHistory(page, 'butler-wi_a');
+  const only390 = page.viewportSize()!.width === 390;
+  await openPane(page, world({ wi: 'wi_a', waiting: true, pending: [question] }, { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' }));
+  if (only390) await shot(page, 'RUN_SHOTS', 'phone-1-cards');
+  await expect(cardOf(page, 'polyforge#500')).not.toHaveAttribute('aria-pressed');
+  await cardOf(page, 'polyforge#500').tap();
+  const back = conversation(page).getByRole('button', { name: '返回卡片列表' });
+  await expect(back).toBeFocused();
+  await expect(pane(page).getByRole('region', { name: '运行卡片' })).toBeHidden();
+  await expect(pane(page).getByRole('tab')).toBeHidden();
+  const [panel, page0, cell] = await Promise.all([pane(page).boundingBox(), conversation(page).boundingBox(), stepCell(page, '构建').boundingBox()]);
+  expect(Math.abs(page0!.y - panel!.y)).toBeLessThanOrEqual(1);
+  expect(page0!.height).toBeGreaterThanOrEqual(panel!.height - 1);
+  expect(cell!.y + cell!.height).toBeLessThan(panel!.y + 170);
+  await expect(ask(conversation(page), /冒烟测试/)).toBeInViewport();
+  if (only390) await shot(page, 'RUN_SHOTS', 'phone-2-conversation');
+  for (const button of [back, ...await conversation(page).locator('.run-conv-tools button, .run-conv-steps button, .butler-ask button').all()]) {
+    expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  }
+  expect(await composer(page).evaluate(box => parseFloat(getComputedStyle(box).fontSize))).toBeGreaterThanOrEqual(16);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  await ask(conversation(page), /冒烟测试/).getByRole('button', { name: '按建议：跑一遍' }).tap();
+  await expect(ask(conversation(page), /冒烟测试/)).toContainText('→ 你：跑一遍');
+  await back.tap();
+  await expect(conversation(page)).toHaveCount(0);
+  await expect(cardOf(page, 'polyforge#500')).toBeFocused();
+});
+
+test('步骤浮框占满屏，能改这一步的模型；关掉后焦点回到那一格', async ({ page }) => {
+  await openPane(page, world({ wi: 'wi_a', changes: [{ kind: 'step.started', step: 'build', session: 'step-review', model: 'claude:claude-opus-5-5:high' }] }));
+  await cardOf(page, 'polyforge#500').tap();
+  await stepCell(page, '审查').tap();
+  const box = stepFlyout(page);
+  await expect(box).toHaveAccessibleName('审查');
+  const { width, height } = page.viewportSize()!;
+  const full = (await box.boundingBox())!;
+  expect([full.x, full.y]).toEqual([0, 0]);
   expect(full.width).toBeGreaterThanOrEqual(width - 1);
-  expect(Math.abs(full.y - box.y)).toBeLessThanOrEqual(1);
-  expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
-  await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
-  const settings = detail.getByRole('region', { name: '步骤设置' });
-  await expect(settings.getByRole('table')).toHaveCount(0);
-  const review = settings.locator('[data-step="review"]');
-  await expect(review).toContainText('Opus 5.5');
-  const nextSummary = review.locator('summary', { hasText: '下次模型' });
-  expect((await nextSummary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await nextSummary.click();
-  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
-  await expect(review).toContainText('思考 高');
-  await expect(review).toContainText('另有 1 个备用');
-  await expect(review.getByLabel('备用模型')).toContainText('GLM 5.3 · zai · 思考 中');
-  await expect(review).toContainText('Opus 5.5 · Claude Code · 思考 高');
-  const skip = review.getByRole('checkbox', { name: '跳过 审查' });
-  await expect(skip).toBeDisabled();
-  await expect(skip).toHaveAttribute('title', '此步骤不可跳过');
-  const ticket = detail.getByRole('region', { name: '票管家', exact: true });
-  const hostToggle = ticket.getByRole('button', { name: '系统通知', exact: true });
-  expect((await hostToggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await hostToggle.click();
-  const copy = ticket.locator('.session-host-input-body').getByRole('button', { name: '复制', exact: true });
-  await expect(copy).toBeVisible();
-  await expect(copy).toHaveCSS('opacity', '1');
-  expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-detail.png` });
-  else await page.screenshot({ path: info.outputPath('phone-detail.png') });
-  await detail.getByRole('button', { name: '关闭运行详情' }).click();
-  await expect(detail).toHaveCount(0);
-  await expect(pane(page)).toBeVisible();
+  expect(full.height).toBeGreaterThanOrEqual(height - 1);
+  await box.locator('summary', { hasText: '下次模型' }).tap();
+  await box.getByRole('button', { name: '选择 Harness', exact: true }).tap();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).tap();
+  await box.getByRole('button', { name: '选择模型', exact: true }).tap();
+  await page.getByRole('option', { name: /Opus 5\.5/ }).tap();
+  await expect(box.getByRole('status').filter({ hasText: '已保存，下一次派发起生效' })).toBeVisible();
+  expect((await writes(page)).map(({ wi, step, action, models }) => ({ wi, step, action, models }))).toEqual([
+    { wi: 'wi_a', step: 'review', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5' }] }]);
+  for (const button of await box.locator('button:visible, summary:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  if (width === 390) await shot(page, 'RUN_SHOTS', 'phone-4-step-settings');
+  await box.getByRole('button', { name: '关闭步骤浮框' }).tap();
+  await expect(box).toHaveCount(0);
+  await expect(stepCell(page, '审查')).toBeFocused();
+  await stepCell(page, '构建').tap();
+  await expect(box).toContainText('正在写 syncFactory 的测试。');
+  if (width === 390) await shot(page, 'RUN_SHOTS', 'phone-3-step');
+});
+
+test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-only', async ({ page }) => {
+  const state = world({ wi: 'wi_a' }, { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' });
+  let { cards } = state;
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
+  await openPane(page, state);
+  await cardOf(page, 'polyforge#500').tap();
+  await expect(composer(page)).toBeVisible();
+  cards = cards.slice(1);
+  await broadcast(page);
+  await expect(conversation(page)).toHaveCount(0);
+  await expect(pane(page).getByRole('status').filter({ hasText: 'polyforge#500 已结束，可在工单页看记录' })).toBeVisible();
+  await expect(cardOf(page, 'sandbox#600')).toBeVisible();
+  await shot(page, 'RUN_SHOTS', 'phone-5-ended');
+  await cardOf(page, 'sandbox#600').tap();
+  await conversation(page).getByRole('button', { name: '返回卡片列表' }).tap();
+  await expect(pane(page).getByText('已结束，可在工单页看记录')).toHaveCount(0);
 });

@@ -187,9 +187,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The 工单 page and the 运行态 flyout share the ticket butler region inside RunView, with the shell's session component.
   const ticketButler: RunTicketButler | undefined = connection ? {
     transport, connectionKey: connection.key,
-    renderSession: (session, { beforeComposer, onAnswer }) => <SessionPanel transport={transport} connection={connection}
+    renderSession: (session, slots) => <SessionPanel {...slots} transport={transport} connection={connection}
       sessionId={session.id} session={session} record={session.archived}
-      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer} onAnswer={onAnswer} hostInputLabel="系统通知"
+      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} hostInputLabel="系统通知"
       {...(!session.archived ? {
         composer: composers?.sessions.get(session.id) ?? emptyComposer,
         updateComposer: update => updateSessionComposer(connection.key, session.id, update),

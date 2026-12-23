@@ -214,7 +214,7 @@ test('connected empty workstation keeps the desktop shell and starts a general c
   await connect(page);
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   if (!(await jobs.isVisible())) await page.getByRole('button', { name: '运行态', exact: true }).click();
-  await expect(jobs.getByText('暂无运行中的工单', { exact: true })).toBeVisible();
+  await expect(jobs.getByText('现在没有在跑的票', { exact: true })).toBeVisible();
   await jobs.getByRole('button', { name: '关闭运行态' }).click();
   await expect(jobs).toHaveCount(0);
   await page.getByRole('button', { name: '运行态', exact: true }).click();

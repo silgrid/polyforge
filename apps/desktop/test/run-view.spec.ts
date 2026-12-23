@@ -1,8 +1,9 @@
 // carries: packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workflow/**, packages/ui/src/session/**, packages/ui/src/workitem/WorkItemsView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/work-execution.tsx, apps/desktop/test/butler-fixture.mjs
-// The shared run view: flow graph, selected step, ticket butler conversation, running-step row and composer, in the
-// 运行态 flyout and on the work page.
+// The work page's run view: flow graph, selected step, ticket butler conversation, running-step row and composer; at the end
+// the 运行态 panel's step row and step flyout, and what the panel shows of a ticket that has not run or cannot be read.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { cardOf, conversation, pane, stepCell, stepFlyout, steps as panelSteps, tool } from './run-world.ts';
 
 const catalogs = {
   pi: [
@@ -11,10 +12,9 @@ const catalogs = {
   ],
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
-const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
-const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
+const work = (page: Page) => page.getByRole('region', { name: '工单详情', exact: true });
+const ticketButler = (page: Page) => work(page).getByRole('region', { name: '票管家', exact: true });
 const flyout = (page: Page) => page.getByRole('dialog', { name: /^运行详情/ });
-const ticketButler = (page: Page) => flyout(page).getByRole('region', { name: '票管家', exact: true });
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 const header = (maxRework?: number) => ({
@@ -83,13 +83,12 @@ async function openPane(page: Page) {
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   await expect(pane(page)).toBeVisible();
 }
-async function openFlyout(page: Page) {
+/** Chooses the ticket in the panel: its conversation under the cards. */
+async function openConversation(page: Page) {
   await openPane(page);
-  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const detail = flyout(page);
-  await expect(detail).toBeVisible();
-  await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
-  return detail;
+  await cardOf(page, 'polyforge#473').click();
+  await expect(conversation(page).getByRole('heading', { name: /车道改到本地/ })).toBeVisible();
+  return conversation(page);
 }
 async function routeWorkItem(page: Page, row = workItem()) {
   await page.route('**/api/polyforge/work-items**', route => {
@@ -104,9 +103,11 @@ async function routeWorkItem(page: Page, row = workItem()) {
   });
 }
 async function openWorkItem(page: Page) {
+  // The panel holds the same ticket's conversation: closed, the page is read alone.
+  if (await tool(page).getAttribute('aria-expanded') === 'true') await tool(page).click();
   await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#473/ }).click();
-  const detail = page.getByRole('region', { name: '工单详情', exact: true });
+  const detail = work(page);
   await expect(detail.getByRole('region', { name: '执行步骤', exact: true }).getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
   return detail;
 }
@@ -129,7 +130,7 @@ test('步骤条: 默认选中正在跑的步骤并跟随前进，手动点选后
   await resetHost(page, { rows: rowsWith(), runs: { wi_run473: state.current } });
   await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run: state.current.run, ledger: state.current.ledger } }));
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   const review = steps.getByRole('tab', { name: /^审查/ });
   await expect(review).toHaveAttribute('aria-selected', 'true');
@@ -196,7 +197,7 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   await steps.getByRole('tab', { name: /^验证/ }).click();
   const settings = detail.getByRole('region', { name: '步骤设置', exact: true });
@@ -261,7 +262,7 @@ test('票管家输入框: 输入只发到票管家会话；步骤浮框只读，
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const butler = ticketButler(page);
   await expect(butler).toContainText('票管家正在推进。');
   const input = butler.getByLabel('消息', { exact: true });
@@ -315,7 +316,7 @@ test('票管家输入框: 没有票管家会话时写明尚未开始且无输入
   await routeWorkItem(page);
   await resetHost(page, { rows: rowsWith([], false), runs });
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const butler = ticketButler(page);
   await expect(butler).toContainText('票管家会话还没开始');
   await expect(butler.getByLabel('消息', { exact: true })).toHaveCount(0);
@@ -327,7 +328,7 @@ test('上下文用量: 未上报时两种嵌入会话都可见「用量未报告
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const butler = ticketButler(page);
   await expect(butler.getByText('用量未报告')).toBeVisible();
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
@@ -342,7 +343,7 @@ test('上下文用量: 两种嵌入会话上报 1,200 / 100,000 时显示 1.2%',
     'ticket-butler-473': usage, 'step-review': usage,
   } });
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const butler = ticketButler(page);
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const record = page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录', exact: true });
@@ -368,7 +369,7 @@ function rejectedRun() {
 const pendingAsk = [{ id: 'q473', at: new Date().toISOString(), slug: 'polyforge#473', step: 'build', title: '发布前要跑冒烟测试吗？',
   body: '步骤搁置并留言。', options: [{ id: 'yes', label: '跑一遍', recommended: true }] }];
 
-async function preserved(detail: Locator, page: Page, openWorkItem = true) {
+async function preserved(detail: Locator, page: Page) {
   const selected = detail.getByRole('region', { name: '选中步骤' });
   await expect(selected.getByRole('list', { name: '整票决定' })).toContainText('送验');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('缺证据');
@@ -382,8 +383,7 @@ async function preserved(detail: Locator, page: Page, openWorkItem = true) {
   await expect(selected).toContainText('最多 1 小时');
   await expect(selected).toContainText('第 1 轮');
   await expect(detail).toContainText('执行人 你 · 本机');
-  if (openWorkItem) await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
-  else await expect(detail.getByRole('button', { name: '打开运行工单' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '打开运行工单' })).toBeVisible();
   // The step card's 看会话 opens the latest session in the shared popover.
   await selected.getByRole('button', { name: '看会话', exact: true }).click();
   const popover = page.locator('.run-step-popover:visible');
@@ -397,20 +397,12 @@ async function preserved(detail: Locator, page: Page, openWorkItem = true) {
   await expect(detail.getByRole('button', { name: /查看 .* 会话/ })).toHaveCount(0);
 }
 
-test('保留的信息: 运行面板显示整票决定、时间预算与历次会话', async ({ page }) => {
-  await routeWorkItem(page);
-  await resetHost(page, { rows: rowsWith(pendingAsk), runs: { wi_run473: rejectedRun() } });
-  await connect(page);
-  const detail = await openFlyout(page);
-  await preserved(detail, page);
-});
-
-test('保留的信息: 工单页与运行面板共用同一运行视图并保留全部信息', async ({ page }) => {
+test('保留的信息: 工单页显示整票决定、时间预算与历次会话', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page, { rows: rowsWith(pendingAsk), runs: { wi_run473: rejectedRun() } });
   await connect(page);
   const detail = await openWorkItem(page);
-  await preserved(detail, page, false);
+  await preserved(detail, page);
 });
 
 test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成一张正常卡片并可打开工单', async ({ page }) => {
@@ -501,7 +493,7 @@ test('票管家会话在开始时出现，票结束后转为只读归档', async
     phase === 'ended' ? [{ wi: 'wi_run473', sessionId: 'ticket-archive', harness: 'claude', cwd: '/fixture/work' }] : undefined,
   ) }));
   await connect(page);
-  await openFlyout(page);
+  await openWorkItem(page);
   await expect(ticketButler(page)).toContainText('票管家会话还没开始');
   phase = 'taking';
   await refreshRun(page);
@@ -518,7 +510,7 @@ test('票管家重启被拒时保留会话并单独显示主机原因', async ({
   await resetHost(page);
   await page.route('**/api/butler/default/polyforge/restart', route => route.fulfill({ status: 409, json: { error: '管家正忙' } }));
   await connect(page);
-  await openFlyout(page);
+  await openWorkItem(page);
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
   await ticketButler(page).getByRole('button', { name: '重启票管家', exact: true }).click();
   await expect(ticketButler(page).getByRole('alert')).toContainText('无法重启票管家：管家正忙');
@@ -529,7 +521,7 @@ test('票管家重读失败时保留已打开的会话和输入框，成功后�
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const butler = ticketButler(page);
   const input = butler.getByLabel('消息', { exact: true });
   await expect(input).toBeVisible();
@@ -556,7 +548,7 @@ test('票管家读取失败时正在运行的步骤仍可点且只显示一份',
   await resetHost(page);
   await page.route(/\/api\/butler\?.*wi=/, route => route.fulfill({ status: 503, json: { error: '读不到' } }));
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   await expect(ticketButler(page).getByRole('alert')).toBeVisible();
   await expect(detail.locator('.run-running-row')).toHaveCount(1);
   const running = detail.getByRole('button', { name: /正在运行的步骤/ });
@@ -569,7 +561,7 @@ test('步骤浮框点外面关闭且同时只开一个', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   await expect(page.locator('.run-step-popover:visible')).toBeVisible();
   await page.mouse.click(20, 400);
@@ -598,7 +590,7 @@ test('步骤设置随正在运行或当前步骤变化重读', async ({ page }) 
     ] } } });
   });
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const reviewRow = detail.locator('[data-step="review"]');
   await expect(reviewRow).toHaveAttribute('aria-current', 'step');
   state.status = 'in_progress';
@@ -622,7 +614,7 @@ test('票结束后收起已打开详情的票管家输入框：run 主题的 tic
     ? bodyRow(undefined, [{ wi: 'wi_run473', sessionId: 'ticket-archive', harness: 'claude', cwd: '/fixture/work' }])
     : bodyRow(ticket()) }));
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const butler = ticketButler(page);
   await expect(butler.getByLabel('消息', { exact: true })).toBeVisible();
   ended = true;
@@ -669,7 +661,7 @@ test('步骤条: 六步在 780 宽不横向滚动，键盘左右切换步骤，�
   await resetHost(page, { rows: rowsWith(), runs: { wi_run473: run } });
   await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run: run.run, ledger: run.ledger } }));
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   const tabs = steps.getByRole('tab');
   await expect(tabs).toHaveCount(6);
@@ -715,7 +707,7 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   await resetHost(page, { rows: rowsWith(), runs: { wi_run473: run } });
   await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run: run.run, ledger: run.ledger } }));
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const selected = detail.getByRole('region', { name: '选中步骤' });
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   // Stopped: 已中断 with its duration, model unknown and an overtime bar.
@@ -771,7 +763,7 @@ test('返工后回到未开始的步骤仍能打开它上一次的会话', async
   await resetHost(page, { rows: rowsWith(), runs: { wi_run473: run } });
   await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run: run.run, ledger: run.ledger } }));
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   await steps.getByRole('tab', { name: /^构建/ }).click();
   const selected = detail.getByRole('region', { name: '选中步骤' });
@@ -798,7 +790,7 @@ test('等待管家不单独占需要人处理块，整票决定收在步骤卡�
   await resetHost(page, { rows: rowsWith(), runs: { wi_run473: run } });
   await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run: run.run, ledger: run.ledger } }));
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   await expect(detail.getByRole('region', { name: '需要人处理' })).toHaveCount(0);
   await expect(detail.getByText('等待管家', { exact: true })).toHaveCount(0);
   const selected = detail.getByRole('region', { name: '选中步骤' });
@@ -834,8 +826,7 @@ test('主机原文: 没有 requestId 的用户消息收成一行，带 requestId
     await route.continue();
   });
   await connect(page);
-  const detail = await openFlyout(page);
-  const butler = ticketButler(page);
+  const butler = await openConversation(page);
   const toggle = butler.getByRole('button', { name: '系统通知', exact: true });
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(butler).not.toContainText('开场：读手册，接手这张票。');
@@ -851,9 +842,9 @@ test('主机原文: 没有 requestId 的用户消息收成一行，带 requestId
   await expect(pending.locator('.session-host-input-toggle')).toHaveCount(0);
   await expect(butler.getByRole('button', { name: '系统通知', exact: true })).toHaveCount(1);
   release();
-  await detail.getByRole('button', { name: '关闭运行详情' }).click();
-  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const again = flyout(page);
+  await cardOf(page, 'sandbox#88').click();
+  await expect(conversation(page).getByRole('heading', { name: '登录页修复' })).toBeVisible();
+  const again = await openConversation(page);
   await expect(again.getByRole('button', { name: '系统通知', exact: true })).toHaveAttribute('aria-expanded', 'false');
   await expect(again).not.toContainText('开场：读手册，接手这张票。');
 });
@@ -863,7 +854,7 @@ test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 32
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   const runBox = (await detail.locator('.run-view').boundingBox())!;
   const runningRow = detail.getByRole('button', { name: /正在运行的步骤/ });
   await runningRow.click();
@@ -903,45 +894,178 @@ test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 32
   await expect(historical).toBeFocused();
 });
 
-test('票管家: 窗口高 900 时占满剩余高度且输入框完整可见，高 600 时能滚到输入框', async ({ page }) => {
+test('面板: 对话占满卡片下面的高度，窗口高 600 时输入框仍完整可见', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
-  await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
-  const detail = await openFlyout(page);
-  const butler = ticketButler(page);
+  const butler = await openConversation(page);
   const input = butler.getByLabel('消息', { exact: true });
   await expect(input).toBeVisible();
-  const [flyBox, butlerBox, inputBox] = await Promise.all([detail.boundingBox(), butler.boundingBox(), input.boundingBox()]);
-  expect(butlerBox!.height).toBeGreaterThanOrEqual(330);
-  expect(flyBox!.y + flyBox!.height - (butlerBox!.y + butlerBox!.height)).toBeLessThanOrEqual(20);
-  expect(inputBox!.y + inputBox!.height).toBeLessThanOrEqual(flyBox!.y + flyBox!.height);
-  await page.setViewportSize({ width: 1280, height: 600 });
-  await expect.poll(async () => (await detail.boundingBox())!.height).toBeLessThanOrEqual(540);
-  const butlerAfter = (await butler.boundingBox())!;
-  expect(butlerAfter.height).toBeGreaterThanOrEqual(330);
-  await input.scrollIntoViewIfNeeded();
-  await expect(input).toBeInViewport();
+  for (const height of [900, 600]) {
+    await page.setViewportSize({ width: 1280, height });
+    const [panel, box, typing] = await Promise.all([pane(page).boundingBox(), butler.boundingBox(), input.boundingBox()]);
+    expect(Math.abs(panel!.y + panel!.height - (box!.y + box!.height))).toBeLessThanOrEqual(1);
+    expect(box!.height).toBeGreaterThan(panel!.height / 2);
+    expect(typing!.y + typing!.height).toBeLessThanOrEqual(height);
+  }
 });
 
-test('标题块: 读取失败时仍有标题、唯一的打开工单与关闭按钮', async ({ page }) => {
-  await routeWorkItem(page);
+test('面板: 运行记录读取失败时仍有票号、标题和唯一的打开工单，写出原因', async ({ page }) => {
   await resetHost(page, { rows: rowsWith(), runs: {} });
   await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ status: 503, json: { error: '读不到运行记录' } }));
   await connect(page);
-  await openPane(page);
-  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const detail = flyout(page);
-  await expect(detail).toBeVisible();
+  const detail = await openConversation(page);
   await expect(detail.getByRole('alert')).toContainText('读不到运行记录');
-  await expect(detail.locator('.run-flyout-meta')).toContainText('polyforge#473');
+  await expect(detail.locator('header')).toContainText('polyforge#473');
+  await expect(detail.getByRole('heading', { name: /车道改到本地/ })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单', exact: true })).toHaveCount(1);
-  await detail.getByRole('button', { name: '关闭运行详情' }).click();
-  await expect(detail).toHaveCount(0);
+  await expect(detail.getByLabel('消息', { exact: true })).toBeEnabled();
 });
 
+test('面板: 重启被拒、票管家重读失败时会话和字都在，另写原因', async ({ page }) => {
+  await resetHost(page);
+  await page.route('**/api/butler/default/polyforge/restart', route => route.fulfill({ status: 409, json: { error: '管家正忙' } }));
+  let fail = false;
+  await page.route(/\/api\/butler\?.*wi=wi_run473/, route => fail ? route.fulfill({ status: 503, json: { error: '读不到' } }) : route.continue());
+  await connect(page);
+  const detail = await openConversation(page);
+  const input = detail.getByLabel('消息', { exact: true });
+  await input.fill('还没发出去的文字');
+  await detail.getByRole('button', { name: '重启票管家', exact: true }).click();
+  await expect(detail.getByRole('alert')).toHaveText('无法重启票管家：管家正忙');
+  fail = true;
+  await refreshRun(page);
+  await expect(detail.getByRole('alert').filter({ hasText: '无法读取票管家：读不到' })).toBeVisible();
+  await expect(detail).toContainText('票管家正在推进。');
+  await expect(input).toHaveValue('还没发出去的文字');
+  fail = false;
+  await refreshRun(page);
+  await expect(detail.getByRole('alert').filter({ hasText: '读不到' })).toHaveCount(0);
+  await expect(input).toHaveValue('还没发出去的文字');
+});
 
-test('步骤浮框: 长会话不伸出窗口，内部历史可滚动', async ({ page }) => {
+test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有台账；再点一次、Esc、✕、换票都关掉，焦点还给那一格', async ({ page }) => {
+  await resetHost(page);
+  await connect(page);
+  const detail = await openConversation(page);
+  await expect(panelSteps(page).getByRole('button')).toHaveCount(5);
+  const review = stepCell(page, '审查'), build = stepCell(page, '构建');
+  await expect(review).toHaveAccessibleName('审查，运行中，看这一步的会话');
+  await expect(build).toHaveAccessibleName('构建，完成，退回 1 次，看这一步的会话');
+  await expect(build.locator('small')).toHaveText('10 分钟');
+  await expect(stepCell(page, '发布 PR')).toHaveAccessibleName('发布 PR，已跳过，看这一步的会话');
+  await expect(stepCell(page, '发布 PR').locator('small')).toHaveText('跳过');
+  const input = detail.getByLabel('消息', { exact: true });
+  await input.fill('打了一半');
+  const box = stepFlyout(page);
+  await review.click();
+  await expect(box).toHaveAccessibleName('审查 · 第 2 轮');
+  await expect(review).toHaveAttribute('aria-expanded', 'true');
+  await expect(box.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
+  await expect(box.locator('.session-state')).toHaveText('只读');
+  await expect(box.getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(box.locator('.run-step-next > summary')).toContainText('Opus 5.5 · Claude Code · 思考 高');
+  await expect(page.getByRole('list', { name: '决定台账' })).toHaveCount(0);
+  // Beside the panel, not over it; rows of a step that runs appear live.
+  const [fly, side] = await Promise.all([box.boundingBox(), pane(page).boundingBox()]);
+  expect(fly!.x + fly!.width).toBeLessThanOrEqual(side!.x);
+  expect((await page.request.post('/__fixture/emit', { data: { id: 'step-review',
+    event: { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '新的步骤行' }] } } } })).ok()).toBe(true);
+  await expect(box.locator('.session-message').last()).toContainText('新的步骤行');
+  await review.click();
+  await expect(box).toHaveCount(0);
+  await expect(review).toBeFocused();
+  await build.click();
+  await box.getByRole('button', { name: '关闭步骤浮框' }).click();
+  await expect(box).toHaveCount(0);
+  await expect(build).toBeFocused();
+  await build.click();
+  await box.getByRole('button', { name: '第 1 轮' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(build).toBeFocused();
+  // Esc with the focus in the panel closes the flyout, not the panel; an input method keeps its own.
+  await build.click();
+  await input.focus();
+  await input.dispatchEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true, cancelable: true });
+  await expect(box).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await expect(pane(page)).toBeVisible();
+  await expect(build).toBeFocused();
+  await expect(input).toHaveValue('打了一半');
+  await build.click();
+  await cardOf(page, 'sandbox#88').click();
+  await expect(box).toHaveCount(0);
+  if (process.env.RUN_VIEW_SHOTS) { await openConversation(page); await review.click(); await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-step-flyout.png` }); }
+});
+
+test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开始的步骤设跳过；左右键在步骤条里移动；步骤随票前进', async ({ page }) => {
+  const initial = defaultRun();
+  const state = { ledger: initial.ledger };
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: initial } });
+  await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run: initial.run, ledger: state.ledger } }));
+  await connect(page);
+  await openConversation(page);
+  const box = stepFlyout(page);
+  await stepCell(page, '审查').click();
+  await box.getByRole('group', { name: '看哪一轮' }).getByRole('button', { name: '第 1 轮' }).click();
+  await expect(box).toHaveAccessibleName('审查 · 第 1 轮');
+  await expect(box).toContainText('上一轮审查提出了 3 个阻断问题。');
+  await stepCell(page, '验证').click();
+  await expect(box).toHaveAccessibleName('验证');
+  await expect(box).toContainText('这一步还没开始，没有会话。');
+  await box.locator('summary', { hasText: '下次模型' }).click();
+  await box.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
+  await box.getByRole('button', { name: '选择模型', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(box).toBeVisible();
+  await box.getByRole('button', { name: '选择模型', exact: true }).click();
+  await page.getByRole('option', { name: /Opus 5\.5/ }).click();
+  await expect(box.getByRole('status').filter({ hasText: '已保存，下一次派发起生效' })).toBeVisible();
+  await box.getByRole('checkbox', { name: '跳过 验证' }).check();
+  await expect(stepCell(page, '验证').locator('small')).toHaveText('跳过');
+  const saved = (await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[]).filter(write => write.wi === 'wi_run473');
+  expect(saved.map(({ step, action }) => [step, action])).toEqual([['verification', 'models'], ['verification', 'skip']]);
+  await stepCell(page, '审查').focus();
+  await page.keyboard.press('ArrowLeft');
+  await expect(stepCell(page, '构建')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(stepCell(page, '验证')).toBeFocused();
+  state.ledger = [...initial.ledger, handed(10, ago(9), 'step-review'), decision(11, ago(8), 'next', '进入发布', { target: 'publish' }),
+    { seq: 12, at: ago(7), change: { kind: 'tool.started', tool: 'publish', step: 'publish' } },
+    { seq: 13, at: ago(6), change: { kind: 'tool.done', tool: 'publish', result: { repos: [{ name: 'polyforge', head: '8c07d5e1111', status: 'published', pr: 'https://example.com/pr/7' }] } } }];
+  await refreshRun(page);
+  await expect(stepCell(page, '审查')).toHaveAttribute('data-state', 'done');
+  await stepCell(page, '发布 PR').click();
+  await expect(box).toContainText('不用模型，由程序执行');
+  await expect(box).toContainText('PR 已建好。');
+  await expect(box.locator('summary', { hasText: '下次模型' })).toHaveCount(0);
+});
+
+test('面板的步骤条: 步骤多时打开就滚到当前步骤，会话浮框里的弹层先收 Esc', async ({ page }) => {
+  const many = { format: 1, lane: 'develop', summary: '开发', steps: Array.from({ length: 14 }, (_, index) => ({ id: index === 12 ? 'review' : `s${index}`, run: 'session' })) };
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: { hub: 'default', project: 'polyforge', run: { wi: 'wi_run473', step: 'review', round: 1,
+    session: 'step-review', lane: { project: 'polyforge', header: many }, status: 'active', awaiting: 'session' },
+  ledger: [{ seq: 1, at: ago(9), change: { kind: 'run.opened', lane: { project: 'polyforge', header: many }, settings: {} } }, started(2, ago(8), 'review', 'step-review')] } } });
+  await connect(page);
+  await openConversation(page);
+  await expect(stepCell(page, '审查')).toBeInViewport({ ratio: 1 });
+  expect(await panelSteps(page).evaluate(el => el.scrollLeft)).toBeGreaterThan(0);
+  await stepCell(page, '审查').click();
+  await meter(stepFlyout(page)).click();
+  const usage = page.locator('.session-context-detail[popover]:popover-open');
+  await expect(usage).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(usage).toHaveCount(0);
+  await expect(stepFlyout(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(stepFlyout(page)).toHaveCount(0);
+});
+
+test('面板的步骤浮框: 长会话不伸出窗口，内部历史可滚动', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const longMessages = Array.from({ length: 60 }, (_, index) => ({
     role: 'assistant',
@@ -959,9 +1083,9 @@ test('步骤浮框: 长会话不伸出窗口，内部历史可滚动', async ({ 
     return route.continue();
   });
   await connect(page);
-  const detail = await openFlyout(page);
-  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
-  const popover = page.locator('.run-step-popover:visible');
+  await openConversation(page);
+  await stepCell(page, '审查').click();
+  const popover = stepFlyout(page);
   await expect(popover).toBeVisible();
   await expect(popover.getByText('长会话最后一条')).toBeVisible();
   const box = (await popover.boundingBox())!;
@@ -991,7 +1115,7 @@ test('步骤会话的主机原文收成派发说明一行，展开看原文', as
     return route.continue();
   });
   await connect(page);
-  const detail = await openFlyout(page);
+  const detail = await openWorkItem(page);
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const popover = page.locator('.run-step-popover:visible');
   const toggle = popover.getByRole('button', { name: '派发说明', exact: true });

@@ -19,7 +19,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
   const { transport, session, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
-    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, savePosition, followReply, runtimeModel, hostInputLabel,
+    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel, hostInputLabel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, measureDistance,
     jumpToLatest, messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn } = state;
@@ -32,6 +32,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
       <section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
         const el = event.currentTarget;
         follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+        scrolled.current = el.scrollTop;
         measureDistance(el);
         if (loading || restoring.current) return;
         cancelAnimationFrame(savePosition.current);
