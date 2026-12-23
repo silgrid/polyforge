@@ -206,19 +206,22 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
     <div className="pf-settings-split">
       <div hidden={level.detail}>
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
-          {builtinShown && folded(builtinRowId, 'default', builtinName, <BuiltinRow state={builtinState} current={builtinSelected}
+          {builtinShown && folded(builtinRowId, 'default', builtinName, <BuiltinRow state={builtinState}
+            current={builtinSelected && (!merged?.project || !unfolded.has('default'))}
             projects={builtinMappings && new Set([...builtinMappings.values()].flat()).size} onSelect={() => pick(builtinRowId)} />)}
           {listed.map(cell => {
             const current = selected?.id === cell.id;
+            // A picked project is the selected row; its AIHub shows selected only when that project's group is folded away.
+            const pressed = current && (!merged?.project || !unfolded.has(cell.id));
             const mappings = cellMappings(props.workspaces, cell.id);
             const projects = mappings && new Set([...mappings.values()].flat()).size;
             const meta = [cell.server, projects === undefined ? undefined : `${projects} 个项目`,
               cell.state && cell.state !== 'serving' ? states[cell.state] ?? cell.state : undefined].filter(Boolean).join(' · ');
-            return folded(cell.id, cell.id, cellTitle(cell), <button type="button" key={cell.id} className="pf-settings-list-row" aria-pressed={current}
+            return folded(cell.id, cell.id, cellTitle(cell), <button type="button" key={cell.id} className="pf-settings-list-row" aria-pressed={pressed}
               onClick={() => pick(cell.id)}>
               <span className="pf-settings-tile" data-tone="neutral"><Icon name="folder" /></span>
               <span className="pf-settings-grow">{cell.name}{meta && <small>{meta}</small>}</span>
-              {current && <Icon name="check" />}
+              {pressed && <Icon name="check" />}
             </button>);
           })}
           {cells && !listed.length && !builtinShown && <Empty>暂无 AIHub</Empty>}
