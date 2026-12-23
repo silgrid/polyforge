@@ -103,13 +103,21 @@ test('Pi step sessions receive mapped workspace rules once from a production cap
   const fx = setupMarkers(t);
   const oldHome = process.env.HOME;
   const oldAgentDir = process.env.PI_CODING_AGENT_DIR;
+  const oldStep = process.env.PF_STEP;
+  const oldStepRules = process.env.PF_STEP_WORKSPACE_RULES;
   process.env.HOME = fx.home;
   process.env.PI_CODING_AGENT_DIR = fx.homePi;
+  delete process.env.PF_STEP;
+  delete process.env.PF_STEP_WORKSPACE_RULES;
   t.after(() => {
     if (oldHome === undefined) delete process.env.HOME;
     else process.env.HOME = oldHome;
     if (oldAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
     else process.env.PI_CODING_AGENT_DIR = oldAgentDir;
+    if (oldStep === undefined) delete process.env.PF_STEP;
+    else process.env.PF_STEP = oldStep;
+    if (oldStepRules === undefined) delete process.env.PF_STEP_WORKSPACE_RULES;
+    else process.env.PF_STEP_WORKSPACE_RULES = oldStepRules;
   });
   const service = sessions({
     state: fx.state, workspace: fx.workspace,

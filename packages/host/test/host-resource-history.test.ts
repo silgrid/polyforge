@@ -96,9 +96,11 @@ test('the sampler reads every interval until stopped, then leaves no timer behin
   const sampler = startResourceSampler({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') },
     { intervalMs: 20, now: () => (clock += 5_000) });
   for (let tries = 0; tries < 200 && sampler.history.size().fine < 3; tries++) {
+    const before = sampler.history.size().fine;
     usage += 2_500_000;
     await write();
-    await new Promise(resolve => setTimeout(resolve, 10));
+    // Wait for the next sample to record this counter before the following update.
+    for (let poll = 0; poll < 1000 && sampler.history.size().fine === before; poll++) await new Promise(resolve => setTimeout(resolve, 1));
   }
   sampler.stop();
   const count = sampler.history.size().fine;

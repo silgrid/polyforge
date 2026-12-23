@@ -51,7 +51,7 @@ async function cuttingProxy(t: TestContext, upstream: () => number) {
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
     const dropAnswer = lose?.(req) === true;
     if (dropAnswer) lose = undefined;
-    const forward = request({ host: '127.0.0.1', port: upstream(), method: req.method, path: req.url, headers: req.headers }, answer => {
+    const forward = request({ host: '127.0.0.1', port: upstream(), method: req.method, path: req.url, headers: req.headers, agent: false }, answer => {
       log.push({ method: req.method!, url: req.url!, replayed: answer.headers['idempotent-replayed'] === 'true' });
       if (dropAnswer) {
         // The host answered in full; the page never hears it.
@@ -59,7 +59,9 @@ async function cuttingProxy(t: TestContext, upstream: () => number) {
         answer.on('end', () => req.socket.destroy());
         return;
       }
-      res.writeHead(answer.statusCode!, answer.headers);
+      const streaming = String(answer.headers['content-type'] ?? '').startsWith('text/event-stream');
+      res.writeHead(answer.statusCode!, streaming ? answer.headers : { ...answer.headers, connection: 'close' });
+      res.on('close', () => { if (!res.writableEnded) forward.destroy(); });
       answer.pipe(res);
     });
     forward.on('error', () => req.socket.destroy());
