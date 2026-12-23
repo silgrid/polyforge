@@ -11,15 +11,15 @@ cp "$KIT/../gate/release-public.pem" "$T/baseline-public.pem" || exit 1
 cat > "$T/release.env" <<CFG
 PF_RELEASE_PUBLIC_KEY=$T/baseline-public.pem
 PF_RELEASE_DATA_DIR=$T/data
-PF_RELEASE_DL_ORIGIN=https://fixture-dl.invalid
-PF_RELEASE_SITE_ORIGIN=https://fixture-site.invalid
+PF_RELEASE_DL_ORIGIN=https://baseline-dl.invalid
+PF_RELEASE_SITE_ORIGIN=https://baseline-site.invalid
 PF_RELEASE_SIGNING_KEY=$T/no-signing-key.pem
 PF_RELEASE_MIRROR=$T/no-mirror
 PF_RELEASE_STATE_DIR=$T/no-state
 PF_RELEASE_SCRATCH=$T/scratch
 PF_RELEASE_VM_HOST=192.0.2.10
-PF_RELEASE_VM_PUB_USER=pubtest
-PF_RELEASE_VM_PUB_KEY=$T/no-pub-key
+PF_RELEASE_VM_PUB_USER=baselinepub
+PF_RELEASE_VM_PUB_KEY=$T/no-baseline-key
 CFG
 chmod 600 "$T/release.env"
 export PF_RELEASE_CONFIG=$T/release.env RELEASE_HEAVY_LOCK=$T/heavy.lock RELEASE_RUN_LOCK=$T/run.lock
