@@ -17,7 +17,13 @@ const detail = (page: Page) => settings(page).getByRole('region', { name: /^(AIH
 /** Picks an AIHub in the list: its 项目 tab then lists its projects. */
 const showGroup = (page: Page, profile: string) => aihubRows(page).filter({ hasText: new RegExp(`^${profile}`) }).click();
 /** Picks a project under its AIHub's row, unfolding the row first when it is folded. */
+async function openMenu(page: Page) {
+  const menu = settings(page).getByRole('navigation', { name: '设置分类', exact: true });
+  const toggle = menu.locator('.pf-settings-menu-toggle');
+  if (await toggle.isVisible() && await menu.getAttribute('data-open') !== 'true') await toggle.click();
+}
 async function pickProject(page: Page, name: string, profile = 'default') {
+  await openMenu(page);
   const fold = nav(page).getByRole('button', { name: `AIHub ${profile} 的项目`, exact: true });
   if (await fold.getAttribute('aria-expanded') === 'false') await fold.click();
   await projectRow(page, name, profile).click();
@@ -455,11 +461,13 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
     { name: 'a-rather-long-repository-name-for-the-layout', url: `https://git.example.test/${'deeply/nested/'.repeat(8)}repo.git`,
       description: '一段较长的仓库说明，'.repeat(12) },
   ] } });
+  await openMenu(page);
   await projectRow(page, 'workbench').click();
   await expect(sectionNote(reposSection(page))).toHaveText('你是「可写」成员，只能查看仓库。');
   await expectFits(page, 'read-only repos');
   await reposSection(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('repos-390-readonly.png') });
+  await openMenu(page);
   await projectRow(page, 'polyforge').click();
   await expect(repo(page, 'a-rather-long-repository-name-for-the-layout')).toBeVisible();
   await reposSection(page).getByRole('button', { name: '添加仓库', exact: true }).click();

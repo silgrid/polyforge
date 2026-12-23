@@ -150,3 +150,20 @@ test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ 
   await expect(size).toHaveValue('13');
   await expect.poll(async () => (await saved(page)).terminalFontSize).toBe(13);
 });
+
+test('只显示最近 N 天 keeps its unit and input on one line at 390 wide', async ({ page }) => {
+  await signIn(page);
+  await open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go(page, '使用偏好');
+  const row = shown(page).locator('.pf-recent-days');
+  const days = row.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
+  const field = await days.boundingBox();
+  const unit = await row.locator('.pf-set-value').boundingBox();
+  const helpId = await row.locator('[role="tooltip"]').getAttribute('id');
+  expect((await days.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId!);
+  expect(field!.y).toBeLessThanOrEqual(unit!.y);
+  expect(field!.y + field!.height).toBeGreaterThanOrEqual(unit!.y + unit!.height);
+  expect(unit!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+});
