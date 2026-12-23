@@ -105,7 +105,7 @@ build 修完要重新过 review：复审只看这次修复，再回到 sync。
 
 ### merge（工具）
 - 合并前再 `pf run check <票> verify`，并确认 sync 之后票的 head 没变。
-- `pf run merge <票>`：在落地锁内把 PR 按「验证过的 head」合入；结果是 `base-moved`（锁外有人推了目标分支）→ 回 sync（不算返工）。
+- `pf run merge <票>`：在落地锁内把 PR 按「验证过的 head」合入；工具自己等目标分支规则要求的必要检查（多仓合计最多 90 秒），不要另外等全部检查。非必要检查不等不拦，只在结果里列出。结果是 `base-moved`（锁外有人推了目标分支）→ 回 sync（不算返工）；等检查超时 → 回 sync 重来；必要检查失败 → 不重试合并，按车道返工或问人（报错带检查名）。
 - 项目设了 `merge.by = "human"`：工具不合并，只等人合入后核对内容并登记：返回 `waiting` 就停票请 owner 合入，他回复后再跑一次；只有合并提交才能落地：选择 Create a merge commit，拒绝 Rebase and merge 和 Squash and merge。合并提交须在目标分支历史中，第二父提交须为验证过的 head。确认落地后与自动合入一样进入下一集成批次。PR 被关或内容不符 → 问 owner。
 - 项目设了跳过 merge：publish 之后直接收尾，票的结果是 `published`。未落地的 PR 不进入集成批次。
 
@@ -143,5 +143,5 @@ merge（或跳过合并时的 publish）成功后，由票管家按手册「收�
 ## 返工与停票
 
 - 「返工」= 把票退回到它已经走过的一步（`pf run decide --rework <步>`）。守卫层计数，超过 `max_rework` 直接停票等 owner。
-- merge 报 `base-moved`、sync 冲突后的续开、偶发重跑：不算返工，用 `--next`。
+- merge 报 `base-moved`、等必要检查超时、sync 冲突后的续开、偶发重跑：不算返工，用 `--next`。
 - 步骤会话没交接就结束（崩溃、超时、模型不可用）：同一原因续开一次（`--resume`）；第二次还这样就问 owner。build 因 review 没起来而停下的不算，按「build 与 review 怎么配合」办。

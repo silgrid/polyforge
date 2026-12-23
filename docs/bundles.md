@@ -148,7 +148,9 @@ and skip it for tasks.
   returns a rejection to build — there is no fixup step. The server landing
   lease protects sync through merge. It belongs to the tools, not a
   `landing_lock` header setting. If the target moves, sync again and verify
-  the resulting heads before merging.
+  the resulting heads before merging. The merge tool waits for the target
+  branch's required checks (90 seconds shared across repositories) and refuses
+  a failed or timed-out one; non-required checks only appear in its result.
 - `develop` merges automatically by default. For a human merge use
   `workflows.develop.step.merge.by = "human"` in AIHub project settings. Wait for a verified
   merge commit; both routes feed the next integration batch. For a
