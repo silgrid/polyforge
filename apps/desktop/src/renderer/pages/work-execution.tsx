@@ -1,18 +1,18 @@
-// The desktop composition layer's wiring of the run views: the work page's step view and the
-// 运行态 flyout's per-step table read and write through this host's clients. The packages cannot import each other
-// (arch.tsv: ui-workitem, ui-execution and ui-workspace allow no edge between them), so the pages receive render
-// callbacks and the vocabulary as props.
-import { useMemo, useCallback, useState } from 'react';
+// The desktop composition layer's wiring of the shared run view: the work page and the 运行态 flyout both build their
+// per-step dispatch settings from this host's clients. The packages cannot import each other (arch.tsv: ui-workitem,
+// ui-execution and ui-workspace allow no edge between them), so the pages receive render callbacks and the vocabulary.
+import { useMemo, useCallback } from 'react';
 import type { ReactNode } from 'react';
-import type { JobRow } from '@polyforge/contract';
 import { HostError } from '@polyforge/ui/kit/browser';
-import { LiveRun, runClient, type AskJump, type ButlerPending } from '@polyforge/ui/execution';
+import { LiveRun, runClient, type AskJump, type ButlerPending, type RunSettings, type RunSettingsTarget, type RunTicketButler, type WorkLabels } from '@polyforge/ui/execution';
 import { StepSettings, useStepSettingsRead } from '@polyforge/ui/workspace';
 import type { StepModels } from '@polyforge/ui/workspace';
-import { dispatchClient, stepLabel } from '@polyforge/ui';
+import { candidateLabel, dispatchClient, stepLabel, WorkStatus } from '@polyforge/ui';
 import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 
 type DispatchSettings = Pick<ReturnType<typeof useWorkstationSettings>, 'harnessCatalogs' | 'settingsLoading' | 'settingsError' | 'onRefreshSettings'>;
+
+const workLabels: WorkLabels = { stepLabel, workStatus: WorkStatus, candidateLabel };
 
 /** Projects connected-model settings into dispatch models; undefined without a scope (another machine's). */
 export function useDispatchModelsOf(settings: DispatchSettings, scope: string | undefined): StepModels | undefined {
@@ -29,55 +29,45 @@ export function useDispatchModels(scope: string | undefined): StepModels | undef
   return useDispatchModelsOf(settings, scope);
 }
 
+/** Reads one work item's dispatch settings once and renders its selected step's settings from the same read. */
+export function useJobRunSettings(target: RunSettingsTarget & { workspace?: string }, models?: StepModels): RunSettings {
+  const client = useMemo(() => dispatchClient(target.wi, target.profile, target.workspace), [target.wi, target.profile, target.workspace]);
+  const read = useStepSettingsRead(client);
+  const phone = target.phone;
+  return useMemo(() => ({
+    skipped: read.skipped,
+    render: (step: string | undefined) => <StepSettings client={client} models={models} read={read} step={step} readOnly={phone} stepLabel={stepLabel} />,
+    reload: read.reload,
+  }), [client, models, read, phone]);
+}
+
 /**
- * The 工单 page's merged step view (ui#21): the run ledger — the lane graph, the decisions, the step sessions — and the
- * per-step dispatch settings, read through this host's run and override clients. A work item this host holds no run of
- * (another machine's, or one that never started) says so instead of the run.
+ * The 工单 page's run view: one shared RunView with the work item's run ledger, selected-step settings and ticket butler.
+ * A work item this host holds no run of says so instead of the run.
  */
-export function WorkExecution({ item, models, phone, asks, onAskJump, renderStep }: {
-  /** The work item whose steps the view reads: its id, Cell, project, workspace and current step. */
+export function WorkExecution({ item, models, phone, asks, onAskJump, renderStep, ticketButler, labels, takingOver }: {
   item: { id: string; profile: string; project: string; workspace?: string; currentStep?: string };
   models?: StepModels;
   phone: boolean;
-  /** The owner's unanswered questions of this work item: the step view jumps to the butler's card instead of answering. */
   asks?: readonly ButlerPending[];
   onAskJump?: (target: AskJump) => void;
-  /** Renders a Step session by id in the app's record-mode SessionPanel. */
   renderStep: (session: string) => ReactNode;
+  ticketButler?: RunTicketButler;
+  labels?: WorkLabels;
+  takingOver?: 'taking' | 'waiting';
 }) {
   const runs = useMemo(() => runClient(item.project), [item.project]);
-  const client = useMemo(() => dispatchClient(item.id, item.profile, item.workspace), [item.id, item.profile, item.workspace]);
-  // Whether this host holds a run of the item: the per-step settings belong to the run, so they render
-  // only once the read says it exists — a work item another machine runs, or one that never started,
-  // says so instead, and there is nothing of it to edit here.
-  const [held, setHeld] = useState(false);
-  const stepRead = useStepSettingsRead(client, held);
-  // A work item this host holds no run of reads as absent, not as a failure.
   const read = useMemo(() => async (hub: string, wi: string, signal: AbortSignal) => {
     try {
-      const snapshot = await runs.read(hub, wi, signal);
-      setHeld(true);
-      return snapshot;
+      return await runs.read(hub, wi, signal);
     } catch (error) {
-      if (error instanceof HostError && error.message.startsWith('Run not open')) { setHeld(false); return undefined; }
+      if (error instanceof HostError && error.message.startsWith('Run not open')) return undefined;
       throw error;
     }
   }, [runs]);
-  return <>
-    <LiveRun hub={item.profile} wi={item.id} read={read} renderStep={renderStep}
-      asks={asks} onAskJump={onAskJump} absent="本机没有此工单的运行记录，没有可读的执行步骤。" />
-    {held && <StepSettings client={client} models={models} read={stepRead} step={item.currentStep} readOnly={phone} stepLabel={stepLabel} />}
-  </>;
-}
-
-/** One flyout row's settings: it calls the shared read hook for the row's work item. */
-function FlyoutStepSettings({ row, phone, models }: { row: JobRow; phone: boolean; models?: StepModels }) {
-  const client = useMemo(() => dispatchClient(row.wi, row.profile, undefined), [row.wi, row.profile]);
-  const read = useStepSettingsRead(client);
-  return <StepSettings client={client} models={models} read={read} step={row.currentStep} readOnly={phone} stepLabel={stepLabel} />;
-}
-
-/** The 运行态 flyout's step settings of a job's detail: the composition injects it (RunPane's `stepSettings`). */
-export function stepSettingsView(models: StepModels | undefined) {
-  return (row: JobRow, phone: boolean) => <FlyoutStepSettings key={`${row.profile}:${row.wi}`} row={row} phone={phone} models={models} />;
+  return <LiveRun hub={item.profile} wi={item.id} project={item.project} read={read} renderStep={renderStep}
+    labels={labels ?? workLabels} catalogs={models?.catalogs} phone={phone} asks={asks} onAskJump={onAskJump}
+    useSettings={target => useJobRunSettings({ ...target, workspace: item.workspace }, models)}
+    ticketButler={ticketButler} takingOver={takingOver}
+    absent="本机没有此工单的运行记录，没有可读的执行步骤。" />;
 }

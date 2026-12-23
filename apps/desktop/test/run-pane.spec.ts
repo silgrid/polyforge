@@ -117,11 +117,13 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   expect(box!.x + box!.width).toBeLessThanOrEqual(side!.x);
   await expect(detail.getByRole('list', { name: '决定台账' })).toContainText('3 个阻断问题');
   await expect(detail.getByRole('list', { name: '决定台账' })).toContainText('review.md');
-  await expect(detail).toContainText('第 2 轮');
   await expect(detail).toContainText('执行人 你 · 本机');
   const graph = detail.getByRole('img', { name: '主路径与返工' });
   await expect(graph).toContainText('review → build');
   await expect(graph).toContainText('会话');
+  await graph.getByRole('button', { name: '步骤 build' }).click();
+  await expect(detail).toContainText('第 2 轮');
+  await graph.getByRole('button', { name: '步骤 verification' }).click();
 
   const settings = detail.getByRole('region', { name: '步骤设置' });
   await expect(settings.getByRole('table')).toHaveCount(0);
@@ -164,8 +166,9 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(confirm).toHaveCount(0);
   await expect(detail).toBeVisible();
 
-  await detail.getByRole('button', { name: '查看 review 会话' }).click();
-  const record = detail.getByRole('region', { name: '步骤记录' });
+  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
+  const popover = page.locator('.run-step-popover:visible');
+  const record = popover.getByRole('region', { name: '步骤记录' });
   // The record view is read-only: no composer, model or permission controls for a Step session.
   await expect(record.getByLabel('消息', { exact: true })).toHaveCount(0);
   await expect(record.getByRole('button', { name: /会话权限|选择模型|选择 Harness|发送/ })).toHaveCount(0);
@@ -175,6 +178,8 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
     event: { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '新的步骤行' }] } } } })).ok()).toBe(true);
   await expect(record.locator('.session-message')).toHaveText([/上一页的检查记录/, /正在写 syncFactory 的测试。/, /新的步骤行/]);
   await shot(page, info, 'desktop-detail');
+  await page.keyboard.press('Escape');
+  await expect(popover).toBeHidden();
 
 
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
@@ -397,8 +402,12 @@ test('待你确认的卡片不在运行浮窗答复：跳转到对应项目的�
     runs: {
       wi_run88: { hub: 'default', project: 'sandbox',
         run: { wi: 'wi_run88', step: 'verification', round: 1, session: 'step-review', status: 'needs_owner', awaiting: 'owner',
-          lane: { header: { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'verification', run: 'session' }] } } },
-        ledger: [{ seq: 1, at, change: { kind: 'decision', action: 'park', why: '等待答复', evidence: ['ask.md'] } }] },
+          lane: { project: 'sandbox', header: { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'verification', run: 'session' }] } } },
+        ledger: [
+          { seq: 1, at, change: { kind: 'run.opened', lane: { project: 'sandbox',
+            header: { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'verification', run: 'session' }] } }, settings: {} } },
+          { seq: 2, at, change: { kind: 'decision', action: 'park', why: '等待答复', evidence: ['ask.md'] } },
+        ] },
     },
   };
   await openPane(page, butler, 1);

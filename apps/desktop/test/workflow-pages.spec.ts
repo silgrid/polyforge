@@ -138,10 +138,13 @@ test('run panes refresh from the shared topic source', async ({ page }) => {
     import { TopicContext } from '@polyforge/ui';
     import { LiveRun, ProjectFeed } from '@polyforge/ui/execution'; const listeners = new Map();
     const subscribe = (topic, read) => { listeners.set(topic, read); return () => listeners.delete(topic); }; let rev = 0;
-    const read = async () => ({run:{wi:'w',step:'build',round:1,status:'active'},header:{steps:[{id:'build',run:'session'}]},ledger:[
-      {seq:1,change:{kind:'decision',action:'next',why:'decision '+rev}}]});
+    const header = { format: 1, lane: 'demo', summary: '演示', steps: [{ id: 'build', run: 'session' }] };
+    const labels = { stepLabel: name => name, workStatus: () => null, candidateLabel: value => value };
+    const read = async () => ({run:{wi:'w',step:'build',round:1,status:'active',awaiting:'butler',lane:{project:'lib',header}},header,ledger:[
+      {seq:1,at:'2026-12-23T10:00:00Z',change:{kind:'run.opened',lane:{project:'lib',header},settings:{}}},
+      {seq:2,at:'2026-12-23T10:01:00Z',change:{kind:'decision',action:'next',target:'build',why:'decision '+rev}}]});
     root.render(<TopicContext.Provider value={subscribe}>
-      <LiveRun hub="demo" wi="w" read={read} renderStep={() => null}/>
+      <LiveRun hub="demo" wi="w" project="lib" labels={labels} read={read} renderStep={() => null}/>
       <ProjectFeed hub="demo" project="lib" read={async () => {document.querySelector('#updated').textContent=String(rev)}}/>
       <span id="updated"/>
       <button onClick={()=>{rev++;listeners.get('run/demo/w')();listeners.get('wi/demo/lib')();}}>刷新</button>

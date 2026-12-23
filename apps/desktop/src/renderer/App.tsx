@@ -11,10 +11,10 @@ import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
 import { latestRead } from './latest-read.ts';
-import { PrepDecision, ReleaseDecision, RunPane, TicketButler, runAsks } from '@polyforge/ui/execution';
+import { PrepDecision, ReleaseDecision, RunPane, runAsks, type RunTicketButler } from '@polyforge/ui/execution';
 import { availableLanes, projectSettings } from './lanes.ts';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
-import { useDispatchModels, useDispatchModelsOf, stepSettingsView, WorkExecution } from './pages/work-execution.tsx';
+import { useDispatchModels, useDispatchModelsOf, useJobRunSettings, WorkExecution } from './pages/work-execution.tsx';
 import { HostMemoryNotice, FeedbackProvider } from '@polyforge/ui/host';
 import { call, connectionSnapshot, hostHeartbeatMs, idleTimeoutMs, onHostNotice, subscribeConnection } from '@polyforge/ui/kit/browser';
 import { http1Connections, protocolOf, showAfterMs } from './connection-bar-state.ts';
@@ -187,6 +187,19 @@ export function App({ transport }: { transport: BrowserTransport }) {
     else openSettings('workstation', { host: row.id });
   };
   // 反馈: every entry below (session, work item, 设置, an error's or a failed step's card) opens one dialog, through the host.
+  // The 工单 page and the 运行态 flyout share the ticket butler region inside RunView, with the shell's session component.
+  const ticketButler: RunTicketButler | undefined = connection ? {
+    transport, connectionKey: connection.key,
+    renderSession: (session, { beforeComposer }) => <SessionPanel transport={transport} connection={connection}
+      sessionId={session.id} session={session} record={session.archived}
+      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer}
+      {...(!session.archived ? {
+        composer: composers?.sessions.get(session.id) ?? emptyComposer,
+        updateComposer: update => updateSessionComposer(connection.key, session.id, update),
+        sendKey: preferences.chatSendKey, showThinking: preferences.chatShowThinking,
+        onManageConnections: () => openSettings('models', { section: 'auth' }),
+      } : {})} />,
+  } : undefined;
   return <FeedbackProvider enabled={Boolean(connection)}
     // The Mac app's own version, else the host's page, which is the Bundle's.
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
@@ -294,12 +307,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
               item={{ id: item.id, profile: item.profile, project: item.project, currentStep: item.currentStep, workspace }} models={workModels} phone={phone}
               asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
               onAskJump={target => { setRunningJobFocus(target); setPanel('jobs'); }}
-              renderStep={renderStep} />}
+              renderStep={renderStep} ticketButler={ticketButler} />}
             decide={workDecision} lanes={availableLanes} projectSettings={projectSettings}
-            ticketButler={connection && (item => <TicketButler cell={item.profile} project={item.project} wi={item.id}
-              transport={transport} connectionKey={connection.key} renderSession={session => <SessionPanel transport={transport}
-                connection={connection} sessionId={session.id} session={session} record={session.archived}
-                label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} />} />)}
             onOpenRunning={wi => {
             setRunningJobFocus({ wi });
             setCenterPage('conversation');
@@ -329,7 +338,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           workspaceRevision={workspaceRevision}
-          catalogs={panelModels?.catalogs} stepSettings={stepSettingsView(panelModels)} labels={workLabels} lanes={availableLanes} onOpenAIHubSettings={() => openSettings('cells')}
+          catalogs={panelModels?.catalogs} useSettings={target => useJobRunSettings(target, panelModels)} ticketButler={ticketButler} labels={workLabels} lanes={availableLanes} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} workspaces={runWorkspaces}
           onOpenModelSettings={configureWorkspace}
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}

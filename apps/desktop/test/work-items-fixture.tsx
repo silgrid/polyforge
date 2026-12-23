@@ -8,8 +8,8 @@ import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
 import { SessionPanel } from '@polyforge/ui/session/pane';
 import { PrepDecision, ReleaseDecision } from '@polyforge/ui/execution';
 import { availableLanes, projectSettings } from '../src/renderer/lanes.ts';
-import type { Connection, WorkRow } from '@polyforge/contract';
-import { useDispatchModels, stepSettingsView } from '../src/renderer/pages/work-execution.tsx';
+import type { Connection, Session as ContractSession, WorkRow } from '@polyforge/contract';
+import { useDispatchModels, useJobRunSettings, WorkExecution } from '../src/renderer/pages/work-execution.tsx';
 import { ToastHost } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
 import { call } from '@polyforge/ui/kit/browser';
@@ -51,20 +51,28 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
   const [open, setOpen] = useState(true);
   const butlers = useButlers(true);
   const models = useDispatchModels('fixture');
-  const stepSettings = stepSettingsView(models);
+  const renderStep = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />;
+  const ticketButler = {
+    transport, connectionKey: connection.key,
+    renderSession: (session: ContractSession, { beforeComposer }: { beforeComposer: React.ReactNode }) => <SessionPanel transport={transport}
+      connection={connection} sessionId={session.id} session={session} record={session.archived}
+      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer} />,
+  };
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span>
       {!open && <button type="button" className="shell-button" onClick={() => setOpen(true)}>打开运行态</button>}</header>
     <div className="shell-main">
       <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
-        decide={decide} runView={undefined} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs} /></div>
+        decide={decide} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs}
+        runView={(item, workspace) => <WorkExecution item={{ id: item.id, profile: item.profile, project: item.project, workspace }}
+          models={models} phone={false} renderStep={renderStep} ticketButler={ticketButler} />} /></div>
       <div className="shell-panel-slot">
         <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
-          catalogs={models?.catalogs} stepSettings={stepSettings}
+          catalogs={models?.catalogs} useSettings={target => useJobRunSettings(target, models)} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           butlers={butlers} renderButler={session => <p>{session.title}</p>}
-          renderStep={session => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />}
+          renderStep={renderStep}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
           closeIcon={<Icon name="back" />} />
       </div>

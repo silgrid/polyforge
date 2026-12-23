@@ -1,4 +1,4 @@
-// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
+// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
 // 运行态 on a phone, once per phone width: the panel fills the screen, a tap on a card opens the run detail over the
 // whole screen with the step settings shown but not changed, and the butler's answers are touch targets.
 import { expect, test } from '@playwright/test';
@@ -106,8 +106,12 @@ test('a run awaiting the owner jumps to the butler card and keeps the answer the
     runs: {
       wi_run88: { hub: 'default', project: 'sandbox',
         run: { wi: 'wi_run88', step: 'verification', round: 1, session: 'step-review', status: 'needs_owner', awaiting: 'owner',
-          lane: { header: { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'verification', run: 'session' }] } } },
-        ledger: [{ seq: 1, at, change: { kind: 'decision', action: 'park', why: '等待答复', evidence: ['ask.md'] } }] },
+          lane: { project: 'sandbox', header: { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'verification', run: 'session' }] } } },
+        ledger: [
+          { seq: 1, at, change: { kind: 'run.opened', lane: { project: 'sandbox',
+            header: { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'verification', run: 'session' }] } }, settings: {} } },
+          { seq: 2, at, change: { kind: 'decision', action: 'park', why: '等待答复', evidence: ['ask.md'] } },
+        ] },
     },
   };
   expect((await request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);

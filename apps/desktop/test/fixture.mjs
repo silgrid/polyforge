@@ -1212,6 +1212,15 @@ export function createFixture({ tls, assets } = {}) {
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
           return json(response, { pfPresent: true, cards: job ? [{ job, goal: '验证桌面工单栏', currentStep: 'build' }] : [] });
         }
+        if (job && pathname === `/api/polyforge/runs/${job.wi}` && method === 'GET') {
+          const header = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session', budget: '60m' }] };
+          const at = new Date().toISOString();
+          return json(response, { run: { wi: job.wi, step: 'build', round: 1, session: 'step-fixture', status: 'running', awaiting: 'session',
+            lane: { project: 'polyforge', header } }, ledger: [
+            { seq: 1, at, change: { kind: 'run.opened', lane: { project: 'polyforge', header }, settings: {} } },
+            { seq: 2, at, change: { kind: 'step.started', session: 'step-fixture', step: 'build', model: 'pi:zai/glm-5.3:medium' } },
+          ] });
+        }
         if (pathname === '/api/polyforge/running' && method === 'GET') {
           return json(response, { running: job?.status === 'running' ? 1 : 0 });
         }

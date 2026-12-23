@@ -86,7 +86,7 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
       {buttonContent}
     </button>
     <div ref={popup} id={popupId} className={popoverClassName} popover="auto"
-      onToggle={event => { if (event.newState === 'closed') close(); }}
+      onToggle={event => { if (event.currentTarget === event.target && event.newState === 'closed') close(); }}
       onKeyDown={closeOnEscape}>
       {open && children({ close, focusToggle })}
     </div>

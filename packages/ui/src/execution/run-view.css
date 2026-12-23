@@ -1,0 +1,26 @@
+.run-view { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.run-view .run-section { margin-top: 0; }
+.run-view h4 { margin: 0 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.run-view .run-kv { margin: 4px 0 8px; }
+.run-whole-decisions { margin-bottom: 8px; }
+.run-acceptance-rejected { margin: 6px 0; color: var(--red); overflow-wrap: anywhere; }
+.run-state-text { margin: 6px 0; }
+.run-view :is([aria-label='决定台账'], [aria-label='整票决定']) { margin: 0; padding: 0 0 0 20px; overflow-wrap: anywhere; }
+.run-view :is([aria-label='决定台账'], [aria-label='整票决定']) li { margin-block: 6px; }
+.run-view :is([aria-label='决定台账'], [aria-label='整票决定']) code { display: block; }
+.run-view blockquote { margin: 4px 0; padding-inline-start: 8px; border-inline-start: 2px solid var(--line); color: var(--muted); }
+.run-step-sessions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+.run-step-sessions h4 { flex-basis: 100%; }
+.run-running-row { display: flex; align-items: center; box-sizing: border-box; width: 100%; min-height: 44px;
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--sub); color: inherit; font: inherit; text-align: start; }
+.run-view button.run-running-row { cursor: pointer; min-height: 44px; }
+button.run-running-row:hover { background: var(--hover); }
+.run-ticket-butler { display: grid; gap: 8px; min-width: 0; }
+.run-ticket-butler .ticket-butler-session { min-height: 0; }
+.run-step-popover { width: min(420px, calc(100vw - 16px)); }
+.run-step-popover-body { min-width: 0; padding: 4px; }
+.run-step-popover-body .session-view { min-height: 120px; max-height: 380px; overflow: auto; }
+.run-taking-over { margin: 0; font-weight: var(--pf-ui-medium, 500); }
+@media (max-width: 700px) {
+  .run-step-popover { width: calc(100vw - 16px); }
+}
