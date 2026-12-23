@@ -47,7 +47,7 @@ const openNativeCatalog = (page: Page) => harnessSection(page, '模型列表管�
 /** 此主机's 版本 section. */
 const versions = (page: Page) => settings(page).getByRole('region', { name: '版本', exact: true });
 /** The check a row shows once its value is saved (another row's may still be fading). */
-const savedAt = (field: Locator) => field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " pf-set-row ") or contains(concat(" ", @class, " "), " pf-settings-row ")][1]')
+const savedAt = (field: Locator) => field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " pf-set-row ")][1]')
   .getByRole('status', { name: '已保存' });
 /** The Profile a Cell's details show (its first key-value pair). */
 /** The selected AIHub's title on 连接 (its name, then its state badge). */

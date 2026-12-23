@@ -173,7 +173,7 @@ function useNpmRegistry(setup: SettingsViewProps['harnessSetup'], connected: boo
     below: <>
       {/* A phone has no hover: the select's hint is a line under it. */}
       {phone && <p className="pf-settings-muted" role="note">{hint}</p>}
-      {open && <InlineField adding autoFocus label="自定义 npm 源地址" value={registry.choice === 'custom' ? registry.url : ''}
+      {open && <InlineField layout="stack" adding autoFocus label="自定义 npm 源地址" value={registry.choice === 'custom' ? registry.url : ''}
         type="url" inputMode="url" mono placeholder="https://npm.example.com/"
         validate={value => /^https:\/\/\S+$/i.test(value) ? undefined : '请填写 https 开头的 npm 源地址（不含用户名和密码）。'}
         onSave={connected ? async value => { await write(value); setEditing(false); } : undefined}

@@ -346,7 +346,7 @@ function FieldShell({ id, label, description, layout, control, error, status }: 
     const parts = <>
       <span className="pf-inline-label"><label htmlFor={id}>{label}</label></span>
       <span className="pf-inline-cell">{box}<InlineError id={errorId} message={error} /></span>
-      {description && <small className="pf-settings-help">{description}</small>}
+      {description && <small className="pf-inline-description">{description}</small>}
     </>;
     // A field standing alone is its group's row; a group's field is a row of its own.
     return status === undefined ? <div className="pf-settings-row pf-inline-row">{parts}</div> : parts;
@@ -496,7 +496,7 @@ function InstantShell({ label, description, layout, className, phase, error, err
     <label className={className ? `pf-settings-row pf-inline-row ${className}` : 'pf-settings-row pf-inline-row'}>
       <span className="pf-inline-label">{label}</span>
       {control}
-      {description && <small className="pf-settings-help">{description}</small>}
+      {description && <small className="pf-inline-description">{description}</small>}
     </label>
     <InlineError id={errorId} message={error} />
   </>;

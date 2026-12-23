@@ -132,44 +132,22 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .pf-settings-tabs ~ [role='tabpanel'] > .pf-settings-group:only-child > .pf-settings-section-head:not(:has(> :not(h3))) {
   min-height: 0; padding: 0; }
-/* Read-only facts (dev.29): a grey label column and the values beside it, compact. */
-.pf-settings-info { display: grid; grid-template-columns: minmax(0, var(--pf-settings-label)) minmax(0, 1fr); gap: 8px 16px; padding: 4px 0 10px; }
-.pf-settings-info dt { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-info dd { margin: 0; }
-/* 主机版本 and its 「检查更新」 on the right; the 28px button reaches into the row gaps instead of heightening the row. */
-.pf-settings-info .pf-settings-version { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-block: -4px; }
 .pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px; color: var(--text); border: 0; border-radius: 6px; }
 .pf-settings-list-row + .pf-settings-list-row { margin-top: 4px; }
 .pf-settings-grow { flex: 1; min-width: 0; }
 .pf-settings-grow > small { display: block; margin-top: 1px; }
-/* The one row (ui.tsx Row, inline.tsx's row layout): the label on the left with its help
-   under it, the control at the row's right end, a line between two such rows; an error runs under them across the row.
-   A text field takes min(360px, 60%) of the row. A row of facts only (no control) is a compact line: a grey label in a
-   column as wide on every such row, the value beside it, no line (dev.29's .pf-settings-info). */
-.pf-settings { --pf-settings-label: calc(140px * var(--pf-ui-scale, 1)); }
+/* inline.tsx row layout (layout="row"): label on the left with its description under it, control at the row's right
+   end, a line between two rows, an error across the row. */
 .pf-settings-row { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto); align-items: center;
   gap: 1px 16px; min-height: 38px; padding: 7px 0; }
 .pf-settings-row > * { min-width: 0; }
 .pf-settings-row > :first-child { grid-area: 1 / 1; }
 .pf-settings-row > :nth-child(2) { grid-area: 1 / 2 / 3 / 3; justify-self: end; }
-.pf-settings-row > :is(.pf-settings-help, .pf-inline-description) { grid-area: 2 / 1; }
-.pf-settings-row > :nth-child(n + 3):not(.pf-settings-help, .pf-inline-description) { grid-column: 1 / -1; }
+.pf-settings-row > .pf-inline-description { grid-area: 2 / 1; }
+.pf-settings-row > :nth-child(n + 3):not(.pf-inline-description) { grid-column: 1 / -1; }
 .pf-settings-row:has(> .pf-inline-cell) { grid-template-columns: minmax(0, 1fr) min(360px, 60%); }
 .pf-settings-row:has(input, select, textarea, button) + .pf-settings-row:has(input, select, textarea, button) { border-top: 1px solid var(--line); }
-.pf-settings-row:not(:has(input, select, textarea, button)) {
-  grid-template-columns: minmax(max-content, var(--pf-settings-label)) minmax(0, 1fr); min-height: 0; padding: 4px 0;
-}
-.pf-settings-row > .pf-settings-row-label { white-space: nowrap; }
-.pf-settings-row:not(:has(input, select, textarea, button)) > .pf-settings-row-label { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-row:not(:has(input, select, textarea, button)) > .pf-settings-row-control { grid-area: 1 / 2; justify-self: start; justify-content: start; text-align: start; }
-.pf-settings-row:not(:has(input, select, textarea, button)) > :is(.pf-settings-help, .pf-inline-description) { grid-area: 2 / 1 / 3 / 3; }
-.pf-settings-row-control { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 4px 8px; max-width: 100%; text-align: end; }
-.pf-settings-row-control > .pf-settings-error { flex-basis: 100%; margin: 0; }
 .pf-settings-row select { max-width: 100%; }
-.pf-settings-help { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-learn-more { font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-learn-more summary { width: fit-content; color: var(--blue); cursor: pointer; }
-.pf-settings-learn-more > div { margin-top: 4px; color: var(--muted); }
 /* A page's sections (dev.29): 16px under the content before it, a rule, 12px above the section's head; the first
    section and one right under a page's title have none. */
 .pf-settings-group { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -180,7 +158,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* A part of a section under its own small title (提交身份's 默认身份 and 按远程地址, 手机's 已添加的手机). */
 .pf-settings-subhead { margin: 16px 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 /* The two boxes (rule 6): a card holds one object of a list; a panel a flow in progress (progress, a QR code, a log). */
-.pf-settings-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .pf-settings-panel { padding: 10px 12px; border-radius: 8px; background: var(--sub); }
 .pf-settings-theme-options { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 14px; padding: 0 0 8px; min-width: 0; border: 0; }
 .pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0;
@@ -297,7 +274,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-effort-options label { display: inline-flex; align-items: center; gap: 4px; }
 .pf-settings-effort-options .pf-settings-effort-default { flex-basis: 100%; }
 .pf-settings-model-row[data-enabled='false'] .pf-settings-model-name { color: var(--muted); }
-.pf-settings-default-readonly .pf-settings-row-control > span { color: var(--blue); }
+.pf-settings-default-readonly .pf-set-row-control > span { color: var(--blue); }
 .pf-settings-claude-form { display: grid; gap: 6px; margin-top: 10px; }
 .pf-settings-claude-form input { flex: 1 1 130px; }
 .pf-settings-terminal { max-height: 220px; overflow: auto; margin: 8px 0; white-space: pre-wrap; }
@@ -322,8 +299,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 and its 「去 Harness ›」. */
 .pf-settings-chain-model > .pf-settings-muted { margin-inline-start: 8px; }
 .pf-settings-chain-hint { margin: 8px 0 0; }
-.pf-settings-candidates + .pf-settings-learn-more, .pf-settings-detail .pf-settings-learn-more { margin-top: 12px; }
-.pf-settings-learn-more p + p { margin-top: 4px; }
 .pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
 /* A page's tabs (ui.tsx PageTabs): the segmented choice (its Polyforge tabs), above the details. */
@@ -342,11 +317,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   .pf-settings[data-phone] .pf-settings-categories { grid-template-columns: none; }
   .pf-settings-head { padding: 4px 10px; }
   .pf-settings-content { padding: 10px 12px 14px; }
-  .pf-settings { --pf-settings-label: 40%; }
 }
 @media (max-width: 440px) {
-  .pf-settings-default-fields .pf-settings-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .pf-settings-default-fields select { width: 100%; max-width: none; }
   .pf-settings-harness-detail [data-settings-section="models"] :is(button, select) { min-height: 36px; }
 }
 /* A phone (SettingsView data-phone, mobile-shell.ts usePhone; dev.30 M-SETTINGS after the M-DESIGN phone screens): the
@@ -426,39 +398,16 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-settings-harness-list button + button { border-inline-start: 0; border-top: 1px solid var(--line); }
 .pf-settings[data-phone] .pf-settings-harness-list small { margin-inline-start: auto; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-settings[data-phone] .pf-settings-content { padding: 12px 16px 24px; scrollbar-gutter: auto; }
-/* A phone's rows (the design's rule, owner may overrule): a narrow control — a switch, a value, buttons — on the
-   label's line at its right; a wide one — a text field, a drop-down, a slider, segments — under the label across the
-   row; the help under the label across the row, above a wide control. Read-only facts as the narrow rows. */
-.pf-settings[data-phone] .pf-settings-row { grid-template-columns: minmax(0, auto) minmax(0, auto); gap: 4px 12px; min-height: 48px; padding: 6px 0; }
-/* A desktop's row places its parts (dev.29's layout); a phone's flow in order, the third on under both, no line between. */
-.pf-settings[data-phone] .pf-settings-row > * { grid-row: auto; grid-column: auto; }
-.pf-settings[data-phone] .pf-settings-row > :nth-child(n + 3) { grid-column: 1 / -1; }
-.pf-settings[data-phone] .pf-settings-row + .pf-settings-row { border-top: 0; }
-.pf-settings[data-phone] .pf-settings-row-label { color: inherit; font-size: inherit; }
 /* A phone's type (dev.30 M-SETTINGS): an object's title and a section's as the phone design has them. */
 .pf-settings[data-phone] .pf-settings-detail .pf-settings-page-head h2 { font-size: calc(19px * var(--pf-ui-scale, 1)); }
 .pf-settings[data-phone] .pf-settings-section-head h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
 .pf-settings[data-phone] .pf-settings-group:not(:first-child, .pf-settings-page-head + .pf-settings-group, .pf-settings-tabs + .pf-settings-group) {
   margin-top: 24px;
 }
-.pf-settings[data-phone] .pf-settings-row > :nth-child(2) { justify-self: end; justify-content: end; text-align: end; }
-.pf-settings[data-phone] .pf-settings-row > :is(.pf-settings-help, .pf-inline-description) { order: 1; }
-.pf-settings[data-phone] .pf-settings-row > :nth-child(n + 3):not(.pf-settings-help, .pf-inline-description) { order: 2; }
-.pf-settings[data-phone] .pf-settings-row:has(> .pf-inline-cell, > .pf-inline-segments,
-  > :nth-child(2) :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='hidden']))) {
-  grid-template-columns: minmax(0, 1fr);
-}
-.pf-settings[data-phone] .pf-settings-row:has(> .pf-inline-cell, > .pf-inline-segments,
-  > :nth-child(2) :is(select, textarea, input:not([type='checkbox'], [type='radio'], [type='button'], [type='submit'], [type='hidden']))) > :nth-child(2) {
-  order: 2; justify-self: stretch; justify-content: normal; width: 100%; text-align: start;
-}
-.pf-settings[data-phone] .pf-settings-row > :nth-child(2) > :is(select, textarea, input:not([type='checkbox'], [type='radio'])) { flex: 1 1 12em; }
 .pf-settings[data-phone] .pf-inline-cell { width: 100%; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
 .pf-settings[data-phone] .pf-inline-segments { display: flex; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: inherit; }
-.pf-settings[data-phone] .pf-settings-info { grid-template-columns: minmax(0, auto) minmax(0, auto); column-gap: 12px; }
-.pf-settings[data-phone] .pf-settings-info dd { justify-self: end; text-align: end; }
 /* A finger's targets (44px, plan-android §2.4); a field's text follows 界面字号 with a floor of 16px (style.css's
    --pf-ui-min-font, raised here), the size an iPhone does not zoom into. */
 .pf-settings[data-phone] :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea, .desktop-button) { min-height: 44px; }
@@ -467,7 +416,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   font-size: max(var(--pf-ui-min-font, 0px), calc(14px * var(--pf-ui-scale, 1)));
 }
 .pf-settings[data-phone] :is(.pf-inline-range-reset, .pf-inline-revert) { width: 44px; height: 44px; }
-/* The other finger targets of the pages: 「＋ 添加…」, a fold's summary (了解更多, 详情, a catalog), a list's rows. */
+/* The other finger targets of the pages: 「＋ 添加…」, a fold's summary (详情, a catalog), a list's rows. */
 .pf-settings[data-phone] :is(.pf-inline-add-button, .pf-settings-list-row, .pf-settings-harness-list button, summary) { min-height: 44px; }
 .pf-settings[data-phone] summary { padding-block: 12px; }
 /* What a desktop shows on hover only, shown on a phone: a subagent type's model in full, the folder a project is taken by. */

@@ -4,7 +4,7 @@ import { candidateHarnesses, effortLabel, errorText, harnessFacts, isCandidateHa
 import type { CatalogModel, Harness, HarnessPicks } from '@polyforge/contract';
 import { ConfirmDialog, ErrorDetail, toast } from './ui/index.ts';
 import { InlineAdd, useInlineGroup } from './settings/inline.tsx';
-import { Button, Help } from './settings/ui.tsx';
+import { Button } from './settings/ui.tsx';
 import { ModelPicker } from './model-picker.tsx';
 import type { PickerModel } from './model-picker.tsx';
 import { ModelControls } from './model-controls.tsx';
@@ -381,8 +381,8 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
           .then(() => onAnnounce?.(`已添加 ${picked.length} 个模型`))}>
         <ChainModels choices={choices} effortEnding={effortEnding} />
       </InlineAdd>
-      : <Help>{noConnectionsText ?? '请先在「设置 › Harness › 安装与登录」里配置模型连接。'}
-        {onOpenConnections && <button type="button" className="pf-settings-jump" onClick={onOpenConnections}>去安装与登录 ›</button>}</Help>)}
+      : <p className="pf-settings-muted">{noConnectionsText ?? '请先在「设置 › Harness › 安装与登录」里配置模型连接。'}
+        {onOpenConnections && <button type="button" className="pf-settings-jump" onClick={onOpenConnections}>去安装与登录 ›</button>}</p>)}
     {editable && candidates.length > 1 &&
       <p id={hintId} className="pf-settings-sr">拖动抓手或用上下方向键调整顺序，Home、End 移到首末位，自动保存。</p>}
     {error && error.key === undefined && <ErrorDetail className="pf-settings-error" role="alert">{error.message}</ErrorDetail>}
