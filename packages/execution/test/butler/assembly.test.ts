@@ -90,7 +90,7 @@ test('the scoped session gets frozen lane paths on workflow events without handb
   const turns: ButlerTurn[] = [];
   let turn = Promise.withResolvers<void>();
   const start = async (guard: Guard) => {
-    const b = ticketButler({ ...scope, wi, root, guard, bus,
+    const b = ticketButler({ ...scope, wi, root, guard, bus, async park() {},
       async turn(input) { turns.push(input); turn.resolve(); }, onError(e) { turn.reject(e); },
     });
     await b.start();

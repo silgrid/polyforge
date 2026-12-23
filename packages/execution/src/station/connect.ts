@@ -480,7 +480,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     admission: project => admission(project), stopping: () => controller.signal.aborted,
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
     changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); } });
-  const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings, { starts });
+  const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings, { starts,
+    park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   guard.onChange(event => {
     if (!('removed' in event) && !returnedToDraft(event)) starts.drop(event.wi);
     projects.syncTicket(event);
@@ -668,7 +669,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       alignmentTimer = setInterval(() => {
         if (alignmentPending) return;
         alignmentPending = true;
-        void queued(align).catch(error => log(errorText(error))).finally(() => { alignmentPending = false; });
+        void queued(async () => { await align(); await projects.checkStuck(); }).catch(error => log(errorText(error))).finally(() => { alignmentPending = false; });
       }, ALIGNMENT_INTERVAL_MS);
       alignmentTimer.unref?.();
     }

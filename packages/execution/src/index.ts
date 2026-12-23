@@ -14,6 +14,7 @@ export * from './op.ts';
 export { renderTranscript } from './transcript.ts';
 export { runView } from './run-view.ts';
 export * from './butler/index.ts';
+export { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './butler/stuck.ts';
 export { butlerPf, candidatePicks, maxHandbookBytes, ticketHandbookType } from './butler.ts';
 export * from './watch/index.ts';
 export * from './analysis/index.ts';

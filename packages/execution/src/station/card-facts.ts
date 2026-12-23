@@ -1,4 +1,5 @@
 import type { LocalRunFacts } from '@polyforge/contract';
+import { StuckReasonPrefix } from '../butler/stuck.ts';
 import { returnedToDraft, type Guard, type LedgerEntry, type Run } from '../guard/index.ts';
 /** Whether the operator paused this run by hand (the last decision is a park naming the operator pause). */
 export function ownerPaused(guard: Pick<Guard, 'ledger'>, run: Run): boolean {
@@ -10,6 +11,8 @@ export function parkNote(guard: Pick<Guard, 'ledger'>, run: Run): string | undef
   const entries = guard.ledger(run.wi).filter(e => e.change.kind !== 'run.settings');
   const decision = entries.at(-1)?.change;
   if (decision?.kind !== 'decision' || decision.action !== 'park') return;
+  // It asks its question after the park: the claim stays, so an answer resumes the run.
+  if (decision.why.startsWith(StuckReasonPrefix)) return;
   if (/^(env|question|human-gate|approval|engine): /.test(decision.why)) return `parked:${decision.why}`;
   const end = entries.at(-2)?.change;
   if (end?.kind === 'step.ended' && (end.cause === 'exit_other' || end.cause === 'ended_without_result')) {

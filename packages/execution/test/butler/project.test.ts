@@ -63,7 +63,7 @@ function setup(t: TestContext) {
     capabilities: () => ({ declared: new Set(['gpu']), have: new Set() }),
     remind: (item, reason) => { reminded.push([item.id, reason]); }, onError: error => errors.push(error),
   };
-  const ticket: Omit<TicketButlerOptions, 'wi'> = { ...scope, root, bus, guard,
+  const ticket: Omit<TicketButlerOptions, 'wi'> = { ...scope, root, bus, guard, async park() {},
     async turn(input) { turns.push(input); }, onError: error => errors.push(error) };
   async function start() {
     const program = projectProgram(options);
@@ -565,7 +565,7 @@ test('ticket butler reports recovered interrupted members once at startup and a 
   const guard = make();
   await guard.recover();
   assert.equal(guard.interruptedMembers().length, 1);
-  const options: Omit<TicketButlerOptions, 'wi'> = { hub: 'local', project: 'toy', root, bus, guard,
+  const options: Omit<TicketButlerOptions, 'wi'> = { hub: 'local', project: 'toy', root, bus, guard, async park() {},
     async turn(input) { turns.push(input); }, onError: error => { throw error; } };
   const butler = ticketButler({ ...options, wi: 'w' });
   t.after(() => butler.stop());
@@ -608,7 +608,7 @@ test('every ticket butler takes only its own interrupted members after recovery'
   const guard = make();
   await guard.recover();
   for (const wi of ['w1', 'w2']) {
-    const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard,
+    const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard, async park() {},
       async turn(input) { got.push(...input.events.map(event => ({ ...event, wi: event.wi ?? wi }))); },
       onError: (error: unknown) => { throw error; }, wi });
     t.after(() => butler.stop());
@@ -639,7 +639,7 @@ test('two stalled members in one wake window both reach the ticket butler', asyn
   const guard = new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 4, task: 2, heavy: 1 }),
     stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
   await guard.open('w1', lane, {});
-  const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard,
+  const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard, async park() {},
     async turn(input) { events.push(...input.events.filter(event => event.kind === 'step.model_wait')
       .map(event => (event.data as { step: string }).step)); },
     onError: (error: unknown) => { throw error; }, wi: 'w1' });
@@ -674,7 +674,7 @@ test('one stalled current step reaches the ticket butler once from session and r
     stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
   await guard.open('w1', lane, {});
   await guard.apply('w1', { kind: 'step.started', step: 'probe', session: 's1' });
-  const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard,
+  const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard, async park() {},
     async turn(input) { count += input.events.filter(event => event.kind === 'step.stalled').length; },
     onError: (error: unknown) => { throw error; }, wi: 'w1' });
   t.after(() => butler.stop());

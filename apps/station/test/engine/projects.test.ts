@@ -114,9 +114,10 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const starts = ticketStarts({ root, log: line => logs.push(line), waitingForSlot: () => false, stopping: () => false, admission() {}, changed() {},
     claims: { sessionID: () => undefined, projectOf: () => undefined, pending: () => [] },
     open: async wi => { opened.push(wi); await guard.open(wi, lane, {}); }, opened: wi => guard.list().some(run => run.wi === wi), ticket: async () => ({ status: 'ready' }) });
+  const parked: string[] = [];
   const projects = projectDrivers(c, station, guard, tokens, root,
     () => workflow({ factory: root, workspace: mapping.cwd, version: 1 }), settings,
-    { starts });
+    { starts, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
   guard.onChange(event => projects.syncTicket(event));
   station.hubs.set('local', { root, guard, projects, machine: 'here', projectOf: () => 'demo' } as never);
   station.handbook = { read: async () => extra?.handbook ? extra.handbook() : { text: '票管家专属手册' } } as unknown as typeof station.handbook;
@@ -139,7 +140,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   await row?.attach().catch(() => {});
   /** A workflow event the ticket's butler is woken for. */
   const wake = () => station.bus.publish('run/local/wi_t', 'step.stalled', { wi: 'wi_t', step: 'work' });
-  return { row, program: projects.rows.get('demo')!, starts, opened, wake, projects, station, guard, children, prompts, cwd, root, client: c.hub, logs, mapping, settings, turns, tokens };
+  return { row, program: projects.rows.get('demo')!, starts, opened, parked, wake, projects, station, guard, children, prompts, cwd, root, client: c.hub, logs, mapping, settings, turns, tokens };
 }
 
 for (const repair of [true, false]) {
@@ -674,6 +675,35 @@ test('editing only the ticket butler model serves the next ticket and a retry, n
   assert.equal(next.view().model, 'local/other');
   await row.restart();
   assert.equal(row.view().model, 'local/other');
+});
+
+test('the minute check wakes an idle ticket butler, but not one with background work, a turn or no process', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { guard, projects, station, row, prompts, parked } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  await guard.apply('wi_t', { kind: 'step.ended', session: 'step-session' });
+  await setImmediate();
+  t.mock.timers.tick(20_000);
+  await t.waitFor(() => assert.equal(prompts.length, 1));
+  const host = station.sessions.hosts.get(row.view().sessionId!)!;
+  await t.waitFor(() => assert.equal(host.held, false));
+  const check = async () => { await projects.checkStuck(); t.mock.timers.tick(0); for (let i = 0; i < 5; i++) await setImmediate(); };
+  for (const busy of ['backgroundRunning', 'held'] as const) {
+    const held = t.mock.getter(host, busy, () => true);
+    await check();
+    held.mock.restore();
+  }
+  assert.equal(prompts.length, 1);
+  await check();
+  await t.waitFor(() => assert.equal(prompts.length, 2));
+  assert.match(prompts[1]!, /"kind":"run.stuck","wi":"wi_t"/);
+  await t.waitFor(() => assert.equal(host.held, false));
+  await station.sessions.stop({ kind: 'user' }, { id: row.view().sessionId! });
+  await check();
+  assert.deepEqual(parked, []);
+  await row.restart();
+  await check();
+  assert.match(parked[0]!, /^wi_t stuck: /);
 });
 
 test('ticket rows follow the ticket model chain, attach only on their first wake, and keep their row across project replacement', async t => {

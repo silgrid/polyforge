@@ -13,7 +13,7 @@ import type { ProjectSettings } from '@polyforge/settings';
 import { ticketButlerModels } from '@polyforge/workspace';
 import { readPi } from '@polyforge/settings/service';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
-import { candidatePicks, contentFactsOf, projectProgram, readyLanes, ticketButler, ticketOpen, type Guard, type Run } from '../index.ts';
+import { candidatePicks, contentFactsOf, projectProgram, readyLanes, ticketButler, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 import type { TicketStarts } from './starts.ts';
 import { ticketPreface } from '../addressbook.ts';
@@ -23,7 +23,7 @@ const owner = { kind: 'user' } as const;
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
   root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Promise<Partial<ProjectSettings>>,
-  { starts }: { starts: TicketStarts }) {
+  { starts, park }: { starts: TicketStarts; park: TicketButlerOptions['park'] }) {
   const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
   const machine = c.cfg.machineID;
@@ -282,7 +282,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
       }
     }
-    const driver = ticketButler({ ...scope, wi, root, bus, guard,
+    const driver = ticketButler({ ...scope, wi, root, bus, guard, park,
       async turn({ prompt }) {
         if (switching) await switching;
         let current = await attach();
@@ -317,6 +317,11 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       finishRemove();
     }
     return { pair, driver, wi, attach: () => attach(), start: () => driver.start(),
+      async checkStuck() {
+        // A butler that is not up shows why on the card instead.
+        const host = id && state === 'running' && !switching ? sessions.hosts.get(id) : undefined;
+        if (host && !host.held && !host.backgroundRunning) await driver.checkStuck().catch(onError);
+      },
       async restart() {
         // A retry follows the models set since; an open conversation keeps the ones it started with.
         config = rows.get(project)?.config ?? config;
@@ -428,7 +433,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     ticketOwners.clear();
     await Promise.all(stopping);
   }
+  async function checkStuck() {
+    for (const row of [...tickets.values()].flatMap(map => [...map.values()])) await row.checkStuck();
+  }
   const autoStart = () => [...rows.values()].some(row => row.autoStart);
-  return { rows, tickets, rowFor, reconcile, ensure, syncTicket,
+  return { rows, tickets, rowFor, reconcile, checkStuck, ensure, syncTicket,
     ticketsOf: (project: string) => [...(tickets.get(project)?.values() ?? [])], stop, autoStart };
 }

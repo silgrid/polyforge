@@ -6,9 +6,10 @@ import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge
 import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
 import { errorText } from '@polyforge/kernel';
-import { returnedToDraft, type Guard } from '../guard/index.ts';
+import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { consumeOwnerAnswer, pendingOwnerAnswers } from '../station/owner-answers.ts';
 import type { TicketStarts } from '../station/starts.ts';
+import { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './stuck.ts';
 
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'> & { slug?: string }; claim: ReadyItem['claim'] };
 type Wake = { kind: string; wi?: string; data: unknown };
@@ -34,7 +35,9 @@ export interface ButlerTurn { hub: string; project: string; events: Wake[]; prom
 export interface TicketButlerOptions {
   hub: string; project: string; wi: string; root: string;
   bus: Pick<Bus, 'subscribe'>;
-  guard: Pick<Guard, 'list' | 'ledger'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  guard: Pick<Guard, 'list' | 'ledger' | 'members'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  /** Parks the run it was judged on, with its one question to the owner. */
+  park(run: Run, why: string, question: string): Promise<unknown>;
   /** Resolve only when the session has finished this entire turn. */
   turn(input: ButlerTurn): Promise<void>;
   onError(error: unknown): void;
@@ -108,7 +111,7 @@ function wakeQueue(options: QueueOptions) {
     due = false;
     pending.clear();
   }
-  return { wake, stop, start() { stopped = false; } };
+  return { wake, stop, start() { stopped = false; }, get idle() { return !busy && !pending.size; } };
 }
 
 /**
@@ -359,5 +362,20 @@ export function ticketButler(options: TicketButlerOptions) {
     watch();
     wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
   }
-  return { start, stop, ownerReady };
+  let stuckAt: string | undefined;
+  /** The minute check: a run that waits on its idle butler with nothing under way wakes it once, then parks. */
+  async function checkStuck() {
+    const run = current();
+    if (stopped || !queue.idle || run?.status !== 'active' || run.awaiting !== 'butler' ||
+        Object.values(guard.members(wi).woken).some(woken => woken.live)) return;
+    const at = progressMark(run, guard.ledger(wi));
+    if (at !== stuckAt) {
+      stuckAt = at;
+      wake(`run.stuck:${wi}`, { kind: 'run.stuck', wi, data: { step: run.step, round: run.round, reason: stuckNote } }, true);
+      return;
+    }
+    stuckAt = undefined;
+    await options.park(run, `${StuckReasonPrefix}叫醒过一次，仍没有进展`, stuckQuestion);
+  }
+  return { start, stop, ownerReady, checkStuck };
 }

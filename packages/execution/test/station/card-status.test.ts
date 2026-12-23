@@ -41,6 +41,8 @@ test('engine, environment and unmapped parks are 出错搁置 with their reason'
     state(history(started(), ended(), parked('step failed')), { projectMapped: false })],
   [{ status: 'parked', group: 'waiting', reason: 'engine: exit 1' }, { status: 'parked', group: 'waiting', reason: 'env: missing token' },
     { status: 'parked', group: 'waiting', reason: '项目 p 在这台机器上没有对应的工作空间' }]);
+  // The host asks its question after this park, so the claim has to stay for the answer.
+  assert.deepEqual(state(history(started(), ended('sess_1', 'exit_other'), parked('stuck: 没有进展'))), { status: 'awaiting_answer', group: 'waiting' });
 });
 test('a ticket butler that is down shows why, whatever its run waits for', () => {
   const h = history(started());
