@@ -1,6 +1,6 @@
 // The closed shape of a project's settings and the config-file validation combinators both the host config and
 // AIHub project settings use. AIHub stores the object opaquely; every key and candidate rule is checked here.
-import { candidateString, harnessFacts, readCandidate } from './candidate.ts';
+import { candidateString, readCandidate } from './candidate.ts';
 
 export interface StepSettings {
   models?: string[];
@@ -22,8 +22,6 @@ export interface WorkflowSettings {
 }
 
 export interface ProjectSettings {
-  models?: string[];
-  task?: { models: string[] };
   memory_policy?: { record?: string[]; skip?: string[] };
   butler?: { auto_run?: boolean; file?: FilingRule[]; project?: { models: string[] }; ticket?: { models: string[] } };
   default_workflow?: string;
@@ -115,15 +113,6 @@ export function configCandidateList(reason = 'Invalid config.toml'): ConfigCheck
 export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSchema<ProjectSettings> {
   const { text, nonblank, string, bool, count } = configChecks(reason);
   const models = configCandidateList(reason);
-  const taskModels: ConfigCheck = (v, key) => {
-    models(v, key);
-    for (const raw of v as string[]) {
-      const candidate = readCandidate(raw);
-      if (candidate.ok && !harnessFacts[candidate.harness].uses.task) {
-        configInvalid(key, reason, ` (${harnessFacts[candidate.harness].displayName} does not support task)`);
-      }
-    }
-  };
   const policy: ConfigCheck = (v, k) => {
     configList(string)(v, k);
     if (Array.isArray(v)) configRequireValue(new Set(v).size === v.length, k, reason);
@@ -145,8 +134,6 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
     lane: string, goal: string, count: configList(string, true), min: count, every_minutes: count,
   }, ['lane', 'goal', 'count', 'min', 'every_minutes'], reason);
   return {
-    models,
-    task: configFields<{ models: unknown }>({ models: taskModels }, ['models'], reason),
     memory_policy: (v, k) => {
       table(v, k, reason);
       configFields({ record: policy, skip: policy }, [], reason)(v, k);

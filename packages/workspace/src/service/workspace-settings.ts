@@ -12,20 +12,12 @@ export interface Workspace {
   projects: Record<string, ProjectBinding>;
 }
 
-export function projectModels(project: Pick<ContractProjectSettings, 'models'>, defaultModels?: string[]) {
-  return project.models ?? defaultModels;
-}
-
 export function projectButlerModels(project: ContractProjectSettings, defaultModels?: string[]) {
-  return project.butler?.project?.models ?? projectModels(project, defaultModels);
+  return project.butler?.project?.models ?? defaultModels;
 }
 
 export function ticketButlerModels(project: ContractProjectSettings, defaultModels?: string[]) {
   return project.butler?.ticket?.models ?? projectButlerModels(project, defaultModels);
-}
-
-export function taskModels(project: ContractProjectSettings, defaultModels?: string[]) {
-  return project.task?.models ?? projectModels(project, defaultModels);
 }
 
 export function staleKeys(projects: Record<string, ContractProjectSettings>, headers: readonly LaneHeader[]): string[] {

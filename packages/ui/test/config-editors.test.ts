@@ -46,5 +46,5 @@ test('workspace details render only the name and project bindings', () => {
   assert.match(html, /sample/);
   assert.match(html, /lib/);
   assert.match(html, /停用/);
-  assert.doesNotMatch(html, /项目默认模型|任务模型|人工处理|步骤模型/);
+  assert.doesNotMatch(html, /模型|步骤|人工处理/);
 });

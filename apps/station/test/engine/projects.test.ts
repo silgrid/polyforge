@@ -38,7 +38,7 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
   writeFileSync(join(root, '_butler', 'project.md'), '项目管家手册');
   writeFileSync(join(root, '_butler', 'ticket.md'), '票管家手册');
   const prompts: string[] = [], children: ChildProcess[] = [], turns: string[] = [];
-  const mapping = { cwd, broken: false, task: 'pi:first', disabled: false };
+  const mapping = { cwd, broken: false, record: 'first', disabled: false };
   const bin = join(root, 'catalog.cjs');
   writeFileSync(bin, `#!/usr/bin/env node
 require('node:fs').appendFileSync('probes', process.cwd() + '\\n');
@@ -96,7 +96,8 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
       ...(extra?.facts ? { facts: extra.facts } : {}) }, undefined, line => logs.push(line));
   const guard = new Guard({ root, hub: 'local', bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
     async stop() {}, pendingwrites: { async enqueue() {} } });
-  const c = { profile: 'local', cfg: { machineID: 'here', socketPath: join(root, 's') },
+  const c = { profile: 'local', live: { getDefaultModels: () => [...models] },
+    cfg: { machineID: 'here', socketPath: join(root, 's') },
     hub: { readyItems: async () => ready ? [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
       claim: { heldBy: '', capabilities: [] } }] : [] },
     capabilities: { facts: () => ({ declared: new Set(), have: null }) }, executionDisabled: () => false,
@@ -105,7 +106,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     if (extra?.beforeSettings) await extra.beforeSettings();
     if (mapping.broken) throw new PfError('DAEMON-414', 'broken workspace');
     if (mapping.disabled) throw new PfError('DAEMON-412', 'unmapped');
-    return { models, butler: { ...butler }, task: { models: [mapping.task] } };
+    return { memory_policy: { record: [mapping.record] }, butler: { ...butler } };
   };
   const tokens = new TokenRegistry();
   const projects = projectDrivers(c, station, guard, tokens, root,
@@ -232,10 +233,10 @@ test('reconcile keeps the row when only workspace settings are broken and its di
   assert.equal(projects.rows.get('demo'), row);
 });
 
-test('a task-only edit preserves the project session; removing the mapping stops it', async t => {
+test('a memory policy edit preserves the project session; removing the mapping stops it', async t => {
   const { mapping, row, projects, children } = await setup(t, ['pi:local/small'], true);
   const before = row.view();
-  mapping.task = 'pi:second';
+  mapping.record = 'second';
   await projects.reconcile();
   assert.equal(projects.rows.get('demo'), row);
   assert.deepEqual(row.view(), before);
@@ -663,7 +664,7 @@ test('a stopped butler session cannot start through an ordinary profile while hi
   assert.equal(row.view().state, 'running');
 });
 
-test('changing a butler model starts the next generation with the next token generation', async t => {
+test('changing the host default chain a butler follows starts the next generation with the next token generation', async t => {
   const models = ['pi:local/small'];
   const { row, projects, tokens } = await setup(t, models, false, { auto_run: false });
   const mint = t.mock.method(tokens, 'mint');

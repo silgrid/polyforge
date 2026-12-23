@@ -47,7 +47,7 @@ test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   hostFacts();
   const wf = join(repoRoot, 'workflows');
   const st = await live(['polyforge'], { workflowsDir: wf, stepPath: stepPathWithPf(),
-    settings: { polyforge: { models: ['pi:prov/model-a'], memory_policy: { record: ['r'] } } } });
+    settings: { polyforge: { memory_policy: { record: ['r'] } } } });
   const m = machine(t, st.socket, ['polyforge'], 'default_models = ["pi:prov/model-a"]');
   initializeLanes(m.ws.polyforge!, wf);
   writeFileSync(join(m.home, '.gitconfig'), '[user]\n\tname = Station\n\temail = station@example.com\n');
@@ -190,7 +190,7 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   const fix = { models: ['pi:b'] };
   const yamlRow = async () => find((await doctorJSON(m.env)).doc, 'workspace yaml');
 
-  settings.polyforge = { models: ['pi:a'], workflows: { autopilot: { step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } } } };
+  settings.polyforge = { workflows: { autopilot: { step: { fix, gate: { models: ['pi:c'] }, 'verify-judge': { models: ['pi:d'] } } } } };
   let y = await yamlRow();
   assert.equal(y.status, 'warn');
   assert.ok(y.detail.includes('project.polyforge.workflows.autopilot.step.gate, ') && y.detail.includes('project.polyforge.workflows.autopilot.step.verify-judge'), y.detail);

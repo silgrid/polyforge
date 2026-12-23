@@ -72,19 +72,19 @@ test('the session and settings survive losing a claim response and restarting be
       };
     },
   });
-  const project = { models: ['pi:default'], memory_policy: { record: ['original'], skip: [] }, workflows: {
+  const project = { memory_policy: { record: ['original'], skip: [] }, workflows: {
     demo: { step: {
       fix: { models: ['pi:yaml'], params: { mode: 'strict' } },
       review: { models: ['pi:other'], skip: true, by: 'human' as const },
     } },
   } };
-  opts.settings = () => freezeSettings(project, 'demo');
+  opts.settings = () => freezeSettings(project, 'demo', ['pi:default']);
   const first = laneClaims(opts);
   await first.submit(item.id, ['pi:explicit']);
   await assert.rejects(first.claim(item.id), /connection lost/);
   assert.ok(held === first.sessionID(item.id));
   assert.deepEqual(first.pending(), [item.id]);
-  const retry = laneClaims({ ...opts, settings: () => freezeSettings({ models: ['pi:changed'], memory_policy: { skip: ['new'] } }, 'demo') });
+  const retry = laneClaims({ ...opts, settings: () => freezeSettings({ memory_policy: { skip: ['new'] } }, 'demo', ['pi:changed']) });
   const claim = await retry.claim(item.id);
   assert.equal(claim.content, content);
   assert.deepEqual(claim.settings.models, ['pi:explicit']);

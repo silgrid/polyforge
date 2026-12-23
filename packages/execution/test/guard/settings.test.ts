@@ -26,6 +26,7 @@ test('concurrent overrides see the preceding turn and replay exactly the applied
   const updated = await guard.settings('one', run => override(run, { step: 'work', clear_models: true }));
   assert.equal(updated.step.model_effect_scope, 'next_dispatch');
   assert.deepEqual(updated.step.effective, ['pi:p/default']);
+  assert.equal(updated.step.source, 'host.default_models');
   await assert.rejects(guard.settings('one', run => override(run, { step: 'work', skip: true })), /running/);
   assert.equal(guard.get('one').seq, live.seq + 1);
   assert.equal(guard.get('one').session, 'live');

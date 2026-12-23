@@ -168,27 +168,27 @@ keeps its last in-memory values.
 | Key | Meaning |
 | --- | --- |
 | `default_workflow` | Workflow bound to a ticket that names none at an ordinary `pf submit`. A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
-| `models` | Ordered project candidates, falling back to `host.default_models` when absent. |
-| `task.models` | Candidates for one-shot tasks, otherwise project then host defaults. |
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
 | `butler.auto_run` | Whether ready tickets start automatically on this project. |
 | `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The lane's ready-filing permission is still a repository rule. |
-| `butler.project.models` | Candidate chain for the project butler, falling back to project `models`, then `host.default_models`, then Pi. |
-| `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `butler.project.models`, then project `models`, `host.default_models`, and Pi. |
+| `butler.project.models` | Candidate chain for the project butler, falling back to `host.default_models`, then Pi. |
+| `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `butler.project.models`, then `host.default_models`, and Pi. |
 | `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow. Use `verify` for develop and epic verification. |
 | `workflows.<lane>.step.<id>.params` | String parameters keyed by names declared in the lane. |
 | `workflows.<lane>.step.<id>.skip` | Boolean project skip. Cannot be combined with `by`. |
 | `workflows.<lane>.step.<id>.by` | `"human"` for a person's merge. Omit for the normal lane route. |
+
+Only the keys in the table are accepted; a project carrying the removed
+top-level `models` or `task` keys fails validation as a whole.
 
 Step settings are grouped by workflow name, then by step id; the same step id
 in two workflows has independent settings. The settings page omits empty
 `step` maps and workflow entries when saving. The old top-level `step` key is
 no longer accepted (`parseProjectSettings` rejects it at `settings.step`) and
 is not read or migrated. If an imported `config.toml` still carries legacy
-project step settings, validation refuses the whole legacy project settings
-object, so its `models`, `memory_policy`, `butler` and step settings are not
-imported. Set them all again on the project page, with step settings under
-`workflows.<lane>.step.<id>`.
+project settings, validation refuses the whole legacy project settings
+object, so none of them are imported. Set them again on the project page,
+with step settings under `workflows.<lane>.step.<id>`.
 
 A ticket in preparation with no `bundle_name` is bound at an ordinary `pf submit` to the project's `default_workflow`, or the built-in `develop` when the key is omitted; `--session`, `--adopt-capsule`, version tickets and `--suggest-lane` tickets waiting for confirmation keep their own behavior. Unreadable or invalid project settings refuse the submit without changing the ticket, and a bound workflow this host does not have is refused naming it, never replaced with `develop`. If the bound lane requires analysis and the ticket carries none (and `--allow-no-analysis` is not given), the same ticket write also returns it to `draft` and schedules the analysis; the submit stops without moving it to ready or claiming it.
 
@@ -209,20 +209,21 @@ model catalog reports; the stored effort stays as text when the catalog is unrea
 The registered harness ids and their accepted effort levels come from the
 single facts table (`harnessFacts` in `@polyforge/contract`); currently
 `pi`, `claude` and `antigravity` are registered, and an unknown prefix or an
-effort the harness does not accept is refused. `task.models` refuses Antigravity;
-shared model chains keep Antigravity for other uses and skip it for tasks.
+effort the harness does not accept is refused. One-shot tasks use the host
+default chain and skip candidates whose harness cannot run tasks
+(Antigravity); a chain with no usable candidate refuses the task. Shared
+model chains keep Antigravity for the uses it supports.
 Antigravity candidates are
 `antigravity:<model>` with no separate effort: a strength ID such as
 `gemini-4-neon-low` stays whole in the model name. Keep the order and do not repeat
 candidates. A step uses its own AIHub project
 `workflows.<lane>.step.<id>.models` for the ticket's workflow, otherwise
-the project's `models`, otherwise `host.default_models`. A project's butler
-uses `butler.project.models`, otherwise the project's `models`, otherwise
-`host.default_models`, otherwise the Pi default model. A ticket butler uses
-`butler.ticket.models`, otherwise `butler.project.models`, otherwise the
-project's `models`, `host.default_models`, and Pi. An explicitly empty chain
-is kept and does not fall back to the next chain; when it ends empty, the
-butler uses the Pi default model.
+`host.default_models`. A project's butler uses `butler.project.models`,
+otherwise `host.default_models`, otherwise the Pi default model. A ticket
+butler uses `butler.ticket.models`, otherwise `butler.project.models`,
+otherwise `host.default_models`, and Pi. An explicitly empty chain is kept
+and does not fall back to the next chain; when it ends empty, the butler uses
+the Pi default model.
 
 Antigravity's account (`GET /api/settings/agy-account`, `GET`/`POST /api/settings/agy-login`,
 owner-only), installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are
