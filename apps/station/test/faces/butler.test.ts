@@ -9,7 +9,7 @@ import { butlerAddress } from '@polyforge/messaging';
 import { readConfig } from '@polyforge/settings/service';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
-import { butlerPages } from '../../src/faces/butler.ts';
+import { butlerPages, projectButlerSessions } from '../../src/faces/butler.ts';
 import { executionPages } from '../../src/faces/execution.ts';
 import { signedIn } from './accounts-page.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
@@ -171,6 +171,33 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(liveRow.ticket.wi, 'wi_ticket');
   assert.equal(liveRow.ticket.state, 'starting');
   assert.equal(liveRow.ended.length, 0);
+  const pastSession = (generation: number, harness: 'pi' | 'claude', model: { id: string; provider?: string }, firstMessage?: string) => {
+    const session = services.sessions.store.create(harness, root, { requested: { model } },
+      { kind: 'butler', butler: { cell: 'default', project: 'alpha', generation, book: 'd'.repeat(64) } });
+    session.createdAt = generation * 1000;
+    services.sessions.store.update(session, { archived: true, ...(firstMessage !== undefined && { firstMessage }) });
+    return session;
+  };
+  const newest = pastSession(41, 'claude', { id: 'claude-opus-5-5' }, 'newest');
+  const older = pastSession(40, 'pi', { id: 'glm-5.3', provider: 'zai' }, 'older');
+  const emptySession = pastSession(42, 'pi', { id: 'glm-5.3', provider: 'zai' });
+  const listedHistory = await call('GET', '/api/butler');
+  const historyRow = listedHistory.body.rows.find((item: { cell: string; project: string }) => item.cell === 'default' && item.project === 'alpha');
+  assert.ok(Array.isArray(historyRow.sessions));
+  assert.equal(historyRow.sessions.every((item: { generation: number }) => Number.isSafeInteger(item.generation)), true);
+  assert.deepEqual(historyRow.sessions.map((item: { generation: number }) => item.generation),
+    [...historyRow.sessions.map((item: { generation: number }) => item.generation)].sort((a, b) => b - a));
+  const byId = new Map(historyRow.sessions.map((item: { sessionId: string }) => [item.sessionId, item]));
+  assert.deepEqual(byId.get(newest.id), { generation: 41, sessionId: newest.id, harness: 'claude', model: 'claude-opus-5-5',
+    startedAt: new Date(41000).toISOString() });
+  assert.deepEqual(byId.get(older.id), { generation: 40, sessionId: older.id, harness: 'pi', model: 'zai/glm-5.3',
+    startedAt: new Date(40000).toISOString() });
+  assert.equal(byId.has(emptySession.id), false);
+  assert.equal(historyRow.sessions.some((item: { generation: number }) => item.generation < 40), false);
+  const withCurrent = projectButlerSessions(services.sessions.store, 'default', 'alpha', emptySession.id);
+  assert.deepEqual(withCurrent.map((item: { generation: number }) => item.generation), [42, 41, 40]);
+  const withTicket = projectButlerSessions(services.sessions.store, 'default', 'alpha', undefined);
+  assert.equal(withTicket.some((item: { sessionId: string }) => item.sessionId === archived[0]), false);
   assert.equal((await call('POST', '/api/butler/default/alpha/restart', { wi: 'wi_missing' })).status, 404);
   services.disabled = p => p === join(root, 'second');
   await services.reconcile();

@@ -31,12 +31,15 @@ export type ButlerRow = {
   pending: ButlerPending[];
   /** A ticket butler row's work item. */
   wi?: string;
+  /** The project butler's sessions, newest first: its current one and earlier ones that have messages. */
+  sessions?: ButlerSession[];
   /** The latest archived ticket butler session per work item. */
   ended?: ButlerEnded[];
   /** The running ticket butler of the work item a `?wi=` read names. */
   ticket?: ButlerTicket;
 };
 export type ButlerTicket = Omit<ButlerRow, 'pending' | 'ended' | 'ticket'> & { wi: string };
+export type ButlerSession = { generation: number; sessionId: string; startedAt: string; harness: Harness; model?: string };
 export type ButlerEnded = { wi: string; sessionId: string; harness: Harness; cwd: string };
 export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number };
 export type ButlerTicketRead = { running?: ButlerTicket; ended?: ButlerEnded };
