@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  contentHash, initializeWorkspace, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles,
+  contentHash, initializeWorkspace, inspectLanes, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles,
   type LaneSessionPort,
 } from '../index.ts';
 import { writeLane } from './write-lane.ts';
@@ -562,4 +562,29 @@ test('readLaneDirectory validates a draft by its LANE.md header and resolves _sh
   await writeFile(join(plain, 'notes/LANE.md'), files['LANE.md']!.replace('lane: draft-name', 'lane: notes'));
   await writeFile(join(plain, 'notes/steps/work.md'), shared['steps/work.md']!);
   await assert.rejects(readLaneDirectory(join(plain, 'notes')), (err: unknown) => String(err).includes(join(plain, '_shared/steps/sync.md')));
+});
+
+test('a misspelled key or a done entry no step owes refuses the save; the same lane already installed still reads', async t => {
+  const { factory, workspace, lanes, local } = await setup(t);
+  const good = laneFiles('typo')['LANE.md']!
+    .replace('"brief":"steps/work.md"', '"brief":"steps/work.md","owes":["file: notes.md",{"evidence":"fast"}]')
+    .replace('steps:', 'done: [{file: notes.md}, "evidence: fast"]\nsteps:');
+  const bad = good.replace('steps:', 'max_reworks: 3\nsteps:').replace('"owes"', '"budgets":"1h","owes"').replace('{file: notes.md}', '{handoff: verdict}');
+  const wants = [/不认识的键 max_reworks；可用的键：.*max_rework.*done/, /work 有不认识的键 budgets；可用的键：.*budget/, /没有步骤会产出它：handoff:verdict/];
+
+  const copy = await withValidNewCopy(lanes, 'typo');
+  const view = await lanes.writeCopy(copy.id, { path: 'LANE.md', content: bad });
+  assert.equal(view.errors.length, 3);
+  for (const want of wants) {
+    assert.ok(view.errors.some(e => want.test(e)), `${want}: ${view.errors.join('\n')}`);
+    await assert.rejects(lanes.saveCopy(copy.id), (err: unknown) => isCode('lane-invalid')(err) && want.test(String(err)));
+  }
+  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: good });
+  assert.deepEqual((await lanes.saveCopy(copy.id)).header.done, [{ file: 'notes.md' }, 'evidence: fast']);
+
+  await writeFile(join(local, 'typo/LANE.md'), bad);
+  assert.equal((await lanes.read('typo')).header.lane, 'typo');
+  assert.equal((await lanes.list()).find(row => row.name === 'typo')?.error, undefined);
+  assert.deepEqual((await inspectLanes(factory, workspace)).find(row => row.name === 'typo')?.errors, []);
+  assert.equal((await lanes.snapshot('typo', join(workspace, 'snapshot'))).header.lane, 'typo');
 });

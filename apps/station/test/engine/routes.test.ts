@@ -19,6 +19,7 @@ import { stubScope } from '../data-routes.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
+import { butlerAddress } from '@polyforge/messaging';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -618,6 +619,41 @@ test('a successful push clears an earlier push failure reason on a completed run
   const card = (await items.raw('/api/polyforge/cards')).body.cards.find((entry: any) => entry.wi === 'wi_clear');
   assert.equal(card.status, 'wrapping');
   assert.equal(card.reason, undefined);
+});
+
+test('a run closes only complete: refused with the fixed lines, let through by an owner reply, or closed unchecked by the owner wrap', T, async t => {
+  const attrs: Record<string, unknown> = {};
+  const hub = await recordingHub(t, ({ uri, method }) => {
+    const json = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
+    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
+    if (/\/work-items\/wi_/.test(uri) && method === 'GET') return json({ id: uri.split('/').pop(), slug: 'p#1', project: 'p', attrs });
+    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
+    return json({});
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const c = w.services.hub('default') as Connection;
+  const header = { lane: 'demo', done: [{ file: 'artifacts/report.md' }], steps: [{ id: 'build', run: 'session', owes: [{ file: 'artifacts/report.md' }] }] };
+  for (const wi of ['wi_check', 'wi_owner']) await c.guard.open(wi, { project: 'p', repos: [], header }, {});
+  const done = (more = {}) => w.call('POST', '/run/decide', user(), JSON.stringify({ wi: 'wi_check', action: 'done', why: '完成', expect: { step: '', round: 0 }, ...more }));
+  const refused = await done();
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.json(), { code: 'DAEMON-409',
+    detail: '完成检查没过，缺 2 项\n- 缺 file:artifacts/report.md：没有这个文件\n- 缺 wrap_report：还没登记收尾，先执行 pf run wrap' });
+  attrs.wrap_report = { summary: 'ok' };
+  const scope = { hub: 'default', project: 'p' };
+  const ask = await w.services.mailbox.for({ kind: 'butler' }, scope).send(butlerAddress(scope), 'owner', { text: '缺报告，放行吗？', ref: { wi: 'wi_check' } });
+  assert.equal((await done({ perOwner: ask.id })).status, 400);
+  assert.equal((await w.call('POST', '/msg/ack', user(), JSON.stringify({ project: 'p', id: ask.id, reply: '放行' }))).status, 200);
+  assert.equal((await done({ perOwner: `reply:${ask.id}` })).status, 200);
+  const last = (wi: string) => c.guard.ledger(wi).at(-1)!.change;
+  assert.deepEqual(last('wi_check'), { kind: 'decision', action: 'done', why: '完成（所有者放行：file:artifacts/report.md）', perOwner: `reply:${ask.id}` });
+  delete attrs.wrap_report;
+  await mkdir(join(c.root, 'wi_owner', 'artifacts'), { recursive: true });
+  await writeFile(join(c.root, 'wi_owner', 'artifacts', 'wrap.md'), 'closed by hand');
+  const wrapped = await w.call('POST', '/jobs/wi_owner/wrap', user(), '{}');
+  assert.deepEqual([wrapped.status, wrapped.json()], [200, { work_item_id: 'wi_owner', outcome: 'sealed', status: 'done' }]);
+  assert.deepEqual(last('wi_owner'), { kind: 'decision', action: 'done', why: 'owner wrap，未检查' });
 });
 
 test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {

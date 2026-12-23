@@ -150,8 +150,7 @@ test('connect marks a no-closing-session run wrapping before its follow-ups, and
     const { step, round } = connection.guard.get(wi);
     return connection.tools.call({ kind: 'butler' }, '/run/decide', { wi, why: 'why', expect: { step, round }, ...decision } as never);
   };
-  await decide({ action: 'accept' });
-  await decide({ action: 'rework', target: 'build', note: 'missing' });
+  await decide({ action: 'rework', target: 'build' });
   await decide({ action: 'park', question: 'A or B?' });
   assert.equal(connection.guard.get(wi).status, 'needs_owner');
   assert.ok(sent.includes('owner A or B?'));

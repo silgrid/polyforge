@@ -154,10 +154,7 @@ export function projectButler(options: ButlerOptions) {
   function watch(wi: string, since: Cursor | null = null) {
     listen(topics.run(hub, wi), event => {
       const { kind, data } = event;
-      const change = data as { status?: string; awaiting?: string; step?: string; round?: number };
-      if (kind === 'run.decided' && change.status === 'active' && change.awaiting === 'acceptance') {
-        wake(`ticket.accept_requested:${wi}`, { kind: 'ticket.accept_requested', wi, data }, true);
-      }
+      const change = data as { status?: string };
       if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
         unlisten(topics.run(hub, wi));
         void refresh();
@@ -216,12 +213,10 @@ export function projectButler(options: ButlerOptions) {
 
   async function restore() {
     for (const run of runs()) {
-      const { wi, awaiting, step, round, status } = run;
+      const { wi, step, round, status } = run;
       if (status === 'done' || status === 'fail') continue;
       if (status === 'active' || ticketOpen(run)) watch(wi);
-      if (status === 'active' && awaiting === 'acceptance') {
-        wake(`ticket.accept_requested:${wi}`, { kind: 'ticket.accept_requested', wi, data: { step, round, status, awaiting } }, true);
-      } else if (!ticketOpen(run) && pendingOwnerAnswers(options.root, wi).length > 0) {
+      if (!ticketOpen(run) && pendingOwnerAnswers(options.root, wi).length > 0) {
         wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step, round } });
       }
     }

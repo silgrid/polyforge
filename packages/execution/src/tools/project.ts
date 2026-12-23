@@ -6,6 +6,7 @@ import { project as replayRun } from '../guard/index.ts';
 import { fileEncodeCheck, EncodeCheckAt } from '../step/stepfollowup.ts';
 import { wrapsUp } from '../station/completion.ts';
 import { BatchAttr, LandingRecordAttr, KnownRedAttr, latestBatch, knownRedVerdict, type GateWorkItem } from '@polyforge/contract/host';
+import { running } from './done.ts';
 import { git } from './git.ts';
 import { frozenLane } from './snapshot.ts';
 import { text } from './scope.ts';
@@ -19,6 +20,7 @@ export type ProjectServices = {
   attrs?(wi: string, patch: Record<string, unknown>, previous?: Record<string, unknown>): Promise<void>;
   followups?: Parameters<typeof fileEncodeCheck>[0] & Pick<AihubClient, 'searchMemories'>;
   wrapping?(wi: string): Promise<void>;
+  workItem?(wi: string): Promise<{ attrs?: Record<string, unknown> | null }>;
 };
 
 async function wrapMemory(hub: Pick<AihubClient, 'searchMemories'>, project: string, wi: string, step: string) {
@@ -110,9 +112,7 @@ export function projectTools(options: ToolOptions) {
   }
   async function wrap({ wi }: ToolInputs['/run/wrap']) {
     const run = options.guard.get(wi);
-    if (run.session || run.tool || Object.values(options.guard.members(wi).woken).some(woken => woken.live)) {
-      throw new Error('Cannot wrap while a step or tool is running');
-    }
+    if (running(options.guard, wi).length) throw new Error('Cannot wrap while a step or tool is running');
     const root = join(options.root, wi);
     const dir = join(root, 'artifacts');
     const last = handoffs(root).findLast(h => h.status === 'done');

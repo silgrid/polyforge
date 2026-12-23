@@ -27,11 +27,12 @@ test('the scenario binds exactly the tool operations and rejects unrelated princ
 
 test('every tool operation is reachable from the CLI with its own arguments', async t => {
   const calls: string[] = [];
+  const attrs: Record<string, unknown> = {};
   const w = world(t, { format: 1, summary: 'All tools', lane: 'sample', steps: [
     { id: 'work', run: 'session', brief: 'step.md' },
     ...(['sync', 'publish', 'merge'] as const).map(id => ({ id, run: `tool:${id}` as const })),
   ] }, {
-    project: async () => ({ branch: 'main', items: [], repos: [] }), attrs: async () => {},
+    project: async () => ({ branch: 'main', items: [], repos: [] }), attrs: async (_, patch) => { Object.assign(attrs, patch); }, workItem: async () => ({ attrs }),
     forge: {
       async inspect() { return {}; },
       async publish({ head }) { calls.push(`publish ${head}`); return 'pr'; },
@@ -64,9 +65,9 @@ test('every tool operation is reachable from the CLI with its own arguments', as
   await run('check', 'work');
   for (const sub of ['sync', 'publish', 'merge']) await run(sub);
   assert.deepEqual(calls, [`publish ${head}`, `merge ${head}`]);
-  await run('decide', '--done', '--why', 'landed', '--expect', `merge@${w.guard.get(w.wi).round}`);
   save(w.dir, 'artifacts/wrap.md', 'done');
   await run('wrap');
+  await run('decide', '--done', '--why', 'landed', '--expect', `merge@${w.guard.get(w.wi).round}`);
   for (const sub of ['landings', 'known-red', 'release-object']) await cli('run', sub);
   assert.deepEqual([...seen].sort(), toolOps.map(op => op.path).sort());
 });

@@ -4,6 +4,7 @@ format: 1
 summary: 子票全部落地后复核总体验收，合入默认分支。
 branch: epic/{seq}
 max_rework: 2
+done: [{evidence: plan-full}]
 steps:
   - id: verify-children
     run: session

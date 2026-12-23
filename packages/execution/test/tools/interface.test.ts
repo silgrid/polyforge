@@ -13,7 +13,7 @@ test('a stamped handoff wakes the butler; a decision consumes its round once', a
   const guard = new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus),
     stepTimeoutMs: 5000, async stop() {}, pendingwrites: { async enqueue() {} } });
   const wi = 'W1';
-  const tools = runTools({ root, hub: 'local', guard });
+  const tools = runTools({ root, hub: 'local', guard, workItem: async () => ({ attrs: { wrap_report: {} } }) });
   const reviewSteps = [{ id: 'inspect', run: 'session', metric: 'review' }];
   await guard.open(wi, { project: 'p', header: { lane: 'demo', steps: reviewSteps }, repos: [] }, {});
   const run = await guard.apply(wi, { kind: 'step.started', step: 'inspect', session: 's' });

@@ -1,0 +1,276 @@
+import { test, type TestContext } from 'node:test';
+import assert from 'node:assert/strict';
+import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { LaneHeader } from '@polyforge/contract';
+import type { Evidence } from '../../src/tools/records.ts';
+import { commit, git, save, world } from './world.ts';
+
+const FAST = ['sh', '-c', 'make fast'], FULL = ['sh', '-c', 'make full'];
+const OLD = '3f2a91c'.padEnd(40, '0');
+const steps: LaneHeader['steps'] = [
+  { id: 'build', run: 'session', brief: 'build.md' },
+  { id: 'judge', run: 'session', brief: 'judge.md', metric: 'review', owes: [{ handoff: 'verdict' }] },
+  { id: 'prove', run: 'session', brief: 'prove.md', owes: [{ file: 'artifacts/report.md' }, { evidence: 'plan-light' }, { evidence: 'suite' }] },
+  { id: 'publish', run: 'tool:publish' }, { id: 'land', run: 'tool:merge' },
+];
+type Row = Partial<Evidence> & { sha?: string };
+
+/** A claimed run on a lane with these `done` entries; its wrap report is registered unless a test takes it away. */
+async function claimed(t: TestContext, done?: LaneHeader['done'], settings = {}) {
+  const item: { attrs: Record<string, unknown> } = { attrs: { wrap_report: { summary: 'ok' } } };
+  const w = world(t, { format: 1, lane: 'demo', summary: 'example', ...(done && { done }), steps }, { workItem: async () => item });
+  const claim = w.options.claim!;
+  w.options.claim = async id => ({ ...await claim(id), settings });
+  await w.start();
+  const { guard, wi, repo, dir } = w;
+  let n = 0;
+  const head = () => git(repo, 'rev-parse', 'HEAD');
+  const change = () => { save(repo, '.polyforge/verify-scope.conf', `check=quick|fast|make fast\ncheck=all|full|make full\n# ${++n}\n`); return commit(repo); };
+  const start = (step: string) => guard.apply(wi, { kind: 'step.started', step, session: 's' });
+  const hand = (body = 'ok', status: 'done' | 'fail' = 'done') => w.tools.call(w.worker, '/step/handoff', { status, body });
+  const round = async (step: string, ...rows: Row[]) => { await start(step); for (const row of rows) ran(row); await hand(); };
+  function ran({ sha, ...row }: Row) {
+    const run = guard.get(wi);
+    const full = { id: `e${++n}`, step: run.step, round: run.round, session: 's', label: 'suite', argv: ['npm', 'test'], cwd: repo, exit: 0,
+      heads: { r: { head: sha ?? head(), clean: true } }, ...row };
+    appendFileSync(join(dir, 'evidence.jsonl'), JSON.stringify(full) + '\n');
+    return full.id;
+  }
+  async function tool(kind: 'merge' | 'publish', repos: object[]) {
+    await guard.apply(wi, { kind: 'tool.started', tool: kind, step: kind === 'merge' ? 'land' : 'publish' });
+    await guard.apply(wi, { kind: 'tool.done', tool: kind, result: { status: 'merged', repos } });
+  }
+  const close = (more = {}) => w.tools.call({ kind: 'butler', wi }, '/run/decide', { wi, action: 'done', why: '交付完成', expect: guard.get(wi), ...more });
+  const state = () => JSON.stringify([readFileSync(join(dir, 'ledger.jsonl'), 'utf8'), guard.get(wi), w.calls, w.events]);
+  /** Asserts the refusal's exact text and that nothing moved. */
+  async function refused(lines: string[], more = {}) {
+    const before = state();
+    const count = lines.filter(line => line.startsWith('- 缺 ')).length;
+    await assert.rejects(close(more), { code: 'DAEMON-409', detail: [`完成检查没过，缺 ${count} 项`, ...lines].join('\n') });
+    assert.equal(state(), before);
+  }
+  async function closed(checks: string[], more = {}) {
+    const result = await close(more) as Awaited<ReturnType<typeof close>> & { checks: string[] };
+    assert.deepEqual([result.run.status, result.checks], ['done', checks]);
+  }
+  return { ...w, item, head, change, start, hand, round, ran, tool, close, refused, closed };
+}
+const wrapped = '- 有 wrap_report';
+
+test('a lane without done, or frozen before it existed, answers only for the common items', async t => {
+  const w = await claimed(t);
+  await w.round('prove', { exit: 1 });
+  w.item.attrs = {};
+  await w.refused(['- 缺 wrap_report：还没登记收尾，先执行 pf run wrap']);
+  w.item.attrs = { wrap_report: {} };
+  await w.closed([wrapped]);
+});
+
+test('a file, a stale plan and the wrap report read as the fixed lines', async t => {
+  const w = await claimed(t, [{ evidence: 'plan-light' }, { file: 'artifacts/report.md' }]);
+  const now = w.change();
+  await w.round('prove', { label: 'plan-light', argv: FAST, sha: OLD });
+  await w.refused([`- 缺 evidence:plan-light：最后一次跑在 3f2a91c，现在是 ${now.slice(0, 7)}`,
+    '- 缺 file:artifacts/report.md：没有这个文件', wrapped]);
+  await w.round('prove', { label: 'plan-light', argv: FAST }, { label: 'plan-light', argv: FULL });
+  save(w.dir, 'artifacts/report.md', 'verified');
+  await w.closed(['- 有 evidence:plan-light', '- 有 file:artifacts/report.md', wrapped]);
+});
+
+test('plan evidence: every command of the current plan ran and its last run passes', async t => {
+  const plan = { label: 'plan-light' };
+  const w = await claimed(t, [{ evidence: 'plan-light' }]);
+  w.change();
+  await w.round('prove');
+  await w.refused(['- 缺 evidence:plan-light：步骤 prove 没有跑过', wrapped]);
+  await w.round('prove', { ...plan, argv: FAST, sha: OLD, exit: 1 }, { ...plan, argv: FAST });
+  await w.refused(['- 缺 evidence:plan-light：make full 没跑（仓 r）', wrapped]);
+  await w.start('prove');
+  // A unit does not make two plan commands the same check, and a command outside the plan does not count.
+  w.ran({ ...plan, argv: FULL, unit: 'x' });
+  w.ran({ ...plan, argv: ['sh', '-c', 'make other'], unit: 'x', exit: 1 });
+  const red = w.ran({ ...plan, argv: FULL, exit: 2 });
+  await w.hand();
+  await w.refused([`- 缺 evidence:plan-light：make full 没通过（仓 r，退出码 2，证据 ${red}）`, wrapped]);
+  await w.round('prove', { ...plan, argv: FULL });
+  await w.closed(['- 有 evidence:plan-light', wrapped]);
+});
+
+test('an empty plan is enough and says so; a plan that cannot be made is a missing item', async t => {
+  const w = await claimed(t, [{ evidence: 'plan-light' }]);
+  save(w.dir, 'artifacts/build/change-analysis.json', '{"tests":[{"repo":"r"}]}');
+  await w.refused(['- 缺 evidence:plan-light：计划算不出来：Invalid supplement a1', wrapped]);
+  save(w.dir, 'artifacts/build/change-analysis.json', '{}');
+  await w.closed(['- 有 evidence:plan-light：当前计划里没有要跑的命令', wrapped]);
+});
+
+test('other evidence: the last run of each check in the last round decides', async t => {
+  const missing = (why: string) => [`- 缺 evidence:suite：${why}`, wrapped];
+  const red = (id: string, name: string) => missing(`${name} 没通过（仓 r，退出码 1，证据 ${id}）`);
+  const w = await claimed(t, [{ evidence: 'suite' }]);
+  await w.refused(missing('步骤 prove 最后一轮没有跑过'));
+  // Another step's runs, and runs on another commit, prove nothing.
+  await w.round('build', {});
+  await w.refused(missing('步骤 prove 最后一轮没有跑过'));
+  await w.round('prove', { sha: OLD });
+  await w.refused(missing(`最后一次跑在 3f2a91c，现在是 ${w.head().slice(0, 7)}`));
+  // Green, then red.
+  await w.start('prove');
+  w.ran({});
+  let bad = w.ran({ exit: 1 });
+  await w.hand();
+  await w.refused(red(bad, 'npm test'));
+  // Another unit, or a command without one, stays red.
+  await w.start('prove');
+  bad = w.ran({ unit: 'a', argv: ['npm', 'run\n a'], exit: 1 });
+  w.ran({ unit: 'b', argv: ['npm', 'run', 'a'] });
+  w.ran({ argv: ['npm', 'run', 'a'] });
+  await w.hand();
+  await w.refused(red(bad, 'npm run a'));
+  await w.start('prove');
+  bad = w.ran({ argv: ['npm', 'tset'], exit: 1 });
+  w.ran({});
+  await w.hand();
+  await w.refused(red(bad, 'npm tset'));
+  // A command that must fail and passed is red.
+  await w.round('prove', { expect: 'fail' });
+  await assert.rejects(w.close(), /npm test 没通过（仓 r，退出码 0，/);
+  // The next round runs a different command; red then green, a unit's replacement, an expected failure and an old red all pass.
+  await w.round('prove', { sha: OLD, unit: 'z', exit: 1 }, { exit: 1 }, {}, { unit: 'a', argv: ['npm', 'tset'], exit: 1 },
+    { unit: 'a', argv: ['npm', 'run', 'a'] }, { argv: ['npm', 'run', 'red'], expect: 'fail', exit: 1 });
+  await w.closed(['- 有 evidence:suite', wrapped]);
+});
+
+test('a handoff field counts from the last done handoff, and a redo verdict does not', async t => {
+  const missing = (why: string) => [`- 缺 handoff:verdict：${why}`, wrapped];
+  const w = await claimed(t, [{ handoff: 'verdict' }]);
+  await w.refused(missing('步骤 judge 没有交接'));
+  await w.start('judge'); await w.hand('---\nverdict: merge\n---\nok', 'fail');
+  await w.refused(missing('步骤 judge 最后一次交接是 fail'));
+  await w.start('judge'); await w.hand('ok');
+  await w.refused(missing('步骤 judge 最后一次交接没写 verdict'));
+  await w.start('judge'); await w.hand('---\nverdict: redo\n---\nagain');
+  await w.refused(missing('评审结论是 redo'));
+  await w.start('judge'); await w.hand('---\nverdict: merge\n---\nok');
+  // A later sync changes the commit; the verdict stands.
+  w.change();
+  await w.closed(['- 有 handoff:verdict', wrapped]);
+});
+
+test('an item only skipped steps owe is not asked for', async t => {
+  const w = await claimed(t, [{ handoff: 'verdict' }, { file: 'artifacts/report.md' }], { step: { prove: { skip: true } } });
+  await w.refused(['- 缺 handoff:verdict：步骤 judge 没有交接', wrapped]);
+  await w.start('judge'); await w.hand('---\nverdict: merge\n---\nok');
+  await w.closed(['- 有 handoff:verdict', wrapped]);
+});
+
+test('an empty batch closes with its conclusion file', async t => {
+  const w = await claimed(t, [{ file: 'artifacts/report.md' }]);
+  save(w.dir, 'artifacts/report.md', '{"empty":true}');
+  await w.closed(['- 有 file:artifacts/report.md', wrapped]);
+});
+
+test('the merged head was proven on this ticket; repositories that did not merge do not matter', async t => {
+  const w = await claimed(t);
+  await w.tool('publish', [{ name: 'r', head: OLD, status: 'published' }]);
+  await w.tool('merge', [{ name: 'r', head: w.head(), status: 'merged', commit: 'c1' }, { name: 'late', head: OLD, status: 'base-moved' },
+    { name: 'held', head: OLD, status: 'waiting' }]);
+  const missing = [`- 缺 merge:r：合入的提交 ${w.head().slice(0, 7)} 没有验证过`];
+  await w.refused([...missing, wrapped]);
+  await w.start('prove'); w.ran({ exit: 1 }); await w.hand('red', 'fail');
+  await w.refused([...missing, wrapped]);
+  // The gate later runs on another commit; the merged one keeps its own proof.
+  await w.round('prove', {});
+  w.change();
+  await w.closed([wrapped, '- 有 merge:r']);
+});
+
+test('a done handoff at the merged head is proof, and a publish-only run needs none', async t => {
+  const merged = await claimed(t);
+  await merged.round('judge');
+  await merged.tool('merge', [{ name: 'r', head: merged.head(), status: 'merged', commit: 'c1' }]);
+  await merged.closed([wrapped, '- 有 merge:r']);
+  const published = await claimed(t);
+  await published.tool('publish', [{ name: 'r', head: published.head(), status: 'published' }]);
+  await published.closed([wrapped]);
+});
+
+test('a step mail wakes while the plan is worked out still refuses', async t => {
+  const w = await claimed(t, [{ evidence: 'plan-light' }]);
+  const ledger = w.guard.ledger.bind(w.guard);
+  // The check reads the ledger right before it starts on the plan.
+  w.guard.ledger = wi => { w.guard.ledger = ledger; setImmediate(() => w.guard.setWoken(w.wi, 'judge', { session: 'peer' })); return ledger(wi); };
+  await assert.rejects(w.close(), { code: 'DAEMON-409', detail: ['完成检查没过，缺 1 项', '- 缺 idle：步骤 judge 还醒着', '- 有 evidence:plan-light：当前计划里没有要跑的命令', wrapped].join('\n') });
+  assert.equal(w.guard.get(w.wi).status, 'active');
+});
+
+test('work in progress refuses, whoever asks', async t => {
+  const w = await claimed(t);
+  w.options.mailbox!.ownerMessage = async () => ({ ref: { wi: w.wi } });
+  await w.guard.setWoken(w.wi, 'judge', { session: 'peer' });
+  await w.refused(['- 缺 idle：步骤 judge 还醒着', wrapped]);
+  await w.refused(['- 缺 idle：步骤 judge 还醒着', wrapped], { perOwner: 'm1' });
+  await w.start('prove');
+  await w.refused(['- 缺 idle：步骤 prove 还在跑；步骤 judge 还醒着', wrapped]);
+  await w.hand();
+  await w.guard.stopAll(w.wi);
+  await w.guard.apply(w.wi, { kind: 'tool.started', tool: 'publish' });
+  await w.refused(['- 缺 idle：工具 publish 还在跑', wrapped]);
+});
+
+test('an unreachable AIHub asks to try again instead of naming a missing wrap report', async t => {
+  const w = await claimed(t, [{ file: 'artifacts/report.md' }]);
+  const seq = w.guard.get(w.wi).seq;
+  w.options.workItem = async () => { throw new Error('connect ECONNREFUSED'); };
+  await assert.rejects(w.close(), { code: 'DAEMON-503', detail: '连不上 AIHub，稍后重试' });
+  assert.equal(w.guard.get(w.wi).seq, seq);
+});
+
+test('a status change during the check still refuses the stale decision', async t => {
+  const w = await claimed(t);
+  w.options.workItem = async () => {
+    await w.guard.apply(w.wi, { kind: 'decision', action: 'next', target: 'build', why: 'go' }, w.guard.get(w.wi));
+    return w.item;
+  };
+  await assert.rejects(w.close(), /Stale step@round/);
+  assert.equal(w.guard.get(w.wi).status, 'active');
+});
+
+test('an owner reply on this ticket lets the lane items and an unproven merge through, and the reason names them', async t => {
+  const w = await claimed(t, [{ handoff: 'verdict' }, { file: 'artifacts/report.md' }]);
+  const mail: Record<string, { ref?: { wi: string }; workItem?: string }> = { mine: { ref: { wi: w.wi } }, other: { ref: { wi: 'W2' } } };
+  w.options.mailbox!.ownerMessage = async (scope, id) => {
+    assert.deepEqual(scope, { hub: 'test', project: 'p' });
+    return mail[id];
+  };
+  save(w.dir, 'artifacts/report.md', 'verified');
+  await w.tool('merge', [{ name: 'r', head: OLD, status: 'merged', commit: 'c1' }]);
+  const seq = w.guard.get(w.wi).seq;
+  for (const perOwner of ['other', 'nobody']) {
+    await assert.rejects(w.close({ perOwner }), { code: 'DAEMON-400', detail: `不能放行：${perOwner} 不是所有者对这张票的正式答复` });
+  }
+  const report = w.item.attrs;
+  w.item.attrs = {};
+  await w.refused(['- 缺 wrap_report：还没登记收尾，先执行 pf run wrap', '- 有 file:artifacts/report.md'], { perOwner: 'mine' });
+  assert.equal(w.guard.get(w.wi).seq, seq);
+  w.item.attrs = report;
+  await w.closed(['- 有 file:artifacts/report.md', wrapped], { perOwner: 'mine' });
+  const { change } = w.guard.ledger(w.wi).at(-1)!;
+  assert.ok(change.kind === 'decision');
+  assert.deepEqual([change.why, change.perOwner], ['交付完成（所有者放行：handoff:verdict、merge:r）', 'mine']);
+});
+
+test('the owner wrap closes without the check, with or without a wrap summary', async t => {
+  for (const summary of [true, false]) {
+    const w = await claimed(t, [{ file: 'artifacts/report.md' }]);
+    w.item.attrs = {};
+    w.options.attrs = async () => {};
+    if (summary) { save(w.dir, 'artifacts/wrap.md', 'closed by hand'); await w.tools.ownerWrap(w.wi); }
+    else await assert.rejects(w.tools.ownerWrap(w.wi), /Expected wrap summary/);
+    assert.equal(w.guard.get(w.wi).status, 'done');
+    const { change } = w.guard.ledger(w.wi).at(-1)!;
+    assert.ok(change.kind === 'decision');
+    assert.equal(change.why, 'owner wrap，未检查');
+  }
+});

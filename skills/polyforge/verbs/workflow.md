@@ -21,6 +21,8 @@ built-in lanes are initialized into `.polyforge/workflows/_installed/`
 Built-ins are read-only in place: clone under a new name to edit, and only
 `lane-authoring` / the 工作流 page writes the custom copy. Validate after
 editing; review decisions and evidence requirements separately with the user.
+Saving and validating refuse a key the header or a step does not have, and a
+`done:` entry no step `owes`; a lane that is already installed still reads and runs.
 Pass a directory such as `./notes` for an offline check that never initializes
 or writes a workspace; passing `.polyforge/workflows/_drafts/<wf_id>` checks
 that edit copy, reading the lane name from its `LANE.md` header and preferring

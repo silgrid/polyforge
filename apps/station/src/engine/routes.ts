@@ -235,9 +235,7 @@ export const executionRoutes = [
       const { slug } = await c.manual.wrap(wi);
       return { work_item_id: wi, slug, outcome: 'session_closed', status: 'done' };
     }
-    const { step, round, status } = c.guard.get(wi);
-    if (status !== 'done') await c.tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'done', why: 'owner wrap', expect: { step, round } });
-    await c.tools.call({ kind: 'user' }, '/run/wrap', { wi });
+    await c.tools.ownerWrap(wi);
     return { work_item_id: wi, outcome: 'sealed', status: 'done' };
   }),
   route(socket.postJobsSessionClaim, async ({ c, req, body }) => {

@@ -74,23 +74,20 @@ test('owner wrap can publish the final handoff after the done decision', async t
   await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'finish' });
   await tools.call(worker, '/step/handoff', { status: 'done', body: 'Final conclusion' });
   const { step, round } = w.guard.get(wi);
-  await tools.call(owner, '/run/decide', { wi, action: 'done', why: 'owner wrap', expect: { step, round } });
+  await w.guard.apply(wi, { kind: 'decision', action: 'done', why: 'owner wrap' }, { step, round });
   await w.guard.recover();
   const result = await tools.call(owner, '/run/wrap', { wi });
   assert.equal(result.conclusion, 'Final conclusion');
   assert.deepEqual(reports, [{ wrap_report: result }]);
 });
 
-test('wrap recognizes the last done handoff while awaiting acceptance without a wrap file', async t => {
+test('wrap recognizes the last done handoff before the done decision without a wrap file', async t => {
   const reports: unknown[] = [];
   const w = world(t, header, { attrs: async (_, patch) => { reports.push(patch); } });
   await w.start();
   const { tools, wi, owner, worker } = w;
   await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'finish' });
   await tools.call(worker, '/step/handoff', { status: 'done', body: 'Acceptance evidence complete' });
-  const accepted = await tools.call(owner, '/run/decide',
-    { wi, action: 'accept', why: 'delivered', expect: w.guard.get(wi) });
-  assert.equal(accepted.run.awaiting, 'acceptance');
   const result = await tools.call(owner, '/run/wrap', { wi });
   assert.equal(result.summary, 'Acceptance evidence complete');
   assert.equal(result.conclusion, 'Acceptance evidence complete');

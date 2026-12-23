@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { renameSync } from 'node:fs';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { setImmediate as tick } from 'node:timers/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { Guard, Slots, ticketOpen, type GuardOptions, type LaneSnapshot, type Run } from '../../src/index.ts';
+import { Guard, Slots, project, ticketOpen, type GuardOptions, type LaneSnapshot, type Run } from '../../src/index.ts';
 
 const lane: LaneSnapshot = {
   project: 'p', header: { lane: 'example', steps: [
@@ -27,6 +27,14 @@ async function fixture(t: TestContext, overrides: Partial<GuardOptions> = {}) {
 }
 
 const next = { kind: 'decision', action: 'next', target: 'review', why: 'ready' } as const;
+
+test('a decision is refused while a session runs', async t => {
+  const { g } = await fixture(t);
+  await g.open('w', lane, {});
+  await g.apply('w', { kind: 'step.started', step: 'build', session: 's' });
+  await assert.rejects(g.apply('w', next, g.get('w')), /busy/);
+  await g.close();
+});
 
 test('discard stops the current session before quarantine and never replays it on restart', async t => {
   const stopped: string[] = [];
@@ -178,60 +186,31 @@ test('open freezes inputs; back is advisory; third rework parks without advancin
   assert.equal((await g.apply('w', { kind: 'run.resumed' })).awaiting, 'butler');
 });
 
-test('accept enters acceptance; acceptance allows done, rework, park and fail only', async t => {
-  const { g } = await fixture(t);
-  const bounded = { ...lane, header: { ...lane.header, max_rework: 1 } };
-  await g.open('a', bounded, {});
-  let run = await g.apply('a', { kind: 'decision', action: 'accept', why: 'delivered' }, g.get('a'));
-  assert.equal(run.status, 'active');
-  assert.equal(run.awaiting, 'acceptance');
-  for (const change of [
-    { kind: 'decision', action: 'next', target: 'review', why: 'x' },
-    { kind: 'decision', action: 'accept', why: 'x' },
-    { kind: 'step.started', step: 'build', session: 's' },
-    { kind: 'tool.started', tool: 'merge' },
-  ] as const) {
-    await assert.rejects(g.apply('a', change, g.get('a')));
-  }
-  run = await g.apply('a', { kind: 'decision', action: 'rework', target: 'build', why: 'acceptance: 缺证据' }, g.get('a'));
-  assert.equal(run.awaiting, 'butler');
-  assert.equal(run.rework, 1);
-  assert.equal(run.step, 'build');
-  await g.apply('a', { kind: 'decision', action: 'accept', why: 'delivered again' }, g.get('a'));
-  run = await g.apply('a', { kind: 'decision', action: 'rework', target: 'build', why: 'acceptance: 仍缺' }, g.get('a'));
-  assert.equal(run.status, 'needs_owner');
-  assert.equal(run.awaiting, 'owner');
-  assert.equal(run.rework, 1);
-  for (const [wi, action, status, awaiting] of [
-    ['b', 'park', 'needs_owner', 'owner'], ['c', 'fail', 'fail', null], ['d', 'done', 'done', null],
-  ] as const) {
-    await g.open(wi, bounded, {});
-    await g.apply(wi, { kind: 'decision', action: 'accept', why: 'delivered' }, g.get(wi));
-    run = await g.apply(wi, { kind: 'decision', action, why: 'decided' }, g.get(wi));
-    assert.equal(run.status, status);
-    assert.equal(run.awaiting, awaiting);
-  }
-  await g.open('e', bounded, {});
-  await g.apply('e', { kind: 'step.started', step: 'build', session: 's' });
-  await assert.rejects(g.apply('e', { kind: 'decision', action: 'accept', why: 'early' }, g.get('e')), /busy/);
-});
-
-test('decision events carry the resulting awaiting state and acceptance survives restart', async t => {
-  const seen: unknown[] = [];
-  const { g, options } = await fixture(t, {
-    bus: { publish(_topic, kind, data) { if (kind === 'run.decided') seen.push((data as { awaiting?: unknown }).awaiting); } },
-  });
-  await g.open('w', lane, {});
-  await g.apply('w', { kind: 'decision', action: 'accept', why: 'delivered' }, g.get('w'));
-  await g.apply('w', { kind: 'decision', action: 'rework', target: 'build', why: 'acceptance: check' }, g.get('w'));
-  assert.deepEqual(seen, ['acceptance', 'butler']);
-  await g.apply('w', { kind: 'decision', action: 'accept', why: 'delivered again' }, g.get('w'));
+test('ledgers with accept from before the completion check replay: closed runs stay closed, a run left at accept waits for its butler', async t => {
+  const { root, options } = await fixture(t);
+  const at = '2026-12-01T00:00:00.000Z';
+  const accept = { kind: 'decision', action: 'accept', why: '送验' };
+  const round = (session: string) => [{ kind: 'step.started', step: 'build', session }, { kind: 'step.handed_off', session }];
+  const rework = { kind: 'decision', action: 'rework', target: 'build', why: '缺证据' };
+  const write = async (wi: string, changes: object[]) => {
+    await mkdir(join(root, wi));
+    await writeFile(join(root, wi, 'ledger.jsonl'), [{ kind: 'run.opened', lane, settings: {} }, ...changes]
+      .map((change, i) => JSON.stringify({ seq: i + 1, at, change }) + '\n').join(''));
+  };
+  await write('closed', [...round('s1'), accept, rework, ...round('s2'), accept, { kind: 'decision', action: 'done', why: '验收过' }]);
+  await write('waiting', [...round('s1'), accept, rework, ...round('s2'), accept]);
+  const g = new Guard(options);
+  await g.recover();
+  const shown = (wi: string) => { const { status, awaiting, step, round, rework } = g.get(wi); return [status, awaiting, step, round, rework]; };
+  assert.deepEqual(shown('closed'), ['done', null, 'build', 6, 1]);
+  assert.deepEqual(shown('waiting'), ['active', 'butler', 'build', 5, 1]);
+  // Both accepts still take a round, so the second session handed off in round 4.
+  let run: Run | undefined;
+  const rounds = g.ledger('closed').flatMap(entry => { run = project('closed', run, entry); return entry.change.kind === 'step.handed_off' ? [run.round] : []; });
+  assert.deepEqual(rounds, [1, 4]);
+  await g.apply('waiting', next, g.get('waiting'));
+  assert.equal(g.get('waiting').step, 'review');
   await g.close();
-  const fresh = new Guard(options);
-  await fresh.recover();
-  assert.equal(fresh.get('w').awaiting, 'acceptance');
-  assert.equal(fresh.get('w').status, 'active');
-  await fresh.close();
 });
 
 test('project exclusivity arbitrates concurrent opens and resumes, not other projects', async t => {
@@ -335,7 +314,6 @@ test('three independent queues enforce host-wide ceilings and FIFO across hubs',
 test('ticketOpen is the one condition for a ticket that needs a ticket butler', () => {
   const run = (status: Run['status'], awaiting: Run['awaiting']) => ({ status, awaiting } as Run);
   assert.equal(ticketOpen(run('active', 'butler')), true);
-  assert.equal(ticketOpen(run('active', 'acceptance')), true);
   assert.equal(ticketOpen(run('needs_owner', 'owner')), true);
   assert.equal(ticketOpen(run('needs_owner', null)), false);
   assert.equal(ticketOpen(run('done', null)), false);

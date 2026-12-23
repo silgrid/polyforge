@@ -1,9 +1,9 @@
 # Workflow contract — lane format 1
 
-A lane tells the ticket butler how to run a work item; the project butler
-delegates the run to that ticket butler and checks its deliverables before
-closing it. The header names the steps and what to check; the Markdown tells
-the butler **when to act**. A
+A lane tells the ticket butler how to run a work item. The host starts that
+butler when it opens the ticket, and the engine checks what the lane says a
+finished run must have before it closes the ticket. The header names the
+steps and what to check; the Markdown tells the butler **when to act**. A
 step brief addresses the agent doing one piece of work. To start from a
 working directory, see [A user lane, end to end](#a-user-lane-end-to-end).
 
@@ -30,6 +30,7 @@ lane's version and of a host Bundle's release number.
 | `branch` | no | Child branch template, e.g. `epic/{seq}`. |
 | `fits` | no | Mapping with a nonempty `conf_paths` string, e.g. `{conf_paths: docs_path}` for lane selection. |
 | `params` | no | Parameter names to string defaults. Quote numbers and booleans; the step receives values as `PF_PARAM_*`. |
+| `done` | no | What a finished run must have: a list written like a step's `owes`. Every entry must appear in some step's `owes`. See [Completing a run](#completing-a-run). |
 
 For a stale analysis on a ticket in preparation or parked, use
 `pf file analysis redo <wi>`; the former report moves to `## 历次分析`.
@@ -50,10 +51,15 @@ report before submission.
 | `access` | no | Dispatch permissions: `files` (`read-only`, `workspace`, `any`), `network` (`open`, `off`) and `deny` (list of `push`, `install`, `destructive` or `cmd:` rules). A harness that cannot enforce a value refuses the dispatch; Antigravity refuses the default `network: off` because its web tool requests no permission, and accepts explicit `network: open` when the Step's permissions can be met. |
 | `hub` | no | `verbs` lists the permitted `pf step hub` operations; `attrs` lists writable attribute names. No grants by default. A batch needs `batch` and the individual operations. |
 
+Saving a lane and `pf workflows validate` refuse a header or step key that is
+not in these tables, naming the key and the ones available, and a `done` entry
+that no step owes (「没有步骤会产出它」). Reading an installed lane does not
+check either, so a lane installed earlier keeps working until its next save.
+
 ### Body
 
 Use these six headings. Write concrete rules, especially for the exceptional
-paths. The validator checks format and references, not the prose, feasibility
+paths. The validator checks format, keys and references, not the prose, feasibility
 of a return or wisdom of a release rule.
 
 1. `## 目标` — observable end result, including where to find it.
@@ -90,7 +96,7 @@ an unreadable or over-limit workspace rules file fails visibly instead of
 being ignored.
 A step can use `pf step recall`, `pf step remember`, `pf step memory`,
 `pf step note`, `pf step followup`, `pf step env deploy` and the granted
-hub operations in its own scope. Send a question to the project butler,
+hub operations in its own scope. Send a question to the ticket butler,
 not to an arbitrary session. A step cannot make a run decision. The harness's concise output rule applies
 to step, analysis and task inputs; do not override it in a lane.
 
@@ -181,8 +187,8 @@ records, but does not change the code under review or commit. It cannot hand off
 hub writes (`pf step remember`, `pf step hub` writes, `env.deploy`, `followup.add`); those
 are refused with 「还没轮到 <step>，当前是 <current>；先用 pf msg send 说」. Evidence run while
 woken is recorded at round 0 and becomes valid for the formal round only when it is still at
-the current heads after promotion. Owner mail, other tickets' mail and the project butler's
-mail only queue; letters queued while a tool step runs, or while the ticket is parked, wait.
+the current heads after promotion. Owner mail and other tickets' mail
+only queue; letters queued while a tool step runs, or while the ticket is parked, wait.
 
 A tool step (`tool:sync`, `tool:publish`, `tool:merge`) stops every awake member before it
 starts and queues incoming mail until `tool.done`; its output lists the members it stopped.
@@ -265,17 +271,12 @@ and later mail can wake members again (letters already queued may wake them imme
 pause or park the ticket to keep it stopped.
 
 Record one decision with `pf run decide <wi> --expect <step>@<round>
---why TEXT` and exactly one of `--next ID`, `--rework ID`, `--accept`,
-`--park`, `--done`, `--fail`. Cite evidence with repeated `--evidence ID`; a
+--why TEXT` and exactly one of `--next ID`, `--rework ID`, `--park`,
+`--done`, `--fail`. Cite evidence with repeated `--evidence ID`; a
 decision that cites none automatically references the step's latest
 recorded evidence. A stale expectation is refused: reread before acting.
-`--accept` moves an active run from `awaiting: "butler"` to
-`awaiting: "acceptance"`; an acceptance rejection is a `--rework` and shares
-the same `max_rework` allowance. Only `--rework` spends the rework allowance.
-`--rework ID --note TEXT` sends that note to the butler mailbox while the run
-stays active; when the rework exceeds the allowance the run becomes
-`needs_owner` and the note becomes an owner question card beginning
-「验收退回超出返工上限：」. Decisions go in the ledger and on the work item;
+Only `--rework` spends the rework allowance; when it is exceeded the run
+becomes `needs_owner`. Decisions go in the ledger and on the work item;
 retry pending comments after a disconnect.
 
 `--park` requires `--question TEXT` and sends that question to the
@@ -287,6 +288,10 @@ round; ordinary agent or human mail and another project or dispatch are refused.
 The guard checks the reference, not whether the words waive these particular
 failures. `pf step handoff` creates no private message. The butler must read
 the referenced words. Cancellation requires owner consent.
+
+When the butler's turn ends while the ticket waits for it and nothing is
+running, the host wakes it once with `run.stuck`. If the step, round and state
+have still not moved, the host parks the ticket with a question to the owner.
 
 `pf run sync` takes the landing lock; after a conflict use the brief and
 `--continue`. `pf run publish` pushes forward and opens or updates the PR.
@@ -334,8 +339,54 @@ lanes have no closing session step: the ticket butler writes
 refuses while a step or a tool is running (or a woken step is still live),
 marks the work item `wrapping` before writing follow-ups, and with no
 closing session takes the conclusion from `artifacts/wrap.md`; repeating it
-is safe and writes no duplicate follow-up. The project butler checks the
-`wrap_report` and does not run `pf run wrap` again.
+is safe and writes no duplicate follow-up. The ticket butler then closes the
+run with `pf run decide <wi> --done`.
+
+### Completing a run
+
+`--done` is checked before it is recorded. Every lane gets three checks:
+
+1. No step session or tool is running and no woken step is live.
+2. The work item has a `wrap_report`.
+3. For each repository that was merged, this ticket has passing evidence or a
+   `done` handoff on the head that was merged.
+
+A lane's `done` adds its own entries. An entry belongs to the steps whose
+`owes` lists it:
+
+| Entry | Satisfied when |
+| --- | --- |
+| `file` | The file exists in the capsule. |
+| `handoff` | The owing step's latest handoff is `done` and has the field. A review `verdict` of `redo` does not count. The heads may have moved since, because sync can add a merge commit after review. |
+| `evidence`, `plan-fast` / `plan-light` / `plan-full` | Every command of the current plan ran on the current heads and its last run passed. Commands match by cwd and argv; `--unit` is ignored. Commands outside the plan and checks in `deferred` do not count. An empty plan passes and the result says so. |
+| `evidence`, any other label | In the owing step's last round, on the current heads, the last run of every check passed and there is at least one. Rows with the same `--unit` are one check, even when the command changed; rows without `--unit` match by cwd and argv. |
+
+A run passes with exit 0, or with a nonzero exit under `--expect fail`. To
+replace a mistyped command, run the corrected one with the same `--unit`; if
+the first had no `--unit`, open another round of that step. Evidence such as
+`unit-red` and `unit-green` is taken on commits along the way, never on the
+final code, so it does not belong in `done`.
+
+Entries owed only by steps the project settings skip are not checked. A step
+the butler chooses not to run is still checked, so list only what every normal
+path produces. A run uses the lane frozen when it was claimed; a lane without
+`done` gets the three checks only.
+
+A refusal is `DAEMON-409` and changes nothing: not the ledger, the ticket's
+status or the mailbox. The butler supplies what is missing and calls `--done`
+again. The lines have a fixed form:
+
+```text
+完成检查没过，缺 2 项
+- 缺 evidence:plan-light：最后一次跑在 3f2a91c，现在是 8c07d5e
+- 缺 file:artifacts/verify/report.md：没有这个文件
+- 有 wrap_report
+```
+
+`--done --per-owner MESSAGE_ID` waives missing `done` entries and the third
+check; the engine appends what was waived to the `--why` text. The first two
+checks cannot be waived. An owner's own `pf wrap <wi>` closes a ticket without
+these checks, and its decision says 「owner wrap，未检查」.
 
 ## User lanes
 
@@ -359,7 +410,7 @@ version history, comparison and starting from an older version read those
 records. Check a copy offline with
 `pf workflows validate .polyforge/workflows/_drafts/<wf_id>`. The
 [authoring guide](../bundles.md) covers editing and recovery. The same lookup
-applies to the three butler handbooks at `.polyforge/workflows/_butler/{common,project,ticket}.md`: project and ticket butlers each load their role handbook with the shared common one and their own project handbook memory (`rule.butler` for the project butler, `rule.butler-ticket` for the ticket butler) at process start.
+applies to the two butler handbooks at `.polyforge/workflows/_butler/{common,ticket}.md`: a ticket butler loads both, and the project's own handbook memory (`rule.butler-ticket`), at process start.
 
 ### A user lane, end to end
 
