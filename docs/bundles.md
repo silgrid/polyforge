@@ -133,12 +133,11 @@ and skip it for tasks.
   Project values live in AIHub project settings under `workflows.<lane>.step.<id>.params`.
   The effective value reaches the step as `PF_PARAM_<NAME>`; the text of a
   brief is not a template. Keep model choices in Settings, not in the lane.
-- `acceptance: required` is the default. Include acceptance criteria and an
-  analysis before submission. Missing analysis is shown as 需要交互：未分析;
-  `--allow-no-analysis` is for an explicit owner exception. With
-  `acceptance: none` neither check runs. Keep any owner-review gate explicit
-  in the body. For stale analysis on an item in preparation or parked,
-  use `pf file analysis redo`; it archives the previous report in `## 历次分析`.
+- `acceptance: required` is the default. Include acceptance criteria and a
+  `## 分析` section (a missing one is shown as 需要交互：未分析), and have the
+  plan reviewed in the session (`pf file review`) before submission. With
+  `acceptance: none` neither check runs and the ticket is ready once the lane
+  is bound. Keep any owner-review gate explicit in the body.
 
 ## Delivery conventions
 

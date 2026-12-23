@@ -58,9 +58,10 @@ func TestEpicSplitSkillContract(t *testing.T) {
 		// the move's guard, stated where it belongs (not an ambiguity
 		// stop): a child already claimed freezes the lane
 		"PARENT_BUNDLE_FROZEN",
-		// children stay held until the release: an analysis awaiting
-		// the owner's confirmation keeps the auto-claim away
-		"auto-claim skips",
+		// children stay held until the release: a child is not ready
+		// before its plan is reviewed and the owner confirms it
+		"not claimable until its plan is reviewed",
+		"no butler claims it",
 		// ambiguity stops the session, never a guessed match
 		"looks truncated",
 		"a second child for one unit",

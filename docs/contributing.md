@@ -67,19 +67,14 @@ rewrite history.
 **The develop lane's gates, in brief** (see [develop](../workflows/develop/LANE.md)).
 Filing does not grill you: start with a draft, settle the design in
 conversation with the `ticket-talk` skill (聊票), then settle acceptance and
-analysis before submission. On a lane requiring acceptance, `pf submit` refuses
+have the plan reviewed before submission. On a lane requiring acceptance, `pf submit` refuses
 an execution ticket without a criterion under `## Acceptance` or `## 验收`.
-On creation without `## 分析` or `## Analysis`, the daemon schedules a
-preparation task. Missing analysis is marked 需要交互：未分析.
-`--allow-no-acceptance` and `--allow-no-analysis` bypass the respective CLI
-prechecks only on the owner's explicit instruction. They do not supply
-missing content or guarantee the station will accept the claim. When
-analysis finishes, the ticket waits on the owner (`needs_owner`, never
-directly ready) showing three plain lines and 「等你确认」; the owner confirms
-the recommendations or answers, and `pf submit` counts as confirmation when
-the owner says to run the ticket.
-For a stale analysis use `pf file analysis redo <id>`; the old report goes
-to `## 历次分析`. Use the ticket's actual rulings, not an agent's guess.
+It also refuses a draft whose plan is not reviewed: the session writes the
+`## 分析` section (a missing one is marked 需要交互：未分析), its read-only
+sub-agent looks for holes, and `pf file review` records the conclusion. The
+ticket then waits on the owner, whose word to run it is `pf submit`.
+`--allow-no-acceptance` and `pf file review --skip` need the owner's explicit
+instruction. Use the ticket's actual rulings, not an agent's guess.
 Map the analysis and the rulings to the plan, including tests and affected
 documents. Ask before deviating from them or weakening a guarantee.
 

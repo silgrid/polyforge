@@ -38,9 +38,9 @@ description: 在 Polyforge 工作空间新建、复制、修改、校验或恢�
 用得到才加的车道选项：
 
 - `max_rework: 2`：最多返工几次，非负整数，默认 2。
-- `acceptance: required`（默认）；确实无需验收和准备分析才写 `none`。
+- `acceptance: required`（默认）；确实无需验收和方案审查才写 `none`。
 - `exclusive: true`：同项目同时只跑一张；`branch: "epic/{seq}"` 指定子票分支模板。
-- `fits: {conf_paths: "docs_path"}`：给准备分析的适用范围。
+- `fits: {conf_paths: "docs_path"}`：适用范围，方案审查时核对。
 - `params: {audit: "on"}`：参数默认值都用字符串，派发时供 `PF_PARAM_*` 使用。
 
 可选的步骤字段：
