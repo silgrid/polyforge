@@ -33,7 +33,7 @@ export function BuiltinDetails({ state, projects, config }: { state?: BuiltinSta
     <PageHead object title={builtinName} badge={badge && { label: badge.text, tone: badge.tone }} />
     <SettingsSection title="概况" help="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。">
       <SettingRow label="地址"><span className="pf-set-value">{builtinAddress}</span></SettingRow>
-      <SettingRow label="项目数"><span className="pf-set-value">{projects === undefined ? '未知' : `${projects} 个`}</span></SettingRow>
+      <SettingRow label="已映射项目"><span className="pf-set-value">{projects === undefined ? '未知' : `${projects} 个`}</span></SettingRow>
     </SettingsSection>
     {config}
   </>;

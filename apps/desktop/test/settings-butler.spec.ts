@@ -44,6 +44,9 @@ test('a row per project with its state, model, context and last handover; restar
   await sandbox.getByRole('button', { name: '重启', exact: true }).click();
   await expect(sandbox).toContainText('● 启动中');
   const threshold = section.getByRole('textbox', { name: '交接阈值' });
+  const helpId = await section.getByRole('button', { name: '说明：上下文约到这个值（tokens）时，管家交接给新会话。', exact: true }).getAttribute('aria-controls');
+  expect(helpId).toBeTruthy();
+  expect((await threshold.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId);
   await expect(threshold).toHaveValue('600000');
   await threshold.fill('10');
   await threshold.press('Enter');

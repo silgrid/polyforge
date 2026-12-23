@@ -369,8 +369,8 @@ export function SettingsModels({ props, active, harness: initial, section, claud
         </SettingBlock>
       </SettingsSection>
       <SettingsSection id="auth" title="授权状态（登录）">
-        {claudeReady && <SettingBlock>{claudePanel(refreshModels, harness === 'claude', revision)}</SettingBlock>}
-        {agyReady && agyPanel && <SettingBlock>{agyPanel(refreshModels, anti, revision)}</SettingBlock>}
+        {claudeReady && <div className="pf-set-block" hidden={harness !== 'claude'}>{claudePanel(refreshModels, harness === 'claude', revision)}</div>}
+        {agyReady && agyPanel && <div className="pf-set-block" hidden={harness !== 'antigravity'}>{agyPanel(refreshModels, anti, revision)}</div>}
         {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : anti ? '登录' : '登录或配置网关'}`}</Empty></SettingBlock> : <>
           {harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading}
             onUpdate={!disabled ? setProviderKey : undefined} />}

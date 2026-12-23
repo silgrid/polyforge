@@ -184,7 +184,7 @@ test('只显示最近 N 天 keeps its unit and input on one line at 390 wide', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 });
 
-test('at 390 wide every S5a page fits and its switches and onboarding help do not overlap', async ({ page }) => {
+test('at 390 wide every page fits and its switches and onboarding help do not overlap', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
   await open(page);

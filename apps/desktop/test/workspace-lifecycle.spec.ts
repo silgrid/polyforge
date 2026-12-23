@@ -125,7 +125,11 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   await enabled.uncheck();
   await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
   // Its page says the project bindings stay.
-  await detail(page).getByRole('button', { name: '说明：已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。', exact: true }).click();
+  const disabledHelp = detail(page).getByRole('button', { name: '说明：已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。', exact: true });
+  const helpId = await disabledHelp.getAttribute('aria-controls');
+  expect(helpId).toBeTruthy();
+  expect((await enabled.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId);
+  await disabledHelp.click();
   await expect(detail(page).getByText('已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();

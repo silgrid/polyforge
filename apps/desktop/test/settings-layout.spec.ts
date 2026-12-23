@@ -319,3 +319,79 @@ test('「⋯ → 重新初始化」 on a workspace opens its 维护 tab', async 
     .toHaveAttribute('aria-selected', 'true');
   await expect(settings(page).getByRole('button', { name: '重新初始化', exact: true })).toBeInViewport();
 });
+
+test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways scroll or overlapping row parts', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page, {
+    harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' }, antigravity: { state: 'ready', version: '1.6.1' } },
+    settings: { cells: [{ id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
+      limit: 0, effectiveLimit: 8, workspaces: [] }, cell('team', 'https://team.example.test/')], canAddCells: true, canWriteCells: true },
+    aihub: { view: { state: 'running' } },
+    projects: hubs('usr_root'),
+    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' },
+      { profile: 'team', state: 'serving', configHash: 'sha-t' }], candidates: { default: [{ name: 'alpha' }], team: [{ name: 'gamma' }] },
+      list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['alpha'] }, { profile: 'team', projects: ['gamma'] }] }],
+      unregistered: [{ path: '/fixture/legacy', profile: 'default', projects: ['docs'] }] },
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const drawer = page.getByRole('button', { name: '会话导航', exact: true });
+  if (await drawer.isVisible()) await drawer.click();
+  await open(page);
+  const check = async (label: string) => {
+    const fit = await settings(page).evaluate(dialog => {
+      const content = dialog.querySelector<HTMLElement>('.pf-settings-content')!;
+      const bounds = content.getBoundingClientRect();
+      const all = [...content.querySelectorAll<HTMLElement>('*')];
+      const rows = [...content.querySelectorAll<HTMLElement>('.pf-set-row')].filter(row => row.checkVisibility());
+      const overlap = rows.flatMap(row => {
+        const l = row.querySelector<HTMLElement>('.pf-set-row-label')?.getBoundingClientRect();
+        const c = row.querySelector<HTMLElement>('.pf-set-row-control')?.getBoundingClientRect();
+        if (!l || !c) return [];
+        const hit = l.right > c.left + 1 && l.left < c.right - 1 && l.bottom > c.top + 1 && l.top < c.bottom - 1;
+        return hit ? [(row.textContent ?? '').trim().slice(0, 30)] : [];
+      });
+      return { dialog: dialog.scrollWidth - dialog.clientWidth, content: content.scrollWidth - content.clientWidth,
+        sticking: all.filter(el => { const r = el.getBoundingClientRect(); return r.width > 1 && (r.right > bounds.right + 1 || r.left < bounds.left - 1); })
+          .map(el => `${el.tagName.toLowerCase()}.${el.className}`), overlap };
+    });
+    expect(fit, label).toEqual({ dialog: 0, content: 0, sticking: [], overlap: [] });
+  };
+  const openMenu = async () => {
+    const menu = nav(page);
+    const toggle = menu.locator('.pf-settings-menu-toggle');
+    if (await toggle.isVisible() && await menu.getAttribute('data-open') !== 'true') await toggle.click();
+  };
+  await goToSettings(page, '连接');
+  await expect(settings(page).getByRole('heading', { name: /^内置 AIHub/, level: 2 })).toBeVisible();
+  await check('连接 builtin');
+  await openMenu();
+  await nav(page).locator('.pf-menu-aihub-row').filter({ hasText: 'team' }).click();
+  await expect(settings(page).getByRole('heading', { name: /^AIHub team/, level: 2 })).toBeVisible();
+  await check('连接 team');
+  await aihubTab(page, '用户').click();
+  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toBeVisible();
+  await check('用户');
+  await openMenu();
+  await nav(page).locator('.pf-menu-add[data-settings-page="cells"]').click();
+  await expect(settings(page).getByRole('group', { name: '添加 AIHub', exact: true })).toBeVisible();
+  await check('添加 AIHub');
+  await page.keyboard.press('Escape');
+  await goToSettings(page, 'Harness');
+  for (const tab of ['安装与登录', '模型', '默认值'] as const) {
+    await settings(page).getByRole('tab', { name: tab, exact: true }).click();
+    await check(`Harness ${tab}`);
+  }
+  await goToSettings(page, '工作空间');
+  await expect(settings(page).getByRole('region', { name: '工作空间详情', exact: true })).toBeVisible();
+  await check('工作空间 基本信息');
+  await settings(page).getByRole('tab', { name: '项目绑定', exact: true }).click();
+  await check('工作空间 项目绑定');
+  await settings(page).getByRole('tab', { name: '维护', exact: true }).click();
+  await check('工作空间 维护');
+  await openMenu();
+  await nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: /^已停用与未登记/ }).click();
+  await openMenu();
+  await nav(page).getByRole('button', { name: /^未登记的映射/ }).click();
+  await expect(settings(page).getByRole('region', { name: '/fixture/legacy', exact: true })).toBeVisible();
+  await check('工作空间 未登记');
+});
