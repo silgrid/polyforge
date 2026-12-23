@@ -118,7 +118,7 @@ test('a step or task token on a Host write row, the /aihub proxy or a Cell confi
   assert.deepEqual(h.second.hub.forwards, []);
 });
 
-test('a project butler cannot reconfigure a hub or rotate its key', T, async t => {
+test('a ticket butler cannot reconfigure a hub or rotate its key', T, async t => {
   const h = await host(t);
   const butler: Identity = { kind: 'butler', claims: { kind: 'butler', cell: 'second', project: 'p', wi: '', step: '', round: 0, spawnN: 0 } };
   for (const path of ['/profiles', '/profiles/second/verify-key', '/profiles/second/prepare-server', '/config/reload', '/config/check']) {

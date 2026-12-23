@@ -73,9 +73,12 @@ let postGate: Promise<void> | undefined;
 /** Each group create or delete waits for the next gate (in order) before the host answers. */
 let groupGates: Promise<void>[];
 type LocalAgent = { address: string; role: string; channel: string; title: string; workspace: string; harness: string; state: string };
-type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; source?: string; notice?: boolean };
+type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; source?: string; notice?: boolean;
+  workItem?: string; ref?: { wi: string }; dispatch?: { step: string } };
 let localAgents: LocalAgent[];
 let localMail: LocalMail[];
+/** What the team inbox asked: the local mail beside it belongs to no Cell. */
+const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/local-'));
 const localAddressA = 'agent:aaaaaaaa-1111-4111-8111-111111111111@localhost';
 const localAddressB = 'agent:bbbbbbbb-2222-4222-8222-222222222222@localhost';
 
@@ -127,7 +130,7 @@ test.beforeAll(async ({}, testInfo) => {
     const cookie = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
     if (path === '/api/workspaces' && request.method === 'GET') return cookie ? json(response, workspaceIndex) : json(response, {}, 401);
     const groups = path === groupsEndpoint || path.startsWith(`${groupsEndpoint}/`);
-    const local = path.startsWith('/api/local-');
+    const local = path.startsWith('/api/local-') || path === '/api/inbox/ack';
     if (!local && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) {
       fallback.call(https, request, response);
       return;
@@ -142,6 +145,12 @@ test.beforeAll(async ({}, testInfo) => {
     calls.push({ method, path, search, cookie, auth: request.headers.authorization, input });
     if (!cookie) return json(response, { error: '需要登录' }, 401);
     if (local) {
+      if (path === '/api/inbox/ack') {
+        const letter = localMail.find(row => row.id === (input as { id?: unknown })?.id);
+        if (!letter) return json(response, { error: 'Message not found' }, 404);
+        letter.read = true;
+        return json(response, { ok: true });
+      }
       if (path === '/api/local-agents' && method === 'GET') {
         return json(response, { self: { kind: 'user', role: 'user', address: 'user:owner@localhost' }, agents: localAgents });
       }
@@ -288,7 +297,7 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await expect(row(page, '陈嘉')).toContainText('连接与模型设置的回归已经跑完。');
   await expect(row(page, '陈嘉').locator('time')).toHaveText('09:40');
   await expect(row(page, '何澄')).toContainText('尚未开始会话');
-  expect(calls.filter(call => call.path !== endpoint)).toEqual([]);
+  expect(teamCalls().filter(call => call.path !== endpoint)).toEqual([]);
   await openRow(page, '周遥');
   await expect(thread(page).getByRole('button', { name: '← 消息列表', exact: true })).toBeFocused();
   await expect(thread(page).getByText(original, { exact: true })).toBeVisible();
@@ -349,7 +358,7 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   expect(calls.some(call => call.path === `${endpoint}/team%2Fzhou%20%231`)).toBe(true);
   expect(calls.every(call => call.cookie && !call.auth)).toBe(true);
   // The panel reads the session's workspace through its first Cell.
-  expect(calls.every(call => call.search === scope())).toBe(true);
+  expect(teamCalls().every(call => call.search === scope())).toBe(true);
 });
 
 test('unknown outcome retains the draft, requires a readable refresh, and never resends on its own', async ({ page }) => {
@@ -723,7 +732,7 @@ test('the panel reads one Cell of the session workspace; another Cell is read on
   await pickScope(panel(page), 'lab', { label: 'AIHub' });
   await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
   await expect(row(page, '周遥')).toHaveCount(0);
-  expect(calls.map(call => call.search)).toEqual([scope(), scope('lab')]);
+  expect(teamCalls().map(call => call.search)).toEqual([scope(), scope('lab')]);
 });
 
 // Work item links need App.tsx to pass onOpenWorkItem; the harness mounts the panel with it.
@@ -910,6 +919,39 @@ test('local tab selects a unique agent address without project scope, replies to
   expect(calls.find(call => call.path === '/api/local-messages' && call.method === 'POST')?.input)
     .toEqual({ to: localAddressA, text: '普通本机消息' });
   expect(calls.filter(call => call.path.startsWith('/api/local-')).every(call => call.search === '')).toBe(true);
+});
+
+for (const width of [1440, 390]) test(`letters from a step or a ticket butler count as unread until shown, name their ticket and take a reply (${width})`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 844 });
+  const letter = { to: 'user:owner@localhost', read: false, status: 'delivered' };
+  localMail.push(
+    { ...letter, id: 'letter-butler', from: 'session:cccccccc-1111-4111-8111-111111111111', source: 'butler', workItem: 'wi_shop12', text: '收尾好了，请看一眼结果', at: at('09:55') },
+    { ...letter, id: 'letter-step', from: 'session:dddddddd-1111-4111-8111-111111111111', source: 'step', ref: { wi: 'wi_shop15' }, dispatch: { step: 'review' }, text: '另一张票的接口也要改', at: at('09:56') });
+  const teamUnread = conversations.reduce((sum, row) => sum + row.unread, 0);
+  await signIn(page);
+  await expect(toggle(page)).toHaveAccessibleDescription(`${teamUnread + 2} 条未读`);
+  await toggle(page).click();
+  const tab = panel(page).getByRole('tab', { name: '本机', exact: true });
+  await expect(tab).toHaveAccessibleDescription('2 条未读');
+  await tab.click();
+  const others = panel(page).getByRole('button', { name: '其他来信', exact: true });
+  await expect(others).toHaveAccessibleDescription('2 条未读');
+  expect(calls.filter(call => call.path === '/api/inbox/ack')).toEqual([]);
+  await others.click();
+  const items = panel(page).getByRole('list', { name: '本机消息记录' }).getByRole('listitem');
+  await expect(items).toHaveCount(2);
+  await expect(items.nth(0)).toContainText('票管家');
+  await expect(items.nth(0).getByRole('button', { name: 'wi_shop12', exact: true })).toBeVisible();
+  await expect(items.nth(1)).toContainText('步骤 review');
+  await expect(items.nth(1)).toContainText('wi_shop15');
+  await expect(others).not.toHaveAttribute('aria-description');
+  expect(calls.filter(call => call.path === '/api/inbox/ack').map(call => call.input)).toEqual([{ id: 'letter-butler' }, { id: 'letter-step' }]);
+  if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/letters-${width}.png` });
+  await items.nth(0).getByRole('button', { name: '回信', exact: true }).click();
+  await panel(page).getByRole('textbox', { name: '给 票管家 的本机消息', exact: true }).fill('看过了，可以');
+  await panel(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(items).toHaveCount(3);
+  expect(calls.find(call => call.path === '/api/local-messages/reply')?.input).toEqual({ id: 'letter-butler', text: '看过了，可以' });
 });
 
 test('paired device keeps team messages and requests no local agent controls', async ({ page, context }) => {

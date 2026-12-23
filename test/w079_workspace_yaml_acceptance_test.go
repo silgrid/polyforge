@@ -487,9 +487,9 @@ func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	}))
 	engineReloadOK(t, d.sock, "default")
 	dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, []string{"pi:fixture/w079-reclaimed"}, []string{"pi:fixture/w079-reclaimed"})
-	// The station keeps its claim journal beside, not inside, the ticket directories.
+	// The station keeps its claim and submit journals beside, not inside, the ticket directories.
 	got := w113TopLevel(t, filepath.Dir(dir))
-	got = slices.DeleteFunc(got, func(name string) bool { return name == ".claims" || name == ".members" })
+	got = slices.DeleteFunc(got, func(name string) bool { return name == ".claims" || name == ".members" || name == ".submitted" })
 	if len(got) != 1 || got[0] != wi {
 		t.Fatalf("capsules dir holds %v, want exactly [%s]", got, wi)
 	}

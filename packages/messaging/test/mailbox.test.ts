@@ -170,7 +170,7 @@ test('offline mail stays pending for its instance and resumes in order without a
   assert.equal(pending.every(m => m.status === 'delivered'), true);
 });
 
-test('a step wakes its project butler with a durable question and no access to other inboxes', async t => {
+test('a step asks its ticket butler with a durable question and no access to other inboxes', async t => {
   const { service, start, events, sources } = fixture(t);
   assert.equal(butlerAddress(scope), me);
   const sender = service.for(step, scope);
@@ -215,7 +215,7 @@ test('butler may address its own sessions and other butlers but cannot read thei
   const body = { text: 'check' };
   await agent.send(me, 'session:task', body);
   assert.deepEqual(deliveries, ['task:check']);
-  await agent.send(me, peer, body);
+  await agent.send(me, peer, { ...body, ref: { wi: run.wi } });
   assert.equal((await service.for(butler, other).inbox(peer)).length, 1);
   await assert.rejects(agent.send(me, 'session:other', body), { code: 'AUTH-403' });
   await assert.rejects(agent.inbox(peer), { code: 'AUTH-403' });

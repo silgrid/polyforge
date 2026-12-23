@@ -1,4 +1,4 @@
-// User and project butler only; the router refuses step and task identities before forwarding.
+// User and ticket butler only; the router refuses step and task identities before forwarding.
 // The effective key stays in the station. Never retry a proxied write.
 
 import type { EngineResponse } from '@polyforge/contract/host';

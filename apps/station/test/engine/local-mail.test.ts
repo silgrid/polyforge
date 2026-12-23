@@ -246,7 +246,7 @@ test('cancelling a slow start fails ordinary mail once without prompting and rec
   assert.equal(prompts, 0);
 });
 
-test('station local mail keeps a missing logical butler pending, targets an explicit local Machine and refuses an archived restart', async t => {
+test('station local mail keeps a letter for a running ticket until its butler is up, targets an explicit local Machine and refuses an archived restart', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-recover-'));
   const prompts: string[] = [];
   const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
@@ -265,7 +265,9 @@ test('station local mail keeps a missing logical butler pending, targets an expl
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
   const user = station.mailbox.local({ kind: 'user' });
-  assert.equal((await user.send({ to: 'butler:local/missing', text: 'later' })).state, 'pending');
+  station.hubs.set('local', { machine: 'm-local', projects: projects(), guard: { list: () => [{ wi: 'wi_a', status: 'active', lane: { project: 'missing' } }] } } as never);
+  const waiting = await user.send({ to: 'butler:local/missing', text: 'later', ref: { wi: 'wi_a' } });
+  assert.deepEqual([waiting.to, waiting.state], ['butler:local/missing', 'pending']);
   station.hubs.set('local', { machine: 'm-local', guard: { list: () => [] } } as never);
   const sent = await user.send({ to: `session:${session.id}@m-local`, text: 'local machine' });
   assert.equal((await user.status(sent.id)).state, 'delivered');
@@ -608,7 +610,7 @@ test('losing the claim seals old mail before quarantine even before Guard recove
     const current = startup ? fresh() : guard;
     station.bindExecutionCell('demo', { root, guard: current });
     if (!startup) await current.recover();
-    const check = revalidation({ root, guard: current, log() {}, claims: { sessionID: () => 'old', forget() {} },
+    const check = revalidation({ root, guard: current, log() {}, async lost() {}, claims: { sessionID: () => 'old', forget() {} },
       verify: async () => ({ matches: false, status: 'ready' }) });
     assert.equal(await check.verify(['wi'], startup), 1);
     const old = (await readdir(root)).find(name => name.startsWith('wi.quarantined.'))!;

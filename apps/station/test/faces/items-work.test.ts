@@ -1488,13 +1488,13 @@ test('submit confirms and submits in one call: the ticket ready, an approval on 
   await initializeWorkspace(builtinLanes, f.a);
   const submit = (extra = {}) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'submit', ...extra } });
   await f.replies({ 'file show': { json: { ...waiting, source: 'ai' } }, door: { json: { ...waiting, status: 'ready' } },
-    claim: { json: { accepted: true, state: 'queued', queued_reason: 'awaiting project butler' } } });
+    claim: { json: { accepted: true, state: 'queued', queued_reason: 'starting on this host' } } });
   const refused = await submit();
   assert.deepEqual([refused.status, refused.body.outcome, refused.body.stage], [409, 'refused', 'before_ready'], JSON.stringify(refused.body));
   assert.match(refused.body.error, /started by an AI/);
   assert.deepEqual(written(f), []);
   const taken = await submit({ approve: true });
-  assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'awaiting project butler' }]);
+  assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' }]);
   const [move, claim] = written(f);
   assert.equal(written(f).length, 2, written(f).join('\n'));
   assert.match(move!, /PATCH .*"transition":\{"approve":true,"from":"needs_owner","note":"pf submit","to":"ready"\}/);

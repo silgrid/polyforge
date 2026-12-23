@@ -1,4 +1,7 @@
 import assert from 'node:assert/strict';
+import { Readable } from 'node:stream';
+import { executionPages } from '../../src/faces/execution.ts';
+import { signedIn } from '../faces/accounts-page.ts';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -158,7 +161,7 @@ async function world(t: TestContext, options: {
     logicalButler: project => `butler:demo/${project}` as const,
   });
   const projects = {
-    rows: new Map([['demo', {}]]),
+    rows: new Map(['demo', 'other'].map(project => [project, { pair: { profile: 'demo', project } }])),
     rowFor: (project: string, wi?: string) => wi === 'wi1' && project === 'demo' ? { view: () => ({ sessionId: butler.id }) } : undefined,
   };
   station.hubs.set('demo', {
@@ -186,7 +189,7 @@ async function world(t: TestContext, options: {
   await writeFile(join(laneDir, 'alpha.md'), '# Alpha：写实现\n');
   await writeFile(join(laneDir, 'beta.md'), '# Beta：独立检查\n');
   await writeFile(join(laneDir, 'gamma.md'), '# Gamma：补充验证\n');
-  await guard.open('wi1', { project: 'demo', repos: [], header: { lane: 'alpha-lane', steps: [...(options.steps ?? laneSteps)] } as never } as never,
+  await guard.open('wi1', { project: 'demo', slug: 'demo#1', repos: [], header: { lane: 'alpha-lane', steps: [...(options.steps ?? laneSteps)] } as never } as never,
     { step: Object.fromEntries(Object.entries(stepModels).map(([step, model]) => [step, { models: [model] }])) } as never);
   t.after(async () => {
     for (const gate of startGates.values()) gate.resolve();
@@ -912,6 +915,49 @@ test('step identity, local self, cell send and bound mailbox use the fixed membe
   assert.ok(doc.id);
   assert.equal((await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.from, `session:${fixed}`);
   await until(async () => (await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.status === 'delivered', 'route mail delivered');
+});
+
+test('a letter to butler sent through the station follows the ticket it names, and an ended ticket has no butler to write to', async t => {
+  const w = await world(t);
+  const { station, butler } = w;
+  const session = await station.sessions.start(owner, { cwd: w.root, harness: 'pi' });
+  const human = 'user:owner@localhost';
+  const handle = executionRoutes.find(row => row.method === 'POST' && row.path === socket.msgSend.path)!
+    .handler({ services: station, connection: () => station.hub('demo') } as never);
+  const send = async (identity: object, headers: Record<string, string>, wi?: string, more = {}) => {
+    const res = await handle({ params: {}, rawQuery: '', identity, headers, hub: { profile: 'demo' }, signal: new AbortController().signal,
+      body: Buffer.from(JSON.stringify({ to: 'butler', text: 'q', project: 'demo', ...(wi && { ref: { wi } }), ...more })) } as never);
+    const { id } = JSON.parse(Buffer.from(res.body).toString());
+    return (await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))!;
+  };
+  const person = { kind: 'user', profile: 'demo' }, marker = { 'x-pf-station-session': session.id };
+  const own = { kind: 'butler', claims: { kind: 'butler', cell: 'demo', project: 'demo', wi: 'wi1', step: '', round: 0, session: butler.id, spawnN: 1 } };
+  assert.equal((await send(person, {}, 'demo#1')).to, `session:${butler.id}`, 'a slug names the ticket too');
+  assert.equal((await send(person, marker, 'wi1')).to, `session:${butler.id}`);
+  assert.equal((await send(person, marker)).to, human);
+  const report = await send(own, {});
+  assert.deepEqual([report.from, report.to, report.workItem], [`session:${butler.id}`, human, 'wi1']);
+  assert.equal((await send(own, {}, undefined, { to: 'butler:demo/demo' })).from, report.from, 'the full address is the same address');
+  for (const project of ['', 'other']) {
+    assert.equal((await send(person, {}, 'wi1', { project })).to, `session:${butler.id}`, `the ticket tells the project, not ${project || 'nothing'}`);
+  }
+  const inbox = () => station.mailbox.local({ kind: 'user' }).inbox({ unread: true });
+  const pages = executionPages(station, '', () => false);
+  assert.ok((await inbox()).some(message => message.id === report.id));
+  const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ id: report.id }))]), { method: 'POST', url: '/api/inbox/ack',
+    headers: { origin: 'https://host.test', 'content-type': 'application/json' } });
+  const res = { status: 0, writeHead(status: number) { res.status = status; return res; }, setHeader() {}, end() {} };
+  await signedIn(pages)(req as never, res as never, new URL('https://host.test/api/inbox/ack'), { token: 't', verify() {}, origin: new URL('https://host.test') });
+  assert.deepEqual([res.status, (await inbox()).some(message => message.id === report.id)], [200, false], 'the page marks a letter read');
+  await assert.rejects(send(person, {}, 'wi_ended'), { detail: '这张票没在跑，请在会话里问' });
+
+  const to = `agent:${w.guard.members('wi1').butler}@localhost`;
+  await w.guard.apply('wi1', { kind: 'decision', action: 'fail', why: 'over' }, w.guard.get('wi1'));
+  for (const ctx of [stationLocalContext(station, person as never, {}), stationLocalContext(station, person as never, marker)]) {
+    await assert.rejects(localAction(station, ctx, 'send', { body: { to, text: 'too late' } }), { code: 'CORE-409', detail: '票已结束' });
+  }
+  await assert.rejects(station.mailbox.local({ kind: 'user' }).reply(report.id, { text: 'thanks' }), { code: 'CORE-409', detail: '票已结束' });
+  assert.equal((await send(person, marker, 'wi1')).to, human);
 });
 
 test('a finished wake rechecks a waiting current step even when the wake leaves no letter or reply', async t => {

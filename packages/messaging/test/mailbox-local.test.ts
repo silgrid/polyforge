@@ -230,23 +230,22 @@ test('legacy unread butler mail keeps ids, consumes after persisting, and reruns
   const butlerBox = f.service.for({ kind: 'butler' }, scope);
   const stepBox = f.service.for({ kind: 'step', session: idA }, scope);
   const direct = await f.service.local(user).send({ to: agentA, text: 'already resolved' });
-  const ordinary = await stepBox.send(`session:${idA}`, 'butler:red/demo', { text: 'unresolved request' });
-  const oldGen = await f.service.local(stepA).send({ to: 'butler:red/demo', text: 'old generation', generation: 1 });
-  const question = await butlerBox.send('butler:red/demo', 'owner', { text: 'confirm?' });
+  const ref = { wi: 'wi_1' };
+  const ordinary = await stepBox.send(`session:${idA}`, 'butler:red/demo', { text: 'unresolved request', ref });
+  // The generation a letter carries is its sender's: it says nothing about the butler that takes it.
+  const otherGen = await f.service.local(stepA).send({ to: 'butler:red/demo', text: 'from another generation', generation: 1, ref });
+  const question = await butlerBox.send('butler:red/demo', 'owner', { text: 'confirm?', ref });
   await f.service.for(user, scope).ack('owner', question.id, 'yes');
   const replyId = `reply:${question.id}`;
-  await f.service.migrate(scope);
+  assert.deepEqual((await butlerBox.inbox('butler:red/demo', { unread: true })).map(m => m.id), [ordinary.id, otherGen.id, replyId]);
+  await f.service.migrate(scope, { session: idB, generation: 2 }, 'wi_1');
   assert.deepEqual(formal, [replyId]);
-  assert.deepEqual((await butlerBox.inbox('butler:red/demo', { unread: true })).map(m => m.id), [ordinary.id, oldGen.id]);
-  await f.service.migrate(scope, { session: idB, generation: 2 });
+  assert.deepEqual(f.service.pending(['butler:red/demo']), [], 'the copy left behind no longer counts as undelivered');
   const moved = rows(f.state, `session:${idB}`);
-  assert.deepEqual(moved.filter(row => row.id === replyId || row.id === ordinary.id).map(row => row.id).sort(), [ordinary.id, replyId].sort());
-  assert.equal(moved.some(row => row.id === direct.id || row.id === oldGen.id), false);
+  assert.deepEqual(moved.filter(row => typeof row.id === 'string').map(row => row.id).sort(), [ordinary.id, otherGen.id, replyId].sort());
   assert.equal((await butlerBox.inbox('butler:red/demo', { unread: true })).length, 0);
   assert.equal(rows(f.state, `session:${idA}`).some(row => row.id === direct.id), true);
-  const notices = rows(f.state, `session:${idA}`).filter(row => row.id === `failure:${oldGen.id}`);
-  assert.equal(notices.length, 1);
-  await f.service.migrate(scope, { session: idB, generation: 2 });
+  await f.service.migrate(scope, { session: idB, generation: 2 }, 'wi_1');
   assert.equal(rows(f.state, `session:${idB}`).filter(row => row.id === ordinary.id).length, 1);
   assert.equal(rows(f.state, `session:${idB}`).filter(row => row.id === replyId).length, 1);
   f.service.sessionRow(idB, { type: 'message_end', message: { role: 'user', requestId: ordinary.id } });
@@ -261,7 +260,7 @@ test('a logical butler address resolves to its ready bound session before delive
     resolveButler: scope => scope.project === 'demo' ? `session:${idB}` : undefined,
     admitMail: () => ({ outcome: 'accepted' }),
   });
-  const sent = await f.service.local(stepA).send({ to: 'butler:red/demo', text: 'ask' });
+  const sent = await f.service.local(stepA).send({ to: 'butler:red/demo', text: 'ask', workItem: 'wi_1' });
   assert.equal(sent.state, 'pending');
   assert.equal(rows(f.state, `session:${idB}`).some(row => row.id === sent.id && row.from === `session:${idA}`), true);
 });
@@ -280,7 +279,7 @@ test('accepted mail stays claimed until echo, missing butlers stay pending and r
   assert.equal(await f.service.takeForDispatch(idA, dispatch), undefined);
   f.service.sessionRow(idA, { type: 'message_end', message: { role: 'user', requestId: sent.id } });
   assert.equal((await stepBox.status(sent.id)).state, 'delivered');
-  const missing = await f.service.local(user).send({ to: 'butler:red/missing', text: 'wait' });
+  const missing = await f.service.local(user).send({ to: 'butler:red/missing', text: 'wait', ref: { wi: 'wi_1' } });
   assert.equal(missing.state, 'pending');
   let attempts = 0;
   const g = fixture(t, { admitMail: () => { attempts++; return { outcome: 'deferred', reason: 'busy', wait: false }; } });
@@ -449,7 +448,7 @@ test('migrate skips a consumed formal answer without routing or notifying', asyn
     recordFormal: () => { calls.push('record'); },
   });
   await f.service.for(user, scope).send('owner', 'butler:red/demo', { text: 'old answer', ref: { wi: 'wi_1' } });
-  await f.service.migrate(scope, { session: idB, generation: 2 });
+  await f.service.migrate(scope, { session: idB, generation: 2 }, 'wi_1');
   assert.deepEqual(calls, []);
   const old = (await f.service.for({ kind: 'butler' }, scope).inbox('butler:red/demo')).find(row => row.text === 'old answer');
   assert.equal(old?.read, true);
@@ -463,7 +462,7 @@ test('old Step mail freezes its source dispatch for same-round replies and rejec
     resolveButler: () => `session:${idB}`,
   });
   const sent = await f.service.for({ kind: 'step', session: idA }, scope).send(`session:${idA}`, 'butler:red/demo',
-    { text: 'ask' });
+    { text: 'ask', ref: { wi: 'wi_1' } });
   assert.equal((await f.service.message(scope, sent.id))?.dispatch?.round, 1);
   const butler = f.service.local({ kind: 'butler', address: `session:${idB}` });
   const reply = await butler.reply(sent.id, { text: 'answer' });
@@ -486,142 +485,90 @@ test('a ticket butler reads and acknowledges only its own ticket mail in the log
   const own = (await ticketA.inbox(from)).find(message => message.text === 'own')!;
   await ticketA.ack(from, own.id);
   assert.equal((await ticketA.inbox(from)).find(message => message.id === own.id)?.read, true);
-  // A project butler (no wi) still sees every message.
-  assert.equal((await f.service.for({ kind: 'butler' }, scope).inbox(from)).length, 4);
 });
 
-test('mail routing table: open tickets, waiting ticket butlers, draft tickets and both butler senders route by ticket state', async t => {
-  const projectId = idB;
-  const stepId = idA;
-  const ticketA = '2faf1898-ea66-41bb-8a09-6fa48381bdee';
-  const ticketWait = '3faf1898-ea66-41bb-8a09-6fa48381bdee';
-  const open = new Set(['wi_a', 'wi_wait']);
+test('a letter to butler goes to the butler of the running ticket it names, else to the owner; the owner himself is refused', async t => {
+  const box = 'butler:red/demo', human = 'user:owner@localhost';
+  const butlerA = '2faf1898-ea66-41bb-8a09-6fa48381bdee', butlerB = '3faf1898-ea66-41bb-8a09-6fa48381bdee';
+  const up = new Map([['wi_a', butlerA], ['wi_b', butlerB]]);
   const f = fixture(t, {
-    ticketOpen: (_scope, wi) => open.has(wi),
-    resolveButler: (_scope, opts) => {
-      if (opts?.fromTicketButler) return `session:${projectId}`;
-      if (opts?.wi === 'wi_a') return `session:${ticketA}`;
-      if (opts?.wi === 'wi_wait') return undefined;
-      return `session:${projectId}`;
-    },
+    ticketOpen: (_scope, wi) => ['wi_a', 'wi_b', 'wi_wait'].includes(wi),
+    resolveButler: (_scope, wi) => up.has(wi) ? `session:${up.get(wi)!}` : undefined,
+    butlerTicket: id => [...up].find(([, session]) => session === id)?.[0],
   });
-  const stepBox = f.service.for({ kind: 'step', session: stepId }, scope);
-  const running = await stepBox.send(`session:${stepId}`, 'butler:red/demo', { text: 'running', ref: { wi: 'wi_a' } });
-  assert.equal((await f.service.message(scope, running.id))?.to, `session:${ticketA}`);
-  const waiting = await stepBox.send(`session:${stepId}`, 'butler:red/demo', { text: 'waiting', ref: { wi: 'wi_wait' } });
-  assert.equal((await f.service.message(scope, waiting.id))?.to, 'butler:red/demo');
-  assert.equal((await f.service.message(scope, waiting.id))?.status, 'pending');
-  const draft = await f.service.local(user).send({ to: 'butler:red/demo', text: 'draft', ref: { wi: 'wi_draft' }, scope });
-  assert.equal(draft.to, `session:${projectId}`);
-  const ticketBox = f.service.for({ kind: 'butler', wi: 'wi_a' }, scope);
-  const report = await ticketBox.send('butler:red/demo', 'butler:red/demo', { text: 'report', ref: { wi: 'wi_a' } });
-  assert.equal((await f.service.message(scope, report.id))?.to, `session:${projectId}`);
-  const toStep = await ticketBox.send('butler:red/demo', `session:${stepId}`, { text: 'to step' });
-  assert.equal((await f.service.message(scope, toStep.id))?.to, `session:${stepId}`);
-  const projectBox = f.service.for({ kind: 'butler' }, scope);
-  const note = await projectBox.send('butler:red/demo', 'butler:red/demo', { text: 'note', ref: { wi: 'wi_a' } });
-  assert.equal((await f.service.message(scope, note.id))?.to, `session:${ticketA}`);
-  await f.service.migrate(scope, { session: ticketWait, generation: 1 }, 'wi_wait');
-  assert.equal(rows(f.state, `session:${ticketWait}`).some(row => row.id === waiting.id && row.to === `session:${ticketWait}`), true);
+  const step = f.service.for({ kind: 'step', session: idA }, scope);
+  const fromStep = async (wi?: string) => {
+    const { id } = await step.send(`session:${idA}`, box, { text: 'q', ...(wi && { ref: { wi } }) });
+    return (await f.service.message(scope, id))!;
+  };
+  const mine = f.service.local({ kind: 'butler', address: `session:${butlerA}` });
+  const agent = f.service.local(otherB);
+  const owner = f.service.local(user);
+
+  assert.equal((await fromStep('wi_a')).to, `session:${butlerA}`);
+  const waiting = await fromStep('wi_wait');
+  assert.deepEqual([waiting.to, waiting.status], [box, 'pending']);
+  assert.equal((await mine.send({ to: box, text: 'q', ref: { wi: 'wi_b' }, workItem: 'wi_a' })).to, `session:${butlerB}`, 'another ticket is not its own');
+  assert.equal((await owner.send({ to: box, text: 'q', ref: { wi: 'wi_a' } })).to, `session:${butlerA}`);
+
+  for (const wi of [undefined, 'wi_ended']) {
+    const { to, status } = await fromStep(wi);
+    assert.deepEqual([to, status], [human, 'delivered'], `a step naming ${wi}`);
+    assert.equal((await agent.send({ to: box, text: 'q', ...(wi && { ref: { wi } }) })).to, human, `a session naming ${wi}`);
+  }
+  const report = await mine.send({ to: box, text: 'report', workItem: 'wi_a' });
+  assert.deepEqual([report.to, report.state], [human, 'delivered']);
+  assert.equal((await owner.reply(report.id, { text: 'thanks' })).to, `session:${butlerA}`);
+  f.admit = () => ({ outcome: 'failed', reason: 'refused' });
+  const boxA = f.service.for({ kind: 'butler', wi: 'wi_a' }, scope);
+  const failed = await boxA.send(box, `session:${idA}`, { text: 'x', ref: { wi: 'wi_a' } });
+  assert.ok((await boxA.inbox(box)).some(message => message.id === `failure:${failed.id}`), 'its butler reads why a letter failed');
+  f.admit = () => ({ outcome: 'accepted' });
+  const bound = await f.service.for({ kind: 'butler', wi: 'wi_a' }, scope).send(box, box, { text: 'bound', ref: { wi: 'wi_a' } });
+  assert.equal((await f.service.message(scope, bound.id))?.to, human);
+
+  const kept = (await owner.inbox()).length;
+  await assert.rejects(owner.send({ to: box, text: 'q', ref: { wi: 'wi_ended' } }), { detail: '这张票没在跑，请在会话里问' });
+  await assert.rejects(owner.send({ to: box, text: 'q' }), { detail: '没写是哪张票，请在会话里问' });
+  assert.equal((await owner.inbox()).length, kept, 'a refused letter is kept nowhere');
+
+  const newcomer = '4faf1898-ea66-41bb-8a09-6fa48381bdee';
+  await f.service.migrate(scope, { session: newcomer, generation: 1 }, 'wi_wait');
+  assert.equal(rows(f.state, `session:${newcomer}`)[0]?.id, waiting.id, 'the letter that waited reaches the butler once it is up');
 });
 
-test('pending mail in a previous ticket butler session is re-resolved by ticket state and ticket ownership, without loss or duplication', async t => {
-  const projectId = idB;
-  const oldId = idA;
-  const newTicket = '2faf1898-ea66-41bb-8a09-6fa48381bdee';
-  const otherTicket = '3faf1898-ea66-41bb-8a09-6fa48381bdee';
-  const open = new Set(['wi_a', 'wi_b']);
-  const f = fixture(t, {
-    ticketOpen: (_scope, wi) => open.has(wi),
-    resolveButler: (_scope, opts) => {
-      if (opts?.wi === 'wi_a') return `session:${newTicket}`;
-      if (opts?.wi === 'wi_b') return `session:${otherTicket}`;
-      return `session:${projectId}`;
-    },
-  });
+test('all undelivered mail of a replaced ticket butler session follows its ticket once, waiting while no butler is up', async t => {
+  const newId = '2faf1898-ea66-41bb-8a09-6fa48381bdee';
+  let up = false;
+  const f = fixture(t, { resolveButler: () => up ? `session:${newId}` : undefined, butlerTicket: id => id === idA || id === newId ? 'wi_a' : undefined,
+    dispatchOf: id => id === newId ? { session: newId, generation: 4 } : undefined });
+  const report = await f.service.local({ kind: 'butler', address: `session:${idA}`, generation: 3 }).send({ to: 'butler:red/demo', text: 'report', workItem: 'wi_a', scope });
   f.admit = () => ({ outcome: 'deferred', reason: 'offline', wait: false });
   const seed = f.service.local(user);
-  for (const [text, wi] of [['own', 'wi_a'], ['closed', 'wi_closed'], ['other-ticket', 'wi_b'], ['unowned', undefined]] as const) {
-    await seed.send({ to: `session:${oldId}`, text, ...(wi ? { ref: { wi } } : {}), scope });
+  for (const [text, wi] of [['own', 'wi_a'], ['about another', 'wi_b'], ['unnamed', undefined]] as const) {
+    await seed.send({ to: `session:${idA}`, text, ...(wi ? { ref: { wi } } : {}), scope });
   }
-  f.admit = () => ({ outcome: 'accepted' });
-  await f.service.migrateSession(scope, oldId, 'wi_a');
-  const texts = (address: string) => rows(f.state, `session:${address}`).filter(row => typeof row.text === 'string').map(row => row.text as string).sort();
-  assert.deepEqual(texts(newTicket), ['own', 'unowned']);
-  assert.deepEqual(texts(otherTicket), ['other-ticket']);
-  assert.deepEqual(texts(projectId), ['closed']);
-  const oldRows = rows(f.state, `session:${oldId}`);
-  const oldIds = oldRows.filter(row => typeof row.text === 'string').map(row => row.id as string).sort();
-  const delivered = oldRows.filter(row => typeof row.status === 'string' && row.state === 'delivered').map(row => row.status as string).sort();
-  assert.deepEqual(delivered, oldIds);
-  await f.service.migrateSession(scope, oldId, 'wi_a');
-  assert.deepEqual(texts(newTicket), ['own', 'unowned']);
+  const texts = (address: string) => rows(f.state, address).filter(row => typeof row.text === 'string').map(row => row.text);
+  await f.service.migrateSession(scope, idA, 'wi_a');
+  assert.deepEqual(texts('butler:red/demo'), ['own', 'about another', 'unnamed']);
+  assert.deepEqual(f.service.pending([`session:${idA}`]), []);
+  up = true;
+  await f.service.migrate(scope, { session: newId, generation: 4 }, 'wi_a');
+  await f.service.migrateSession(scope, idA, 'wi_a');
+  assert.deepEqual(texts(`session:${newId}`), ['own', 'about another', 'unnamed']);
+  assert.equal(rows(f.state, `session:${newId}`)[0]?.toGeneration, 4);
+  const reply = await seed.reply(report.id, { text: 'thanks' });
+  assert.equal(reply.to, `session:${newId}`, 'a reply to the replaced session finds the present one');
+  assert.equal(rows(f.state, `session:${newId}`).find(row => row.id === reply.id)?.toGeneration, 4);
+  up = false;
+  assert.equal((await seed.reply(report.id, { text: 'later' })).to, 'butler:red/demo');
 });
 
-test('mail from a ticket butler stays project mail when the project butler is absent across migrate, migrateSession and inbox filters', async t => {
-  const maybeRows = (state: string, address: string) => {
-    try { return rows(state, address); } catch { return []; }
-  };
-  const projectId = idB;
-  const oldId = idA;
-  const ticketId = '2faf1898-ea66-41bb-8a09-6fa48381bdee';
-  const newTicket = '3faf1898-ea66-41bb-8a09-6fa48381bdee';
-  let projectUp = false;
-  const f = fixture(t, {
-    ticketOpen: (_scope, wi) => wi === 'wi_a',
-    resolveButler: (_scope, opts) => {
-      if (opts?.fromTicketButler) return projectUp ? `session:${projectId}` : undefined;
-      if (opts?.wi === 'wi_a') return `session:${ticketId}`;
-      return projectUp ? `session:${projectId}` : undefined;
-    },
-  });
-  const ticketBox = f.service.for({ kind: 'butler', wi: 'wi_a' }, scope);
-  const sent = await ticketBox.send('butler:red/demo', 'butler:red/demo', { text: 'report', ref: { wi: 'wi_a' } });
-  const stored = await f.service.message(scope, sent.id);
-  assert.equal(stored?.to, 'butler:red/demo');
-  assert.equal((stored as unknown as { fromTicketButler?: boolean })?.fromTicketButler, true);
-  assert.equal((await ticketBox.inbox('butler:red/demo')).some(message => message.id === sent.id), false);
-  await assert.rejects(ticketBox.ack('butler:red/demo', sent.id), { code: 'AUTH-403' });
-  await f.service.migrate(scope, { session: ticketId, generation: 1 }, 'wi_a');
-  assert.equal(maybeRows(f.state, `session:${ticketId}`).some(row => row.id === sent.id), false);
-  assert.equal((await ticketBox.inbox('butler:red/demo', { unread: true })).some(message => message.id === sent.id), false);
-  projectUp = true;
-  await f.service.migrate(scope, { session: projectId, generation: 1 });
-  assert.equal(rows(f.state, `session:${projectId}`).some(row => row.id === sent.id), true);
-
-  const oldDispatch = { step: 'old', round: 1, session: oldId };
-  const projectDispatch = { step: 'project', round: 2, session: projectId, generation: 4 };
-  const g = fixture(t, {
-    ticketOpen: (_scope, wi) => wi === 'wi_a',
-    dispatchOf: id => id === oldId ? oldDispatch : id === projectId ? projectDispatch : undefined,
-    resolveButler: (_scope, opts) => {
-      if (opts?.fromTicketButler) return `session:${projectId}`;
-      if (opts?.wi === 'wi_a') return `session:${newTicket}`;
-      return `session:${projectId}`;
-    },
-  });
-  const oldTicketBox = g.service.for({ kind: 'butler', wi: 'wi_a' }, scope);
-  const oldSent = await oldTicketBox.send('butler:red/demo', `session:${oldId}`, { text: 'old ticket report', ref: { wi: 'wi_a' } });
-  assert.deepEqual(rows(g.state, `session:${oldId}`).find(row => row.id === oldSent.id)?.toDispatch, oldDispatch);
-  await g.service.migrateSession(scope, oldId, 'wi_a');
-  assert.equal(maybeRows(g.state, `session:${newTicket}`).some(row => row.id === oldSent.id), false);
-  const moved = rows(g.state, `session:${projectId}`).find(row => row.id === oldSent.id);
-  assert.equal(moved?.text, 'old ticket report');
-  assert.deepEqual(moved?.toDispatch, { step: 'project', round: 2, session: projectId, generation: 4 });
-  assert.equal(moved?.toGeneration, 4);
-});
-
-test('migrate keeps open-ticket mail for its ticket butler and projects only closed or unanchored mail', async t => {
-  const f = fixture(t, { ticketOpen: (_scope, wi) => wi === 'wi_open' });
+test('a butler that comes up takes only the letters of its own ticket', async t => {
+  const f = fixture(t);
   const from = 'butler:red/demo';
-  for (const [text, wi] of [['open', 'wi_open'], ['closed', 'wi_closed'], ['none', undefined]] as const) {
-    await f.service.local({ kind: 'user' }).send({ to: from, text, ...(wi ? { ref: { wi } } : {}), scope });
-  }
-  await f.service.migrate(scope, { session: idB, generation: 2 });
-  const inB = rows(f.state, `session:${idB}`).filter(row => typeof row.text === 'string');
-  assert.deepEqual(inB.map(row => row.text).sort(), ['closed', 'none']);
-  assert.deepEqual((await f.service.for({ kind: 'butler' }, scope).inbox(from, { unread: true })).map(row => row.text), ['open']);
-  await f.service.migrate(scope, { session: idA, generation: 1 }, 'wi_open');
-  assert.deepEqual(rows(f.state, `session:${idA}`).filter(row => typeof row.text === 'string').map(row => row.text), ['open']);
-  assert.equal((await f.service.for({ kind: 'butler' }, scope).inbox(from, { unread: true })).length, 0);
+  for (const wi of ['wi_a', 'wi_b']) await f.service.local(user).send({ to: from, text: wi, ref: { wi }, scope });
+  await f.service.migrate(scope, { session: idA, generation: 1 }, 'wi_a');
+  assert.deepEqual(rows(f.state, `session:${idA}`).filter(row => typeof row.text === 'string').map(row => row.text), ['wi_a']);
+  assert.deepEqual((await f.service.for({ kind: 'butler' }, scope).inbox(from, { unread: true })).map(row => row.text), ['wi_b']);
 });

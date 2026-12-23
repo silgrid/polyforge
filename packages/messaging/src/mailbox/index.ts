@@ -1,5 +1,5 @@
 import { PfError } from '@polyforge/kernel';
-import { parseAddress } from '@polyforge/contract';
+import { OwnerLocalAddress, parseAddress } from '@polyforge/contract';
 import type { protocol } from '@polyforge/contract/host';
 import { butlerAddress, formalOwner, isRemoteAgentAddress, localAddress, mailStorageAddress, sameDispatch, sameProject, sessionIDOf } from './model.ts';
 import type {
@@ -23,7 +23,8 @@ export type MemberMailboxPort = {
   fixedStep?(session: string): LocalAddress | undefined;
   resolve?(address: LocalAddress):
     | { kind: 'step'; wi: string; session?: LocalAddress }
-    | { kind: 'butler'; wi: string; target: LocalAddress }
+    /** No target: the ticket has ended. */
+    | { kind: 'butler'; wi: string; target?: LocalAddress }
     | undefined;
 };
 
@@ -42,10 +43,11 @@ export interface MailboxPorts {
   notifyFailure?(input: { message: Message; notice: Message }): Promise<void> | void;
   available?(input: { id: string; source: 'user' | 'agent'; retry(): void; steer?: boolean }): () => void;
   dispatchOf?(session: string): MailDispatch | undefined;
-  resolveButler?(scope: Project, options?: { wi?: string; from?: LocalAddress; fromTicketButler?: boolean }): LocalAddress | undefined;
-  /** Whether a session is a ticket butler, so mail it sends away from the logical box still belongs to the project butler. */
-  ticketButlerSession?(session: string): boolean;
-  /** Whether a ticket still has an open run that a ticket butler owns. */
+  /** The session box of a running ticket's butler; undefined while that butler is not up. */
+  resolveButler?(scope: Project, wi: string): LocalAddress | undefined;
+  /** The ticket whose butler a session is. */
+  butlerTicket?(session: string): string | undefined;
+  /** Whether a ticket has an open run, so a ticket butler owns it; an assembly without runs treats every ticket as open. */
   ticketOpen?(scope: Project, wi: string): boolean;
   formal?(input: { scope: Project; message: Message }): Promise<{ address: LocalAddress; message: Partial<Message> } | undefined>
     | { address: LocalAddress; message: Partial<Message> } | undefined;
@@ -72,7 +74,7 @@ function inferredSource(m: Message): MailSource {
   return 'system';
 }
 function normalizeActor(actor: LocalActor, canonical: (address: LocalAddress) => LocalAddress,
-  resolve: (address: LocalAddress) => { kind: 'step'; wi: string; session?: LocalAddress } | { kind: 'butler'; wi: string; target: LocalAddress } | undefined) {
+  resolve: (address: LocalAddress) => ReturnType<NonNullable<MemberMailboxPort['resolve']>>) {
   if (actor.kind === 'user') {
     if (actor.address !== undefined && actor.address !== 'user:owner@localhost') {
       throw new PfError('CORE-400', 'Invalid local user address.');
@@ -86,7 +88,7 @@ function normalizeActor(actor: LocalActor, canonical: (address: LocalAddress) =>
   const address = canonical(storage);
   const member = resolve(address);
   const concrete = member?.kind === 'step' ? sessionIDOf(member.session ?? '')
-    : member?.kind === 'butler' ? sessionIDOf(member.target) : sessionIDOf(storage);
+    : member?.kind === 'butler' ? sessionIDOf(member.target ?? '') : sessionIDOf(storage);
   return {
     address, source: actor.kind as MailSource, ...(concrete && { concrete }),
     ...(actor.dispatch && { dispatch: actor.dispatch }),
@@ -94,8 +96,13 @@ function normalizeActor(actor: LocalActor, canonical: (address: LocalAddress) =>
   };
 }
 
-type MarkedMessage = Message & { fromTicketButler?: true };
-const projectMail = (message: Message) => (message as MarkedMessage).fromTicketButler === true;
+const ticketOf = (message: Message) => message.workItem ?? message.ref?.wi;
+/** The owner's formal words, from this machine or another: they answer a question and never take the ordinary letter's route. */
+const formalWords = (from: string) => /^owner(?:@|$)/.test(from);
+function butlerScope(box: string): Project {
+  const slash = box.indexOf('/');
+  return { hub: box.slice('butler:'.length, slash), project: box.slice(slash + 1) };
+}
 
 function targetAddress(value: string): LocalAddress {
   if (value === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
@@ -109,7 +116,7 @@ function targetAddress(value: string): LocalAddress {
 }
 
 export function createMailbox({ state, bus, projectOf, deliver, network, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, ticketButlerSession, ticketOpen, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines, members }: MailboxPorts) {
+  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines, members }: MailboxPorts) {
   const localMachines = (cell?: string) => machines?.(cell) ?? [];
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
@@ -120,9 +127,27 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
   /** Where a target mailbox is stored: fixed step stays fixed; fixed ticket butler routes to its current session/logical box. */
   const targetKey = (address: LocalAddress): LocalAddress => {
     const member = memberOf(address);
-    if (member?.kind === 'butler') return member.target;
+    if (member?.kind === 'butler') return member.target ?? address;
     return canonical(address);
   };
+  /** The ticket whose butler writes from an address. */
+  const butlerTicketOf = (address: string): string | undefined => {
+    const storage = mailStorageAddress(address);
+    const member = storage && memberOf(storage);
+    if (member) return member.kind === 'butler' ? member.wi : undefined;
+    return storage?.startsWith('session:') ? butlerTicket?.(storage.slice('session:'.length)) : undefined;
+  };
+  /** Where an ordinary letter to `butler` goes: to the butler of the running ticket it names, staying in the logical box until that butler is up; any other, to the owner's local messages. */
+  function butlerRoute(box: LocalAddress, wi: string | undefined, senderTicket: string | undefined): LocalAddress {
+    const scope = butlerScope(box);
+    if (wi === undefined || wi === senderTicket || !ticketOpen(scope, wi)) return OwnerLocalAddress;
+    return resolveButler?.(scope, wi) ?? box;
+  }
+  function refuseEnded(address: string) {
+    const storage = mailStorageAddress(address);
+    const member = storage && memberOf(storage);
+    if (member && member.kind === 'butler' && !member.target) throw new PfError('CORE-409', '票已结束');
+  }
   /** Concrete mailbox key that serves delivery for an address; undefined when a fixed step has no current session. */
   const deliveryKey = (address: LocalAddress): LocalAddress | undefined => {
     const member = memberOf(address);
@@ -137,7 +162,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
   const dispatchId = (address: LocalAddress): string | undefined => {
     const member = memberOf(address);
     if (member?.kind === 'step') return sessionIDOf(member.session ?? '');
-    if (member?.kind === 'butler') return sessionIDOf(member.target);
+    if (member?.kind === 'butler') return sessionIDOf(member.target ?? '');
     return address.startsWith('session:') ? sessionIDOf(address) : undefined;
   };
   const isStepAddress = (address: LocalAddress | string): boolean => {
@@ -172,6 +197,11 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
   }
   function mark(address: LocalAddress, id: string) {
     if (store.ack(address, id)) bus.publish(`mailbox/${address}`, 'msg.ack', { id });
+  }
+  /** Closes the copy left behind once a letter is kept elsewhere: nothing may still count it as undelivered. */
+  function movedOn(address: LocalAddress, id: string) {
+    mark(address, id);
+    if (store.setStatus(address, id, 'delivered')) publishStatus(address, id, 'delivered');
   }
 
   function sessionRow(id: string, event: Record<string, unknown>) {
@@ -238,6 +268,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       text: remoteUser ? `自动回投失败：${message.to} 不可用` : `Delivery failed for ${message.id}: ${reason}`,
       at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true,
       ...(project && { hub: project.hub, project: project.project, scope: project }),
+      ...(ticketOf(message) && { workItem: ticketOf(message) }),
     };
     if (store.put(notice)) {
       bus.publish(`mailbox/${notice.to}`, 'msg.received', notice);
@@ -373,78 +404,62 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       }
     });
   }
-  async function migrateSession(scope: Project, session: string, wi?: string) {
+  /** Moves the undelivered mail of a ticket's replaced butler session to its present butler, or to the logical box while none is up. */
+  async function migrateSession(scope: Project, session: string, wi: string) {
     const from = `session:${session}` as const;
     for (const message of store.inbox(from, { unread: true })) {
       if (message.notice || message.source === 'system') continue;
       const current = store.status(from, message.id)?.state ?? message.status;
       if (current !== undefined && current !== 'pending') continue;
-      const ticket = projectMail(message) ? undefined : message.workItem ?? message.ref?.wi ?? wi;
-      const target = resolveButler?.(scope, ticket ? { wi: ticket } : undefined) ?? butlerAddress(scope);
+      const target = resolveButler?.(scope, wi) ?? butlerAddress(scope);
       if (target === from) continue;
-      const moved: MarkedMessage = { ...message, id: message.id, to: target, read: false, status: 'pending',
-        source: inferredSource(message), hub: scope.hub, project: scope.project, scope };
-      delete moved.toDispatch;
-      delete moved.toGeneration;
-      const targetDispatch = target.startsWith('session:') ? dispatchOf?.(target.slice('session:'.length)) : undefined;
-      if (targetDispatch) {
-        moved.toDispatch = targetDispatch;
-        if (targetDispatch.generation !== undefined) moved.toGeneration = targetDispatch.generation;
-      }
-      store.put(moved);
-      await mark(from, message.id);
-      if (store.setStatus(from, message.id, 'delivered')) publishStatus(from, message.id, 'delivered');
+      store.put(toButler({ ...message, workItem: wi, source: inferredSource(message), hub: scope.hub, project: scope.project, scope }, target));
+      movedOn(from, message.id);
       if (target.startsWith('session:')) await flush(target);
     }
   }
 
-  async function migrate(scope: Project, target?: { session: string; generation?: number }, wi?: string) {
+  /** Hands the mail that waited in the logical box for one ticket to that ticket's butler, now up. */
+  async function migrate(scope: Project, target: { session: string; generation?: number }, wi: string) {
     const from = butlerAddress(scope);
-    const messageWi = (message: Message) => message.workItem ?? message.ref?.wi;
+    const address = `session:${target.session}` as const;
     for (const message of store.inbox(from, { unread: true })) {
-      if (message.notice || message.source === 'system') continue;
-      const ticket = messageWi(message);
-      const fromProject = projectMail(message);
-      if (wi !== undefined) {
-        if (fromProject || ticket !== wi) continue;
-      } else if (!fromProject && ticket !== undefined && ticketOpen?.(scope, ticket)) continue;
+      if (message.notice || message.source === 'system' || ticketOf(message) !== wi) continue;
       if (formalOwner(message)) {
         const known = formalState?.({ scope, message });
-        if (known) {
-          await mark(from, message.id);
-          continue;
-        }
-        const routed = await formal?.({ scope, message });
-        if (routed) {
-          const moved: Message = { ...message, ...routed.message, id: message.id, to: routed.address, read: false, status: 'pending' };
-          store.put(moved);
-          await mark(from, message.id);
-          if (routed.address.startsWith('session:')) await flush(routed.address);
-        } else if (recordFormal) {
+        const routed = known ? undefined : await formal?.({ scope, message });
+        if (routed) store.put({ ...message, ...routed.message, id: message.id, to: routed.address, read: false, status: 'pending' });
+        else if (!known) {
+          if (!recordFormal) continue;
           await recordFormal({ scope, message });
-          await mark(from, message.id);
         }
+        movedOn(from, message.id);
+        if (routed?.address.startsWith('session:')) await flush(routed.address);
         continue;
       }
-      if (!target) continue;
-      if (message.generation !== undefined && target.generation !== undefined && message.generation !== target.generation) {
-        const reason = 'stale-generation';
-        if (store.setStatus(from, message.id, 'failed', reason)) publishStatus(from, message.id, 'failed', reason);
-        await noticeFailure(from, message, reason);
-        await mark(from, message.id);
-        continue;
-      }
-      const address = `session:${target.session}` as const;
-      const moved: Message = { ...message, id: message.id, to: address, read: false, status: 'pending',
-        source: inferredSource(message), hub: scope.hub, project: scope.project, scope,
-        ...(target.generation !== undefined && { toGeneration: target.generation }) };
-      store.put(moved);
-      await mark(from, message.id);
+      store.put({ ...message, to: address, read: false, status: 'pending', source: inferredSource(message),
+        hub: scope.hub, project: scope.project, scope, ...(target.generation !== undefined && { toGeneration: target.generation }) });
+      movedOn(from, message.id);
       await flush(address);
     }
   }
 
-  async function receive(msg: Message) {
+  /** A letter readdressed to where its ticket's butler reads, bound to that butler's present session. */
+  function toButler(message: Message, to: LocalAddress): Message {
+    const { toDispatch: _dispatch, toGeneration: _generation, ...rest } = message;
+    const session = sessionIDOf(to);
+    const dispatch = session ? dispatchOf?.(session) : undefined;
+    return { ...rest, to, read: false, status: 'pending', ...(dispatch && { toDispatch: dispatch }),
+      ...(dispatch?.generation !== undefined && { toGeneration: dispatch.generation }) };
+  }
+
+  async function receive(input: Message, senderTicket = butlerTicketOf(input.from)) {
+    let msg = input;
+    if (input.to.startsWith('butler:') && !formalWords(input.from)) {
+      // A replay finds the letter where it first went, whatever its ticket became since.
+      const kept = store.locate(input.id);
+      msg = kept ? { ...input, to: kept.address } : toButler(input, butlerRoute(input.to, ticketOf(input), senderTicket));
+    }
     const to = msg.to.startsWith('session:') || msg.to.startsWith('butler:') ? targetKey(msg.to as LocalAddress) : msg.to;
     const normalized: Message = { ...msg, to, status: msg.status ?? 'pending', source: inferredSource(msg) };
     if (!to.startsWith('session:')) {
@@ -469,22 +484,16 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     return state === 'delivered' ? 'delivered' : state === 'failed' ? undefined : 'resume';
   }
 
-  function ticketSender(address: LocalAddress, explicit = false) {
-    return explicit || (address.startsWith('session:') && ticketButlerSession?.(address.slice('session:'.length)) === true);
-  }
-
   async function send(scope: Project, from: LocalAddress, address: Address, body: Content,
-    id: string = crypto.randomUUID(), by?: string, at = new Date().toISOString(), route?: Project, fromTicketButler = false) {
+    id: string = crypto.randomUUID(), by?: string, at = new Date().toISOString(), route?: Project, senderTicket?: string) {
     const { dest, machine } = split(address);
     const { text, ref, options } = body;
     if (invalidText(text)) throw new PfError('CORE-400', 'Invalid message text.');
     const fromKey = canonical(from);
-    const ticketButler = ticketSender(fromKey, fromTicketButler);
     const destMember = dest.startsWith('session:') ? memberOf(dest as LocalAddress) : undefined;
     const workItem = destMember?.kind === 'butler' ? destMember.wi : ref?.wi;
     const resolvedDest = dest.startsWith('session:') ? targetKey(dest as LocalAddress) : dest;
     let { hub, project } = scope;
-    let to = resolvedDest;
     if (resolvedDest.startsWith('session:')) {
       if (route) ({ hub, project } = route);
       else if (!machine || !scope.hub || !scope.project) {
@@ -492,29 +501,24 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         ({ hub, project } = projectOf(id, machine) ?? scope);
       }
     } else if (resolvedDest.startsWith('butler:')) {
-      const slash = resolvedDest.indexOf('/');
-      hub = resolvedDest.slice('butler:'.length, slash);
-      project = resolvedDest.slice(slash + 1);
-      const resolved = resolveButler?.({ hub, project }, { ...(workItem ? { wi: workItem } : {}), from: fromKey, ...(ticketButler && { fromTicketButler: true }) }) ?? resolvedDest;
-      to = targetKey(resolved as LocalAddress);
+      ({ hub, project } = butlerScope(resolvedDest));
     }
-    const base = { hub, project, from: fromKey, to, text, id, at, read: false, status: 'pending' as const,
+    const base = { hub, project, from: fromKey, to: resolvedDest, text, id, at, read: false, status: 'pending' as const,
       ...(by && { by }), ...(ref && { ref }), ...(options && { options }), ...(workItem && { workItem }) };
     const source = inferredSource(base as Message);
     const fromSession = dispatchId(fromKey);
     const fromDispatch = fromSession ? dispatchOf?.(fromSession) : undefined;
-    const toSession = dispatchId(to as LocalAddress);
-    const stampTarget = !isStepAddress(to);
+    const toSession = dispatchId(resolvedDest as LocalAddress);
+    const stampTarget = !isStepAddress(resolvedDest);
     const toDispatch = stampTarget && toSession ? dispatchOf?.(toSession) : undefined;
-    const msg: MarkedMessage = { ...base, source, ...(fromDispatch && { dispatch: fromDispatch }),
+    const msg: Message = { ...base, source, ...(fromDispatch && { dispatch: fromDispatch }),
       ...(fromDispatch?.generation !== undefined && { generation: fromDispatch.generation }),
-      ...(toDispatch && { toDispatch }), ...(toDispatch?.generation !== undefined && { toGeneration: toDispatch.generation }),
-      ...(ticketButler && { fromTicketButler: true }) };
-    if (machine && await remote.post({ hub, project }, fromKey, to, machine, msg)) return { id };
-    return { id, admission: await receive(msg) };
+      ...(toDispatch && { toDispatch }), ...(toDispatch?.generation !== undefined && { toGeneration: toDispatch.generation }) };
+    if (machine && await remote.post({ hub, project }, fromKey, resolvedDest as LocalAddress, machine, msg)) return { id };
+    return { id, admission: await receive(msg, senderTicket) };
   }
 
-  async function acknowledge(msg: Message, reply?: string, by?: string, at?: string, fromTicketButler = false) {
+  async function acknowledge(msg: Message, reply?: string, by?: string, at?: string, senderTicket?: string) {
     // Retries after a disconnect must address the very same reply.
     const id = `reply:${msg.id}`;
     const existing = store.locate(id, msg.to)?.message;
@@ -525,14 +529,14 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       return id;
     }
     if (reply !== undefined) await send({ hub: msg.hub ?? '', project: msg.project ?? '' }, msg.to, msg.from,
-      { text: reply, ref: msg.ref }, id, by, at, undefined, fromTicketButler);
+      { text: reply, ref: msg.ref }, id, by, at, undefined, senderTicket);
     mark(msg.to, msg.id);
     return id;
   }
 
   function bind(principal: MailPrincipal, scope: Project): Mailbox {
     const own = butlerAddress(scope);
-    const ticketOf = (message: Message) => message.workItem ?? message.ref?.wi;
+    const ticket = principal.kind === 'butler' ? principal.wi : undefined;
     function readable(address: LocalAddress) {
       check(address);
       if (principal.kind === 'user') return;
@@ -553,24 +557,20 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
             if (!target || !sameProject(target, scope)) deny();
           }
         } else if (principal.kind !== 'user' || from !== 'owner') deny();
-        const { id } = await send(scope, from, to, content, undefined, undefined, undefined, undefined,
-          principal.kind === 'butler' && principal.wi !== undefined);
+        const { id } = await send(scope, from, to, content, undefined, undefined, undefined, undefined, ticket);
         return { id };
       },
       async inbox(address, query) {
         readable(address);
         const rows = store.inbox(address, query);
-        if (principal.kind === 'butler' && principal.wi !== undefined && address === own) {
-          return rows.filter(message => !projectMail(message) && ticketOf(message) === principal.wi);
-        }
-        return rows;
+        return ticket === undefined ? rows : rows.filter(message => ticketOf(message) === ticket);
       },
       async ack(address, id, reply) {
         readable(address);
         const msg = store.get(address, id);
         if (!msg) throw new PfError('CORE-404', 'Message not found.');
-        if (principal.kind === 'butler' && principal.wi !== undefined && (projectMail(msg) || ticketOf(msg) !== principal.wi)) deny();
-        await acknowledge(msg, reply, undefined, undefined, principal.kind === 'butler' && principal.wi !== undefined);
+        if (ticket !== undefined && ticketOf(msg) !== ticket) deny();
+        await acknowledge(msg, reply, undefined, undefined, ticket);
       },
     };
   }
@@ -591,6 +591,14 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const rawStorage = mailStorageAddress(String(rawTarget));
     if (!rawStorage) throw new PfError('CORE-409', 'Reply target is not a local mailbox.');
     const targetStorage = targetKey(rawStorage);
+    await validateReply?.({ actor: actorAddress, original, target: targetStorage });
+    const ticket = butlerTicketOf(targetStorage);
+    if (ticket && original.hub !== undefined && original.project !== undefined) {
+      const scope = { hub: original.hub, project: original.project };
+      const present = resolveButler?.(scope, ticket) ?? butlerAddress(scope);
+      // A replaced butler session: the reply goes to the ticket's butler as it is now.
+      if (present !== targetStorage) return { original, target: present, ticket };
+    }
     let targetDispatch: MailDispatch | undefined;
     let targetGeneration: number | undefined;
     const stepOrigin = isStepAddress(targetStorage);
@@ -613,7 +621,6 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         }
       }
     }
-    await validateReply?.({ actor: actorAddress, original, target: targetStorage });
     return { original, target: targetStorage, targetDispatch, targetGeneration };
   }
 
@@ -644,12 +651,14 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       if (routed && localMachines(input.cell).includes(routed.machine)) input = { ...input, to: routed.dest };
     }
     let targetFixed: ReturnType<typeof memberOf>;
+    let moved: string | undefined;
     if (input.replyTo !== undefined) {
       const reply = await prepareReply(actor.address, input.replyTo);
       original = reply.original;
       target = reply.target;
       targetDispatch = reply.targetDispatch;
       targetGeneration = reply.targetGeneration;
+      moved = reply.ticket;
       if (input.to !== undefined && targetKey(targetAddress(input.to)) !== target) {
         throw new PfError('CORE-409', 'Reply target must be the original sender.');
       }
@@ -664,17 +673,20 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       if (parsed?.kind === 'agent' && parsed.remote && localMachines(input.cell).includes(parsed.machine)) {
         raw = `agent:${parsed.id}@localhost`;
       }
+      refuseEnded(raw);
       const fixedStorage = targetAddress(raw);
       targetFixed = memberOf(fixedStorage);
       target = targetKey(fixedStorage);
     }
-    const workItem = targetFixed?.kind === 'butler' ? targetFixed.wi : (input.workItem ?? input.ref?.wi ?? original?.workItem);
-    const ticketButler = ticketSender(actor.address);
-    if (target.startsWith('butler:')) {
-      const slash = target.indexOf('/');
-      const resolved = resolveButler?.({ hub: target.slice('butler:'.length, slash), project: target.slice(slash + 1) },
-        { ...(workItem ? { wi: workItem } : {}), from: actor.address, ...(ticketButler && { fromTicketButler: true }) });
-      if (resolved) target = targetKey(resolved as LocalAddress);
+    const toButlerBox = target.startsWith('butler:');
+    const workItem = moved !== undefined ? moved : targetFixed?.kind === 'butler' ? targetFixed.wi
+      : toButlerBox ? input.ref?.wi ?? input.workItem ?? original?.workItem
+      : input.workItem ?? input.ref?.wi ?? original?.workItem;
+    if (toButlerBox) {
+      target = butlerRoute(target, workItem, butlerTicketOf(actor.address));
+      if (target === OwnerLocalAddress && actor.source === 'user') {
+        throw new PfError('CORE-409', workItem === undefined ? '没写是哪张票，请在会话里问' : '这张票没在跑，请在会话里问');
+      }
     }
     const scope = input.scope ?? (original?.hub !== undefined && original.project !== undefined
       ? { hub: original.hub, project: original.project }
@@ -686,9 +698,10 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const targetSession = dispatchId(target);
     const freshDispatch = input.toDispatch ?? (targetSession ? dispatchOf?.(targetSession) : undefined);
     const stepSender = isStepAddress(target);
-    const toDispatch = input.replyTo !== undefined ? targetDispatch : stepSender ? undefined : freshDispatch;
-    const toGeneration = input.replyTo !== undefined ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
-    const msg: MarkedMessage = {
+    const bound = input.replyTo !== undefined && !toButlerBox && !moved;
+    const toDispatch = bound ? targetDispatch : stepSender ? undefined : freshDispatch;
+    const toGeneration = bound ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
+    const msg: Message = {
       id, from: actor.address, to: target, text: input.text, at, read: false, status: 'pending',
       ...(input.by && { by: input.by }), ...(input.ref && { ref: input.ref }), ...(input.options && { options: input.options }),
       ...(scope && { hub: scope.hub, project: scope.project, scope }),
@@ -700,7 +713,6 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       ...(step !== undefined && { step }),
       ...(toDispatch && { toDispatch }),
       ...(toGeneration !== undefined && { toGeneration }),
-      ...(ticketButler && { fromTicketButler: true }),
     };
     if (!save(msg)) {
       const state = messageState(target, id);
@@ -852,22 +864,24 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     });
   }
 
+  /** A ticket's end: letters its members never got go back to their senders as failed, and its open questions need no answer. */
   async function expireTicket(scope: Project, wi: string, reason = 'ticket-ended') {
+    const box = butlerAddress(scope);
     for (const { address } of store.pending()) {
       await serialized(address, async () => {
         for (const message of store.inbox(address)) {
           if (message.notice || message.source === 'system') continue;
           if (store.status(address, message.id)?.state !== 'pending') continue;
           if (message.hub !== undefined && message.project !== undefined && !sameProject({ hub: message.hub, project: message.project }, scope)) continue;
-          const member = memberOf(address);
-          if (member?.wi !== wi && !(ticketSender(address) && (message.workItem ?? message.ref?.wi) === wi)) continue;
+          if (address === box ? message.read || ticketOf(message) !== wi : (memberOf(address)?.wi ?? butlerTicketOf(address)) !== wi) continue;
           await fail(address, message, reason);
         }
       });
     }
+    for (const question of await questions(scope, wi)) mark('owner', question.id);
   }
 
-  return { for: bind, resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local,
+  return { for: bind, resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)),
     poll: (scope: Project) => remote.poll(scope, async msg => { await receive(msg); }) };

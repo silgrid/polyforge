@@ -86,7 +86,8 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
           ...(body.options ? { options: body.options as Content['options'] } : {}), scope });
         return { id: sent.id };
       }
-      return calls.send(address, body.to as Address, body as Content);
+      const content = body as Content;
+      return calls.send(address, body.to as Address, p.wi && !content.ref?.wi ? { ...content, ref: { ...content.ref, wi: p.wi } } : content);
     });
     bind(op('socket', 'GET /msg/inbox', ['user', 'butler']), (p, _, query) => inbox(p, query));
     function ack(p: Caller, { id, reply }: Data) {
