@@ -27,7 +27,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 export type PolyforgeExtras = {
   /** The 工作空间 tab this page hosts while it shows (ui/workspace's, cross-domain here). */
   workspacesTab?: (input: { props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void; navigate: Navigate;
-    section?: string }) => ReactNode;
+    section?: string; projects: ProjectList }) => ReactNode;
   /** 「版本与升级」 under an AIHub's details (the desktop's SSH bridge, AihubUpgrade.tsx). */
   versionSection?: (input: { server: string | undefined; admin: boolean }) => ReactNode;
   /** A Cell's butler panel under its details (the desktop's butler-client). */
