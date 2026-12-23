@@ -239,7 +239,7 @@ function androidSnapshotRoot(source, work) {
   return names.length === 1 && statSync(join(tree, names[0])).isDirectory() ? join(tree, names[0]) : tree;
 }
 
-/** Content digest of an Android APK's source snapshot (every file and mode, AAR included) plus its signing certificate. */
+/** Content digest of an Android APK's source snapshot (file contents and executable bits only, AAR included) plus its signing certificate. */
 export function androidDigest(apk, source) {
   const work = mkdtempSync(join(tmpdir(), 'pf-digest-android-'));
   try {

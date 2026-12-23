@@ -24,15 +24,16 @@ function fakeEngine(replies: Record<string, { status: number; body: unknown }>):
 
 function cliOf(engine: EngineTransport, stdin = '') {
   let out = '';
+  const timeouts: (number | undefined)[] = [];
   const cli = {
-    bindProject() {}, bindRef() {}, engine: async () => engine,
+    bindProject() {}, bindRef() {}, engine: async (timeoutMs?: number) => { timeouts.push(timeoutMs); return engine; },
     json: false,
     stdout: { write: (s: string | Uint8Array) => ((out += String(s)), true) },
     stderr: { write: () => true },
     stdin: { readAll: () => Buffer.from(stdin) },
     cwd: '/',
   } as unknown as CliContext;
-  return { cli, out: () => out };
+  return { cli, out: () => out, timeouts };
 }
 
 const record = (result: string) => ({ record: { env: 'dev', project: 'p', commit: 'c'.repeat(40), result, detail: `deploy ${result}`, log: '/data/envs/logs/x.log', started_at: '', ended_at: 'now' }, log_tail: 'deploying with [masked credential]\n', evidence: '' });
@@ -77,4 +78,22 @@ test('ops envs deploy: the outcome printed; a run that did not pass exits 1', T,
   await assert.rejects(opsEnvs(cliOf(bad).cli, ['deploy', 'dev']), (err) => err instanceof ExitStatus && err.code === 1);
   const missing = fakeEngine({ 'POST /ops/envs/deploy': { status: 409, body: { code: 'DAEMON-409', detail: 'env dev: missing credential DEPLOY_TOKEN (set with pf ops envs credential set dev <NAME>, the value on stdin)' } } });
   await assert.rejects(opsEnvs(cliOf(missing).cli, ['deploy', 'dev']), /DAEMON-409: env dev: missing credential DEPLOY_TOKEN/);
+});
+
+test('ops envs deploy: the engine call covers deploy plus health with a margin; the other actions keep the default timeout', T, async () => {
+  const row = { name: 'dev', repo: 'app', kind: 'personal', problems: [], warnings: [], vars: [], credentials: [], last: null };
+  const e = fakeEngine({
+    'POST /ops/envs/deploy': { status: 200, body: record('ok') },
+    'POST /ops/envs/set': { status: 200, body: { detail: 'variable OUT_DIR of p/dev set on this host' } },
+    'GET /ops/envs': { status: 200, body: { project: 'p', envs: [row] } },
+    'GET /ops/envs/show': { status: 200, body: { project: 'p', env: row } },
+  });
+  const deploy = cliOf(e);
+  await opsEnvs(deploy.cli, ['deploy', 'dev']);
+  assert.deepEqual(deploy.timeouts, [2895 * 60_000]);
+  for (const args of [['--project', 'p'], ['show', 'dev'], ['set', 'dev', 'OUT_DIR=/srv']]) {
+    const c = cliOf(e);
+    await opsEnvs(c.cli, args);
+    assert.deepEqual(c.timeouts, [undefined], args.join(' '));
+  }
 });

@@ -1188,6 +1188,7 @@ ok 'pf-channel-ssh 强制命令：允许清单与拒绝清单' bash "$HERE/chann
 ok 'envelope.mjs 单元测试（lib/envelope.mjs）' node --test "$HERE/envelope.test.mjs"
 ok 'native-envelope.mjs 单元测试（dev/rc/release 组合、tar 摘要与 stage 引用）' node --test "$HERE/native-envelope.test.mjs"
 ok 'content-digest.mjs 单元测试（主机/客户端/Mac 规范化、Mach-O 去签名与 CLI）' node --test "$HERE/content-digest.test.mjs"
+ok 'docker-restore：假 docker 核对六种基线情况（构建器重启不报错，其余仍报错）' bash "$HERE/docker-restore-test.sh"
 ok 'stage.mjs：bundle-envelope 原样上传、组件进 blobs、site builder 用本次 mac 信封生成主页；site 子命令只上传变了的主页文件；aihub/<arch> 带部署包（含拒绝情形）' \
   bash "$HERE/channel/stage-test.sh"
 ok '门 2 的共享 AIHub 检查：存档、部署包、镜像 ID、manifest digest，镜像里与同次 Bundle 内置的 aihub 同一份字节（trust-chain.py --upload）' \

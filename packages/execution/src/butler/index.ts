@@ -192,7 +192,8 @@ export function projectButler(options: ButlerOptions) {
       }
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
-        const data = { wi, reason: judgement.reason };
+        const reason = judgement.claim ? (autoStart ? 'the ticket has not started yet' : 'auto_run is off') : judgement.reason;
+        const data = { wi, reason };
         bus.publish(wiTopic, 'wi.held', data);
         wake(`held:${wi}`, { kind: 'wi.held', wi, data });
       }
