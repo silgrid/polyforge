@@ -1,8 +1,8 @@
 /* 设置 › Harness › 子代理 › 可用类型 (SettingsSubagentTypes.tsx): each type a row in the section card, the
    client's theme colours. */
-.pf-subagent-types { display: grid; gap: 8px; }
+.pf-subagent-types { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .pf-subagent-type-file code { font-size: calc(12px * var(--pf-ui-scale, 1)); word-break: break-all; }
-.pf-subagent-types-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
+.pf-subagent-types-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .pf-subagent-types-list > li + li { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .pf-subagent-type { display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; padding: 8px 0; }
 .pf-subagent-type-main { min-width: 0; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; }
