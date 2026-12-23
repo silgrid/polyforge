@@ -28,7 +28,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
 | G1 | CLI 金样回放（`apps/pf/test/replay/run.ts`）、Go `TestAihubClientVectorsAreCurrent`（跑到 0 个算失败） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh` 全量（netns，开发入口）、要联网的两例另跑 | 整棵树相同 |
-| G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（`test/suites/kill9.d/`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片按本门禁早前实测的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（`entry.d` 同一接法） | 去掉 docs、tools/release、apps/android、apps/ios |
+| G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（`test/suites/kill9.d/`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（`entry.d` 同一接法） | 去掉 docs、tools/release、apps/android、apps/ios |
 | G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`）、跨版本兼容（`lib/compat.mjs`） | 每次 |
 | G6 | 六身份可达性表和正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
 | G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 11 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有全部 typecheck、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（临时配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
