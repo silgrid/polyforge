@@ -393,7 +393,7 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
           onClick={() => pick('models', { harness: item.id })}>
           <span>{item.name}</span>{item.note && <span id={noteId} className="pf-menu-note">{item.note}</span>}
         </button>;
-      })}
+      }))}
       {fold('AIHub', <>
         {menuData.hubs.length === 0 && <button type="button" data-settings-page="cells"
           aria-current={!at.menu && activePage === 'cells' ? 'page' : undefined} onClick={() => pick('cells')}>连接</button>}
@@ -431,7 +431,7 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
         })}
         <button type="button" className="pf-menu-add" data-settings-page="cells" disabled={!menuData.canAddCell}
           aria-current={at.menu === 'add-cell' ? 'page' : undefined}
-          onClick={() => pick('cells', { cell: target.cell ?? firstHub }, 'add-cell')}>添加 AIHub</button>
+          onClick={() => pick('cells', { cell: target.cell ?? firstHub, project: undefined }, 'add-cell')}>添加 AIHub</button>
       </>)}
       {fold('工作空间', <>
         {menuData.workspaces.filter(item => !item.disabled).map(item =>

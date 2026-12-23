@@ -178,3 +178,23 @@ test('two administered AIHubs keep the one picked through its 详情 and 用户 
   await aihubTab(page, '用户').click();
   await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
 });
+
+test('from a project page, adding an AIHub and cancelling leaves its details and 用户 tab reachable', async ({ page }) => {
+  const withProject = { ...admin, projects: [{ name: 'polyforge', members: [['usr_root', 'maintainer']], repos: [] }] };
+  await signIn(page, [writer, withProject]);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '连接');
+  await aihubRow(page, 'team').click();
+  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '用户']);
+  await settings(page).getByRole('group', { name: 'AIHub team 的项目', exact: true }).getByRole('button', { name: /^polyforge/ }).click();
+  await expect(settings(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+  await settings(page).getByRole('button', { name: '添加 AIHub', exact: true }).click();
+  const form = settings(page).getByRole('group', { name: '添加 AIHub', exact: true });
+  await form.getByRole('textbox', { name: 'AIHub ID', exact: true }).fill('cancel-me');
+  await page.keyboard.press('Escape');
+  await expect(form).toHaveCount(0);
+  await expect(settings(page).getByRole('heading', { name: /^AIHub team/, level: 2 })).toBeVisible();
+  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '用户']);
+  await aihubTab(page, '用户').click();
+  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+});
