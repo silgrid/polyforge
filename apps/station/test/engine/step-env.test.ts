@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatLane } from '@polyforge/workflow';
@@ -54,8 +54,10 @@ api_key = "fixture"
 name = "ws"
 project.demo.hub = "default"
 `, { mode: 0o600 });
+  // A starting station kills every process on the host that carries its machine id and one of its tickets, so a step
+  // that really runs needs a machine id no other test's station has.
   const launch = parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'), '--workflows-dir', factory,
-    '--git-remote-base', remote, '--server', hub.url, '--api-key', 'fixture', '--machine-id', 'fixture',
+    '--git-remote-base', remote, '--server', hub.url, '--api-key', 'fixture', '--machine-id', basename(root),
     '--heartbeat-every', '0', '--pi-bin', script]);
   const env = { HOME: home, PATH: process.env.PATH,
     POLYFORGE_DATA_DIR: join(state, 'engine'), POLYFORGE_CONFIG_DIR: join(state, 'config') };
