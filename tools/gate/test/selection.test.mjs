@@ -98,6 +98,7 @@ test('only green units with matching transitive trees, shared inputs and toolcha
       : > "$GATE_OUT/groups"
       echo tools > "$GATE_OUT/tools"
       gate_run_item G8 unit-packages items netns "$(cut -f6 "$GATE_TABLE" | grep 'bash tools/test-unit.sh ')"
+      gate_merge_results
       gate_record_write "$REC" "$GATE_OUT/tools" "$GATE_OUT/codes.tsv" "$GATE_OUT/groups" "$GATE_OUT" 0`,
     { GATE_TABLE: join(cwd, 'tools/gate/groups.tsv'), GATE_OUT: dir, GATE_RECORDS: records, REC: record,
       GATE_REUSE: '1', GATE_TOOLS: 'node-1', TEST_UNIT_SERIAL: '1', ...options });

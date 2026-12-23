@@ -1,5 +1,6 @@
-# groups.tsv: the local gate's groups and items; tools/gate/gate.sh runs them in this order (prep first, always).
-# Tab-separated; # starts a comment line. Two kinds of row:
+# groups.tsv: the local gate's groups, items and plan; tools/gate/gate.sh validates the plan, runs the queue rows
+# first and then the lanes, and records groups and items in the order of their group and item rows.
+# Tab-separated; # starts a comment line. Four kinds of row:
 #   group  NAME   REUSE  WHEN
 #     REUSE  never: runs every time; tree: an earlier passing run's result is taken when the tracked tree, this
 #            group's rows and the toolchain are the same; tree-except:<ERE>: the same, the paths the ERE matches left
@@ -9,6 +10,11 @@
 #     KIND       cmd: one item, the command's exit code; items: the command writes its own items into $GATE_ITEMS
 #     ISOLATION  host, or netns (a network namespace with only lo); either way the signing key is unreadable
 #     COMMAND    sh -c in the repository root; GATE_NODE, GATE_BIN, GATE_OUT, GATE_BASE, GATE_REPO are set (README.md)
+#   queue  NAME   MEMBERS
+#   lane   NAME   MEMBERS
+#     MEMBERS    space-separated groups or GROUP.ITEM; queue rows run serially first, in table and member order;
+#                each lane runs in parallel with the others, members serially in the listed order. Every group and
+#                item must appear exactly once across all queue and lane rows (gate_plan_validate, schedule.test.mjs).
 group	prep	never	always
 item	prep	npm	cmd	host	npm ci --prefer-offline --no-audit --no-fund
 item	prep	bins	cmd	host	bash tools/gate/lib/bins.sh
@@ -56,3 +62,9 @@ item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/te
 item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
 group	SC	never	manual
 item	SC	replay	cmd	host	"$GATE_NODE" --conditions=source tools/scenario/run.mjs --scenario all --times 3
+queue	before	prep Q G0 AU G1
+lane	g2	G2
+lane	g365	G3 G6 G5
+lane	g8	G8.verify G8.typecheck-all G8.unit-packages
+lane	g8-release	G8.release-selftest
+lane	scenario	SC

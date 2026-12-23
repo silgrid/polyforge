@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # gate.sh: the local gate, the repository's one full verification. It runs on the checkout it lives in (HEAD, clean):
-# the groups of tools/gate/groups.tsv in their order, a group whose fingerprint an earlier passing run of this host
-# already holds taken from that run's record. A full run writes one record, GATE_RECORDS/<commit>.txt (the release
-# kit's format: its verify step reuses the G8 checks of it per check), and signs a result of it with the release
-# signing key, GATE_RECORDS/<commit>.result (tools/gate/result.mjs). README.md says what each group runs.
+# the groups of tools/gate/groups.tsv, whose queue rows run first and serially and whose lane rows then run in
+# parallel; each item records its own exit code and the main process merges them in the table's order. A group whose
+# fingerprint an earlier passing run of this host already holds is taken from that run's record. A full run writes
+# one record, GATE_RECORDS/<commit>.txt (the release kit's format: its verify step reuses the G8 checks of it per
+# check), and signs a result of it with the release signing key, GATE_RECORDS/<commit>.result
+# (tools/gate/result.mjs). README.md says what each group runs.
 # Usage: gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
 #   --release   also the groups marked release (a result the release kit accepts must have them)
 #   --no-reuse  every group runs (and is recorded)
@@ -22,8 +24,10 @@ GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 . "$GATE/lib/groups.sh"
 # shellcheck source=lib/record.sh
 . "$GATE/lib/record.sh"
+trap 'gate_stop 130' INT
+trap 'gate_stop 143' TERM
 
-usage() { sed -n '2,14p' "$GATE/gate.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$GATE/gate.sh" >&2; exit 2; }
 release=0 reuse=1 base='' out='' only=''
 while (( $# )); do
   case $1 in
@@ -37,6 +41,7 @@ while (( $# )); do
   esac
 done
 cd "$REPO" || exit 2
+gate_plan_validate || exit 2
 commit=$(git rev-parse HEAD) || exit 2
 dirty=$(checkout_clean) || { echo "gate.sh: $dirty" >&2; exit 2; }
 if [[ -z $base ]]; then
@@ -78,24 +83,29 @@ export PATH
 mkdir -p "$GATE_BIN"
 codes=$out/codes.tsv grouplines=$out/groups.tsv
 : > "$codes"; : > "$grouplines"
+rm -rf -- "$out/results"; mkdir -p "$out/results"
 say "门禁 ${commit:0:12}（基准 ${base:0:12}）：prep ${groups[*]}；日志 $out"
 
-gate_run_group prep
+GATE_SELECTED[prep]=1
+gate_run_job gate_run_group prep
+GATE_DONE[prep]=1
 fp_tools=$(PLAYWRIGHT_BROWSERS_PATH=$release_browsers gate_fingerprint "$commit" "$REPO" | grep -v '^commit	')
 export GATE_RECORDS GATE_REUSE=$reuse GATE_TOOLS=$fp_tools
 if (( ! reuse )); then export VERIFY_REUSE=0; fi
 for g in "${groups[@]}"; do
+  GATE_SELECTED[$g]=1
   policy=$(gate_group_field "$g" reuse)
   fp=$(gate_group_fingerprint "$g" "$fp_tools")
+  GATE_GROUP_FP[$g]=$fp
   if [[ $reuse == 1 && $policy != never ]] && from=$(gate_reuse_find "$g" "$fp"); then
-    gate_reuse_apply "$g" "$from"
-    printf '%s\t%s\t%s\n' "$g" "$fp" "$from" >> "$grouplines"
+    GATE_REUSE_FROM[$g]=$from
+    gate_reuse_stage "$g" "$from"
     say "$g 复用自 $(basename "$from" .txt | cut -c1-12)（指纹相同）"
-  else
-    gate_run_group "$g"
-    printf '%s\t%s\trun\n' "$g" "$fp" >> "$grouplines"
   fi
 done
+gate_run_plan
+gate_merge_results
+gate_group_lines_write >> "$grouplines"
 
 if [[ $(git rev-parse HEAD) != "$commit" ]] || ! checkout_clean > /dev/null; then
   echo "gate.sh: HEAD or the tree changed during the run: no record" >&2
