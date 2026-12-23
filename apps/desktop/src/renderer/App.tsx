@@ -342,7 +342,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onOpenModelSettings={configureWorkspace}
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}
             label={`${row.project} 的管家会话`} showLocation={false} session={butler}
-            emptyNote="这是新会话，还没有事件。管家还没有收到事件；收到第一个事件时，手册会随事件一起发给它。"
+            emptyNote="这是新会话，还没有事件；收到第一个事件时，手册会随事件一起发给它。"
             composer={composers?.sessions.get(butler.id) ?? emptyComposer}
             updateComposer={update => updateSessionComposer(connection.key, butler.id, update)}
             sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}

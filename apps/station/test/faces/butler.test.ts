@@ -171,15 +171,11 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(liveRow.ticket.wi, 'wi_ticket');
   assert.equal(liveRow.ticket.state, 'starting');
   assert.equal(liveRow.ended.length, 0);
-  const pastSession = (generation: number, harness: 'pi' | 'claude', model: { id: string; provider?: string }, text?: string) => {
+  const pastSession = (generation: number, harness: 'pi' | 'claude', model: { id: string; provider?: string }, firstMessage?: string) => {
     const session = services.sessions.store.create(harness, root, { requested: { model } },
       { kind: 'butler', butler: { cell: 'default', project: 'alpha', generation, book: 'd'.repeat(64) } });
     session.createdAt = generation * 1000;
-    services.sessions.store.update(session, { archived: true });
-    if (text !== undefined) {
-      writeFileSync(join(state, 'sessions', session.id, 'history.jsonl'),
-        `${JSON.stringify({ id: `h-${generation}`, message: { role: 'user', content: [{ type: 'text', text }] } })}\n`);
-    }
+    services.sessions.store.update(session, { archived: true, ...(firstMessage !== undefined && { firstMessage }) });
     return session;
   };
   const newest = pastSession(41, 'claude', { id: 'claude-opus-5-5' }, 'newest');

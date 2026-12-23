@@ -12,7 +12,7 @@ export function projectButlerSessions(store: StationServices['sessions']['store'
   for (const session of store.sessions.values()) {
     const key = session.butler;
     if (session.kind !== 'butler' || !key || key.cell !== cell || key.project !== project || key.wi !== undefined) continue;
-    if (session.id !== current && store.history(session.id, 1).entryIds.length === 0) continue;
+    if (session.id !== current && !session.firstMessage) continue;
     const model = session.requested?.model;
     rows.push({ generation: key.generation, sessionId: session.id, harness: session.harness,
       startedAt: new Date(session.createdAt).toISOString(),

@@ -515,7 +515,7 @@ test('an empty butler session explains that the handbook arrives with its first 
   const rows = [{ cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-empty', harness: 'pi', generation: 1, pending: [] }];
   await openPane(page, { rows, cards: [], analyses: [] }, 0);
   const session = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).locator('.butler-session');
-  await expect(session).toContainText('管家还没有收到事件；收到第一个事件时，手册会随事件一起发给它。');
+  await expect(session).toContainText('这是新会话，还没有事件；收到第一个事件时，手册会随事件一起发给它。');
   await expect(session.getByText('开启一段新对话。')).toHaveCount(0);
 });
 
@@ -573,14 +573,13 @@ test('新会话空白时写这是新会话还没有事件，看上一个会话�
   ];
   await openPane(page, { rows, cards: [], analyses: [] }, 0);
   const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
-  await expect(butler.locator('.butler-session')).toContainText('这是新会话，还没有事件');
-  await expect(butler.locator('.butler-session')).toContainText('管家还没有收到事件；收到第一个事件时，手册会随事件一起发给它。');
+  await expect(butler.locator('.butler-session')).toContainText('这是新会话，还没有事件；收到第一个事件时，手册会随事件一起发给它。');
   if (process.env.RUN_PANE_SHOTS) await shot(page, info, 'desktop-butler-empty');
   await butler.getByRole('button', { name: '看上一个会话' }).click();
   await expect(butler.getByText('第 1 个会话 · 只读', { exact: true })).toBeVisible();
   await expect(butler.getByText('第 1 个会话的记录')).toBeVisible();
   await butler.getByRole('button', { name: '回到当前会话' }).click();
-  await expect(butler.locator('.butler-session')).toContainText('这是新会话，还没有事件');
+  await expect(butler.locator('.butler-session')).toContainText('这是新会话，还没有事件；收到第一个事件时，手册会随事件一起发给它。');
   const tabs = pane(page).getByRole('tablist', { name: '项目管家' });
   await tabs.getByRole('tab', { name: /^sandbox/ }).click();
   const sandbox = pane(page).getByRole('tabpanel', { name: 'sandbox 的管家' });

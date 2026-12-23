@@ -359,7 +359,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
                 </div>}
                 <div className="butler-session">
                   {pastSession ? <>
-                    <p className="run-muted"><span>第 {pastSession.generation} 个会话 · 只读</span>{' '}
+                    <p className="run-muted butler-past-note"><span>第 {pastSession.generation} 个会话 · 只读</span>{' '}
                       <button type="button" className="run-link" onClick={() => setPast(undefined)}>回到当前会话</button></p>
                     {renderStep(pastSession.sessionId)}
                   </> : active.sessionId && connectionKey ? <ButlerChat key={`${rowKey(active)}:${active.sessionId}`} transport={transport}
