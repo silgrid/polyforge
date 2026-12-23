@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { git, names } from '../../src/taskrepo/index.ts';
+import { cloneRepo, git, names } from '../../src/taskrepo/index.ts';
 
 // TestNamesAreTheRepoDirectories: every directory under repos/ not starting
 // with a dot, sorted; a file or a missing directory is none.
@@ -21,6 +21,22 @@ test('TestNamesAreTheRepoDirectories', { timeout: 10_000 }, async (t) => {
   assert.deepEqual(await names(dir), ['a', 'b'], 'Names');
   // Go answers nil; the TS surface answers [] (interface.md §2)
   assert.deepEqual(await names(path.join(dir, 'none')), [], 'a missing directory');
+});
+
+test('a clone that fails late removes its own path, not the clone made since', async t => {
+  const repos = path.join(tempDir(t), 'repos');
+  const late = Promise.withResolvers<void>();
+  const clone = (wait?: Promise<void>) => cloneRepo(repos, 'app', 'source', async (_, ...args) => {
+    const target = args.at(-1)!;
+    fs.mkdirSync(path.join(target, '.git'), { recursive: true });
+    await wait;
+    if (wait) { fs.rmSync(target, { recursive: true }); throw new Error('cut'); }
+  });
+  const first = clone(late.promise);
+  await clone();
+  late.resolve();
+  await assert.rejects(first, /cut/);
+  assert.deepEqual(fs.readdirSync(path.join(repos, 'app')), ['.git']);
 });
 
 const gitMissing = spawnSync('git', ['--version']).status !== 0;

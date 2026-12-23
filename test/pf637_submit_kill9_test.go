@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -123,7 +124,8 @@ func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) {
 	onlyTicketButlers(t, d, holder, wi)
 }
 
-// A host that dies with its git leaves half a clone; the restart makes the clone again on the same claim.
+// A killed host leaves half a clone and the git that was making it. The restart clones again on the same claim, and that
+// git failing later takes nothing from the step at work.
 func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) {
 	source := filepath.Join(t.TempDir(), "app")
 	gitRun(t, "", "init", "-q", "-b", "main", source)
@@ -134,22 +136,33 @@ func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) {
 	var silent atomic.Bool
 	silent.Store(true)
 	asked := make(chan struct{})
+	cut := make(chan struct{})
 	var once sync.Once
 	files := http.FileServer(http.Dir(filepath.Dir(bare)))
 	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if silent.Load() {
 			once.Do(func() { close(asked) })
-			<-r.Context().Done()
-			return
+			select {
+			case <-r.Context().Done():
+			case <-cut:
+			}
+			panic(http.ErrAbortHandler)
 		}
 		files.ServeHTTP(w, r)
 	}))
 	t.Cleanup(remote.Close)
 
+	drop := sync.OnceFunc(func() { close(cut) })
+	t.Cleanup(drop)
+
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.URL + "/app.git"}})
 	hub, claims := claimRecorder(t, inst)
-	wi := inst.newWI(t, "pf637: killed during the clone", envelopeVehicle(), nil)
-	prepareSessionPlan(t, inst, wi)
+	wi := inst.newWI(t, "pf637: killed during the clone", nil, nil)
+	hold := t.TempDir()
+	fix := holdAction("fix", hold)
+	fix["run"] = append([]string{"cd repos/app && echo committed > work.txt && git add work.txt && " +
+		"git -c user.name=fixture -c user.email=fixture@invalid commit -qm work && echo unpublished > draft.txt"}, fix["run"].([]string)...)
+	hostSessionPlan(t, inst, wi, []map[string]any{fix, w222Env("review")})
 	t.Cleanup(func() { killOrphans(wi) })
 	d := newSessionDaemon(t, inst, optServerURL(hub))
 	d.start()
@@ -159,20 +172,39 @@ func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) {
 	case <-time.After(60 * time.Second):
 		t.Fatal("the clone never reached its remote")
 	}
+	if claims(wi) != 1 || claimIntent(t, d, wi) == "" {
+		t.Fatalf("want the ticket claimed before the kill, got %d claims", claims(wi))
+	}
 	gits := gitDescendants(d.cmd.Process.Pid)
+	t.Cleanup(func() {
+		for _, pid := range gits {
+			_ = syscall.Kill(pid, syscall.SIGKILL)
+		}
+	})
+	// Not through crash alone: it waits for these.
 	if err := d.cmd.Process.Kill(); err != nil {
 		t.Fatal(err)
 	}
-	for _, pid := range gits {
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
 	d.crash()
-	if _, err := os.Stat(filepath.Join(submitCapsule(d, wi), "repos", "app", ".git")); err != nil || boundaryStatus(t, submitCapsule(d, wi)) != "" {
-		t.Fatalf("want half a clone and no run: %v", err)
+	repos := filepath.Join(submitCapsule(d, wi), "repos")
+	if half, err := os.ReadDir(repos); err != nil || len(half) != 1 || boundaryStatus(t, submitCapsule(d, wi)) != "" {
+		t.Fatalf("want half a clone and no run: %v %v", half, err)
 	}
 
 	silent.Store(false)
 	d = restartSameDaemon(t, d, "clone-restart.log")
+	waitHeld(t, hold, 60*time.Second)
+	if len(gits) == 0 || !slices.ContainsFunc(gits, v26bAlive) {
+		t.Fatalf("the killed host's git %v did not outlive it", gits)
+	}
+	drop()
+	waitUntil(t, 30*time.Second, "the old git to give up", func() bool { return !slices.ContainsFunc(gits, v26bAlive) })
+	for name, want := range map[string]string{"work.txt": "committed\n", "draft.txt": "unpublished\n"} {
+		if raw, err := os.ReadFile(filepath.Join(repos, "app", name)); err != nil || string(raw) != want {
+			t.Fatalf("the step's %s after the old git gave up: %q %v", name, raw, err)
+		}
+	}
+	releaseHold(t, hold)
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	wantOneRun(t, d, wi)
 	onlyTicketButlers(t, d, wi)

@@ -3,6 +3,7 @@
 package test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,7 +22,11 @@ func TestAutoPull(t *testing.T) {
 	// Auto-run is off and nobody submitted them: discovery finds the three and starts none.
 	d.stop()
 	d.start()
-	time.Sleep(8 * time.Second)
+	waitUntil(t, 60*time.Second, "the station to see the three ready", func() bool {
+		seen := readyWakes(t, d)
+		return !slices.ContainsFunc(members, func(wi string) bool { return seen[wi] == 0 })
+	})
+	time.Sleep(2 * time.Second)
 	if st := d.status(t); st.Auto || len(st.Jobs) != 0 || st.Queue.Pending != 0 {
 		t.Fatalf("the station claimed or says auto without a pull: %+v", st)
 	}
@@ -77,8 +82,8 @@ func TestAutoPull(t *testing.T) {
 	inst.pfExit(t, 1, d.sock, "ops", "auto", "off")
 }
 
-// An automatic claim starts from one discovery, never an explicit submission.
-func checkReadyWake(t *testing.T, d *v1Daemon, members []string) {
+// readyWakes counts how often this station found each ticket ready; nobody may have submitted one.
+func readyWakes(t *testing.T, d *v1Daemon) map[string]int {
 	t.Helper()
 	ready := make(map[string]int)
 	for _, event := range recoveryEvents(t, d, "wi/default/"+v1Project) {
@@ -89,6 +94,13 @@ func checkReadyWake(t *testing.T, d *v1Daemon, members []string) {
 			t.Fatalf("unexpected submit during automatic discovery: %s", event.Data.WI)
 		}
 	}
+	return ready
+}
+
+// An automatic claim starts from one discovery, never an explicit submission.
+func checkReadyWake(t *testing.T, d *v1Daemon, members []string) {
+	t.Helper()
+	ready := readyWakes(t, d)
 	for _, wi := range members {
 		if ready[wi] != 1 {
 			t.Errorf("%s: expected one automatic discovery, got %v", wi, ready)

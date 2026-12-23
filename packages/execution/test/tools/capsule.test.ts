@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { Guard, Slots } from '../../src/guard/index.ts';
 import { runTools } from '../../src/tools/index.ts';
@@ -234,8 +234,10 @@ test('claim retries a failed clone without opening a new ledger', async t => {
 test('a start clears a half clone, but never the repositories of a run that was opened', async t => {
   const { station } = fixture(t);
   const a = station('a');
-  mkdirSync(join(a.repo, '.git'), { recursive: true });
+  const repos = dirname(a.repo);
+  for (const half of [a.repo, join(repos, '.r-cut')]) mkdirSync(join(half, '.git'), { recursive: true });
   await a.start();
+  assert.deepEqual(readdirSync(repos), [basename(a.repo)]);
   const work = join(a.repo, 'work');
   writeFileSync(work, 'unpublished');
   // Only the ledger says so: neither the frozen claim nor a recovered guard is there to stop this start.
