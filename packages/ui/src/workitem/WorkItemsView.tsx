@@ -106,8 +106,7 @@ function hostView(labels: readonly string[]): string {
   return statusChoices.filter(choice => labels.includes(choice.label)).map(choice => choice.value).join(',');
 }
 /** A work item row's host display status; a task row only has its own status. */
-const rowStatus = (row: WorkRow, task: boolean) => task ? row.status
-  : (row as WorkRow & { displayStatus?: string }).displayStatus ?? row.status;
+const rowStatus = (row: WorkRow, task: boolean) => task ? row.status : row.displayStatus ?? row.status;
 /** The status dropdown's closed face (owner 2026-12-02): 状态 when all are selected, 进行中, the one label, or how many. */
 function statusSummary(labels: readonly string[]) {
   if (allSelected(labels)) return '状态';
