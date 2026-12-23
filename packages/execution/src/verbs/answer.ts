@@ -255,7 +255,7 @@ async function resumePausedHere(ctx: AnswerCtx, id: string, name: string): Promi
 }
 
 /** Go openParkDoor: a park's door with the caller's key — resume-parked to ready at aihub (the lost work given up when asked), or clean_pause cleared. */
-async function openParkDoor(ctx: AnswerCtx, wi: string, park: string, acceptLostWork: boolean): Promise<void> {
+export async function openParkDoor(ctx: Pick<AnswerCtx, 'hub'>, wi: string, park: string, acceptLostWork: boolean): Promise<void> {
   if (park === wistatus.StatusParked) {
     await parkedDoor(ctx, wi, wi, acceptLostWork);
     return;
@@ -342,7 +342,7 @@ async function resumeParkedWorkItem(ctx: AnswerCtx, id: string, name: string, ac
  * parkedDoor: the hub's resume-parked door (to ready) with the human's own key (reporter / maintainer / admin is
  * checked against the caller). With acceptLostWork a parked seal the hub's answer still carries is an error.
  */
-async function parkedDoor(ctx: AnswerCtx, id: string, name: string, acceptLostWork: boolean): Promise<void> {
+async function parkedDoor(ctx: Pick<AnswerCtx, 'hub'>, id: string, name: string, acceptLostWork: boolean): Promise<void> {
   const door = await ctx.hub.resumeParkedWorkItem(id, acceptLostWork ? { to: wistatus.StatusReady, accept_lost_work: true } : { to: wistatus.StatusReady });
   if (!acceptLostWork) return;
   const attrs = objectOf(door)?.attrs;

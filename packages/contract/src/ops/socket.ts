@@ -32,7 +32,7 @@ export const socket = {
   postOpsEnvsSet: op('socket', 'POST /ops/envs/set', user),
   postOpsEnvsCredential: op('socket', 'POST /ops/envs/credential', user),
   postOpsEnvsDeploy: op('socket', 'POST /ops/envs/deploy', user),
-  postJobsAnswer: op('socket', 'POST /jobs/{wi}/answer', owner),
+  postJobsAnswer: op('socket', 'POST /jobs/{wi}/answer', user),
   postJobsClaim: op('socket', 'POST /jobs/{wi}/claim', user),
   postJobsAdopt: op('socket', 'POST /jobs/{wi}/adopt', user),
   postJobsResumePaused: op('socket', 'POST /jobs/{wi}/resume-paused', user),

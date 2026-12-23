@@ -23,7 +23,7 @@ test('GET /aihub/api/v1/fleet/live: a step or task token is refused on the proxy
     return r.routes();
   })();
   const proxy = rows.find((x) => x.scope === 'host' && x.path === '/aihub/{path...}');
-  assert.ok(proxy && !proxy.userOnly, 'the proxy also serves authenticated project butlers');
+  assert.ok(proxy && !proxy.userOnly, 'the proxy also serves authenticated ticket butlers');
   const reg = new TokenRegistry();
   const decide = (auth: string | undefined): string => {
     let id: Identity;

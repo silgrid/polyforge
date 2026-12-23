@@ -116,7 +116,7 @@ test('the workspace inventory and the execution clone share a local origin, not 
   const input = { wi, repo: checkout, head, base: checkout.base };
   await forge.publish(input);
   assert.equal(git(source, 'rev-parse', checkout.branch), head);
-  const commit = await forge.merge(input);
+  const { commit } = await forge.merge(input);
   assert.equal(git(source, 'rev-parse', 'main'), commit);
   assert.equal(git(source, 'rev-parse', 'main^2'), head);
   assert.equal(git(checkout.dir, 'rev-parse', 'HEAD'), head);

@@ -107,7 +107,7 @@ hub = "default"
             body = laneBody(row.method, row.path);
             if (row.path.includes('{id}')) params = { id: copyId };
           } else {
-            body = { to, text: 'fixture', name: 'sample', target: 'copy', files, version: 1 };
+            body = { to, text: 'fixture', ref: { wi: 'w' }, aboutWi: 'w', name: 'sample', target: 'copy', files, version: 1 };
           }
           if ((row.path === '/msg/ack' && (kind === 'host' || kind === 'butler')) ||
               (row.path === '/api/inbox/ack' && (kind === 'host' || kind === 'device'))) {

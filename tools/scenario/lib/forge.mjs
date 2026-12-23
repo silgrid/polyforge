@@ -15,9 +15,9 @@ export function localForge({ repo: source, env }) {
       return repo.branch;
     },
     async merge({ repo, head, base, wi }) {
-      if (published(repo) !== head || git('rev-parse', 'main') !== base) return null;
+      if (published(repo) !== head || git('rev-parse', 'main') !== base) return { commit: null };
       git('merge', '-q', '--no-ff', '-m', `Land ${wi}`, head);
-      return git('rev-parse', 'main');
+      return { commit: git('rev-parse', 'main') };
     },
     async record({ wi }, commit) { git('update-ref', `refs/landed/${wi}`, commit); },
     async clean({ repo }) { git('update-ref', '-d', `refs/heads/${repo.branch}`); },

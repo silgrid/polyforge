@@ -10,7 +10,7 @@ import { scenario } from '../src/faces/scenario.ts';
 
 const scope = { hub: 'local', project: 'fixture' };
 const user = { kind: 'user' } as const;
-const step = { kind: 'step', session: 'session-one' } as const;
+const step = { kind: 'step', session: 'session-one', wi: 'wi_a' } as const;
 const butler = { kind: 'butler' } as const;
 const device = { kind: 'device' } as const;
 const send = 'socket POST /msg/send';
@@ -30,6 +30,7 @@ test('mailbox delivery, owner reads and acknowledgements share the page event bu
   const [message] = await service.for(butler, scope).inbox(to);
   assert.equal(message.from, 'session:session-one');
   assert.equal(message.text, question.text);
+  assert.equal(message.ref?.wi, 'wi_a');
   await assert.rejects(face.call(step, send, { body: { ...question, to: 'owner' } }), { code: 'AUTH-403' });
   await assert.rejects(face.call(step, send, { body: { ...question, to: 'butler:local/other' } }), { code: 'AUTH-403' });
   await assert.rejects(face.call(step, send, { body: { ...question, from: 'owner' } }), { code: 'AUTH-403' });

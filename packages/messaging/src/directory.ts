@@ -53,7 +53,7 @@ export type DirectoryButler = {
   cell: string;
   project: string;
   generation: number;
-  wi?: string;
+  wi: string;
   session?: string;
   state: string;
   harness?: string;
@@ -72,8 +72,6 @@ export interface Directory {
   list(actor: DirectoryActor, filter?: MemberFilter): Member[];
   resolve(actor: DirectoryActor, selector: string | MemberSelector | { to?: string; member?: string; channel?: string }): MemberResolution;
 }
-
-type Row = { member: Member; lookup: boolean };
 
 const cleanPath = (path: string) => normalize(path);
 const contains = (root: string, path: string) => {
@@ -146,12 +144,12 @@ function dedupeAddress(members: readonly Member[]): Member[] {
   return out;
 }
 
-function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
+function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[] {
   const mappings = input.mappings ?? [];
   const executions = input.executions ?? [];
   const sessions = input.sessions ?? [];
   const byId = new Map(sessions.map(session => [session.id, session]));
-  const rows: Row[] = [];
+  const rows: Member[] = [];
   const sessionWorkspace = (session: DirectorySession) => {
     if (session.workspace !== undefined) return cleanPath(session.workspace);
     return workspaceOf(session.cwd, mappings) ?? cleanPath(session.cwd);
@@ -173,7 +171,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
     return matches.size === 1 ? [...matches.values()][0] : undefined;
   };
 
-  const ticketRows: Row[] = [];
+  const ticketRows: Member[] = [];
   const stepSessions = new Set<string>();
   const openByProject = new Map<string, DirectoryExecution[]>();
   const openByTicket = new Map<string, DirectoryExecution>();
@@ -214,11 +212,11 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
         scope: { cell: execution.cell, project: execution.project, wi: execution.wi, anchor },
         ...(sessionId && { dispatch: { step, round: current ? execution.round ?? 0 : 0, session: sessionId } }),
       };
-      ticketRows.push({ member, lookup: false });
+      ticketRows.push(member);
       if (sessionId) stepSessions.add(sessionId);
     }
   }
-  const stepAddresses = new Set(ticketRows.filter(row => row.member.role === 'step').map(row => row.member.address));
+  const stepAddresses = new Set(ticketRows.map(row => row.address));
 
   for (const session of sessions) {
     if (session.nonSession || session.dispatch === 'step' || session.kind === 'butler' || session.kind === 'workflow' || session.butler) continue;
@@ -231,83 +229,57 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Row[] {
     const ws = sessionWorkspace(session);
     const project = projectForSession(session, ws);
     rows.push({
-      lookup: false,
-      member: {
-        address, role: 'session', channel: DefaultChannel,
-        ...(session.title && { title: session.title }),
-        workspace: ws, harness: session.harness,
-        ...(session.model && { model: session.model }),
-        state: session.state ?? (session.inFlight ? 'running' : 'idle'),
-        scope: { ...(project?.cell && { cell: project.cell }), ...(project?.project && { project: project.project }) },
-      },
+      address, role: 'session', channel: DefaultChannel,
+      ...(session.title && { title: session.title }),
+      workspace: ws, harness: session.harness,
+      ...(session.model && { model: session.model }),
+      state: session.state ?? (session.inFlight ? 'running' : 'idle'),
+      scope: { ...(project?.cell && { cell: project.cell }), ...(project?.project && { project: project.project }) },
     });
   }
 
   const butlerMap = new Map<string, { butler: DirectoryButler; session?: DirectorySession }>();
   for (const butler of input.butlers ?? []) {
     if (!Number.isSafeInteger(butler.generation) || butler.generation < 1) continue;
-    const wi = typeof butler.wi === 'string' && butler.wi !== '' ? butler.wi : undefined;
     const explicit = butler.session ? byId.get(butler.session) : undefined;
     const byKey = sessions.find(session => session.butler?.cell === butler.cell && session.butler?.project === butler.project &&
-      (session.butler?.wi ?? undefined) === wi &&
+      session.butler?.wi === butler.wi &&
       session.butler?.generation === butler.generation && (session.kind === 'butler' || session.butler !== undefined));
     const session = explicit ?? byKey;
-    const key = `${butler.cell}\0${butler.project}\0${wi ?? ''}`;
+    const key = `${butler.cell}\0${butler.project}\0${butler.wi}`;
     const existing = butlerMap.get(key);
     if (existing && existing.butler.generation >= butler.generation) continue;
-    butlerMap.set(key, { butler: wi === undefined ? butler : { ...butler, wi }, ...(session && { session }) });
+    butlerMap.set(key, { butler, ...(session && { session }) });
   }
   for (const [, { butler, session }] of butlerMap) {
     const mapping = mappingFor(mappings, butler.cell, butler.project);
-    if (mapping !== undefined && !mappingAvailable(mapping)) continue;
+    const execution = openByTicket.get(`${butler.cell}\0${butler.project}\0${butler.wi}`);
+    const anchor = runAnchor(execution?.ledger);
+    if (!execution || anchor === undefined) continue;
     const sessionId = butler.session ?? session?.id;
-    const ticketExecution = butler.wi !== undefined ? openByTicket.get(`${butler.cell}\0${butler.project}\0${butler.wi}`) : undefined;
-    const fixedButler = ticketExecution?.members?.butler ? (() => {
-      try { return canonicalAgentAddress(ticketExecution.members!.butler!); } catch { return undefined; }
-    })() : undefined;
-    if (!sessionId && !fixedButler) continue;
-    let address;
-    try { address = fixedButler ?? canonicalAgentAddress(sessionId!); } catch { continue; }
-    const workspace = mapping?.workspace ?? butler.workspace ?? session?.workspace ?? session?.cwd ?? '';
-    const harness = butler.harness ?? session?.harness ?? 'pi';
-    const model = butler.model ?? session?.model;
-    if (butler.wi !== undefined) {
-      const execution = ticketExecution;
-      const anchor = execution ? runAnchor(execution.ledger) : undefined;
-      if (!execution || anchor === undefined) continue;
-      rows.push({
-        lookup: false,
-        member: {
-          address, role: 'butler', channel: ticketChannel(butler.cell, butler.project, butler.wi, anchor), member: 'butler',
-          workspace: cleanPath(mapping?.workspace ?? execution.workspace ?? workspace),
-          harness,
-          ...(model && { model }),
-          state: butler.state, scope: { cell: butler.cell, project: butler.project, wi: butler.wi, anchor },
-          generation: butler.generation,
-        },
-      });
-      continue;
+    const fixedButler = execution.members?.butler;
+    let address: Member['address'] | undefined;
+    for (const id of [fixedButler, sessionId]) {
+      if (!id || address) continue;
+      try { address = canonicalAgentAddress(id); } catch { /* not a public address */ }
     }
+    if (!address) continue;
+    const model = butler.model ?? session?.model;
     rows.push({
-      lookup: true,
-      member: {
-        address, role: 'butler', channel: DefaultChannel, member: 'butler',
-        workspace: cleanPath(workspace), harness,
-        ...(model && { model }),
-        state: butler.state, scope: { cell: butler.cell, project: butler.project }, generation: butler.generation,
-      },
+      address, role: 'butler', channel: ticketChannel(butler.cell, butler.project, butler.wi, anchor), member: 'butler',
+      workspace: cleanPath(mapping?.workspace ?? execution.workspace ?? butler.workspace ?? session?.workspace ?? session?.cwd ?? ''),
+      harness: butler.harness ?? session?.harness ?? 'pi',
+      ...(model && { model }),
+      state: butler.state, scope: { cell: butler.cell, project: butler.project, wi: butler.wi, anchor },
+      generation: butler.generation,
     });
   }
   rows.push(...ticketRows);
   return rows;
 }
 
-function matchesFilter(row: Row, filter: MemberFilter): boolean {
-  const member = row.member;
-  if (filter.channel !== undefined) {
-    if (member.channel !== filter.channel) return false;
-    if (filter.channel === DefaultChannel && member.role !== 'session') return false;
-  }
+function matchesFilter(member: Member, filter: MemberFilter): boolean {
+  if (filter.channel !== undefined && member.channel !== filter.channel) return false;
   if (filter.role && member.role !== filter.role) return false;
   if (filter.member && member.member !== filter.member) return false;
   if (filter.name && member.title !== filter.name && member.member !== filter.name) return false;
@@ -330,16 +302,14 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
 
   function list(actor: DirectoryActor, filter: MemberFilter = {}): Member[] {
     const rows = buildMembers(snapshot(), filter.includeArchived === true)
-      .filter(row => visible(actor, row.member));
+      .filter(row => visible(actor, row));
     const narrowed = filter.channel !== undefined || filter.role !== undefined || filter.project !== undefined ||
       filter.cell !== undefined || filter.member !== undefined || filter.name !== undefined || filter.wi !== undefined ||
       filter.workspace !== undefined || filter.harness !== undefined || filter.model !== undefined || filter.state !== undefined;
     const selected = rows.filter(row => {
       if (!matchesFilter(row, filter)) return false;
-      if (!narrowed) return row.member.channel === DefaultChannel && row.member.role === 'session' && !row.lookup;
-      if (filter.channel === undefined && row.lookup && filter.role === undefined && filter.project === undefined && filter.cell === undefined) return false;
-      return true;
-    }).map(row => row.member);
+      return narrowed || row.channel === DefaultChannel;
+    });
     const unique = filter.channel !== undefined ? selected : uniqueMembers(selected);
     return unique
       .sort((a, b) => a.channel.localeCompare(b.channel) || a.role.localeCompare(b.role) ||
@@ -362,7 +332,7 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
         ? { kind: 'address', address: parsed.target.address }
         : { kind: 'member', member: parsed.target.member, ...(parsed.target.channel && { channel: parsed.target.channel }) };
     }
-    const rows = buildMembers(snapshot(), false).filter(row => visible(actor, row.member));
+    const rows = buildMembers(snapshot(), false).filter(row => visible(actor, row));
 
     if (normalized.kind === 'address') {
       const parsed = parseAddress(normalized.address);
@@ -370,10 +340,9 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
       if (parsed.kind === 'user') return { kind: 'unavailable', reason: 'not-an-agent' };
       if (parsed.remote) return { kind: 'unavailable', reason: 'remote-unsupported' };
       if (!parsed.short) {
-        return uniqueByAddress(rows.filter(row => row.member.address === parsed.canonical).map(row => row.member));
+        return uniqueByAddress(rows.filter(row => row.address === parsed.canonical));
       }
-      const matched = rows.filter(row => agentIdMatches(parsed.id, row.member.address.slice('agent:'.length, -'@localhost'.length)))
-        .map(row => row.member);
+      const matched = rows.filter(row => agentIdMatches(parsed.id, row.address.slice('agent:'.length, -'@localhost'.length)));
       return uniqueByAddress(matched);
     }
 
@@ -381,27 +350,23 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
     if (requested === '') return { kind: 'unavailable', reason: 'not-found' };
     let channel = normalized.channel;
     if (channel === undefined && actor.kind === 'step') {
-      const own = rows.find(row => row.member.role === 'step' && row.member.dispatch?.session === actor.id &&
-        row.member.scope.project === actor.project && (actor.cell === undefined || row.member.scope.cell === actor.cell));
-      if (own) channel = own.member.channel;
+      const own = rows.find(row => row.role === 'step' && row.dispatch?.session === actor.id &&
+        row.scope.project === actor.project && (actor.cell === undefined || row.scope.cell === actor.cell));
+      if (own) channel = own.channel;
     } else if (channel === undefined && actor.kind === 'butler' && actor.wi !== undefined) {
-      const own = rows.find(row => row.member.scope.cell === actor.cell && row.member.scope.project === actor.project &&
-        row.member.scope.wi === actor.wi);
-      if (own) channel = own.member.channel;
+      const own = rows.find(row => row.scope.cell === actor.cell && row.scope.project === actor.project &&
+        row.scope.wi === actor.wi);
+      if (own) channel = own.channel;
     }
-    if (channel !== undefined && !rows.some(row => row.member.channel === channel)) {
+    if (channel !== undefined && !rows.some(row => row.channel === channel)) {
       return { kind: 'unavailable', reason: 'not-found' };
     }
-    const pool = rows.filter(row => {
-      if (channel !== undefined && row.member.channel !== channel) return false;
-      return row.member.channel !== DefaultChannel || row.member.role === 'session';
-    });
-    const matched = pool.filter(row => {
-      const member = row.member;
+    const pool = rows.filter(row => channel === undefined || row.channel === channel);
+    const matched = pool.filter(member => {
       if (member.member === requested || member.title === requested) return true;
       return member.role === 'session' &&
         agentIdMatches(requested.toLowerCase(), member.address.slice('agent:'.length, -'@localhost'.length));
-    }).map(row => row.member);
+    });
     if (matched.length === 0) return { kind: 'unavailable', reason: 'not-found' };
     if (matched.length === 1) return { kind: 'unique', member: publicMember(matched[0]!) };
     return { kind: 'ambiguous', candidates: matched.map(publicMember) };
