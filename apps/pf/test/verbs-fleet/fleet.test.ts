@@ -62,7 +62,7 @@ test('fleet live: the admin view — the machine table (slots, pending, tasks, d
   const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live': { status: 200, body: adminAnswer(now) } });
   try {
-    const r = await runPf(['fleet', 'live'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
+    const r = await runPf(['fleet', 'live'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { now: () => now });
     assert.equal(r.code, 0, r.stderr);
     assert.equal(r.stderr, '');
     const lines = r.stdout.split('\n');

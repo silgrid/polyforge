@@ -6,10 +6,8 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
-import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -27,13 +25,27 @@ const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.me
 const password = 'fixture preview password';
 const PATH = process.env.PATH ?? '/usr/bin:/bin';
 
+// Ephemeral ports can be reassigned by another test's bind(0) between the probe closing and the child binding;
+// this test picks from below the ephemeral range instead.
+let nextPort = 20000 + (process.pid % 1000) * 10;
 async function freePort(): Promise<number> {
-  const probe = createServer();
-  probe.listen(0, '127.0.0.1');
-  await once(probe, 'listening');
-  const { port } = probe.address() as AddressInfo;
-  await new Promise(resolve => probe.close(resolve));
-  return port;
+  for (let tries = 0; tries < 1000; tries++) {
+    const port = nextPort++;
+    if (nextPort >= 30000) nextPort = 20000;
+    const probe = createServer();
+    try {
+      await new Promise<void>((resolve, reject) => {
+        probe.once('error', reject);
+        probe.listen(port, '127.0.0.1', resolve);
+      });
+    } catch {
+      probe.close();
+      continue;
+    }
+    await new Promise(resolve => probe.close(resolve));
+    return port;
+  }
+  throw new Error('no free test port in 20000-29999');
 }
 
 /** Starts `args` in `cwd` and waits until its output matches `ready`; killed, and waited for, when the test ends. */

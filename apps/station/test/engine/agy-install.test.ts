@@ -12,8 +12,10 @@ import { promisify } from 'node:util';
 import { StepFailure } from '@polyforge/kernel';
 import { createHarnesses } from '@polyforge/session/service';
 import { agyManagedLink, createAgyInstaller, minimumAgyVersion, type AgyInstaller, type AgyManifest } from '@polyforge/host/station';
+import { pathWithout } from '../../../../test/ts/path.mts';
 
 const run = promisify(execFile);
+const hostPath = pathWithout('agy');
 let serial = 0;
 
 async function scratch(t: TestContext) {
@@ -131,7 +133,7 @@ test('upgrades atomically, keeps the previous version on a bad package, and clea
     return fakeFetch(fetchState.bytes).request(input, init);
   }) as typeof fetch;
   const harnesses = createHarnesses({ workspace }, undefined, undefined, home, {
-    agyInstaller: createAgyInstaller({ workspace, home, manifest: () => manifest, request }),
+    env: { PATH: hostPath }, agyInstaller: createAgyInstaller({ workspace, home, manifest: () => manifest, request }),
   });
   t.after(() => harnesses.close());
   assert.equal((await settled(harnesses, () => harnesses.antigravity.initialize(() => {}))).state, 'ready');
@@ -217,7 +219,8 @@ test('cancels a stalled download, cleans its scratch directory, and closing harn
     }),
   };
   t.mock.method(console, 'error', () => {});
-  const harnesses = createHarnesses({ workspace }, undefined, undefined, join(root, 'closing'), { agyInstaller: port });
+  const harnesses = createHarnesses({ workspace }, undefined, undefined, join(root, 'closing'),
+    { env: { PATH: hostPath }, agyInstaller: port });
   await harnesses.antigravity.initialize(() => {});
   assert.equal(harnesses.busy, true);
   assert.equal((await harnesses.antigravity.status()).state, 'installing');
@@ -238,7 +241,7 @@ test('reports an external agy and never replaces its file, whether at ~/.local/b
   await writeFile(external, script, { mode: 0o755 });
   const seen: string[] = [];
   const installer = createAgyInstaller({ workspace, home, manifest, request: fakeFetch(bytes, { seen }).request });
-  const harnesses = createHarnesses({ workspace }, undefined, undefined, home, { agyInstaller: installer });
+  const harnesses = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: hostPath }, agyInstaller: installer });
   t.after(() => harnesses.close());
   assert.deepEqual(await harnesses.antigravity.status(),
     { id: 'antigravity', command: 'agy', state: 'ready', version: '1.5.40', source: 'external' });
@@ -257,7 +260,7 @@ test('reports an external agy and never replaces its file, whether at ~/.local/b
   await mkdir(join(oldHome, '.local/bin'), { recursive: true });
   await writeFile(join(oldHome, '.local/bin/agy'), '#!/bin/sh\nprintf "1.5.30\\n"\n', { mode: 0o755 });
   const oldHarnesses = createHarnesses({ workspace }, undefined, undefined, oldHome,
-    { agyInstaller: createAgyInstaller({ workspace, home: oldHome, manifest, request: fakeFetch(bytes, { seen }).request }) });
+    { env: { PATH: hostPath }, agyInstaller: createAgyInstaller({ workspace, home: oldHome, manifest, request: fakeFetch(bytes, { seen }).request }) });
   t.after(() => oldHarnesses.close());
   assert.deepEqual(await oldHarnesses.antigravity.status(), { id: 'antigravity', command: 'agy', state: 'failed',
     source: 'external', error: '已安装的 Antigravity 1.5.30 低于最低支持版本 1.5.31。' });

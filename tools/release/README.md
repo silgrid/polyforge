@@ -112,7 +112,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 - **凭据与本机环境不在 kit 里**：私钥与公钥路径、VM 地址与发布账号及其密钥、镜像目录、发布数据目录、状态目录、scratch、两个 origin 都在仓库外的发布配置里（见「发布配置」）。
 - **私钥**：只有这些读者，都只经 stdin 或管道：`sign_native`（交给 `native-envelope.mjs sign`）、`sign_channel`（交给 stage.mjs）、安全门 1 的 `scan_with_key`、secret-scan 的 `grep -F` 模式（进程替换，不落盘、不打印）。不进 argv、环境、副本或日志；xtrace 打开时拒绝。
 - **不同号覆盖**：preflight 要求新版本严格新于频道（镜像目录）的全部上线系列；分发频道由 pf-channel 保证（不可变文件 link(2) 放入、ledger 不可覆盖）。
-- **在用容器**：只清理本次运行前缀 `pf286-<version_tag>-` 的资源（`cleanup_prefix` 拒绝其他前缀）；buildx 只用本次自己建、自己删的 builder。docker-restore 用 StartedAt 证明基线里在跑的容器没有被重启（`buildx_buildkit_*` 构建器容器除外：Docker 在构建时会重启它们，其余容器照常核对）。
+- **在用容器**：只清理本次运行前缀 `pf286-<version_tag>-` 的资源（`cleanup_prefix` 拒绝其他前缀）；buildx 只用本次自己建、自己删的 builder。docker-restore 用 StartedAt 证明基线里在跑的容器没有被重启（构建器容器（`buildx_buildkit_*`）只核对是否还在，不核对停止或重启，其余容器照常核对）。
 - **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在 publish-vm 之前，失败即停；handoff 会写明频道没动。
 - **测试不用正式密钥**：host-smoke 的 SSH 密钥是本次生成、结束即删的；演练用一次性签名密钥；dev 私钥不签任何测试包或坏包。
 - **测试不接管道**：每项输出都写进独立日志，只看退出码。重任务都在 `flock /tmp/pf286-release-heavy.lock` 下跑，整次发布还持有 `/tmp/pf286-dev-release.lock`。
