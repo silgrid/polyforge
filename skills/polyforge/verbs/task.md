@@ -75,9 +75,12 @@ leaves a comment on the ticket naming the cause and how far it got; a
 finished one is left by the daemon waiting on its owner in `needs_owner` (or
 an independent plan review task first — that review is the other task that
 writes, through the same command, into the ticket's `## 方案审查` section
-only; after the owner confirms, the ticket becomes ready). Before it runs, the daemon clones each of the ticket's repositories at
-its default branch's head into the task's scratch directory and names the
-clones in the prompt; the analysis lists its project's work items with
+only; after the owner confirms, the ticket becomes ready). Before it runs, the daemon refreshes each of the ticket's repositories'
+default branch from its remote into the workspace clone's remote-tracking
+refs (its working tree and local branches stay untouched), clones that head
+into the task's scratch directory and names the clones in the prompt. When
+the refresh fails, the analysis still runs from the cached head and the
+prompt row marks that clone as possibly not the latest; the analysis lists its project's work items with
 `pf task queue` (a running task's one project read), compares the ticket
 with each in item 4 and ends it with `依赖：after #N` (or `依赖：无`) — the
 daemon, and `pf file analysis confirm`, turn each `after #N` into a blocks
