@@ -571,8 +571,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
 .pf-settings .pf-set-row + .pf-set-row,
 .pf-settings .pf-set-row + .pf-set-block,
-.pf-settings .pf-set-block + .pf-set-row,
-.pf-settings .pf-set-block + .pf-set-block,
+.pf-settings .pf-set-block:not([hidden]) ~ .pf-set-row,
+.pf-settings .pf-set-block:not([hidden]) ~ .pf-set-block,
+.pf-settings .pf-settings-pi-authorizations + .pf-set-block,
 .pf-settings .pf-set-block + .pf-settings-pi-authorization > .pf-set-row,
 .pf-settings .pf-settings-pi-authorization + .pf-settings-pi-authorization > .pf-set-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);

@@ -423,14 +423,14 @@ function CellConfig({ cell, readOnly, onSave, host }: {
         onSave={saveLimit}
         validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : '并发上限须为非负整数。'} />
     </SettingRow>
-    {limit === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
+    {!unreported && limit === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
     {timeouts.map(({ key, label, hint, current, save }) => <Fragment key={key}>
       <SettingRow label={label} htmlFor={`cell-${key}`} help={current === undefined ? undefined : `主机所有 AIHub 共用。${hint}`}>
         <InlineField layout="bare" label={label} mono
           value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
           onSave={save} validate={value => timeoutProblem(key, value)} />
       </SettingRow>
-      {current === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
+      {!unreported && current === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
     </Fragment>)}
   </SettingsSection>;
 }
@@ -541,9 +541,9 @@ function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['
               throw failure;
             }
           })} />
+        {detail && <details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details>}
       </div>
     </SettingRow>
-    {detail && <SettingBlock><details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details></SettingBlock>}
     {rotated && <SettingBlock><p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p></SettingBlock>}
   </>;
 }

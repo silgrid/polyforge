@@ -491,7 +491,6 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(permissionRow.getByRole('tooltip')).toContainText(descriptions.claude['allow-all']);
   await permission.selectOption('guard');
   await expect(permission).toHaveValue('guard');
-  await permissionRow.getByRole('button', { name: /^说明：/ }).click();
   await expect(permissionRow.getByRole('tooltip')).toBeVisible();
   await expect(permissionRow.getByRole('tooltip')).toContainText(descriptions.claude.guard);
   await expect(harnessPanel(page)).toHaveCount(1);
@@ -1743,6 +1742,24 @@ test('设置里配好项目后记忆页与工单页可用', async ({ page }) => 
   expect(loads).toBe(0);
 });
 
+test('a Cell missing only one host stress setting shows that reason under its row', async ({ page }) => {
+  await page.route(`${origin}/api/settings`, async route => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    await route.fulfill({ response, json: { ...snapshot, stepTimeout: '45m', stallWindow: undefined, cells: [
+      { id: 'default', name: 'default', state: 'serving', server: 'https://hub.example.test/', limit: 2, effectiveLimit: 2 },
+    ] } });
+  });
+  await signIn(page);
+  await openSettings(page);
+  await goToSettings(page, '连接');
+  const section = settings(page).getByRole('region', { name: /^运行参数/ });
+  await expect(section.getByText('主机未报告这些设置。', { exact: true })).toHaveCount(0);
+  const stall = section.locator('.pf-set-row').filter({ hasText: '停滞／空闲超时' });
+  await expect(stall.locator('xpath=following-sibling::div[1]')).toContainText('主机未报告此设置。');
+  await expect(section.getByText('主机未报告此设置。', { exact: true })).toHaveCount(1);
+});
+
 test('rotates a valid Cell\'s token in place, keeps a refused token for a retry, and shows pf\'s outcome', async ({ page }, info) => {
   await page.route(`${origin}/api/settings`, async route => {
     const response = await route.fetch();
@@ -1775,6 +1792,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   await expect(limit).toHaveAttribute('readonly', '');
   await expect(limit).toHaveAttribute('placeholder', '未知');
   await expect(settingsSection.getByText('主机未报告这些设置。', { exact: true })).toBeVisible();
+  await expect(settingsSection.getByText('主机未报告此设置。', { exact: true })).toHaveCount(0);
   await expect(secret).toHaveAttribute('type', 'password');
   await expect(secret).toHaveAttribute('placeholder', '已配置');
   await expect(secret).toHaveValue('');
@@ -1784,6 +1802,8 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   await secret.fill(key);
   await secret.press('Enter');
   await expect(config.getByRole('alert')).toHaveText('新密钥未通过校验，未做更改。');
+  await config.locator('details summary').click();
+  await expect(config.locator('details pre')).toBeVisible();
   await expect(config.locator('details')).toContainText('verify-key: the AIHub did not verify the new api_key (AUTH-401: invalid api key) — nothing was changed');
   await expect(secret).toHaveValue(key);
   await page.screenshot({ path: info.outputPath('client-settings-cell-token-refused.png') });
