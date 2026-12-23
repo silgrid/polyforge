@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { test } from 'node:test';
-import { candidatePicks } from '@polyforge/execution';
+import { candidatePicks } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
 import { readConfig } from '@polyforge/settings/service';
 import { parseEngineArgs } from '../../src/engine/index.ts';

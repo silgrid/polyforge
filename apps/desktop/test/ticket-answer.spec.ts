@@ -4,7 +4,7 @@
 // start, or whose butler is down, says why with a 「重试」.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { ask, at, broadcast, cardOf, composer, conversation, longHistory, openPane, pane, shot as capture, stepCell, thread, tool, world as tickets, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, composer, conversation, longHistory, openPane, pane, queueCard, shot as capture, stepCell, thread, tool, world as tickets, writes } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
 
 const shot = (page: Page, name: string) => capture(page, 'TICKET_ANSWER_SHOTS', name);
@@ -320,7 +320,7 @@ test('票管家没起来：卡片写原因，对话处写原因和「重试」�
   const reason = '票管家的模型链里没有本机可用的模型';
   const down = { state: 'no-model', reason };
   await openPane(page, world({ waiting: false, ticket: down, card: { status: 'butler_down', group: 'waiting', reason, retry: 'butler' } }));
-  const card = pane(page).getByRole('region', { name: '等你处理' }).getByRole('button', { name: /^polyforge#500/ });
+  const card = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: /^polyforge#500/ });
   await expect(card).toContainText('票管家没起来');
   await expect(card).toContainText(reason);
   const detail = await openTicket(page);
@@ -356,28 +356,25 @@ test('票管家没起来：卡片写原因，对话处写原因和「重试」�
   await expect(composer(page)).toBeEnabled();
 });
 
-test('票没跑起来：卡片写原因，点开的浮框里「重试」再提交一次；重试被拒时写出原因', async ({ page }) => {
-  const reason = '没跑起来：前置票 polyforge#499 还没完成';
-  await openPane(page, { ...world({ waiting: false, ticket: null, card: { status: 'parked', group: 'waiting', reason, retry: 'submit' } }), runs: {} });
-  const card = pane(page).getByRole('region', { name: '等你处理' }).getByRole('button', { name: /^polyforge#500/ });
-  await expect(card).toContainText(reason);
-  // It has not run here: nothing stands under the cards.
+test('票没跑起来：队列里的卡片写原因，「重试」再提交一次；重试被拒时写出原因，只写一遍', async ({ page }) => {
+  const reason = '前置票 polyforge#499 还没完成';
+  await openPane(page, { ...world({ waiting: false, ticket: null, card: { status: 'start_failed', group: 'queue', reason, retry: 'submit' } }), runs: {} });
+  // It has not run here: it is no card of 运行态, and the panel opens where it is.
   await expect(conversation(page)).toHaveCount(0);
-  await expect(pane(page).getByText('现在没有在跑的票')).toBeVisible();
-  await card.click();
-  const detail = page.getByRole('dialog', { name: '运行详情 polyforge#500' });
-  await expect(detail.getByText(reason)).toBeVisible();
-  await expect(detail.getByText('本机没有此工单的运行记录')).toHaveCount(0);
+  const card = queueCard(page, 'polyforge#500');
+  await expect(card).toContainText('没跑起来');
+  await expect(card.getByText(reason)).toBeVisible();
   await shot(page, 'desktop-not-started');
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'after_ready', error: '主机已暂停' } }), { times: 1 });
-  const retry = detail.getByRole('button', { name: '重试 polyforge#500' });
+  const retry = card.getByRole('button', { name: '重试 polyforge#500' });
   await retry.click();
-  await expect(detail.getByRole('alert')).toHaveText('主机已暂停');
+  await expect(card.getByRole('alert')).toHaveText('没有跑起来：主机已暂停');
   await expect(retry).toBeFocused();
   await retry.click();
-  await expect(pane(page).getByRole('region', { name: '排队中' }).getByRole('button', { name: /^polyforge#500/ })).toBeVisible();
-  await expect(detail.getByText('正在开跑')).toBeVisible();
+  await expect(card).toContainText('正在开跑');
+  await expect(card.getByRole('alert')).toHaveCount(0);
+  await expect(retry).toHaveCount(0);
   expect(await writes(page)).toEqual([{ prep: { wi: 'wi_a', profile: 'default', workspace: '/fixture/work', action: 'submit' } }]);
 });
 
@@ -400,13 +397,13 @@ test('工单页的运行区照旧：没有选项的提问用自己的答复框�
   await expect(detail.getByText('在这里发出的话是正式答复。', { exact: true })).toBeVisible();
 });
 
-test('票已退回草稿的提问：「等你处理」留一行，点开到工单页回答', async ({ page }) => {
+test('票已退回草稿的提问：「卡住了，等你」留一行，点开到工单页回答', async ({ page }) => {
   const draft = { id: 'wi_a', slug: 'polyforge#500', project: 'polyforge', profile: 'default', status: 'draft', goal: '登录页修复',
     bundle_name: 'develop', updatedAt: at(0) };
   await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')
     ? { pairs: [{ profile: 'default', project: 'polyforge' }], items: [draft] } : { item: { ...draft, content: '# 登录页修复' } } }));
   await openPane(page, { ...world({ pending: [smoke] }), cards: [], runs: {} });
-  await pane(page).getByRole('region', { name: '等你处理' }).getByRole('button', { name: /发布前要跑冒烟测试吗/ }).click();
+  await pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: /发布前要跑冒烟测试吗/ }).click();
   const detail = page.getByRole('region', { name: '工单详情', exact: true });
   const question = ask(detail, /冒烟测试/);
   await expect(question).toBeVisible();

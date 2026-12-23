@@ -443,9 +443,10 @@ test('a submitted ticket is claimed and opened by the host: one card through the
   const { w, c, ws, card, refresh, opened } = await ticketWorld(t, hub);
   const { slots } = w.services, max = slots.max('job');
   const base = { key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1', goal: 'g' };
+  const queued = { priority: 'normal', createdAt: '2026-12-23T00:00:00Z' };
   slots.setMax('job', 0);
   assert.equal((await c.submit('wi_ticket')).queued_reason, 'waiting for a free execution slot');
-  assert.deepEqual(await card('wi_ticket'), { ...base, status: 'queued', group: 'queued', waiting: 'waiting' });
+  assert.deepEqual(await card('wi_ticket'), { ...base, ...queued, status: 'queued', group: 'queue', waiting: 'waiting' });
   await c.submit('wi_cancel');
   hub.tickets.wi_cancel.status = 'canceled';
   await refresh();
@@ -494,10 +495,10 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   await assert.rejects(readFile(events), /ENOENT/, 'neither is a rejected submit');
   hub.state.claim = () => ({ status: 409, code: 'CORE-409', reason: 'DEPENDENCY_BLOCKED' });
   await refresh();
-  await t.waitFor(async () => assert.equal((await card('wi_race')).status, 'parked'));
+  await t.waitFor(async () => assert.equal((await card('wi_race')).status, 'start_failed'));
   const failed = await card('wi_race');
-  assert.deepEqual([failed.group, failed.retry], ['waiting', 'submit']);
-  assert.match(failed.reason, /^没跑起来：.*DEPENDENCY_BLOCKED/);
+  assert.deepEqual([failed.group, failed.retry], ['queue', 'submit']);
+  assert.match(failed.reason, /DEPENDENCY_BLOCKED/);
   assert.match(await readFile(events, 'utf8'), /"kind":"submit_rejected"/);
   hub.state.claim = undefined;
   await refresh();
@@ -514,19 +515,19 @@ test('a clone that fails after the claim shows why and opens on a retry without 
   const remote = join(w.dir, 'app');
   hub.repos.push({ name: 'app', url: remote });
   await c.submit('wi_clone');
-  await t.waitFor(async () => assert.equal((await card('wi_clone')).status, 'parked'));
+  await t.waitFor(async () => assert.equal((await card('wi_clone')).status, 'start_failed'));
   const failed = await card('wi_clone');
-  assert.match(failed.reason, /^没跑起来：/);
+  assert.ok(failed.reason);
   assert.deepEqual([failed.slug, failed.retry, hub.tickets.wi_clone.status], ['p#1', 'submit', 'running']);
   await refresh();
-  assert.equal((await card('wi_clone')).status, 'parked');
+  assert.equal((await card('wi_clone')).status, 'start_failed');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd: remote, stdio: 'pipe' });
   await mkdir(remote);
   git('init', '-q', '-b', 'main');
   git('commit', '-q', '--allow-empty', '-m', 'init');
   w.services.slots.pause();
   assert.throws(() => c.retryClaimed('wi_clone'), /Host is paused/);
-  assert.equal((await card('wi_clone')).status, 'parked');
+  assert.equal((await card('wi_clone')).status, 'start_failed');
   w.services.slots.resume();
   assert.deepEqual(c.retryClaimed('wi_clone'), { accepted: true, work_item_id: 'wi_clone', state: 'queued', queued_reason: 'starting on this host',
     machine_id: 'm-routes', capsule_path: join(c.root, 'wi_clone') });
@@ -693,7 +694,7 @@ test('returned-to-draft ticket shows one taking card again after resubmission', 
   await c.guard.apply('wi_ticket', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, c.guard.get('wi_ticket'));
   assert.equal((await c.submit('wi_ticket')).accepted, true);
   assert.deepEqual(await cards(), [{ key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
-    status: 'queued', group: 'queued', waiting: 'taking' }]);
+    status: 'queued', group: 'queue', waiting: 'taking' }]);
   await mkdir(join(c.root, '.claims'), { recursive: true });
   await writeFile(join(c.root, '.claims', 'wi_ticket'), JSON.stringify({ session: 'sess_ticket' }));
   await c.guard.reclaim('wi_ticket', async () => ({}));

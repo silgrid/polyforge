@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import { candidateHarnesses, harnessFacts, matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
 import { effectiveClaude, effectiveHarness, errorText, harnessLabel, harnessUsable, runtimeCapability } from '@polyforge/contract';
-import type { Connection, Harness, Session, TaskRow } from '@polyforge/contract';
+import type { Connection, Harness, HarnessPicks, Session, TaskRow } from '@polyforge/contract';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
@@ -26,7 +26,7 @@ import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from '@polyf
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
 import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
-import { initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from '@polyforge/ui/session/model';
+import { draftWith, initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from '@polyforge/ui/session/model';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -415,7 +415,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const cards = useCards(transport, connection?.key, panelOpen && panel === 'jobs', cardProjects, jobsRevision);
   const grouped = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
   const runningJobs = grouped.running.length;
-  const attention = connection ? grouped.waiting.length : 0;
+  const attention = connection ? grouped.waiting.length + grouped.queueAsks : 0;
 
   const listed = connection?.list.sessions ?? [];
   const sessionsById = new Map(listed.map(row => [row.id, row]));
@@ -658,8 +658,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setComposers(current => {
       if (current?.key !== connection.key) return current;
       const previous = current.sessions.get(quoteTarget.id) ?? emptyComposer;
-      const separator = !previous.draft || previous.draft.endsWith('\n\n') ? '' : previous.draft.endsWith('\n') ? '\n' : '\n\n';
-      const draft = previous.draft + separator + text;
+      const draft = draftWith(previous.draft, text);
       const teamInsertion = { receipt, inserted: draft.length <= 100_000 };
       if (!teamInsertion.inserted) return { ...current, teamInsertion };
       const sessions = new Map(current.sessions);
@@ -852,8 +851,13 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
   }
 
-  async function openSession(row: Session, pane = layout.selected) {
+  /** `text`: goes after what the session's message box holds, which takes the focus. */
+  async function openSession(row: Session, pane = layout.selected, text?: string) {
     if (!(await setCenterPage('conversation'))) return;
+    if (connection && text) {
+      updateSessionComposer(connection.key, row.id, current => ({ ...current, draft: draftWith(current.draft, text) }));
+      focusNewSession.current = row.id;
+    }
     revealInNavigation(row);
     dispatchPanes({ type: 'open', row, pane });
     setMobileNav(false);
@@ -960,25 +964,29 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     });
   }
 
-  /** Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message. */
-  async function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string) {
+  /**
+   * Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message.
+   * `first`: the Harness and model it starts with, else this host's usual Harness.
+   */
+  async function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks }) {
     if (!connection || harnessSetup.loading || !(await setCenterPage('conversation'))) return;
     setDialog(undefined);
     setMobileNav(false);
     if (viewport <= 1000 && drawers.conversation && drawers.conversation !== 'closed') setPanel('closed', 'conversation');
-    if (!startHarness) {
+    const harness = first?.harness ?? startHarness;
+    if (!harness) {
       toast('没有可用的 Harness，请先在设置中安装');
       openSettings('models', { section: 'install' });
       return;
     }
-    void startSession(cwd, startHarness, (row, key) => {
+    void startSession(cwd, harness, (row, key) => {
       if (draft) updateSessionComposer(key, row.id, current => ({ ...current, draft }));
       if (cwd === root) setGeneralExpanded(true);
       else setExpandedGroup(groupKey(placed(row)));
       if (placed(row).workspace) setWorkspacesExpanded(true);
       focusNewSession.current = row.id;
       dispatchPanes({ type: 'open', row, pane, fallbackToSelected: true });
-    });
+    }, first?.requested);
   }
 
   /**

@@ -11,6 +11,10 @@ export const steps = (page: Page) => conversation(page).getByRole('group', { nam
 export const stepCell = (page: Page, name: string) => steps(page).getByRole('button', { name: new RegExp(`^${name}，`) });
 export const stepFlyout = (page: Page) => page.locator('dialog.step-flyout');
 export const ask = (root: Page | Locator, title: RegExp) => root.getByRole('article', { name: title });
+export const toQueue = (page: Page) => pane(page).getByRole('tab', { name: /^队列/ }).click();
+export const toRunning = (page: Page) => pane(page).getByRole('tab', { name: /^运行态/ }).click();
+/** One of the 队列 tab's cards, whole. */
+export const queueCard = (page: Page, ref: string) => pane(page).getByRole('region', { name: '队列卡片' }).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${ref} `) }) });
 export const cardOf = (page: Page, ref: string) => pane(page).getByRole('button', { name: new RegExp(`^${ref}`) });
 export const at = (minutes: number) => new Date(Date.UTC(2026, 11, 23, 10, minutes)).toISOString();
 
@@ -31,6 +35,24 @@ export function cardFor({ wi, slug = 'polyforge#500', goal = '登录页修复', 
   return { key: `wi:default:${wi}`, wi, profile: 'default', workspace: '/fixture/work', project: slug.split('#')[0], slug, goal, step: 'build',
     ...(waiting || pending.length ? { status: 'awaiting_answer', group: 'waiting' } : { status: 'running', group: 'running' }), ...card };
 }
+const waits = (wi: string, slug: string, status: string, goal: string, more: Change = {}) => ({ key: `wi:default:${wi}`, wi, slug, goal, status, group: 'queue',
+  profile: 'default', workspace: '/fixture/work', project: slug.split('#')[0]!, priority: 'normal', createdAt: at(0), ...more });
+/** Tickets in every state of the 队列 tab, in the host's order. */
+export const queueCards = () => [
+  waits('wi_fail', 'polyforge#610', 'start_failed', '发版工具剩余四处：升级说明收编、续跑读状态', { reason: '主机已暂停', retry: 'submit' }),
+  waits('wi_line', 'polyforge#611', 'queued', '编码成检查：集成时的标题要带票号', { reason: '前置票还没完成：polyforge#610', waitingFor: ['polyforge#610', 'polyforge#612'] }),
+  waits('wi_take', 'sandbox#90', 'queued', '备份提醒改成每周一次', { waiting: 'taking' }),
+  waits('wi_ready', 'polyforge#612', 'ready', '票收尾补漏：临时目录里的仓库副本不挡关票', { priority: 'urgent', waitingFor: ['polyforge#599'] }),
+  waits('wi_ask', 'polyforge#633', 'awaiting_analysis', '清理跟进台账：6 条逐条了结，让整套单元测试在 pf-dev 上能全绿', { priority: 'high', butlerMade: true, approval: true, verdict: 'pass',
+    brief: { what: '修好两处小问题，让整套单元测试在这台主机上能稳定全绿，再改掉三份过时说明。', why: '测试读到了主机自己装的工具和配置，所以总有几条红，真问题容易被盖住。',
+      after: '六条各有结论；测试的红只剩另一张票负责的那条。' } }),
+  waits('wi_old', 'sandbox#91', 'awaiting_analysis', '登录页的旧入口', { noWorkflow: true }),
+  waits('wi_d1', 'polyforge#560', 'draft', '原生 N-1 兼容矩阵：新旧客户端和主机四个方向、兼容声明提示、升级与坏候选回滚', { priority: 'high' }),
+  waits('wi_d2', 'polyforge#634', 'draft', '管家手册：查东西只取需要的部分', { butlerMade: true }),
+  waits('wi_d3', 'sandbox#92', 'draft', '构建环境改为仓库声明可重建', { priority: 'low' }),
+];
+/** Only tickets that have not started, in two projects. */
+export const queueWorld = () => ({ analyses: [], cards: queueCards(), runs: {}, rows: ['polyforge', 'sandbox'].map(project => ({ cell: 'default', project, pending: [] })) });
 export function world(...tickets: Ticket[]) {
   return { analyses: [], cards: tickets.map(cardFor),
     dispatch: Object.fromEntries(tickets.map(({ wi }) => [wi, { wi, posture: 'running', steps: header.steps.map(({ id }, index) => ({ id,
@@ -91,6 +113,6 @@ export async function shot(page: Page, env: string, name: string) {
   if (!dir) return;
   for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark'], ['雾青', 'mist']] as const) {
     await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), scheme);
-    await page.screenshot({ path: `${dir}/${name}-${theme}.png` });
+    await page.screenshot({ path: `${dir}/${name}-${theme}.png`, animations: 'disabled' });
   }
 }

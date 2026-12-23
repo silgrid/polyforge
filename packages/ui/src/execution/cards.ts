@@ -1,6 +1,6 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import type { CardFailure, CardRow, CardsReply, Transport } from '@polyforge/contract';
+import type { CardFailure, CardRow, CardsReply, CardsTruncated, Transport } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { TopicContext } from '@polyforge/ui/kit';
 import { call, connectionLost, useAfterOutage } from '@polyforge/ui/kit/browser';
@@ -12,12 +12,19 @@ export type CardsRead = {
   loading: boolean;
   error?: string;
   failures: CardFailure[];
+  /** The lists the 队列 tab has only the latest 200 tickets of. */
+  truncated: CardsTruncated[];
   unconfigured?: boolean;
   /** Reads again; settles once that read is shown. */
   reload: () => Promise<void>;
 };
 
 export type CardProject = { profile: string; project: string };
+
+/** The ticket 「开聊」 and 「再聊聊」 are about, as its card has it. */
+export type TicketChatTarget = Pick<CardRow, 'profile' | 'project' | 'workspace'> & { wi: string; slug: string };
+/** Opens the session choice for a ticket's talk; the shell owns everything after the click, its failures included. */
+export type OpenTicketChat = (ticket: TicketChatTarget) => void;
 
 /**
  * Reads the host's cards while connected and subscribes to every change that may rewrite them: the host, each
@@ -105,6 +112,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
     loading,
     error: callError ?? (reply?.cards === null && !reply.unconfigured ? reply.error ?? '无法读取运行工单。' : reply?.error),
     failures: reply?.failures ?? [],
+    truncated: reply?.truncated ?? [],
     unconfigured: reply?.unconfigured,
     reload: refresh,
   };
@@ -113,16 +121,20 @@ export function useCards(transport: Transport, connectionKey: string | undefined
 export type WaitingLine =
   | { kind: 'card'; key: string; row: CardRow }
   | { kind: 'ask'; key: string; row: ButlerRow; item: ButlerPending };
-export type CardGroups = { waiting: WaitingLine[]; running: CardRow[]; queued: CardRow[] };
+export type CardGroups = {
+  waiting: WaitingLine[]; running: CardRow[]; queue: CardRow[];
+  /** How many of `queue` wait for the owner: to be confirmed, or not started. With `waiting` it is the top bar's red count. */
+  queueAsks: number;
+};
 
-/** A ticket's question belongs to a card in the 等你处理 group when its ref names that card's work item. */
+/** A ticket's question belongs to a card in the 卡住了，等你 group when its ref names that card's work item. */
 const relatedToWaiting = (row: ButlerRow, item: ButlerPending, waiting: readonly CardRow[]) =>
   waiting.some(card => card.profile === row.cell && card.project === row.project
     && (card.wi === item.slug || card.slug === item.slug));
 
 /**
- * The three groups the panel shows. A question with no waiting card of its own (its ticket went back to a draft) adds a
- * line to 等你处理; the top bar's red count is this group's length.
+ * The groups the panel shows. A question with no waiting card of its own (its ticket went back to a draft, or waits to
+ * be confirmed) adds a line to 卡住了，等你.
  */
 export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: readonly ButlerRow[] | undefined): CardGroups {
   const waitingCards = (rows ?? []).filter(row => row.group === 'waiting');
@@ -132,9 +144,11 @@ export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: rea
       if (!relatedToWaiting(row, item, waitingCards)) waiting.push({ kind: 'ask', key: `ask:${row.cell}:${row.project}:${item.id}`, row, item });
     }
   }
+  const queue = (rows ?? []).filter(row => row.group === 'queue');
   return {
     waiting,
     running: (rows ?? []).filter(row => row.group === 'running'),
-    queued: (rows ?? []).filter(row => row.group === 'queued'),
+    queue,
+    queueAsks: queue.filter(row => row.status === 'awaiting_analysis' || row.status === 'start_failed').length,
   };
 }

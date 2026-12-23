@@ -161,9 +161,8 @@ const activeQueue = (project: string) => statusQueue(project, '50');
 const goalQueue = (project: string) => statusQueue(project, '200', false);
 const cardQueue = (project: string, local: boolean) => [
   ['queue', '--project', project, '--status', 'needs_owner', '--limit', '200'],
-  ['queue', '--project', project, '--summary', '--status', 'parked', '--limit', '200'],
-  ...(local ? ['draft', 'ready', 'running', 'paused', 'wrapping'].map(status =>
-    ['queue', '--project', project, '--summary', '--status', status, '--limit', '200']) : []),
+  ...['parked', 'draft', 'ready', ...(local ? ['running', 'paused', 'wrapping'] : [])].map(status =>
+    ['queue', '--project', project, '--summary', '--status', status, '--limit', '200']),
 ];
 
 test('list and detail commands project the official pf JSON onto the workstation wire', async t => {
@@ -344,8 +343,11 @@ test('cards read one ops status per Cell and keep its jobs in scope', async t =>
       status: 'running', group: 'running', step: 'build' },
     { key: 'wi:other-cell:wi_docs1', wi: 'wi_docs1', profile: 'other-cell', workspace: f.b, project: 'docs', slug: 'docs#9', goal: row.goal,
       status: 'running', group: 'running', step: 'review' },
+    // Nothing of web runs here: its ready ticket is in the queue all the same.
+    { key: 'wi:fixture-cell:wi_web1', wi: 'wi_web1', profile: 'fixture-cell', workspace: f.a, project: 'web', slug: 'web#3', goal: row.goal,
+      status: 'ready', group: 'queue', createdAt: webRow.created_at },
   ], failures: [] });
-  // Jobs' goals and parked candidates come from each pair: local pairs also read the other unfinished summaries.
+  // Every project reads what waits or is not started; one with local runs also the summaries of what runs.
   const argv = (await f.fullCalls()).map(call => [call.profile, ...call.argv]);
   assert.deepEqual(argv.filter(call => call[1] === 'ops').length, 2);
   assert.deepEqual(unordered(argv.filter(call => call[1] === 'queue')), unordered([
@@ -355,7 +357,7 @@ test('cards read one ops status per Cell and keep its jobs in scope', async t =>
   ]));
   await f.replies({ ...multiReplies, 'other-cell/ops status': { exit: 1, stderr: 'daemon down' } });
   const partial = (await f.raw(`${prefix}/cards`)).body;
-  assert.equal(partial.cards.length, 1);
+  assert.deepEqual(partial.cards.map((entry: any) => entry.wi), [wi, 'wi_web1']);
   assert.equal(partial.error, undefined);
   assert.deepEqual(partial.failures.map(({ profile, project }: any) => [profile, project]), [['other-cell', undefined]]);
   assert.match(partial.failures[0].reason, /pf 返回 DAEMON-500：daemon down/);
@@ -382,9 +384,9 @@ test('cards carry submitted rows with their marker, dedupe ids and read submitte
   });
   assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards, [
     { key: 'wi:fixture-cell:wi_sub1', wi: 'wi_sub1', profile: 'fixture-cell', workspace: f.a, project: 'polyforge', slug: 'polyforge#290',
-      goal: '接手中的目标', status: 'queued', group: 'queued', waiting: 'taking' },
+      goal: '接手中的目标', status: 'queued', group: 'queue', waiting: 'taking', createdAt: rowCreated },
     { key: 'wi:fixture-cell:wi_sub2', wi: 'wi_sub2', profile: 'fixture-cell', workspace: f.a, project: 'polyforge', slug: 'polyforge#291',
-      goal: '等空位目标', status: 'queued', group: 'queued', waiting: 'waiting' },
+      goal: '等空位目标', status: 'queued', group: 'queue', waiting: 'waiting', createdAt: rowCreated },
   ]);
   assert.deepEqual(unordered((await f.calls()).filter(argv => argv[0] === 'queue')), unordered(cardQueue('polyforge', true)));
   facts = { ...emptyLocalCardFacts(), runs: [
@@ -411,9 +413,11 @@ test('cards derive host statuses, list background tasks and skip version and old
   const facts: LocalCardFacts = {
     runs: [run('wi_draft', { status: 'needs_owner', awaiting: null, returnedToDraft: true }), run('wi_done', { status: 'done', awaiting: null, claimed: false }),
       run('wi_pause', { status: 'needs_owner', awaiting: 'owner', ownerPaused: true }),
-      run('wi_error', { status: 'needs_owner', awaiting: 'owner', parkWhy: 'engine: boom' }), run('wi_answer', {})],
+      run('wi_error', { status: 'needs_owner', awaiting: 'owner', parkWhy: 'engine: boom' }), run('wi_answer', {}),
+      run('wi_stuck', { status: 'needs_owner', awaiting: 'owner', stuck: true })],
     manual: [{ wi: 'wi_manual', project: p, slug: 'polyforge#50', state: 'held' }, { wi: 'wi_manual_p', project: p, slug: 'polyforge#51', state: 'paused' }],
-    submitted: [{ wi: 'wi_sub', project: p, slug: 'polyforge#52', waiting: true }],
+    submitted: [{ wi: 'wi_sub', project: p, slug: 'polyforge#52', waiting: true },
+      { wi: 'wi_failed', project: p, slug: 'polyforge#53', waiting: false, failed: 'clone failed' }],
     questions: ['wi_answer'],
   };
   const f = await fixture(t, { facts });
@@ -424,7 +428,7 @@ test('cards derive host statuses, list background tasks and skip version and old
     item('wi_error', 'running'), item('wi_answer', 'running'), item('wi_manual', 'running'), item('wi_manual_p', 'paused'),
     item('wi_sub', 'ready'), item('wi_needs', 'needs_owner', { bundle_name: 'quick-fix' }),
     item('wi_version', 'needs_owner', { bundle_name: 'quick-fix', attrs: { release: { milestone: 'v1' } } }),
-    item('wi_parked', 'parked'),
+    item('wi_parked', 'parked'), item('wi_stuck', 'running'), item('wi_failed', 'running'), item('wi_ready', 'ready'), item('wi_elsewhere', 'running'),
   ];
   await f.replies({
     queue: { json: { items, total: items.length, next_cursor: '' } },
@@ -440,10 +444,14 @@ test('cards derive host statuses, list background tasks and skip version and old
   assert.deepEqual(Object.fromEntries([...byWi].map(([wi, e]) => [wi, [e.status, e.group, e.reason ?? '']])), {
     wi_pause: ['paused', 'running', ''], wi_error: ['parked', 'waiting', 'engine: boom'],
     wi_answer: ['awaiting_answer', 'waiting', ''], wi_manual: ['running', 'running', ''],
-    wi_manual_p: ['paused', 'running', ''], wi_sub: ['queued', 'queued', ''], wi_needs: ['awaiting_analysis', 'waiting', ''],
-    wi_parked: ['parked', 'waiting', ''],
+    wi_manual_p: ['paused', 'running', ''], wi_sub: ['queued', 'queue', ''], wi_needs: ['awaiting_analysis', 'queue', ''],
+    wi_parked: ['parked', 'waiting', ''], wi_stuck: ['stuck', 'waiting', ''], wi_failed: ['start_failed', 'queue', 'clone failed'],
+    wi_ready: ['ready', 'queue', ''], wi_draft: ['draft', 'queue', ''],
   });
-  assert.deepEqual([byWi.get('wi_sub').waiting, byWi.has('wi_version'), byWi.has('wi_draft'), byWi.has('wi_done')], ['waiting', false, false, false]);
+  assert.deepEqual([byWi.get('wi_sub').waiting, byWi.has('wi_version'), byWi.has('wi_done')], ['waiting', false, false]);
+  // Every unfinished ticket makes one card, so it shows on one tab: only a version ticket and one another host runs make none.
+  assert.equal(byWi.size, cards.filter((entry: any) => entry.wi).length);
+  assert.deepEqual(items.map(entry => entry.id).filter(id => !byWi.has(id)), ['wi_done', 'wi_version', 'wi_elsewhere']);
   assert.deepEqual(cards.filter((entry: any) => entry.taskId), [{
     key: 'task:fixture-cell:task_2222222222222222', taskId: 'task_2222222222222222', profile: 'fixture-cell',
     workspace: f.a, project: p, goal: '后台任务', status: 'running', group: 'running', model: 'pi:m',
@@ -455,6 +463,31 @@ test('cards derive host statuses, list background tasks and skip version and old
   assert.equal(listStatus.get('wi_draft'), 'draft');
   await f.replies({ 'file show': { json: item('wi_done', 'done') } });
   assert.equal((await f.raw(`${prefix}/work-items/wi_done?profile=fixture-cell`)).body.item.displayStatus, 'done');
+});
+
+test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
+  const f = await fixture(t, { pairs: multi });
+  const body = '**做什么：** 关掉遥测\n**为什么：** 用户要求\n**做完后：** 不再上报\n\n## 分析\n\n### 4. 并发与依赖\n\n- 依赖：after #12\n\n## 方案审查\n\n结论：改后通过\n';
+  const item = (n: number, status: string, day: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_q${n}`, slug: `web#${n}`, project: 'web',
+    goal: `目标 ${n}`, status, bundle_name: null, priority: 'normal', source: 'human', created_at: `2026-11-0${day}T00:00:00Z`, ...extra });
+  const web = (items: unknown[]) => f.replies({ queue: { json: { items: [] } }, 'ops status': { json: { queue: {}, jobs: [] } }, 'queue/web': { json: { items } } });
+  await web([
+      item(10, 'draft', 1), item(11, 'needs_owner', 1, { content: body, bundle_name: 'quick-fix', source: 'ai' }), item(12, 'needs_owner', 2),
+      item(13, 'draft', 3, { priority: 'high', source: 'butler' }),
+      item(14, 'ready', 4, { bundle_name: 'quick-fix', waiting_for: [{ slug: 'web#15', status: 'ready' }, { slug: 'web#9', status: 'running' }] }), item(15, 'ready', 5)]);
+  const reply = (await f.raw(`${prefix}/cards`)).body;
+  assert.deepEqual([reply.failures, reply.truncated], [[], undefined]);
+  const card = (n: number, day: number, over: Record<string, unknown>) => ({ key: `wi:fixture-cell:wi_q${n}`, wi: `wi_q${n}`, profile: 'fixture-cell', workspace: f.a,
+    project: 'web', slug: `web#${n}`, goal: `目标 ${n}`, group: 'queue', priority: 'normal', createdAt: `2026-11-0${day}T00:00:00Z`, ...over });
+  assert.deepEqual(reply.cards, [
+    card(15, 5, { status: 'ready', noWorkflow: true }), card(14, 4, { status: 'ready', waitingFor: ['web#15', 'web#9'] }),
+    card(12, 2, { status: 'awaiting_analysis', noWorkflow: true }),
+    card(11, 1, { status: 'awaiting_analysis', brief: { what: '关掉遥测', why: '用户要求', after: '不再上报' }, verdict: 'revise', approval: true }),
+    card(13, 3, { status: 'draft', priority: 'high', butlerMade: true }), card(10, 1, { status: 'draft' })]);
+  await web([...Array.from({ length: 201 }, (_, n) => item(1000 + n, 'draft', n < 200 ? 2 : 1)), ...Array.from({ length: 200 }, (_, n) => item(2000 + n, 'ready', 3))]);
+  const many = (await f.raw(`${prefix}/cards`)).body;
+  assert.deepEqual(many.truncated, [{ profile: 'fixture-cell', project: 'web', status: 'draft' }]);
+  assert.deepEqual([many.cards.length, many.cards.some((entry: any) => entry.wi === 'wi_q1200')], [400, false]);
 });
 
 test('a failed local facts read names the Cell in failures and still shows AIHub cards', async t => {

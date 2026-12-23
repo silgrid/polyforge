@@ -266,10 +266,6 @@
 .work-workspace[data-phone] .work-detail-title { justify-content: start; }
 .work-workspace[data-phone] .work-detail-title h2 { flex: 1 1 auto; min-width: 0; }
 .work-workspace[data-phone] .work-detail-title .work-detail-back { flex: none; width: 40px; min-height: 40px; margin-inline-start: -8px; }
-/* 在会话里建: why no session opened (no workspace maps the project), or the workspaces to pick from. */
-.work-create-chat-note { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-.work-create-chat-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.work-create-chat-choices > p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 /* 等你确认: what the ticket is about, its review, then the actions on one row. */
 .work-row-brief, .work-prep-brief { display: grid; gap: 2px; overflow-wrap: anywhere; }
@@ -279,7 +275,7 @@
 .work-prep-review { display: grid; gap: 4px; min-width: 0; }
 .work-prep-review-text { max-height: 320px; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
 .work-prep-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.work-prep-actions > :is(.work-prep-ready-error, .work-prep-ready-original, .work-create-chat-note, .work-create-chat-choices) { order: 1; flex-basis: 100%; }
+.work-prep-actions > :is(.work-prep-ready-error, .work-prep-ready-original, .session-opening-note, .session-opening-choices) { order: 1; flex-basis: 100%; }
 .work-prep-ready-original { margin: 4px 0 0; overflow-wrap: anywhere; white-space: pre-line; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 @media (pointer: coarse) { .work-prep-actions .desktop-button:is(.work-prep-run, .work-prep-chat) { min-height: 44px; } }
 .work-flag { color: var(--amber); background: var(--amber-bg); }

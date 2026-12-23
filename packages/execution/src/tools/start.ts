@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writ
 import { join } from 'node:path';
 import { cloneRepo, gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
-import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
+import { candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailDispatch, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
@@ -12,7 +12,6 @@ import { ticketAddressBook } from '../addressbook.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
 import { EventTaskWIPNotApplied } from '../gitops/index.ts';
 import { frozenLane, type Repo, type Snapshot } from './snapshot.ts';
-import { candidatePicksOf } from '../butler.ts';
 import type { ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
 
 export type ProjectSettings = FrozenSettings;

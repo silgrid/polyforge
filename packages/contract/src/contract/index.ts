@@ -23,3 +23,4 @@ export * from './releasegate.ts';
 export { CapsuleJSON, DirArtifacts, DirRepos, Identity as CapsuleIdentity, projectOfRef } from './capsule.ts';
 export * from './envdecl.ts';
 export * from './schedule-order.ts';
+export * from './queue-order.ts';

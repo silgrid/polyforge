@@ -26,11 +26,15 @@ test('a question whose ticket has no card, or a running one, adds its own waitin
   assert.deepEqual(groups.running.map(row => row.key), ['wi:default:wi_run']);
 });
 
-test('the three groups keep waiting, running and queued rows apart', () => {
+test('the groups keep waiting, running and queue rows apart, and count what of the queue waits for the owner', () => {
+  const queue = (status: CardRow['status'], over: Partial<CardRow> = {}) => card(status, { wi: status, group: 'queue', status, ...over });
   const groups = groupRunCards([
     card('wi:default:wi_w', { wi: 'wi_w', group: 'waiting', status: 'parked' }),
     card('wi:default:wi_r', { wi: 'wi_r', group: 'running', status: 'running' }),
-    card('wi:default:wi_q', { wi: 'wi_q', group: 'queued', status: 'queued', waiting: 'taking' }),
-  ], []);
-  assert.deepEqual([groups.waiting.length, groups.running.length, groups.queued.length], [1, 1, 1]);
+    queue('start_failed'), queue('queued'), queue('ready'), queue('awaiting_analysis', { slug: 'alpha#7' }), queue('draft'),
+  ], [butler([ask('q_confirm', 'alpha#7')])]);
+  assert.deepEqual(groups.waiting.map(row => row.kind), ['card', 'ask']);
+  assert.deepEqual(groups.running.map(row => row.key), ['wi:default:wi_r']);
+  assert.deepEqual(groups.queue.map(row => row.key), ['start_failed', 'queued', 'ready', 'awaiting_analysis', 'draft']);
+  assert.equal(groups.queueAsks, 2);
 });

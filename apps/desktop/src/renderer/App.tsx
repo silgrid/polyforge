@@ -46,6 +46,7 @@ import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
+import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 // (lazy-view.tsx), its stand-in in its place meanwhile. The conversations, the composer and the session list stay in the
 // main script; so do the panels mounted with it (工单, 团队消息, the 终端's frame: its xterm is WorkspaceShell's own chunk).
@@ -152,6 +153,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, continueSession, newSession, switchHarness } = state;
+  const ticketChat = useTicketChat(state);
   // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
   const renderStep = (session: string) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} hostInputLabel="派发说明" />
@@ -344,7 +346,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           catalogs={panelModels?.catalogs} useSettings={target => useJobRunSettings(target, panelModels)} ticketButler={ticketButler} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
-          onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} cards={cards}
+          onOpenWorkItem={openWorkItem} onOpenTask={openTask} onChat={ticketChat.open} closeIcon={<Icon name="close" />} cards={cards}
           renderStep={renderStep} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={!connection || !session ? undefined : filesWorkspace
@@ -432,6 +434,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           setDialog(undefined);
         }} />
     </Dialog>}
+    {ticketChat.dialog}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && (() => {
       const onClose = () => {

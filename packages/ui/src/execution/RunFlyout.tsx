@@ -3,11 +3,8 @@ import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
 import type { CardRow, TaskRow, WorkRow } from '@polyforge/contract';
 import { hostJson, dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
-import { SafeSessionMarkdown, toast } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
-import { PrepDecision, submitAgain } from './PrepReady.tsx';
-import { RetryButton } from './RetryButton.tsx';
 import { cardRef, cardTitle } from './RunCards.tsx';
 import type { ButlerPending } from './butler-client.ts';
 import { RunView } from './RunView.tsx';
@@ -59,70 +56,22 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
   </>;
 }
 
-/** The body's 「分析」 section: the analysis's conclusion, up to the next second-level heading. */
-export function analysisSection(content: string | undefined): string | undefined {
-  const lines = (content ?? '').split('\n');
-  const start = lines.findIndex(line => /^##\s*分析\s*$/.test(line.trim()));
-  if (start < 0) return;
-  const end = lines.findIndex((line, index) => index > start && /^##\s/.test(line));
-  return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim() || undefined;
-}
-
-/** A work item waiting for its confirmation: the decision, then its analysis folded. */
-function AnalysisDetail({ card, onDecided, onOpenWorkItem }: {
-  card: CardRow; onDecided: () => void; onOpenWorkItem?: (wi: string) => void;
-}) {
-  const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
-  const wi = card.wi ?? card.key;
-  useEffect(() => {
-    const controller = new AbortController();
-    const path = `/api/polyforge/work-items/${encodeURIComponent(wi)}?${new URLSearchParams({ profile: card.profile, workspace: card.workspace })}`;
-    void hostJson(path, { signal: controller.signal }).then(
-      data => { if (!controller.signal.aborted) setRead({ value: workRow(data.item, false) }); },
-      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
-    return () => controller.abort();
-  }, [wi, card.profile, card.workspace]);
-  const item = read?.value;
-  const conclusion = analysisSection(item?.content);
-  const cardLine = card.slug ?? wi;
-  return <>
-    <p className="run-muted">{[item?.project ?? card.project, '等你确认'].join(' · ')}</p>
-    {!read ? <p className="run-muted" role="status">正在读取工单…</p>
-      : !item ? <p className="run-error" role="alert">无法读取工单：{read.error}</p>
-      : <>
-        <PrepDecision item={item} workspace={card.workspace} onDecided={({ state, reason }) => {
-          // The ticket's card may be gone, and this detail with it: the toast keeps the reason.
-          if (state === 'after_ready') toast(`${cardLine} 没有跑起来，可到工单页查看并重试：${reason}`, { tone: 'error', durationMs: 12_000 });
-          if (state === 'after_ready' || state === 'accepted') onDecided();
-        }} />
-        <details className="run-section run-analysis-fold">
-          <summary>分析结论</summary>
-          {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
-        </details>
-      </>}
-    {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(wi)}>打开工单</button></div>}
-  </>;
-}
-
 /**
- * The detail of a card without a conversation — a ticket that has not run yet, or a background task — beside the 运行态
- * panel on its left (a desktop) or over the whole screen (a phone). Not modal: the panel stays usable; Esc or 关闭 closes it.
+ * The detail of a queued ticket or a background task, beside the 运行态 panel on its left (a desktop) or over the whole
+ * screen (a phone). Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ row, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
+export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
   row: CardRow; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
-  /** A waiting card was decided: the cards are read again. */
-  onDecided: () => void;
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
   /** The work-item display vocabulary, injected by the shell; see WorkLabels. */
   labels: WorkLabels;
-  /** The owner's unanswered questions of this ticket, and what is read again after an answer or a retry: see RunView. */
+  /** The owner's unanswered questions of this ticket, and what is read again after an answer: see RunView. */
   asks?: readonly ButlerPending[];
   onAnswered: () => unknown;
   renderStep: (session: string) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const { key, wi } = row;
-  const analysis = row.status === 'awaiting_analysis';
   const [place, setPlace] = useState<CSSProperties>();
   useLayoutEffect(() => {
     const place = () => {
@@ -139,8 +88,8 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onDecided, on
   // Focus moves in when a card opens, not when a refresh brings the same card again.
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
   const ref = cardRef(row), title = cardTitle(row) || ref;
-  const openTicket = wi && !analysis && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
-  return <div ref={box} className="run-flyout" role="dialog" aria-label={`${analysis ? '确认详情' : '运行详情'} ${ref}`} tabIndex={-1}
+  const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
+  return <div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${ref}`} tabIndex={-1}
     data-phone={phone || undefined} style={place}
     onKeyDown={event => {
       // An input method's Esc ends its composition only.
@@ -160,10 +109,8 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onDecided, on
     </header>
     {row.reason && <p className="run-muted run-flyout-reason">{row.reason}</p>}
     {!wi ? <TaskDetail row={row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />
-      : analysis ? <AnalysisDetail key={key} card={row} onOpenWorkItem={onOpenWorkItem} onDecided={() => { onDecided(); onClose(); }} />
       : <RunView key={key} hub={row.profile} project={row.project} wi={wi} labels={labels} renderStep={renderStep} asks={asks} onAnswered={onAnswered}
-        takingOver={row.waiting} notStarted={row.retry === 'submit' ? <RetryButton name={ref} onDone={onAnswered}
-          run={() => submitAgain({ wi, profile: row.profile, workspace: row.workspace })} /> : undefined} />}
+        takingOver={row.waiting} />}
     {phone && openTicket && <div className="run-actions run-flyout-actions">{openTicket}</div>}
   </div>;
 }

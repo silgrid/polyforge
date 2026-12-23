@@ -34,6 +34,8 @@
 .side-tab-select .shell-icon { width: 13px; height: 13px; }
 .side-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .side-tab-count { flex: none; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-variant-numeric: tabular-nums; }
+.side-tab-asks { flex: none; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--red); color: var(--surface);
+  font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
 .side-tab-select:focus-visible, .side-tabs-head .shell-icon-button:focus-visible { outline-offset: -2px; }
 .shell-button.side-tab-close { align-self: center; width: 20px; min-height: 20px; flex: none; margin-inline-end: 2px; color: var(--dim); }
 .side-tab-close .shell-icon { width: 11px; height: 11px; }

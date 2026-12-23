@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { candidateHarnesses, isCandidateHarness, readCandidate } from '@polyforge/contract';
-import { candidateName, candidateText, internalProvider } from '@polyforge/ui/kit/state';
+import { candidateName, candidateText, firstUsable, internalProvider } from '@polyforge/ui/kit/state';
 
 const managed = 'polyforge-4d6e27dc-0b1c-4a7e-9a55-2f1d0c9e8b7a';
 const catalogs = {
@@ -38,4 +38,16 @@ test('a chain candidate reads as its model, its connection and its effort, never
   assert.equal(internalProvider(managed), true);
   assert.equal(internalProvider('polyforge'), false);
   assert.equal(internalProvider('gw'), false);
+});
+
+test('a new session takes the first candidate whose Harness runs and lists its model', { timeout: 10_000 }, () => {
+  const none = () => false;
+  assert.deepEqual(firstUsable(['pi:gw/gone', `pi:${managed}/glm-5.3:high`, 'claude:claude-opus-5-5'], none, catalogs),
+    { harness: 'pi', requested: { model: { provider: managed, id: 'glm-5.3' }, effort: 'high' } });
+  assert.deepEqual(firstUsable(['pi:gw/sol', 'antigravity:gone', 'claude:some-alias'], id => id === 'pi', catalogs),
+    { harness: 'claude', requested: { model: { id: 'some-alias' } } });
+  // A catalog nobody read refuses nothing.
+  assert.equal(firstUsable(['pi:gw/gone'], none, undefined)?.harness, 'pi');
+  assert.equal(firstUsable(['nope', 'pi:gw/gone'], none, catalogs), undefined);
+  assert.equal(firstUsable([], none, catalogs), undefined);
 });

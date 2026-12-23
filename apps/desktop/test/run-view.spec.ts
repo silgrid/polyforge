@@ -3,7 +3,7 @@
 // the 运行态 panel's step row and step flyout, and what the panel shows of a ticket that has not run or cannot be read.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { cardOf, conversation, pane, stepCell, stepFlyout, steps as panelSteps, tool } from './run-world.ts';
+import { cardOf, conversation, pane, queueCard, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning } from './run-world.ts';
 
 const catalogs = {
   pi: [
@@ -410,7 +410,7 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
     status: string; group: string; waiting?: 'taking' | 'waiting'; goal: string; step?: string };
   const submitted = (marker: 'taking' | 'waiting'): Card[] => [{
     key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#477', profile: 'default', workspace: '/fixture/work',
-    project: 'polyforge', status: 'queued', group: 'queued', waiting: marker, goal: '接手票',
+    project: 'polyforge', status: 'queued', group: 'queue', waiting: marker, goal: '接手票',
   }];
   const running: Card = { key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#477', profile: 'default',
     workspace: '/fixture/work', project: 'polyforge', status: 'running', group: 'running', goal: '接手票', step: 'review' };
@@ -422,10 +422,11 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await page.route('**/api/polyforge/runs/wi_take?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_take' } }));
   await connect(page);
   await openPane(page);
+  await toQueue(page);
   const card = pane(page).getByRole('button', { name: /^polyforge#477/ });
   const refresh = pane(page).getByRole('button', { name: '刷新运行态' });
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText('正在开跑');
+  await expect(queueCard(page, 'polyforge#477')).toContainText('正在开跑');
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-cards.png` });
   await card.click();
   let detail = flyout(page);
@@ -436,11 +437,12 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await detail.getByRole('button', { name: '打开工单' }).click();
   await expect(page.getByRole('region', { name: '工单详情', exact: true })).toContainText('#477 接手票');
   await openPane(page);
+  await toQueue(page);
   if (await flyout(page).count()) await flyout(page).getByRole('button', { name: '关闭运行详情' }).click();
   cards = submitted('waiting');
   await refresh.click();
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText('排队中，等空位');
+  await expect(queueCard(page, 'polyforge#477')).toContainText('等空位');
   await card.click();
   detail = flyout(page);
   await expect(detail.getByText('排队中，等空位', { exact: true })).toBeVisible();
@@ -449,6 +451,8 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
   cards = [running];
   await refresh.click();
+  await expect(card).toHaveCount(0);
+  await toRunning(page);
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('运行中');
   await expect(card).toContainText('审查');
@@ -460,15 +464,16 @@ test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成
 test('接手中的票在共享运行视图里写正在开跑或排队中，并可打开工单', async ({ page }) => {
   const cards = [
     { key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#474', profile: 'default', workspace: '/fixture/work',
-      project: 'polyforge', status: 'queued', group: 'queued', waiting: 'taking', goal: '接手票' },
+      project: 'polyforge', status: 'queued', group: 'queue', waiting: 'taking', goal: '接手票' },
     { key: 'wi:default:wi_wait', wi: 'wi_wait', slug: 'polyforge#476', profile: 'default', workspace: '/fixture/work',
-      project: 'polyforge', status: 'queued', group: 'queued', waiting: 'waiting', goal: '等空位票' },
+      project: 'polyforge', status: 'queued', group: 'queue', waiting: 'waiting', goal: '等空位票' },
   ];
   await resetHost(page, { rows: rowsWith(), cards, analyses: [] });
   await page.route('**/api/polyforge/runs/wi_take?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_take' } }));
   await page.route('**/api/polyforge/runs/wi_wait?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_wait' } }));
   await connect(page);
   await openPane(page);
+  await toQueue(page);
   await pane(page).getByRole('button', { name: /^polyforge#474/ }).click();
   let detail = flyout(page);
   await expect(detail.getByText('正在开跑', { exact: true })).toBeVisible();
@@ -904,7 +909,7 @@ test('面板: 窗口高 900、720、600，两组卡片都在时，对话留够�
     await expect(talk.getByRole('article', { name: /冒烟测试/ })).toBeVisible();
     const [panel, box, thread, question, input, cards] = await Promise.all([pane(page), talk, talk.getByRole('region', { name: '会话历史' }),
       talk.getByRole('article', { name: /冒烟测试/ }), talk.getByLabel('消息', { exact: true }), pane(page).getByRole('region', { name: '运行卡片' })].map(async part => (await part.boundingBox())!));
-    await expect(pane(page).getByRole('region', { name: '等你处理' })).toBeAttached();
+    await expect(pane(page).getByRole('region', { name: '卡住了，等你' })).toBeAttached();
     expect(Math.abs(panel!.y + panel!.height - (box!.y + box!.height))).toBeLessThanOrEqual(1);
     expect(box!.height).toBeGreaterThanOrEqual(440);
     expect(thread!.height).toBeGreaterThanOrEqual(125);

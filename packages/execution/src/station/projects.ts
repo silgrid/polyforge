@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { sameModel, type Catalog } from '@polyforge/contract';
+import { candidatePicks, sameModel, type Catalog } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -13,7 +13,7 @@ import type { ProjectSettings } from '@polyforge/settings';
 import { ticketButlerModels } from '@polyforge/workspace';
 import { readPi } from '@polyforge/settings/service';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
-import { candidatePicks, contentFactsOf, projectProgram, readyLanes, ticketButler, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
+import { contentFactsOf, projectProgram, readyLanes, ticketButler, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 import type { TicketStarts } from './starts.ts';
 import { ticketPreface } from '../addressbook.ts';

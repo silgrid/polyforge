@@ -77,7 +77,7 @@ ticket it names:
 |---|---|
 | names a running ticket, and its sender is not that ticket's butler | that ticket's butler; it waits in the logical box until the butler is up |
 | any other from a session, a step or a butler | `user:owner@localhost` |
-| any other from the owner | refused: `这张票没在跑，请在会话里问`, or `没写是哪张票，请在会话里问` when it names none |
+| any other from the owner | refused: `这张票没在跑，请用「开聊」`, or `没写是哪张票，请在会话里问` when it names none |
 
 A letter from another machine takes the same route where it arrives, except that the
 owner's goes to that machine's `user:owner@localhost` instead of being refused; a replay finds it where it first

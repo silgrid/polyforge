@@ -5,6 +5,7 @@ import type {
 } from '../../index.ts';
 import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
 import type { CardGroupValue, CardRetry, CardStatusValue, WorkItemDisplayStatus } from '../../card-status.ts';
+import type { ReviewVerdict, TicketBrief } from './jobs-wire.ts';
 
 export type Harness = CandidateHarness;
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
@@ -170,12 +171,27 @@ export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
   slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
   reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage;
+} & QueueCardFacts;
+/** What a card of the 队列 group also carries. */
+export type QueueCardFacts = {
+  priority?: 'urgent' | 'high' | 'normal' | 'low'; createdAt?: string;
+  /** The unfinished tickets a queued or ready ticket waits for, by slug. */
+  waitingFor?: string[];
+  /** A butler filed it. */
+  butlerMade?: true;
+  brief?: TicketBrief; verdict?: ReviewVerdict;
+  /** Its submit must send `approve`: an AI filed it. */
+  approval?: true;
+  /** It names no workflow, so it cannot be submitted: a review binds one. */
+  noWorkflow?: true;
 };
+/** A list of a project that the cards read only the latest 200 tickets of. */
+export type CardsTruncated = { profile: string; project: string; status: 'draft' | 'ready' };
 /** A Cell or project whose card read failed. */
 export type CardFailure = { profile: string; project?: string; reason: string };
 /** `GET /api/polyforge/cards`: the whole run panel in one read. */
 export type CardsReply = {
-  cards: CardRow[] | null; error?: string; unconfigured?: true; failures: CardFailure[];
+  cards: CardRow[] | null; error?: string; unconfigured?: true; failures: CardFailure[]; truncated?: CardsTruncated[];
 };
 /** One task of `GET /api/polyforge/tasks` (a one-off `pf task`); `goal` is the prompt summary, `summary` its report tail. */
 export type TaskRow = {

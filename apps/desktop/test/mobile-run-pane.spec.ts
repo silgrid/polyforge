@@ -1,8 +1,9 @@
-// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/StepFlyout.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
+// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/execution/StepFlyout.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/QueueTab.tsx, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/run-pane.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx, packages/ui/src/execution/**
 // 运行态 on a phone, once per phone width: the cards fill the screen in a grid, a tap opens a ticket's conversation as a page
-// with its steps at the top, a step's flyout covers the screen and its next model can be changed there.
+// with its steps at the top, a step's flyout covers the screen and its next model can be changed there. 「队列」: a ticket is
+// talked through and confirmed from its card.
 import { expect, test } from '@playwright/test';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, longHistory, openPane, pane, shot, stepCell, stepFlyout, tool, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -11,9 +12,9 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
   expect((await request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   const cards = [
     { key: 'wi:default:wi_take', wi: 'wi_take', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#474', status: 'queued', group: 'queued', waiting: 'taking', goal: '接手票' },
+      slug: 'polyforge#474', status: 'paused', group: 'running', goal: '停下的票' },
     { key: 'wi:default:wi_wait', wi: 'wi_wait', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#476', status: 'queued', group: 'queued', waiting: 'waiting', goal: '等空位票' },
+      slug: 'polyforge#476', status: 'wrapping', group: 'running', goal: '收尾的票' },
     { key: 'wi:default:wi_run', wi: 'wi_run', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
       slug: 'polyforge#473', status: 'running', group: 'running', step: 'review', goal: '运行票' },
   ];
@@ -26,10 +27,7 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
   if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
   const region = pane(page).getByRole('region', { name: '运行卡片' });
-  await expect(region.getByRole('region', { name: '等你处理' })).toHaveCount(0);
-  const queued = region.getByRole('region', { name: '排队中' });
-  await expect(queued.getByRole('button', { name: /^polyforge#474/ })).toContainText('正在开跑');
-  await expect(queued.getByRole('button', { name: /^polyforge#476/ })).toContainText('排队中，等空位');
+  await expect(region.getByRole('region', { name: '卡住了，等你' })).toHaveCount(0);
   const running = region.getByRole('region', { name: '运行中' });
   await expect(running.getByRole('button', { name: /^polyforge#473/ })).toContainText('运行中');
   const all = region.locator('.run-card');
@@ -37,7 +35,7 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
   const widths = await all.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
   for (const width of widths) { expect(width).toBeGreaterThanOrEqual(160); expect(width).toBeLessThanOrEqual(180.1); }
   // Two of a group stand side by side.
-  const [left, right] = await Promise.all([queued.getByRole('button').nth(0).boundingBox(), queued.getByRole('button').nth(1).boundingBox()]);
+  const [left, right] = await Promise.all([running.getByRole('button').nth(0).boundingBox(), running.getByRole('button').nth(1).boundingBox()]);
   expect(right!.y).toBe(left!.y);
   expect(new Set(widths.map(width => Math.round(width))).size).toBe(1);
   const strip = (await running.locator('.run-strip').boundingBox())!;
@@ -65,7 +63,7 @@ test('the cards fill the screen; a project tab filters them', async ({ page, req
   const running = pane(page).getByRole('region', { name: '运行中' });
   const job = running.getByRole('button', { name: /^polyforge#473/ });
   await expect.soft(cards.getByRole('combobox', { name: '按项目筛选' })).toHaveCount(0, { timeout: 1500 });
-  await expect.soft(pane(page).getByRole('button', { name: /^polyforge#480/ }).locator('.work-status'))
+  await expect.soft(pane(page).getByRole('button', { name: /^polyforge#475/ }).locator('.work-status'))
     .toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
   const title = job.locator('.run-card-title');
   await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');
@@ -163,4 +161,39 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   await cardOf(page, 'sandbox#600').tap();
   await conversation(page).getByRole('button', { name: '返回卡片列表' }).tap();
   await expect(pane(page).getByText('已结束，可在工单页看记录')).toHaveCount(0);
+});
+
+test('队列：开聊把话填进会话，确认只提交一次；按钮和页签高 44，不出界', async ({ page }) => {
+  await openPane(page, { ...queueWorld() });
+  const { width } = page.viewportSize()!, queue = pane(page).getByRole('region', { name: '队列卡片' });
+  await expect(queue).toBeVisible();
+  for (const button of await pane(page).locator('[role="tab"], .queue-card .desktop-button, .run-project-tab').filter({ visible: true }).all()) {
+    const box = (await button.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  if (width === 390) await shot(page, 'QUEUE_SHOTS', 'phone-1-states');
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
+    json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'polyforge#633 的验收缺 AC2 的命令' } }), { times: 1 });
+  const card = queueCard(page, 'polyforge#633'), confirm = card.getByRole('button', { name: '确认并开跑' });
+  await confirm.tap();
+  await expect(card.getByRole('alert')).toHaveText('没有开跑：polyforge#633 的验收缺 AC2 的命令');
+  await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  if (width === 390) await shot(page, 'QUEUE_SHOTS', 'phone-3-refused');
+  await confirm.tap();
+  await expect(card).toContainText('正在开跑');
+  expect(await writes(page)).toEqual([{ prep: { wi: 'wi_ask', profile: 'default', workspace: '/fixture/work', action: 'submit', approve: true } }]);
+  await queueCard(page, 'polyforge#634').getByRole('button', { name: '开聊 polyforge#634' }).tap();
+  const choice = page.getByRole('dialog', { name: '选择会话开聊' });
+  await choice.getByRole('button', { name: /Pi 历史/ }).tap();
+  await expect(pane(page)).toBeHidden();
+  await expect(page.getByLabel('消息', { exact: true })).toHaveValue(/^用聊票技能和我聊 polyforge#634：/);
+});
+
+test('队列是空的 @phone-390-only', async ({ page }) => {
+  await openPane(page, { ...queueWorld(), cards: [] });
+  await pane(page).getByRole('button', { name: '去「队列」' }).tap();
+  await expect(pane(page).getByText('没有还没开跑的工单')).toBeVisible();
+  await shot(page, 'QUEUE_SHOTS', 'phone-2-empty');
 });
