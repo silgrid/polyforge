@@ -612,6 +612,10 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings .pf-set-input::placeholder { color: var(--muted); }
 .pf-settings .pf-set-number { width: 84px; text-align: right; }
+.pf-settings .pf-set-row-control .pf-inline-input { width: 260px; max-width: 100%; }
+.pf-settings .pf-set-row-control .pf-inline-select { width: 260px; max-width: 100%; }
+.pf-settings[data-phone] .pf-set-row-control .pf-inline-input,
+.pf-settings[data-phone] .pf-set-row-control .pf-inline-select { width: 180px; }
 .pf-settings .pf-set-row-control .pf-set-select {
   max-width: 100%;
   min-height: calc(30px * var(--pf-ui-scale, 1));
