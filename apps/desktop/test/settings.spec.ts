@@ -1183,7 +1183,7 @@ test('recovers from a read failure and does not claim a conflicting write saved'
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm.getByRole('alert')).toHaveText('主机默认回退链已变化，请刷新后重试。');
   await confirm.getByRole('button', { name: '取消' }).click();
-  await expect(chain.getByRole('listitem')).toHaveText([/^Fast Model\s*fixture · 思考 高\s*首选/]);
+  await expect(chain.getByRole('listitem')).toHaveText([/^PiFast ModelEffort 高fixture首选删除$/]);
   await expect(settings(page).getByText('已删除 Fast Model · fixture · 思考 高')).toHaveCount(0);
 });
 
@@ -1234,7 +1234,7 @@ test('主机默认回退链 reads 未配置, adds models in the order checked, a
   await expect(add).toHaveCount(0);
   const feedback = chain.locator('.pf-settings-sr[role="status"]');
   await expect(feedback).toHaveText('已添加 2 个模型');
-  await expect(chain.getByRole('listitem')).toHaveText([/^Gateway Model\s*gateway-fixture.*首选/, /^Fast Model\s*fixture/]);
+  await expect(chain.getByRole('listitem')).toHaveText([/^PiGateway Modelgateway-fixture首选删除$/, /^PiFast ModelEffort 默认fixture回退 1删除$/]);
   expect(storedTiers(info)).toEqual({ default: ['pi:gateway-fixture/swift', 'pi:fixture/swift'] });
   // The order stays editable: Home moves a model first and saves at once.
   await chain.getByRole('button', { name: '调整候选顺序：Fast Model · fixture' }).press('Home');
@@ -1283,7 +1283,7 @@ test('主机默认回退链 offers a model whose ID has a colon, not one whose I
   await qwen.press('Enter');
   await expect(add).toHaveCount(0);
   expect(storedTiers(info)).toEqual({ default: ['pi:fixture/qwen3:32b'] });
-  await expect(chain.getByRole('listitem')).toHaveText([/^Qwen3 32B\s*fixture.*首选/]);
+  await expect(chain.getByRole('listitem')).toHaveText([/^PiQwen3 32Bfixture首选删除$/]);
 });
 
 // A model added in 设置 → Harness is listed by Pi under its connection's internal key (`polyforge-<uuid>`), so its chain candidate
@@ -1311,7 +1311,7 @@ test('主机默认回退链 names a connection\'s model by its name and the conn
   const chain = await openChain(page);
   // The chain's list: the model's name first, the connection after it; a model no connection lists any more keeps its own ID.
   const rows = chain.locator('.pf-settings-candidates').getByRole('listitem'); // the chain's own rows, not its confirmation's points
-  await expect(rows).toHaveText([/^gpt-6\.2-sol\s*gmi-sub2 · 思考 高\s*首选/, /^old-model\s*未在已配置的模型中/]);
+  await expect(rows).toHaveText([/^Pigpt-6\.2-solEffort 高gmi-sub2首选删除$/, /^Piold-model未在已配置的模型中回退 1删除$/]);
   await expect(chain.getByRole('button', { name: '调整候选顺序：gpt-6.2-sol · gmi-sub2' })).toBeVisible();
   await expect(chain.getByRole('button', { name: '删除 old-model' })).toBeVisible();
   expect(await shown()).not.toMatch(internal);
@@ -1326,9 +1326,9 @@ test('主机默认回退链 names a connection\'s model by its name and the conn
   await search.fill('qwen-max-0901');
   await expect(picker.getByRole('checkbox')).toHaveCount(1);
   await search.fill(key.slice(0, 18));
-  await expect(picker.getByRole('checkbox')).toHaveCount(2);
+  await expect(picker.getByRole('checkbox')).toHaveCount(1);
   await search.fill('gmi-sub2');
-  await expect(picker.getByRole('checkbox')).toHaveCount(2);
+  await expect(picker.getByRole('checkbox')).toHaveCount(1);
   await search.fill('qwen max');
   await picker.getByRole('checkbox', { name: /^Qwen Max/ }).check();
   await expect(chain.getByText('按勾选顺序加入：Qwen Max · gmi-sub2')).toBeVisible();
@@ -1338,7 +1338,7 @@ test('主机默认回退链 names a connection\'s model by its name and the conn
   const feedback = chain.locator('.pf-settings-sr[role="status"]');
   await expect(feedback).toHaveText('已添加 1 个模型');
   expect(storedTiers(info)).toEqual({ default: [`pi:${key}/gpt-6.2-sol:high`, `pi:${gone}/old-model`, `pi:${key}/qwen-max-0901`] });
-  await expect(rows).toHaveText([/^gpt-6\.2-sol/, /^old-model/, /^Qwen Max\s*gmi-sub2/]);
+  await expect(rows).toHaveText([/^Pigpt-6\.2-solEffort 高gmi-sub2首选删除$/, /^Piold-model未在已配置的模型中回退 1删除$/, /^PiQwen Maxgmi-sub2回退 2删除$/]);
   // Moving and deleting say what moved by its name.
   await chain.getByRole('button', { name: '调整候选顺序：Qwen Max · gmi-sub2' }).press('Home');
   await expect(feedback).toHaveText('Qwen Max · gmi-sub2：第 1 项，共 3 项。');
@@ -1355,7 +1355,7 @@ test('主机默认回退链: the last model\'s removal returns it to 未配置 o
   await signIn(page);
   await openSettings(page);
   const chain = await openChain(page);
-  await expect(chain.getByRole('listitem')).toHaveText([/^Fast Model\s*fixture\s*首选/]);
+  await expect(chain.getByRole('listitem')).toHaveText([/^PiFast ModelEffort 默认fixture首选删除$/]);
   const feedback = chain.locator('.pf-settings-sr[role="status"]');
   const remove = chain.getByRole('button', { name: '删除 Fast Model · fixture', exact: true });
   // A small plain button: not louder than the model's name.
@@ -1393,7 +1393,7 @@ test('主机默认回退链: a refused reorder says why under the moved row, a r
   await chain.getByRole('button', { name: '调整候选顺序：Gateway Model · gateway-fixture' }).press('Home');
   await expect(rows.nth(1).getByRole('alert')).toHaveText('主机默认回退链已变化，请刷新后重试。');
   await expect(rows.nth(0).getByRole('alert')).toHaveCount(0);
-  await expect(rows).toHaveText([/^Fast Model/, /^Gateway Model.*主机默认回退链已变化/]);
+  await expect(rows).toHaveText([/^PiFast ModelEffort 默认fixture首选删除$/, /^PiGateway Modelgateway-fixture回退 1删除主机默认回退链已变化，请刷新后重试。$/]);
   await chain.getByRole('button', { name: '删除 Fast Model · fixture', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '从主机默认回退链删除模型？' });
   await expect(confirm.getByRole('listitem')).toHaveText(['Fast Model', '步骤不再尝试这个模型。']);
@@ -2050,4 +2050,31 @@ test('the engine-down sentence shows once atop each AIHub page and 工作空间'
   // Pages that do not read pf's engine do not show it.
   await goToSettings(page, '外观');
   await expect(dialog.getByText(engine, { exact: true })).toHaveCount(0);
+});
+
+for (const [width, height] of [[390, 844], [360, 800]] as const) test.describe(`主机默认回退链 on a ${width} wide phone`, () => {
+  test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+  test(`effort fits: 主机默认回退链 at ${width} wide`, async ({ page }) => {
+    const longId = 'very-long-model-name-for-narrow-default-chain';
+    station.state({ limit: 2, tiers: { default: [`pi:fixture/${longId}:high`] } });
+    await page.route(`${origin}/api/settings`, async route => {
+      const response = await route.fetch(), snapshot = await response.json();
+      const pi = [...snapshot.harnessCatalogs?.pi ?? [], { id: longId, name: 'Very Long Model Name For Narrow Settings Rows',
+        provider: 'fixture', providerName: 'fixture', efforts: ['off', 'low', 'high', 'max'] }];
+      await route.fulfill({ response, json: { ...snapshot, harnessCatalogs: { ...snapshot.harnessCatalogs, pi } } });
+    });
+    await signIn(page);
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await openSettings(page);
+    await goToSettings(page, '此主机');
+    const rows = settings(page).getByRole('region', { name: '主机默认回退链', exact: true }).locator('.pf-settings-candidates > li');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first().getByRole('button', { name: '选择 Effort', exact: true })).toBeVisible();
+    const fit = await settings(page).evaluate(dialog => {
+      const content = dialog.querySelector('.pf-settings-content')!;
+      return { page: dialog.scrollWidth - dialog.clientWidth, content: content.scrollWidth - content.clientWidth,
+        rows: [...content.querySelectorAll('.pf-settings-candidates > li')].map(row => row.scrollWidth - row.clientWidth) };
+    });
+    expect(fit).toEqual({ page: 0, content: 0, rows: [0] });
+  });
 });

@@ -138,3 +138,20 @@
 @media (max-width: 700px), (any-pointer: coarse) {
   .session-option-menu [role='option'] { min-height: 44px; }
 }
+
+/* Chain rows sit several pickers in one line; narrow pages wrap the pickers and their detail instead of overflowing. */
+:is(.pf-settings, .pf-inline-scope) .pf-settings-candidate {
+  flex-wrap: wrap;
+}
+
+:is(.pf-settings, .pf-inline-scope) .pf-settings-candidate .session-picker-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+:is(.pf-settings, .pf-inline-scope) .pf-settings-candidate > small {
+  flex: none;
+}
