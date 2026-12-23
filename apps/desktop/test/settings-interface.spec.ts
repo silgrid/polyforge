@@ -201,10 +201,10 @@ test('at 390 wide every page fits and its switches and onboarding help do not ov
         return rect.width > 1 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
       }).map(element => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}`);
       const overlaps: string[] = [];
-      for (const row of content.querySelectorAll('.pf-set-row, .pf-settings-row')) {
+      for (const row of content.querySelectorAll('.pf-set-row')) {
         if (!row.checkVisibility()) continue;
-        const label = row.querySelector('.pf-set-row-label, .pf-settings-row-label');
-        const control = row.querySelector('.pf-set-row-control, .pf-settings-row-control');
+        const label = row.querySelector('.pf-set-row-label');
+        const control = row.querySelector('.pf-set-row-control');
         if (label && control) {
           const a = label.getBoundingClientRect(), b = control.getBoundingClientRect();
           if (a.width && b.width && a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1)
