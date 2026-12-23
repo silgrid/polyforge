@@ -80,7 +80,7 @@ export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
 const newTypeTools = { pi: ['read', 'grep', 'find', 'ls'], claude: ['Read', 'Grep', 'Glob'] } as const;
 
 /**
- * The 可用类型 section's body on `harness`'s tab: the types it can use, a card each — the built-in ones (Pi's), the custom
+ * The 可用类型 section's body on `harness`'s tab: the types it can use, a row each — the built-in ones (Pi's), the custom
  * ones naming its tools, and every file that does not validate (it may be meant for either) — with 「＋ 新建类型」 at the
  * list's end (a type has many fields and a long prompt: it is edited in a dialog, not in place). One file serves both
  * harnesses: editing it here edits it for the other too. `save`: undefined while the list is read-only (disconnected, a

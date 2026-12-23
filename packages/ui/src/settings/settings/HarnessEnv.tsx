@@ -66,6 +66,8 @@ function NewValue() {
 
 const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」的网关管理',
   signin: '认证变量，在「授权状态」管理', reserved: 'polyforge 自用，不能修改' };
+const envHelp = '名字含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的当作密钥，值默认遮住，点「显示」才读出。PATH、HOME、PF_* 等由 polyforge 设置，不能在这里改。';
+const claudeFileHelp = 'Claude Code 的变量写在 ~/.claude/settings.json 的 env 里。';
 
 /**
  * A Harness's 环境变量 tab: one read each time it shows (a desktop's; a phone reads nothing), then the list with its
@@ -84,8 +86,8 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   useEffect(() => { setShown({}); setRevealError(''); }, [harness, active]);
   const label = harnessLabel(harness);
   const help = harness === 'claude'
-    ? '对新会话和新步骤生效；运行中的会话要重开。 Claude Code 的变量写在 ~/.claude/settings.json 的 env 里。名字含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的当作密钥，值默认遮住，点「显示」才读出。PATH、HOME、PF_* 等由 polyforge 设置，不能在这里改。'
-    : '在终端里直接运行 pi 不带这些变量；对新会话和新步骤生效，运行中的会话要重开。 Claude Code 的变量写在 ~/.claude/settings.json 的 env 里。名字含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的当作密钥，值默认遮住，点「显示」才读出。PATH、HOME、PF_* 等由 polyforge 设置，不能在这里改。';
+    ? `对新会话和新步骤生效；运行中的会话要重开。${claudeFileHelp}${envHelp}`
+    : `在终端里直接运行 pi 不带这些变量；对新会话和新步骤生效，运行中的会话要重开。${envHelp}`;
   if (harness === 'antigravity') return <SettingsSection id="env" title="环境变量">
     <SettingBlock><p className="pf-settings-muted" role="note">Antigravity 暂不支持在主机环境变量中配置。</p></SettingBlock>
   </SettingsSection>;

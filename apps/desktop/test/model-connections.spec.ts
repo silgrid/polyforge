@@ -593,7 +593,7 @@ test('a delete the host refuses while its confirmation is open: the reason stays
     await expect(confirm.getByRole('alert')).toHaveText(refusal);
     await expect(confirm.getByRole('button', { name: '去默认值 ›' })).toHaveCount(0);
     // Not on the card under the confirmation.
-    await expect(card.locator(':scope > [role="alert"]')).toHaveCount(0);
+    await expect(card.locator(':scope > .pf-set-block [role="alert"]')).toHaveCount(0);
     // Harness › 默认值 holds the host default chain.
     await confirm.getByRole('button', { name: '去主机默认回退链 ›', exact: true }).click();
     await expect(confirm).toHaveCount(0);

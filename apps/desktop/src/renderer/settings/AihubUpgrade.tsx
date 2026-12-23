@@ -125,11 +125,12 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
   const newer = latest && containers.length > 0 && containers.some(item => !atLeast(bare(item.version), latest));
   const found = !current && check?.run?.state === 'running' ? check.run : undefined;
   return <SettingsSection title={copy.row.title} className="pf-settings-aihub-upgrade">
-    <SettingRow label={sshCopy.section} help={target ? undefined : copy.ssh.none}>
+    <SettingRow label={sshCopy.section}>
       {target && <code className="pf-set-mono">{login(target)}</code>}
       <Button size="small" onClick={() => setEditing(true)}>{target ? copy.ssh.change : copy.ssh.setup}</Button>
       {target && <Button size="small" onClick={() => void forget()}>{copy.ssh.forget}</Button>}
     </SettingRow>
+    {!target && <SettingBlock><p className="pf-settings-muted" role="note">{copy.ssh.none}</p></SettingBlock>}
     {target && <SettingRow label={copy.row.version} error={checkError?.message}>
       {(checking || check) && <span className="pf-set-value" role="status">
         {checking ? copy.row.checking : !check!.arch || !latest ? copy.row.noLatest : !newer ? copy.row.upToDate : copy.row.latest(latest)}</span>}

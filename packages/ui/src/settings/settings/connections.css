@@ -35,12 +35,10 @@
 /* 授权状态: Pi's authorizations a row each, then the connections, each in its own block (settings-view.css .pf-set-block). */
 .pf-settings-pi-authorizations { display: grid; }
 .pf-settings-claude { padding-bottom: 8px; }
-.pf-settings-connection { display: grid; gap: 2px; margin-top: 10px; }
+.pf-settings-connection { display: grid; gap: 2px; }
 /* The connection sits in a SettingBlock: its rows keep the card's own inset instead of adding a second one. */
 .pf-settings .pf-settings-connection .pf-set-row, .pf-settings .pf-settings-connection .pf-set-block { padding-inline: 0; }
 .pf-settings .pf-settings-connection .pf-inline-group { gap: 0; padding: 0; }
-.pf-settings-connection-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-height: 30px; }
-.pf-settings-connection .pf-settings-row { min-height: 34px; padding: 2px 0; }
 /* A card's destructive action: at its end, on a line of its own. */
 .pf-settings-card-end { display: flex; justify-content: end; margin-top: 4px; }
 .pf-settings-connection-hint { margin: 0; }

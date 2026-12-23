@@ -39,7 +39,7 @@ function FixedRow({ label, children }: { label: string; children: ReactNode }) {
 type ConnectionTest = { pending: boolean; error?: string; detail?: string; run?: () => void };
 
 /**
- * A saved third-party connection edited in place, a card of its own: its name, protocol (Pi), address and key save as
+ * A saved third-party connection edited in place, a block of its own: its name, protocol (Pi), address and key save as
  * one group. A new address needs the key again. 「测试连接」 asks the gateway with the saved key. 「删除连接」 sits at the
  * card's end and asks first; the host refuses while a model of it is in use (onRemove rejects with its reason). Its
  * confirmation closes at any time: the delete goes on; a refusal stays in the confirmation while it is
@@ -73,7 +73,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
     }).finally(() => { if (!closed.current) setRemoving(false); });
   }
   return <section className="pf-settings-connection" aria-label={`连接 ${name}`}>
-    <SettingRow label={<><strong>{name}</strong>{badge}</>}>
+    <SettingRow label={<span className="pf-settings-harness-connection-name"><strong>{name}</strong>{badge}</span>}>
       <Button size="small" disabled={!test.run || disabled || test.pending} onClick={test.run}>
         {test.pending ? '正在测试…' : '测试连接'}</Button>
     </SettingRow>

@@ -86,7 +86,7 @@ test('custom types: list with where the files live, invalid files with their err
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理', '可用类型']);
   // The shared-type and file-location rules sit behind 「?」.
   await expect(typesSection(page).getByTestId('subagent-types-dir')).toBeHidden();
-  await typesSection(page).getByRole('button', { name: '说明', exact: true }).click();
+  await typesSection(page).getByRole('button', { name: '可用类型说明', exact: true }).click();
   const tip = typesSection(page).getByRole('tooltip');
   await expect(tip).toContainText('两个 Harness 共用这些类型，对新启动的子代理生效。');
   await expect(tip.getByTestId('subagent-types-dir')).toHaveText(dir);
