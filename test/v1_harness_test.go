@@ -637,7 +637,7 @@ const vehicleLane = "vehicle"
 // analysis section, so the daemon's auto-pull claims it (it skips a
 // ticket listing no criterion or carrying no analysis)
 // and `pf queue` shows it without the needs-interaction marks.
-const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs — carried by build\n\n## 分析\n\n- fixture：免分析（2026-11-14）\n"
+const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs — carried by build\n\n## 分析\n\n- fixture\n"
 
 // newWI files one execution ticket (bundle vehicleLane, no human session
 // required) and scripts its agent with the given plan actions.
@@ -695,6 +695,18 @@ func handOver(t *testing.T, c *aihubclient.Client, raw json.RawMessage) json.Raw
 		t.Fatalf("hand over %s to ready: %v", wi.ID, err)
 	}
 	return moved
+}
+
+// awaitOwner moves a draft to needs_owner, where a passed plan review leaves
+// it and `pf submit` takes it from; a work item past draft is left as it is.
+func awaitOwner(t *testing.T, inst *v1Install, wi string) {
+	t.Helper()
+	if inst.wiStatus(t, wi) != "draft" {
+		return
+	}
+	if _, err := inst.client.TransitionWorkItem(wi, api.TransitionRequest{From: "draft", To: "needs_owner"}); err != nil {
+		t.Fatalf("move %s to needs_owner: %v", wi, err)
+	}
 }
 
 // confirmRelease files req on the release lane the one way AIHub binds it:
@@ -1998,21 +2010,19 @@ func v1BusinessCmd(t *testing.T, cmd *exec.Cmd) {
 		}
 	}
 	cmd.Env = v1BusinessEnvWith(t, cmd.Env, fileSock)
-	cmd.Args = append(cmd.Args[:1:1], submitAllowNoPrechecks(cmd.Args[1:])...)
+	cmd.Args = append(cmd.Args[:1:1], submitAllowNoAcceptance(cmd.Args[1:])...)
 }
 
 // pfGlobalValueFlags are pf's global flags that take a value (cli.Run's
 // global flag set); --json and --version take none.
 var pfGlobalValueFlags = map[string]bool{"config": true, "server": true, "api-key": true, "socket": true, "user": true, "profile": true}
 
-// submitAllowNoPrechecks answers pf's argv (without the program) with
-// `--allow-no-acceptance` and `--allow-no-analysis` appended when its
-// verb — the first positional after the global flags and their values —
-// is `submit` and the switch is absent. The e2e scenarios submit
-// content-less tickets to exercise the daemon, not `pf submit`'s
-// acceptance and analysis prechecks (pinned by the cli package's
-// TestW460SubmitAcceptanceCheck and TestPF27SubmitAnalysisCheck).
-func submitAllowNoPrechecks(args []string) []string {
+// submitAllowNoAcceptance answers pf's argv (without the program) with
+// `--allow-no-acceptance` appended when its verb — the first positional
+// after the global flags and their values — is `submit` and the switch is
+// absent. The e2e scenarios submit content-less tickets to exercise the
+// daemon, not `pf submit`'s acceptance precheck.
+func submitAllowNoAcceptance(args []string) []string {
 	i := 0
 	for i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "--" {
 		if pfGlobalValueFlags[strings.TrimLeft(args[i], "-")] {
@@ -2026,13 +2036,10 @@ func submitAllowNoPrechecks(args []string) []string {
 	if i >= len(args) || args[i] != "submit" {
 		return args
 	}
-	out := args
-	for _, flag := range []string{"--allow-no-acceptance", "--allow-no-analysis"} {
-		if !slices.Contains(out[i+1:], flag) {
-			out = append(slices.Clip(out), flag)
-		}
+	if slices.Contains(args[i+1:], "--allow-no-acceptance") {
+		return args
 	}
-	return out
+	return append(slices.Clip(args), "--allow-no-acceptance")
 }
 
 // v1BusinessEnvWith is v1BusinessEnv with the fallback daemon socket to

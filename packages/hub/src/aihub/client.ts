@@ -685,7 +685,7 @@ export class AihubClient {
         stringField(row.claim_for);
         return {
           item,
-          facts: slim ? facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false } : contentFactsOf(item.content ?? ''),
+          facts: slim ? facts ?? { acceptance: false, analysis: false } : contentFactsOf(item.content ?? ''),
           claim: { waitedBy: Number(integerField(row.waited_by) ?? 0), capabilities, heldBy: stringField(row.held_by) ?? '' },
           ...(components ? { analysis: { components, foundational } } : {}),
         };

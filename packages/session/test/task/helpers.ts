@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  Manager, Store, type Config, type RunOutcome, type RunResult, type RunSpec, type Runner, type State, type Task,
+  Manager, Store, type Config, type RunOutcome, type RunResult, type RunSpec, type Runner, type State, type Task, terminal,
 } from '../../src/task/index.ts';
 
 export type TestContext = { after: (fn: () => unknown) => void };
@@ -35,22 +35,25 @@ export function aborted(signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Go newTestManager: a manager over a temp store and temp workspaces; closed after the test. */
+/** Go newTestManager: a manager over a temp store and temp workspaces; closed after the test. terms: every terminal record it stored. */
 export async function newTestManager(t: TestContext, runner: Runner, cands: string[], extra: Partial<Config> = {}): Promise<{ m: Manager; terms: Task[]; ws: string[] }> {
   const data = await mkdtemp(join(tmpdir(), 'E8-'));
   const terms: Task[] = [];
   const ws: string[] = [];
+  const store = new Store(data);
+  const save = store.save.bind(store);
+  store.save = async (tk) => {
+    await save(tk);
+    if (terminal(tk.state)) terms.push(tk);
+  };
   const m = new Manager({
-    store: new Store(data),
+    store,
     runner,
     resolve: async () => cands,
     workDir: async () => {
       const d = await mkdtemp(join(tmpdir(), 'E8-ws-'));
       ws.push(d);
       return d;
-    },
-    onTerminal: (tk) => {
-      terms.push(tk);
     },
     ...extra,
   });

@@ -42,7 +42,7 @@ func wrapAction() map[string]any {
 func wrapStepWI(t *testing.T, inst *v1Install, goal string) string {
 	t.Helper()
 	inst.keepWrap = true
-	return sessionDraft(t, inst, goal, []map[string]any{
+	return unsubmittedWI(t, inst, goal, []map[string]any{
 		{"do": "envelope", "id": "fix", "run": []string{
 			"pf step note --kind 自行决定 --title 'kept the old cache' 'the new one doubles the memory'",
 			"pf step note --kind notice --title 'the docs page of the cache is stale'",

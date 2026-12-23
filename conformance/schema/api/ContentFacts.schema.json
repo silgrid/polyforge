@@ -7,15 +7,11 @@
     },
     "analysis": {
       "type": "boolean"
-    },
-    "analysis_unconfirmed": {
-      "type": "boolean"
     }
   },
   "required": [
     "acceptance",
-    "analysis",
-    "analysis_unconfirmed"
+    "analysis"
   ],
   "title": "github.com/silgrid/polyforge/internal/common/api.ContentFacts",
   "type": "object"

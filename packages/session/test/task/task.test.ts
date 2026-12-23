@@ -125,10 +125,11 @@ test('the descriptors are dev.28 task.Task minus the read-only keys (E-4): same 
   assert.deepEqual(names(Task), names(cli.TaskTask));
   assert.deepEqual(names(Spec), names(cli.TaskSpec).filter((n) => !n.startsWith('read_only_tools:') && !n.startsWith('synchronous:')));
   // a record that carries them reads fine and is written back without them
-  const withKeys = '{"id":"task_00000000000000a1","spec":{"project":"p","max_duration_ns":1,"max_tokens":1,"read_only_tools":true,"synchronous":true},"state":"completed","created_at":"2026-12-04T00:00:00Z","wall_consumed_ns":0,"tokens_consumed":0}';
+  const withKeys = '{"id":"task_00000000000000a1","spec":{"project":"p","max_duration_ns":1,"max_tokens":1,"read_only_tools":true,"synchronous":true,"analysis_of":"wi_a","analysis_retries":1,"analysis_mode":"update","analysis_round":2},"state":"completed","created_at":"2026-12-04T00:00:00Z","wall_consumed_ns":0,"tokens_consumed":0}';
   const t = decode(Task, withKeys);
   assert.equal(t.spec.project, 'p');
-  assert.ok(!marshal(Task, t).includes('read_only_tools') && !marshal(Task, t).includes('synchronous'));
+  assert.equal(t.spec.analysis_of, 'wi_a');
+  for (const gone of ['read_only_tools', 'synchronous', 'analysis_retries', 'analysis_mode', 'analysis_round']) assert.ok(!marshal(Task, t).includes(gone), gone);
 });
 
 test('an optional display title round-trips without requiring it on old task records', opts, () => {

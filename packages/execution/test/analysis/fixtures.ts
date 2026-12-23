@@ -457,7 +457,7 @@ export class FakeSlots {
 
 /** What a manager the world builds gets: the face's hooks, the bound, the runner, the clock. */
 export interface ManagerParts {
-  hooks: TaskHooks & { onTerminal?: (t: Task) => void | Promise<void>; promptFor?: (t: Task) => Promise<string> };
+  hooks: TaskHooks;
   slots: FakeSlots;
   runner: Runner;
   dataDir: string;
@@ -475,7 +475,7 @@ function testTaskID(): string {
 
 /**
  * A stand-in of E8's Manager with the same F21 semantics (spawn → admit, the bound, a running record, the candidates in
- * order, one terminal state, then release → done → onTerminal; close() the linearization point), kept for the two
+ * order, one terminal state, then release → done; close() the linearization point), kept for the two
  * race-seam tests only.
  * Every other test runs on E8's Manager over the real task-reports Store (DEFAULT_MANAGER).
  */
@@ -538,10 +538,9 @@ export class FakeManager implements AnalysisTasks {
     const cands = t.spec.candidates ?? [];
     for (let i = 0; i < cands.length; i++) {
       if (e.ac.signal.aborted) break;
-      const pf = (await this.#p.hooks.promptFor?.(structuredClone(t))) ?? '';
       const out = await this.#p.runner.run(e.ac.signal, {
         candidate: parseCandidate(cands[i]!),
-        prompt: pf !== '' ? pf : (t.spec.prompt ?? ''),
+        prompt: t.spec.prompt ?? '',
         maxTokens: t.spec.max_tokens,
         workDir: dir,
         taskID: t.id,
@@ -584,7 +583,6 @@ export class FakeManager implements AnalysisTasks {
     this.#p.slots.release();
     this.#p.hooks.done();
     this.#live.delete(final.id);
-    await this.#p.hooks.onTerminal?.(structuredClone(final));
   }
 
   /** a finished record in the store (Go store.Save in a test) */

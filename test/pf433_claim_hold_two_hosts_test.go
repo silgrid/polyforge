@@ -77,6 +77,7 @@ func pf433WI(t *testing.T, inst *v1Install, goal string) string {
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}, nil)
 	prepareSessionPlan(t, inst, item.ID)
+	awaitOwner(t, inst, item.ID)
 	inst.trackWI(item.ID)
 	t.Cleanup(func() { killOrphans(item.ID) })
 	return item.ID

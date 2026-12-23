@@ -140,8 +140,6 @@ export interface Config {
   resolve: (project: string) => Promise<string[]>;
   /** Go WorkDir: the project's workspace (the harness's cwd); rejects (DAEMON-412) for an unmapped project */
   workDir: (project: string) => Promise<string>;
-  /** Go OnTerminal: once per terminal transition (and per recovered record); close() awaits it */
-  onTerminal?: ((t: Task) => void | Promise<void>) | null;
   now?: (() => Date) | null;
   /** the Host's shared bound; null = this manager's own check against DefaultLimit */
   slots?: Slots | null;
@@ -151,8 +149,6 @@ export interface Config {
   done?: (() => void) | null;
   /** Go Limits: the stuck-detection bounds of every dispatch, live; null = the documented defaults */
   limits?: (() => Defaults) | null;
-  /** Go PromptFor: the prompt ONE candidate runs with, consulted before every dispatch (analysis re-read); "" = the spec's */
-  promptFor?: ((t: Task) => Promise<string>) | null;
   /** waits the transient backoff (ms), ending early when signal aborts; null = the clock (tests inject one) */
   sleep?: ((ms: number, signal: AbortSignal) => Promise<void>) | null;
 }
@@ -255,7 +251,7 @@ export class Manager {
   readonly #base = new AbortController();
   /** the spawn calls past the closed check, each until it answered */
   readonly #spawns = new Set<Promise<unknown>>();
-  /** every run (and recover) until its terminal write and onTerminal are done */
+  /** every run (and recover) until its terminal write is done */
   readonly #runs = new Set<Promise<void>>();
 
   /** Go NewManager. */
@@ -399,17 +395,7 @@ export class Manager {
     let lastRunTokens = 0;
     const limits = (): Defaults => this.cfg.limits?.() ?? {};
     const sleep = this.cfg.sleep ?? ((ms: number, s: AbortSignal) => abortableSleep(ms, s).catch(() => {}));
-    // the prompt of ONE candidate: the spec's own behind the prohibited actions, or the analysis hook's re-read —
-    // consulted before EVERY dispatch — closed by the # Scratch section
-    const promptOf = async (): Promise<string> => {
-      let p = dispatchedPrompt(t.spec.prompt ?? '', dir);
-      if (this.cfg.promptFor) {
-        const q = await this.cfg.promptFor(cloneTask(t)).catch(() => '');
-        if (q !== '') p = q;
-      }
-      if (e.scratchTask !== '') p += scratchNote(e.scratchTask, e.scratchRaw);
-      return p;
-    };
+    const prompt = dispatchedPrompt(t.spec.prompt ?? '', dir) + (e.scratchTask !== '' ? scratchNote(e.scratchTask, e.scratchRaw) : '');
     const cands = t.spec.candidates ?? [];
     let i = 0;
     let streak = 0; // the transient failures in a row on cands[i]
@@ -421,7 +407,6 @@ export class Manager {
       // a run starts with no context of its own
       e.t.candidate = cand;
       delete e.t.context;
-      const prompt = await promptOf();
       n++;
       let out: RunOutcome;
       try {
@@ -532,20 +517,9 @@ export class Manager {
     this.#running--;
     // the store is the ONLY home of a finished task: the entry goes here
     this.#tasks.delete(t.id);
-    await this.#terminal(t);
   }
 
-  /** Go OnTerminal, awaited: a hook failure is loud on stderr, never a failure of the task's own record. */
-  async #terminal(t: Task): Promise<void> {
-    if (!this.cfg.onTerminal) return;
-    try {
-      await this.cfg.onTerminal(cloneTask(t));
-    } catch (err) {
-      process.stderr.write(`station: task ${t.id}: onTerminal: ${errorText(err)}\n`);
-    }
-  }
-
-  /** Go Recover: every stored non-terminal task becomes interrupted (never resumed), each reported through onTerminal; once at station start. */
+  /** Go Recover: every stored non-terminal task becomes interrupted (never resumed); once at station start. */
   recover(): Promise<void> {
     return this.#track(this.#runs, this.#recover());
   }
@@ -560,7 +534,6 @@ export class Manager {
       delete t.context;
       t.ended_at = now;
       await this.cfg.store.save(t);
-      await this.#terminal(t);
     }
   }
 
@@ -636,7 +609,7 @@ export class Manager {
 
   /**
    * Go Close (W72 semantics, see the file comment): refuses every later spawn, ends every running task
-   * (interrupted) and resolves after every in-flight spawn, run, terminal write and onTerminal is done. Idempotent.
+   * (interrupted) and resolves after every in-flight spawn, run and terminal write is done. Idempotent.
    */
   close(): Promise<void> {
     this.#closing ??= this.#close();

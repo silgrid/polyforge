@@ -270,8 +270,8 @@ func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
 		{"step", "handoff", "--status", "done", "--body", "-"},
 		{"task", "cancel", w53TaskID},
 		{"memory", "redact", "mem_x"},
-		// (AC3/AC6): an analysis task must never
-		// confirm its own draft past the owner's gate
+		// a task never passes a ticket's review or its owner's gate itself
+		{"file", "review", "wi_x", "--skip", "no review"},
 		{"file", "analysis", "confirm", "wi_x"},
 	}
 	for _, args := range verbs {

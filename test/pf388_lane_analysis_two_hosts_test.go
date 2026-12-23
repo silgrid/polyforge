@@ -43,7 +43,7 @@ func engineDo(t *testing.T, endpoint, method, path, body string) (int, []byte) {
 
 func laneAnalysisWI(t *testing.T, inst *v1Install, goal string) string {
 	t.Helper()
-	return sessionDraft(t, inst, goal, []map[string]any{
+	return unsubmittedWI(t, inst, goal, []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	})

@@ -9,7 +9,6 @@ var (
 	acceptanceHeading = regexp.MustCompile(`(?i)^##\s+(?:acceptance\b|验收)`)
 	acceptanceItem    = regexp.MustCompile(`^ ?(?:[-*+]|[0-9]+[.)])\s+(.*)$`)
 	analysisHeading   = regexp.MustCompile(`(?i)^##\s+(?:analysis\b|分析)`)
-	unconfirmedMarker = regexp.MustCompile(`^<!--\s*pf:auto-analysis\s+\S+\s+unconfirmed\s*-->`)
 )
 
 // Summary rows omit the body. These facts must match the checks on full items.
@@ -28,10 +27,7 @@ func ContentFactsOf(content string) ContentFacts {
 		}
 		if text != "" {
 			facts.Analysis = true
-			if unconfirmedMarker.MatchString(text) {
-				facts.AnalysisUnconfirmed = true
-				break
-			}
+			break
 		}
 	}
 	return facts

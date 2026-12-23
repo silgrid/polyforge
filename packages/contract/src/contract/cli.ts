@@ -597,9 +597,6 @@ export interface TaskSpec {
   read_only_tools?: boolean; // ReadOnlyTools bool
   synchronous?: boolean; // Synchronous bool
   analysis_of?: string; // AnalysisOf string
-  analysis_retries?: number; // AnalysisRetries int
-  analysis_mode?: string; // a round's later task: update, replan or plan_review ("" = a first analysis)
-  analysis_round?: number; // a plan review's round
   title?: string;
 }
 export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
@@ -613,9 +610,6 @@ export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
   go.field("read_only_tools", go.bool, 'omitempty'),
   go.field("synchronous", go.bool, 'omitempty'),
   go.field("analysis_of", go.string, 'omitempty'),
-  go.field("analysis_retries", go.int, 'omitempty'),
-  go.field("analysis_mode", go.string, 'omitempty'),
-  go.field("analysis_round", go.int, 'omitempty'),
   go.field("title", go.string, 'omitempty'),
 ]);
 

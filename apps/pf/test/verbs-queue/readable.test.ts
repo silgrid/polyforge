@@ -14,7 +14,7 @@ const route = (s: Seen): string => `${s.method} ${s.path}`;
 
 const row = (slug: string, project: string, status: string) =>
   `{"id":"wi_${slug.replace('#', '_')}","slug":"${slug}","seq":1,"project":"${project}","goal":"goal of ${slug}","status":"${status}","priority":"normal","parent_id":null,` +
-  `"bundle_name":"develop","created_at":"t","updated_at":"t","closed_at":null,"content_facts":{"acceptance":true,"analysis":true,"analysis_unconfirmed":false}}`;
+  `"bundle_name":"develop","created_at":"t","updated_at":"t","closed_at":null,"content_facts":{"acceptance":true,"analysis":true}}`;
 // two projects, neither of them the one the Cell maps (scratch() maps "polyforge")
 const page = `{"items":[${row('alpha#3', 'alpha', 'running')},${row('beta#9', 'beta', 'running')}],"total":2,"next_cursor":"CUR2"}`;
 

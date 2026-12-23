@@ -42,8 +42,8 @@ type runNoteRow struct {
 	MarkedAt   string `json:"marked_at"`
 }
 
-// Keep the ticket in draft until its target host submits it.
-func sessionDraft(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
+// Keep the ticket out of ready until its target host submits it.
+func unsubmittedWI(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
 		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
@@ -60,12 +60,13 @@ func sessionDraft(t *testing.T, inst *v1Install, goal string, actions []map[stri
 	inst.trackWI(item.ID)
 	inst.setPlanFull(t, item.ID, actions, nil)
 	prepareSessionPlan(t, inst, item.ID)
+	awaitOwner(t, inst, item.ID)
 	return item.ID
 }
 
 func runNotesWI(t *testing.T, inst *v1Install, goal string) string {
 	t.Helper()
-	return sessionDraft(t, inst, goal, []map[string]any{
+	return unsubmittedWI(t, inst, goal, []map[string]any{
 		{"do": "envelope", "id": "fix", "run": []string{
 			"pf step note --kind 自行决定 --title 'kept the old cache' --evidence 'go test ./cache → 0' 'the new one doubles the memory'",
 			"pf step note --kind notice --title 'the docs page is stale'",

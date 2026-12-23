@@ -93,6 +93,10 @@ func TestCascadeMovesReadyDependentsInTheClosingTransaction(t *testing.T) {
 		!strings.Contains(cs[0].Body, "pf file dep rm <前置> "+dslug) {
 		t.Fatalf("one comment by the closer naming the blocker and the ways on, got %+v", cs)
 	}
+	if !strings.Contains(cs[0].Body, "等你确认") ||
+		!strings.HasSuffix(cs[0].Body, "改方案（改好正文，再 pf file review "+dslug+" --content @<审查结论>）。") {
+		t.Fatalf("the comment must send a changed plan to pf file review, got %q", cs[0].Body)
+	}
 
 	// A failed session end cascades the same way.
 	b2 := mustCreateExecWI(t, env, "blocker two", nil, "")

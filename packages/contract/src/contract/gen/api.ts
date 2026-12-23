@@ -242,12 +242,10 @@ export const Comment: GoType<Comment> = go.struct("api.Comment", () => [
 export interface ContentFacts {
   acceptance: boolean; // Acceptance bool
   analysis: boolean; // Analysis bool
-  analysis_unconfirmed: boolean; // AnalysisUnconfirmed bool
 }
 export const ContentFacts: GoType<ContentFacts> = go.struct("api.ContentFacts", () => [
   go.field("acceptance", go.bool),
   go.field("analysis", go.bool),
-  go.field("analysis_unconfirmed", go.bool),
 ]);
 
 /** api.Conversation (conformance/schema/api/Conversation.schema.json) */
