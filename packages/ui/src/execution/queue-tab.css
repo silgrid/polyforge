@@ -27,4 +27,4 @@
 .queue-card dt { color: var(--muted); }
 .queue-card dd { margin: 0; overflow-wrap: anywhere; }
 .queue-card-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
-.run-pane[data-phone] .queue-card .desktop-button { min-height: 44px; padding-inline: 16px; }
+.run-pane[data-phone] :is(.queue-card, .run-empty) .desktop-button { min-height: 44px; padding-inline: 16px; }

@@ -161,6 +161,11 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   await cardOf(page, 'sandbox#600').tap();
   await conversation(page).getByRole('button', { name: '返回卡片列表' }).tap();
   await expect(pane(page).getByText('已结束，可在工单页看记录')).toHaveCount(0);
+  // Sent back to a draft is no end.
+  await cardOf(page, 'sandbox#600').tap();
+  cards = [{ ...cards[0]!, status: 'draft', group: 'queue' }];
+  await broadcast(page);
+  await expect(pane(page).getByRole('status').filter({ hasText: 'sandbox#600 不在跑了，在「队列」里' })).toBeVisible();
 });
 
 test('队列：开聊把话填进会话，确认只提交一次；按钮高 44，不出界', async ({ page }) => {
@@ -193,7 +198,9 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 44�
 
 test('队列是空的 @phone-390-only', async ({ page }) => {
   await openPane(page, { ...queueWorld(), cards: [] });
-  await pane(page).getByRole('button', { name: '去「队列」' }).tap();
+  const go = pane(page).getByRole('button', { name: '去「队列」' });
+  expect((await go.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await go.tap();
   await expect(pane(page).getByText('没有还没开跑的工单')).toBeVisible();
   await shot(page, 'QUEUE_SHOTS', 'phone-2-empty');
 });

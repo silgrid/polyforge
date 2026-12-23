@@ -33,7 +33,7 @@ function submitFailure(error: unknown): Failure {
   const refusal = error instanceof HostError ? submitRefusal(error.body) : undefined;
   if (refusal) return { stage: refusal.stage, detail: refusal.reason, error: refusal.stage === 'before_ready'
     ? '没有开跑，工单没有变。原因见下，处理后可以再点一次。' : '没有跑起来，原因见下。' };
-  return writeRefused(error) ? prepFailure(error) : { error: `没有收到结果，可能已经开跑：${errorText(error)}。可以再点一次，不会重复开跑。` };
+  return writeRefused(error) ? prepFailure(error) : { error: `没有收到结果，可能已经开跑：${errorText(error).replace(/。$/, '')}。可以再点一次，不会重复开跑。` };
 }
 
 /** The host's two fixed reasons for a wait; any other shows as it comes. */

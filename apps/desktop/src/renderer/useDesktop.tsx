@@ -176,6 +176,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
   const [jobsRevision, setJobsRevision] = useState(0);
+  const [jobsOpened, setJobsOpened] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
   // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
   const [fileReveal, setFileReveal] = useState<FileReveal>();
@@ -779,7 +780,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       closePanel();
       return;
     }
-    if (which === 'jobs') setJobsRevision(revision => revision + 1);
+    if (which === 'jobs') {
+      setJobsRevision(revision => revision + 1);
+      setJobsOpened(count => count + 1);
+    }
     focusPanel.current = which;
     setPanel(which);
   }
@@ -1033,7 +1037,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
-    attention, cards, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, placed, panes,
+    jobsOpened, attention, cards, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, placed, panes,
     groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, sessionWorkspace, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,
     openInFiles, quoteTarget, referenceTarget, openWorkItem, sessionRefs, openTask, pickable, quoteTeamMessage,

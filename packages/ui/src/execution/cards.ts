@@ -15,8 +15,8 @@ export type CardsRead = {
   /** The lists the 队列 tab has only the latest 200 tickets of. */
   truncated: CardsTruncated[];
   unconfigured?: boolean;
-  /** Reads again; settles once that read is shown. */
-  reload: () => Promise<void>;
+  /** Reads again; settles once that read is shown, with its cards unless it failed. */
+  reload: () => Promise<CardRow[] | undefined>;
 };
 
 export type CardProject = { profile: string; project: string };
@@ -40,16 +40,17 @@ export function useCards(transport: Transport, connectionKey: string | undefined
   const subscribe = useContext(TopicContext);
   const currentKey = useRef<string | undefined>(connectionKey);
   const generation = useRef(0);
-  const reading = useRef<Promise<void>>(undefined);
+  const reading = useRef<ReturnType<CardsRead['reload']>>(undefined);
   const queued = useRef(false);
   const latest = useRef({ transport, lost: outage.lost });
   latest.current = { transport, lost: outage.lost };
   const refresh = useCallback(() => {
     const key = currentKey.current;
-    if (!key) return Promise.resolve();
+    if (!key) return Promise.resolve(undefined);
     if (reading.current) { queued.current = true; return reading.current; }
     const current = generation.current;
     return reading.current = (async () => {
+      let rows: CardRow[] | undefined;
       try {
         do {
           queued.current = false;
@@ -57,6 +58,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
             const result = await call(latest.current.transport, 'jobs', { key });
             if (currentKey.current !== key || generation.current !== current) return;
             setReply(result);
+            rows = result.cards ?? undefined;
             setCallError(undefined);
             setLoading(false);
           } catch (error) {
@@ -65,6 +67,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
             else { setCallError(errorText(error)); setLoading(false); }
           }
         } while (queued.current && currentKey.current === key && generation.current === current);
+        return rows;
       } finally {
         if (generation.current === current) reading.current = undefined;
       }

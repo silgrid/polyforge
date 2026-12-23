@@ -1,15 +1,17 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { queueSections, type CardRow, type CardsTruncated } from '@polyforge/contract';
 import { Button } from '@polyforge/ui/kit/components';
 import type { WorkLabels } from './ButlerAsk.tsx';
-import type { OpenTicketChat } from './cards.ts';
+import type { CardsRead, OpenTicketChat } from './cards.ts';
 import { submitCard } from './PrepReady.tsx';
 import { cardRef, cardTitle } from './RunCards.tsx';
 import './queue-tab.css';
 
 const priorities = { urgent: '紧急', high: '高', low: '低' };
 const verdicts = { pass: '审查通过', revise: '审查：改后通过', reject: '审查：退回', waived: '免审查' };
-type Sent = { busy?: true; error?: string };
+const tones: Partial<Record<keyof typeof verdicts, string>> = { pass: 'ok', reject: 'high' };
+/** `status`: the ticket's by the read that followed the refusal. */
+type Sent = { busy?: true; error?: string; status?: string };
 
 /** Why a submitted ticket has not started and the tickets it waits for, as far as `error` does not say so already. */
 function lineNotes({ reason, waiting, waitingFor = [] }: CardRow, error = ''): string[] {
@@ -22,18 +24,21 @@ function lineNotes({ reason, waiting, waitingFor = [] }: CardRow, error = ''): s
  * 「队列」: the tickets that have not started, section by section in the host's order. A draft is talked through, a
  * reviewed ticket confirmed, a ready or failed one submitted, all from its card; the rest of the card opens the ticket.
  */
-export function QueueTab({ rows, truncated, filtered, labels, expanded, reload, onOpen, onChat }: {
-  rows: readonly CardRow[]; truncated: readonly CardsTruncated[];
-  /** The rows are one project's. */
-  filtered: boolean;
+export function QueueTab({ open, rows, truncated, shows, filtered, labels, expanded, reload, onOpen, onChat }: {
+  open: boolean; rows: readonly CardRow[]; truncated: readonly CardsTruncated[];
+  /** Whether the project filter shows a project's tickets; `filtered`: it shows one project alone. */
+  shows: (profile: string, project: string) => boolean; filtered: boolean;
   labels: WorkLabels;
   /** The card whose detail is open beside the panel. */
   expanded?: string;
-  reload: () => Promise<void>; onOpen: (row: CardRow) => void; onChat?: OpenTicketChat;
+  reload: CardsRead['reload']; onOpen: (row: CardRow) => void; onChat?: OpenTicketChat;
 }) {
   // By card, so a refusal stays readable when it moved the ticket to another section.
   const [sent, setSent] = useState<Record<string, Sent | undefined>>({});
   const busy = useRef(new Set<string>());
+  // A refusal is about the ticket as it was: it goes with the ticket's next move, and when the panel closes.
+  useEffect(() => setSent(current => Object.fromEntries(Object.entries(current).filter(([key, value]) => !value?.error
+    || (open && (!value.status || value.status === rows.find(row => row.key === key)?.status))))), [open, rows]);
   async function submit(row: CardRow) {
     const { key } = row, tell = (value?: Sent) => setSent(current => ({ ...current, [key]: value }));
     if (busy.current.has(key)) return;
@@ -44,7 +49,9 @@ export function QueueTab({ rows, truncated, filtered, labels, expanded, reload, 
     if (!error) await reload();
     busy.current.delete(key);
     tell(error ? { error } : undefined);
-    if (error) void reload();
+    if (!error) return;
+    const status = (await reload())?.find(item => item.key === key)?.status ?? row.status;
+    setSent(current => current[key]?.error === error ? { ...current, [key]: { error, status } } : current);
   }
   function card(row: CardRow, index: number) {
     const { key, wi, slug, status, brief, noWorkflow } = row;
@@ -63,7 +70,7 @@ export function QueueTab({ rows, truncated, filtered, labels, expanded, reload, 
         {draft && <span className="queue-card-no" aria-hidden="true">{index + 1}</span>}
         <b title={ref}>{ref}</b>
         {!draft && !confirm && labels.workStatus({ value: status })}
-        {confirm && row.verdict && <span className="queue-tag" data-tone="ok">{verdicts[row.verdict]}</span>}
+        {confirm && row.verdict && <span className="queue-tag" data-tone={tones[row.verdict]}>{verdicts[row.verdict]}</span>}
         {priority && <span className="queue-tag" data-tone={row.priority === 'low' ? undefined : 'high'}>优先级 {priority}</span>}
         {row.butlerMade && <span className="queue-tag">自动建</span>}
         {!confirm && (run || talk)}
@@ -82,8 +89,8 @@ export function QueueTab({ rows, truncated, filtered, labels, expanded, reload, 
   }
   return <>{queueSections.map(({ value, label, statuses }) => {
     const own = (status: CardRow['status']) => (statuses as readonly CardRow['status'][]).includes(status);
-    const list = rows.filter(row => own(row.status));
-    const cut = truncated.filter(item => own(item.status));
+    const list = rows.filter(row => own(row.status) && shows(row.profile, row.project));
+    const cut = truncated.filter(item => own(item.status) && shows(item.profile, item.project));
     return list.length > 0 && <section key={value} className="queue-section" aria-label={label}>
       <h3 className="run-group-head">{label}（{list.length}）</h3>
       {cut.map((item): ReactNode => <p key={`${item.profile}/${item.project}`} className="queue-cut">

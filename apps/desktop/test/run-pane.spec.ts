@@ -204,10 +204,12 @@ test('队列页签：五种状态分三段，照主机的顺序，各有自己�
   await expect(buttons('polyforge#612')).toHaveText(['开跑']);
   await expect(queueCard(page, 'polyforge#633').locator('.queue-tag')).toHaveText(['审查通过', '优先级 高', '自动建']);
   await expect(queueCard(page, 'polyforge#633').locator('dt')).toHaveText(['做什么', '为什么', '做完后']);
+  await expect(queueCard(page, 'polyforge#633').locator('dd')).toHaveText([/^修好两处小问题/, /^测试读到了主机自己装的工具/, /^六条各有结论/]);
   await expect(queueCard(page, 'polyforge#633')).toContainText('也表示你同意做这件事');
   await expect(buttons('polyforge#633')).toHaveText(['再聊聊', '确认并开跑']);
   await expect(queueCard(page, 'sandbox#91')).toContainText('没有工作流，不能开跑：要先在会话里审查一次。');
   await expect(buttons('sandbox#91')).toHaveText(['再聊聊']);
+  await expect(queueCard(page, 'sandbox#91').locator('.queue-tag')).toHaveAttribute('data-tone', 'high');
   await expect(queueCard(page, 'polyforge#634').locator('.queue-tag')).toHaveText(['自动建']);
   await expect(queueCard(page, 'sandbox#92').locator('.queue-tag')).toHaveText(['优先级 低']);
   await expect(buttons('sandbox#92')).toHaveText(['开聊']);
@@ -277,6 +279,46 @@ test('提交被拒：卡片上写明原因，票换到另一段后还在，再�
   expect(await preps(page)).toHaveLength(1);
 });
 
+test('被拒的原因随票走：票后来变了，或者关掉面板，就不再显示；没收到结果的话只有一个句号', async ({ page }) => {
+  let cards = queueCards();
+  const now = (status: string, more = {}) => { cards = queueCards().map(item => item.wi === 'wi_ask' ? { ...item, status, ...more } : item); return broadcast(page); };
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
+  await openWorld(page, queueWorld());
+  const card = queueCard(page, 'polyforge#633'), alert = card.getByRole('alert');
+  const refuse = async () => {
+    await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'before_ready', error: '验收缺 AC2 的命令' } }), { times: 1 });
+    const read = page.waitForResponse(item => item.url().endsWith('/api/polyforge/cards'));
+    await card.getByRole('button', { name: /^(确认并开跑|重试)/ }).click();
+    await expect(alert).toHaveText('没有开跑：验收缺 AC2 的命令');
+    await read;
+  };
+  await refuse();
+  // Nothing changed, another project is looked at: it stays.
+  const filter = region(page).getByRole('group', { name: '按项目筛选卡片' });
+  await filter.getByRole('button', { name: /^sandbox/ }).click();
+  await filter.getByRole('button', { name: /^全部/ }).click();
+  await expect(alert).toHaveCount(1);
+  // Reworked and reviewed again: the same status is another state of the ticket.
+  await now('draft');
+  await expect(alert).toHaveCount(0);
+  await now('awaiting_analysis');
+  await expect(card.getByRole('button', { name: '确认并开跑' })).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await refuse();
+  await now('start_failed', { reason: '工作空间已停用', retry: 'submit' });
+  await expect(card).toContainText('工作空间已停用');
+  await expect(alert).toHaveCount(0);
+  await refuse();
+  await tool(page).click();
+  await tool(page).click();
+  await expect(card).toBeVisible();
+  await expect(alert).toHaveCount(0);
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { error: '主机没有回应。' } }), { times: 1 });
+  await card.getByRole('button', { name: /^重试/ }).click();
+  await expect(alert).toContainText('可以再点一次，不会重复开跑。');
+  await expect(alert).not.toContainText('。。');
+});
+
 test('点开卡片：排队中的弹浮框，别的到工单详情；指向等你确认票的提问在运行态单独一行，点开到工单页', async ({ page }) => {
   const row = { id: 'wi_ask', slug: 'polyforge#633', project: 'polyforge', profile: 'default', status: 'needs_owner', goal: '清理跟进台账', bundle_name: 'develop', updatedAt: '2026-12-23T10:00:00Z' };
   await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')
@@ -334,6 +376,10 @@ test('打开停在哪个页签：有卡住的在运行态，否则有等你的�
     await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name }).click();
     await page.getByRole('button', { name: '打开运行工单' }).click();
   };
+  // Back on the conversation page the tab is the one left there.
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /Pi 历史/ }).click();
+  await on(/^队列/);
+  await page.getByRole('button', { name: '工单入口', exact: true }).click();
   await open(/#500/);
   await on(/^运行态/);
   await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'true');
@@ -342,7 +388,32 @@ test('打开停在哪个页签：有卡住的在运行态，否则有等你的�
   await open(/#611/);
   await on(/^队列/);
   await expect(region(page).getByRole('button', { name: /^polyforge#611/ })).toBeInViewport();
-  await expect(page.getByRole('dialog', { name: '运行详情 polyforge#611' })).toBeVisible();
+  const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#611' });
+  await expect(flyout).toBeVisible();
+  // It started meanwhile: its number opens its own conversation, and its detail does not come back by itself.
+  cards = [...running, { ...queueCards()[1], status: 'running', group: 'running', reason: undefined }];
+  await broadcast(page);
+  await expect(flyout).toHaveCount(0);
+  await page.getByRole('button', { name: '工单入口', exact: true }).click();
+  await open(/#611/);
+  await expect(conversation(page).getByRole('heading', { name: '编码成检查：集成时的标题要带票号' })).toBeVisible();
+});
+
+test('面板停在队列时来了卡住的票：没碰过对话的，切到运行态就看到它；选过的不变', async ({ page }) => {
+  const state = world(alpha, gamma);
+  let cards: unknown[] = [state.cards[0], ...queueCards()];
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
+  await openWorld(page, state);
+  await expect(tabOf(page, /^队列/)).toHaveAttribute('aria-selected', 'true');
+  cards = [...state.cards, ...queueCards()];
+  await broadcast(page);
+  await expect(tabOf(page, /^运行态/).locator('.side-tab-asks')).toHaveText('1');
+  await toRunning(page);
+  await expect(conversation(page).getByRole('heading', { name: '安装说明分页' })).toBeVisible();
+  await cardOf(page, 'polyforge#500').click();
+  await toQueue(page);
+  await toRunning(page);
+  await expect(conversation(page).getByRole('heading', { name: '登录页修复' })).toBeVisible();
 });
 
 test('切到队列再切回来：票对话里打了一半的字、光标和读到的位置都不变；票退回草稿后对话不再是它', async ({ page }) => {

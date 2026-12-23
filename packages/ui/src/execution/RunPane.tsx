@@ -42,6 +42,8 @@ export type RunPaneFocus = { wi: string };
 type Props = {
   connectionKey?: string;
   open: boolean;
+  /** Counts the times the person opened the panel with its button: each chooses the tab anew. */
+  opened?: number;
   onClose: () => void;
   butlers: ButlerRead;
   /** The top bar's and panel's shared card read (useDesktop reads it once). */
@@ -71,7 +73,7 @@ type Props = {
  * 「运行态」: the running tickets as cards, under them the conversation of the one chosen; a phone shows the cards, then
  * the conversation as a page of its own. 「队列」: the tickets that have not started. A project tab filters the cards of both.
  */
-export function RunPane({ connectionKey, open, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, catalogs, useSettings,
+export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, catalogs, useSettings,
   ticketButler, closeIcon, onOpenAIHubSettings, labels, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
@@ -79,7 +81,7 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
   const groups = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
   const [project, setProject] = useState('');
   const [tab, setTab] = useState<'run' | 'queue'>('run');
-  // This opening has its tab, or its reader is at work: a read that comes later moves nobody.
+  // The panel has its tab, or its reader is at work: a later read, or coming back from another page, moves nobody.
   const placed = useRef(false);
   // The ticket under the cards; `own`: the owner went to it, so opening the panel again leaves it.
   const [chosen, setChosen] = useState<{ key: string; own: boolean }>();
@@ -109,7 +111,7 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
     setChosen(row && { key: row.key, own: false });
     if (!inside) return;
     setInside(false);
-    if (kept) setEnded(cardRef(kept));
+    if (kept) setEnded(`${cardRef(kept)} ${groups.queue.some(item => item.key === kept.key) ? '不在跑了，在「队列」里' : '已结束，可在工单页看记录'}`);
   });
   const group = useRef<{ key?: string; value?: string }>({});
   useEffect(() => {
@@ -121,15 +123,16 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
     placed.current = true;
     if (next === tab) return;
     setTab(next);
+    if (!chosen?.own) setChosen(undefined);
     setStep(undefined);
     setDetail(undefined);
     setInside(false);
   }
   const counted = !cards.loading && Boolean(butlers.view || butlers.error);
+  useLayoutEffect(() => { placed.current = false; }, [opened]);
   useLayoutEffect(() => {
-    if (!open) placed.current = false;
-    else if (counted && !placed.current && !focusRequest) goTo(!groups.waiting.length && groups.queueAsks ? 'queue' : 'run');
-  }, [open, counted, focusRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (open && counted && !placed.current && !focusRequest) goTo(!groups.waiting.length && groups.queueAsks ? 'queue' : 'run');
+  }, [open, opened, counted, focusRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const matchesProject = (profile: string, name: string) => !project || `${profile}/${name}` === project;
   const lines = {
@@ -140,8 +143,9 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
   const at = (line: WaitingLine) => [line.kind === 'card' ? line.row.profile : line.row.cell, line.row.project] as const;
   const shown = (list: readonly WaitingLine[]) => list.filter(line => matchesProject(...at(line)));
   const projects = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
-  const queue = groups.queue.filter(item => matchesProject(item.profile, item.project));
   const detailRow = cards.rows?.find(item => item.key === detail && (item.status === 'queued' || !item.wi));
+  // Its ticket moved on: the detail does not come back by itself.
+  useEffect(() => { if (detail && cards.rows && !detailRow) setDetail(undefined); }, [detail, detailRow, cards.rows]);
   // An open panel reads again while visible, for a change no event told of.
   useEffect(() => {
     if (!open || !connectionKey) return;
@@ -247,7 +251,7 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
         {/* Hidden, not gone: what is typed, the cursor and the place read stay as they were. */}
         <div className="run-tab" hidden={tab !== 'run'}>
           <section className="run-cards" aria-label="运行卡片" hidden={Boolean(phone && conversation)}>
-            {ended && <p className="run-ended" role="status">{ended} 已结束，可在工单页看记录</p>}
+            {ended && <p className="run-ended" role="status">{ended}</p>}
             {chips(all.map(line => at(line).join('/')))}
             {tab === 'run' && (note ?? (all.length === 0 ? empty
               : project && !shown(all).length ? <p className="run-empty">{projects.find(item => rowKey(item) === project)?.project ?? project} 没有在跑的票</p>
@@ -265,9 +269,9 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
         </div>
         <section className="run-cards" aria-label="队列卡片" hidden={tab !== 'queue'}>
           {chips(groups.queue.map(item => `${item.profile}/${item.project}`))}
-          {tab === 'queue' && (note ?? (queue.length === 0 && <p className="run-empty">没有还没开跑的工单</p>))}
+          {tab === 'queue' && (note ?? (!groups.queue.some(item => matchesProject(item.profile, item.project)) && <p className="run-empty">没有还没开跑的工单</p>))}
           {tab === 'queue' && failed}
-          <QueueTab rows={queue} truncated={cards.truncated.filter(item => matchesProject(item.profile, item.project))} filtered={Boolean(project)}
+          <QueueTab open={open} rows={groups.queue} truncated={cards.truncated} shows={matchesProject} filtered={Boolean(project)}
             labels={labels} expanded={detailRow?.key} reload={cards.reload} onOpen={openCard} onChat={onChat} />
         </section>
       </>}

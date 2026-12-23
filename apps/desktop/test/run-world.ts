@@ -46,7 +46,7 @@ export const queueCards = () => [
   waits('wi_ask', 'polyforge#633', 'awaiting_analysis', '清理跟进台账：6 条逐条了结，让整套单元测试在 pf-dev 上能全绿', { priority: 'high', butlerMade: true, approval: true, verdict: 'pass',
     brief: { what: '修好两处小问题，让整套单元测试在这台主机上能稳定全绿，再改掉三份过时说明。', why: '测试读到了主机自己装的工具和配置，所以总有几条红，真问题容易被盖住。',
       after: '六条各有结论；测试的红只剩另一张票负责的那条。' } }),
-  waits('wi_old', 'sandbox#91', 'awaiting_analysis', '登录页的旧入口', { noWorkflow: true }),
+  waits('wi_old', 'sandbox#91', 'awaiting_analysis', '登录页的旧入口', { noWorkflow: true, verdict: 'reject' }),
   waits('wi_d1', 'polyforge#560', 'draft', '原生 N-1 兼容矩阵：新旧客户端和主机四个方向、兼容声明提示、升级与坏候选回滚', { priority: 'high' }),
   waits('wi_d2', 'polyforge#634', 'draft', '管家手册：查东西只取需要的部分', { butlerMade: true }),
   waits('wi_d3', 'sandbox#92', 'draft', '构建环境改为仓库声明可重建', { priority: 'low' }),
