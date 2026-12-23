@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { request } from 'node:http';
+import { createServer, request } from 'node:http';
 import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -47,6 +47,15 @@ function send(port: number, method: string, path: string, headers: Record<string
     req.on('error', reject);
     req.end(body);
   });
+}
+
+async function freePort(): Promise<number> {
+  const probe = createServer();
+  probe.listen(0, '127.0.0.1');
+  await once(probe, 'listening');
+  const { port } = probe.address() as AddressInfo;
+  await new Promise(resolve => probe.close(resolve));
+  return port;
 }
 
 const incoming = (headers: Record<string, string>) => ({
@@ -196,6 +205,28 @@ test('the preview origin\'s login is its host origin\'s cookie; refusals are pag
   const crossed = await openWebSocket(port, `/preview/${dev}/live`, { host: previewHost, cookie, origin: primary });
   assert.equal(crossed.upgraded, false);
   assert.equal(crossed.status, 403);
+});
+
+test('preview origin error pages link back to the host origin', T, async t => {
+  const { port, cookie, at, workspace } = await station(t);
+  const page = '/preview/5173/';
+  const anonymous = await send(port, 'GET', page, { host: previewHost });
+  assert.equal(anonymous.status, 401);
+  assert.match(anonymous.text, new RegExp(`href="${primary}/app/"`));
+  assert.doesNotMatch(anonymous.text, /href="\/app\/"/);
+  const dev = await upstream(t, join(workspace, 'demo', 'app'));
+  const closedPort = await freePort();
+  const closed = await at(`/preview/${closedPort}/`);
+  assert.equal(closed.status, 404);
+  assert.match(closed.text, new RegExp(`href="${primary}/app/"`));
+  assert.doesNotMatch(closed.text, /href="\/app\/"/);
+  // A logged-in preview-origin request keeps the host origin on the 404 of an open port too.
+  const idle = await at(`/preview/${dev}/`, { 'sec-fetch-site': 'same-origin' });
+  assert.equal(idle.status, 200);
+  const unknown = await at('/preview/5174/');
+  assert.equal(unknown.status, 404);
+  assert.match(unknown.text, new RegExp(`href="${primary}/app/"`));
+  assert.equal((await send(port, 'GET', page, { host: previewHost, cookie })).status, 200);
 });
 
 test('framing: only a dev page the frame page holds (same origin) loses the dev server\'s refusal, and may sit under the host page alone', T, async t => {
