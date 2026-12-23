@@ -19,7 +19,7 @@ node tools/scenario/run.mjs --scenario line --times 1
 
 正式命令从 host 启动，**不要在外层断网**。先备好离线 Go 构建输入并导出 `GOCACHE`、`GOMODCACHE`。需 PATH 中有已登录、默认模型可用的 Pi。`lib/relay.mjs` 只在 host 拉起每个真实管家 Pi 子进程，透传 station 的 RPC 字节流。只有 Pi 自身使用 `PI_CODING_AGENT_DIR`（缺省为调用者的 Pi 目录），HOME、会话目录和 cwd 仍是本轮临时路径。禁用通用工具、自动扩展、上下文文件、技能、MCP 和模板；只加载 `lib/butler.mjs` 的 `pf` 工具，通过本轮 Unix socket 在隔离侧执行受限的生产 CLI argv 或读冻结车道，不给模型提供 shell、任意读文件或 `@文件`。不向 Pi 传入夹具计划、故障点、判卷、结果、站点身份或命令环境。
 
-`lib/isolated.mjs` 在 loopback netns 内用 `stationRuntime(startStation)` 构建测试 AIHub、客户端和 fakepi。每次 `replay` 单独起停 Hub、创建工作空间和本地仓。`lib/tickets.mjs` 注册本地 file URL，在 `scenario` 项目创建 ready 工单，`W1`、`W2` 只是别名。临时 Hub 的引导文件只供测试客户端和生产配置写入器使用。`lib/worker.mjs` 在独立子进程调用生产 `production`，使用真实路由提交，等项目唤醒和 `sessions.turn` 成功完成。步骤经同一站点的步骤 adapter 启动 fakepi，调用生产 `pf step`；生产 Git 工具使用本轮仓和本地 PR 命令端，不连接外部 forge。
+`lib/isolated.mjs` 在 loopback netns 内用 `stationRuntime(startStation)` 构建测试 AIHub、客户端和 fakepi。每次 `replay` 单独起停 Hub、创建工作空间和本地仓。`lib/tickets.mjs` 注册本地 file URL，在 `scenario` 项目创建 ready 工单，`W1`、`W2` 只是别名。临时 Hub 的引导文件只供测试客户端和生产配置写入器使用。`lib/worker.mjs` 在独立子进程调用生产 `production`，使用真实路由提交，等票管家的 `sessions.turn` 成功完成。步骤经同一站点的步骤 adapter 启动 fakepi，调用生产 `pf step`；生产 Git 工具使用本轮仓和本地 PR 命令端，不连接外部 forge。
 
 `lib/observe.mjs` 观察实际检查结果、台账序号、锁和信箱。模拟用户仅在问人且停票后通过 `/msg/ack` 回复。重启场景在 fakepi 已进入活动轮和 Git 已合入但工具还未返回时分别 SIGKILL 站点，以同一状态重新装配，不代管家决定；并发场景推进本地基线。每轮按 `run.json`、台账、交接、证据、真实提交与重新读取的 AIHub 评论判卷。`observations.json` 和 `events.json` 留下过程记录。未装配、无响应、进程异常或缺产物都失败。`assemble` 的单测装配不参与正式回放。
 

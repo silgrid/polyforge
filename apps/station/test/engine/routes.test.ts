@@ -653,7 +653,7 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   await opened('wi_next');
 });
 
-test('stored settings that still name the project butler refuse the project by that key; nothing starts until it is gone', T, async t => {
+test('stored settings that still name butler.project refuse the project by that key; nothing starts until it is gone', T, async t => {
   let settings: Record<string, unknown> = { butler: { auto_run: true, project: { models: ['pi:local/small'] } } };
   const hub = await ticketHub(t, ['wi_old'], () => settings);
   const { c, opened } = await ticketWorld(t, hub);
@@ -1024,7 +1024,7 @@ test('a step token cannot call /agent/start, and it starts steps only', T, async
   const c = w.services.hub('default');
   await c.guard.open('wi_a', { project: 'p', repos: [], header: { lane: 'demo', steps: [{ id: 'work', run: 'session' }] } } as never, {});
   for (const id of [user(), butler('p', 'wi_a')]) {
-    const other = await w.call('POST', '/agent/start', id, JSON.stringify({ role: 'ticket-butler', wi: 'wi_a' }));
+    const other = await w.call('POST', '/agent/start', id, JSON.stringify({ role: 'butler', wi: 'wi_a' }));
     assert.equal(other.status, 400);
     assert.match(other.json().detail, /Expected --role step/);
   }

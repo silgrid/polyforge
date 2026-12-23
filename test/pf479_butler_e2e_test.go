@@ -517,6 +517,29 @@ func butlerMainLine(t *testing.T, harness string) {
 		r := gateRun(t, dir)
 		return view.State == "running" && view.Generation == 2 && pid > 1 && r.Step == "fix" && r.Session != ""
 	})
+	letter := func(text string) butlerTurn {
+		t.Helper()
+		before := len(turnsOf(h.turns(t), "prompt"))
+		code, out, stderr := pfAs(t, h.d, "--json", "msg", "send", "--project", v1Project, "--to", "butler", "--about-wi", wi, "--text", text)
+		var sent struct{ ID string }
+		if code != 0 || json.Unmarshal([]byte(out), &sent) != nil || sent.ID == "" {
+			t.Fatalf("letter %q: %d %s %s", text, code, out, stderr)
+		}
+		read := h.waitTurn(t, "prompt", before+1, 30*time.Second)[before]
+		if read.Session != successor || len(read.Events) != 0 ||
+			!strings.Contains(read.Text, "[local message id="+sent.ID+" from=user:owner@localhost source=user]\n"+text) {
+			t.Fatalf("letter %q was read as %+v", text, read)
+		}
+		return read
+	}
+	letter("say hello before the kill")
+	if claude {
+		second = handedOver(q.ID, reply, slug)
+		t.Log("generation 2 inherited the decision")
+	}
+	if second.Session != successor || h.row(t, wi).Ticket.LastHandoverAt == "" {
+		t.Fatalf("the row's generation 2 is %s, its opening was read by %s: %+v", successor, second.Session, h.row(t, wi).Ticket)
+	}
 	killed := time.Now()
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatal(err)
@@ -549,24 +572,8 @@ func butlerMainLine(t *testing.T, harness string) {
 		t.Fatal("restarted process is not live")
 	}
 	// A live PID alone does not establish that the subscription survived the restart.
-	const ping = "confirm the ticket butler resumed"
-	beforePing := len(turnsOf(h.turns(t), "prompt"))
-	code, out, stderr = pfAs(t, h.d, "--json", "msg", "send", "--project", v1Project, "--to", "butler", "--about-wi", wi, "--text", ping)
-	var sent struct{ ID string }
-	if code != 0 || json.Unmarshal([]byte(out), &sent) != nil || sent.ID == "" {
-		t.Fatalf("post-restart message: %d %s %s", code, out, stderr)
-	}
-	resumed := h.waitTurn(t, "prompt", beforePing+1, 30*time.Second)[beforePing]
-	if resumed.PID != restart.PID || resumed.Session != successor || len(resumed.Events) != 0 ||
-		!strings.Contains(resumed.Text, "[local message id="+sent.ID+" from=user:owner@localhost source=user]\n"+ping) {
-		t.Fatalf("post-restart prompt: %+v", resumed)
-	}
-	if claude {
-		second = handedOver(q.ID, reply, slug)
-		t.Log("generation 2 inherited the decision")
-	}
-	if second.Session != successor || h.row(t, wi).Ticket.LastHandoverAt == "" {
-		t.Fatalf("the row's generation 2 is %s, its opening was read by %s: %+v", successor, second.Session, h.row(t, wi).Ticket)
+	if read := letter("confirm the ticket butler resumed"); read.PID != restart.PID {
+		t.Fatalf("read by process %d, want the restarted %d", read.PID, restart.PID)
 	}
 	if err := os.Remove(filepath.Join(h.control, "fix-hold")); err != nil {
 		t.Fatal(err)

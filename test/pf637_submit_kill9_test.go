@@ -3,7 +3,10 @@
 package test
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -20,23 +23,43 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-// claimCounter fronts AIHub and counts the claims it is asked for.
-func claimCounter(t *testing.T, inst *v1Install) (string, *atomic.Int32) {
+// claimRecorder fronts AIHub and answers the distinct sessions a ticket was claimed with: a claim is repeated on its own
+// session, a second claim brings another.
+func claimRecorder(t *testing.T, inst *v1Install) (string, func(wi string) int) {
 	t.Helper()
 	target, err := url.Parse(inst.url)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var claims atomic.Int32
+	var mu sync.Mutex
+	sessions := map[string]map[string]bool{}
 	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if isSessionEndpoint(r) {
-			claims.Add(1)
+			raw, err := io.ReadAll(r.Body)
+			var claim struct {
+				WI      string `json:"work_item_id"`
+				Session string `json:"session_id"`
+			}
+			if err != nil || json.Unmarshal(raw, &claim) != nil || claim.Session == "" {
+				t.Errorf("claim request: %v %s", err, raw)
+			}
+			r.Body = io.NopCloser(bytes.NewReader(raw))
+			mu.Lock()
+			if sessions[claim.WI] == nil {
+				sessions[claim.WI] = map[string]bool{}
+			}
+			sessions[claim.WI][claim.Session] = true
+			mu.Unlock()
 		}
 		proxy.ServeHTTP(w, r)
 	}))
 	t.Cleanup(server.Close)
-	return server.URL, &claims
+	return server.URL, func(wi string) int {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(sessions[wi])
+	}
 }
 
 // onlyTicketButlers wants one butler session per ticket and none that serves the project.
@@ -67,7 +90,7 @@ func wantOneRun(t *testing.T, d *v1Daemon, wi string) {
 // the restart with auto-run off and no second submit.
 func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) {
 	inst := newV1Install(t)
-	hub, claims := claimCounter(t, inst)
+	hub, claims := claimRecorder(t, inst)
 	hold := t.TempDir()
 	holder := inst.newWI(t, "pf637: holds the only slot", []map[string]any{holdAction("fix", hold), w222Env("fix"), w222Env("review")}, nil)
 	wi := inst.newWI(t, "pf637: submitted, not claimed", envelopeVehicle(), nil)
@@ -82,8 +105,8 @@ func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) {
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") || !strings.Contains(out, "waiting for a free execution slot") {
 		t.Fatalf("submit: %s", out)
 	}
-	if d.status(t).Auto || claims.Load() != 1 || claimIntent(t, d, wi) != "" || inst.wiStatus(t, wi) != "ready" {
-		t.Fatalf("want auto-run off and %s unclaimed (%d claims, status %s)", wi, claims.Load(), inst.wiStatus(t, wi))
+	if d.status(t).Auto || claims(wi) != 0 || claimIntent(t, d, wi) != "" || inst.wiStatus(t, wi) != "ready" {
+		t.Fatalf("want auto-run off and %s unclaimed (%d claims, status %s)", wi, claims(wi), inst.wiStatus(t, wi))
 	}
 	d.crash()
 	if inst.wiStatus(t, wi) != "ready" {
@@ -93,8 +116,8 @@ func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) {
 	d = restartSameDaemon(t, d, "submitted-restart.log")
 	inst.waitWIStatus(t, holder, "done", 180*time.Second)
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	if n := claims.Load(); n != 2 {
-		t.Fatalf("%d claims for two tickets", n)
+	if claims(holder) != 1 || claims(wi) != 1 {
+		t.Fatalf("claims: %d of the holder, %d of the submitted ticket, want one each", claims(holder), claims(wi))
 	}
 	wantOneRun(t, d, wi)
 	onlyTicketButlers(t, d, holder, wi)
@@ -124,7 +147,7 @@ func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) {
 	t.Cleanup(remote.Close)
 
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.URL + "/app.git"}})
-	hub, claims := claimCounter(t, inst)
+	hub, claims := claimRecorder(t, inst)
 	wi := inst.newWI(t, "pf637: killed during the clone", envelopeVehicle(), nil)
 	prepareSessionPlan(t, inst, wi)
 	t.Cleanup(func() { killOrphans(wi) })
@@ -147,18 +170,13 @@ func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(submitCapsule(d, wi), "repos", "app", ".git")); err != nil || boundaryStatus(t, submitCapsule(d, wi)) != "" {
 		t.Fatalf("want half a clone and no run: %v", err)
 	}
-	session := inst.sessionOf(t, wi).Fingerprint
 
 	silent.Store(false)
 	d = restartSameDaemon(t, d, "clone-restart.log")
-	waitUntil(t, 60*time.Second, "the run never opened after the restart", func() bool {
-		return boundaryStatus(t, submitCapsule(d, wi)) != ""
-	})
-	if got := inst.sessionOf(t, wi).Fingerprint; session == "" || got != session {
-		t.Fatalf("the restart changed the claim: %q, was %q", got, session)
-	}
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	wantOneRun(t, d, wi)
 	onlyTicketButlers(t, d, wi)
-	t.Logf("%d claim requests, one session", claims.Load())
+	if n := claims(wi); n != 1 {
+		t.Fatalf("%d claims, want the one before the kill", n)
+	}
 }

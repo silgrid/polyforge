@@ -1,4 +1,4 @@
-// The model's decisions only. The station starts this Pi in the project's or step's ordinary dispatch environment;
+// The model's decisions only. The station starts this Pi in the ticket butler's or step's ordinary dispatch environment;
 // every action, including the handoff and owner question, goes through the source checkout's pf. provenance-ok: handoff names the product's agent-to-agent delegation, not a lane's handover.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
@@ -25,13 +25,6 @@ export function projectTurn(main, trace, wi, question, prompt) {
     const batch = prompt.split('\n').find(line => line.startsWith('{') && line.includes('"events":'));
     if (!batch) return;
     const events = JSON.parse(batch).events.filter(e => e.wi === wi).map(e => e.kind);
-    if (!process.env.PF_BUTLER_WI) {
-      if (events.includes('wi.submitted') || events.includes('wi.ready')) {
-        pf('agent', 'start', '--role', 'ticket-butler', wi);
-        record({ delegated: wi, events });
-      }
-      return;
-    }
     if (events.includes('run.opened')) {
       const run = pf('run', 'show', wi);
       record({ started: run.wi ?? wi, events });

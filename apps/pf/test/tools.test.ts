@@ -36,11 +36,11 @@ test('agent start reads role flags and an @file context', async t => {
     '--context', '@' + join(dir, 'ctx.md')], async (path, input) => ({ path, input }));
   assert.deepEqual(r.value, { path: '/agent/start', input: { role: 'step', wi: 'w', step: 'build', harness: 'pi', model: 'p/m', context: 'context body' } });
   await assert.rejects(toolCommand(['agent', 'start', 'w'], async () => {}), /role/);
-  await assert.rejects(toolCommand(['agent', 'start', '--role', 'ticket-butler', 'w'], async () => {}), /Expected --role step/);
+  await assert.rejects(toolCommand(['agent', 'start', '--role', 'butler', 'w'], async () => {}), /Expected --role step/);
 });
 
-test('run decide has no --accept and no rework note', async () => {
-  for (const extra of [['--accept'], ['--rework', 'b', '--note', '缺证据']]) {
-    await assert.rejects(toolCommand(['run', 'decide', 'a', ...extra, '--why', 'ok', '--expect', 'a@2'], async () => {}), /Unknown option '--(accept|note)'/);
+test('run decide takes neither an accept nor a rework note', async () => {
+  for (const [flag, ...value] of [['accept'], ['note', '缺证据']]) {
+    await assert.rejects(toolCommand(['run', 'decide', 'a', '--rework', 'b', `--${flag}`, ...value, '--why', 'ok', '--expect', 'a@2'], async () => {}), new RegExp(`Unknown option '--${flag}'`));
   }
 });
