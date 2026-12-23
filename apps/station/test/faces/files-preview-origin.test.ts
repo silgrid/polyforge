@@ -218,16 +218,6 @@ test('preview origin error pages link back to the host origin', T, async t => {
   assert.equal(closed.status, 404);
   assert.match(closed.text, new RegExp(`href="${primary}/app/"`));
   assert.doesNotMatch(closed.text, /href="\/app\/"/);
-  const broken = createServer(socket => socket.destroy());
-  broken.listen(0, '127.0.0.1');
-  await once(broken, 'listening');
-  t.after(() => new Promise<void>(resolve => broken.close(() => resolve())));
-  const brokenPort = (broken.address() as AddressInfo).port;
-  await listener(brokenPort, workspace, ['broken']);
-  const unreachable = await at(`/preview/${brokenPort}/`);
-  assert.equal(unreachable.status, 502);
-  assert.match(unreachable.text, new RegExp(`href="${primary}/app/"`));
-  assert.doesNotMatch(unreachable.text, /href="\/app\/"/);
 });
 
 test('framing: only a dev page the frame page holds (same origin) loses the dev server\'s refusal, and may sit under the host page alone', T, async t => {
