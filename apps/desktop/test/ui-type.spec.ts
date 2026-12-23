@@ -129,7 +129,7 @@ test('on a 普通屏 at 13 px the npm registry select and 「初始化」 are on
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
   const pi = page.locator('[data-harness="pi"]').getByRole('region', { name: '安装状态', exact: true });
   const height = (name: string, role: 'combobox' | 'button') =>
     pi.getByRole(role, { name, exact: true }).evaluate(node => node.getBoundingClientRect().height);

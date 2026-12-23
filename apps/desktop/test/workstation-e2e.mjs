@@ -716,8 +716,7 @@ async function run() {
     assert.deepEqual(registered().value.project ?? {}, {});
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const initDialog = page.getByRole('dialog', { name: '设置', exact: true });
-    await initDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
-    await initDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
+    await initDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: /^project/ }).click();
     const initDetail = initDialog.getByRole('region', { name: '工作空间详情' });
     await initDetail.getByRole('tab', { name: '项目绑定', exact: true }).click();
     for (const [hub, name] of [['default', 'polyforge'], ['memory-e2e', 'sandbox']]) {
@@ -755,9 +754,8 @@ async function run() {
     const beforeBinding = registered();
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
-    // Workspaces are a settings page of their own (dev.30).
-    await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
-    await bindDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
+    // Workspaces are a settings page of their own (dev.30); the menu lists them under 工作空间.
+    await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: /^project/ }).click();
     // Its bindings are the workspace's 项目绑定 tab (dev.31 SETLAYOUT).
     await bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '项目绑定', exact: true }).click();
     const messagesCell = bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub messages-e2e', exact: true });
@@ -1090,15 +1088,15 @@ async function run() {
 
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });
-    await settingsDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: 'Harness', exact: true }).click();
+    const harnessList = settingsDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true });
+    await harnessList.getByRole('button', { name: 'Pi', exact: true }).click();
     const harnessSettings = settingsDialog.getByRole('region', { name: 'Harness 设置', exact: true });
-    const harnessList = harnessSettings.getByRole('navigation', { name: 'Harness 列表', exact: true });
     const piSettings = harnessList.getByRole('button', { name: 'Pi', exact: true });
     const claudeSettings = harnessList.getByRole('button', { name: 'Claude Code', exact: true });
     const detail = harnessSettings.getByRole('region', { name: 'Harness 详情', exact: true });
     const authorization = detail.getByRole('region', { name: '授权状态（登录）', exact: true });
     const nativeLogin = authorization.getByRole('region', { name: 'Claude Code 登录', exact: true });
-    await check(piSettings).toHaveAttribute('aria-pressed', 'true');
+    await check(piSettings).toHaveAttribute('aria-current', 'page');
     await check(nativeLogin).toHaveCount(0);
     // 添加连接 opens a blank third-party form in place (a preset provider's key is 「添加 API Key」); Enter adds it.
     await authorization.getByRole('button', { name: '添加连接', exact: true }).click();
@@ -1512,7 +1510,7 @@ async function run() {
     await check(projectDetail.getByRole('heading', { name: '最近工单（20）', exact: true })).toBeVisible();
     await expectReadOnly();
     await projectDetail.getByRole('button', { name: '去设置 › 项目', exact: true }).click();
-    await check(dashSettingsAt).toHaveText('AIHub');
+    await check(dashSettingsAt).toHaveAttribute('data-settings-page', 'projects');
     await check(dashSettings.getByRole('tablist', { name: 'AIHub 页签', exact: true })).toHaveCount(0);
     const dashProjectPage = dashSettings.getByRole('region', { name: 'AIHub 详情', exact: true });
     await check(dashProjectPage.getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
@@ -1520,7 +1518,7 @@ async function run() {
       .toHaveAttribute('aria-selected', 'true');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
     await dash.getByRole('button', { name: '管理 AIHub 连接 ›', exact: true }).click();
-    await check(dashSettingsAt).toHaveText('AIHub');
+    await check(dashSettingsAt).toHaveAttribute('data-settings-page', 'cells');
     await check(dashSettingsTab).toHaveText('详情');
     await dashSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
@@ -1605,8 +1603,7 @@ async function run() {
     // Signing out is 此主机's 「退出此浏览器」, asked first (the station menu lists workstations only).
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const signOutSettings = page.getByRole('dialog', { name: '设置', exact: true });
-    await signOutSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
-    await signOutSettings.getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
+    await signOutSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: '主机', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
     await signOutSettings.getByRole('button', { name: '退出此浏览器', exact: true }).click();
     await page.getByRole('dialog', { name: '退出此浏览器？', exact: true }).getByRole('button', { name: '退出', exact: true }).click();
     await check(page.getByRole('heading', { name: '连接主机', exact: true })).toBeVisible();

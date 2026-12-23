@@ -9,7 +9,6 @@ import { scopeChoices } from './scope-picker.ts';
 // projects read as the station does (test/fixture.mjs createAihub).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const list = (page: Page) => settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
 const detail = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
 /** A row's value on the details (ui.tsx Row), by its label. */
 const fact = (page: Page, label: string) => detail(page).locator('.pf-settings-row')
@@ -116,7 +115,7 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await open(page, { settings: { cells: [builtinCell(), publicCell], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
   const rows = aihubRows(page);
   await expect(rows).toHaveCount(2);
-  await expect(rows.first()).toContainText('内置 AIHub仅主机内部');
+  await expect(rows.first()).toContainText('内置 AIHub');
   await expect(rows.first()).toHaveAttribute('aria-pressed', 'true');
   await expect(rows.nth(1)).toContainText('public');
   await expect(detail(page).getByRole('heading', { name: /^内置 AIHub/ })).toBeVisible();

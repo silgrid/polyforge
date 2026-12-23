@@ -505,7 +505,7 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
   const install = panel.getByRole('region', { name: 'Harness 详情', exact: true }).getByRole('region', { name: '安装状态', exact: true });
   const openHarness = async () => {
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+    await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
   };
   const reopen = async (state: object | undefined) => {
     extensions = state;
@@ -526,7 +526,7 @@ test('Settings → Harness → Pi says the extensions are on, not checked yet, o
   await expect(line).toHaveClass(/pf-settings-muted/);
   await expect(line).not.toHaveAttribute('title');
   // Claude has no such line.
-  await panel.getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: /^Claude Code/ }).click();
+  await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: /^Claude Code/ }).click();
   await expect(install.locator('.pf-settings-pi-extensions')).toHaveCount(0);
 
   // A host that tells no state: no line rather than a guess.
@@ -561,7 +561,7 @@ test('the Pi extensions line follows the host without a page reload: entering Se
   const line = page.getByRole('region', { name: 'Harness 设置', exact: true }).locator('.pf-settings-pi-extensions');
   const openHarness = async () => {
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+    await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
   };
   await openHarness();
   await expect(line).toHaveText('子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）');

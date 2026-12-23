@@ -116,10 +116,9 @@ test.describe('in the page, a phone browser', () => {
     const { height } = page.viewportSize()!;
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
-    // A desktop's navigation says no value: 外观 is a row of 界面's list there (dev.31 SETLAYOUT).
+    // A desktop's menu says no value: 外观 is a row of 界面's group there.
     await expect(nav(page).getByText('深色', { exact: true })).toHaveCount(0);
-    await expect(nav(page).getByRole('button', { name: '界面', exact: true })).toHaveAccessibleDescription('');
-    await expect(settings(page).getByRole('navigation', { name: '界面分类', exact: true }).getByRole('button', { name: '外观', exact: true }))
+    await expect(nav(page).getByRole('group', { name: '界面', exact: true }).getByRole('button', { name: '外观', exact: true }))
       .toHaveAccessibleDescription('');
   });
 

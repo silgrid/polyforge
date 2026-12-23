@@ -22,7 +22,8 @@ const list = (page: Page) => dash(page).getByRole('table', { name: '执行列表
 const listRows = (page: Page) => list(page).locator('tbody tr:not(.dash-group)');
 const machineCells = (page: Page) => list(page).locator('tbody td[data-label="机器"]');
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const settingsPage = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类' }).locator('[aria-current="page"]');
+const settingsPage = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true }).locator('[aria-current="page"]');
+const settingsMenu = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
 /** AIHub's page on a desktop (dev.31 SETLAYOUT): 连接, 项目 and 用户 are its tabs (详情, 项目, 用户). */
 const aihubTabShown = (page: Page) => settings(page).getByRole('tablist', { name: 'AIHub 页签', exact: true }).locator('[aria-selected="true"]');
 const overviewReads = (requests: DashRequest[]) => requests.filter(call => call.path === '/api/dashboard');
@@ -412,8 +413,8 @@ test('a member of no project: the empty state and 「去设置 › 项目」', a
   await openDashboard(page, dashState({ admin: false, noProjects: true }), { clientState: { dashboardTab: 'projects' } });
   await expect(dash(page).getByText('你在 AIHub default 上还不是任何项目的成员。')).toBeVisible();
   await dash(page).getByRole('button', { name: '去设置 › 项目' }).click();
-  await expect(settingsPage(page)).toHaveText('AIHub');
-  await expect(aihubTabShown(page)).toHaveText('项目');
+  await expect(settingsPage(page)).toHaveAttribute('data-settings-page', 'projects');
+  await expect(settings(page).getByRole('tablist', { name: 'AIHub 页签', exact: true })).toHaveCount(0);
 });
 
 test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工作空间, 用户', async ({ page }) => {
@@ -421,13 +422,13 @@ test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工�
   await openDashboard(page);
   const pressed = (name: string) => settings(page).getByRole('button', { name: new RegExp(`^${name}`) }).first();
   await dash(page).getByRole('button', { name: '管理 AIHub 连接 ›' }).click();
-  await expect(settingsPage(page)).toHaveText('AIHub');
-  await expect(aihubTabShown(page)).toHaveText('详情');
-  await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settingsPage(page)).toHaveAttribute('data-settings-page', 'cells');
+  await expect(settings(page).getByRole('tablist', { name: 'AIHub 页签', exact: true })).toHaveCount(0);
+  await expect(settingsMenu(page).locator('.pf-menu-aihub-row').filter({ hasText: /^default/ })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await expect(settings(page)).toHaveCount(0);
   await dash(page).getByRole('region', { name: '项目分布' }).getByRole('row', { name: /^web/ }).getByRole('button', { name: '去设置 › 工作空间' }).click();
-  await expect(settingsPage(page)).toHaveText('工作空间');
+  await expect(settingsPage(page)).toHaveAttribute('data-settings-page', 'workspaces');
   await page.keyboard.press('Escape');
   await tab(page, '项目').click();
   await dash(page).getByRole('navigation', { name: '项目列表' }).getByRole('button', { name: /^polyforge/ }).click();
@@ -437,20 +438,20 @@ test('「去设置 ›」 opens 设置 where it says: the AIHub, a project, 工�
   await expect(project).toContainText('本机绑定：/fixture/work');
   await expect(project.getByRole('region', { name: /^成员/ })).toContainText('林（我）');
   await project.getByRole('button', { name: '去设置 › 项目' }).click();
-  await expect(settingsPage(page)).toHaveText('AIHub');
+  await expect(settingsPage(page)).toHaveAttribute('data-settings-page', 'projects');
   await expect(settings(page).getByRole('tablist', { name: 'AIHub 页签', exact: true })).toHaveCount(0);
   const projectPage = settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
   await expect(projectPage.getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
   await expect(projectPage.getByRole('tablist', { name: 'polyforge 设置', exact: true }).getByRole('tab', { name: '概况', exact: true }))
     .toHaveAttribute('aria-selected', 'true');
-  const team = settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true }).getByRole('group', { name: 'AIHub default 的项目', exact: true });
+  const team = settingsMenu(page).getByRole('group', { name: 'AIHub default 的项目', exact: true });
   await expect(team.getByRole('button', { name: /^polyforge/ })).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Escape');
   await tab(page, '执行池').click();
   await dash(page).getByRole('button', { name: '去设置 › 用户' }).click();
-  // AIHub's 用户 tab shows only while the key is that AIHub's admin's; this fixture's key is not, so it opens on 详情.
-  await expect(settingsPage(page)).toHaveText('AIHub');
-  await expect(aihubTabShown(page)).toHaveText('详情');
+  // AIHub's 用户 tab shows only while the key is that AIHub's admin's; this fixture's key is not, so it opens on the first AIHub.
+  await expect(settingsPage(page)).toHaveAttribute('data-settings-page', 'cells');
+  await expect(settings(page).getByRole('tablist', { name: 'AIHub 页签', exact: true })).toHaveCount(0);
   await expect(pressed('default')).toBeVisible();
 });
 
@@ -460,8 +461,8 @@ test('whole-read states: a refused key, an old AIHub, a failed read with 复制�
   await openDashboard(page, state);
   await expect(dash(page).getByText('AIHub 拒绝了此主机保存的密钥。')).toBeVisible();
   await dash(page).getByRole('button', { name: '去设置 › AIHub（更换密钥）' }).click();
-  await expect(settingsPage(page)).toHaveText('AIHub');
-  await expect(aihubTabShown(page)).toHaveText('详情');
+  await expect(settingsPage(page)).toHaveAttribute('data-settings-page', 'cells');
+  await expect(settings(page).getByRole('tablist', { name: 'AIHub 页签', exact: true })).toHaveCount(0);
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
   await page.keyboard.press('Escape');
   state.issue = { reason: 'unsupported', error: 'old' };

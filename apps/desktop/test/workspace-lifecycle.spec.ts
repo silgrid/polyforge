@@ -8,7 +8,7 @@ import { scopeChoices } from './scope-picker.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const workspaceList = (page: Page) => settings(page).getByRole('navigation', { name: '工作空间列表' });
+const workspaceList = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: '工作空间', exact: true });
 const detail = (page: Page) => settings(page).getByRole('region', { name: '工作空间详情' });
 /** A workspace's tab on a desktop (dev.31 SETLAYOUT): 基本信息, 项目绑定, 维护; each workspace picked opens on 基本信息. */
 const workspaceTab = (page: Page, name: '基本信息' | '项目绑定' | '维护') => detail(page).getByRole('tab', { name, exact: true });
@@ -35,7 +35,14 @@ async function workspaceMenu(page: Page, name: string, item: string) {
 
 async function openWorkspaceSettings(page: Page) {
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '工作空间', exact: true }).click();
+  const list = workspaceList(page);
+  const first = list.locator('[data-settings-page="workspaces"]:not(.pf-menu-child)').first();
+  if (await first.count()) await first.click();
+}
+
+async function openWorkspacesFold(page: Page) {
+  const fold = workspaceList(page).getByRole('button', { name: /^已停用与未登记/ });
+  if (await fold.count() && await fold.getAttribute('aria-expanded') !== 'true') await fold.click();
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });
@@ -119,11 +126,13 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
   // Its page says the project bindings stay.
   await expect(detail(page).getByText('已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。')).toBeVisible();
-  const disabled = workspaceList(page).getByRole('region', { name: '已停用' });
-  await expect(workspaceList(page).locator(':scope > .pf-settings-list-row')).toHaveText([/^alpha/, /^beta/]);
-  await expect(disabled.getByRole('button', { name: /^work/ })).toBeVisible();
+  await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
+  await expect(workspaceList(page).getByRole('button', { name: /^beta/ })).toBeVisible();
+  await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toHaveCount(0);
+  await openWorkspacesFold(page);
+  await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toBeVisible();
   // One place turns it on again (K19): the switch, not a button in the list.
-  await expect(disabled.getByRole('button', { name: '启用 work', exact: true })).toHaveCount(0);
+  await expect(workspaceList(page).getByRole('button', { name: '启用 work', exact: true })).toHaveCount(0);
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   // The group and its sessions leave the sidebar; they do not fall back to a directory group either.
   await expect(group(page, '/fixture/work')).toHaveCount(0);
@@ -135,9 +144,10 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   expect(Object.keys(await scopeChoices(page))).toEqual(['alpha', 'beta']);
 
   await openWorkspaceSettings(page);
-  await workspaceList(page).getByRole('region', { name: '已停用' }).getByRole('button', { name: /^work/ }).click();
+  await openWorkspacesFold(page);
+  await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   await detail(page).getByRole('switch', { name: '启用' }).check();
-  await expect(workspaceList(page).getByRole('region', { name: '已停用' })).toHaveCount(0);
+  await expect(workspaceList(page).getByRole('button', { name: /^已停用与未登记/ })).toHaveCount(0);
   expect(patches).toEqual([{ path: '/fixture/work', disabled: true }, { path: '/fixture/work', disabled: false }]);
   // The sidebar's 重命名 opens the name field, focused; Enter saves it (the registry only).
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -176,8 +186,8 @@ test('a project the AIHub maps to another workspace is named on binding, and 「
     release: ['/fixture/work'] });
   await expect(cell.getByRole('checkbox', { name: /^polyforge/ })).toBeChecked();
   await expect(cell.getByRole('alert')).toHaveCount(0);
-  await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toContainText('未配置项目');
-  await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toContainText('1 个 AIHub');
+  await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toBeVisible();
+  await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
 });
 
 test('deregistering a workspace keeps its sessions read-only under 已注销的工作空间, to continue in a new session or delete', async ({ page }) => {

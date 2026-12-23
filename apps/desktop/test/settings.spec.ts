@@ -30,7 +30,6 @@ let station: SettingsStation;
 let rejectReads: boolean;
 const currentBundle = { id: '00000000-0000-4000-8000-000000000006', version: '0.3.0-dev.6' };
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const category = (page: Page, name: string) => settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true });
 const harnessPanel = (page: Page) => settings(page).getByRole('region', { name: 'Harness 设置', exact: true });
 const configPath = () => join(station.configDir, 'config.toml');
 const hostFile = () => readFileSync(configPath(), 'utf8');
@@ -39,7 +38,7 @@ const stored = () => {
   return { limit: hub.default?.max_jobs ?? 0, stepTimeout: host.step_timeout, stallWindow: host.stall_window,
     tiers: host.default_models ? { default: host.default_models } : {} };
 };
-const harnessList = (page: Page) => harnessPanel(page).getByRole('navigation', { name: 'Harness 列表', exact: true });
+const harnessList = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true });
 const harnessDetail = (page: Page) => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true });
 const harnessSection = (page: Page, name: string) => harnessDetail(page).getByRole('region', { name, exact: true });
 const claudeLogin = (page: Page) => harnessSection(page, '授权状态（登录）').getByRole('region', { name: 'Claude Code 登录', exact: true });
@@ -215,9 +214,11 @@ test('opens the general, Harness and version surfaces with honest availability',
   // A short window keeps the height the minimum window (460px) had before, and the page beside 界面's list scrolls.
   await page.setViewportSize({ width: 1000, height: 460 });
   await expectBox([95.2, 12, 809.6, 436]);
-  const content = settings(page).locator('.pf-settings-general .pf-settings-detail');
+  await goToSettings(page, '此主机');
+  const content = settings(page).locator('.pf-settings-content');
   await expect(content).toHaveCSS('overflow-y', 'auto');
   expect(await content.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
+  await goToSettings(page, '外观');
   await page.setViewportSize({ width: 1440, height: 980 });
   await expectBox([139.2, 64.08, 1161.6, 851.84]);
   // The backdrop reaches the right edge: no reserved scrollbar gutter is left uncovered.
@@ -276,16 +277,13 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(harnessPanel(page).getByRole('heading', { name: 'Harness', exact: true })).toHaveCount(1);
   await expect(harnessPanel(page).getByRole('combobox', { name: 'Harness', exact: true })).toHaveCount(0);
   await expect(harnessList(page).getByRole('button')).toHaveText(['Pi', 'Claude Code', 'Antigravity未安装']);
-  await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveAttribute('aria-current', 'page');
   await expectHarnessSections(page);
-  // Pi and Claude Code are a list left of the details (dev.29's layout, dev.31); the chosen one is blue.
+  // The menu row is the chosen Harness (blue); the page is the content column beside the menu, with no second list.
   await expect(harnessList(page).getByRole('button', { name: 'Pi', exact: true })).toHaveCSS('background-color', blueBg);
   await expect(harnessList(page).getByRole('button', { name: 'Claude Code', exact: true })).not.toHaveCSS('background-color', blueBg);
-  const listBox = (await harnessList(page).boundingBox())!;
-  const detailBox = (await harnessDetail(page).boundingBox())!;
-  expect(detailBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width);
-  expect(Math.abs(detailBox.y - listBox.y)).toBeLessThan(1);
-  expect(detailBox.width).toBeGreaterThan(listBox.width * 1.5);
+  await expect(settings(page).getByRole('navigation', { name: 'Harness 列表', exact: true })).toHaveCount(0);
+  expect((await harnessDetail(page).boundingBox())!.x).toBeGreaterThan((await harnessList(page).boundingBox())!.x);
   // Each section says once where it writes, on its tab.
   for (const [tab, names] of [['安装与登录', ['安装状态', '授权状态（登录）']], ['模型', ['模型列表管理']], ['默认值', ['默认值']]] as const) {
     await harnessTab(page, tab).click();
@@ -379,15 +377,17 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
       // Claude Code is installed: its login stays mounted, hidden, off the Harness page (SettingsModels claudePanel).
       await expect(settings(page).getByText('正在读取', { exact: false }).filter({ visible: true })).toHaveCount(0);
       await expectFits(page, `${width}x${height} ${name}`);
-      // Every page in the Harness page's style (owner, dev.19): no rule under its title, a list column 240px wide (dev.23);
-      // 界面's and 主机's pages beside their list (dev.29's layout again, dev.31).
+      // Every page keeps the Harness page's title treatment; the desktop is two columns: a 220px menu and the page,
+      // with no in-page second list.
       expect(await settings(page).evaluate(dialog => {
-        const shown = dialog.querySelector<HTMLElement>('.pf-settings-content > .pf-settings-general')
-          ?? [...dialog.querySelectorAll<HTMLElement>('.pf-settings-content > section')].find(section => !section.hidden);
+        const shown = [...dialog.querySelectorAll<HTMLElement>('.pf-settings-content > section')].find(section => !section.hidden);
         const head = shown?.querySelector(':scope > .pf-settings-page-head');
-        const list = shown?.querySelector('.pf-settings-split')?.firstElementChild;
-        return { rule: head ? getComputedStyle(head).borderBottomStyle : 'none', list: list ? Math.round(list.getBoundingClientRect().width) : 240 };
-      }), `${width}x${height} ${name}`).toEqual({ rule: 'none', list: 240 });
+        const menu = dialog.querySelector<HTMLElement>('.pf-settings-categories');
+        const content = dialog.querySelector<HTMLElement>('.pf-settings-content');
+        return { rule: head ? getComputedStyle(head).borderBottomStyle : 'none',
+          menu: menu ? Math.round(menu.getBoundingClientRect().width) : 0,
+          columns: content?.querySelectorAll('.pf-settings-split, .pf-settings-general').length ?? 0 };
+      }), `${width}x${height} ${name}`).toEqual({ rule: 'none', menu: 220, columns: 0 });
     }
     await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   }
@@ -455,15 +455,14 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(model).toHaveValue('fixture / swift');
   // The read-state line above the page shifts the layout until every settings read settles.
   await expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
-  // A narrow window stacks the list above the details.
-  const listBox = (await harnessList(page).boundingBox())!;
+  // A narrow window puts the collapsed menu row above the details.
+  const toggle = settings(page).locator('.pf-settings-menu-toggle');
   const detailBox = (await harnessDetail(page).boundingBox())!;
-  expect(detailBox.y).toBeGreaterThanOrEqual(listBox.y + listBox.height);
-  expect(detailBox.x).toBe(listBox.x);
-
+  expect((await toggle.boundingBox())!.y).toBeLessThan(detailBox.y);
+  await toggle.click();
   // The tab shown stays from one Harness to the other.
   await claude.click();
-  await expect(claude).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings(page).getByRole('tablist', { name: 'Claude Code 设置', exact: true })).toBeVisible();
   await expectHarnessSections(page);
   await expect(model).toHaveCount(0);
   await harnessTab(page, '安装与登录').click();
@@ -490,13 +489,15 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(harnessPanel(page)).toHaveCount(1);
   expect(await harnessPanel(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
 
+  await toggle.click();
   await pi.click();
-  await expect(pi).toHaveAttribute('aria-pressed', 'true');
+  await expect(settings(page).getByRole('tablist', { name: 'Pi 设置', exact: true })).toBeVisible();
   await expect(claudeLogin(page)).toHaveCount(0);
   await expect(model).toHaveValue('fixture / swift');
   await expect(defaults.getByLabel('新会话默认思考档位')).toHaveValue('medium');
   await expect(permission).toHaveCount(0);
   await expect(defaults.getByText('当前运行时未报告可选的权限。')).toBeVisible();
+  await toggle.click();
   await claude.click();
   await expect(permission).toHaveValue('guard');
 });
@@ -1080,7 +1081,7 @@ test('edits Cell settings in place; the Workflow tab is gone (工作流 is its o
   await expect(cellDetail.getByText('https://hub.example.test/')).toBeVisible();
   // A Cell row reads its AIHub and project count; the state is the pill on its details.
   const cellRows = aihubRows(page);
-  await expect(cellRows).toHaveText(['defaulthttps://hub.example.test/ · 0 个项目']);
+  await expect(cellRows).toHaveText(['default']);
   await expect(cellProfile(page)).toHaveText('AIHub default运行中');
   await cellRows.first().hover();
   await expect(cellRows.first()).toHaveCSS('background-color', blueBg);
@@ -1450,7 +1451,7 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
   await expect(page.getByRole('dialog')).toHaveCount(1);
   // Focus leaving the row drops it.
   await id.fill('team-dev');
-  await dialog.getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button').first().click();
+  await aihubRows(page).first().click();
   await expect(form).toHaveCount(0);
   await add.click();
   await expect(id).toHaveValue('');
@@ -1497,7 +1498,7 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
   await expect(form).toHaveCount(0);
   await expect(add).toBeFocused();
   await expect(dialog.getByText('已添加 AIHub team-dev。')).toBeVisible();
-  await expect(dialog.getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^team-dev/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(aihubRows(page).filter({ hasText: /^team-dev/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(cellProfile(page)).toContainText('AIHub team-dev');
   await expect(dialog.getByRole('region', { name: 'AIHub 详情' })).toContainText('https://other-hub.example.test/');
   expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(key);
@@ -1595,11 +1596,8 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await openSettings(page);
   await goToSettings(page, '连接');
   await goToSettings(page, '工作空间');
-  const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
-  // Each workspace reads as where it lives on the host.
-  await expect(list.getByRole('button')).toHaveText([/^work\/fixture\/work.*1 个 AIHub$/, '添加工作空间', /^未登记的映射2$/]);
-  // The 工作空间 tab opens on the first workspace.
-  await expect(list.getByRole('button', { name: /^work/ })).toHaveAttribute('aria-pressed', 'true');
+  const list = settings(page).getByRole('group', { name: '工作空间', exact: true });
+  await expect(list.getByRole('button', { name: /^work/ })).toHaveAttribute('aria-current', 'page');
   await list.getByRole('button', { name: /^work/ }).click();
   const detail = settings(page).getByRole('region', { name: '工作空间详情' });
   await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
@@ -1621,7 +1619,6 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   expect((await saved).postDataJSON()).toEqual({ path: '/fixture/work', profile: 'default', projects: ['polyforge', 'sandbox'], expectHash: 'sha-1' });
   await expect(listed.getByRole('status', { name: '已保存' })).toBeVisible();
   await expect(listed.getByRole('checkbox', { name: /^sandbox/ })).toBeChecked();
-  await expect(list.getByRole('button', { name: /^work/ })).toContainText('1 个 AIHub');
   const next = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/binding');
   await listed.getByRole('checkbox', { name: /^sandbox/ }).uncheck();
   expect((await next).postDataJSON()).toEqual({ path: '/fixture/work', profile: 'default', projects: ['polyforge'], expectHash: 'sha-1+' });
@@ -1655,6 +1652,7 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await expect(typed.getByRole('alert')).toHaveCount(0);
   await expect(names).toHaveValue('sandbox');
 
+  await list.getByRole('button', { name: /^已停用与未登记/ }).click();
   await list.getByRole('button', { name: /^未登记的映射/ }).click();
   // Any mapped directory, at any depth, offers 「登记此目录」: the add dialog opens on that directory itself.
   const deep = settings(page).getByRole('region', { name: '/fixture/team/deep', exact: true });
@@ -1672,7 +1670,10 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   expect((await registered).postDataJSON()).toEqual({ path: '/fixture/legacy' });
   await add.getByRole('button', { name: '完成', exact: true }).click();
   await expect(list.getByRole('button', { name: /^legacy/ })).toBeVisible();
-  await expect(list.getByRole('button', { name: /^未登记的映射/ })).toHaveText(/^未登记的映射1$/);
+  if (await list.getByRole('button', { name: /^已停用与未登记/ }).getAttribute('aria-expanded') !== 'true') {
+    await list.getByRole('button', { name: /^已停用与未登记/ }).click();
+  }
+  await expect(list.getByRole('button', { name: /^未登记的映射/ })).toContainText('1');
 });
 
 test('clearing a Cell\'s only workspace unbinds it: the Cell may be left with no workspace', async ({ page }) => {
@@ -1685,7 +1686,7 @@ test('clearing a Cell\'s only workspace unbinds it: the Cell may be left with no
   await openSettings(page);
   await goToSettings(page, '连接');
   await goToSettings(page, '工作空间');
-  const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
+  const list = settings(page).getByRole('group', { name: '工作空间', exact: true });
   await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '项目绑定', exact: true }).click();
   const cell = settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub default' });
   const saved = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/binding');
@@ -1693,7 +1694,7 @@ test('clearing a Cell\'s only workspace unbinds it: the Cell may be left with no
   expect((await saved).postDataJSON()).toEqual({ path: '/fixture/work', profile: 'default', projects: [], expectHash: 'sha-1' });
   await expect(cell.getByRole('status', { name: '已保存' })).toBeVisible();
   await expect(cell.getByRole('alert')).toHaveCount(0);
-  await expect(list.getByRole('button', { name: /^work/ })).toContainText('未配置项目');
+  await expect(settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '项目绑定', exact: true })).toBeVisible();
 });
 
 test('设置里配好项目后记忆页与工单页可用', async ({ page }) => {
@@ -1706,7 +1707,6 @@ test('设置里配好项目后记忆页与工单页可用', async ({ page }) => 
     await openSettings(page);
     await goToSettings(page, '连接');
     await goToSettings(page, '工作空间');
-    await settings(page).getByRole('navigation', { name: '工作空间列表' }).getByRole('button', { name: /^work/ }).click();
     await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '项目绑定', exact: true }).click();
     const cell = settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('region', { name: 'AIHub default' });
     await cell.getByRole('checkbox', { name: new RegExp(`^${project}`) }).check();
@@ -1791,7 +1791,7 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   expect(bodies).toEqual(Array(3).fill({ kind: 'cell-rotate-key', id: 'default', apiKey: key }));
   expect(await settings(page).innerText()).not.toContain(key);
 
-  await settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^broken/ }).click();
+  await aihubRows(page).filter({ hasText: /^broken/ }).click();
   await expect(cellProfile(page)).toContainText('AIHub broken');
   await expect(detail.getByLabel('AIHub 密钥', { exact: true })).toHaveCount(0);
   // A successful rotation rereads the settings; that read may still be in flight.
@@ -1823,7 +1823,7 @@ test('moves a named Cell to another address of its AIHub behind 修改 and shows
   // the default Cell's address is the host's own: no 修改
   await expect(connection.getByText('https://hub.example.test/')).toBeVisible();
   await expect(connection.getByRole('button', { name: '修改', exact: true })).toHaveCount(0);
-  await settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^lab/ }).click();
+  await aihubRows(page).filter({ hasText: /^lab/ }).click();
   await expect(connection.getByText('http://10.0.0.1:8080/')).toBeVisible();
   await connection.getByRole('button', { name: '修改', exact: true }).click();
   const address = connection.getByRole('textbox', { name: 'AIHub 地址', exact: true });
@@ -1873,13 +1873,13 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await openSettings(page);
   await goToSettings(page, '连接');
   const dialog = settings(page);
-  const list = dialog.getByRole('navigation', { name: 'AIHub 列表' });
+  const list = dialog.getByRole('navigation', { name: '设置分类' });
   const details = dialog.getByRole('region', { name: 'AIHub 详情' });
   // The default Cell is never removed: its details offer no removal.
   await expect(cellProfile(page)).toContainText('AIHub default');
   await expect(details.getByRole('region', { name: '危险操作' })).toHaveCount(0);
 
-  await list.getByRole('button', { name: /^team-dev/ }).click();
+  await aihubRows(page).filter({ hasText: /^team-dev/ }).click();
   await expect(cellProfile(page)).toContainText('AIHub team-dev');
   const removal = details.getByRole('region', { name: '危险操作' });
   const remove = removal.getByRole('button', { name: '移除 AIHub', exact: true });
@@ -1911,13 +1911,13 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
   await expect(confirm).toHaveCount(0);
   await expect(page.locator('.desktop-toast')).toHaveText('已移除 AIHub team-dev，本机历史保留。');
   await expect(list.getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(list.getByRole('button', { name: /^team-dev.*已移除/ })).toBeVisible();
+  await expect(aihubRows(page).filter({ hasText: /^team-dev/ }).locator('.pf-menu-dot')).toBeVisible();
   expect(existsSync(file)).toBe(true);
   expect(configFile(file).read().hub['team-dev']).toBeUndefined();
   expect(configFile(file).read().hub.default).toBeDefined();
   expect(bodies).toEqual(Array(2).fill({ kind: 'cell-remove', id: 'team-dev' }));
   // A removed Cell offers no second removal.
-  await list.getByRole('button', { name: /^team-dev/ }).click();
+  await aihubRows(page).filter({ hasText: /^team-dev/ }).click();
   await expect(cellProfile(page)).toContainText('AIHub team-dev');
   await expect(details.getByRole('region', { name: '危险操作' })).toHaveCount(0);
 });
