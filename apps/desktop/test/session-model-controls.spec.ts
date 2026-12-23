@@ -1,4 +1,5 @@
-// carries: packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/useSessionOptions.ts, packages/ui/src/session/session-model-controls.css, packages/contract/src/harness-options.ts
+// carries: packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/useSessionOptions.ts, packages/ui/src/kit/model-controls.css, packages/contract/src/harness-options.ts
+import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import type { HarnessOptions, HarnessPicks } from '@polyforge/contract';
 
@@ -84,6 +85,23 @@ for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) 
     await expect(effortButton).toBeEnabled();
   });
 }
+
+test('the controls lay their pickers out in one row without the session stylesheet', async ({ page }) => {
+  const kit = readFileSync(new URL('../../../packages/ui/src/kit/model-controls.css', import.meta.url), 'utf8');
+  const session = readFileSync(new URL('../../../packages/ui/src/session/session-view.css', import.meta.url), 'utf8');
+  expect(kit).toMatch(/\.session-picker-group\s*\{[^}]*display:\s*flex;[^}]*gap:\s*2px;[^}]*min-width:\s*0;/);
+  expect(session).not.toMatch(/\.session-picker-group\s*\{/);
+  await page.setContent(`<style>${kit}</style><div class="session-picker-group">
+    <div class="session-option-anchor"><button class="session-chip" type="button">Harness</button></div>
+    <div class="session-option-anchor"><button class="session-chip" type="button">Model</button></div>
+    <div class="session-option-anchor"><button class="session-chip" type="button">Effort</button></div>
+  </div>`);
+  const boxes = await page.locator('.session-picker-group .session-chip').evaluateAll(buttons =>
+    buttons.map(button => { const box = button.getBoundingClientRect(); return { top: Math.round(box.top), left: box.left }; }));
+  expect(new Set(boxes.map(box => box.top)).size).toBe(1);
+  expect(boxes[0].left).toBeLessThan(boxes[1].left);
+  expect(boxes[1].left).toBeLessThan(boxes[2].left);
+});
 
 test('an empty model catalog says so under the composer before the menu opens, and blocks sending', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);

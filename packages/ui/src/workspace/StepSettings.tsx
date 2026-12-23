@@ -32,8 +32,8 @@ export type StepModels = {
 };
 
 /**
- * The session pane's model pickers (ui-session's SessionModelControls), injected by the desktop's composition:
- * ui-workspace cannot depend on ui-session. The props are SessionModelControls' own shape.
+ * The shared model pickers (ui-kit's ModelControls), injected by the desktop's composition.
+ * The props are ModelControls' own shape.
  */
 export type StepModelControls = (props: {
   options: {
@@ -129,7 +129,7 @@ function StepRow({ row, current, posture, models, save, readOnly, onSaved, contr
   const why = row.skippable ? (queued ? '工单开始运行后才能调整' : '此步骤已开始，不能再跳过') : '此步骤不可跳过';
   return <tr data-step={row.id} aria-current={current ? 'step' : undefined}>
     <th scope="row">{stepLabel(row.id)}{current && <span className="run-step-live" aria-label="正在运行"> ●</span>}</th>
-    <td data-picker-bounds>
+    <td>
       <ol className="run-chain" aria-label={`${stepLabel(row.id)} 的模型`}>
         {chain.map((candidate, index) => <li key={index}>
           {chain.length > 1 && <small>{index ? `回退 ${index}` : '首选'}</small>}

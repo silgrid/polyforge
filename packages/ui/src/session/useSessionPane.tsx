@@ -26,7 +26,7 @@ import type { ToolRun } from './tool-runs.ts';
 import type { WorktreeActions } from './SubagentWorktree.tsx';
 import { modelDisplay } from '../kit/model-label.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
-import type { HarnessChoice } from './SessionModelControls.tsx';
+import type { HarnessChoice } from '../kit/model-controls.tsx';
 import { useSessionOptions } from '../kit/useSessionOptions.ts';
 import { sentAttachments, uploadSessionFile } from '../kit/session-upload.ts';
 import { sessionPlace } from '../kit/session-place.ts';

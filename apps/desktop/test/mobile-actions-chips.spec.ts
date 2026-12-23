@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/session-model-controls.css
+// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
 // On a phone (actions-chips.ts), picker geometry, quiet row height and hidden button hit position run at each width, in the browser and
 // in the Android and iPhone apps' shells: a message's actions are hidden as on the desktop; a tap on the message shows
 // them, a second tap or a tap elsewhere hides them, keyboard focus still shows them. A time within ten minutes of the

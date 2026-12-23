@@ -1806,12 +1806,6 @@
   cursor: not-allowed;
 }
 
-.session-picker-group {
-  display: flex;
-  gap: 2px;
-  min-width: 0;
-}
-
 .session-view .session-permission:disabled {
   opacity: 1;
   color: var(--muted);
@@ -2251,7 +2245,7 @@
   }
 
   /* The row under the box (添加附件, model, Effort, 权限, the context use) is 30 px: a phone keeps the height for the
-     thread; each chip stays a finger wide (session-model-controls.css). */
+     thread; each chip stays a finger wide (model-controls.css). */
   .session-composer-bar {
     padding-top: 2px;
   }

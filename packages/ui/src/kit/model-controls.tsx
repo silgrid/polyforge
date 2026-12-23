@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { effortLabel, harnessFacts, sameModel } from '@polyforge/contract';
 import type { CatalogModel, HarnessOptions, HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
-import './session-model-controls.css';
+import './model-controls.css';
 
 const effortName = (value?: string) => value ? effortLabel(value) : '未报告';
 const modelKey = ({ id, provider }: ModelRef) => JSON.stringify([provider, id]);
@@ -41,7 +41,7 @@ export type ModelPickerSource = {
   change: (picks: HarnessPicks) => unknown;
 };
 
-export function SessionModelControls({ options, disabled, harness, harnessId, harnessChoice, onManageConnections }: {
+export function ModelControls({ options, disabled, harness, harnessId, harnessChoice, onManageConnections }: {
   options: ModelPickerSource; disabled: boolean; harness: string; harnessId: Harness | 'unknown'; harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
 }) {
@@ -65,16 +65,28 @@ export function SessionModelControls({ options, disabled, harness, harnessId, ha
   useLayoutEffect(() => {
     const popup = menu.current;
     const anchor = root.current?.querySelector(`[data-picker="${open}"]`);
-    // The menu stays inside the pane that holds the pickers: a session, or a box marked data-picker-bounds.
-    const pane = anchor?.closest('.session-view, [data-picker-bounds]');
-    if (!open || !popup || !anchor || !pane) return;
-    // The menu is as wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu).
+    // A session bounds the menu to its pane; everywhere else the viewport bounds it.
+    const host = anchor?.closest('.session-view');
+    if (!open || !popup || !anchor) return;
+    // The menu is as wide as its rows, up to 320px and the bounds (desktop-surfaces.css .composer-choice-menu).
     const place = () => {
       const chip = anchor.getBoundingClientRect();
-      const bounds = pane.getBoundingClientRect();
+      const bounds = host?.getBoundingClientRect() ?? {
+        left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, width: window.innerWidth,
+      };
       popup.style.maxWidth = `${Math.max(0, Math.min(320, bounds.width - 16))}px`;
-      popup.style.bottom = `${window.innerHeight - chip.top + 7}px`;
-      popup.style.maxHeight = `${Math.max(0, Math.min(310, chip.top - bounds.top - 14))}px`;
+      const spaceAbove = chip.top - bounds.top - 14;
+      const spaceBelow = bounds.bottom - chip.bottom - 14;
+      const content = Math.min(310, popup.scrollHeight);
+      const upward = spaceAbove >= content || spaceAbove >= spaceBelow;
+      popup.style.maxHeight = `${Math.max(0, Math.min(310, upward ? spaceAbove : spaceBelow))}px`;
+      if (upward) {
+        popup.style.top = '';
+        popup.style.bottom = `${window.innerHeight - chip.top + 7}px`;
+      } else {
+        popup.style.bottom = '';
+        popup.style.top = `${chip.bottom + 7}px`;
+      }
       const width = popup.offsetWidth;
       popup.style.left = `${Math.max(bounds.left + 8, Math.min(chip.left, bounds.right - width - 8))}px`;
     };
@@ -82,11 +94,14 @@ export function SessionModelControls({ options, disabled, harness, harnessId, ha
     place();
     popup.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true });
     const resize = new ResizeObserver(place);
-    resize.observe(pane);
+    if (host) resize.observe(host);
     resize.observe(anchor);
+    resize.observe(popup);
+    window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
       resize.disconnect();
+      window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       if (popup.matches(':popover-open')) popup.hidePopover();
     };
@@ -122,6 +137,7 @@ export function SessionModelControls({ options, disabled, harness, harnessId, ha
     const select = (row: Row) => { close(); row.choose(); };
     const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation();
         close();
       }
