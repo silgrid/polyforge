@@ -120,7 +120,7 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
   function cardUnder(row: CardRow) {
     const item = runCard(row);
     const key = cardKey(item);
-    const waitingText = row.waiting === 'waiting' ? '排队中，等空位' : row.waiting === 'taking' ? '管家正在接手' : undefined;
+    const waitingText = row.waiting === 'waiting' ? '排队中，等空位' : row.waiting === 'taking' ? '正在开跑' : undefined;
     const step = row.step ? labels.stepLabel(row.step) : undefined;
     return <li key={key}><button type="button" className="run-card" aria-pressed={key === selected} data-parked={row.status === 'parked' || undefined}
       aria-label={`${cardLabel(item)} ${title(item)}`.trim()} data-kind={item.kind} data-group={row.group}

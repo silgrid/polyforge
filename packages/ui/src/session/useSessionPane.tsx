@@ -1264,7 +1264,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return outbox.onReveal(() => requestAnimationFrame(show));
   }, [outbox, id]);
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
-  const canCompose = !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
+  // An answer on its way holds back every other send: its ticket may go on before the receipt comes.
+  const [answering, setAnswering] = useState(false);
+  const canCompose = !answering && !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
     !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
   // A message can always be sent: what cannot go at once waits in the queue, in order.
@@ -1287,7 +1289,6 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!picker || picker.disabled) toast('现在不能切换模型，请等会话空闲后再试。');
     else picker.click();
   }
-  const [answering, setAnswering] = useState(false);
   async function submitAnswer(give: NonNullable<typeof onAnswer>) {
     if (answering || !draft.trim()) return;
     if (attaching || attachments.length || references.length) {
@@ -1710,10 +1711,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // One value for every user row's 「从此处编辑」 and 「新会话」 (SessionMessage.tsx MessageLocks).
   // The host refuses an edit while background work runs (its stop would end that work): the button says so beforehand.
   const backgroundWork = tasks.length > 0;
-  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork,
+  const answers = Boolean(onAnswer);
+  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork || answers,
     fork: !canFork || forkPhase === 'submitting' || Boolean(fork),
-    ...(backgroundWork && { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }) }),
-  [canFork, forkPhase, actionsLocked, pending, fork, backgroundWork]);
+    ...(backgroundWork ? { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }
+      : answers && { editWhy: '这张票在等你答复，先答复再编辑。' }) }),
+  [answers, canFork, forkPhase, actionsLocked, pending, fork, backgroundWork]);
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,

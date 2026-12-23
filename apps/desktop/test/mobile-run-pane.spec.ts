@@ -35,7 +35,7 @@ test('所有卡片宽度都是 180：手机卡片一样宽且不超出容器', a
   const region = pane(page).getByRole('region', { name: '运行卡片' });
   await expect(region.getByRole('region', { name: '等你处理' })).toHaveCount(0);
   const queued = region.getByRole('region', { name: '排队中' });
-  await expect(queued.getByRole('button', { name: /^polyforge#474/ })).toContainText('管家正在接手');
+  await expect(queued.getByRole('button', { name: /^polyforge#474/ })).toContainText('正在开跑');
   await expect(queued.getByRole('button', { name: /^polyforge#476/ })).toContainText('排队中，等空位');
   const running = region.getByRole('region', { name: '运行中' });
   await expect(running.getByRole('button', { name: /^polyforge#473/ })).toContainText('运行中');

@@ -96,7 +96,7 @@ export async function readTicketButler(cell: string, project: string, wi: string
   return { ...(row?.ticket && { running: row.ticket }), ...(row?.ended?.find(item => item.wi === wi) && { ended: row.ended.find(item => item.wi === wi) }) };
 }
 /** The owner's formal answer: `id` the question's, or the wi_ ID of a ticket that waits without one. Without `reply` a question is only read. */
-export const answerTicket = (id: string, reply?: string) => client(sceneRequest)(ownerInbox.ack, { body: { id, reply } });
+export const answerTicket = (id: string, reply?: string) => hostJson('/api/inbox/ack', { method: 'POST', body: { id, reply } });
 
 export async function saveHandoverThreshold(handoverThreshold: number): Promise<number> {
   return count((await hostJson('/api/butler/settings', { method: 'PUT', body: { handoverThreshold } })).handoverThreshold) ?? handoverThreshold;
