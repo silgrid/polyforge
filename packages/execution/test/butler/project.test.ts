@@ -265,14 +265,16 @@ test('ready discovery revisits only tickets explicitly returned for a new plan',
 
 test('project restart wakes unclaimed work, not tickets their own butler runs, without handbook or lane text', async t => {
   const x = setup(t);
-  for (const wi of ['idle', 'running']) await x.open(wi);
+  for (const wi of ['idle', 'running', 'old']) await x.open(wi);
+  // A row from an older ledger: nobody accepts any more, so its own butler goes on.
+  await x.guard.apply('old', { kind: 'decision', action: 'accept', why: 'ready' }, x.guard.get('old'));
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
-  x.set(row('idle'), row('running'), row('new'));
+  x.set(row('idle'), row('running'), row('old'), row('new'));
   x.options.settings = { auto_run: true };
   const b = await x.start();
   await tick(t);
   assert.equal(x.turns[0].autoStart, true);
-  assert.deepEqual(b.snapshot(), { awaiting: ['idle'], ready: ['new'] });
+  assert.deepEqual(b.snapshot(), { awaiting: ['idle', 'old'], ready: ['new'] });
   assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['wi.ready']);
   assert.doesNotMatch(x.turns[0].prompt, /# new — |new\/lane\/LANE\.md/);
   assert.doesNotMatch(x.turns[0].prompt, /idle needs xyz|running|lane\/LANE\.md.*idle|local handbook|factory handbook/);
