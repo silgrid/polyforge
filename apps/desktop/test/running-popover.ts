@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-running-detail.css
+// carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running-detail.css
 // Beside the session's state above the composer, a 「后台 N」 button shows while sub-agents or tasks run; its popover
 // lists them.
 import { expect } from '@playwright/test';

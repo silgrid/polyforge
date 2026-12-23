@@ -12,16 +12,18 @@ const usagePercent = new Intl.NumberFormat('zh-CN', { style: 'percent', maximumF
 function contextMeter(usage?: ContextUsage) {
   const { usedTokens, contextWindow } = usage ?? {};
   if (usedTokens === undefined && contextWindow === undefined) {
-    return { ratio: 0, percent: '—', tokens: '用量未报告', hint: '主机未报告上下文用量或上限', level: undefined };
+    return { ratio: 0, percent: '—', tokens: '用量未报告', hint: '主机未报告上下文用量或上限', level: undefined, unknown: true };
   }
   const ratio = usedTokens !== undefined && contextWindow ? usedTokens / contextWindow : undefined;
   const percent = ratio === undefined ? '—' : ratio > 0 && ratio < .0001 ? '<0.01%' : usagePercent.format(ratio);
   const tokens = `${usedTokens === undefined ? '—' : tokenCount.format(usedTokens)} / ${contextWindow ? tokenCount.format(contextWindow) : '—'}`;
-  return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens`, level: contextLevel(ratio) };
+  return { ratio: Math.min(ratio ?? 0, 1), percent, tokens, hint: `上下文用量，${percent}，${tokens} tokens`, level: contextLevel(ratio), unknown: false };
 }
 
-/** The usage ring; it opens the usage detail (design: index.html composer-context-meter). */
-export function ContextMeter({ usage, harness }: { usage?: ContextUsage; harness: Session['harness'] }) {
+/** The usage ring; it opens the usage detail. `showUnknown` lets embedded sessions spell out an unreported usage. */
+export function ContextMeter({ usage, harness, showUnknown = false }: {
+  usage?: ContextUsage; harness: Session['harness']; showUnknown?: boolean;
+}) {
   const meter = contextMeter(usage);
   const detailId = useId();
   const detail = useRef<HTMLDivElement>(null);
@@ -32,7 +34,8 @@ export function ContextMeter({ usage, harness }: { usage?: ContextUsage; harness
     if (event.key === 'Escape' && detail.current?.matches(':popover-open')) event.stopPropagation();
   };
   return <>
-    <button type="button" className="session-chip session-context-meter" data-level={meter.level} aria-label={meter.hint} title={`${meter.hint} · 查看详情`}
+    <button type="button" className="session-chip session-context-meter" data-level={meter.level} data-unknown={showUnknown && meter.unknown ? '' : undefined}
+      aria-label={meter.hint} title={`${meter.hint} · 查看详情`}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={detailId} popoverTarget={detailId} onKeyDown={keepEscape}>
       <span className="session-context-ring" style={{ '--context-used': `${meter.ratio * 100}%` } as CSSProperties} aria-hidden="true" />
       <span><strong>{meter.percent}</strong><small>{meter.tokens}</small></span>

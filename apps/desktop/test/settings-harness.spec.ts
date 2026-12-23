@@ -1,4 +1,4 @@
-// carries: packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/ClaudeLogin.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionModelControls.tsx
+// carries: packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/ClaudeLogin.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/model-controls.tsx
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';

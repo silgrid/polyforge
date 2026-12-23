@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/session-model-controls.css
+// carries: packages/ui/src/session/SessionMessage.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/model-controls.css
 // Shared by session-actions-chips.spec.ts (desktop) and mobile-actions-chips.spec.ts (phones), owner 2026-12-04:
 // - a message's actions (复制 · 从此处编辑 · 新会话 under a prompt, 复制 under a reply) show as on the desktop: hidden until
 //   the message is hovered or a button has keyboard focus; a phone has no hover, so a tap on the message shows them and a

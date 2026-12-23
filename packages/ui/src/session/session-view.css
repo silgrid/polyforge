@@ -1806,12 +1806,6 @@
   cursor: not-allowed;
 }
 
-.session-picker-group {
-  display: flex;
-  gap: 2px;
-  min-width: 0;
-}
-
 .session-view .session-permission:disabled {
   opacity: 1;
   color: var(--muted);
@@ -1847,6 +1841,15 @@
 
 .session-context-meter small {
   display: none;
+}
+
+/* Embedded sessions spell out an unreported usage in place of the dash; the main session page keeps the dash. */
+.session-view .session-context-meter[data-unknown] strong {
+  display: none;
+}
+
+.session-view .session-context-meter[data-unknown] small {
+  display: inline;
 }
 
 .session-context-ring {
@@ -2251,7 +2254,7 @@
   }
 
   /* The row under the box (添加附件, model, Effort, 权限, the context use) is 30 px: a phone keeps the height for the
-     thread; each chip stays a finger wide (session-model-controls.css). */
+     thread; each chip stays a finger wide (model-controls.css). */
   .session-composer-bar {
     padding-top: 2px;
   }

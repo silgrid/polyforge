@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-place.ts, packages/ui/src/session/session-model-controls.css, packages/ui/src/kit/session-markdown.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionAttachments.tsx, packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-place.ts, packages/ui/src/kit/model-controls.css, packages/ui/src/kit/session-markdown.css
 // Shared by session-composer-layout.spec.ts / session-composer-compact.spec.ts (desktop) and mobile-session.spec.ts /
 // mobile-composer-compact.spec.ts (phones): one composer for both
 // (owner 2026-12-03, pi-web's ComposerBox): the place and the state above the box, only the textarea and 发送/停止 in it,

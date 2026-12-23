@@ -1,4 +1,4 @@
-// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/ButlerHandbook.tsx, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/session/SessionModelControls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
+// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/ButlerHandbook.tsx, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/kit/model-controls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
 // 运行态 on a desktop: the top bar's count of what waits for the owner, the running cards, the run detail beside the
 // panel (lane graph, step settings, rounds, the step agent, the log) and one tab per project's butler with its
 // questions and its session. The fake host answers the butler and run routes (test/butler-fixture.mjs).
@@ -14,8 +14,8 @@ const catalogs = {
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
 
-async function openPane(page: Page, butler: Record<string, unknown> | true = true, attention = 3) {
-  expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
+async function openPane(page: Page, butler: Record<string, unknown> | true = true, attention = 3, harnessCatalogs: Record<string, unknown> = catalogs) {
+  expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs } } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -104,7 +104,8 @@ test('the running cards, a tab per project with its questions and session; an an
 });
 
 test('a card opens the run detail on the panel\'s left: the lane graph, counts, step settings, rounds, the agent and the log', async ({ page }, info) => {
-  await openPane(page);
+  await openPane(page, { cards: [{ job: { wi: 'wi_run473', slug: 'polyforge#473', profile: 'default', project: 'polyforge', status: 'running' },
+    goal: '车道改到本地', currentStep: 'verification', model: 'claude:claude-opus-5-5:high' }] });
   const card = pane(page).getByRole('button', { name: /^polyforge#473/ });
   await card.click();
   await expect(card).toHaveAttribute('aria-pressed', 'true');
@@ -122,27 +123,20 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(graph).toContainText('review → build');
   await expect(graph).toContainText('会话');
 
-  const table = detail.getByRole('region', { name: '步骤设置' }).getByRole('table');
-  await expect(table.getByRole('row')).toHaveCount(6);
-  const review = table.locator('tr[data-step="review"]');
-  await expect(review).toHaveAttribute('aria-current', 'step');
-  await expect(review.getByRole('button', { name: '选择 Harness' })).toHaveText('Claude Code');
-  await expect(review.getByRole('button', { name: '选择模型' })).toHaveText('Opus 5.5');
-  await expect(review.getByRole('button', { name: '选择 Effort' })).toHaveText('Effort 高');
-  await expect.soft(review.getByRole('list', { name: '下次派发' }).getByRole('listitem')).toHaveText([
-    'Opus 5.5 · Claude Code · 思考 高', 'GLM 5.3 · zai · 思考 中',
+  const settings = detail.getByRole('region', { name: '步骤设置' });
+  await expect(settings.getByRole('table')).toHaveCount(0);
+  await expect(settings.locator('[data-step]')).toHaveCount(1);
+  const verification = settings.locator('[data-step="verification"]');
+  await expect(verification).not.toHaveAttribute('aria-current', 'step');
+  await expect(verification.getByRole('button', { name: '选择 Harness' })).toHaveText('Pi');
+  await expect(verification.getByRole('button', { name: '选择模型' })).toHaveText('GLM 5.3');
+  await expect(verification.getByRole('button', { name: '选择 Effort' })).toHaveText('Effort 中');
+  await expect.soft(verification.getByRole('list', { name: '下次派发' }).getByRole('listitem')).toHaveText([
+    'GLM 5.3 · zai · 思考 中',
   ], { timeout: 1500 });
-  await expect(review).toContainText('车道默认');
-  // The override's author and time went with the run view's unsupplied overrides key: the
-  // source column keeps only where the chain comes from.
-  await expect(table.locator('tr[data-step="publish"]')).toContainText('本票覆盖');
-  await expect(table.getByRole('checkbox', { name: '跳过 发布 PR' })).toBeChecked();
-  await expect(table.getByRole('checkbox', { name: '跳过 审查' })).toBeDisabled();
-  await expect(table.locator('tr[data-step="merge"]')).toContainText('项目配置');
-  await expect(table.locator('tr[data-step="build"]')).toContainText('主机默认链');
+  await expect(verification).toContainText('主机默认链');
 
-  // Harness → 模型 → Effort, the composer's own pickers: a step's choice is saved with pf override at once.
-  const verification = table.locator('tr[data-step="verification"]');
+  // Harness → 模型 → Effort: a step's choice is saved with pf override at once.
   await verification.getByRole('button', { name: '选择 Harness' }).click();
   await page.getByRole('option', { name: 'Claude Code' }).click();
   await verification.getByRole('button', { name: '选择模型' }).click();
@@ -150,18 +144,25 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(verification.getByRole('status')).toHaveText('已保存，下一次派发起生效');
   await verification.getByRole('button', { name: '选择 Effort' }).click();
   await page.getByRole('option', { name: '高' }).click();
-  await verification.getByRole('button', { name: '＋回退模型' }).click();
-  await verification.getByRole('button', { name: '选择模型' }).nth(1).click();
-  await page.getByRole('option', { name: /Opus 5\.5/ }).click();
+  await verification.getByRole('button', { name: '添加模型' }).click();
+  await shot(page, info, 'desktop-step-add');
+  await page.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
+  await page.keyboard.press('Enter');
   await expect(verification).toContainText('回退 1');
-  await table.getByRole('checkbox', { name: '跳过 验证' }).check();
+  await verification.getByRole('checkbox', { name: '跳过 验证' }).check();
   const saved = (await writes(page)).filter(write => write.wi === 'wi_run473');
   expect(saved.map(({ step, action, models }) => ({ step, action, models }))).toEqual([
     { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5' }] },
     { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }] },
-    { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }, { harness: 'claude', model: 'claude-opus-5-5' }] },
+    { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }, { harness: 'pi', model: 'zai/glm-5.3' }] },
     { step: 'verification', action: 'skip', models: undefined },
   ]);
+  await verification.getByRole('button', { name: /^删除 GLM 5\.3/ }).click();
+  const confirm = page.getByRole('dialog', { name: '删除模型？' });
+  await expect(confirm).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(detail).toBeVisible();
 
   await detail.getByRole('button', { name: '查看 review 会话' }).click();
   const record = detail.getByRole('region', { name: '步骤记录' });
@@ -194,6 +195,65 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   const narrow = (await detail.boundingBox())!;
   expect(narrow.x).toBeGreaterThanOrEqual(12);
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(650 - 12);
+});
+
+test('step model and effort menus keep a row of height and stay in the viewport', async ({ page }) => {
+  await openPane(page);
+  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
+  const review = flyout(page).getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
+  const group = review.locator('.session-picker-group');
+  await expect(group).toHaveCSS('display', 'flex');
+  const tops = await group.locator('.session-option-anchor > .session-chip').evaluateAll(buttons =>
+    buttons.map(button => Math.round(button.getBoundingClientRect().top)));
+  expect(new Set(tops).size).toBe(1);
+  for (const name of ['选择模型', '选择 Effort']) {
+    await review.getByRole('button', { name }).click();
+    const menu = page.locator('.session-option-menu');
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(28);
+    await expect(menu.getByRole('option').first()).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
+});
+
+test('a step model menu opened while the catalog loads moves to the roomier side unclipped', async ({ page }) => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/settings', async route => { await gate; await route.continue(); });
+  const models = Array.from({ length: 8 }, (_, index) => ({
+    id: index ? `claude-model-${index}` : 'claude-opus-5-5',
+    name: index ? `Claude Model ${index}` : 'claude-opus-5-5',
+    efforts: ['low', 'high'],
+  }));
+  await page.setViewportSize({ width: 1440, height: 500 });
+  await openPane(page, true, 3, { pi: [], claude: models });
+  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
+  const detail = flyout(page);
+  const review = detail.getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
+  await expect(review).toBeVisible();
+  await page.locator('.run-flyout').evaluate(element => {
+    element.style.maxHeight = '140px';
+    const row = element.querySelector('[data-step="review"]')!;
+    element.scrollTop = row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - 35;
+  });
+  const picker = review.getByRole('button', { name: '选择模型' });
+  const chip = (await picker.boundingBox())!;
+  await picker.click();
+  const menu = page.locator('.session-option-menu');
+  await expect(menu.getByRole('option')).toHaveCount(1);
+  const loading = (await menu.boundingBox())!;
+  expect(loading.y + loading.height).toBeLessThanOrEqual(chip.y);
+  release();
+  await expect(menu.getByRole('option')).toHaveCount(8);
+  await expect.poll(async () => (await menu.boundingBox())?.y ?? 0, { timeout: 2000 }).toBeGreaterThan(chip.y + chip.height);
+  const settled = (await menu.boundingBox())!;
+  expect(settled.height).toBeGreaterThan(loading.height);
+  expect(settled.y).toBeGreaterThanOrEqual(0);
+  expect(settled.y + settled.height).toBeLessThanOrEqual(500);
+  expect(await menu.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
+  await expect(menu.getByRole('option').last()).toBeInViewport();
 });
 
 test('a question without choices accepts a written owner reply in the panel', async ({ page }) => {

@@ -9,6 +9,7 @@ export * from '../SessionIcon.tsx';
 export * from '../SidePanelTabs.tsx';
 export * from '../SidebarResize.tsx';
 export * from '../ThemeMenu.tsx';
+export * from '../model-controls.tsx';
 import '../desktop-surfaces.css';
 import '../list-filters.css';
 export * from '../settings/inline.tsx';

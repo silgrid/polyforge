@@ -6,7 +6,7 @@ import { SessionPermissionPicker } from './SessionPermissions.tsx';
 import { SessionBackground, SessionState } from './SessionRunningList.tsx';
 import { runningWork } from './session-running.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
-import { SessionModelControls } from './SessionModelControls.tsx';
+import { ModelControls } from '../kit/model-controls.tsx';
 import { SendQueueList } from './SendQueueList.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
@@ -21,11 +21,13 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
     summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, tone, forkPhase, showStop, stopDisabled, stopButton,
-    elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference } = pane;
+    elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference, landmark } = pane;
+  const embedded = landmark !== 'main' || record;
   if (record) return <div className="session-dock"><div className="session-dock-column">
     <div className="session-notices">{error && <p className="session-notice" role="alert">{error}</p>}</div>
     <div className="session-meta">
       <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
+      <ContextMeter usage={usage} harness={session.harness} showUnknown />
       <SessionState word="只读" />
     </div>
   </div></div>;
@@ -90,12 +92,12 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
             onAdd={files => void addAttachments(files)}
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
             field={textarea} actions={actions} tools={<>
-              <SessionModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
+              <ModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
                 harnessChoice={unstarted ? harnessChoice : undefined}
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
               {session.kind !== 'workflow' && <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
                 blocked={!canOperate || forkPhase === 'submitting'} />}
-              <ContextMeter usage={usage} harness={session.harness} />
+              <ContextMeter usage={usage} harness={session.harness} showUnknown={embedded} />
             </>}>
             {references.length > 0 && <ul className="session-references" aria-label="已附上的记忆">
               {references.map(item => <li key={item.id} title={item.truncated ? '正文超过 100,000 字符，只附上开头部分。' : undefined}>

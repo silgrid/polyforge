@@ -289,6 +289,24 @@ export const ContractRange: GoType<ContractRange> = go.struct("cli.ContractRange
   go.field("max", go.int),
 ]);
 
+/** cli.SubmittedJob */
+export interface SubmittedJob {
+  work_item_id: string; // WorkItemID string
+  slug: string; // Slug string
+  project: string; // Project string
+  submitted_at: string; // SubmittedAt string
+  waiting_for_slot: boolean; // WaitingForSlot bool
+  profile?: string; // Profile string
+}
+export const SubmittedJob: GoType<SubmittedJob> = go.struct("cli.SubmittedJob", () => [
+  go.field("work_item_id", go.string),
+  go.field("slug", go.string),
+  go.field("project", go.string),
+  go.field("submitted_at", go.string),
+  go.field("waiting_for_slot", go.bool),
+  go.field("profile", go.string, 'omitempty'),
+]);
+
 /** cli.StatusResponse */
 export interface StatusResponse {
   machine_id: string; // MachineID string
@@ -305,6 +323,7 @@ export interface StatusResponse {
   command_path?: string; // CommandPath string
   step_path?: string; // StepPath string
   jobs: StatusJob[] | null; // Jobs []cli.StatusJob
+  submitted?: SubmittedJob[] | null; // Submitted []cli.SubmittedJob
   queue: QueueStats; // Queue cli.QueueStats
   supervision?: SupervisionStatus | null; // Supervision *cli.SupervisionStatus
   reload?: ReloadStatus | null; // Reload *cli.ReloadStatus
@@ -330,6 +349,7 @@ export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusRespo
   go.field("command_path", go.string, 'omitempty'),
   go.field("step_path", go.string, 'omitempty'),
   go.field("jobs", go.slice(StatusJob)),
+  go.field("submitted", go.slice(SubmittedJob), 'omitempty'),
   go.field("queue", QueueStats),
   go.field("supervision", go.ptr(SupervisionStatus), 'omitempty'),
   go.field("reload", go.ptr(ReloadStatus), 'omitempty'),

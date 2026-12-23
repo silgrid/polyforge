@@ -13,8 +13,7 @@ import type { ProjectSettingsRecord } from './projects-client.ts';
 
 export const projectTabs = [
   { id: 'overview', label: '概况', sections: ['overview'] },
-  { id: 'models', label: '模型', sections: ['models'] },
-  { id: 'workflows', label: '工作流', sections: ['workflows'] },
+  { id: 'workflows', label: '工作流', sections: ['workflows', 'models'] },
   { id: 'butler', label: '管家', sections: ['butler'] },
   { id: 'memory', label: '记忆', sections: ['memory'] },
 ] as const satisfies readonly PageTab<string>[];
@@ -119,28 +118,48 @@ function chainHelp(readOnly: boolean) {
   return readOnly ? <Help>只读：需要维护者（maintainer）权限才能修改项目设置。</Help> : null;
 }
 
-/** 模型: project default chain and task chain, both with the shared chain editor. */
-function ModelsTab({ state, canManage, catalogs, hub, onOpenConnections }: {
+/**
+ * What an empty chain editor says when the chain is unset: 项目默认模型 → 主机默认链, then `none` (a complete clause).
+ * `own` names a chain that falls back before the project default (票管家).
+ */
+function emptyChainNote(settings: ProjectSettings, hostModels: readonly string[] | undefined,
+  catalogs: SettingsViewProps['harnessCatalogs'], none: string, own?: { label: string; models: readonly string[] }) {
+  const named = (models: readonly string[]) => models.map(candidate => chainText(candidate, catalogs)).join(' → ');
+  if (own?.models.length) return `未配置；留空时回退到 ${own.label}（${named(own.models)}）。`;
+  if (settings.models?.length) return `未配置；留空时回退到 项目默认模型（${named(settings.models)}）。`;
+  if (hostModels?.length) return `未配置；留空时回退到 主机默认链（${named(hostModels)}）。`;
+  return `未配置；${none}。`;
+}
+
+/** 项目默认模型: the project's default chain for steps, with the shared chain editor. */
+function ProjectModelsSection({ state, canManage, catalogs, hub, onOpenConnections }: {
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs']; hub: string; onOpenConnections?: () => void;
 }) {
   const settings = state.record?.settings ?? {};
   const save = (patch: Partial<ProjectSettings>) => state.save({ ...settings, ...patch });
-  return <>
-    {chainHelp(!canManage)}
-    <Section title="项目默认模型" scope={{ aihub: hub }}>
-      <Help>步骤没指定模型时，按顺序试这里的模型。</Help>
-      <ChainField candidates={settings.models ?? []} catalogs={catalogs} editable={canManage} pending={state.saving}
-        onSave={next => save({ models: next.length ? [...next] : undefined })} empty={<Empty>未配置。</Empty>}
-        addLabel="添加模型" onOpenConnections={onOpenConnections} removeTitle="从项目默认模型删除模型？" />
-    </Section>
-    <Section title="任务模型" scope={{ aihub: hub }}>
-      <Help>任务步骤按顺序使用的模型；不能选 Antigravity。</Help>
-      <ChainField candidates={settings.task?.models ?? []} catalogs={catalogs} editable={canManage} pending={state.saving}
-        accept={candidate => !candidate.startsWith('antigravity:')}
-        onSave={next => save({ task: next.length ? { models: [...next] } : undefined })} empty={<Empty>未配置。</Empty>}
-        addLabel="添加任务模型" onOpenConnections={onOpenConnections} removeTitle="从任务模型删除模型？" />
-    </Section>
-  </>;
+  return <Section title="项目默认模型" scope={{ aihub: hub }}>
+    <Help>步骤没指定模型时，按顺序试这里的模型。</Help>
+    <ChainField candidates={settings.models ?? []} catalogs={catalogs} editable={canManage} pending={state.saving}
+      onSave={next => save({ models: next.length ? [...next] : undefined })} empty={<Empty>未配置。</Empty>}
+      addLabel="添加模型" onOpenConnections={onOpenConnections} removeTitle="从项目默认模型删除模型？" />
+  </Section>;
+}
+
+/** 后台任务模型: background tasks (e.g. auto analysis) use this chain; still saved as task.models. */
+function TaskModelsSection({ state, canManage, catalogs, hub, hostModels, onOpenConnections }: {
+  state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs']; hub: string;
+  hostModels?: readonly string[]; onOpenConnections?: () => void;
+}) {
+  const settings = state.record?.settings ?? {};
+  const save = (patch: Partial<ProjectSettings>) => state.save({ ...settings, ...patch });
+  const empty = emptyChainNote(settings, hostModels, catalogs, '都没配置时后台任务不能运行');
+  return <Section title="后台任务模型" scope={{ aihub: hub }}>
+    <Help>后台任务（例如自动分析）按顺序使用的模型；不能选 Antigravity。没设时回退到项目默认模型、主机默认链；都没配置时不能运行。</Help>
+    <ChainField candidates={settings.task?.models ?? []} catalogs={catalogs} editable={canManage} pending={state.saving}
+      accept={candidate => !candidate.startsWith('antigravity:')}
+      onSave={next => save({ task: next.length ? { models: [...next] } : undefined })} empty={<Empty>{empty}</Empty>}
+      addLabel="添加后台任务模型" onOpenConnections={onOpenConnections} removeTitle="从后台任务模型删除模型？" />
+  </Section>;
 }
 
 function ParamsField({ params, onSave }: {
@@ -165,8 +184,8 @@ function ParamsField({ params, onSave }: {
 }
 
 /** One step's settings: chain, params, skip and human merge. */
-function StepCard({ id, step, canManage, catalogs, saving, onChange, onOpenConnections }: {
-  id: string; step: StepSettings; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs']; saving: boolean;
+function StepCard({ id, step, canManage, catalogs, saving, fallback, onChange, onOpenConnections }: {
+  id: string; step: StepSettings; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs']; saving: boolean; fallback: string;
   onChange: (next: StepSettings | undefined) => Promise<void>; onOpenConnections?: () => void;
 }) {
   const change = async (patch: Partial<StepSettings>) => {
@@ -178,7 +197,7 @@ function StepCard({ id, step, canManage, catalogs, saving, onChange, onOpenConne
     <h4>{id}</h4>
     <Help>{canManage ? '步骤模型覆盖项目默认模型。' : '只读：需要维护者（maintainer）权限才能修改项目设置。'}</Help>
     <ChainField candidates={step.models ?? []} catalogs={catalogs} editable={canManage} pending={saving}
-      onSave={next => change({ models: next.length ? [...next] : undefined })} empty={<Empty>未配置步骤模型。</Empty>}
+      onSave={next => change({ models: next.length ? [...next] : undefined })} empty={<Empty>{fallback}</Empty>}
       addLabel="添加步骤模型" onOpenConnections={onOpenConnections} removeTitle={`从步骤 ${id} 删除模型？`} />
     <ParamsField params={step.params}
       onSave={canManage ? next => change({ params: next }) : undefined} />
@@ -204,9 +223,9 @@ function UnavailableRow({ lane, step, canManage, saving, onRemove }: {
   </li>;
 }
 
-function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, profile, project, initialWorkflow, renderLaneGraph, onOpenConnections }: {
-  state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
-  workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
+function WorkflowsTab({ state, canManage, catalogs, hub, hostModels, workspaces, workspacesRead, profile, project, initialWorkflow, renderLaneGraph, onOpenConnections }: {
+  state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs']; hub: string;
+  hostModels?: readonly string[]; workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
   profile: string; project: string;
   initialWorkflow?: string; renderLaneGraph?: SettingsViewProps['renderLaneGraph']; onOpenConnections?: () => void;
 }) {
@@ -215,13 +234,21 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, 
   const read = useWorkflowLanes(workspaces, profile, project);
   const [selection, setSelection] = useState<{ lane?: string; step?: string }>({});
   const selectId = useId();
-  if (!workspaces) return <>{chainHelp(!canManage)}{workspacesRead
-    ? <ReadState loading={workspacesRead.loading} error={workspacesRead.error && '无法读取工作空间。'}
-      detail={workspacesRead.error} what="工作空间" />
-    : <ReadState loading what="工作空间" />}</>;
-  if (!read.query) return <>{chainHelp(!canManage)}<Empty>项目还没有绑定这台主机的工作空间。</Empty></>;
-  if (read.error) return <>{chainHelp(!canManage)}<ReadState error={read.error} what="工作流" onRetry={read.reload} /></>;
-  if (!read.lanes) return <>{chainHelp(!canManage)}<ReadState loading what="工作流" /></>;
+  const projectModels = <ProjectModelsSection state={state} canManage={canManage} catalogs={catalogs} hub={hub} onOpenConnections={onOpenConnections} />;
+  const taskModels = <TaskModelsSection state={state} canManage={canManage} catalogs={catalogs} hub={hub} hostModels={hostModels} onOpenConnections={onOpenConnections} />;
+  const stepFallback = emptyChainNote(settings, hostModels, catalogs, '都没配置时步骤用 Pi 默认模型');
+  if (!workspaces || !read.query || read.error || !read.lanes) return <>
+    {chainHelp(!canManage)}
+    {!workspaces ? (workspacesRead
+      ? <ReadState loading={workspacesRead.loading} error={workspacesRead.error && '无法读取工作空间。'}
+        detail={workspacesRead.error} what="工作空间" />
+      : <ReadState loading what="工作空间" />)
+      : !read.query ? <Empty>项目还没有绑定这台主机的工作空间。</Empty>
+      : read.error ? <ReadState error={read.error} what="工作流" onRetry={read.reload} />
+      : <ReadState loading what="工作流" />}
+    {projectModels}
+    {taskModels}
+  </>;
 
   const builtin = read.lanes.filter(row => row.source === 'factory');
   const locals = read.lanes.filter(row => row.source === 'workspace');
@@ -267,9 +294,10 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, 
   };
   return <>
     {chainHelp(!canManage)}
+    <InlineSelect label="工单执行工作流" value={stored ?? ''} options={defaultOptions}
+      description="没指定工作流的工单用它。" onChange={canManage ? saveDefaultWorkflow : undefined} />
+    {projectModels}
     <div className="pf-project-workflows">
-      <InlineSelect label="工单执行工作流" value={stored ?? ''} options={defaultOptions}
-        description="没指定工作流的工单用它。" onChange={canManage ? saveDefaultWorkflow : undefined} />
       {missingInitial && <p className="pf-settings-muted pf-projects-workflow-missing" role="status">{missingInitial} 本机不可用</p>}
       {ordered.length === 0 ? <Empty>这台主机没有可用的工作流。</Empty> : <>
         <div className="pf-projects-workflow-picker">
@@ -294,7 +322,7 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, 
                 onSelect: index => { const step = steps[index]; if (step) setSelection({ lane: chosen.name, step: step.id }); } })
               : <Empty>当前页面没有提供流程图组件。</Empty>}
             {picked && <StepCard key={`${chosen.name}/${picked}`} id={picked} step={workflows[chosen.name]?.step?.[picked] ?? {}}
-              canManage={canManage} catalogs={catalogs} saving={state.saving}
+              canManage={canManage} catalogs={catalogs} saving={state.saving} fallback={stepFallback}
               onChange={next => saveStep(chosen.name, picked, next)} onOpenConnections={onOpenConnections} />}
           </>)}
       </>}
@@ -303,6 +331,7 @@ function WorkflowsTab({ state, canManage, catalogs, workspaces, workspacesRead, 
           saving={state.saving} onRemove={() => saveStep(lane, step, undefined)} />)}
       </ul>}
     </div>
+    {taskModels}
   </>;
 }
 
@@ -371,12 +400,9 @@ function ButlerTab({ state, canManage, hub, catalogs, hostModels, onOpenConnecti
   const rules = butler.file ?? [];
   const projectChain = butler.project?.models ?? [];
   const ticketChain = butler.ticket?.models ?? [];
-  const named = (models: readonly string[]) => models.map(candidate => chainText(candidate, catalogs)).join(' → ');
-  const projectFallback = settings.models?.length ? `项目默认模型（${named(settings.models)}）`
-    : hostModels?.length ? `主机默认链（${named(hostModels)}）` : 'Pi 默认模型';
-  const ticketFallback = projectChain.length ? `项目管家链（${named(projectChain)}）`
-    : settings.models?.length ? `项目默认模型（${named(settings.models)}）`
-    : hostModels?.length ? `主机默认链（${named(hostModels)}）` : 'Pi 默认模型';
+  const projectEmpty = emptyChainNote(settings, hostModels, catalogs, '留空时回退到 Pi 默认模型');
+  const ticketEmpty = emptyChainNote(settings, hostModels, catalogs, '留空时回退到 Pi 默认模型',
+    { label: '项目管家链', models: projectChain });
   const save = (patch: Partial<NonNullable<ProjectSettings['butler']>>) => {
     const next = withoutEmpty({ ...butler, ...patch });
     return state.save({ ...settings, butler: next });
@@ -390,14 +416,14 @@ function ButlerTab({ state, canManage, hub, catalogs, hostModels, onOpenConnecti
       <Help>项目管家的模型链。</Help>
       <ChainField candidates={projectChain} catalogs={catalogs} editable={canManage} pending={state.saving}
         onSave={next => save({ project: next.length ? { models: [...next] } : undefined })}
-        empty={<Empty>未配置；留空时回退到 {projectFallback}。</Empty>}
+        empty={<Empty>{projectEmpty}</Empty>}
         addLabel="添加项目管家模型" onOpenConnections={onOpenConnections} removeTitle="从项目管家模型链删除模型？" />
     </Section>
     <Section title="票管家" scope={{ aihub: hub }}>
       <Help>票管家的模型链。</Help>
       <ChainField candidates={ticketChain} catalogs={catalogs} editable={canManage} pending={state.saving}
         onSave={next => save({ ticket: next.length ? { models: [...next] } : undefined })}
-        empty={<Empty>未配置；留空时回退到 {ticketFallback}。</Empty>}
+        empty={<Empty>{ticketEmpty}</Empty>}
         addLabel="添加票管家模型" onOpenConnections={onOpenConnections} removeTitle="从票管家模型链删除模型？" />
     </Section>
     <Section title="建票规则" scope={{ aihub: hub }}>
@@ -455,9 +481,8 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, hub, works
   if (state.error && !state.record) return <ReadState error={state.error} detail={state.detail} what="项目设置" onRetry={state.reload} />;
   return <div className="pf-project-settings-tab" data-tab={tab}>
     {state.error && state.record && <ErrorDetail className="pf-settings-error" detail={state.detail}>{state.error}</ErrorDetail>}
-    {tab === 'models' && <ModelsTab state={state} canManage={canManage} catalogs={catalogs} hub={hub} onOpenConnections={onOpenConnections} />}
-    {tab === 'workflows' && <WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} workspaces={workspaces}
-      workspacesRead={workspacesRead} profile={profile} project={project} initialWorkflow={initialWorkflow}
+    {tab === 'workflows' && <WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hub={hub} hostModels={hostModels}
+      workspaces={workspaces} workspacesRead={workspacesRead} profile={profile} project={project} initialWorkflow={initialWorkflow}
       renderLaneGraph={renderLaneGraph} onOpenConnections={onOpenConnections} />}
     {tab === 'butler' && <ButlerTab state={state} canManage={canManage} hub={hub} catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
     {tab === 'memory' && <MemoryTab state={state} canManage={canManage} hub={hub} />}

@@ -3,7 +3,7 @@ import type { KeyboardEvent } from 'react';
 import { effortLabel, harnessFacts, sameModel } from '@polyforge/contract';
 import type { CatalogModel, HarnessOptions, HarnessPicks, ModelRef } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
-import './session-model-controls.css';
+import './model-controls.css';
 
 const effortName = (value?: string) => value ? effortLabel(value) : '未报告';
 const modelKey = ({ id, provider }: ModelRef) => JSON.stringify([provider, id]);
@@ -41,9 +41,14 @@ export type ModelPickerSource = {
   change: (picks: HarnessPicks) => unknown;
 };
 
-export function SessionModelControls({ options, disabled, harness, harnessId, harnessChoice, onManageConnections }: {
+export function ModelControls({ options, disabled, harness, harnessId, harnessChoice, onManageConnections,
+  allowDefaultEffort = false, offerEffort }: {
   options: ModelPickerSource; disabled: boolean; harness: string; harnessId: Harness | 'unknown'; harnessChoice?: HarnessChoice;
   onManageConnections?: () => void;
+  /** A chain row offers clearing the level: the first choice reads 「默认」 and clears it. */
+  allowDefaultEffort?: boolean;
+  /** Overrides whether the Effort picker shows; a chain row hides it for a model that reports no levels. */
+  offerEffort?: boolean;
 }) {
   const [open, setOpen] = useState<Picker>();
   const root = useRef<HTMLDivElement>(null);
@@ -65,16 +70,28 @@ export function SessionModelControls({ options, disabled, harness, harnessId, ha
   useLayoutEffect(() => {
     const popup = menu.current;
     const anchor = root.current?.querySelector(`[data-picker="${open}"]`);
-    // The menu stays inside the pane that holds the pickers: a session, or a box marked data-picker-bounds.
-    const pane = anchor?.closest('.session-view, [data-picker-bounds]');
-    if (!open || !popup || !anchor || !pane) return;
-    // The menu is as wide as its rows, up to 320px and the pane (desktop-surfaces.css .composer-choice-menu).
+    // A session bounds the menu to its pane; everywhere else the viewport bounds it.
+    const host = anchor?.closest('.session-view');
+    if (!open || !popup || !anchor) return;
+    // The menu is as wide as its rows, up to 320px and the bounds (desktop-surfaces.css .composer-choice-menu).
     const place = () => {
       const chip = anchor.getBoundingClientRect();
-      const bounds = pane.getBoundingClientRect();
+      const bounds = host?.getBoundingClientRect() ?? {
+        left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight, width: window.innerWidth,
+      };
       popup.style.maxWidth = `${Math.max(0, Math.min(320, bounds.width - 16))}px`;
-      popup.style.bottom = `${window.innerHeight - chip.top + 7}px`;
-      popup.style.maxHeight = `${Math.max(0, Math.min(310, chip.top - bounds.top - 14))}px`;
+      const spaceAbove = chip.top - bounds.top - 14;
+      const spaceBelow = bounds.bottom - chip.bottom - 14;
+      const content = Math.min(310, popup.scrollHeight);
+      const upward = spaceAbove >= content || spaceAbove >= spaceBelow;
+      popup.style.maxHeight = `${Math.max(0, Math.min(310, upward ? spaceAbove : spaceBelow))}px`;
+      if (upward) {
+        popup.style.top = '';
+        popup.style.bottom = `${window.innerHeight - chip.top + 7}px`;
+      } else {
+        popup.style.bottom = '';
+        popup.style.top = `${chip.bottom + 7}px`;
+      }
       const width = popup.offsetWidth;
       popup.style.left = `${Math.max(bounds.left + 8, Math.min(chip.left, bounds.right - width - 8))}px`;
     };
@@ -82,11 +99,14 @@ export function SessionModelControls({ options, disabled, harness, harnessId, ha
     place();
     popup.querySelector<HTMLElement>('[role="listbox"]')?.focus({ preventScroll: true });
     const resize = new ResizeObserver(place);
-    resize.observe(pane);
+    if (host) resize.observe(host);
     resize.observe(anchor);
+    resize.observe(popup);
+    window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {
       resize.disconnect();
+      window.removeEventListener('resize', place);
       window.removeEventListener('scroll', place, true);
       if (popup.matches(':popover-open')) popup.hidePopover();
     };
@@ -106,12 +126,16 @@ export function SessionModelControls({ options, disabled, harness, harnessId, ha
     key: modelKey({ id, provider }), label: name, description: providerName ?? provider ?? resolvedModel,
     choose: () => void change({ model: provider ? { id, provider } : { id } }),
   }));
-  const effortRows = (efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) }));
+  const effortRows: Row[] = [
+    ...(allowDefaultEffort ? [{ key: '', label: '默认', choose: () => void change({ effort: '' }) }] : []),
+    ...(efforts ?? []).map((effort): Row => ({ key: effort, label: effortName(effort), choose: () => void change({ effort }) })),
+  ];
   const harnessRows = (harnessChoice?.options ?? []).map(({ id, label, blocked }): Row => ({
     key: id, label, description: blocked, disabled: Boolean(blocked), choose: () => { if (id !== harnessChoice?.current) harnessChoice?.choose(id); },
   }));
   const harnessName = harnessChoice?.options.find(item => item.id === harnessChoice.current)?.label ?? harness;
-  const effortOffered = harnessId === 'unknown' || harnessFacts[harnessId].effortFlag !== null;
+  const offered = offerEffort ?? (harnessId === 'unknown' || harnessFacts[harnessId].effortFlag !== null);
+  const effortText = effort ? effortName(effort) : allowDefaultEffort ? '默认' : '—';
 
   function picker(kind: Picker, name: string, caption: string, title: string, heading: string, rows: Row[], selected?: string) {
     const expanded = kind === open;
@@ -122,6 +146,7 @@ export function SessionModelControls({ options, disabled, harness, harnessId, ha
     const select = (row: Row) => { close(); row.choose(); };
     const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
       if (event.key === 'Escape') {
+        event.preventDefault();
         event.stopPropagation();
         close();
       }
@@ -168,8 +193,9 @@ export function SessionModelControls({ options, disabled, harness, harnessId, ha
       harnessChoice.current)}
     {picker('model', '选择模型', modelLabel, [`选择模型，当前为 ${model?.name ?? active?.id ?? '未设置'}`, runtimeFact].filter(Boolean).join('；'),
       '选择模型', modelRows, active && modelKey(active))}
-    {effortOffered && picker('effort', '选择 Effort', `Effort ${effort ? effortName(effort) : '—'}`,
-      !efforts?.length && catalog ? '此模型不支持 Effort' : `调整 Effort，当前为${effort ? effortName(effort) : '未设置'}`,
-      `${harness} · ${modelLabel} · Effort`, effortRows, effort)}
+    {offered && picker('effort', '选择 Effort', `Effort ${effortText}`,
+      !efforts?.length && catalog && !allowDefaultEffort ? '此模型不支持 Effort'
+        : `调整 Effort，当前为${effort ? effortName(effort) : allowDefaultEffort ? '默认' : '未设置'}`,
+      `${harness} · ${modelLabel} · Effort`, effortRows, allowDefaultEffort ? effort ?? '' : effort)}
   </div>;
 }

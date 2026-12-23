@@ -202,6 +202,10 @@ AIHub project has no settings (`settings_rev == 0`); see
 #### Models and parameters
 
 Candidates name the harness, model and optional effort (`<harness>:<model>[:<effort>]`).
+Every row of a model chain in the project settings and the host default chain can
+choose its Harness, model and effort; effort is optional, and choosing 「默认」 writes
+the candidate without an effort segment. Effort choices come from the levels the
+model catalog reports; the stored effort stays as text when the catalog is unread or does not list that model.
 The registered harness ids and their accepted effort levels come from the
 single facts table (`harnessFacts` in `@polyforge/contract`); currently
 `pi`, `claude` and `antigravity` are registered, and an unknown prefix or an

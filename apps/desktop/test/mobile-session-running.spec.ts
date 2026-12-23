@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css
 // On a phone, once per phone width: the 「后台 N」 button beside the state above the composer, shown while sub-agents or
 // tasks run, takes a finger; its popover stays on the screen and its rows take a finger too.
 import { expect, test } from '@playwright/test';
