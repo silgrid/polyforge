@@ -15,6 +15,7 @@ export * from './envelope.ts';
 export * from './analysis-section.ts';
 export * from './prep-report.ts';
 export * from './ticket-brief.ts';
+export * from './ticket-review.ts';
 export * from './version-ticket.ts';
 export * from './acceptance.ts';
 export * from './releasegate.ts';

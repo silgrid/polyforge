@@ -93,6 +93,34 @@ export function taskElapsed(task: Pick<TaskRow, 'status' | 'startedAt' | 'endedA
 /** The three plain-language lines a work item waiting on a person carries. */
 export type TicketBrief = { what: string; why: string; after: string };
 
+/** What a plan review came to: 通过, 改后通过, 退回, or waived by the owner (免审查). */
+export type ReviewVerdict = 'pass' | 'revise' | 'reject' | 'waived';
+/** A ticket's `## 方案审查` section: its verdict and its text as written (for waived, the owner's words). */
+export type TicketReview = { verdict: ReviewVerdict; text: string };
+
+/**
+ * `POST /api/polyforge/prep {wi, profile, workspace?, action, approve?}`: submit confirms a ticket and submits it in
+ * one call (again: a retry, from ready too); confirm is a version ticket's release confirmation, or a confirmation
+ * that does not submit. approve is sent only for a ticket that needs a maintainer's approval (`WorkRow.approval`).
+ */
+export type PrepAction = 'confirm' | 'submit';
+/** The answer of an accepted submit: taken at once, or queued with the reason it waits. */
+export type SubmitReply = { ok: true; action: 'submit'; state: 'claimed' | 'queued'; queuedReason?: string };
+/**
+ * Where a submit was refused: `before_ready`, the ticket is unchanged (no acceptance, no permission, edited meanwhile);
+ * `after_ready`, the ticket is ready and only the claim was refused (an unfinished predecessor, the engine down).
+ */
+export type SubmitStage = 'before_ready' | 'after_ready';
+/** The body of a refused submit: `{ok: false, outcome: 'refused', stage, error, code?}`. */
+export type SubmitRefusal = { stage: SubmitStage; reason: string; code?: string };
+
+/** Reads a refused submit's body; undefined for any other failure (its outcome is unknown). */
+export function submitRefusal(data: Record<string, unknown>): SubmitRefusal | undefined {
+  const { stage, error, code } = data;
+  if (data.ok !== false || data.outcome !== 'refused' || (stage !== 'before_ready' && stage !== 'after_ready') || !words(error, 2_000)) return;
+  return { stage, reason: error, ...(line(code) ? { code } : {}) };
+}
+
 /**
  * One row of the 工单 page's lists and details (`GET /api/polyforge/work-items…` and `…/tasks…` with a workspace): a work
  * item (`slug`, `bundle` its lane, `currentStep`, `childCount`) or a task (`summary`, `model`, its times).
@@ -116,6 +144,8 @@ export type WorkRow = {
   version?: string;
   /** A work item waiting on a person: the three plain-language lines its body carries. */
   brief?: TicketBrief;
+  /** A draft or a work item waiting on a person: the plan review its body carries. */
+  review?: TicketReview;
   /** A work item waiting on a person: the questions its analysis put to them (item 8), each naming its trigger. */
   prepAsks?: { trigger: string; text: string }[];
   /** 「前置被搁置」: the dependency blockers parked for a person (the slugs). */
@@ -143,6 +173,14 @@ function workBrief(value: unknown): TicketBrief | undefined {
   const { what, why, after } = record(value);
   if (!optionalText(what) || !optionalText(why) || !optionalText(after)) return;
   return { what: what as string, why: why as string, after: after as string };
+}
+
+const reviewVerdicts: readonly unknown[] = ['pass', 'revise', 'reject', 'waived'] satisfies ReviewVerdict[];
+
+/** The host's plan review of a row; one without a known verdict is dropped. */
+function workReview(value: unknown): TicketReview | undefined {
+  const { verdict, text } = record(value);
+  if (reviewVerdicts.includes(verdict) && typeof text === 'string') return { verdict: verdict as ReviewVerdict, text };
 }
 
 /** The host's comments of a detail; one that does not name itself and its time is left out. */
@@ -181,7 +219,7 @@ function workNotes(value: unknown): WorkNote[] | undefined {
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, displayStatus, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    childCount, comments, source, approval, notes, notesError, suggestLane, suggestedLane, brief, prepAsks, blockerParked, version } = record(value);
+    childCount, comments, source, approval, notes, notesError, suggestLane, suggestedLane, brief, review, prepAsks, blockerParked, version } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -210,6 +248,7 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     ...(!task && optionalText(version) ? { version: version as string } : {}),
     ...(!task && suggestLane === true && optionalText(suggestedLane) ? { suggestedLane: suggestedLane as string } : {}),
     ...(!task && workBrief(brief) ? { brief: workBrief(brief) } : {}),
+    ...(!task && workReview(review) ? { review: workReview(review) } : {}),
     ...(!task && Array.isArray(prepAsks) && prepAsks.length ? { prepAsks: prepAsks.flatMap(entry => {
       const { trigger, text } = record(entry);
       return typeof trigger === 'string' && trigger && typeof text === 'string' && text ? [{ trigger, text }] : [];

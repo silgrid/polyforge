@@ -42,6 +42,7 @@ export const socket = {
   postJobsSessionNote: op('socket', 'POST /jobs/{wi}/session-note', user),
   postJobsOverrides: op('socket', 'POST /jobs/{wi}/overrides', user),
   postTaskCancel: op('socket', 'POST /task/cancel/{id}', user),
+  postTicketReview: op('socket', 'POST /ticket/review', user),
   postAnalysisEnqueue: op('socket', 'POST /analysis/enqueue', owner),
   postAnalysisRedo: op('socket', 'POST /analysis/redo', user),
   getLaneAnalysis: op('socket', 'GET /lane-analysis', user),
