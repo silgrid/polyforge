@@ -30,7 +30,7 @@ test('the owner sees decisions with evidence and opens the step session by sessi
   `) });
   await expect(page.getByText('测试失败')).toBeVisible();
   await expect(page.getByText('report.txt')).toBeVisible();
-  await page.getByRole('button', { name: '第 1 轮会话' }).click();
+  await page.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
   await expect(page.getByRole('region', { name: '步骤记录' })).toContainText('检查结果');
 });
 

@@ -63,12 +63,13 @@ const defaultRun = (): { run: Record<string, unknown>; ledger: LedgerRow[]; hub:
 const workItem = () => ({ id: 'wi_run473', slug: 'polyforge#473', project: 'polyforge', profile: 'default', status: 'running',
   goal: '车道改到本地', bundle_name: 'develop', currentStep: 'review', updatedAt: new Date().toISOString() });
 
-async function resetHost(page: Page, butler: Record<string, unknown> | true = true) {
+async function resetHost(page: Page, butler: Record<string, unknown> | true = true, extra: Record<string, unknown> = {}) {
   const reset = {
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
       cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] },
     settings: { cells: [], harnessCatalogs: catalogs },
     butler,
+    ...extra,
   };
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
 }
@@ -113,7 +114,7 @@ async function openWorkItem(page: Page) {
 async function refreshRun(page: Page) {
   const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
   for (const pageStream of streams) for (const [name, channel] of Object.entries(pageStream)) {
-    if (channel.topics?.some(topic => topic.startsWith('run/'))) {
+    if (channel.topics?.some(topic => topic.startsWith('run/') || topic.startsWith('butler/'))) {
       expect((await page.request.post('/__fixture/broadcast', { data: { channel: name, event: { epoch: 'e', seq: Math.floor(Math.random() * 1e6) } } })).ok()).toBe(true);
     }
   }
@@ -383,7 +384,7 @@ async function preserved(detail: Locator, page: Page, openWorkItem = true) {
   if (openWorkItem) await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   else await expect(detail.getByRole('button', { name: '打开运行工单' })).toBeVisible();
   // The historical session opens in the shared popover.
-  await selected.getByRole('button', { name: '第 1 轮会话' }).click();
+  await selected.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
   const popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
   await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
@@ -436,4 +437,104 @@ test('接手中的票在共享运行视图里写管家正在接手或排队中�
   detail = flyout(page);
   await expect(detail.getByText('排队中，等空位', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+});
+
+
+const bodyRow = (ticketRow?: unknown, ended?: unknown[]) => ({ rows: [{ cell: 'default', project: 'polyforge', state: 'running',
+  sessionId: 'butler-polyforge', harness: 'claude', generation: 1, pending: [],
+  ...(ticketRow ? { ticket: ticketRow } : {}), ...(ended ? { ended } : {}) }], handoverThreshold: 600000 });
+
+test('票管家会话在开始时出现，票结束后转为只读归档', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page, true, { sessions: [{ id: 'ticket-archive', harness: 'claude', name: '票管家已归档。', cwd: '/fixture/work' }] });
+  let phase: 'none' | 'taking' | 'ended' = 'none';
+  await page.route(/\/api\/butler\?.*wi=/, route => route.fulfill({ json: bodyRow(
+    phase === 'taking' ? ticket() : undefined,
+    phase === 'ended' ? [{ wi: 'wi_run473', sessionId: 'ticket-archive', harness: 'claude', cwd: '/fixture/work' }] : undefined,
+  ) }));
+  await connect(page);
+  await openFlyout(page);
+  await expect(ticketButler(page)).toContainText('票管家会话还没开始');
+  phase = 'taking';
+  await refreshRun(page);
+  await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible({ timeout: 6000 });
+  phase = 'ended';
+  await refreshRun(page);
+  await expect(ticketButler(page)).toContainText('已归档');
+  await expect(ticketButler(page).getByRole('region', { name: '票管家记录', exact: true })).toBeVisible();
+  await expect(ticketButler(page).getByLabel('消息', { exact: true })).toHaveCount(0);
+});
+
+test('票管家重启被拒时保留会话并单独显示主机原因', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await page.route('**/api/butler/default/polyforge/restart', route => route.fulfill({ status: 409, json: { error: '管家正忙' } }));
+  await connect(page);
+  await openFlyout(page);
+  await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
+  await ticketButler(page).getByRole('button', { name: '重启', exact: true }).click();
+  await expect(ticketButler(page).getByRole('alert')).toContainText('无法重启票管家：管家正忙');
+  await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
+});
+
+test('票管家读取失败时正在运行的步骤仍可点且只显示一份', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await page.route(/\/api\/butler\?.*wi=/, route => route.fulfill({ status: 503, json: { error: '读不到' } }));
+  await connect(page);
+  const detail = await openFlyout(page);
+  await expect(ticketButler(page).getByRole('alert')).toBeVisible();
+  await expect(detail.locator('.run-running-row')).toHaveCount(1);
+  const running = detail.getByRole('button', { name: /正在运行的步骤/ });
+  await expect(running).toBeVisible({ timeout: 3000 });
+  await running.click();
+  await expect(page.locator('.run-step-popover:visible')).toBeVisible();
+});
+
+test('步骤浮框点外面关闭且同时只开一个', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await connect(page);
+  const detail = await openFlyout(page);
+  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
+  await expect(page.locator('.run-step-popover:visible')).toBeVisible();
+  await page.mouse.click(20, 400);
+  await expect(page.locator('.run-step-popover:visible')).toHaveCount(0, { timeout: 2000 });
+  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
+  const selected = detail.getByRole('region', { name: '选中步骤' });
+  await selected.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
+  await expect(page.locator('.run-step-popover:visible')).toHaveCount(1);
+  await expect(page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录', exact: true })).toBeVisible();
+});
+
+test('步骤设置随正在运行或当前步骤变化重读', async ({ page }) => {
+  const initial = defaultRun();
+  const state: { current: typeof initial; status: 'pending' | 'in_progress' } = { current: initial, status: 'pending' };
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: initial } });
+  await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run: state.current.run, ledger: state.current.ledger } }));
+  let overrideReads = 0;
+  await page.route('**/api/polyforge/override?*', route => {
+    overrideReads++;
+    return route.fulfill({ json: { view: { wi: 'wi_run473', posture: 'running', steps: [
+      { id: 'review', status: state.status === 'pending' ? 'in_progress' : 'done', skippable: false, canOverrideModels: true,
+        effective: ['claude:claude-opus-5-5:high'], source: 'bundle develop' },
+      { id: 'verification', status: state.status, skippable: true, canOverrideModels: true,
+        effective: ['pi:zai/glm-5.3:medium'], source: 'host.default_models' },
+    ] } } });
+  });
+  await connect(page);
+  const detail = await openFlyout(page);
+  const reviewRow = detail.locator('[data-step="review"]');
+  await expect(reviewRow).toHaveAttribute('aria-current', 'step');
+  state.status = 'in_progress';
+  state.current = { ...initial, run: { ...initial.run, step: 'verification' }, ledger: [...initial.ledger,
+    handed(10, ago(9), 'step-review'), decision(11, ago(8), 'next', '进入验证', { target: 'verification' }),
+    started(12, ago(7), 'verification', 'step-verification')] };
+  await refreshRun(page);
+  const row = detail.locator('[data-step="verification"]');
+  await expect(row).toBeVisible();
+  await expect(row).toHaveAttribute('aria-current', 'step');
+  await expect(row.getByRole('checkbox')).toBeDisabled({ timeout: 4000 });
+  expect(overrideReads).toBeLessThanOrEqual(2);
 });

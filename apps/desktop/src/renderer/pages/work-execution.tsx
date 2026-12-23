@@ -37,6 +37,7 @@ export function useJobRunSettings(target: RunSettingsTarget & { workspace?: stri
   return useMemo(() => ({
     skipped: read.skipped,
     render: (step: string | undefined) => <StepSettings client={client} models={models} read={read} step={step} readOnly={phone} stepLabel={stepLabel} />,
+    reload: read.reload,
   }), [client, models, read, phone]);
 }
 

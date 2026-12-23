@@ -11,8 +11,6 @@ export type SessionPopoverProps = {
   buttonContent: ReactNode;
   /** The popover's classes; defaults to the shared popover surface. */
   popoverClassName?: string;
-  /** `auto` light-dismisses other popovers (the background list); `manual` keeps a nested step view open. */
-  popoverMode?: 'auto' | 'manual';
   /** Widest the popover grows inside the session pane; 420 by default. */
   maxWidth?: number;
   /** Tallest the popover grows above the trigger; 360 by default. */
@@ -24,7 +22,7 @@ export type SessionPopoverProps = {
 };
 
 /** A trigger and its top-layer popover over the button, bounded by the session pane and the screen. */
-export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover', popoverMode = 'auto',
+export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover',
   maxWidth = 420, maxHeight = 360, children, onGone }: SessionPopoverProps) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -87,7 +85,7 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
       onClick={event => { event.preventDefault(); setOpen(!open); }}>
       {buttonContent}
     </button>
-    <div ref={popup} id={popupId} className={popoverClassName} popover={popoverMode}
+    <div ref={popup} id={popupId} className={popoverClassName} popover="auto"
       onToggle={event => { if (event.currentTarget === event.target && event.newState === 'closed') close(); }}
       onKeyDown={closeOnEscape}>
       {open && children({ close, focusToggle })}

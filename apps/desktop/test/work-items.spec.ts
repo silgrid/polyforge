@@ -549,7 +549,7 @@ test('待人确认的运行只在管家区答复：步骤视图只给跳转，�
   await expect(jump).toBeVisible();
   await expect(execution.getByRole('article', { name: /^待你确认/ })).toHaveCount(0);
   await expect(execution.getByRole('button', { name: /按建议|跑一遍|直接发布|已读/ })).toHaveCount(0);
-  await execution.getByRole('button', { name: '第 1 轮会话' }).click();
+  await execution.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
   await expect(page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录' })).toContainText('步骤正在审查');
   await expect(jump).toBeVisible();
   await jump.click();
@@ -2078,7 +2078,7 @@ test('运行态是全局视图：读取不带工作空间，步骤对话也按 A
   await expect.poll(pane).toEqual(expect.arrayContaining(['GET /api/polyforge/cards', 'GET /api/polyforge/runs/wi_286?hub=public&project=polyforge',
     'GET /api/polyforge/override?wi=wi_286&profile=public']));
   expect(pane().some(request => request.includes('workspace='))).toBe(false);
-  await flyout.getByRole('button', { name: '第 1 轮会话' }).click();
+  await flyout.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
   await expect(page.locator('.run-step-popover:visible').getByText('步骤正在审查')).toBeVisible();
   expect(requests).toContain('GET /api/sessions/step-review?tail=20');
   const record = page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录' });

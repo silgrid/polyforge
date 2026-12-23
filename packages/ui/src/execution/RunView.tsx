@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { errorText, type LaneHeader, type Session, type Transport } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { call, dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import { topics } from '@polyforge/events';
+import { useTopic } from '../kit/index.ts';
 import { SessionPopover } from '@polyforge/ui/session/pane';
 import { LaneGraph, type LaneStepStatus } from '../workflow/index.ts';
 import { ButlerAskJump, type AskJump, type WorkLabels } from './ButlerAsk.tsx';
@@ -15,6 +17,7 @@ export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: La
 export type RunSettings = {
   skipped: readonly string[];
   render: (step: string | undefined) => ReactNode;
+  reload: () => void;
 };
 export type RunSettingsTarget = { wi: string; profile: string; phone: boolean };
 export type RunSettingsHook = (target: RunSettingsTarget) => RunSettings;
@@ -80,7 +83,7 @@ function RunningStepRow({ view, labels, renderStep }: { view: RunSteps; labels: 
   const session = running.sessions.at(-1)?.session;
   if (!session) return <p className="run-running-row run-muted">{label}</p>;
   return <SessionPopover label={label} buttonClassName="shell-button run-running-row" buttonContent={label}
-    popoverClassName="session-popover run-step-popover" popoverMode="manual" maxHeight={420}>
+    popoverClassName="session-popover run-step-popover" maxHeight={420}>
     {() => <div className="run-step-popover-body">{renderStep(session)}</div>}
   </SessionPopover>;
 }
@@ -92,9 +95,18 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer }
   const [again, setAgain] = useState(0);
   const [session, setSession] = useState<Session>();
   const [sessionError, setSessionError] = useState<string>();
+  const [restartError, setRestartError] = useState<string>();
   const [restarting, setRestarting] = useState(false);
   const transport = ticketButler?.transport;
   const connectionKey = ticketButler?.connectionKey;
+  const seenTopics = useRef(new Set<string>());
+  const refreshOn = (topic: string) => () => {
+    if (!seenTopics.current.has(topic)) { seenTopics.current.add(topic); return; }
+    setAgain(value => value + 1);
+  };
+  const runTopic = topics.run(cell, wi), butlerTopic = topics.butler(cell, project);
+  useTopic(runTopic, refreshOn(runTopic));
+  useTopic(butlerTopic, refreshOn(butlerTopic));
   useEffect(() => {
     const controller = new AbortController();
     readTicketButler(cell, project, wi, controller.signal).then(
@@ -106,7 +118,7 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer }
   const ended = read?.value?.ended;
   const targetKey = running ? `running:${running.sessionId ?? ''}:${running.generation}` : ended ? `ended:${ended.sessionId}` : '';
   useEffect(() => {
-    if (!transport || !connectionKey || !targetKey) { setSession(undefined); return; }
+    if (!transport || !connectionKey || !targetKey) { setSession(undefined); setSessionError(undefined); return; }
     const controller = new AbortController();
     setSession(undefined);
     setSessionError(undefined);
@@ -114,15 +126,15 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer }
       value => { if (!controller.signal.aborted) setSession(value); },
       error => { if (!controller.signal.aborted) setSessionError(errorText(error)); });
     return () => controller.abort();
-  }, [transport, connectionKey, cell, project, wi, targetKey, again]);
+  }, [transport, connectionKey, cell, project, wi, targetKey]);
   async function restart() {
     setRestarting(true);
+    setRestartError(undefined);
     try {
       await restartButler(cell, project, wi);
-      setSession(undefined);
       setAgain(value => value + 1);
-    } catch {
-      setRead(previous => ({ error: previous?.error ?? '无法重启票管家。' }));
+    } catch (error) {
+      setRestartError(`无法重启票管家：${errorText(error)}`);
     } finally {
       setRestarting(false);
     }
@@ -130,6 +142,13 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer }
   const state = running ? butlerStateLabels[running.state] : ended ? '已归档' : undefined;
   const target = running ?? ended;
   const renderSession = ticketButler?.renderSession;
+  const sessionBody = !target?.sessionId ? <p className="run-muted run-butler-note">票管家会话还没开始</p>
+    : sessionError ? <p className="run-error" role="alert">无法打开票管家会话：{sessionError}</p>
+    : !session || !renderSession ? <p className="run-muted" role="status">正在打开票管家会话…</p>
+    : <div className="ticket-butler-session">{renderSession(session, { beforeComposer })}</div>;
+  const content = read?.error ? <p className="run-error" role="alert">无法读取票管家：{read.error}</p>
+    : !read ? <p className="run-muted" role="status">正在读取票管家…</p>
+    : sessionBody;
   return <section className="run-ticket-butler" aria-label="票管家">
     <header className="ticket-butler-head">
       <h2>票管家</h2>
@@ -141,12 +160,9 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer }
         </button>
       </span>}
     </header>
-    {read?.error ? <p className="run-error" role="alert">无法读取票管家：{read.error}</p>
-      : !read ? <p className="run-muted" role="status">正在读取票管家…</p>
-      : !target?.sessionId ? <><p className="run-muted run-butler-note">票管家会话还没开始</p>{beforeComposer}</>
-      : sessionError ? <p className="run-error" role="alert">无法打开票管家会话：{sessionError}</p>
-      : !session || !renderSession ? <p className="run-muted" role="status">正在打开票管家会话…</p>
-      : <div className="ticket-butler-session">{renderSession(session, { beforeComposer })}</div>}
+    {restartError && <p className="run-error" role="alert">{restartError}</p>}
+    {content}
+    {!(!read?.error && read && target?.sessionId && session && renderSession) && beforeComposer}
   </section>;
 }
 
@@ -178,6 +194,14 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot }) {
   }));
   const awaitingText = run.awaiting === 'owner' ? '待你确认'
     : run.awaiting === 'butler' ? '等待管家' : run.awaiting === 'acceptance' ? '待验收' : undefined;
+  const stepKey = `${view.running ?? ''}|${view.current ?? ''}`;
+  const previousStep = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (previousStep.current === undefined) { previousStep.current = stepKey; return; }
+    if (previousStep.current === stepKey) return;
+    previousStep.current = stepKey;
+    settings?.reload();
+  }, [stepKey, settings?.reload]);
   const runningRow = <RunningStepRow view={view} labels={labels} renderStep={renderStep} />;
   return <div className="run-view">
     {summary && <p className="run-muted">{[summary.executor && `执行人 ${summary.executor}`,
@@ -205,17 +229,20 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot }) {
             <dd title={selected.model}>{modelName(selected, labels, catalogs)}</dd></>}
         </dl>
         {settings?.render(selected.id)}
-        <div className="run-step-decisions">
+        {selected.decisions.length > 0 && <div className="run-step-decisions">
           <h4>这一步的决定</h4>
           <DecisionItems decisions={selected.decisions} label="决定台账" />
-        </div>
+        </div>}
         {selected.sessions.length > 0 && <div className="run-step-sessions">
           <h4>历次会话</h4>
-          {selected.sessions.map((item, index) => <SessionPopover key={`${item.session}:${index}`}
-            label={`第 ${item.round} 轮会话`} buttonClassName="shell-button run-session-button"
-            buttonContent={`第 ${item.round} 轮会话`} popoverClassName="session-popover run-step-popover" popoverMode="manual" maxHeight={420}>
-            {() => <div className="run-step-popover-body">{renderStep(item.session)}</div>}
-          </SessionPopover>)}
+          {selected.sessions.map((item, index) => {
+            const label = `第 ${index + 1} 次 · ${dateMinute(item.at)}`;
+            return <SessionPopover key={`${item.session}:${index}`}
+              label={label} buttonClassName="shell-button run-session-button"
+              buttonContent={label} popoverClassName="session-popover run-step-popover" maxHeight={420}>
+              {() => <div className="run-step-popover-body">{renderStep(item.session)}</div>}
+            </SessionPopover>;
+          })}
         </div>}
       </> : <p className="run-muted" role="status">没有可显示的步骤</p>}
     </section>
