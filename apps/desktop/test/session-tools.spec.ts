@@ -36,8 +36,12 @@ function fakePageStream() {
     }
     if (/^\/api\/stream\/tool-page-\d+\/(?:watch|close)$/.test(path)) {
       if (path.endsWith('/watch')) {
-        channel = JSON.parse(String(init?.body)).channel;
+        // The page's topic watches share this stream: the emitted events stay on the session watch's channel.
+        const opened = JSON.parse(String(init?.body));
+        const session = opened.session ? opened.channel : channel;
+        channel = opened.channel;
         window.testToolStream.emit([{ type: 'connected', sessionId: 'seed-pi', isStreaming: true }]);
+        channel = session;
       }
       return Promise.resolve(Response.json({ ok: true }));
     }

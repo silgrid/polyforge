@@ -186,7 +186,6 @@ func (d *driveEnv) projectPrompt(message string) {
 	d.recordButlerPrompt("project", message)
 	var batch struct {
 		Project string
-		AutoRun bool `json:"auto_run"`
 		Events  []projectWake
 	}
 	for _, line := range strings.Split(message, "\n") {
@@ -200,12 +199,7 @@ func (d *driveEnv) projectPrompt(message string) {
 	}
 	for _, event := range batch.Events {
 		switch event.Kind {
-		case "wi.ready":
-			// workflows/_butler/project.md: a ready ticket starts by itself only under auto_run; a submitted one always does.
-			if !batch.AutoRun {
-				continue
-			}
-		case "wi.submitted", "ticket.accept_requested", "ticket.finished", "ticket.start_failed":
+		case "wi.ready", "wi.submitted", "ticket.accept_requested", "ticket.finished", "ticket.start_failed":
 		default:
 			continue
 		}
