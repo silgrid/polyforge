@@ -2,12 +2,15 @@
 // 步骤设置 in isolation: one step at a time, read-only surfaces as text, refused writes stay under the row,
 // step changes drop drafts and adding models has no four-row cap.
 import { expect, test, type Page } from '@playwright/test';
+import { resolve } from 'node:path';
 import { buildSync } from 'esbuild';
+
+const root = resolve(process.cwd(), '../..');
 
 const bundle = (code: string) => buildSync({
   write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
   stdin: {
-    loader: 'tsx', resolveDir: import.meta.dirname,
+    loader: 'tsx', resolveDir: resolve(root, 'apps/desktop/test'),
     contents: `import { createRoot } from 'react-dom/client';
     const root = createRoot(document.querySelector('main')!);
     ${code}`,
