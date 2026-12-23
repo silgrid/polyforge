@@ -594,10 +594,10 @@ function HarnessDefaults({ values, disabled, onChange }: {
   const [modelField, effortField] = fields.map(({ field, label, options, description, unavailable }) => {
       const value = values[field];
       if (!options?.length) return <Fragment key={field}>
-        <SettingRow className="pf-settings-default-readonly" label={label} help={description}>
+        <SettingRow className="pf-settings-default-readonly" label={label}>
           {value && <span className="pf-set-value">{field === 'effort' ? effortLabel(value) : field === 'model' ? modelValueLabel(value) : value}</span>}
         </SettingRow>
-        <SettingBlock><p className="pf-settings-muted" role="note">{unavailable}</p></SettingBlock>
+        <SettingBlock><p className="pf-settings-muted" role="note">{description ?? unavailable}</p></SettingBlock>
       </Fragment>;
       const hasAlternative = options.some(option => option.value !== value);
       return <Fragment key={field}>
