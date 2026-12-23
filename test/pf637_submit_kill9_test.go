@@ -1,0 +1,164 @@
+// carries: packages/execution/src/station/*, packages/execution/src/butler/index.ts, packages/execution/src/tools/start.ts
+
+package test
+
+import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/silgrid/polyforge/internal/common/api"
+)
+
+// claimCounter fronts AIHub and counts the claims it is asked for.
+func claimCounter(t *testing.T, inst *v1Install) (string, *atomic.Int32) {
+	t.Helper()
+	target, err := url.Parse(inst.url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var claims atomic.Int32
+	proxy := &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target) }}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isSessionEndpoint(r) {
+			claims.Add(1)
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	return server.URL, &claims
+}
+
+// onlyTicketButlers wants one butler session per ticket and none that serves the project.
+func onlyTicketButlers(t *testing.T, d *v1Daemon, wis ...string) {
+	t.Helper()
+	served := map[string]int{}
+	for _, wi := range butlerSessions(t, filepath.Join(d.dataDir, "station")) {
+		served[wi]++
+	}
+	want := map[string]int{}
+	for _, wi := range wis {
+		want[wi] = 1
+	}
+	if fmt.Sprint(served) != fmt.Sprint(want) {
+		t.Fatalf("butler sessions per ticket: %v, want %v", served, want)
+	}
+}
+
+// wantOneRun wants the run opened once and walked straight to done.
+func wantOneRun(t *testing.T, d *v1Daemon, wi string) {
+	t.Helper()
+	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, submitCapsule(d, wi))), []string{
+		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "done:",
+	})
+}
+
+// A submission is on disk before pf says accepted, so a host that dies while the ticket waits for a slot runs it after
+// the restart with auto-run off and no second submit.
+func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) {
+	inst := newV1Install(t)
+	hub, claims := claimCounter(t, inst)
+	hold := t.TempDir()
+	holder := inst.newWI(t, "pf637: holds the only slot", []map[string]any{holdAction("fix", hold), w222Env("fix"), w222Env("review")}, nil)
+	wi := inst.newWI(t, "pf637: submitted, not claimed", envelopeVehicle(), nil)
+	for _, id := range []string{holder, wi} {
+		prepareSessionPlan(t, inst, id)
+		t.Cleanup(func() { killOrphans(id) })
+	}
+	d := newSessionDaemon(t, inst, optServerURL(hub), optHostConfig(map[string]any{"max_jobs": 1}))
+	d.start()
+	d.pf(t, "submit", holder)
+	waitHeld(t, hold, 60*time.Second)
+	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") || !strings.Contains(out, "waiting for a free execution slot") {
+		t.Fatalf("submit: %s", out)
+	}
+	if d.status(t).Auto || claims.Load() != 1 || claimIntent(t, d, wi) != "" || inst.wiStatus(t, wi) != "ready" {
+		t.Fatalf("want auto-run off and %s unclaimed (%d claims, status %s)", wi, claims.Load(), inst.wiStatus(t, wi))
+	}
+	d.crash()
+	if inst.wiStatus(t, wi) != "ready" {
+		t.Fatalf("%s left the queue with its host", wi)
+	}
+
+	d = restartSameDaemon(t, d, "submitted-restart.log")
+	inst.waitWIStatus(t, holder, "done", 180*time.Second)
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	if n := claims.Load(); n != 2 {
+		t.Fatalf("%d claims for two tickets", n)
+	}
+	wantOneRun(t, d, wi)
+	onlyTicketButlers(t, d, holder, wi)
+}
+
+// A host that dies with its git leaves half a clone; the restart makes the clone again on the same claim.
+func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) {
+	source := filepath.Join(t.TempDir(), "app")
+	gitRun(t, "", "init", "-q", "-b", "main", source)
+	gitRun(t, source, "commit", "-q", "--allow-empty", "-m", "baseline")
+	bare := filepath.Join(t.TempDir(), "app.git")
+	gitRun(t, "", "clone", "-q", "--bare", source, bare)
+	gitRun(t, bare, "update-server-info")
+	var silent atomic.Bool
+	silent.Store(true)
+	asked := make(chan struct{})
+	var once sync.Once
+	files := http.FileServer(http.Dir(filepath.Dir(bare)))
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if silent.Load() {
+			once.Do(func() { close(asked) })
+			<-r.Context().Done()
+			return
+		}
+		files.ServeHTTP(w, r)
+	}))
+	t.Cleanup(remote.Close)
+
+	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.URL + "/app.git"}})
+	hub, claims := claimCounter(t, inst)
+	wi := inst.newWI(t, "pf637: killed during the clone", envelopeVehicle(), nil)
+	prepareSessionPlan(t, inst, wi)
+	t.Cleanup(func() { killOrphans(wi) })
+	d := newSessionDaemon(t, inst, optServerURL(hub))
+	d.start()
+	d.pf(t, "submit", wi)
+	select {
+	case <-asked:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the clone never reached its remote")
+	}
+	gits := gitDescendants(d.cmd.Process.Pid)
+	if err := d.cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	for _, pid := range gits {
+		_ = syscall.Kill(pid, syscall.SIGKILL)
+	}
+	d.crash()
+	if _, err := os.Stat(filepath.Join(submitCapsule(d, wi), "repos", "app", ".git")); err != nil || boundaryStatus(t, submitCapsule(d, wi)) != "" {
+		t.Fatalf("want half a clone and no run: %v", err)
+	}
+	session := inst.sessionOf(t, wi).Fingerprint
+
+	silent.Store(false)
+	d = restartSameDaemon(t, d, "clone-restart.log")
+	waitUntil(t, 60*time.Second, "the run never opened after the restart", func() bool {
+		return boundaryStatus(t, submitCapsule(d, wi)) != ""
+	})
+	if got := inst.sessionOf(t, wi).Fingerprint; session == "" || got != session {
+		t.Fatalf("the restart changed the claim: %q, was %q", got, session)
+	}
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	wantOneRun(t, d, wi)
+	onlyTicketButlers(t, d, wi)
+	t.Logf("%d claim requests, one session", claims.Load())
+}

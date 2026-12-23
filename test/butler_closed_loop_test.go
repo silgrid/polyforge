@@ -425,6 +425,7 @@ func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
 	d, dir := butlerLoopStart(t, inst, wi, forge.daemonEnv())
 
 	inst.waitWIStatus(t, wi, "done", 240*time.Second)
+	onlyTicketButlers(t, d, wi)
 
 	// The ledger tells the whole chain: one charged rework, then the walk
 	// through sync and evidence into publish and merge, then done.

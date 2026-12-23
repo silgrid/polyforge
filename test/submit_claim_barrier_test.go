@@ -64,6 +64,6 @@ func (b submitClaimBarrier) wait(t *testing.T, wi string, deadline time.Time) {
 			t.Fatalf("unexpected claim: %s, want %s", path, wi)
 		}
 	case <-time.After(time.Until(deadline)):
-		t.Fatalf("project butler never reached AIHub claim for %s", wi)
+		t.Fatalf("the station never reached AIHub's claim for %s", wi)
 	}
 }

@@ -1562,7 +1562,7 @@ func TestQueueNoMappingFailsLoudly(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Project butlers must drain every mapped ready queue without individual submits.
+// Auto-run must drain every mapped ready queue without individual submits.
 // ---------------------------------------------------------------------------
 func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	inst := newV1Install(t)

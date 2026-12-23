@@ -32,8 +32,8 @@ export function guard() {
   });
 }
 
-function cli(args) {
-  const { status, stdout, stderr } = spawnSync('pf', args, { encoding: 'utf8' });
+function cli(args, input) {
+  const { status, stdout, stderr } = spawnSync('pf', args, { encoding: 'utf8', input });
   if (status === null) throw Error('pf did not exit');
   return { code: status, out: stdout, err: stderr };
 }
@@ -47,9 +47,8 @@ export function createBrain({ sessionId: session, harness }) {
   mkdirSync(path('pids'), { recursive: true });
   const resumed = exists('pids/' + session);
   writeFileSync(path('pids/' + session), String(process.pid));
-  const ticket = Boolean(process.env.PF_BUTLER_WI);
   const record = (kind, data = {}) => appendFileSync(path('turns.jsonl'), JSON.stringify({
-    session, harness, pid: process.pid, at: new Date(), actor: process.env.PF_ACTOR, role: ticket ? 'ticket' : 'project', kind, ...data,
+    session, harness, pid: process.pid, at: new Date(), actor: process.env.PF_ACTOR, kind, ...data,
   }) + '\n');
   if (resumed) record('restart');
   let memory = '', used = 100;
@@ -69,33 +68,17 @@ export function createBrain({ sessionId: session, harness }) {
         record('prompt', { text });
         return '已处理';
       }
-      const { hub, project, events, auto_run } = JSON.parse(line);
-      record('prompt', { hub, project, events, auto_run, text });
-      if (!ticket) {
-        if (exists('filing')) {
-          // Keep the commands inside this real turn, without exporting its station token.
-          for (let i = 0; !exists('stop'); i++) {
-            while (!exists('request' + i) && !exists('stop')) wait();
-            if (exists('stop')) break;
-            writeFileSync(path('result' + i), JSON.stringify(cli(JSON.parse(read('request' + i)))));
-          }
-          return 'filed';
+      const { hub, project, events } = JSON.parse(line);
+      record('prompt', { hub, project, events, text });
+      if (exists('filing')) {
+        // Keep the commands inside this real turn, without exporting its station token.
+        for (let i = 0; !exists('stop'); i++) {
+          while (!exists('request' + i) && !exists('stop')) wait();
+          if (exists('stop')) break;
+          const { args, input } = JSON.parse(read('request' + i));
+          writeFileSync(path('result' + i), JSON.stringify(cli(args, input)));
         }
-        for (const { kind, wi } of events) {
-          if (kind === 'wi.ready' || kind === 'wi.submitted') {
-            pf('agent', 'start', '--role', 'ticket-butler', wi);
-            record('delegated', { wi });
-            used = 52000;
-          } else if (kind === 'ticket.accept_requested') {
-            const run = pf('run', 'show', wi);
-            if (run.status === 'active' && run.awaiting === 'acceptance') {
-              pf('run', 'wrap', wi);
-              pf('run', 'decide', wi, '--done', '--why', '验收通过', '--expect', run.step + '@' + run.round);
-              record('accepted', { wi });
-            }
-          }
-        }
-        return '已处理';
+        return 'filed';
       }
       for (const { kind, wi } of events) {
         if (kind === 'run.opened') {
@@ -124,7 +107,8 @@ export function createBrain({ sessionId: session, harness }) {
             decide('fix completed', '--next', 'review');
             pf('agent', 'start', '--role', 'step', wi, 'review');
           } else if (status === 'done' && run.step === 'review') {
-            decide('review completed', '--accept');
+            pf('run', 'wrap', wi);
+            decide('review completed', '--done');
           } else throw Error('unexpected handoff');
         }
       }

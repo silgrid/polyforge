@@ -65,6 +65,7 @@ func TestAutoPullAsksForTheItemsView(t *testing.T) {
 	wi := hostSessionWI(t, inst, "auto-pull through the items view", envelopeVehicle())
 	d := newSessionDaemon(t, inst)
 	optServerURL("http://" + ln.Addr().String())(d)
+	setFixtureProject(t, d, map[string]any{"butler": map[string]any{"auto_run": true}})
 	d.start()
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 
