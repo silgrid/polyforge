@@ -9,7 +9,7 @@ import type * as Workspace from '../src/workspace/workspace-editor.tsx';
 
 const bundle = (entry: string) => buildSync({
   entryPoints: [entry],
-  bundle: true, jsx: 'automatic', external: ['react'], format: 'cjs', write: false,
+  bundle: true, jsx: 'automatic', external: ['react'], format: 'cjs', write: false, loader: { '.css': 'empty' },
 }).outputFiles[0].text;
 const exportsOf = (source: string) => {
   const module = { exports: {} };
@@ -26,7 +26,7 @@ test('host fields present the actual values including ordered model candidates a
   assert.match(html, /1h30m/);
   assert.match(html, /pi:demo\nclaude:fast/);
   assert.match(html, /value="4"/);
-  assert.match(html, /disabled/);
+  assert.match(html, /readonly|data-readonly/);
 });
 
 test('hub details show the server and a blank password field even if given extra data', () => {

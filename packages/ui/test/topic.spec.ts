@@ -3,7 +3,7 @@ import { buildSync } from 'esbuild';
 
 test('a host notice refreshes the displayed settings and unmount removes the listener', async ({ page }) => {
   const bundle = buildSync({
-    write: false, bundle: true, jsx: 'automatic',
+    write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
     stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
       import { createRoot } from 'react-dom/client';
       import { useState } from 'react';

@@ -20,7 +20,7 @@
 .pf-settings-devices-warning { padding: 6px 8px; border-radius: 6px; color: var(--amber); background: var(--amber-bg); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .pf-settings-devices-list { display: grid; gap: 6px; margin: 0 0 4px; padding: 0; list-style: none; }
-.pf-settings-devices-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.pf-settings-devices-row { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 10px 12px; }
 .pf-settings-devices-row > .pf-settings-grow { display: grid; gap: 2px; min-width: 0; flex: 1 1 auto; }
 .pf-settings-devices-icon { flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; background: var(--sub); color: var(--muted); }
 .pf-settings-devices-icon svg { width: 16px; height: 16px; }

@@ -107,7 +107,7 @@ export function createButler(options, sessions) {
     for (const item of row.sessions ?? []) {
       if (sessions.has(item.sessionId)) continue;
       sessions.set(item.sessionId, { id: item.sessionId, kind: 'butler', harness: item.harness ?? 'pi', cwd: '/fixture/work',
-        context: [assistant(`第 ${item.generation} 个会话的记录`)], running: false, lastMessageAt: now, counted: 0,
+        context: [user('开场：读手册，起盯事件脚本。'), assistant(`第 ${item.generation} 个会话的记录`)], running: false, lastMessageAt: now, counted: 0,
         seenAt: now, archived: true });
     }
   }

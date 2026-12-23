@@ -21,8 +21,8 @@ export const cardRef = (card: RunCard) => card.kind === 'task' ? card.row.taskId
   : card.row.slug ?? card.row.wi ?? card.row.key;
 const isAnalysis = (card: RunCard) => card.kind === 'ticket' && card.row.status === 'awaiting_analysis';
 
-function JobDetail({ row, phone, catalogs, onOpenWorkItem, renderStep, labels, asks, onAskJump, useSettings, ticketButler }: {
-  row: CardRow; phone: boolean; catalogs?: SettingsHarnessCatalogs; onOpenWorkItem?: (wi: string) => void;
+function JobDetail({ row, phone, catalogs, renderStep, labels, asks, onAskJump, useSettings, ticketButler }: {
+  row: CardRow; phone: boolean; catalogs?: SettingsHarnessCatalogs;
   renderStep: (session: string) => ReactNode;
   labels: WorkLabels; asks?: readonly ButlerPending[]; onAskJump?: (target: AskJump) => void;
   useSettings?: RunSettingsHook;
@@ -40,7 +40,7 @@ function JobDetail({ row, phone, catalogs, onOpenWorkItem, renderStep, labels, a
   }, [runs]);
   return <LiveRun hub={row.profile} wi={row.wi ?? ''} project={project} read={read} renderStep={renderStep} labels={labels} catalogs={catalogs}
     phone={phone} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler}
-    takingOver={row.waiting} onOpenWorkItem={onOpenWorkItem && row.wi ? () => onOpenWorkItem(row.wi!) : undefined}
+    takingOver={row.waiting}
     absent={row.status === 'analyzing' ? '正在分析，还没有开始运行。' : undefined} />;
 }
 
@@ -184,22 +184,35 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
   // Focus moves in when a card opens, not when a refresh brings the same card again.
   const key = cardKey(card);
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
+  const ticket = card.kind === 'ticket' && !analysis;
   const title = card.kind === 'task'
     ? (card.row.goal ?? '').split('\n')[0] || card.row.taskId || ''
-    : `${cardRef(card)}${card.row.goal ? ` ${card.row.goal}` : ''}`;
+    : (card.row.goal ?? '') || cardRef(card);
+  const canOpenWorkItem = ticket && Boolean(onOpenWorkItem && card.row.wi);
+  const openWorkItem = () => { if (onOpenWorkItem && card.row.wi) onOpenWorkItem(card.row.wi); };
+  const fill = ticket && Boolean(ticketButler);
   return <div ref={box} className="run-flyout" role="dialog" aria-label={`${analysis ? '分析详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
-    data-phone={phone || undefined} style={place}
+    data-phone={phone || undefined} data-fill={fill || undefined} style={place}
     onKeyDown={event => { if (event.key === 'Escape' && !(event.target instanceof Element && event.target.closest('dialog'))) { event.stopPropagation(); onClose(); } }}>
     <header className="run-flyout-head">
-      <h3 title={title}>{title}</h3>
-      {labels.workStatus({ value: card.row.status })}
-      <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕ 关闭</button>
+      <div className="run-flyout-heading">
+        <p className="run-flyout-meta">
+          <b className="run-flyout-ref">{cardRef(card)}</b>
+          {labels.workStatus({ value: card.row.status })}
+        </p>
+        <h3 title={title}>{title}</h3>
+      </div>
+      {canOpenWorkItem && !phone && <button type="button" className="shell-button run-flyout-open" onClick={openWorkItem}>打开工单</button>}
+      <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕</button>
     </header>
     {card.row.reason && <p className="run-muted run-flyout-reason">{card.row.reason}</p>}
-    {card.kind === 'ticket' && !analysis ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} onOpenWorkItem={onOpenWorkItem} renderStep={renderStep}
+    {ticket ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} renderStep={renderStep}
       labels={labels} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler} />
       : analysis ? <AnalysisDetail key={key} card={card.row} lanes={lanes} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />}
+    {canOpenWorkItem && phone && <div className="run-actions run-flyout-actions">
+      <button type="button" className="shell-button run-flyout-open" onClick={openWorkItem}>打开工单</button>
+    </div>}
   </div>;
 }

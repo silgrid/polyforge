@@ -214,7 +214,7 @@ const harnessTabs = [
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
-export function SettingsModels({ props, active, harness: initial = 'pi', section, claudePanel, agyPanel, onOpenDefaultChain }: {
+export function SettingsModels({ props, active, harness: initial, section, claudePanel, agyPanel, onOpenDefaultChain }: {
   props: SettingsViewProps; active: boolean;
   claudePanel: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
   agyPanel?: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;

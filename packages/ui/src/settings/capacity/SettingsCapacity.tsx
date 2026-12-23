@@ -1,27 +1,25 @@
-import type { ReactNode } from 'react';
 import { memoryText } from '@polyforge/ui/kit/state';
 import { InlineField } from '@polyforge/ui/kit/components';
 import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/settings';
-import { Help, ReadState, Row, Section } from '@polyforge/ui/kit/components';
+import { ReadState, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 
 const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer: boolean }> = {
-  max_tasks: { label: '同时运行的任务', hint: '整台主机合计。', integer: true },
-  max_jobs: { label: '同时运行的工单', hint: '整台主机合计。', integer: true },
-  heavy_slots: { label: '同时运行的重任务', hint: '如全量测试、浏览器测试、镜像构建。', integer: true },
-  heavy_load_threshold: { label: '重任务负载闸门', hint: '1 分钟平均负载到这个值时，新的重任务排队。', integer: false },
+  max_tasks: { label: '任务', hint: '整台主机合计。', integer: true },
+  max_jobs: { label: '工单', hint: '整台主机合计。', integer: true },
+  heavy_slots: { label: '重任务', hint: '整台主机合计；如全量测试、浏览器测试、镜像构建。', integer: true },
+  heavy_load_threshold: { label: '负载超过时重任务排队', hint: '整台主机合计；1 分钟平均负载到这个值时，新的重任务排队。', integer: false },
 };
 
 /**
- * 设置 › 此主机 › 资源与安装 ›「运行容量」: the Host's job cap, heavy-run slots and load gate, edited in place and written
- * to the Host file; a blank field unsets its key, so the default computed from the host's CPUs and memory applies. The
- * host config editor under the fields (the desktop's ConfigSections HostSection) is passed by the composition.
+ * 设置 › 此主机 ›「同时运行的上限」: the Host's job cap, heavy-run slots and load gate, edited in place and written
+ * to the Host file; a blank field unsets its key, so the default computed from the host's CPUs and memory applies.
  */
-export function HostCapacity({ props, hostSection }: { props: SettingsViewProps; hostSection: ReactNode }) {
+export function HostCapacity({ props }: { props: SettingsViewProps }) {
   const { capacity, onSetHostCapacity } = props;
-  return <Section title="运行容量" scope="host" id="capacity">
-    {!capacity ? props.settingsLoading ? <ReadState loading what="运行容量" />
-      : <Help>{props.issues?.capacity ?? '主机未报告运行容量。'}</Help> : <>
-      <Row label="默认值依据">{`本机 ${capacity.cpus} 核、${memoryText(capacity.memoryMiB)}`}</Row>
+  return <SettingsSection title="同时运行的上限" id="capacity">
+    {!capacity ? <SettingBlock>{props.settingsLoading ? <ReadState loading what="同时运行的上限" />
+      : <p className="pf-settings-note" role="note">{props.issues?.capacity ?? '主机未报告同时运行的上限。'}</p>}</SettingBlock> : <>
+      <SettingRow label="默认值依据"><span className="pf-set-value">{`本机 ${capacity.cpus} 核、${memoryText(capacity.memoryMiB)}`}</span></SettingRow>
       {capacity.rows.map(row => {
         const field = fields[row.key];
         const save = onSetHostCapacity ? async (text: string) => {
@@ -29,14 +27,15 @@ export function HostCapacity({ props, hostSection }: { props: SettingsViewProps;
           if (value === row.value) return;
           await onSetHostCapacity({ key: row.key, value, expected: row.value });
         } : undefined;
-        return <InlineField key={row.key} label={field.label} value={row.value === null ? '' : String(row.value)}
-          placeholder={`默认 ${row.default}`} inputMode={field.integer ? 'numeric' : 'decimal'} onSave={save}
-          description={`${field.hint}留空用默认值 ${row.default}。`} validate={value => capacityProblem(field.integer, value)} />;
+        return <SettingRow key={row.key} label={field.label} help={`${field.hint}留空用默认值 ${row.default}。`}>
+          <InlineField label={field.label} layout="bare" value={row.value === null ? '' : String(row.value)}
+            placeholder={`默认 ${row.default}`} inputMode={field.integer ? 'numeric' : 'decimal'} onSave={save}
+            validate={value => capacityProblem(field.integer, value)} />
+        </SettingRow>;
       })}
-      {!onSetHostCapacity && <Help>当前无法修改运行容量。</Help>}
+      {!onSetHostCapacity && <SettingBlock><p className="pf-settings-note" role="note">当前无法修改同时运行的上限。</p></SettingBlock>}
     </>}
-    {hostSection}
-  </Section>;
+  </SettingsSection>;
 }
 
 /** Blank is valid (the default); otherwise an integer >= 1, the load gate any number > 0. */

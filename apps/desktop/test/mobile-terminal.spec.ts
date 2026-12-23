@@ -461,8 +461,8 @@ test('设置 › 终端 › 主题 on a phone: the previews run under the label,
     const row = (await themes.boundingBox())!;
     const options = themes.locator('.pf-terminal-theme-options');
     const grid = (await options.boundingBox())!;
-    const legend = (await themes.locator('legend').boundingBox())!;
-    expect(grid.y).toBeGreaterThanOrEqual(legend.y + legend.height - 1);
+    const label = (await themes.locator('xpath=..').locator('.pf-set-row-label').boundingBox())!;
+    expect(grid.y).toBeGreaterThanOrEqual(label.y + label.height - 1);
     expect(grid.width).toBeGreaterThan(row.width * 0.9);
     const previews = await options.locator('.pf-terminal-theme-preview').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect())
       .map(({ top, height, width }) => ({ top: Math.round(top), height, width })));
@@ -475,6 +475,7 @@ test('设置 › 终端 › 主题 on a phone: the previews run under the label,
       lines.filter(line => parseFloat(getComputedStyle(line).fontSize) < 11 || line.scrollWidth > line.clientWidth).length)).toBe(0);
     await themes.getByText('Nord', { exact: true }).tap();
     await expect(themes.getByRole('radio', { name: 'Nord', exact: true })).toBeChecked();
+    await expect(themes.getByRole('status', { name: '已保存' })).toBeVisible();
     await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).color)).toBe('rgb(216, 222, 233)');
     await expect.poll(() => f.shell.evaluate(node => getComputedStyle(node).backgroundColor)).toBe('rgb(46, 52, 64)');
     await expect.poll(() => page.evaluate(async () => (await (await fetch('/api/client-state')).json()).state.terminalTheme)).toBe('nord');

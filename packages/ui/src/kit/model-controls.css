@@ -155,3 +155,13 @@
 :is(.pf-settings, .pf-inline-scope) .pf-settings-candidate > small {
   flex: none;
 }
+
+/* A chain row's source/detail stays one line beside the pickers instead of breaking every character on a narrow phone. */
+:is(.pf-settings, .pf-inline-scope) .pf-settings-candidate > .pf-settings-grow.pf-settings-muted,
+:is(.pf-settings, .pf-inline-scope) .pf-settings-chain-model > .pf-settings-muted {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.pf-settings, .pf-inline-scope) .pf-settings-chain-model { min-width: 0; }

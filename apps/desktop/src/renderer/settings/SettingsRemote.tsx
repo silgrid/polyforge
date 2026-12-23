@@ -1,5 +1,5 @@
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { PageHead } from '@polyforge/ui/kit/components';
+import { Advanced, PageBody, PageHead } from '@polyforge/ui/kit/components';
 import { SettingsMobileAccess } from '@polyforge/ui/host';
 import { AndroidSigningCertificate, SettingsDevices } from './SettingsDevices.tsx';
 import './settings-remote.css';
@@ -11,15 +11,14 @@ import './settings-remote.css';
  */
 export function SettingsRemoteAccess({ connected }: { connected: boolean }) {
   const phone = usePhone();
-  return <>
+  return <PageBody>
     <PageHead title="对外访问" />
-    <section className="pf-settings-remote" aria-label="对外访问">
+    <div className="pf-settings-remote">
       {!phone && <SettingsMobileAccess />}
       <SettingsDevices connected={connected} />
-      {connected && !phone && <details className="pf-settings-group pf-settings-remote-advanced">
-        <summary>高级</summary>
+      {connected && !phone && <Advanced className="pf-settings-remote-advanced">
         <AndroidSigningCertificate />
-      </details>}
-    </section>
-  </>;
+      </Advanced>}
+    </div>
+  </PageBody>;
 }

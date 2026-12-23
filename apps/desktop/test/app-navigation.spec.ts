@@ -433,7 +433,9 @@ test('the UI font size scales the interface text but not the conversation, and e
   await expect(slider).toHaveAttribute('min', '11');
   await expect(slider).toHaveAttribute('max', '18');
   await expect(slider).toHaveAttribute('step', '1');
-  await expect(settings.getByText('当前为普通屏', { exact: false })).toBeVisible();
+  await settings.locator('.pf-set-row', { hasText: '界面字号' }).getByRole('button', { name: /^说明：/ }).click();
+  const sizeHelp = settings.locator('[role="tooltip"]:visible');
+  await expect(sizeHelp).toContainText('当前为普通屏');
   await expect(reset).toBeDisabled();
   await slider.focus();
   for (let step = 0; step < 2; step += 1) await page.keyboard.press('ArrowRight');
@@ -452,7 +454,7 @@ test('the UI font size scales the interface text but not the conversation, and e
     for (const height of [979, 980]) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height, deviceScaleFactor, mobile: false });
   };
   await screen(2);
-  await expect(settings.getByText('当前为高清屏', { exact: false })).toBeVisible();
+  await expect(settings.locator('[role="tooltip"]:visible')).toContainText('当前为高清屏');
   await expect(slider).toHaveValue('12');
   await expect.poll(() => type(title(page))).toBe('12px 600');
   await expect.poll(() => type(meta)).toBe('11px 400');
@@ -461,7 +463,7 @@ test('the UI font size scales the interface text but not the conversation, and e
   await expect.poll(() => type(title(page))).toBe('11px 600');
   await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
   await screen(1);
-  await expect(settings.getByText('当前为普通屏', { exact: false })).toBeVisible();
+  await expect(settings.locator('[role="tooltip"]:visible')).toContainText('当前为普通屏');
   await expect(slider).toHaveValue('15');
   await expect.poll(() => type(title(page))).toBe('15px 400');
 
