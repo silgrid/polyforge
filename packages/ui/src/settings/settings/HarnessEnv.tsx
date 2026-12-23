@@ -8,7 +8,7 @@ import { usePhone } from '../../kit/mobile-shell.ts';
 import { ConfirmDialog } from '../../kit/ui/index.ts';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from '../../kit/settings/inline.tsx';
 import { Button, Empty, ReadState, StatusBadge } from '../../kit/settings/ui.tsx';
-import { HelpTip, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
 
@@ -133,7 +133,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   const names = new Set(side?.rows.map(row => row.name));
   const full = (side?.rows.length ?? 0) >= maxEntries;
 
-  return <SettingsSection id="env" title="环境变量" className="pf-settings-harness-env" actions={<HelpTip>{help}</HelpTip>}>
+  return <SettingsSection id="env" title="环境变量" className="pf-settings-harness-env" help={help}>
     <SettingBlock><p className="pf-settings-muted" role="note">这些值对 {label} 的所有会话和步骤可见，包括密钥。</p></SettingBlock>
     {!load ? <SettingBlock><ReadState loading what="环境变量" /></SettingBlock>
       : load.unsupported ? <SettingBlock><Empty>此主机版本没有环境变量设置，请先升级主机。</Empty></SettingBlock> : <>

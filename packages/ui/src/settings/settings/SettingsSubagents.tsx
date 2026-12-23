@@ -11,7 +11,7 @@ import type { SettingsChoice } from '../../kit/settings/inline.tsx';
 import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { Empty, ReadState } from '../../kit/settings/ui.tsx';
-import { HelpTip, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
@@ -146,7 +146,7 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
         </>}
     </SettingsSection>
     {snapshot?.types && !blocked && <SettingsSection id="types" title="可用类型"
-      actions={<HelpTip label="可用类型说明">两个 Harness 共用这些类型，对新启动的子代理生效。模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：<code data-testid="subagent-types-dir">{snapshot.types.dir}</code></HelpTip>}>
+      help={`两个 Harness 共用这些类型，对新启动的子代理生效。模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：${snapshot.types.dir}`}>
       <SubagentTypesSection types={snapshot.types} harness={harnessFacts[harness].features.subagents && harness === 'pi' ? 'pi' : 'claude'} save={saveType} />
       {phone && <SettingBlock><p className="pf-settings-muted" role="note">在电脑上编辑自定义类型。</p></SettingBlock>}
     </SettingsSection>}

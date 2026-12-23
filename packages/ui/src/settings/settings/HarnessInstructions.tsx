@@ -1,11 +1,11 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { errorText, harnessLabel } from '@polyforge/contract';
 import type { Harness } from '@polyforge/contract';
 import { object } from '@polyforge/contract';
 import { HostError, hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { Button, Empty, ReadState } from '../../kit/settings/ui.tsx';
-import { HelpTip, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
 
@@ -39,7 +39,6 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
   const [saveError, setSaveError] = useState('');
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
-  const editorId = useId();
   useEffect(() => { setSaveError(''); setSaved(false); }, [harness, active]);
   const label = harnessLabel(harness);
   if (phone) return <SettingsSection id="instructions" title="AGENTS.md">
@@ -75,8 +74,7 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
   const help = harness === 'antigravity'
     ? 'Antigravity 的会话、管家、步骤和任务都会读到；保存后对新启动的生效。'
     : `${label} 的所有会话都会读到，工单步骤不读；保存后对新会话生效。`;
-  return <SettingsSection id="instructions" title="AGENTS.md" className="pf-settings-harness-instructions"
-    actions={<HelpTip controlId={editorId}>{help}</HelpTip>}>
+  return <SettingsSection id="instructions" title="AGENTS.md" className="pf-settings-harness-instructions" help={help}>
     {!load ? <SettingBlock><ReadState loading what="AGENTS.md" /></SettingBlock>
       : load.unsupported ? <SettingBlock><Empty>此主机版本没有 AGENTS.md 设置，请先升级主机。</Empty></SettingBlock> : <>
         {load.error && <SettingBlock><ReadState error="无法读取 AGENTS.md。" detail={load.error} onRetry={retry} /></SettingBlock>}
@@ -86,7 +84,7 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
           <Button size="small" onClick={reread}>重新读取</Button>
         </div></SettingBlock>}
         {side && !side.error && <>
-          <SettingBlock><textarea id={editorId} className="pf-inline-input pf-settings-instructions-text" aria-label={`${label} 的 AGENTS.md`} rows={16}
+          <SettingBlock><textarea className="pf-inline-input pf-settings-instructions-text" aria-label={`${label} 的 AGENTS.md`} rows={16}
             spellCheck={false} value={text} disabled={disabled || busy}
             onChange={event => {
               const value = event.target.value;
