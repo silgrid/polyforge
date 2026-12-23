@@ -23,7 +23,7 @@ import './lazy-styles.ts?of=@polyforge/ui/memory';
 import './lazy-styles.ts?of=@polyforge/ui/workitem';
 import './lazy-styles.ts?of=./pages/WorkflowPage.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/host/debug';
-import { emptyComposer, SessionPanel, SessionView, toggleReference } from '@polyforge/ui/session/pane';
+import { emptyComposer, SessionPanel, SessionView, toggleReference, type ComposerState } from '@polyforge/ui/session/pane';
 import { SidebarResize } from '@polyforge/ui/kit/components';
 import { rightSidebarMin } from '@polyforge/ui/kit/browser';
 import { OpenInFilesContext } from '@polyforge/ui/kit/browser';
@@ -187,6 +187,15 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The 工单 page and the 运行态 flyout share the ticket butler region inside RunView, with the shell's session component.
   const ticketButler: RunTicketButler | undefined = connection ? {
     transport, connectionKey: connection.key,
+    moveDraft: (from, to) => {
+      const typed = ({ draft, attachments, references }: ComposerState) => Boolean(draft || attachments.length || references.length);
+      const { sessions } = composerRef.current ?? {};
+      const left = sessions?.get(from), there = sessions?.get(to);
+      if (!left || !typed(left) || (there && typed(there))) return;
+      const { draft, attachments, references } = left;
+      updateSessionComposer(connection.key, to, current => ({ ...current, draft, attachments, references }));
+      updateSessionComposer(connection.key, from, current => ({ ...current, draft: '', attachments: [], references: [] }));
+    },
     renderSession: (session, slots) => <SessionPanel {...slots} transport={transport} connection={connection}
       sessionId={session.id} session={session} record={session.archived}
       label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} hostInputLabel="系统通知"

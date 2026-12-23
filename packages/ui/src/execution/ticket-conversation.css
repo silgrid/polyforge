@@ -26,7 +26,7 @@
 .run-conv-body { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
 .run-conv-body:focus { outline: none; }
 .run-conv-body > .session-view { flex: 1; min-height: 0; }
-.run-conv-body .run-answer-note { padding: 6px 14px 0; }
+.run-conv-body .run-answer-note { padding: 6px 14px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .run-conv-asks { display: grid; gap: 14px; }
 .run-conv-stopped { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--amber-bg); }
 .run-conv-log { display: grid; flex: 1; align-content: start; gap: 14px; min-height: 0; padding: 14px; overflow: auto; overflow-wrap: anywhere; }
@@ -49,6 +49,8 @@
 .run-conv-composer > textarea::placeholder { color: var(--muted); opacity: 1; }
 .run-conv-composer > button { flex: none; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; opacity: .5; }
 
+/* In a low window the cards scroll, and the conversation keeps room for a question. */
+.run-pane:not([data-phone]) .run-conv { flex: 1 0 min(460px, 85%); }
 .run-pane[data-phone] .run-conv { border-top: 0; }
 .run-pane[data-phone] .run-conv-head { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 4px 8px 8px 4px; }
 .run-pane[data-phone] .run-conv-head > :is(h2, .run-conv-reason) { padding: 0 6px 0 10px; }

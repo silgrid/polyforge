@@ -894,20 +894,30 @@ test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 32
   await expect(historical).toBeFocused();
 });
 
-test('面板: 对话占满卡片下面的高度，窗口高 600 时输入框仍完整可见', async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await resetHost(page);
+test('面板: 窗口高 900、720、600，两组卡片都在时，对话留够高度，提问卡和输入框完整可见，卡片区自己滚动', async ({ page }) => {
+  await resetHost(page, { rows: rowsWith(pendingAsk) });
   await connect(page);
-  const butler = await openConversation(page);
-  const input = butler.getByLabel('消息', { exact: true });
-  await expect(input).toBeVisible();
-  for (const height of [900, 600]) {
+  for (const height of [900, 720, 600]) {
     await page.setViewportSize({ width: 1280, height });
-    const [panel, box, typing] = await Promise.all([pane(page).boundingBox(), butler.boundingBox(), input.boundingBox()]);
+    const talk = await openConversation(page);
+    await expect(talk.getByLabel('消息', { exact: true })).toBeEnabled();
+    await expect(talk.getByRole('article', { name: /冒烟测试/ })).toBeVisible();
+    const [panel, box, thread, question, input, cards] = await Promise.all([pane(page), talk, talk.getByRole('region', { name: '会话历史' }),
+      talk.getByRole('article', { name: /冒烟测试/ }), talk.getByLabel('消息', { exact: true }), pane(page).getByRole('region', { name: '运行卡片' })].map(async part => (await part.boundingBox())!));
+    await expect(pane(page).getByRole('region', { name: '等你处理' })).toBeAttached();
     expect(Math.abs(panel!.y + panel!.height - (box!.y + box!.height))).toBeLessThanOrEqual(1);
-    expect(box!.height).toBeGreaterThan(panel!.height / 2);
-    expect(typing!.y + typing!.height).toBeLessThanOrEqual(height);
+    expect(box!.height).toBeGreaterThanOrEqual(440);
+    expect(thread!.height).toBeGreaterThanOrEqual(125);
+    expect(question!.y).toBeGreaterThanOrEqual(thread!.y);
+    expect(question!.y + question!.height).toBeLessThanOrEqual(thread!.y + thread!.height + 1);
+    expect(input!.y + input!.height).toBeLessThanOrEqual(height);
+    expect(cards!.height).toBeGreaterThanOrEqual(75);
+    if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-low-${height}.png` });
   }
+  const cards = pane(page).getByRole('region', { name: '运行卡片' });
+  expect(await cards.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
+  await cardOf(page, 'sandbox#88').scrollIntoViewIfNeeded();
+  await expect(cardOf(page, 'sandbox#88')).toBeInViewport();
 });
 
 test('面板: 运行记录读取失败时仍有票号、标题和唯一的打开工单，写出原因', async ({ page }) => {

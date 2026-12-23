@@ -31,6 +31,8 @@ export type RunTicketButler = {
   transport: Transport;
   connectionKey: string;
   renderSession: (session: Session, slots: ButlerSessionSlots) => ReactNode;
+  /** A handover replaced the butler's session: what the old one's composer holds goes to the new one's. */
+  moveDraft?: (from: string, to: string) => void;
 };
 export type RunViewProps = {
   snapshot?: RunSnapshot;

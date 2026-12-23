@@ -99,11 +99,47 @@ test('我来说：点的是哪条就答哪条，打到一半又来新提问也�
   await ask(detail, /新按钮叫什么/).getByRole('button', { name: '我来说' }).click();
   inbox = [question(later)];
   await broadcast(page);
-  await expect(ask(detail, /日志要留吗/)).toBeVisible();
+  await expect(detail.getByText('在这里发出的话是正式答复，答的是「日志要留吗？」。', { exact: true })).toBeVisible();
   await composer(page).fill('留着');
   await composer(page).press('Enter');
   await expect(ask(detail, /日志要留吗/)).toContainText('→ 你：留着');
   expect(sent).toEqual([{ id: 'q1', reply: '只跑登录' }, { id: 'q3', reply: '留着' }]);
+  expect(prompts).toEqual([]);
+});
+
+test('给票管家的话打到一半来了提问：输入框上方立刻写明答的是哪条，只占一行', async ({ page }) => {
+  await longHistory(page, 'butler-wi_a');
+  await openPane(page, world({ waiting: false }));
+  const detail = await openTicket(page);
+  await thread(page).getByText('第 21 条记录', { exact: true }).evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await composer(page).pressSequentially('顺便把日志级别调低');
+  await expect(detail.getByText('在这里发出的话是正式答复')).toHaveCount(0);
+  const title = `发布前要跑冒烟测试吗？${'这一句很长，一行写不下。'.repeat(8)}`;
+  await page.route('**/api/inbox?*', route => route.fulfill({ json: [{ ...smoke, title, text: title, hub: 'default', project: 'polyforge', ref: { wi: 'wi_a', step: 'build' }, read: false }] }));
+  await broadcast(page);
+  // The question itself is out of sight, below what is being read.
+  await expect(ask(detail, /冒烟测试/)).not.toBeInViewport();
+  const note = detail.getByText(`在这里发出的话是正式答复，答的是「${title}」。`, { exact: true });
+  await expect(note).toBeInViewport();
+  expect((await note.boundingBox())!.height).toBeLessThan(32);
+});
+
+test('点了选项又马上回车：写明上一条还在发送，那一条发完这句就没了，打的字留着', async ({ page }) => {
+  const prompts = await openPane(page, world({ pending: [smoke, wording] }));
+  const detail = await openTicket(page);
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/inbox/ack', async route => { const answer = await route.fetch(); await gate; await route.fulfill({ response: answer }); });
+  await composer(page).fill('叫「重试」');
+  await ask(detail, /冒烟测试/).getByRole('button', { name: '直接发布' }).click();
+  await composer(page).press('Enter');
+  const busy = detail.getByRole('alert').filter({ hasText: '上一条答复还在发送，请稍候。' });
+  await expect(busy).toBeVisible();
+  release();
+  await expect(ask(detail, /冒烟测试/)).toContainText('→ 你：直接发布');
+  await expect(busy).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('叫「重试」');
+  expect(await writes(page)).toEqual([{ action: 'ack', id: 'q1', reply: 'no' }]);
   expect(prompts).toEqual([]);
 });
 

@@ -148,16 +148,17 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
     setChosen({ key: item.key, own: true });
     setInside(phone);
   }
-  /** Goes to the ticket (`ref`: its wi_ ID or slug); false without a card. */
-  function openTicket(ref: string) {
-    const found = cards.rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref));
+  /** Goes to the ticket (`ref`: its wi_ ID or slug, `of`: whose, where two AIHubs may share it); false without a card. */
+  function openTicket(ref: string, of?: ButlerRow) {
+    const found = cards.rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref)
+      && (!of || (item.profile === of.cell && item.project === of.project)));
     if (found && found.key !== detail) openCard(found);
     if (found) requestAnimationFrame(() => cardButton(found.key)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     return Boolean(found);
   }
   function openLine(line: WaitingLine) {
     if (line.kind === 'card') openCard(line.row);
-    else if (!openTicket(line.item.slug)) onOpenWorkItem?.(line.item.slug);
+    else if (!openTicket(line.item.slug, line.row)) onOpenWorkItem?.(line.item.slug);
   }
   function back() {
     setStep(undefined);

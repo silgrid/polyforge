@@ -13,6 +13,7 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
   const [sessionError, setSessionError] = useState<string>();
   const [restarting, setRestarting] = useState<{ busy?: true; error?: string }>({});
   const { transport, connectionKey } = ticketButler ?? {};
+  const opened = useRef<string>(undefined);
   const controller = useRef<AbortController>(undefined);
   /** Settles once the read is shown, so what asked for it stays busy until then. */
   const reload = useCallback(async () => {
@@ -36,14 +37,20 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
   useTopic(butlerTopic, refreshOn(butlerTopic));
   const running = read?.value?.running;
   const ended = read?.value?.ended;
+  const target = running ?? ended;
   const targetKey = running ? `running:${running.sessionId ?? ''}:${running.generation}` : ended ? `ended:${ended.sessionId}` : '';
   useEffect(() => {
-    if (!transport || !connectionKey || !targetKey) { setSession(undefined); setSessionError(undefined); return; }
+    if (!transport || !connectionKey || !target?.sessionId) { setSession(undefined); setSessionError(undefined); return; }
     const opening = new AbortController();
     setSession(undefined);
     setSessionError(undefined);
     call(transport, 'butlerSession', { key: connectionKey, cell, project, wi }).then(
-      value => { if (!opening.signal.aborted) setSession(value); },
+      value => {
+        if (opening.signal.aborted) return;
+        if (opened.current && opened.current !== value.id && !value.archived) ticketButler?.moveDraft?.(opened.current, value.id);
+        opened.current = value.id;
+        setSession(value);
+      },
       error => { if (!opening.signal.aborted) setSessionError(errorText(error)); });
     return () => opening.abort();
   }, [transport, connectionKey, cell, project, wi, targetKey]);
@@ -58,5 +65,5 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
       setRestarting({ error: `无法重启票管家：${errorText(error)}` });
     }
   }
-  return { read, running, ended, target: running ?? ended, session, sessionError, reload, restart, restarting };
+  return { read, running, ended, target, session, sessionError, reload, restart, restarting };
 }

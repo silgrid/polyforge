@@ -16,16 +16,15 @@ export function useAnswers({ wi, asks = [], snapshot, onAnswered }: {
   // The run as it stood when it was last answered: until it is read again it only looks stopped.
   const seq = snapshot?.ledger.at(-1)?.seq;
   const [answeredAt, setAnsweredAt] = useState<number>();
-  const sending = useRef(false);
+  const sending = useRef<Promise<unknown>>(undefined);
   async function give(id: string, reply?: string, about?: Answered) {
-    if (sending.current) throw new Error('上一条答复还在发送，请稍候。');
-    sending.current = true;
+    if (sending.current) throw Object.assign(new Error('上一条答复还在发送，请稍候。'), { until: sending.current });
     try {
-      await answerTicket(id, reply);
+      await (sending.current = answerTicket(id, reply));
       if (about) setAnswered(current => [...current, about]);
       setAnsweredAt(seq);
     } finally {
-      sending.current = false;
+      sending.current = undefined;
       onAnswered?.();
     }
   }
