@@ -1793,8 +1793,16 @@ test('rotates a valid Cell\'s token in place, keeps a refused token for a retry,
   // This Cell reports no limit or timeouts: they read 未知 and stay read only, and the section says why.
   const settingsSection = detail.getByRole('region', { name: /^运行参数/ });
   const limit = settingsSection.getByRole('textbox', { name: '并发上限', exact: true });
+  const stepTimeout = settingsSection.getByRole('textbox', { name: '单步超时', exact: true });
+  const stall = settingsSection.getByRole('textbox', { name: '停滞／空闲超时', exact: true });
   await expect(limit).toHaveAttribute('readonly', '');
   await expect(limit).toHaveAttribute('placeholder', '未知');
+  for (const field of [limit, stepTimeout, stall]) {
+    await expect(field).toHaveAttribute('readonly', '');
+    await expect(field).toHaveAttribute('placeholder', '未知');
+    await expect(field).toHaveCSS('text-align', 'right');
+    await expect(field).toHaveCSS('padding-right', '0px');
+  }
   await expect(settingsSection.getByText('主机未报告这些设置。', { exact: true })).toBeVisible();
   await expect(settingsSection.getByText('主机未报告此设置。', { exact: true })).toHaveCount(0);
   await expect(secret).toHaveAttribute('type', 'password');

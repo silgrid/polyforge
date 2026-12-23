@@ -617,6 +617,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-number { width: 84px; text-align: right; }
 .pf-settings .pf-set-row-control .pf-inline-input { width: 260px; max-width: 100%; }
 .pf-settings .pf-set-row-control .pf-inline-select { width: 260px; max-width: 100%; }
+.pf-settings .pf-set-row-control .pf-inline[data-readonly] :is(.pf-inline-input, .pf-inline-select) {
+  width: auto;
+  padding-right: 0;
+  text-align: right;
+}
 .pf-settings[data-phone] .pf-set-row-control .pf-inline-input,
 .pf-settings[data-phone] .pf-set-row-control .pf-inline-select { width: 180px; }
 .pf-settings .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 84px; text-align: right; }
