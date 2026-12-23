@@ -64,6 +64,8 @@
 .work-notice-text { min-width: 0; }
 .work-page-head h1 { font-size: calc(21px * var(--pf-ui-scale, 1)); font-weight: 700; line-height: 27px; }
 .work-page-head p { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* The status filter lists every display status: keep its popover inside the window and scrollable on phones. */
+.work-status-filter .checkbox-select-popup { max-width: calc(100vw - 24px); max-height: min(60vh, 560px); overflow: auto; }
 /* The list column's width is the list pages' one value (list-filters.css), so 工单 and 记忆 lists are equally wide. */
 .work-columns { display: grid; grid-template-columns: var(--list-columns); align-items: start; gap: 16px 14px; }
 .work-list-pane, .work-detail { display: grid; gap: 16px; min-width: 0; }
