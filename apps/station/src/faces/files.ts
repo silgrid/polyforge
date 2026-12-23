@@ -188,20 +188,20 @@ export function createPreview(options: PreviewOptions) {
   const open = new Set<{ destroy(): void }>();
 
   /**
-   * The station gate admitted the request: forward it to the port's listener, or answer why not with a page. `framedBy`:
-   * the request came to the preview origin of that host origin.
+   * The station gate admitted the request: forward it to the port's listener, or answer why not with a page. `home`: on
+   * the preview origin, its host origin, which the error pages link to.
    */
-  async function serve(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, framedBy?: URL): Promise<void> {
+  async function serve(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, home?: URL): Promise<void> {
     const named = previewPort(url.pathname);
-    if (!named) return refusePage(res, 400);
+    if (!named) return refusePage(res, 400, home);
     if (!named.slash) {
       res.writeHead(308, { location: `${url.pathname}/${url.search}` }).end();
       return;
     }
     const verdict = await check(named.port);
-    if (!verdict.ok) return portPage(res, named.port, verdict);
+    if (!verdict.ok) return portPage(res, named.port, verdict, home);
     const peer = await connectFirst(verdict.addresses, named.port).catch(() => undefined);
-    if (!peer) return unreachable(res, url, named.port);
+    if (!peer) return unreachable(res, url, named.port, home);
     if (res.destroyed) return void peer.destroy();
     const upstream = request({ createConnection: () => peer, method: req.method, path: url.pathname + url.search,
       headers: forwardHeaders(req, origin, named.port), setHost: false });
@@ -216,7 +216,7 @@ export function createPreview(options: PreviewOptions) {
       res.removeHeader('cache-control');
       res.removeHeader('x-content-type-options');
       res.writeHead(answer.statusCode ?? 502, answer.statusMessage, answerHeaders(answer, named.port, false,
-        framedBy && heldByFrame(req) ? framedBy : undefined));
+        home && heldByFrame(req) ? home : undefined));
       pipeline(answer, res, () => undefined);
     });
     upstream.on('error', () => {
@@ -224,7 +224,7 @@ export function createPreview(options: PreviewOptions) {
       // browser's connection before it reads the 502 page.
       req.unpipe(upstream);
       req.resume();
-      if (!res.headersSent) unreachable(res, url, named.port);
+      if (!res.headersSent) unreachable(res, url, named.port, home);
       else res.destroy();
     });
     req.pipe(upstream);
@@ -271,13 +271,13 @@ export function createPreview(options: PreviewOptions) {
   }
 
   /** The answer to a request the gate refused for its login or its origin: a page the browser shows. */
-  function refusePage(res: ServerResponse, status: 400 | 401 | 403): void {
-    if (status === 401) return page(res, 401, '请先登录主机', ['预览只对已登录主机的浏览器开放。请先打开主机页面登录，再回到这个链接。'], { actions: [{ href: '/app/', text: '打开主机页面' }] });
+  function refusePage(res: ServerResponse, status: 400 | 401 | 403, home?: URL): void {
+    if (status === 401) return page(res, 401, '请先登录主机', ['预览只对已登录主机的浏览器开放。请先打开主机页面登录，再回到这个链接。'], { actions: [{ href: `${home?.origin ?? ''}/app/`, text: '打开主机页面' }] });
     if (status === 403) return page(res, 403, '请求来源不被允许', ['预览链接只能从主机页面打开，或直接输入到地址栏。']);
     return page(res, 400, '预览地址无效', ['预览地址的格式是 /preview/<端口>/，端口是主机里开发服务器监听的端口。']);
   }
 
-  async function portPage(res: ServerResponse, port: number, verdict: Verdict & { ok: false }): Promise<void> {
+  async function portPage(res: ServerResponse, port: number, verdict: Verdict & { ok: false }, home?: URL): Promise<void> {
     if (verdict.reason === 'privileged') return page(res, 403, `端口 ${port} 不能预览`, ['1024 以下的端口不转发。']);
     if (verdict.reason === 'host') return page(res, 403, `端口 ${port} 不能预览`, ['这是主机自身的服务端口。']);
     if (verdict.reason === 'user') return page(res, 403, `端口 ${port} 不能预览`, ['它由另一个用户的进程监听；预览只转发与主机服务同一用户的进程。']);
@@ -285,13 +285,13 @@ export function createPreview(options: PreviewOptions) {
     page(res, 404, `端口 ${port} 上没有服务在监听`, [`在主机里启动开发服务器时把 /preview/${port}/ 设为 base（例如 vite --base /preview/${port}/），再刷新本页。`],
       { reasons: causes, list: { title: others.length ? '主机里正在监听的端口：' : '主机里现在没有可预览的端口。',
         links: others.map(row => ({ href: `/preview/${row.port}/`, text: `${row.port}${row.process ? ` · ${row.process}` : ''}` })) },
-      actions: [{ href: `/preview/${port}/`, text: '重试' }, backHome] });
+      actions: [{ href: `/preview/${port}/`, text: '重试' }, backHome(home)] });
   }
 
   /** 502: the listener is there but does not answer (exited, restarting); the page retries itself every 5 s. */
-  function unreachable(res: ServerResponse, url: URL, port: number): void {
+  function unreachable(res: ServerResponse, url: URL, port: number, home?: URL): void {
     page(res, 502, `连不上端口 ${port} 上的服务`, ['服务可能刚退出或正在重启，本页每 5 秒自动重试。'],
-      { reasons: causes, refresh: 5, actions: [{ href: `${url.pathname}${url.search}`, text: '重试' }, backHome] });
+      { reasons: causes, refresh: 5, actions: [{ href: `${url.pathname}${url.search}`, text: '重试' }, backHome(home)] });
   }
 
   function close(): void {
@@ -432,7 +432,7 @@ type PageParts = {
   refresh?: number;
 };
 
-const backHome: Link = { href: '/app/', text: '返回主机' };
+const backHome = (home?: URL): Link => ({ href: `${home?.origin ?? ''}/app/`, text: '返回主机' });
 const causes = ['服务没有启动或已经退出', '端口不对', '开发服务器没有用 /preview/<端口>/ 作 base', '服务跑在别的网络里（例如另一个容器），主机看不到它'] as const;
 
 // Neutral colours that follow the system's light or dark; the page's 网页 tab draws its own state in the chosen theme
