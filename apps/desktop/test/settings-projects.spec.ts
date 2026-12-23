@@ -27,7 +27,7 @@ const member = (page: Page, name: string) => memberList(page).getByRole('listite
 const roleSelect = (page: Page, name: string) => member(page, name).getByRole('combobox', { name: `${name} 的角色`, exact: true });
 const membersSection = (page: Page) => detail(page).getByRole('region', { name: /^成员（\d+）/ });
 const reposSection = (page: Page) => detail(page).getByRole('region', { name: /^仓库（\d+）/ });
-/** A section's 「?」 help button (S1 SettingRow/SettingsSection). */
+/** A section's 「?」 help button. */
 const sectionNote = (section: Locator) => section.locator('.pf-set-tip-button').first();
 const repoList = (page: Page) => reposSection(page).getByRole('list', { name: '仓库列表', exact: true });
 const repo = (page: Page, name: string) => repoList(page).getByRole('listitem', { name, exact: true });
@@ -239,6 +239,7 @@ test('an old AIHub says it cannot manage projects; a non-serving one says it is 
   // The old AIHub's admin still reads its projects, read-only and by user id.
   await pickProject(page, 'polyforge', 'legacy');
   await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+  await expect(detail(page).locator('.pf-project-readonly')).toHaveCount(0);
   await expect(memberList(page).getByRole('combobox')).toHaveCount(0);
   await expect(member(page, 'usr_me')).toContainText('usr_me · 类型未知');
 });
@@ -1455,6 +1456,41 @@ test('a plain member sees stored chains read-only: no 改回跟随 or delete but
   await expect(build.getByLabel('audit', { exact: true })).toHaveValue('off');
   await expect(build.getByLabel('audit', { exact: true })).toHaveAttribute('readonly', '');
   await expect(build.getByRole('button', { name: '单独设置', exact: true })).toHaveCount(0);
+});
+
+test('deleting a declared param after saving a value clears the field to the lane default', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }], { audit: 'on' })];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, {}, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
+  const audit = build.getByLabel('audit', { exact: true });
+  await expect(audit).toHaveValue('');
+  await expect(audit).toHaveAttribute('placeholder', 'on');
+  await audit.fill('off');
+  await audit.press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: { params: { audit: 'off' } } } } } }, expected_rev: 2 });
+  await build.locator('.pf-set-row').filter({ hasText: 'audit' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: {}, expected_rev: 3 });
+  await expect(audit).toHaveValue('');
+  await expect(audit).toHaveAttribute('placeholder', 'on');
+});
+
+test('a failed param delete shows the error on that row', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }], { audit: 'on' })];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { workflows: { develop: { step: { build: { params: { audit: 'off' } } } } } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
+  const row = build.locator('.pf-set-row').filter({ hasText: 'audit' });
+  await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'polyforge', settings: {}, settings_rev: 5 } });
+  await row.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(row.getByRole('alert')).toHaveText('项目设置已被他人修改，已重新读取，请重试。');
 });
 
 test('project tabs fit 390 under phone styling and .pf-set-link buttons keep a 44px tap target', async ({ page }) => {

@@ -11,7 +11,7 @@ import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineS
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
 import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, useDetailLevel, usePageTab } from '../kit/settings/ui.tsx';
-import { PageBody, SettingBlock, SettingCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
+import { PageBody, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { PROJECT_READONLY_NOTE, projectTabs, ProjectSettingsTab, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
@@ -296,7 +296,7 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
       <SettingRow label="AIHub"><span className="pf-set-value">{hub}</span></SettingRow>
       <SettingRow label="我的角色"><span>{role}</span></SettingRow>
     </SettingsCard>
-    {!project.canManage && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
+    {!project.canManage && !issue && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
     <PageTabs className="pf-projects-tabs" label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />

@@ -187,13 +187,25 @@ function StepCard({ id, stepDef, laneParams, step, canManage, catalogs, saving, 
     for (const key of Object.keys(next) as (keyof StepSettings)[]) if (next[key] === undefined) delete next[key];
     await onChange(Object.keys(next).length ? next : undefined);
   };
+  const [paramErrors, setParamErrors] = useState<Record<string, string>>({});
   const stored = step.params ?? {};
   const declared = laneParams ?? {};
   const names = [...Object.keys(declared), ...Object.keys(stored).filter(name => !Object.hasOwn(declared, name))];
+  const clearParamError = (name: string) => setParamErrors(previous => {
+    if (!(name in previous)) return previous;
+    const next = { ...previous };
+    delete next[name];
+    return next;
+  });
   const changeParam = async (name: string, value: string) => {
     const next = { ...stored };
     if (value === '') delete next[name]; else next[name] = value;
     await change({ params: Object.keys(next).length ? next : undefined });
+  };
+  const deleteParam = async (name: string) => {
+    clearParamError(name);
+    try { await changeParam(name, ''); }
+    catch (failure) { setParamErrors(previous => ({ ...previous, [name]: errorText(failure) })); }
   };
   const showModels = Boolean(stepDef && stepUsesSession?.(stepDef)) || step.models !== undefined;
   const showHuman = stepDef?.run === 'tool:merge' || step.by !== undefined;
@@ -207,12 +219,12 @@ function StepCard({ id, stepDef, laneParams, step, canManage, catalogs, saving, 
       const laneDefault = Object.hasOwn(declared, name) ? declared[name] : undefined;
       const hasStored = Object.hasOwn(stored, name);
       const value = hasStored ? stored[name] ?? '' : '';
-      return <SettingRow key={name} label={<code>{name}</code>}>
+      return <SettingRow key={name} label={<code>{name}</code>} error={paramErrors[name]}>
         <InlineField label={name} layout="bare" value={value}
           placeholder={hasStored && value === '' ? '空值' : laneDefault ?? ''} trim={false} validate={paramProblem}
-          onSave={canManage ? next => changeParam(name, next) : undefined} />
+          onSave={canManage ? next => { clearParamError(name); return changeParam(name, next); } : undefined} />
         {canManage && hasStored && <button type="button" className="pf-set-link" disabled={saving}
-          onClick={() => { void changeParam(name, '').catch(() => undefined); }}>删除</button>}
+          onClick={() => { void deleteParam(name); }}>删除</button>}
       </SettingRow>;
     })}
     <SettingRow label="跳过这一步">
