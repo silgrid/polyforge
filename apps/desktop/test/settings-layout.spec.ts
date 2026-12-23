@@ -123,8 +123,10 @@ test('the menu shows Harness notes, an abnormal AIHub dot and the add rows last;
   const ai = nav(page).getByRole('group', { name: 'AIHub', exact: true });
   await expect(ai.getByRole('button').last()).toHaveText('添加 AIHub');
   await expect(ai.locator('.pf-menu-dot')).toHaveCount(1);
-  await expect(nav(page).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Antigravity', exact: true }))
-    .toContainText('未安装');
+  await expect(ai.locator('.pf-menu-aihub-row').filter({ hasText: 'team' })).toHaveAccessibleDescription('状态异常');
+  const antigravity = nav(page).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Antigravity', exact: true });
+  await expect(antigravity).toContainText('未安装');
+  await expect(antigravity).toHaveAccessibleDescription('未安装');
   await goToSettings(page, '连接');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('button', { name: 'alpha', exact: true })).toHaveCount(0);
   await nav(page).getByRole('button', { name: 'alpha', exact: true }).click();
