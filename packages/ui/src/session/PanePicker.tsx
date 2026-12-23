@@ -12,8 +12,10 @@ type PickerIcon = ComponentType<{ name: 'session' | 'arrow' | 'search' | 'plus' 
  * 「在当前窗格打开会话」's body: a search over the sessions, each row a title of at most two lines over one line of
  * workspace · Harness · status, so a long title grows its own row and never covers the next.
  */
-export function SessionPicker({ rows, removedWorkspaceTitle, describe, status, onOpen, icon: Icon }: {
+export function SessionPicker({ rows, empty = '暂无会话', removedWorkspaceTitle, describe, status, onOpen, icon: Icon }: {
   rows: Session[];
+  /** Why `rows` is empty. */
+  empty?: string;
   removedWorkspaceTitle: string;
   /** Workspace · Harness. */
   describe: (row: Session) => string;
@@ -40,7 +42,7 @@ export function SessionPicker({ rows, removedWorkspaceTitle, describe, status, o
         <h3>{removedWorkspaceTitle}</h3>
         {deleted.map(row)}
       </section>}
-      {!live.length && !deleted.length && <p className="muted">{rows.length ? '没有匹配的会话' : '暂无会话'}</p>}
+      {!live.length && !deleted.length && <p className="muted">{rows.length ? '没有匹配的会话' : empty}</p>}
     </div>
   </div>;
 }

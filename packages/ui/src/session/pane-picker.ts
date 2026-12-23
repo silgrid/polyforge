@@ -1,7 +1,7 @@
 // 「在当前窗格打开会话」's rows (App.tsx): a readable title, a search and the order. The host names a session by its
 // owner's name, else by its first message (up to 160 characters, Markdown and paths included), and sends one `name`
 // for both, so the picker reads every title the same way; the row's tooltip keeps the full text.
-import type { Session } from '@polyforge/contract';
+import type { Session, Workspace } from '@polyforge/contract';
 
 const fence = /^\s*(`{3,}|~{3,}).*$/gm;
 const image = /!\[([^\]]*)\]\([^)]*\)/g;
@@ -36,4 +36,14 @@ export function pickerRows(rows: Session[], term: string, describe: (row: Sessio
   const latest = (row: Session) => row.lastMessageAt ?? Number.MAX_SAFE_INTEGER;
   const sorted = rows.filter(matches).sort((a, b) => latest(b) - latest(a));
   return { live: sorted.filter(row => !row.deletedWorkspace), deleted: sorted.filter(row => row.deletedWorkspace) };
+}
+
+/** The workspaces of this host in use that map a project; a workspace of several projects counts for each. */
+export const projectWorkspaces = (workspaces: readonly Workspace[], { profile, project }: { profile: string; project: string }) =>
+  workspaces.filter(row => !row.disabled && row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
+
+/** `text` after what a message box holds, a blank line between; a box that ends with it already stays as it is. */
+export function draftWith(draft: string, text: string): string {
+  if (draft.trimEnd().endsWith(text)) return draft;
+  return draft + (!draft || draft.endsWith('\n\n') ? '' : draft.endsWith('\n') ? '\n' : '\n\n') + text;
 }

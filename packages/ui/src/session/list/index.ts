@@ -3,9 +3,9 @@
 // through the callbacks it is given.
 import { useEffect, useRef, useState } from 'react';
 import type { Dispatch } from 'react';
-import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, Transport } from '@polyforge/contract';
+import type { Connection, Harness, HarnessPicks, Session, SessionList, SubagentWorktreeState, Transport } from '@polyforge/contract';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
-import { call, placeError } from '@polyforge/ui/kit/browser';
+import { call, invalidateSessionOptions, placeError } from '@polyforge/ui/kit/browser';
 import { usePoll } from '@polyforge/ui/kit/browser';
 import { toast, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { ForkAttempt } from '@polyforge/ui/session/pane';
@@ -236,17 +236,19 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
   /**
    * Starts a session of `harness` in `cwd`. The workstation creates a session when asked (POST /api/agent/new), so its
    * first message can only go to that session's Harness. The next session can start once this one is placed; the list
-   * is read again when `run`'s follow-up (which never throws) is done.
+   * is read again when `run`'s follow-up (which never throws) is done. `picks`: its model and Effort, set once it is
+   * placed; a refusal leaves the session on the Harness's defaults.
    */
-  async function startSession(cwd: string, harness: Harness, run: (row: Session, key: string) => void | Promise<void>) {
+  async function startSession(cwd: string, harness: Harness, run: (row: Session, key: string) => void | Promise<void>, picks: HarnessPicks = {}) {
     if (!connection || createInFlight.current) return;
     const key = connection.key;
     const attempt = Symbol();
     createInFlight.current = attempt;
     setCreating(true);
     let followUp: void | Promise<void>;
+    let row: Session;
     try {
-      const row = { ...await call(transport, 'create', { key, cwd, harness }), title: cwd === root ? '新对话' : '新会话' };
+      row = { ...await call(transport, 'create', { key, cwd, harness }), title: cwd === root ? '新对话' : '新会话' };
       if (currentConnectionKey.current !== key) return;
       setCreated(current => [row, ...current]);
       followUp = run(row, key);
@@ -261,6 +263,17 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
       }
     }
     await followUp;
+    if (picks.model) {
+      try {
+        // The host changes one of them at a time.
+        await call(transport, 'configureHarness', { key, id: row.id, change: { model: picks.model } });
+        if (picks.effort) await call(transport, 'configureHarness', { key, id: row.id, change: { effort: picks.effort } });
+      } catch (error) {
+        if (currentConnectionKey.current === key) toast(`没能设置新会话的模型，可以在输入框下面自己选：${errorText(error)}`, { tone: 'error' });
+      }
+      // Its open pane reads the picks again.
+      invalidateSessionOptions();
+    }
     if (currentConnectionKey.current === key) void refresh(key);
   }
 

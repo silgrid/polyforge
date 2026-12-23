@@ -1,9 +1,9 @@
-import { canonicalAgentAddress, modelRef, parseAddress, socket, toolOps, type LaneHeader, type Operation } from '@polyforge/contract';
+import { candidatePicks, canonicalAgentAddress, modelRef, parseAddress, socket, toolOps, type LaneHeader, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import { readPiModels } from '@polyforge/settings';
-import { candidatePicks, jobTicket, ownerPaused, ownerReply, readArtifact, remoteWatch, snapshot, toolCall,
+import { jobTicket, ownerPaused, ownerReply, readArtifact, remoteWatch, snapshot, toolCall,
   transcript, type Connection } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import { agyStepRefusal } from '@polyforge/session/service';

@@ -7,8 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { topics } from '@polyforge/events';
-import { socket } from '@polyforge/contract';
-import { Guard, memberMailboxPort, candidatePicks, productionSteps, runTools } from '@polyforge/execution';
+import { candidatePicks, socket } from '@polyforge/contract';
+import { Guard, memberMailboxPort, productionSteps, runTools } from '@polyforge/execution';
 import { createAcpAdapter, DeliveryRefused, type Adapter, type TurnLimits } from '@polyforge/session/service';
 import { PfError } from '@polyforge/kernel';
 import { owner, stationServices } from '../../src/services.ts';
@@ -949,7 +949,7 @@ test('a letter to butler sent through the station follows the ticket it names, a
   const res = { status: 0, writeHead(status: number) { res.status = status; return res; }, setHeader() {}, end() {} };
   await signedIn(pages)(req as never, res as never, new URL('https://host.test/api/inbox/ack'), { token: 't', verify() {}, origin: new URL('https://host.test') });
   assert.deepEqual([res.status, (await inbox()).some(message => message.id === report.id)], [200, false], 'the page marks a letter read');
-  await assert.rejects(send(person, {}, 'wi_ended'), { detail: '这张票没在跑，请在会话里问' });
+  await assert.rejects(send(person, {}, 'wi_ended'), { detail: '这张票没在跑，请用「开聊」' });
 
   const to = `agent:${w.guard.members('wi1').butler}@localhost`;
   await w.guard.apply('wi1', { kind: 'decision', action: 'fail', why: 'over' }, w.guard.get('wi1'));
