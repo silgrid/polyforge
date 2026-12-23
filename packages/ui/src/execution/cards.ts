@@ -18,6 +18,23 @@ export type CardsRead = {
 
 export type CardProject = { profile: string; project: string };
 
+/** The ticket 「开聊」 and 「再聊聊」 are about, as its card has it. */
+export type TicketChatTarget = Pick<CardRow, 'profile' | 'project' | 'workspace'> & { wi: string; slug: string };
+/** Opens the session choice for a ticket's talk; the shell owns everything after the click, its failures included. */
+export type OpenTicketChat = (ticket: TicketChatTarget) => void;
+
+/**
+ * The run panel's cards while it has no 队列 tab: a ticket to confirm and a failed start wait for you, a submitted one is
+ * 排队中, and drafts, ready tickets and those without a workflow do not show.
+ */
+export function withoutQueueTab(reply: CardsReply): CardsReply {
+  return { ...reply, cards: reply.cards && reply.cards.flatMap((row): CardRow[] => {
+    if (row.group !== 'queue') return [row];
+    if (row.status === 'draft' || row.status === 'ready' || row.noWorkflow) return [];
+    return [{ ...row, group: row.status === 'queued' ? 'queued' : 'waiting' }];
+  }) };
+}
+
 /**
  * Reads the host's cards while connected and subscribes to every change that may rewrite them: the host, each
  * project's work items and the owner's mailbox. Other changes (another machine's, an analysis finishing) are read on the
@@ -49,7 +66,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
           try {
             const result = await call(latest.current.transport, 'jobs', { key });
             if (currentKey.current !== key || generation.current !== current) return;
-            setReply(result);
+            setReply(withoutQueueTab(result));
             setCallError(undefined);
             setLoading(false);
           } catch (error) {

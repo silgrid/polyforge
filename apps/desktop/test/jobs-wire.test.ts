@@ -144,15 +144,24 @@ test('cards and watch carry the running step, in-flight model and context usage'
 
 test('cards keep the queued waiting marker and drop an unknown one', () => {
   for (const waiting of ['taking', 'waiting'] as const) {
-    assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queued', waiting }], failures: [] }).cards,
-      [{ ...card('lab'), status: 'queued', group: 'queued', waiting }]);
+    assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queue', waiting }], failures: [] }).cards,
+      [{ ...card('lab'), status: 'queued', group: 'queue', waiting }]);
   }
-  assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queued', waiting: 'later' }], failures: [] }).cards, []);
+  assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queue', waiting: 'later' }], failures: [] }).cards, []);
   assert.deepEqual(jobList({ cards: [{ ...card('lab'), reason: '引擎出错' }], failures: [] }).cards,
     [{ ...card('lab'), reason: '引擎出错' }]);
   for (const retry of ['submit', 'butler', 'other']) {
     assert.deepEqual(jobList({ cards: [{ ...card('lab'), retry }], failures: [] }).cards, [{ ...card('lab'), ...(retry !== 'other' && { retry }) }]);
   }
+});
+
+test('queue cards carry their facts, an unreadable one is dropped; the lists with more tickets are named', () => {
+  const facts = { priority: 'high', createdAt: at, waitingFor: ['work#2'], butlerMade: true, brief: { what: '做', why: '因', after: '后' }, verdict: 'pass',
+    approval: true, noWorkflow: true };
+  const queued = { ...card('lab'), status: 'draft', group: 'queue' }, truncated = [{ profile: 'lab', project: 'work', status: 'draft' }];
+  assert.deepEqual(jobList({ cards: [{ ...queued, ...facts }], failures: [], truncated }), { cards: [{ ...queued, ...facts }], failures: [], truncated });
+  assert.deepEqual(jobList({ cards: [{ ...queued, priority: 'soon', createdAt: 'x', waitingFor: [7], butlerMade: 1, brief: { what: '做' }, verdict: 'maybe',
+    approval: 'yes', noWorkflow: 0 }], failures: [], truncated: [{ profile: 'lab', project: 'work', status: 'running' }] }), { cards: [queued], failures: [] });
 });
 
 test('candidates parse the way pf does: a trailing word of the harness effort set is the effort', () => {

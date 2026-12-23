@@ -2,7 +2,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
   emptyLocalCardFacts, deriveCardStatus, deriveWorkItemStatus, displayStatusReads, workItemDisplayStatuses,
-  type CardStatusFacts, type ContextUsage, type LocalCardFacts, type PrepAction, type Service, type SubmitReply, type SubmitStage,
+  type CardRow, type CardsTruncated, type CardStatusFacts, type ContextUsage, type LocalCardFacts, type PrepAction, type Service, type SubmitReply, type SubmitStage,
   type WorkItemDisplayStatus } from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
@@ -10,7 +10,7 @@ import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pai
 import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
-import { briefOf, parkedPredecessors, releasePlanOf, renderGateSection, ticketReviewOf } from '../../contract/index.ts';
+import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePlanOf, renderGateSection, ticketReviewOf } from '../../contract/index.ts';
 import { errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { fileAnalysisConfirm, fileCreate, fileReadyExempt } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
@@ -290,6 +290,17 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
     ...(parked.length ? { blockerParked: parked } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
+
+/** A row the cards read: also its priority, the unfinished tickets it waits for and the slugs it shows after. */
+function cardWorkRow(value: unknown, pair: Scoped) {
+  const item = workRow(value, pair), row = record(value);
+  if (!item || !row) return;
+  const priority = line(row.priority, 64), waiting = waitingFor(row.waiting_for).map(blocker => blocker.slug);
+  // The AIHub names the blockers of a ready ticket only: one waiting on a person has them in its body.
+  const after = item.status === wistatus.StatusNeedsOwner && typeof row.content === 'string' ? afterDependenciesOf(row.content, pair.project) : waiting;
+  return { ...item, ...(priority ? { priority: priority as CardRow['priority'] } : {}), waiting, after };
+}
+type CardWorkRow = NonNullable<ReturnType<typeof cardWorkRow>>;
 
 /** A row of a paged list: its creation time is its place in the AIHub's order. */
 type ListedRow = WorkRow & { createdAt: string };
@@ -684,7 +695,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const items = raw?.items === null && raw.total === 0 ? [] : raw?.items;
     const next = raw?.next_cursor;
     if (Array.isArray(items) && (next === '' || matches(next, pfCursor))) {
-      return { rows: projectRows(items, value => workRow(value, pair)), next };
+      return { items, next };
     }
     return { failure: readFailure(pairName(pair), '读取工单队列', 'queue', pair, listTimeoutMs, result,
       Array.isArray(items) ? '翻页游标（next_cursor）' : '工单列表（items）') };
@@ -702,7 +713,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     for (let reads = 0; reads < pageReads && rows.length < pageSize; reads++) {
       const page = await summaryPage(list.pair, list.status, pageSize, after, verify);
       if (page.failure) return { failure: page.failure };
-      let listed = page.rows.filter((row): row is ListedRow => row.createdAt !== undefined);
+      let listed = projectRows(page.items, value => workRow(value, list.pair)).filter((row): row is ListedRow => row.createdAt !== undefined);
       if (skip) {
         // The rows up to the last one shown: by its position in pf's page, or by the order itself once it left the
         // list. Rows that entered the list before it can push it past this page: then the skip goes on to the next.
@@ -893,17 +904,17 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
-  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string },
+  function cardFactsFor(item: { id: string; status: string; project: string; version?: string },
     facts: LocalCardFacts): CardStatusFacts {
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
     const run = facts.runs.find(same), manual = facts.manual.find(same);
     const submitted = facts.submitted.find(same);
     const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
-      ownerPaused: run.ownerPaused, ...(run.parkWhy ? { parkWhy: run.parkWhy } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
+      ownerPaused: run.ownerPaused, ...(run.stuck ? { stuck: true } : {}), ...(run.parkWhy ? { parkWhy: run.parkWhy } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
       ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.butler ? { butler: run.butler } : {}) };
     return {
-      aiStatus: item.status, versionTicket: Boolean(item.version), hasWorkflow: Boolean(item.bundle_name),
+      aiStatus: item.status, versionTicket: Boolean(item.version),
       submitted, hasQuestion: facts.questions.includes(item.id),
       ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
       ...(runFacts ? { run: runFacts } : {}),
@@ -954,27 +965,29 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       if (allFailures.length) failureReport(allFailures, jobsUnavailable);
       return { cards: null, error: jobsUnavailable, failures: [...failures.values()] };
     }
-    const rowByKey = new Map<string, WorkRow>();
+    const rowByKey = new Map<string, CardWorkRow>(), truncated: CardsTruncated[] = [];
     const pairPages = await mapLimited(pairs, pairConcurrency, async pair => {
       const hasLocal = factsList.some(facts => facts.runs.some(run => run.project === pair.project)
         || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project));
       const read = await Promise.all([
         summaryPage(pair, wistatus.StatusNeedsOwner, wideLimit, '', verify),
-        summaryPage(pair, wistatus.StatusParked, wideLimit, '', verify, false),
-        ...(hasLocal ? ['draft', 'ready', 'running', 'paused', 'wrapping'].map(status =>
-          summaryPage(pair, status, wideLimit, '', verify, false)) : []),
+        ...['parked', 'draft', 'ready', ...(hasLocal ? ['running', 'paused', 'wrapping'] : [])].map(async status => {
+          const page = await summaryPage(pair, status, wideLimit, '', verify, false);
+          if (page.next && (status === 'draft' || status === 'ready')) truncated.push({ profile: pair.profile, project: pair.project, status });
+          return page;
+        }),
       ]);
       return { pair, read };
     });
     for (const { pair, read } of pairPages) {
       for (const page of read) {
         if (page.failure) { addFailure(pair.profile, pair.project, page.failure); continue; }
-        for (const item of page.rows) if (!rowByKey.has(`${item.profile}\n${item.id}`)) rowByKey.set(`${item.profile}\n${item.id}`, item);
+        for (const item of projectRows(page.items, value => cardWorkRow(value, pair))) if (!rowByKey.has(`${item.profile}\n${item.id}`)) rowByKey.set(`${item.profile}\n${item.id}`, item);
       }
     }
     type CardTask = NonNullable<ReturnType<typeof taskRow>>;
     const taskRowsByCell: CardTask[][] = taskLists.map(list => (list.rows ?? []).filter((row): row is CardTask => row !== undefined));
-    const out: Data[] = [];
+    const out: CardRow[] = [];
     cells.forEach((cell, index) => {
       if (failedCells.has(index)) return;
       const facts = factsList[index], jobs = new Map((actives[index].jobs ?? []).map(job => [job.id, job]));
@@ -986,24 +999,29 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       for (const run of facts.runs) add(run.wi, run.project, run.slug);
       for (const row of facts.manual) add(row.wi, row.project, row.slug);
       for (const row of facts.submitted) add(row.wi, row.project, row.slug);
-      for (const row of rowByKey.values()) if (row.profile === cell.profile && (row.status === wistatus.StatusNeedsOwner || row.status === wistatus.StatusParked)) add(row.id, row.project, row.slug);
+      for (const row of rowByKey.values()) if (row.profile === cell.profile) add(row.id, row.project, row.slug);
       for (const { wi, project, slug } of candidates) {
         const row = rowByKey.get(`${cell.profile}\n${wi}`);
         const run = facts.runs.find(entry => entry.wi === wi && entry.project === project);
-        const manual = facts.manual.find(entry => entry.wi === wi && entry.project === project);
         const submitted = facts.submitted.find(entry => entry.wi === wi && entry.project === project);
-        if (!row && !run && !manual && !submitted) continue;
-        if (row && row.status !== wistatus.StatusNeedsOwner && row.status !== wistatus.StatusParked && !run && !manual && !submitted) continue;
         const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts));
         if (!state) continue;
         const job = jobs.get(wi);
-        const step = job?.currentStep ?? (run && !run.returnedToDraft && state.status !== 'queued' ? run.step : undefined);
+        const step = job?.currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
         const waiting = state.status === 'queued' && submitted ? (submitted.waiting ? 'waiting' : 'taking') : undefined;
         out.push({
           key: `wi:${cell.profile}:${wi}`, wi, profile: cell.profile, workspace: workspaceOf.get(`${cell.profile}\n${project}`) ?? cell.cwd,
           project, ...(row?.slug || slug ? { slug: row?.slug ?? slug } : {}), ...(row?.goal ? { goal: row.goal } : {}),
           status: state.status, group: state.group, ...(state.reason ? { reason: state.reason } : {}), ...(state.retry ? { retry: state.retry } : {}), ...(waiting ? { waiting } : {}),
           ...(step ? { step } : {}), ...(job?.model ? { model: job.model } : {}), ...(job?.context ? { context: job.context } : {}),
+          ...(state.group === 'queue' && row ? {
+            ...(row.priority ? { priority: row.priority } : {}), ...(row.createdAt ? { createdAt: row.createdAt } : {}),
+            ...(row.waiting.length ? { waitingFor: row.waiting } : {}), ...(row.source === wistatus.SourceButler ? { butlerMade: true } : {}),
+            ...(row.brief ? { brief: row.brief } : {}), ...(row.review ? { verdict: row.review.verdict } : {}),
+            // A summary row lacks the attrs this is read from, and only this status asks for it.
+            ...(row.approval && row.status === wistatus.StatusNeedsOwner ? { approval: true } : {}),
+            ...((state.status === 'awaiting_analysis' || state.status === 'ready') && !row.bundle_name ? { noWorkflow: true } : {}),
+          } : {}),
         });
       }
       for (const task of taskRowsByCell[index]) {
@@ -1016,7 +1034,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       }
     });
     if (allFailures.length) failureReport(allFailures, jobsUnavailable);
-    return { cards: out, failures: [...failures.values()] };
+    const queue = queueOrder(out.filter(card => card.group === 'queue'), card => {
+      const row = rowByKey.get(`${card.profile}\n${card.wi}`), named = (slug: string) => `${card.profile}\n${slug}`;
+      return { status: card.status, slug: named(card.slug ?? ''), priority: row?.priority ?? '', createdAt: row?.createdAt ?? '', after: (row?.after ?? []).map(named) };
+    });
+    return { cards: [...out.filter(card => card.group !== 'queue'), ...queue], failures: [...failures.values()], ...(truncated.length ? { truncated } : {}) };
   }
 
   /** The cards build in flight is shared within jobsShareMs, so a panel and the top bar do not read twice. */

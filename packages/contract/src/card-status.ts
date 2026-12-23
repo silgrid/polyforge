@@ -1,21 +1,29 @@
-export type CardGroupValue = 'waiting' | 'running' | 'queued';
+export type CardGroupValue = 'waiting' | 'running' | 'queued' | 'queue';
 export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_analysis' | 'parked' | 'running' | 'butler_starting'
-  | 'wrapping' | 'paused' | 'queued';
-export type WorkItemDisplayStatus = CardStatusValue | 'draft' | 'awaiting_release' | 'ready' | 'done' | 'canceled' | 'failed';
+  | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
+export type WorkItemDisplayStatus = CardStatusValue | 'awaiting_release' | 'done' | 'canceled' | 'failed';
 export const cardGroups = [
   { value: 'waiting', label: '等你处理' }, { value: 'running', label: '运行中' }, { value: 'queued', label: '排队中' },
+  { value: 'queue', label: '队列' },
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
 export const cardStatuses = [
   { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'stuck', label: '停票等你', group: 'waiting' },
-  { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'awaiting_analysis', label: '等你确认', group: 'waiting' },
+  { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'awaiting_analysis', label: '等你确认', group: 'queue' },
   { value: 'parked', label: '出错搁置', group: 'waiting' }, { value: 'running', label: '运行中', group: 'running' },
   { value: 'butler_starting', label: '票管家启动中', group: 'running' },
   { value: 'wrapping', label: '收尾中', group: 'running' }, { value: 'paused', label: '已暂停', group: 'running' },
-  { value: 'queued', label: '排队中', group: 'queued' },
+  { value: 'start_failed', label: '没跑起来', group: 'queue' }, { value: 'queued', label: '排队中', group: 'queue' },
+  { value: 'ready', label: '就绪', group: 'queue' }, { value: 'draft', label: '草稿', group: 'queue' },
 ] as const satisfies readonly { value: CardStatusValue; label: string; group: CardGroupValue }[];
+/** The 队列 group's sections in the order they show, each with the statuses it holds. */
+export const queueSections = [
+  { value: 'line', label: '排队中', statuses: ['start_failed', 'queued', 'ready'] },
+  { value: 'confirm', label: '等你确认', statuses: ['awaiting_analysis'] },
+  { value: 'draft', label: '草稿', statuses: ['draft'] },
+] as const satisfies readonly { value: string; label: string; statuses: readonly CardStatusValue[] }[];
 export const workItemDisplayStatuses = [
-  ...cardStatuses.map(row => ({ value: row.value, label: row.label })),
-  { value: 'ready', label: '就绪' }, { value: 'awaiting_release', label: '等确认发布' }, { value: 'draft', label: '草稿' },
+  ...cardStatuses.filter(row => row.value !== 'draft').map(row => ({ value: row.value, label: row.label })),
+  { value: 'awaiting_release', label: '等确认发布' }, { value: 'draft', label: '草稿' },
   { value: 'done', label: '已完成' }, { value: 'canceled', label: '已取消' }, { value: 'failed', label: '失败' },
 ] as const satisfies readonly { value: WorkItemDisplayStatus; label: string }[];
 /** The AIHub statuses each display filter reads before the host filters the page by display status. */
@@ -24,7 +32,7 @@ export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly
   stuck: ['running', 'paused', 'parked', 'wrapping'], butler_down: ['running', 'paused', 'wrapping'],
   butler_starting: ['running', 'paused', 'wrapping'],
   running: ['running', 'wrapping'], awaiting_analysis: ['needs_owner'], awaiting_release: ['needs_owner'],
-  queued: ['ready'], ready: ['ready'], parked: ['parked', 'ready', 'running', 'paused'], wrapping: ['wrapping'], draft: ['draft'],
+  queued: ['ready'], ready: ['ready'], parked: ['parked', 'running', 'paused'], start_failed: ['ready', 'running', 'needs_owner'], wrapping: ['wrapping'], draft: ['draft'],
   done: ['done'], canceled: ['canceled'], failed: ['failed'],
 };
 /** Facts the host knows about one ticket; absent fields mean the host has no such record. */
@@ -49,7 +57,7 @@ export type LocalCardFacts = {
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
-  aiStatus?: string; versionTicket?: boolean; hasWorkflow?: boolean; submitted?: Pick<LocalSubmittedFacts, 'reason' | 'failed'>;
+  aiStatus?: string; versionTicket?: boolean; submitted?: Pick<LocalSubmittedFacts, 'reason' | 'failed'>;
   hasQuestion?: boolean; manualState?: 'executing' | 'paused';
   run?: Omit<LocalRunFacts, 'wi' | 'project' | 'slug' | 'step'>;
 };
@@ -88,9 +96,10 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   }
   if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
-  if (facts.submitted?.failed) return { status: 'parked', group: 'waiting', reason: `没跑起来：${facts.submitted.failed}`, retry: 'submit' };
-  if (facts.submitted) return { status: 'queued', group: 'queued', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
-  if (facts.aiStatus === 'needs_owner' && facts.hasWorkflow && !facts.versionTicket) return { status: 'awaiting_analysis', group: 'waiting' };
+  if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
+  if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
+  if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue' };
+  if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue' };
   if (facts.aiStatus === 'parked' && !local) return { status: 'parked', group: 'waiting' };
   return undefined;
 }
@@ -102,7 +111,7 @@ export function deriveWorkItemStatus(facts: CardStatusFacts): WorkItemDisplaySta
   }
   switch (facts.aiStatus) {
     case 'draft': return 'draft';
-    case 'needs_owner': return facts.versionTicket ? 'awaiting_release' : 'awaiting_analysis';
+    case 'needs_owner': return 'awaiting_release';
     case 'ready': case 'running': case 'paused': case 'parked': case 'wrapping': case 'done': case 'canceled': case 'failed':
       return facts.aiStatus;
     default: return 'draft';
