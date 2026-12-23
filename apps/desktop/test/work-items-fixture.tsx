@@ -1,7 +1,7 @@
 import { useState, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PageTransport } from '@polyforge/ui/kit/requests';
-import { RunPane, useButlers, useCards } from '@polyforge/ui/execution';
+import { RunPane, runAsks, useButlers, useCards } from '@polyforge/ui/execution';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
@@ -50,12 +50,11 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
   const cards = useCards(transport, connectionKey, open, [{ profile: 'public', project: 'polyforge' }, { profile: 'lab', project: 'sandbox' }]);
   const models = useDispatchModels('fixture');
   const renderStep = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />;
-  const renderButlerPast = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="管家会话记录" showLocation={false} />;
   const ticketButler = {
     transport, connectionKey: connection.key,
-    renderSession: (session: ContractSession, { beforeComposer }: { beforeComposer: React.ReactNode }) => <SessionPanel transport={transport}
+    renderSession: (session: ContractSession, { beforeComposer, onAnswer }: { beforeComposer: React.ReactNode; onAnswer?: (text: string) => Promise<void> }) => <SessionPanel transport={transport}
       connection={connection} sessionId={session.id} session={session} record={session.archived}
-      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer} />,
+      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer} onAnswer={onAnswer} />,
   };
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
@@ -65,13 +64,14 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
       <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)}
         decide={decide} lanes={availableLanes} projectSettings={projectSettings} catalogs={models?.catalogs}
         runView={(item, workspace) => <WorkExecution item={{ id: item.id, profile: item.profile, project: item.project, workspace }}
-          models={models} phone={false} renderStep={renderStep} ticketButler={ticketButler} />} /></div>
+          models={models} phone={false} renderStep={renderStep} ticketButler={ticketButler}
+          asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
+          onAnswered={() => { butlers.reload(); cards.reload(); }} />} /></div>
       <div className="shell-panel-slot">
-        <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
+        <RunPane connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
           catalogs={models?.catalogs} useSettings={target => useJobRunSettings(target, models)} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
-          cards={cards} butlers={butlers} renderButler={session => <p>{session.title}</p>}
-          renderStep={renderStep} renderButlerPast={renderButlerPast}
+          cards={cards} butlers={butlers} renderStep={renderStep}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
           closeIcon={<Icon name="back" />} />
       </div>

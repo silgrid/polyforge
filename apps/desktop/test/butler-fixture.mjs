@@ -12,19 +12,17 @@ export function butlerDefaults() {
   return {
     handoverThreshold: 600_000,
     rows: [
-      { cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-polyforge', harness: 'claude', model: 'claude-opus-5-5',
-        generation: 3, context: { used: 312_000, threshold: 600_000 }, lastHandoverAt: minutes(-58),
+      { cell: 'default', project: 'polyforge',
         ticket: { wi: 'wi_run473', cell: 'default', project: 'polyforge', state: 'running', generation: 1,
           sessionId: 'ticket-butler-473', harness: 'claude', model: 'claude-opus-5-5', cwd: '/fixture/work' },
-        messages: ['#437 已合入，已领取 #473（执行人是你，主主机是本机）。'],
         pending: [
           { id: 'q1', at: minutes(-8), slug: 'polyforge#475', step: 'build', title: '新动词叫 pf ops pull 还是并进 pf ops auto？',
             body: '步骤搁置并留言：方案里两种写法都提过。我的建议：用 pf ops pull。',
             options: [{ id: 'pull', label: 'pf ops pull', recommended: true }, { id: 'auto', label: '并进 pf ops auto' }] },
-          { id: 'q2', at: minutes(5), title: 'pi:glm-5.3 连续 3 次「额度不足」', body: '引擎已换到下一个候选并在等待重试。',
+          { id: 'q2', at: minutes(5), slug: 'polyforge#478', title: 'pi:glm-5.3 连续 3 次「额度不足」', body: '引擎已换到下一个候选并在等待重试。',
             options: [] },
         ] },
-      { cell: 'default', project: 'sandbox', state: 'no-model', reason: '项目的模型链里没有可用的模型', generation: 0, pending: [] },
+      { cell: 'default', project: 'sandbox', pending: [] },
     ],
     cards: [
       { key: 'wi:default:wi_run473', wi: 'wi_run473', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
@@ -52,10 +50,8 @@ export function butlerDefaults() {
         content: '# 删掉旧的任务页\n\n## 分析\n\n- 改 3 个文件，只动页面。\n- 建议：任务页的分析卡片挪进运行态。\n\n## 验收\n\n- 页面里没有旧入口。',
         review: { verdict: 'pass', text: '结论：通过\n\n审查方式：子代理\n\n- 旧入口直接删，不留跳转。' } },
     ],
-    handbook: { memory: { text: '# polyforge 项目手册\n发版前先过集成批次。', updatedAt: minutes(-120) },
-      ticketMemory: { text: '# polyforge 票管家项目手册\n清理台账前先确认。', updatedAt: minutes(-90) },
+    handbook: { ticketMemory: { text: '# polyforge 票管家项目手册\n清理台账前先确认。', updatedAt: minutes(-90) },
       common: { text: '# 通用手册\n需要人裁决的事一律问人。', modified: false, factoryUpdated: false },
-      project: { text: '# 项目管家手册\n按车道照看项目。', modified: false, factoryUpdated: false },
       ticket: { text: '# 票管家手册\n按本票车道推进。', modified: false, factoryUpdated: false } },
     runs: {
       wi_run473: {
@@ -90,28 +86,24 @@ export function createButler(options, sessions) {
     context:[assistant('上一轮审查提出了 3 个阻断问题。')], running:false });
   const messages = state.rows.flatMap(row => row.pending.map(item => ({ ...item, hub:row.cell, project:row.project,
     from:`butler:${row.cell}/${row.project}`, text:item.title, ref:{wi:item.slug, step:item.step}, read:false })));
-  const factory = Object.fromEntries(['common', 'project', 'ticket'].map(part => [part, state.handbook[part].text]));
+  const factory = Object.fromEntries(['common', 'ticket'].map(part => [part, state.handbook[part].text]));
   const writes = [];
   for (const row of state.rows) {
     const now = Date.now();
-    if (row.sessionId) {
-      sessions.set(row.sessionId, { id: row.sessionId, kind: 'butler', harness: row.harness ?? 'pi', cwd: '/fixture/work',
-        context: [user('开场：读手册，起盯事件脚本。'), ...(row.messages ?? []).map(assistant)], running: false, lastMessageAt: now, counted: 0,
-        seenAt: now, archived: false, ...(usage[row.sessionId] ? { contextUsage: usage[row.sessionId], usageStats: { model: 'fixture' } } : {}) });
-    }
     if (row.ticket?.sessionId) {
       sessions.set(row.ticket.sessionId, { id: row.ticket.sessionId, kind: 'butler', harness: row.ticket.harness ?? 'pi', cwd: row.ticket.cwd ?? '/fixture/work',
         context: [user('开场：读项目手册，接手这张票。'), assistant('票管家正在推进。')], running: false, lastMessageAt: now, counted: 0,
         seenAt: now, archived: false, ...(usage[row.ticket.sessionId] ? { contextUsage: usage[row.ticket.sessionId], usageStats: { model: 'fixture' } } : {}) });
     }
-    for (const item of row.sessions ?? []) {
-      if (sessions.has(item.sessionId)) continue;
-      sessions.set(item.sessionId, { id: item.sessionId, kind: 'butler', harness: item.harness ?? 'pi', cwd: '/fixture/work',
-        context: [user('开场：读手册，起盯事件脚本。'), assistant(`第 ${item.generation} 个会话的记录`)], running: false, lastMessageAt: now, counted: 0,
-        seenAt: now, archived: true });
-    }
   }
-  const view = ({ messages, ...row }) => ({ cwd: '/fixture/work', ...row });
+  const view = row => ({ cwd: '/fixture/work', ...row });
+  /** The ticket goes on: its card and its run leave the owner. */
+  function goOn(ref) {
+    const card = state.cards.find(item => item.slug === ref || item.wi === ref);
+    if (card?.group === 'waiting') { card.status = 'running'; card.group = 'running'; delete card.reason; delete card.retry; }
+    const run = state.runs?.[card?.wi ?? ref]?.run;
+    if (run?.awaiting === 'owner') Object.assign(run, { status: 'active', awaiting: 'butler' });
+  }
   const send = (response, value, status = 200) => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(value));
@@ -134,11 +126,12 @@ export function createButler(options, sessions) {
     }
     if (pathname === '/api/inbox/ack' && method === 'POST') {
       const question = messages.find(m => m.id === input.id);
-      if (!question) return send(response, {error:'unknown question'}, 404);
-      question.read = true;
-      const slug = question.ref?.wi;
-      const card = slug && state.cards.find(item => item.slug === slug || item.wi === slug);
-      if (card && card.group === 'waiting') { card.status = 'running'; card.group = 'running'; delete card.reason; }
+      // Without a question, the id of a ticket that waits for its owner takes the words.
+      const waiting = !question && input.reply !== undefined && state.runs?.[input.id]?.run;
+      if (waiting && waiting.awaiting !== 'owner') return send(response, { error: '这张票没在等你，没有发出' }, 409);
+      if (!question && !waiting) return send(response, {error:'unknown question'}, 404);
+      if (question) question.read = true;
+      goOn(question ? question.ref.wi : input.id);
       writes.push({action:'ack', ...input});
       return send(response, {ok:true});
     }
@@ -148,6 +141,7 @@ export function createButler(options, sessions) {
       if (found && found.hub === searchParams.get('hub') && found.project === searchParams.get('project')) {
         return send(response, { run: found.run, ledger: found.ledger });
       }
+      return send(response, { error: `Run not open: ${wi}` }, 404);
     }
     if (pathname === '/api/polyforge/override') {
       const wi = method === 'GET' ? searchParams.get('wi') : input?.wi;
@@ -174,6 +168,11 @@ export function createButler(options, sessions) {
     if (analyzed && method === 'GET') return send(response, { item: analyzed });
     if (pathname === '/api/polyforge/prep' && method === 'POST') {
       writes.push({ prep: input });
+      const failed = state.cards.find(card => card.wi === input?.wi && card.retry === 'submit');
+      if (failed) {
+        Object.assign(failed, { status: 'queued', group: 'queued', waiting: 'taking', retry: undefined, reason: undefined });
+        return send(response, { ok: true, action: 'submit', state: 'claimed' });
+      }
       const row = state.analyses.find(item => item.id === input?.wi);
       if (!row) return send(response, { ok: false, outcome: 'refused', stage: 'before_ready', error: '工单不在等你确认。' }, 409);
       row.status = 'ready';
@@ -198,7 +197,7 @@ export function createButler(options, sessions) {
     if (pathname === '/api/butler/handbook') {
       if (method === 'PUT') {
         writes.push({ handbook: input });
-        if (input.part === 'memory' || input.part === 'ticketMemory') Object.assign(state.handbook[input.part], { text: input.text, updatedAt: new Date().toISOString() });
+        if (input.part === 'ticketMemory') Object.assign(state.handbook[input.part], { text: input.text, updatedAt: new Date().toISOString() });
         else Object.assign(state.handbook[input.part], { text: input.text, modified: input.text !== factory[input.part] });
       }
       return send(response, state.handbook);
@@ -211,11 +210,10 @@ export function createButler(options, sessions) {
     const row = state.rows.find(item => item.cell === cell && item.project === project);
     if (!row || method !== 'POST') return send(response, { error: 'Not found.' }, 404);
     writes.push({ action, cell, project, ...input });
-    if (action === 'restart' && input?.wi) {
-      if (row.ticket?.wi === input.wi) Object.assign(row.ticket, { state: 'starting' });
-      return send(response, { row: view({ ...row, ticket: row.ticket?.wi === input.wi ? row.ticket : undefined }) });
-    }
-    if (action === 'restart') Object.assign(row, { state: 'starting', generation: row.generation });
+    const ticket = row.ticket?.wi === input?.wi ? row.ticket : undefined;
+    if (!ticket) return send(response, { error: '这张票在本机没有票管家。' }, 404);
+    Object.assign(ticket, { state: 'starting', reason: undefined });
+    goOn(input.wi);
     return send(response, { row: view(row) });
   }
   return { route, writes: () => writes };

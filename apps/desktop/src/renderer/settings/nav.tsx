@@ -58,13 +58,13 @@ export type SettingsPageContext = {
 
 /*
  * The AIHub page's cross-domain parts, injected here: its 「版本与升级」 (the desktop's SSH bridge, AihubUpgrade.tsx), a
- * Cell's butler panel (the desktop's butler client), its config editor section (ConfigSections' context) and the 工作空间
+ * Cell's 「自动运行」 (the desktop's butler client), its config editor section (ConfigSections' context) and the 工作空间
  * tab it hosts (ui/workspace's page, which shares the AIHub mount).
  */
 const polyforgeExtras = {
   versionSection: ({ server, admin }: { server: string | undefined; admin: boolean }) =>
     <AihubVersionSection server={server} admin={admin} />,
-  butler: ({ cell }: { cell: string }) => <SettingsButler cell={cell} />,
+  butler: () => <SettingsButler />,
   hubSection: ({ profile, writable }: { profile: string; writable: boolean }) => <HubSection profile={profile} writable={writable} />,
   workspacesTab: ({ props, selected, onSelect, navigate, section, projects }: {
     props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void;

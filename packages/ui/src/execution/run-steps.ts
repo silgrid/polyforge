@@ -16,7 +16,7 @@ export type RunStepView = {
 export type RunSteps = {
   steps: RunStepView[]; current?: string; running?: string;
   status?: Run['status']; awaiting?: Run['awaiting'];
-  whole: RunDecisionView[]; rejected?: string; defaultStep?: string;
+  whole: RunDecisionView[]; defaultStep?: string;
 };
 
 type Attempt = { startedAt: string; startMs: number; open: boolean; endedMs?: number; stopped?: boolean; model?: string };
@@ -48,7 +48,7 @@ export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): Run
     return state;
   };
   let run: Run | undefined, open: string | undefined;
-  const whole: RunDecisionView[] = [], decisions: Decision[] = [];
+  const whole: RunDecisionView[] = [];
   for (const entry of ledger) {
     const previous = run;
     run = project('', previous, entry);
@@ -66,7 +66,6 @@ export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): Run
       if (attempt?.open) { attempt.open = false; attempt.endedMs = ms; attempt.stopped = abnormal(change); }
       open = undefined;
     } else if (change.kind === 'decision') {
-      decisions.push(change);
       const from = previous?.step || undefined, to = run.step || undefined;
       const view: RunDecisionView = {
         seq, at, action: change.action, why: change.why,
@@ -103,8 +102,6 @@ export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): Run
     };
   });
   const running = steps.find(step => step.state === 'running')?.id, current = run?.step || undefined;
-  const last = decisions.at(-1), prior = decisions.at(-2);
-  const rejected = last?.action === 'rework' && prior?.action === 'accept' ? last.why : undefined;
   const defaultStep = running ?? current ?? header.steps[0]?.id;
   return {
     steps,
@@ -112,7 +109,6 @@ export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): Run
     ...(running === undefined ? {} : { running }),
     ...(run ? { status: run.status, awaiting: run.awaiting } : {}),
     whole,
-    ...(rejected === undefined ? {} : { rejected }),
     ...(defaultStep === undefined ? {} : { defaultStep }),
   };
 }

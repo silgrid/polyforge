@@ -7,14 +7,6 @@ import { RunView, type RunSnapshot, type RunViewProps } from './RunView.tsx';
 export type RunProps = RunViewProps;
 type Snapshot = RunSnapshot;
 
-export function ProjectFeed({ hub, project, refreshButler }: {
-  refreshButler?: () => void;
-  hub: string; project: string;
-}) {
-  useTopic(topics.butler(hub, project), () => refreshButler?.());
-  return null;
-}
-
 export function LiveRun({ hub, wi, read, ...view }: Omit<RunViewProps, 'snapshot' | 'hub' | 'wi'> & {
   hub: string; wi: string;
   read: (hub: string, wi: string, signal: AbortSignal) => Promise<Snapshot | undefined>;
@@ -28,13 +20,13 @@ export function LiveRun({ hub, wi, read, ...view }: Omit<RunViewProps, 'snapshot
       if (!signal.aborted) { setState(snapshot ? { snapshot } : undefined); setKnown(true); report(''); }
     } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
   });
-  if (error) return <p role="alert">{error}</p>;
-  if (!known) return <p role="status">正在读取运行详情…</p>;
   const snapshot = state?.snapshot;
-  return snapshot === undefined
-    ? <RunView {...view} hub={hub} wi={wi} />
-    : snapshot.run.wi === wi ? <RunView {...view} hub={hub} wi={wi} snapshot={snapshot} />
-    : <p role="status">正在读取运行详情…</p>;
+  if (!known || (snapshot && snapshot.run.wi !== wi)) return error ? <p role="alert">{error}</p> : <p role="status">正在读取运行详情…</p>;
+  // A failed re-read keeps the view, with what is typed in it, under the reason.
+  return <>
+    {error && <p role="alert">{error}</p>}
+    <RunView key={wi} {...view} hub={hub} wi={wi} snapshot={snapshot} />
+  </>;
 }
 
 export function useInboxRefresh(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, deps: DependencyList) {

@@ -240,6 +240,8 @@ export type SettingsViewProps = {
   /** Writes the host default chain (`id` 'default') against the list read (`expected`, null for no row); an empty list removes the row. */
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
   /** The workflow graph the project's 工作流 tab draws; the shell injects it so ui-hub does not import ui-workflow. */
+  /** 「手册」 of a project's ticket butlers (ui/execution's dialog), injected by the shell. */
+  renderHandbook?: (props: { cell: string; project: string; onClose: () => void }) => ReactNode;
   renderLaneGraph?: (props: { steps: LaneStep[]; selected?: number; onSelect?: (index: number) => void }) => ReactNode;
   /** Whether a step uses a session (and so a model chain); injected by the shell for the same reason. */
   stepUsesSession?: (step: LaneStep) => boolean;

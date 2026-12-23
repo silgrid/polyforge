@@ -6,24 +6,31 @@ import { HostError, hostJson, dateMinute, formatDuration } from '@polyforge/ui/k
 import { SafeSessionMarkdown, toast } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
-import { PrepDecision } from './PrepReady.tsx';
+import { PrepDecision, submitAgain } from './PrepReady.tsx';
+import { RetryButton } from './RetryButton.tsx';
 import { runClient } from './run-client.ts';
 import { LiveRun } from './LivePanels.tsx';
-import type { ButlerPending } from './butler-client.ts';
+import { restartButler, type ButlerPending } from './butler-client.ts';
 import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
-import type { AskJump, WorkLabels } from './ButlerAsk.tsx';
+import type { WorkLabels } from './ButlerAsk.tsx';
 
 /** A ticket card (one in `awaiting_analysis` waits for its confirmation) or a running background task. */
 export type RunCard = { kind: 'ticket'; row: CardRow } | { kind: 'task'; row: CardRow };
 export const cardKey = (card: RunCard) => card.row.key;
 export const cardRef = (card: RunCard) => card.kind === 'task' ? card.row.taskId ?? card.row.key
   : card.row.slug ?? card.row.wi ?? card.row.key;
+/** A card's 「重试」: a ticket that did not start is submitted again, one whose butler is down gets its butler restarted. */
+export function CardRetryButton({ row, onDone }: { row: CardRow; onDone: () => void }) {
+  const wi = row.wi ?? '';
+  return <RetryButton name={row.slug ?? wi} onDone={onDone} run={() => row.retry === 'butler'
+    ? restartButler(row.profile, row.project, wi) : submitAgain({ wi, profile: row.profile, workspace: row.workspace })} />;
+}
 const isAnalysis = (card: RunCard) => card.kind === 'ticket' && card.row.status === 'awaiting_analysis';
 
-function JobDetail({ row, phone, catalogs, renderStep, labels, asks, onAskJump, useSettings, ticketButler }: {
+function JobDetail({ row, phone, catalogs, renderStep, labels, asks, onAnswered, useSettings, ticketButler }: {
   row: CardRow; phone: boolean; catalogs?: SettingsHarnessCatalogs;
   renderStep: (session: string) => ReactNode;
-  labels: WorkLabels; asks?: readonly ButlerPending[]; onAskJump?: (target: AskJump) => void;
+  labels: WorkLabels; asks?: readonly ButlerPending[]; onAnswered: () => void;
   useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
 }) {
@@ -38,8 +45,8 @@ function JobDetail({ row, phone, catalogs, renderStep, labels, asks, onAskJump, 
     }
   }, [runs]);
   return <LiveRun hub={row.profile} wi={row.wi ?? ''} project={project} read={read} renderStep={renderStep} labels={labels} catalogs={catalogs}
-    phone={phone} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler}
-    takingOver={row.waiting} />;
+    phone={phone} asks={asks} onAnswered={onAnswered} useSettings={useSettings} ticketButler={ticketButler}
+    takingOver={row.waiting} notStarted={row.retry === 'submit' ? <CardRetryButton row={row} onDone={onAnswered} /> : undefined} />;
 }
 
 function TaskDetail({ row, catalogs, onOpenTask, labels }: {
@@ -137,16 +144,16 @@ function AnalysisDetail({ card, onDecided, onOpenWorkItem }: {
  * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
  * Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAskJump, useSettings, ticketButler, renderStep }: {
+export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, useSettings, ticketButler, renderStep }: {
   card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
   /** A waiting card was decided: the cards are read again. */
   onDecided: () => void;
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
   /** The work-item display vocabulary, injected by the shell; see WorkLabels. */
   labels: WorkLabels;
-  /** The owner's unanswered questions of this run, and how they jump to their cards: see LiveRun. */
+  /** The owner's unanswered questions of this ticket, and what is read again after an answer or a retry: see RunView. */
   asks?: readonly ButlerPending[];
-  onAskJump?: (target: AskJump) => void;
+  onAnswered: () => void;
   /** The per-step dispatch settings hook (ui/workspace's StepSettings), injected: see JobDetail. */
   useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
@@ -192,7 +199,11 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
   const fill = ticket && Boolean(ticketButler);
   return <div ref={box} className="run-flyout" role="dialog" aria-label={`${analysis ? '确认详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
     data-phone={phone || undefined} data-fill={fill || undefined} style={place}
-    onKeyDown={event => { if (event.key === 'Escape' && !(event.target instanceof Element && event.target.closest('dialog'))) { event.stopPropagation(); onClose(); } }}>
+    onKeyDown={event => {
+      // An input method's Esc ends its composition only.
+      if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if (!(event.target instanceof Element && event.target.closest('dialog'))) { event.stopPropagation(); onClose(); }
+    }}>
     <header className="run-flyout-head">
       <div className="run-flyout-heading">
         <p className="run-flyout-meta">
@@ -204,9 +215,9 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
       {canOpenWorkItem && !phone && <button type="button" className="shell-button run-flyout-open" onClick={openWorkItem}>打开工单</button>}
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕</button>
     </header>
-    {card.row.reason && <p className="run-muted run-flyout-reason">{card.row.reason}</p>}
+    {card.row.reason && card.row.retry !== 'butler' && <p className="run-muted run-flyout-reason">{card.row.reason}</p>}
     {ticket ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} renderStep={renderStep}
-      labels={labels} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler} />
+      labels={labels} asks={asks} onAnswered={onAnswered} useSettings={useSettings} ticketButler={ticketButler} />
       : analysis ? <AnalysisDetail key={key} card={card.row} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />}

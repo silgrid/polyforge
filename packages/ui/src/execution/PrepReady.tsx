@@ -36,6 +36,14 @@ function submitFailure(error: unknown): Failure {
   return writeRefused(error) ? prepFailure(error) : { error: `没有收到结果，可能已经开跑：${errorText(error)}。可以再点一次，不会重复开跑。` };
 }
 
+/** Submits a ticket again (「重试」 on a card that did not start); fails with why it still does not run. */
+export async function submitAgain(target: PrepTarget): Promise<void> {
+  try { await prepRequest(target, 'submit'); } catch (error) {
+    const { error: message, detail } = submitFailure(error);
+    throw new Error(detail ?? message);
+  }
+}
+
 /**
  * A refused submit in the words of the ticket's status as read after it: someone else may have moved it, and the AIHub
  * sends a ticket whose predecessor failed back in the write that made it ready.

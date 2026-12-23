@@ -136,7 +136,7 @@ test('install dialog offers built-in seeds only and never reads an AIHub catalog
 test('run panes refresh from the shared topic source', async ({ page }) => {
   await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`
     import { TopicContext } from '@polyforge/ui';
-    import { LiveRun, ProjectFeed } from '@polyforge/ui/execution'; const listeners = new Map();
+    import { LiveRun } from '@polyforge/ui/execution'; const listeners = new Map();
     const subscribe = (topic, read) => { listeners.set(topic, read); return () => listeners.delete(topic); }; let rev = 0;
     const header = { format: 1, lane: 'demo', summary: '演示', steps: [{ id: 'build', run: 'session' }] };
     const labels = { stepLabel: name => name, workStatus: () => null, candidateLabel: value => value };
@@ -145,12 +145,10 @@ test('run panes refresh from the shared topic source', async ({ page }) => {
       {seq:2,at:'2026-12-23T10:01:00Z',change:{kind:'decision',action:'next',target:'build',why:'decision '+rev}}]});
     root.render(<TopicContext.Provider value={subscribe}>
       <LiveRun hub="demo" wi="w" project="lib" labels={labels} read={read} renderStep={() => null}/>
-      <ProjectFeed hub="demo" project="lib" refreshButler={() => {document.querySelector('#updated').textContent=String(rev)}}/>
-      <span id="updated"/>
-      <button onClick={()=>{rev++;listeners.get('run/demo/w')();listeners.get('butler/demo/lib')();}}>刷新</button>
+      <button onClick={()=>{rev++;listeners.get('run/demo/w')();}}>刷新</button>
     </TopicContext.Provider>);
   `) }); await expect(page.getByText('decision 0')).toBeVisible();
   await expect(page.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^build/ })).toBeVisible();
   await page.getByRole('button', { name: '刷新' }).click();
-  await expect(page.getByText('decision 1')).toBeVisible(); await expect(page.locator('#updated')).toHaveText('1');
+  await expect(page.getByText('decision 1')).toBeVisible();
 });
