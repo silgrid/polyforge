@@ -17,6 +17,7 @@
 .pf-projects-group .pf-settings-list-row[data-status='deactivated'] { color: var(--muted); }
 .pf-projects-group .pf-inline-add { margin-top: 6px; }
 .pf-projects-create-block { margin-top: 4px; }
+.pf-projects-hub { margin-bottom: 26px; }
 .pf-settings .pf-projects-issue { margin-block: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .pf-projects-members { margin: 0; padding: 0; list-style: none; }
 .pf-projects-workflows { margin: 0; padding: 0; list-style: none; }

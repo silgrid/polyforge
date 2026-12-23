@@ -145,6 +145,13 @@ test.describe('Harness and AIHub settings pages at 390 wide', () => {
     await fits(page, 'HubProjects');
     await settings(page).getByRole('region', { name: 'AIHub team', exact: true }).getByRole('button', { name: '新建项目', exact: true }).click();
     await fits(page, '新建项目');
+    // The project-creation card and the 主主机 card below keep the section gap.
+    const gap = await page.evaluate(() => {
+      const hub = document.querySelector('.pf-projects-hub .pf-set-card')!.getBoundingClientRect();
+      const machines = [...document.querySelectorAll('.pf-set-advanced')].find(el => el.textContent?.includes('主主机'))!.getBoundingClientRect();
+      return machines.top - hub.bottom;
+    });
+    expect(gap).toBeGreaterThanOrEqual(20);
     const version = settings(page).getByRole('region', { name: '版本与升级', exact: true });
     await version.scrollIntoViewIfNeeded();
     await version.getByRole('button', { name: '检查', exact: true }).click();

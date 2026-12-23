@@ -215,7 +215,7 @@ export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
 export function HubProjects({ cell, navigate, onCreate }: {
   cell: ProjectsHub; navigate?: Navigate; onCreate: (draft: { name: string; description: string }) => Promise<void>;
 }) {
-  return <section className="pf-projects-group" aria-label={cellName(cell)}>
+  return <section className="pf-projects-group pf-projects-hub" aria-label={cellName(cell)}>
     <SettingsSection title={<span className="pf-projects-group-head">
       <span className="pf-settings-grow">{cellName(cell)}
         <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
