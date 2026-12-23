@@ -425,9 +425,10 @@ test('SIGTERM during prep stops the item and its grandchild and exits 143 prompt
     throw new Error(`timed out waiting for ${label}`);
   };
   const files = ['item.pid', 'grand.pid'].map(f => join(out, f));
+  let pids = [];
   try {
     await waitFor(() => files.every(f => { try { return read(f).trim() !== ''; } catch { return false; } }), 'prep pids');
-    const pids = files.map(f => Number(read(f).trim()));
+    pids = files.map(f => Number(read(f).trim()));
     const started = Date.now();
     child.kill('SIGTERM');
     const code = await new Promise(resolve => child.on('exit', (c, s) => resolve(c ?? s)));
@@ -436,8 +437,8 @@ test('SIGTERM during prep stops the item and its grandchild and exits 143 prompt
     for (const pid of pids) {
       await waitFor(() => { try { process.kill(pid, 0); return false; } catch { return true; } }, `pid ${pid} to end`);
     }
-    for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch {}
   } finally {
+    for (const pid of pids) try { process.kill(pid, 'SIGKILL'); } catch {}
     try { child.kill('SIGKILL'); } catch {}
   }
 });

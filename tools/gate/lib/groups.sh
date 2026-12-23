@@ -194,8 +194,6 @@ gate_run_lane() {
   for m in $members; do gate_run_member "$m"; done
 }
 
-# gate_run_plan: the queue rows first, in table and member order, serially; then every lane as its own background
-# bash function (not an external command, whose children would inherit ignored SIGINT), members serially in order.
 # gate_run_job CMD...: run a bash function in the background and wait, tracking its pid for gate_stop.
 gate_run_job() {
   GATE_JOBS=()
@@ -206,6 +204,8 @@ gate_run_job() {
   GATE_JOBS=()
 }
 
+# gate_run_plan: the queue rows first, in table and member order, serially; then every lane as its own background
+# bash function (not an external command, whose children would inherit ignored SIGINT), members serially in order.
 gate_run_plan() {
   local _t name members pid
   gate_run_job gate_run_queue
