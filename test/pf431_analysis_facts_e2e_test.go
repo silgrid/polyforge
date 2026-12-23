@@ -2,17 +2,16 @@
 
 package test
 
-// pf431_analysis_facts_e2e_test.go: the facts an analysis report states
-// about its work item reach AIHub, on processes only — the real AIHub, a
-// station, the pf CLI and fakepi's task persona writing the report. A
-// report whose item 1 carries the 组件 and 底层 lines leaves the work item
-// with the reserved attrs components and foundational, as the report says;
-// a report without the 底层 line leaves neither and the station logs why.
+// pf431_analysis_facts_e2e_test.go: the facts a hand-written analysis report
+// states about its work item reach AIHub, on processes only — the real AIHub,
+// a station and the pf CLI. A report whose item 1 carries the 组件 and 底层
+// lines leaves the work item with the reserved attrs components and
+// foundational, as the report says; a report without the 底层 line leaves
+// neither and the station logs why.
 
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -28,21 +27,13 @@ func pf431Report(item1 string) string {
 
 func TestAnalysisWritesTheReportedFacts(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst, optHostChain(w286AnalysisModel))
-	plan := func(report string) {
+	d := newV1Daemon(t, inst)
+	d.start()
+	file := func(goal, item1 string) string {
 		t.Helper()
-		raw, err := json.Marshal(map[string]any{"analysis_write": []string{report}, "report": "analysis written"})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(inst.planDir, "task.json"), raw, 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	file := func(goal string) string {
-		t.Helper()
-		out, errOut, code := w286FilePf(t, inst, d.sock, "--json", "file", "create", "--project", v1Project, "--suggest-lane",
-			"--goal", goal, "--content", "## Acceptance\n\n- AC1 the button answers a click\n")
+		content := "## Acceptance\n\n- AC1 the button answers a click\n\n## 分析\n\n" + pf431Report(item1)
+		out, errOut, code := v1FilePf(t, inst, d.sock, "--json", "file", "create", "--project", v1Project, "--suggest-lane",
+			"--goal", goal, "--content", content)
 		if code != 0 {
 			t.Fatalf("pf file create: exit %d\nstdout: %s\nstderr: %s", code, out, errOut)
 		}
@@ -53,7 +44,7 @@ func TestAnalysisWritesTheReportedFacts(t *testing.T) {
 			t.Fatalf("pf --json file create answered no id: %v\n%s", err, out)
 		}
 		inst.trackWI(created.ID)
-		// the analysis decides the ticket after the facts write: a person confirms the suggested lane
+		// a person confirms the suggested lane
 		inst.waitWIStatus(t, created.ID, "needs_owner", 120*time.Second)
 		return created.ID
 	}
@@ -68,17 +59,14 @@ func TestAnalysisWritesTheReportedFacts(t *testing.T) {
 		return v.Attrs
 	}
 
-	plan(pf431Report("组件：2 个（app:web、core）\n底层：是（改了存储 schema）\n"))
-	d.start()
-	stated := file("pf431: the report states its facts")
+	stated := file("pf431: the report states its facts", "组件：2 个（app:web、core）\n底层：是（改了存储 schema）\n")
 	got := attrs(stated)
 	if !reflect.DeepEqual(got["components"], []any{"app:core", "app:web"}) || got["foundational"] != true {
 		t.Fatalf("the work item's facts are components %v foundational %v, want [app:core app:web] true\ndaemon log: %s",
 			got["components"], got["foundational"], d.logTail())
 	}
 
-	plan(pf431Report("组件：1 个（core）\n"))
-	silent := file("pf431: the report leaves out 底层")
+	silent := file("pf431: the report leaves out 底层", "组件：1 个（core）\n")
 	got = attrs(silent)
 	if _, has := got["components"]; has {
 		t.Fatalf("a report without the 底层 line must write no facts: attrs %v", got)

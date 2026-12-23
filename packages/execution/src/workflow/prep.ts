@@ -5,16 +5,9 @@ import { analysisText, sectionSpan, type PrepReport, type WaitingEntry } from '.
 /** The reasons the station adds to the question list on its own reading of the ticket. */
 export const TriggerPredecessor = '前置票取消或失败';
 export const TriggerApproval = '立项同意';
-export const TriggerConfirmPlan = '要求过目方案';
-export const TriggerPlanReview = '方案审查未通过';
 export const TriggerReport = '分析报告不完整';
 export const TriggerLaneConflict = '车道条件冲突';
 export const TriggerConfirmLane = '确认车道';
-
-/** A plan and its independent review are required above this many files (new plus modified, all repositories)… */
-export const PlanFilesOver = 20;
-/** …or from this many components on. */
-export const PlanComponentsAtLeast = 3;
 
 /** AnalysisWaived: whether the analysis section is a person's dated waiver (「免分析（<date>，<who>）」) rather than a report. */
 export function analysisWaived(content: string): boolean {
@@ -88,11 +81,6 @@ export function confDeclared(conf: string, key: string): string[] {
   return out;
 }
 
-/** PlanRequired: whether the report's size calls for a plan and its independent review. */
-export function planRequired(r: PrepReport): boolean {
-  return (r.files ?? 0) > PlanFilesOver || (r.components ?? 0) >= PlanComponentsAtLeast;
-}
-
 /** Whether one acceptance line names a command and an observable result, or is marked for a person to check. */
 export function checkableCriterion(line: string): boolean {
   if (/人工核对/.test(line)) return true;
@@ -119,11 +107,6 @@ export function acceptanceProblems(content: string, r: PrepReport): string[] {
   return out;
 }
 
-/** Whether the ticket asks to see the plan before it is ready (`confirm_plan: true`). */
-export function confirmPlanAsked(content: string): boolean {
-  return /^[\t ]*[-*]?[\t ]*`?confirm_plan:[\t ]*true`?[\t ]*$/m.test(content);
-}
-
 /** Every replan block's reason opens with it: the runtime closes such a blocked workflow to draft, not parked. */
 export const ReplanReasonPrefix = 'replan: ';
 
@@ -134,11 +117,6 @@ export function isReplanBlock(reason: string | null | undefined): boolean {
 
 /** The section the independent plan review writes. */
 export const PlanReviewHeading = '## 方案审查';
-
-/** The marker heading every plan review write: the task and the review round. */
-export function planReviewMarker(taskID: string, round: number): string {
-  return `<!-- pf:plan-review ${taskID} round ${round} -->`;
-}
 
 const planReviewMarkerRe = /^<!--[\t ]*pf:plan-review[\t ]+\S+[\t ]+round[\t ]+([0-9]+)[\t ]*-->/;
 const verdictRe = /^结论[:：][\t ]*(通过|改后通过|退回)/;
@@ -166,31 +144,6 @@ export function planReviewOf(content: string): PlanReview {
     if (v !== null && verdict === '') verdict = v[1] === '通过' ? 'pass' : v[1] === '改后通过' ? 'revise' : 'reject';
   }
   return { round, verdict, text: trimSpace(body.join('\n')) };
-}
-
-/** ReplacePlanReviewSection: content with its plan review section's body replaced (appended at the end when absent). */
-export function replacePlanReviewSection(content: string, body: string): string {
-  const lines = content.split('\n');
-  const span = sectionSpan(lines, PlanReviewHeading);
-  const b = trimSpace(body);
-  if (span === null) {
-    let head = content.replace(/\n+$/, '');
-    if (head !== '') head += '\n';
-    return head + '\n' + PlanReviewHeading + '\n\n' + b + '\n';
-  }
-  const out = lines.slice(0, span.start + 1);
-  out.push('', ...b.split('\n'));
-  if (span.end < lines.length) out.push('', ...lines.slice(span.end));
-  return out.join('\n');
-}
-
-/** DropPlanReviewSection: content without its plan review section (a redone analysis is reviewed afresh). */
-export function dropPlanReviewSection(content: string): string {
-  const lines = content.split('\n');
-  const span = sectionSpan(lines, PlanReviewHeading);
-  if (span === null) return content;
-  const out = [...lines.slice(0, span.start), ...lines.slice(span.end)];
-  return out.join('\n').replace(/\n{3,}/g, '\n\n');
 }
 
 /** A dependency edge's blocker that has failed or was canceled and cannot finish: the downstream needs a person. */

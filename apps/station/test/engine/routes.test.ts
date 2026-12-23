@@ -64,7 +64,6 @@ const DEV29_ROWS = [
   'cell GET /task/memories/{id}',
   'cell POST /analysis/enqueue',
   'cell POST /analysis/redo',
-  'cell POST /task/analysis-write',
 ];
 
 const ADDED_ROWS = [
@@ -87,7 +86,6 @@ const ADDED_ROWS = [
   'cell POST /jobs/{wi}/session-claim',
   'cell POST /jobs/{wi}/session-note',
   'cell GET /jobs/{wi}/session-notes',
-  'cell GET /task/work-items',
 ];
 
 /** The Cell copies merged into their Host rows: only the Host's forward reached them. */

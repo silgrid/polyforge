@@ -287,12 +287,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return holder;
   }
   const checks = revalidation({ root, guard, claims, log, verify: verifyHolder });
-  const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots, drainIntervalMs: 60_000,
+  const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
     laneOf: (p, name) => headers.get(p)?.find(row => row.lane === name) ?? null,
-    lanesOf: p => headers.get(p) ?? [], claimRepoNames: async (_, project) => (await projectRepos(project)).map(repo => repo.name),
-    jobHeld: wi => held().some(run => run.wi === wi), log, roundHub: client });
+    lanesOf: p => headers.get(p) ?? [], log, roundHub: client });
   const stepAgent = { harnessRoot: cfg.harnessRoot || cfg.dataDir,
     operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit };
   const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),

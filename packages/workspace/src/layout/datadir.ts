@@ -41,7 +41,7 @@ export const CellMembers: readonly string[] = Object.freeze([
   'daemon-id', 'machine-key', 'runtime-state.json', 'claiming.json',
   'submit-queue.json', 'manual-models.json', 'events', 'git', 'bar-runs',
   'task-reports', 'step-agent', 'step-agent-sessions',
-  'claude-config', 'summarize-cwd', 'analysis-queue.json',
+  'claude-config', 'summarize-cwd',
 ]);
 
 /** cellDir answers a Cell's state directory. */

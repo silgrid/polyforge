@@ -238,9 +238,9 @@ test('the token guard enforces the route matrix over the socket', T, async () =>
     assert.match(JSON.parse((await send('POST', '/jobs/wi_a/answer', stepH)).body).detail, /^answer refused: .* \(polyforge#122\)$/);
     assert.equal((await send('GET', '/aihub/api/v1/memories', stepH)).status, 403);
     assert.equal((await send('GET', '/profiles', stepH)).status, 403);
-    // task: reads, /task/memories/*, POST /task/analysis-write
+    // task: reads, /task/memories/*; the retired analysis write is not mounted
     assert.equal((await send('GET', '/task/memories/search?q=x', taskH)).status, 200);
-    assert.equal((await send('POST', '/task/analysis-write', taskH)).status, 200);
+    assert.equal((await send('POST', '/task/analysis-write', taskH)).status, 404);
     assert.equal((await send('POST', '/step/call', taskH)).status, 403);
     assert.equal((await send('POST', '/task/cancel/t1', taskH)).status, 403);
     // a forged token never falls back to the user face, not even for a read

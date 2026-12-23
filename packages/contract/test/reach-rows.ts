@@ -68,8 +68,6 @@ const socket = [
   ...rows('socket', ['task'], [
     'GET /task/memories/search',
     'GET /task/memories/{id}',
-    'GET /task/work-items',
-    'POST /task/analysis-write',
   ]),
 ];
 

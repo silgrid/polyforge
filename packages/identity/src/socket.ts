@@ -5,8 +5,6 @@ import type { Claims, TokenResolver } from './token/index.ts';
 import { authorize } from './authorize.ts';
 
 export const STEP_CALL_PATH = '/step/call';
-/** The one write a task token may send (Go taskAnalysisWritePath). */
-export const TASK_ANALYSIS_WRITE_PATH = '/task/analysis-write';
 
 /**
  * The caller of one socket request. authorization: the Authorization header's values (absent = the user face);
@@ -39,8 +37,6 @@ export function guardRefusal(method: string, path: string, identity: Identity, r
   if (identity.kind === 'user') {
     if (!row) return '';
     if (row.path === STEP_CALL_PATH) return `${path}: serves step agents only (the caller is no step process of this daemon)`;
-    if (row.path === TASK_ANALYSIS_WRITE_PATH) return 'POST /task/analysis-write serves task agents only — the caller is no task process of this daemon';
-    if (row.path === '/task/work-items') return 'GET /task/work-items serves task agents only (the caller is no task process of this daemon)';
     return `${path}: serves task agents only (the caller is no task process of this daemon)`;
   }
   if (!row && (method === 'GET' || method === 'HEAD')) return '';
@@ -52,7 +48,6 @@ export function guardRefusal(method: string, path: string, identity: Identity, r
     return `${method} ${path} refused: an agent neither reads nor drives this host's environments; only a human session may`;
   }
   if (row?.path.startsWith('/task/memories/')) return `${path}: serves task agents only (the caller is no task process of this daemon)`;
-  if (row?.path === '/task/work-items') return 'GET /task/work-items serves task agents only (the caller is no task process of this daemon)';
   return taskOriginRefusal(method, path, identity) || stepOriginRefusal(method, path, identity) || agentRefusal(method, path, identity);
 }
 
@@ -65,10 +60,10 @@ export function stepOriginRefusal(method: string, path: string, identity: Identi
   return `${method} ${path} refused: ${stepCaller(identity.claims)} — a step agent must never drive the daemon; only a human session may`;
 }
 
-/** Go taskOriginRefusal: a task identity's refusal of anything but POST /task/analysis-write (the guard asks for writes only), "" otherwise. */
+/** Go taskOriginRefusal: a task identity's refusal of every write, "" for other identities. */
 export function taskOriginRefusal(method: string, path: string, identity: Identity): string {
-  if (identity.kind !== 'task' || path === TASK_ANALYSIS_WRITE_PATH) return '';
-  return `${method} ${path} refused: ${taskCaller(identity.claims)} — a task agent reads memories and watch snapshots only and never drives the daemon; its one write is POST ${TASK_ANALYSIS_WRITE_PATH}, which binds its own ticket; only a human session may`;
+  if (identity.kind !== 'task') return '';
+  return `${method} ${path} refused: ${taskCaller(identity.claims)} — a task agent reads memories and watch snapshots only and never drives the daemon; only a human session may`;
 }
 
 /** Go agentRefusal: an agent's refusal on a route serving a human session only, "" for the user face. */

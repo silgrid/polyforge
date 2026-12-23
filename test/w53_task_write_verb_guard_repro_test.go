@@ -84,8 +84,6 @@ func w53DaemonProbes() []w53DaemonProbe {
 		// The owner's redo request is a write a task may not
 		// make either; it sits behind the same step-origin guard.
 		{"POST", "/analysis/redo", `{"work_item_id":"wi_x","project":"e2e"}`},
-		// Only the running analysis task can write its own draft.
-		{"POST", "/task/analysis-write", `{"content":"hijack"}`},
 		{"POST", "/run/stop", `{"wi":"wi_0000000000000000"}`},
 	}
 }
