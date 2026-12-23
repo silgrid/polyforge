@@ -7,7 +7,6 @@
 
 .run-cards { flex: none; padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
 .run-cards-head { display: flex; align-items: center; gap: 8px; }
-.run-cards-count { display: flex; flex: none; align-items: baseline; gap: 6px; white-space: nowrap; }
 .run-project-controls { display: flex; align-items: center; min-width: 0; gap: 4px; margin-inline-start: auto; }
 .run-butler-tabs { display: flex; min-width: 0; gap: 4px; overflow-x: auto; }
 .run-cards-empty { padding: 8px 0 2px; }
@@ -31,8 +30,6 @@
 .run-card-tag { flex: none; padding: 0 6px; border-radius: 6px; color: var(--muted); background: var(--sub); white-space: nowrap; }
 .run-card-reason { flex: 1 1 0; }
 .run-card[data-kind='ask'] .run-card-tag, .run-card[data-kind='butler'] .run-card-tag { color: var(--amber); background: var(--amber-bg); }
-.run-card[data-kind='analysis'] .run-card-tag { color: var(--amber); background: var(--amber-bg); }
-.run-card[data-kind='analysis'] { border-style: dashed; }
 .run-analysis { max-height: 320px; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .run-analysis-fold > summary { cursor: pointer; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .run-analysis-fold[open] > summary { margin-bottom: 4px; }

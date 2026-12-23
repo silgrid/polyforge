@@ -137,6 +137,3 @@ export async function readRunSummary(wi: string, profile: string, signal: AbortS
   return run as RunSummary;
 }
 
-/** The 运行态 button's count: one for each pending question, and one for each butler that is not running. */
-export const butlerAttention = (rows: readonly ButlerRow[]) =>
-  rows.reduce((sum, row) => sum + row.pending.length + (row.state === 'stopped' || row.state === 'no-model' ? 1 : 0), 0);

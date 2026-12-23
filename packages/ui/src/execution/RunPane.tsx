@@ -10,7 +10,7 @@ import type { RunCard } from './RunFlyout.tsx';
 import type { PrepLanes } from './PrepReady.tsx';
 import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
 import { ProjectFeed, useInboxRefresh } from './LivePanels.tsx';
-import { answerButler, butlerAttention, butlerStateLabels, kilo, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerView } from './butler-client.ts';
+import { answerButler, butlerStateLabels, kilo, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerView } from './butler-client.ts';
 import { ButlerAsk, clockTime, type AskJump, type WorkLabels } from './ButlerAsk.tsx';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import { groupRunCards, type CardsRead, type WaitingLine } from './cards.ts';
@@ -37,7 +37,6 @@ export function useButlers(connected: boolean): ButlerRead {
     rows: current.view.rows.map(item => item.cell === row.cell && item.project === row.project ? row : item) } } : current), []);
   return useMemo(() => ({ ...read, reload, replace }), [read, reload, replace]);
 }
-export const butlerCount = (read: ButlerRead) => read.view ? butlerAttention(read.view.rows) : 0;
 
 const stateLabels = butlerStateLabels;
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
@@ -145,6 +144,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
   const shownRunning = groups.running.filter(row => matchesProject(row.profile, row.project));
   const shownQueued = groups.queued.filter(row => matchesProject(row.profile, row.project));
   const shownCount = shownWaiting.length + shownRunning.length + shownQueued.length;
+  const groupTotal = groups.waiting.length + groups.running.length + groups.queued.length;
   const card = allCards.find(item => cardKey(item) === selected);
   const rows = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
   const ambiguous = (row: ButlerRow) => rows.filter(item => item.project === row.project).length > 1;
@@ -232,7 +232,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
       </button></li>;
     }
     const row = line.row;
-    const reason = row.state === 'no-model' ? row.reason : row.reason;
+    const reason = row.reason;
     return <li key={line.key}><button type="button" className="run-card" data-kind="butler" data-group="waiting"
       aria-label={`${stateLabels[row.state]} ${row.project}`}
       onClick={() => { setTab(rowKey(row)); setProject(rowKey(row)); setSelected(undefined); }}>
@@ -254,7 +254,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
   ];
   return <aside ref={pane} className="shell-sidepanel jobs-pane run-pane" aria-label="运行态" hidden={!open} data-phone={phone || undefined}>
     <SidePanelTabs label="运行态" panelId={panelId} active="run" onSelect={() => undefined}
-      tabs={[{ id: 'run', label: '运行态', badge: <span className="side-tab-count">{allCards.length}</span> }]}
+      tabs={[{ id: 'run', label: '运行态', badge: <span className="side-tab-count">{groupTotal}</span> }]}
       closeIcon={closeIcon} collapseLabel="关闭运行态" onCollapse={onClose}
       actions={<button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新运行态" title="刷新运行态"
         disabled={!connectionKey} onClick={() => { cards.reload(); butlers.reload(); }}>
@@ -268,7 +268,8 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
               <button type="button" className="run-butler-tab" aria-pressed={!project} onClick={() => setProject('')}>全部卡片</button>
               {rows.length > 0 && <div className="run-butler-tabs" role="tablist" aria-label="项目管家">
                 {rows.map(row => {
-                  const count = butlerAttention([row]);
+                  const count = groups.waiting.filter(line =>
+                    (line.kind === 'card' ? line.row.profile : line.row.cell) === row.cell && line.row.project === row.project).length;
                   return <button type="button" role="tab" key={rowKey(row)} aria-selected={row === active} className="run-butler-tab"
                     onClick={() => {
                       setTab(rowKey(row));

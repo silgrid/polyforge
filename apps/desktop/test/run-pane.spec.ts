@@ -87,6 +87,8 @@ test('the running cards, a tab per project with its questions and session; an an
   await expect(waiting.locator('.run-group-count')).toHaveText('4 张');
   await expect(running.locator('.run-group-count')).toHaveText('2 张');
   await expect(cards.getByRole('region', { name: '排队中' })).toHaveCount(0);
+  // The title badge is all three groups' rows, not only the ticket/task cards.
+  await expect(pane(page).getByRole('tab', { name: /^运行态/ }).locator('.side-tab-count')).toHaveText('6');
   await shot(page, info, 'desktop-cards');
   const title = running.getByRole('button', { name: /^polyforge#473/ }).locator('.run-card-title');
   await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');
@@ -100,7 +102,7 @@ test('the running cards, a tab per project with its questions and session; an an
   const [head, projects] = await Promise.all([cards.locator('.run-cards-head').boundingBox(), tabs.boundingBox()]);
   expect(projects!.x).toBeGreaterThan(head!.x + head!.width / 2);
   expect(projects!.y).toBeLessThan((await cards.locator('.run-strip').first().boundingBox())!.y);
-  await expect(tabs.getByRole('tab')).toHaveText(['polyforge2', 'sandbox1']);
+  await expect(tabs.getByRole('tab')).toHaveText(['polyforge3', 'sandbox1']);
   await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveAttribute('aria-selected', 'true');
   const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
   const status = butler.locator('.butler-status');
@@ -118,7 +120,7 @@ test('the running cards, a tab per project with its questions and session; an an
   await ask.getByRole('button', { name: '按建议：pf ops pull' }).click();
   await expect(ask).toHaveAttribute('data-done', 'true');
   await expect(ask).toContainText('→ 你：pf ops pull');
-  await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveText('polyforge1');
+  await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveText('polyforge2');
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
   expect(await writes(page)).toContainEqual({ action: 'ack', id: 'q1', reply: 'pull' });
 
@@ -323,7 +325,7 @@ test('an acknowledged question keeps its answer and no longer counts', async ({ 
   await expect(ask).toContainText('→ 你：pf ops pull');
   await expect(ask).toHaveAttribute('data-done', 'true');
   await expect(ask.getByRole('button')).toHaveCount(0);
-  await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveText('polyforge1');
+  await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveText('polyforge2');
   expect(await writes(page)).toContainEqual({ action: 'ack', id: 'q1', reply: 'pull' });
 });
 
@@ -648,4 +650,28 @@ test('面板关着时也订阅三类事件，其余变化每 60 秒定时重读�
   }
   await expect.poll(() => reads).toBeGreaterThan(before);
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
+});
+
+
+test('分析中与没有本机运行记录的出错搁置卡都说明情况并可打开工单', async ({ page }) => {
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [
+    { key: 'wi:default:wi_ana9', wi: 'wi_ana9', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
+      slug: 'polyforge#490', goal: '正在分析的票', status: 'analyzing', group: 'running' },
+    { key: 'wi:default:wi_far9', wi: 'wi_far9', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
+      slug: 'polyforge#491', goal: '别处搁置的票', status: 'parked', group: 'waiting', reason: '项目映射已去掉' },
+  ], failures: [] } }));
+  for (const wi of ['wi_ana9', 'wi_far9']) {
+    await page.route(`**/api/polyforge/runs/${wi}?*`, route => route.fulfill({ status: 404, json: { error: `Run not open: ${wi}` } }));
+  }
+  const butler = { rows: [{ cell: 'default', project: 'polyforge', state: 'running', generation: 1, pending: [] }], cards: [], analyses: [] };
+  await openPane(page, butler, 1);
+  await pane(page).getByRole('button', { name: /polyforge#490/ }).click();
+  let detail = flyout(page);
+  await expect(detail.getByText('正在分析，还没有开始运行。', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+  await detail.getByRole('button', { name: '关闭运行详情' }).click();
+  await pane(page).getByRole('button', { name: /polyforge#491/ }).click();
+  detail = flyout(page);
+  await expect(detail.getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
 });

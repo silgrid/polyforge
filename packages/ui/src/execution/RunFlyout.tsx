@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { errorText, workRow } from '@polyforge/contract';
+import { errorText, taskElapsed, workRow } from '@polyforge/contract';
 import type { CardRow, TaskRow, WorkRow } from '@polyforge/contract';
-import { HostError, hostJson } from '@polyforge/ui/kit/browser';
+import { HostError, hostJson, dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
@@ -30,34 +30,62 @@ function JobDetail({ row, phone, catalogs, onOpenWorkItem, renderStep, labels, a
 }) {
   const project = row.project;
   const runs = useMemo(() => runClient(project), [project]);
-  const queued = row.status === 'queued';
   const read = useMemo(() => async (hub: string, wi: string, signal: AbortSignal) => {
     try {
       return await runs.read(hub, wi, signal);
     } catch (error) {
-      if (queued && error instanceof HostError && error.message.startsWith('Run not open')) return undefined;
+      if (error instanceof HostError && error.message.startsWith('Run not open')) return undefined;
       throw error;
     }
-  }, [runs, queued]);
+  }, [runs]);
   return <LiveRun hub={row.profile} wi={row.wi ?? ''} project={project} read={read} renderStep={renderStep} labels={labels} catalogs={catalogs}
     phone={phone} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler}
-    takingOver={row.waiting} onOpenWorkItem={onOpenWorkItem && row.wi ? () => onOpenWorkItem(row.wi!) : undefined} />;
+    takingOver={row.waiting} onOpenWorkItem={onOpenWorkItem && row.wi ? () => onOpenWorkItem(row.wi!) : undefined}
+    absent={row.status === 'analyzing' ? '正在分析，还没有开始运行。' : undefined} />;
 }
 
 function TaskDetail({ row, catalogs, onOpenTask, labels }: {
   row: CardRow; catalogs?: SettingsHarnessCatalogs; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels;
 }) {
+  const taskId = row.taskId ?? row.key;
+  const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const path = `/api/polyforge/tasks/${encodeURIComponent(taskId)}?${new URLSearchParams({ profile: row.profile })}`;
+    void (async () => {
+      try {
+        const data = await hostJson(path, { signal: controller.signal });
+        if (data.error !== undefined) throw new Error('无法读取任务详情。');
+        const value = workRow(data.task, true);
+        if (!controller.signal.aborted) setRead({ value });
+      } catch (error) {
+        if (!controller.signal.aborted) setRead({ error: errorText(error) });
+      }
+    })();
+    return () => controller.abort();
+  }, [taskId, row.profile]);
+  const detail = read?.value;
+  const model = detail?.model ?? row.model;
+  const elapsed = detail ? taskElapsed(detail) : undefined;
+  const report = detail?.content || detail?.summary;
   return <>
     <dl className="run-kv">
-      <dt>任务</dt><dd>{row.taskId}</dd>
+      <dt>任务</dt><dd>{taskId}</dd>
       <dt>项目</dt><dd>{row.project}</dd>
       <dt>AIHub</dt><dd>{row.profile}</dd>
-      {row.model && <><dt>模型</dt><dd title={row.model}>{labels.candidateLabel(row.model, catalogs)}</dd></>}
+      {model && <><dt>模型</dt><dd title={model}>{labels.candidateLabel(model, catalogs)}</dd></>}
+      {detail?.startedAt && <><dt>开始时间</dt><dd>{dateMinute(detail.startedAt)}</dd></>}
+      {elapsed !== undefined && <><dt>已运行</dt><dd>{formatDuration(elapsed)}</dd></>}
     </dl>
     <section className="run-section" aria-label="报告摘要"><h4>报告摘要</h4>
-      <p className="run-muted">暂无报告输出</p></section>
+      {!read ? <p className="run-muted" role="status">正在读取任务详情…</p>
+        : read.error ? <p className="run-error" role="alert">无法读取任务详情：{read.error}</p>
+        : report ? <pre className="run-log" tabIndex={0}>{report}</pre> : <p className="run-muted">暂无报告输出</p>}</section>
     {onOpenTask && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenTask({
-      id: row.taskId ?? row.key, profile: row.profile, project: row.project, status: row.status, goal: row.goal ?? '',
+      id: taskId, profile: row.profile, project: row.project, status: detail?.status ?? row.status, goal: detail?.goal ?? row.goal ?? '',
+      ...(model ? { model } : {}), ...(detail?.summary ? { summary: detail.summary } : {}),
+      ...(detail?.startedAt ? { startedAt: detail.startedAt } : {}), ...(detail?.endedAt ? { endedAt: detail.endedAt } : {}),
+      ...(detail?.wallMs ? { wallMs: detail.wallMs } : {}),
     })}>在任务页查看</button></div>}
   </>;
 }

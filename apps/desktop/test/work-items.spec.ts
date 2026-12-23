@@ -1432,6 +1432,40 @@ test('运行态把运行中的任务也列成票卡，详情可跳到任务页',
   await expect(list(page, '任务').getByRole('button', { name: /分析会话工作台的导航/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
+test('运行态任务详情读主机任务：开始时间、已运行用时与报告摘要', async ({ page }) => {
+  const requests: string[] = [];
+  await mock(page, { pane: true });
+  await page.route(url => url.pathname === '/api/polyforge/tasks/task_0000000000002d81', route => {
+    requests.push(new URL(route.request().url()).pathname + new URL(route.request().url()).search);
+    return route.fulfill({ json: { task: {
+      id: 'task_0000000000002d81', project: 'polyforge', goal: '分析会话工作台的导航', status: 'running', profile: 'public',
+      startedAt: '2026-11-29T09:30:00Z', wallMs: 90_000, content: '已核对客户端与 AIHub 的边界。', model: 'claude:claude-opus-5-5:high',
+    } } });
+  });
+  await page.goto(url + '?pane=1');
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await jobs.getByRole('button', { name: /^任务 task_0000000000002d81/ }).click();
+  const flyout = page.getByRole('dialog', { name: '运行详情 task_0000000000002d81' });
+  await expect(flyout.locator('.run-kv')).toContainText('开始时间');
+  await expect(flyout.locator('.run-kv')).toContainText('已运行');
+  await expect(flyout.locator('.run-kv')).toContainText('1 分 30 秒');
+  await expect(flyout.getByRole('region', { name: '报告摘要' })).toContainText('已核对客户端与 AIHub 的边界。');
+  expect(requests).toEqual(['/api/polyforge/tasks/task_0000000000002d81?profile=public']);
+  await expect(flyout.getByRole('button', { name: '在任务页查看', exact: true })).toBeVisible();
+});
+
+test('运行态任务详情读取失败写一行原因，仍可「在任务页查看」', async ({ page }) => {
+  await mock(page, { pane: true });
+  await page.route(url => url.pathname === '/api/polyforge/tasks/task_0000000000002d81', route =>
+    route.fulfill({ status: 503, json: { error: '读不到任务详情' } }));
+  await page.goto(url + '?pane=1');
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  await jobs.getByRole('button', { name: /^任务 task_0000000000002d81/ }).click();
+  const flyout = page.getByRole('dialog', { name: '运行详情 task_0000000000002d81' });
+  await expect(flyout.getByRole('alert')).toContainText('无法读取任务详情');
+  await expect(flyout.getByRole('button', { name: '在任务页查看', exact: true })).toBeVisible();
+});
+
 // A card that changes after the pane's first read shows up without the owner pressing 刷新.
 test('运行态打开时读一次；面板打开时每 15 秒重读，面板关着时每 60 秒重读，页面在后台时不读', async ({ page }) => {
   await mock(page, { pane: true });
