@@ -1,8 +1,10 @@
 // carries: packages/ui/src/execution/step-tool.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { LedgerEntry } from '@polyforge/execution/model';
+import type { RunStepsInput } from '../src/execution/run-steps.ts';
 import { stepTool, toolLines } from '../src/execution/step-tool.ts';
+
+type LedgerEntry = RunStepsInput['ledger'][number];
 
 const ledger = (...changes: LedgerEntry['change'][]): LedgerEntry[] => changes.map((change, index) => ({ seq: index + 1, at: '2026-12-23T10:00:00Z', change }));
 const lines = (tool: 'sync' | 'publish' | 'merge', repo: object) =>
