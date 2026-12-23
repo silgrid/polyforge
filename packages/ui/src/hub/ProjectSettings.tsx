@@ -3,7 +3,7 @@ import { DEFAULT_WORKFLOW, errorText } from '@polyforge/contract';
 import type { FilingRule, LaneEntry, LaneHeader, LaneStep, ProjectSettings, StepSettings } from '@polyforge/contract';
 import { ChainField, chainText } from '../kit/model-chain.tsx';
 import { ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
-import { GroupField, InlineAdd, InlineField, InlineGroup, InlineStatus, useInlineGroup, useInstant } from '../kit/settings/inline.tsx';
+import { GroupField, InlineAdd, InlineField, InlineGroup, InlineSelect, InlineSwitch, useInlineGroup } from '../kit/settings/inline.tsx';
 import { PageBody, SettingBlock, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { Empty, failureDetail, ReadState } from '../kit/settings/ui.tsx';
 import type { PageTab } from '../kit/settings/ui.tsx';
@@ -169,39 +169,6 @@ function FollowChain({ label, own, source, catalogs, editable, pending, emptyNot
   </>;
 }
 
-/** A switch row whose label toggles it and whose help is described on the control. */
-function SwitchRow({ label, checked, disabled, help, onChange }: {
-  label: string; checked: boolean; disabled?: boolean; help?: string;
-  onChange?: (next: boolean) => void | false | Promise<void | false>;
-}) {
-  const id = useId();
-  const instant = useInstant(checked, onChange);
-  return <SettingRow label={label} htmlFor={id} help={help} error={instant.error}>
-    <span className="pf-inline-control pf-inline-instant">
-      <input id={id} className="pf-settings-switch" type="checkbox" role="switch" checked={instant.value}
-        disabled={disabled || !instant.enabled} onChange={event => instant.change(event.target.checked)} />
-      <InlineStatus phase={instant.phase} />
-    </span>
-  </SettingRow>;
-}
-
-/** A select row with an id for its label and help, saving on change with rollback on refusal. */
-function SelectRow({ label, value, options, disabled, help, onChange }: {
-  label: string; value: string; options: readonly { value: string; label: string; disabled?: boolean }[];
-  disabled?: boolean; help?: string; onChange?: (next: string) => void | false | Promise<void | false>;
-}) {
-  const id = useId();
-  const instant = useInstant(value, onChange);
-  const known = options.some(option => option.value === instant.value);
-  return <SettingRow label={label} htmlFor={id} help={help} error={instant.error}>
-    <select id={id} className="pf-set-select pf-projects-workflow-select" value={known ? instant.value : ''}
-      disabled={disabled || !instant.enabled} onChange={event => instant.change(event.target.value)}>
-      {!known && <option value="" disabled>{instant.value || '未配置'}</option>}
-      {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
-    </select>
-  </SettingRow>;
-}
-
 function paramProblem(value: string) {
   if (/[\r\n]/.test(value)) return '参数值须为单行字符串（不能含换行）。';
   if (new TextEncoder().encode(value).length > 256) return '参数值不能超过 256 字节。';
@@ -248,11 +215,14 @@ function StepCard({ id, stepDef, laneParams, step, canManage, catalogs, saving, 
           onClick={() => { void changeParam(name, '').catch(() => undefined); }}>删除</button>}
       </SettingRow>;
     })}
-    <SwitchRow label="跳过这一步" checked={Boolean(step.skip)} disabled={!canManage}
-      onChange={canManage ? (async skip => change({ skip: skip || undefined, ...(skip ? { by: undefined } : {}) })) : undefined} />
-    {showHuman && <SwitchRow label="人工合并" help="与「跳过这一步」不能同时开；开启一个会关闭另一个。"
-      checked={step.by === 'human'} disabled={!canManage}
-      onChange={canManage ? (async human => change({ by: human ? 'human' : undefined, ...(human ? { skip: undefined } : {}) })) : undefined} />}
+    <SettingRow label="跳过这一步">
+      <InlineSwitch label="跳过这一步" layout="bare" checked={Boolean(step.skip)} disabled={!canManage}
+        onChange={canManage ? (async skip => change({ skip: skip || undefined, ...(skip ? { by: undefined } : {}) })) : undefined} />
+    </SettingRow>
+    {showHuman && <SettingRow label="人工合并" help="与「跳过这一步」不能同时开；开启一个会关闭另一个。">
+      <InlineSwitch label="人工合并" layout="bare" checked={step.by === 'human'} disabled={!canManage}
+        onChange={canManage ? (async human => change({ by: human ? 'human' : undefined, ...(human ? { skip: undefined } : {}) })) : undefined} />
+    </SettingRow>}
   </SettingsSection>;
 }
 
@@ -340,8 +310,10 @@ function WorkflowsTab({ state, canManage, catalogs, hostModels, workspaces, work
   };
   return <PageBody>
     <SettingsSection title="工单执行工作流" id="workflows">
-      <SelectRow label="工单执行工作流" value={stored ?? ''} options={defaultOptions}
-        disabled={!canManage} help="没指定工作流的工单用它。" onChange={canManage ? saveDefaultWorkflow : undefined} />
+      <SettingRow label="工单执行工作流" help="没指定工作流的工单用它。">
+        <InlineSelect label="工单执行工作流" layout="bare" value={stored ?? ''} options={defaultOptions}
+          onChange={canManage ? saveDefaultWorkflow : undefined} />
+      </SettingRow>
     </SettingsSection>
     <SettingsSection title="步骤">
       {missingInitial && <SettingBlock><p className="pf-set-value pf-projects-workflow-missing" role="status">{missingInitial} 本机不可用</p></SettingBlock>}
@@ -453,9 +425,10 @@ function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }
   const ticketSource: FollowSource = projectChain !== undefined ? { label: '项目管家链', models: projectChain } : hostSource;
   return <PageBody>
     <SettingsSection title="项目管家">
-      <SwitchRow label="就绪工单自动开跑" help="有就绪工单时，管家自动启动它们。"
-        checked={Boolean(butler.auto_run)} disabled={!canManage}
-        onChange={canManage ? (async checked => { await save({ auto_run: checked || undefined }); }) : undefined} />
+      <SettingRow label="就绪工单自动开跑" help="有就绪工单时，管家自动启动它们。">
+        <InlineSwitch label="就绪工单自动开跑" layout="bare" checked={Boolean(butler.auto_run)} disabled={!canManage}
+          onChange={canManage ? (async checked => { await save({ auto_run: checked || undefined }); }) : undefined} />
+      </SettingRow>
       <FollowChain label="模型" own={projectChain} source={hostSource} catalogs={catalogs} editable={canManage} pending={state.saving}
         emptyNote="不会回退到主机默认链，管家会直接使用 Pi 默认模型。"
         addLabel="添加项目管家模型" removeTitle="从项目管家模型链删除模型？"

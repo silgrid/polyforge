@@ -302,7 +302,17 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
     <PageTabs className="pf-projects-tabs" label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'overview'}>
       <SettingsSection title="运行" id="overview">
-        <MaxRunningRow value={maxRunning} editable={canManage} profile={data.profile} project={project.name} onWrite={onWrite} />
+        <SettingRow label="最大并发" help="同时运行的工单上限（1–1000）。">
+          <InlineField label="最大并发" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
+            placeholder={maxRunning === undefined ? '未知' : '默认 8'}
+            onSave={canManage ? async value => {
+              const next = Number(value);
+              if (!/^\d+$/.test(value) || next < 1 || next > 1000) throw new Error('最大并发须为 1–1000 的整数。');
+              if (next === maxRunning) return;
+              await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: next });
+            } : undefined}
+            validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '最大并发须为 1–1000 的整数。'} />
+        </SettingRow>
       </SettingsSection>
       <SettingsSection title={`成员（${members.length}）`} help="成员变动最多两分钟后同步到团队消息的联系人。">
         <SettingBlock>
@@ -335,31 +345,6 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
         hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={onOpenConnections} />
     </div>}
   </PageBody>;
-}
-
-/** 最大并发: a numeric field saved on Enter against the project write route. */
-function MaxRunningRow({ value, editable, onWrite, profile, project }: {
-  value: number | undefined; editable: boolean; onWrite: (input: ProjectWrite) => Promise<void>; profile: string; project: string;
-}) {
-  const id = useId();
-  const [draft, setDraft] = useState(value === undefined ? '' : String(value));
-  const [error, setError] = useState<string>();
-  useEffect(() => { setDraft(value === undefined ? '' : String(value)); }, [value]);
-  async function save() {
-    const next = Number(draft);
-    if (!/^\d+$/.test(draft) || next < 1 || next > 1000) { setError('最大并发须为 1–1000 的整数。'); return; }
-    setError(undefined);
-    if (next === value) return;
-    try { await onWrite({ action: 'max-running', profile, project, maxRunning: next }); }
-    catch (failure) { setError(errorText(failure)); }
-  }
-  return <SettingRow label="最大并发" htmlFor={id} help="同时运行的工单上限（1–1000）。" error={error}>
-    <input id={id} className="pf-set-input pf-set-number" inputMode="numeric" value={draft}
-      placeholder={value === undefined ? '未知' : '默认 8'} readOnly={!editable}
-      onChange={event => { setDraft(event.target.value); setError(undefined); }}
-      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void save(); } }}
-      onBlur={() => { if (!error) setDraft(value === undefined ? '' : String(value)); }} />
-  </SettingRow>;
 }
 
 /**
