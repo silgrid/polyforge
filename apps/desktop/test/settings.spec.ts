@@ -287,7 +287,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   // Each section says once where it writes, on its tab.
   for (const [tab, names] of [['安装与登录', ['安装状态', '授权状态（登录）']], ['模型', ['模型列表管理']], ['默认值', ['默认值']]] as const) {
     await harnessTab(page, tab).click();
-    for (const name of names) await expect(harnessSection(page, name).locator('.pf-settings-section-head .pf-settings-scope-tag')).toHaveCount(0);
+    for (const name of names) await expect(harnessSection(page, name).locator('.pf-settings-scope-tag')).toHaveCount(0);
   }
   // Where they write is the page's: said once beside its title (UI-COPY A22).
   await expect(harnessPanel(page).locator('.pf-settings-page-scope')).toHaveText('此主机');
@@ -381,7 +381,7 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
       // with no in-page second list.
       expect(await settings(page).evaluate(dialog => {
         const shown = [...dialog.querySelectorAll<HTMLElement>('.pf-settings-content > section')].find(section => !section.hidden);
-        const head = shown?.querySelector(':scope > .pf-settings-page-head');
+        const head = shown?.querySelector('.pf-settings-page-head');
         const menu = dialog.querySelector<HTMLElement>('.pf-settings-categories');
         const content = dialog.querySelector<HTMLElement>('.pf-settings-content');
         return { rule: head ? getComputedStyle(head).borderBottomStyle : 'none',
@@ -481,11 +481,15 @@ test('switches Harness installation and defaults independently on a narrow scree
   // The host's words: each preset with its tag, one this host cannot start listed but not choosable, and why.
   await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束（本机不可用）', '防误操作 · 软约束']);
   await expect(permission.locator('option[value="ask"]')).toHaveAttribute('disabled', '');
-  await expect(defaults).toContainText('本机不可用——按需确认：需要可续接的 Claude 会话。');
-  await expect(defaults).toContainText(descriptions.claude['allow-all']);
+  await expect(defaults.getByText('本机不可用——按需确认：需要可续接的 Claude 会话。', { exact: true })).toBeVisible();
+  const permissionRow = defaults.locator('.pf-set-row').filter({ hasText: '新会话默认权限' });
+  await permissionRow.getByRole('button', { name: /^说明：/ }).click();
+  await expect(permissionRow.getByRole('tooltip')).toBeVisible();
+  await expect(permissionRow.getByRole('tooltip')).toContainText(descriptions.claude['allow-all']);
   await permission.selectOption('guard');
   await expect(permission).toHaveValue('guard');
-  await expect(defaults).toContainText(descriptions.claude.guard);
+  await expect(permissionRow.getByRole('tooltip')).toBeVisible();
+  await expect(permissionRow.getByRole('tooltip')).toContainText(descriptions.claude.guard);
   await expect(harnessPanel(page)).toHaveCount(1);
   expect(await harnessPanel(page).evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
 

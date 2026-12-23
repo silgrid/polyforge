@@ -571,7 +571,10 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
 .pf-settings .pf-set-row + .pf-set-row,
 .pf-settings .pf-set-row + .pf-set-block,
-.pf-settings .pf-set-block + .pf-set-row {
+.pf-settings .pf-set-block + .pf-set-row,
+.pf-settings .pf-set-block + .pf-set-block,
+.pf-settings .pf-set-block + .pf-settings-pi-authorization > .pf-set-row,
+.pf-settings .pf-settings-pi-authorization + .pf-settings-pi-authorization > .pf-set-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 .pf-settings .pf-set-row-label { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
@@ -715,6 +718,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-set-input { width: 180px; }
 .pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
+.pf-settings[data-phone] .pf-settings-harness-detail > [role='tabpanel'] + [role='tabpanel'] { margin-top: 26px; }
 
 /* The desktop's two-column menu (SettingsView DesktopMenu): groups of rows from settingsNav plus Harness, AIHub, projects and workspaces. */
 .pf-settings:not([data-phone]) .pf-settings-page { width: 100%; max-width: 660px; margin-inline: auto; }

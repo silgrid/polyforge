@@ -10,7 +10,7 @@ import { scopeChoices } from './scope-picker.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = (page: Page) => settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
-/** A row's value on the details (ui.tsx Row), by its label. */
+/** A row's value on the details (SettingRow), by its label. */
 const fact = (page: Page, label: string) => detail(page).locator('.pf-set-row')
   .filter({ has: page.locator('.pf-set-row-label', { hasText: new RegExp(`^${label}$`) }) }).locator('.pf-set-row-control');
 /** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
@@ -243,7 +243,7 @@ test('a team AIHub\'s details: 配置文件 a row, 编辑 › to a mapping\'s wo
   await aihubRows(page).filter({ hasText: 'public' }).click();
   await expect(detail(page).getByRole('heading', { name: /^AIHub public/ })).toContainText('运行中');
   await expect(fact(page, '配置文件')).toHaveText('/home/pf/.config/polyforge/config.toml');
-  await expect(fact(page, '项目数')).toHaveText('1 个');
+  await expect(fact(page, '已映射项目')).toHaveText('1 个');
   await expect(detail(page).getByText('查看配置位置')).toHaveCount(0);
   await expect(detail(page).getByText(/运行 · .* 排队/)).toHaveCount(0);
   const danger = detail(page).getByRole('region', { name: '危险操作', exact: true });

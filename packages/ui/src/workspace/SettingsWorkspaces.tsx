@@ -153,18 +153,18 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, cre
     <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'basics'}>
     <SettingsSection title="基本信息" className="pf-settings-workspace-basics">
-      <div data-settings-target="name">
-        <SettingRow label="名称" help="只改显示的名称，目录不变。">
+      <SettingRow label="名称" help="只改显示的名称，目录不变。">
+        <span data-settings-target="name">
           <InlineField layout="bare" label="名称" value={workspace.name} maxLength={64} validate={nameProblem}
             onSave={onRenameWorkspace && (name => onRenameWorkspace(workspace.path, name))} />
-        </SettingRow>
-      </div>
-      <div data-settings-target="enabled">
-        <SettingRow label="启用" help={workspace.disabled ? '已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}>
+        </span>
+      </SettingRow>
+      <SettingRow label="启用" help={workspace.disabled ? '已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}>
+        <span data-settings-target="enabled">
           <InlineSwitch layout="bare" label="启用" checked={!workspace.disabled}
             onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
-        </SettingRow>
-      </div>
+        </span>
+      </SettingRow>
     </SettingsSection>
     </div>
     <div role="tabpanel" hidden={tab !== 'bindings'}>
@@ -377,7 +377,7 @@ function CellBinding({ props, index, workspace, cell, builtin, readOnly, createP
       onCreate={async name => { await creating.run(() => createAndBind(name)); }} />}
     {conflict && <div className="pf-settings-conflict" role="group" aria-label="绑定冲突">
       <Button size="small" disabled={releasing.pending} onClick={releaseAll}>{releasing.pending ? '正在解绑并绑定…' : `从 ${places} 解绑后绑到这里`}</Button>
-      <HelpTip>先在 {places} 解除，再绑到这里；中途失败可直接重试。</HelpTip>
+      <HelpTip>{`先在 ${places} 解除，再绑到这里；中途失败可直接重试。`}</HelpTip>
       {releasing.error && <ErrorDetail className="pf-settings-error" detail={releasing.detail}>{releasing.error}</ErrorDetail>}
     </div>}
     {init && <InitBlock path={workspace.path} props={props} result={init} onRetried={result => setInit(result.ok ? undefined : result)} />}
