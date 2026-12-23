@@ -243,11 +243,11 @@ test('the dialog in light and dark', async ({ page }, testInfo) => {
 test('「＋ 添加工作空间」 at the end of 设置\'s list opens the dialog over 设置, which then shows the new workspace', async ({ page }) => {
   await start(page); await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '工作空间', exact: true }).click();
-  const list = settings.getByRole('navigation', { name: '工作空间列表' }); await list.getByRole('button', { name: '添加工作空间', exact: true }).click();
+  const list = settings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: '工作空间', exact: true });
+  await list.getByRole('button', { name: '添加工作空间', exact: true }).click();
   await expect(dialog(page)).toBeVisible(); await expect(settings).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture');
   await rowAction(page, 'gamma', '固定').click(); await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 gamma');
   await done(page).click(); await expect(dialog(page)).toHaveCount(0);
   await expect(settings.getByRole('region', { name: '工作空间详情' }).getByRole('heading', { name: 'gamma', exact: true })).toBeVisible();
-  await expect(list.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(list.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-current', 'page');
 });

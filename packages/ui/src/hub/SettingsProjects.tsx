@@ -210,29 +210,26 @@ export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
   </>;
 }
 
-function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
-  cell: ProjectsHub; selected?: Selection; onSelect: (name: string) => void;
-  onCreate: (draft: { name: string; description: string }) => Promise<void>;
-  navigate?: Navigate;
+/** One AIHub's project creation in the AIHub's own page: its read issue, 「新建项目」 and why it cannot create. */
+export function HubProjects({ cell, navigate, onCreate }: {
+  cell: ProjectsHub; navigate?: Navigate; onCreate: (draft: { name: string; description: string }) => Promise<void>;
 }) {
-  const projects = cell.projects ?? [];
-  const block = cell.createBlock && cell.createBlock !== cell.issue?.error ? cell.createBlock : undefined;
-  const stopped = cell.builtin && cell.issue?.reason === 'stopped';
   return <section className="pf-projects-group" aria-label={cellName(cell)}>
-    <h3 className="pf-projects-group-head">
-      <span className="pf-settings-grow">{cellName(cell)}
-        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
+    <h3 className="pf-projects-group-head"><span className="pf-settings-grow">{cellName(cell)}
+      <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
       {cell.me?.admin && <span className="pf-settings-badge" data-tone="blue">管理员</span>}
     </h3>
+    <ProjectCreate cell={cell} navigate={navigate} onCreate={onCreate} />
+  </section>;
+}
+
+function ProjectCreate({ cell, navigate, onCreate }: {
+  cell: ProjectsHub; navigate?: Navigate; onCreate: (draft: { name: string; description: string }) => Promise<void>;
+}) {
+  const block = cell.createBlock && cell.createBlock !== cell.issue?.error ? cell.createBlock : undefined;
+  const stopped = cell.builtin && cell.issue?.reason === 'stopped';
+  return <>
     {cell.issue && <Issue issue={cell.issue} profile={cell.profile} navigate={navigate} />}
-    {projects.map(row => <button type="button" key={row.name} className="pf-settings-list-row" data-status={row.status}
-      aria-pressed={selected?.profile === cell.profile && selected.name === row.name} onClick={() => onSelect(row.name)}>
-      <span className="pf-settings-grow">{row.name}{row.status === 'deactivated' && '（已停用）'}
-        <small>{projectMeta(row, cell)}</small></span>
-    </button>)}
-    {cell.projects && projects.length === 0 && <Empty>{cell.builtin ? '还没有项目' : '暂无项目'}</Empty>}
-    {cell.builtin && cell.projects && projects.length === 0 && cell.canCreate && <p className="pf-settings-muted pf-projects-builtin-hint">
-      也可以在「工作空间」里一键「新建项目并绑定」。</p>}
     {!stopped && <InlineAdd label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} hint="Enter 新建 · Esc 取消" onSave={onCreate}>
       <GroupField name="name" label="项目名" mono maxLength={40} placeholder="例如 my-project"
@@ -242,6 +239,30 @@ function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
       <Help>你将成为维护者；项目名建好后不能修改。</Help>
     </InlineAdd>}
     {!cell.canCreate && block && <p className="pf-settings-muted pf-projects-create-block">{block}</p>}
+  </>;
+}
+
+function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
+  cell: ProjectsHub; selected?: Selection; onSelect: (name: string) => void;
+  onCreate: (draft: { name: string; description: string }) => Promise<void>;
+  navigate?: Navigate;
+}) {
+  const projects = cell.projects ?? [];
+  return <section className="pf-projects-group" aria-label={cellName(cell)}>
+    <h3 className="pf-projects-group-head">
+      <span className="pf-settings-grow">{cellName(cell)}
+        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
+      {cell.me?.admin && <span className="pf-settings-badge" data-tone="blue">管理员</span>}
+    </h3>
+    {projects.map(row => <button type="button" key={row.name} className="pf-settings-list-row" data-status={row.status}
+      aria-pressed={selected?.profile === cell.profile && selected.name === row.name} onClick={() => onSelect(row.name)}>
+      <span className="pf-settings-grow">{row.name}{row.status === 'deactivated' && '（已停用）'}
+        <small>{projectMeta(row, cell)}</small></span>
+    </button>)}
+    {cell.projects && projects.length === 0 && <Empty>{cell.builtin ? '还没有项目' : '暂无项目'}</Empty>}
+    {cell.builtin && cell.projects && projects.length === 0 && cell.canCreate && <p className="pf-settings-muted pf-projects-builtin-hint">
+      也可以在「工作空间」里一键「新建项目并绑定」。</p>}
+    <ProjectCreate cell={cell} navigate={navigate} onCreate={onCreate} />
   </section>;
 }
 

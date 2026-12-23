@@ -4,9 +4,9 @@ import type { Locator, Page } from '@playwright/test';
 import { aihubRows, aihubTab, goToSettings } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-// On a desktop (dev.31 SETLAYOUT) 项目 is a tab of the AIHub page: the AIHub list on the left, each AIHub's projects folding
-// under its row; the AIHub picked on the right, its 项目 tab listing its projects (with 「＋ 新建项目」) until one is picked.
-const nav = (page: Page) => settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
+// On a desktop the AIHub menu lists each AIHub and its projects; the AIHub's own page has 「新建项目」 and the project
+// picked shows its members and repos on the right.
+const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'AIHub', exact: true });
 /** The AIHub picked, its 项目 tab with no project picked: its projects, its state, 「＋ 新建项目」. */
 const group = (page: Page, profile = 'default') => settings(page).getByRole('region', { name: `AIHub ${profile}`, exact: true });
 /** An AIHub's projects under its row in the list (shown while it is unfolded). */
@@ -71,7 +71,6 @@ async function openProjects(page: Page, projects?: { cells?: ProjectsHub[] } & R
   if (await drawer.isVisible()) await drawer.click();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '项目');
-  await expect(aihubTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
 }
 
 /** 设置 at AIHub › 项目 with a project picked (polyforge by default), its members and repos shown. */
@@ -92,18 +91,14 @@ async function expectRole(select: Locator, role: string) {
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test('lists each AIHub\'s projects under its row in a 240px column and shows a project\'s members with their type and role', async ({ page }) => {
+test('lists each AIHub\'s projects under its AIHub in the menu and shows a project\'s members with their type and role', async ({ page }) => {
   await openProjects(page);
-  // The AIHub's 项目 tab lists its projects until one is picked; its row in the list shows them too.
+  // The AIHub's own page has its 「新建项目」 group; the projects are its menu subitems.
   const head = group(page).getByRole('heading');
   await expect(head).toContainText('AIHub default');
   await expect(head).toContainText('以 张三 身份');
-  await expect(group(page).getByRole('button', { name: /^polyforge/ })).toContainText('维护者 · 3 名成员');
-  await expect(projectRow(page, 'polyforge')).toContainText('维护者 · 3 名成员');
-  await expect(projectRow(page, 'workbench')).toContainText('可写 · 3 名成员');
-  const width = await nav(page).evaluate(element => element.parentElement!.getBoundingClientRect().width);
-  // The list column is 240px wide (its 16px gutter is padding inside it).
-  expect(Math.round(width)).toBe(240);
+  await expect(projectRow(page, 'polyforge')).toBeVisible();
+  await expect(projectRow(page, 'workbench')).toBeVisible();
 
   await expect(projectRow(page, 'polyforge')).toHaveAttribute('aria-pressed', 'false');
   await projectRow(page, 'polyforge').click();
@@ -155,7 +150,6 @@ test('creates a project in place: the name is checked, Esc drops it, Enter creat
   await form.getByLabel('描述（可选）', { exact: true }).fill('试验项目');
   await form.getByLabel('描述（可选）', { exact: true }).press('Enter');
   await expect(form).toHaveCount(0);
-  await expect(projectRow(page, 'demo')).toContainText('维护者 · 1 名成员');
   await expect(projectRow(page, 'demo')).toHaveAttribute('aria-pressed', 'true');
   await expect(detail(page).getByRole('heading', { name: 'demo', exact: true })).toBeVisible();
   await expect(detail(page).getByText('试验项目')).toBeVisible();
@@ -191,7 +185,6 @@ test('adds a member with the user picker: people only, a shared name shows its i
   await expect(form).toHaveCount(0);
   await expect(detail(page).getByRole('heading', { name: '成员（4）' })).toBeVisible();
   await expectRole(roleSelect(page, '王五'), '只读');
-  await expect(projectRow(page, 'polyforge')).toContainText('维护者 · 4 名成员');
   expect(await writes(page)).toEqual(['member-add']);
 });
 
@@ -512,8 +505,7 @@ test('a refused key offers 「更换密钥 ›」, which opens that AIHub\'s 详
   await expect(group(page, 'alpha').getByRole('button', { name: '更换密钥 ›' })).toHaveCount(0);
   await showGroup(page, 'team');
   await group(page, 'team').getByRole('button', { name: '更换密钥 ›', exact: true }).click();
-  await expect(aihubTab(page, '详情')).toHaveAttribute('aria-selected', 'true');
-  await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表' }).getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
 });
 
@@ -1245,7 +1237,6 @@ test('a plain member reads project settings disabled with a maintainer note; wor
   // 工作空间 › 项目绑定 › 项目设置 › opens this project's page.
   await goToSettings(page, '工作空间');
   const workDetail = settings(page).getByRole('region', { name: '工作空间详情', exact: true });
-  await settings(page).getByRole('navigation', { name: '工作空间列表' }).getByRole('button', { name: /^work/ }).click();
   await workDetail.getByRole('tab', { name: '项目绑定', exact: true }).click();
   const cell = workDetail.getByRole('region', { name: 'AIHub default', exact: true });
   await cell.locator('.pf-inline-check-row').filter({ hasText: 'polyforge' }).getByRole('button', { name: 'polyforge 的项目设置 ›', exact: true }).click();

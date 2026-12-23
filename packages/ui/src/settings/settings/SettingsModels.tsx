@@ -224,7 +224,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   /** Opens the host default chain on 主机 › 此主机. */
   onOpenDefaultChain?: () => void;
 }) {
-  const [harness, setHarness] = useState<Harness>(initial);
+  const [harness, setHarness] = useState<Harness>(initial ?? 'pi');
   const subagents = harnessFacts[harness].features.subagents;
   const tabs = subagents ? harnessTabs : harnessTabs.filter(row => row.id !== 'subagents');
   const [tab, setTab] = usePageTab<HarnessTab>(tabs, section);
@@ -239,6 +239,14 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
   const detailId = useId();
   const page = useRef<HTMLDivElement>(null);
   const test = useSettingsAction();
+  // A desktop menu row changes the selected Harness in place; the page stays mounted so a login keeps running.
+  useEffect(() => {
+    if (initial === undefined || initial === harness) return;
+    setHarness(initial);
+    if (!harnessFacts[initial].features.subagents && tab === 'subagents') setTab('setup');
+    setPicking(undefined);
+    test.clearError();
+  }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
   const { workstation, harnessSetup: setup, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetProviderKey, onProbeModels,
     onSetModels, onSetModelEnabled, onSetModelMetadata, onChangeHarnessDefault, onRefreshSettings, sessionDefaultsRead } = props;
   const label = harnessLabel(harness);
@@ -334,8 +342,8 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
         aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>} />}
     {!level.detail && props.issues?.skill && <p className="pf-settings-muted" role="note">{props.issues.skill}</p>}
     {/* Pi and Claude Code listed on the left, the one picked on the right. */}
-    <div className="pf-settings-split pf-settings-harness-split">
-    <nav className="pf-settings-harness-list" aria-label="Harness 列表" hidden={level.detail}>
+    <div className={phone ? 'pf-settings-split pf-settings-harness-split' : 'pf-settings-harness-detail-only'}>
+    {phone && <nav className="pf-settings-harness-list" aria-label="Harness 列表" hidden={level.detail}>
       {harnesses.map(id => {
         const { state: status, updating } = installationState(setup, id);
         const name = harnessLabel(id);
@@ -348,7 +356,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
             <span className="pf-settings-tile" data-tone="neutral"><Icon name={id === 'pi' ? 'terminal' : 'spark'} /></span>
             <span className="pf-settings-grow">{name}{note && <small>{note}</small>}</span></>}</button>;
       })}
-    </nav>
+    </nav>}
     <div id={detailId} role="region" className="pf-settings-harness-detail" aria-label="Harness 详情" data-harness={harness} hidden={level.list}>
       {!phone && <PageTabs label={`${label} 设置`} tabs={tabs} value={tab} onChange={setTab} />}
       <div role="tabpanel" hidden={!shows('setup')}>
@@ -358,7 +366,7 @@ export function SettingsModels({ props, active, harness: initial = 'pi', section
       </Section>
       <Section id="auth" title="授权状态（登录）" scope="host">
         {claudeReady && claudePanel(refreshModels, harness === 'claude', revision)}
-        {anti && agyReady && agyPanel?.(refreshModels, true, revision)}
+        {agyReady && agyPanel?.(refreshModels, anti, revision)}
         {blocked ? <Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : anti ? '登录' : '登录或配置网关'}`}</Empty> : <>
           {harness === 'pi' && <PiAuthorizations authorizations={props.piAuthorizations} loading={modelRead?.loading}
             onUpdate={!disabled ? setProviderKey : undefined} />}

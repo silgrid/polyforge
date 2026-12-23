@@ -144,7 +144,7 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     const piConfigPath = join(piDir, 'models.json');
     const claudeConfigPath = join(claudeDir, 'settings.json');
     await page.goto(origin);
-    const list = page.getByRole('navigation', { name: 'Harness 列表', exact: true });
+    const list = page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true });
     const pi = list.getByRole('button', { name: 'Pi', exact: true });
     const claude = list.getByRole('button', { name: 'Claude Code', exact: true });
     const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
@@ -154,7 +154,7 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     const form = auth.getByRole('group', { name: '添加连接', exact: true });
     const protocol = form.getByRole('combobox', { name: '接口协议', exact: true });
     const picker = form.getByRole('group', { name: '选择模型', exact: true });
-    await expect(pi).toHaveAttribute('aria-pressed', 'true');
+    await expect(pi).toHaveAttribute('aria-current', 'page');
     await add.click();
     await expect(page.getByRole('dialog')).toHaveCount(1);
     // A third-party gateway only: a preset provider's key is 「＋ 添加 API Key」 (S9).
@@ -439,7 +439,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await expect(steps.getByRole('button', { name: '新建会话' })).toBeDisabled();
     await steps.getByRole('button', { name: '管理连接' }).click();
     await expect(page.getByRole('dialog', { name: '首次使用' })).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: 'Harness', exact: true })).toHaveAttribute('aria-current', 'page');
+    await expect(nav.locator('[aria-current="page"]')).toHaveAttribute('data-settings-page', 'models');
   });
 });
 
@@ -534,7 +534,7 @@ test('a connection delete closed while it runs and refused after its card left s
     await confirm.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(confirm).toHaveCount(0);
     // The owner moves to Claude Code: Pi's card leaves the page before the refusal comes.
-    await page.getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+    await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
     await expect(card).toHaveCount(0);
     gate.resolve();
     await expect(page.getByRole('alert').filter({ hasText: '删除连接 在用网关 出错' }))
