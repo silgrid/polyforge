@@ -1053,25 +1053,16 @@ test('a create on a lane that needs no preparation moves its draft to ready', as
   assert.deepEqual(JSON.parse(transition.slice(transition.indexOf(' {') + 1)), { from: 'draft', to: 'ready', note: 'the lane needs no preparation' });
 });
 
-test('a create asking for a lane suggestion leaves the draft alone', async t => {
+test('a create without a workflow stays a draft; asking for a suggested one is refused before anything is filed', async t => {
   const f = await fixture(t);
   const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
-  const created = { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '修一个按钮', bundle_name: null, updated_at: at };
-  await f.replies({ 'file create': { json: created } });
-  const res = await f.raw(`${prefix}/work-items`, { method: 'POST', body: { goal: '修一个按钮', content: '按钮点了没反应。', suggest: true, ...pair } });
-  assert.equal(res.status, 200, JSON.stringify(res.body));
-  assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=修一个按钮', '--suggest-lane', '--content=-']]);
-  assert.ok(!f.station.seen.some(line => line.includes('/transition')), 'the draft is not moved');
-});
-
-test('a create that both asks for a lane suggestion and names a lane is refused before any file is created', async t => {
-  const f = await fixture(t);
-  const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
-  const res = await f.raw(`${prefix}/work-items`, { method: 'POST', body: { goal: '修一个按钮', content: '按钮点了没反应。', bundle: 'develop', suggest: true, ...pair } });
-  assert.equal(res.status, 400);
-  assert.equal(res.body.outcome, 'refused');
+  await f.replies({ 'file create': { json: { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', bundle_name: null } } });
+  const body = { goal: '修一个按钮', content: '按钮点了没反应。', ...pair };
+  assert.equal((await f.raw(`${prefix}/work-items`, { method: 'POST', body: { ...body, suggest: true } })).status, 400);
   assert.deepEqual(await f.fullCalls(), []);
-  assert.ok(!f.station.seen.some(line => line.includes('/aihub/api/v1/work-items')), f.station.seen.join('\n'));
+  assert.equal((await f.raw(`${prefix}/work-items`, { method: 'POST', body })).body.item.status, 'draft');
+  assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=修一个按钮', '--content=-']]);
+  assert.ok(!f.station.seen.some(line => line.includes('/transition')), 'the draft is not moved');
 });
 
 test('a Cell\'s ops status read in flight is shared by the cards build; a failure is never shared', async t => {
@@ -1487,48 +1478,80 @@ test('a list request that ends while its pf reads wait for a slot runs none of t
   assert.equal((await f.raw(`${prefix}/work-items?project=polyforge`)).status, 200);
 });
 
-test('a work item filed for the analysis to suggest its lane: no lane, the attrs say so; its detail names the suggestion and confirm binds a lane', async t => {
-  const f = await fixture(t);
-  const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
-  const make = (body: Record<string, unknown>) => f.raw(`${prefix}/work-items`, { method: 'POST', body });
-  assert.equal((await make({ goal: '修一个按钮', content: '按钮点了没反应。', suggest: true, ...pair })).status, 200);
-  assert.deepEqual(await f.calls(), [['file', 'create', '--project=polyforge', '--goal=修一个按钮', '--suggest-lane', '--content=-']]);
-  for (const invalid of [{ suggest: true, bundle: 'develop' }, { suggest: 'yes' }]) {
-    assert.equal((await make({ goal: 'g', content: 'c', ...pair, ...invalid })).status, 400, JSON.stringify(invalid));
-  }
+const reviewedBody = '**做什么：** 甲\n**为什么：** 乙\n**做完后：** 丙\n\n## 验收\n\n- AC1 x\n\n## 分析\n\n### 1. 改动范围\n\n组件：0 个\n';
+const waiting = { ...row, status: 'needs_owner', updated_at: at, content: reviewedBody };
+const written = (f: Awaited<ReturnType<typeof fixture>>) => f.station.seen.filter(line => /\|(?:PATCH|POST) /.test(line));
 
-  const waiting = { ...row, status: 'needs_owner', bundle_name: null, attrs: { prep_lane: 'suggest' }, updated_at: at,
-    content: '## 验收\n\n- AC1 x\n\n## 分析\n\n### 9. 建议车道\n\n建议车道：epic\n\n只改文档\n' };
-  await f.replies({ 'file show': { json: waiting }, door: { json: { ...waiting, status: 'ready', bundle_name: 'develop' } } });
-  const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
-  assert.equal(detail.status, 200);
-  assert.equal(detail.body.item.suggestLane, true);
-  assert.equal(detail.body.item.suggestedLane, 'epic');
-  f.station.reset();
-  const confirmed = await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm', bundle: 'develop' } });
-  assert.equal(confirmed.status, 200, JSON.stringify(confirmed.body));
-  const patch = f.station.seen.find(line => line.includes(`PATCH /aihub/api/v1/work-items/${wi}`));
-  assert.ok(patch, 'one PATCH');
-  const body = JSON.parse(patch.slice(patch.indexOf(' {') + 1));
-  assert.equal(body.bundle_name, 'develop');
-  assert.deepEqual(body.transition, { from: 'needs_owner', to: 'ready' });
-  assert.equal((await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm', bundle: '--help' } })).status, 400);
+test('submit confirms and submits in one call: the ticket ready, an approval on the move, then claimed or queued with its reason', async t => {
+  const f = await fixture(t);
+  await initializeWorkspace(builtinLanes, f.a);
+  const submit = (extra = {}) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'submit', ...extra } });
+  await f.replies({ 'file show': { json: { ...waiting, source: 'ai' } }, door: { json: { ...waiting, status: 'ready' } },
+    claim: { json: { accepted: true, state: 'queued', queued_reason: 'awaiting project butler' } } });
+  const refused = await submit();
+  assert.deepEqual([refused.status, refused.body.outcome, refused.body.stage], [409, 'refused', 'before_ready'], JSON.stringify(refused.body));
+  assert.match(refused.body.error, /started by an AI/);
+  assert.deepEqual(written(f), []);
+  const taken = await submit({ approve: true });
+  assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'awaiting project butler' }]);
+  const [move, claim] = written(f);
+  assert.equal(written(f).length, 2, written(f).join('\n'));
+  assert.match(move!, /PATCH .*"transition":\{"approve":true,"from":"needs_owner","note":"pf submit","to":"ready"\}/);
+  assert.match(claim!, /POST \/jobs\/wi_[^/]+\/claim/);
+  await f.replies({ 'file show': { json: { ...waiting, status: 'ready' } }, claim: { json: { accepted: true, state: 'claimed' } } });
+  assert.deepEqual((await submit()).body, { ok: true, action: 'submit', state: 'claimed' }, 'the same click on a ready ticket only claims');
 });
 
-test('a row names its parked dependency blockers (前置被搁置), and a work item waiting on a person carries the analysis\'s questions', async t => {
+test('a refused submit says whether the ticket was ready by then; an answer that never came is unknown', async t => {
+  const f = await fixture(t);
+  await initializeWorkspace(builtinLanes, f.a);
+  const submit = async () => (await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'submit' } })).body;
+  const door = { json: { ...waiting, status: 'ready' } };
+  const cases: [name: string, replies: Record<string, unknown>, stage: string | undefined, error: RegExp][] = [
+    ['no acceptance', { 'file show': { json: { ...waiting, content: '## 分析\n\nx\n' } } }, 'before_ready', /has no acceptance section/],
+    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /not reviewed yet/],
+    ['no permission', { 'file show': { json: waiting }, door: onExit('CORE-403', 'requires its reporter') }, 'before_ready', /CORE-403: requires its reporter/],
+    ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /changed since it was read/],
+    ['a move whose outcome is unknown', { 'file show': { json: waiting }, door: onExit('CORE-503', 'unavailable') }, undefined, /unavailable/],
+    ['an unfinished predecessor', { 'file show': { json: waiting }, door, claim: onExit('CORE-409', 'work item has unfinished blockers', 'DEPENDENCY_BLOCKED') }, 'after_ready', /unfinished blockers/],
+    ['the engine is down', { 'file show': { json: waiting }, door, claim: onExit('DAEMON-503', 'engine is starting') }, 'after_ready', /engine is starting/],
+  ];
+  for (const [name, replies, stage, error] of cases) {
+    await f.replies(replies as Parameters<typeof f.replies>[0]);
+    const body = await submit();
+    assert.deepEqual([body.ok, body.outcome, body.stage], [false, stage ? 'refused' : 'unknown', stage], `${name}: ${JSON.stringify(body)}`);
+    assert.match(body.error, error, name);
+  }
+});
+
+test('confirm makes a waiting ticket ready and submits nothing; it takes no lane', async t => {
+  const f = await fixture(t);
+  await f.replies({ 'file show': { json: waiting }, door: { json: { ...waiting, status: 'ready' } } });
+  const confirm = (extra = {}) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'confirm', ...extra } });
+  assert.equal((await confirm({ bundle: 'develop' })).status, 400);
+  assert.deepEqual((await confirm()).body, { ok: true, action: 'confirm' });
+  assert.equal(written(f).length, 1);
+  assert.match(written(f)[0]!, /PATCH /);
+});
+
+test('a draft or waiting ticket carries its plan review; one past the preparation does not', async t => {
+  const f = await fixture(t);
+  const review = async (status: string, section: string) => {
+    await f.replies({ 'file show': { json: { ...waiting, status, content: `${reviewedBody}\n## 方案审查\n\n${section}\n` } } });
+    return (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body.item.review;
+  };
+  assert.deepEqual(await review('draft', '结论：退回\n\n- 漏了测试'), { verdict: 'reject', text: '结论：退回\n\n- 漏了测试' });
+  assert.deepEqual(await review('needs_owner', '免审查（2026-12-23，usr_o）：小改'), { verdict: 'waived', text: '免审查（2026-12-23，usr_o）：小改' });
+  assert.equal(await review('ready', '结论：通过'), undefined);
+});
+
+test('a row names its parked dependency blockers (前置被搁置)', async t => {
   const f = await fixture(t);
   await f.replies({ queue: { json: { items: [{ ...row, status: 'ready', waiting_for: [{ slug: 'polyforge#9', status: 'parked' },
     { slug: 'polyforge#8', status: 'parked', via: 'child' }, { slug: 'polyforge#7', status: 'running' }] }], total: 1, next_cursor: '' } } });
   const listed = await f.raw(`${prefix}/work-items?status=ready`);
   assert.equal(listed.status, 200);
   assert.deepEqual(listed.body.items[0].blockerParked, ['polyforge#9']);
-
-  const content = '## 验收\n\n- AC1 x\n\n## 分析\n\n### 8. 问人清单\n\n- [改变产品行为] 默认开还是关？推荐：关\n- 不带触发的一行\n';
-  await f.replies({ 'file show': { json: { ...row, status: 'needs_owner', content } } });
-  const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
-  assert.deepEqual(detail.body.item.prepAsks, [{ trigger: '改变产品行为', text: '默认开还是关？推荐：关' }]);
-  await f.replies({ 'file show': { json: { ...row, status: 'ready', content } } });
-  assert.equal((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body.item.prepAsks, undefined, 'only while it waits on a person');
 });
 
 test('confirming a version ticket is the release confirmation: the gate judged again, then the release lane bound and ready in one PATCH; a failing gate writes nothing', async t => {
