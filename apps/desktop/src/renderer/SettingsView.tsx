@@ -431,7 +431,7 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
         })}
         <button type="button" className="pf-menu-add" data-settings-page="cells" disabled={!menuData.canAddCell}
           aria-current={at.menu === 'add-cell' ? 'page' : undefined}
-          onClick={() => pick('cells', { cell: target.cell ?? firstHub }, 'add-cell')}>添加 AIHub</button>
+          onClick={() => pick('cells', { cell: target.cell ?? firstHub, project: undefined }, 'add-cell')}>添加 AIHub</button>
       </>)}
       {fold('工作空间', <>
         {menuData.workspaces.filter(item => !item.disabled).map(item =>
