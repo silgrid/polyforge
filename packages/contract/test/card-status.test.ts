@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { deriveCardStatus, deriveWorkItemStatus, type CardStatusFacts } from '../src/index.ts';
+import { cardStatuses, deriveCardStatus, deriveWorkItemStatus, displayStatusReads, type CardStatusFacts } from '../src/index.ts';
 const run = (over: Partial<NonNullable<CardStatusFacts['run']>> = {}) => ({ status: 'active' as const, awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
 const W = (over: Partial<NonNullable<CardStatusFacts['run']>>, extra: Partial<CardStatusFacts> = {}): CardStatusFacts => ({ aiStatus: 'running', run: run(over), ...extra });
 test('each status table row yields its status, group and reason', () => {
@@ -18,11 +18,25 @@ test('each status table row yields its status, group and reason', () => {
     [{ manualState: 'paused' }, { status: 'paused', group: 'running' }], [{ submitted: {} }, { status: 'queued', group: 'queued' }],
     [{ submitted: { reason: '前置票还没完成' } }, { status: 'queued', group: 'queued', reason: '前置票还没完成' }],
     [{ aiStatus: 'running', submitted: { failed: 'clone failed' } }, { status: 'parked', group: 'waiting', reason: '没跑起来：clone failed', retry: 'submit' }],
-    [W({ butler: { state: 'no-model', reason: '没有模型' } }), { status: 'parked', group: 'waiting', reason: '票管家没起来：没有模型', retry: 'butler' }],
+    [W({ butler: { state: 'no-model', reason: '没有模型' } }), { status: 'butler_down', group: 'waiting', reason: '没有模型', retry: 'butler' }],
+    [W({ butler: { state: 'stopped', reason: '拉不起来' } }), { status: 'butler_down', group: 'waiting', reason: '拉不起来', retry: 'butler' }],
+    [W({ butler: { state: 'starting' } }), { status: 'butler_starting', group: 'running' }],
+    [W({ butler: { state: 'restarting', reason: 'exited' } }), { status: 'butler_starting', group: 'running' }],
+    [W({ butler: { state: 'running' } }), { status: 'running', group: 'running' }],
+    [W({ status: 'needs_owner', awaiting: 'owner', stuck: true }, { hasQuestion: true }), { status: 'stuck', group: 'waiting' }],
+    [W({ status: 'needs_owner', awaiting: 'owner' }, { hasQuestion: true }), { status: 'awaiting_answer', group: 'waiting' }],
     [{ aiStatus: 'needs_owner', hasWorkflow: true }, { status: 'awaiting_analysis', group: 'waiting' }],
     [{ aiStatus: 'parked' }, { status: 'parked', group: 'waiting' }],
   ];
   for (const [facts, expected] of cases) assert.deepEqual(deriveCardStatus(facts), expected, JSON.stringify(facts));
+});
+test('the three butler statuses have their words and groups, and a filter by one reads the tickets that can hold it', () => {
+  const row = (value: string) => cardStatuses.find(status => status.value === value);
+  assert.deepEqual([row('stuck'), row('butler_down'), row('butler_starting')], [{ value: 'stuck', label: '停票等你', group: 'waiting' },
+    { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'butler_starting', label: '票管家启动中', group: 'running' }]);
+  for (const status of ['stuck', 'butler_down', 'butler_starting'] as const) {
+    for (const read of ['running', 'paused', 'wrapping']) assert.ok(displayStatusReads[status].includes(read), `${status} ${read}`);
+  }
 });
 test('version tickets, old runs and no-workflow needs_owner make no card', () => {
   for (const facts of [{ aiStatus: 'needs_owner', hasWorkflow: true, versionTicket: true }, { aiStatus: 'done', run: run({ status: 'done', awaiting: null, claimed: false }) },
