@@ -14,7 +14,10 @@
 // (node:child_process spawn), never synchronously.
 
 import { spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
+import * as path from 'node:path';
 import { environ, envObject, lookPath, startErrorText } from '@polyforge/kernel';
 import { getSystemErrorMessage } from 'node:util';
 import { compareNames } from '../repo-files.ts';
@@ -314,3 +317,15 @@ export async function names(reposDir: string): Promise<string[]> {
   return out.sort(compareNames);
 }
 
+/**
+ * Clones source to repos/<name> unless it is there, through a path of its own: the git of a killed host lives on, and
+ * when it fails it removes the path it was given.
+ */
+export async function cloneRepo(repos: string, name: string, source: string, git: (cwd: string, ...args: string[]) => Promise<unknown>): Promise<void> {
+  const dir = path.join(repos, name);
+  if (existsSync(path.join(dir, '.git'))) return;
+  await fsp.mkdir(repos, { recursive: true });
+  const fresh = path.join(repos, `.${name}-${randomUUID()}`);
+  await git(repos, 'clone', '--no-hardlinks', '--', source, fresh);
+  await fsp.rename(fresh, dir);
+}

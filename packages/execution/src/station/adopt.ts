@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import type { LanePin } from '@polyforge/contract';
 import { ERROR_CODES, type cli } from '@polyforge/contract/host';
 import { errorText, GoRawJSON, PfError, writeAsync } from '@polyforge/kernel';
+import { cloneRepo } from '../taskrepo/index.ts';
 import type { ClaimRepo, LaneClaimOptions } from './laneclaim.ts';
 
 const command = promisify(execFile);
@@ -91,8 +92,7 @@ export function adoption(root: string, hub: LaneClaimOptions['hub'], lanes: Lane
       if (!carriers.length) continue;
       if (!repo.name || repo.name.includes('/') || repo.name === '..' || repo.name === '.') throw new Error('Invalid repository name');
       const repoDir = join(dest, repo.name);
-      await mkdir(dest, { recursive: true });
-      if (!existsSync(join(repoDir, '.git'))) await git(dest, signal, 'clone', '--no-hardlinks', '--', repo.source, repo.name);
+      await cloneRepo(dest, repo.name, repo.source, (cwd, ...args) => git(cwd, signal, ...args));
       await git(repoDir, signal, 'fetch', '--no-tags', store, ...carriers);
       if (refs[task]) repo.adopt = refs[task];
       if (refs[wip]) repo.wip = refs[wip];

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gitStderr, runGit } from '../taskrepo/index.ts';
+import { cloneRepo, gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
 import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
@@ -120,7 +120,7 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
     const { branch = `pf/${wi}`, target } = frozen ?? repo;
     if (!name || name.includes('/') || name === '..' || name === '.') throw new Error('Invalid repository name');
     const dir = join(root, 'repos', name);
-    if (!existsSync(join(dir, '.git'))) await git(root, 'clone', '--no-hardlinks', '--', source, dir);
+    await cloneRepo(join(root, 'repos'), name, source, git);
     const base = frozen?.base ?? await git(dir, 'rev-parse', `refs/remotes/origin/${target}`);
     const { adopt, wip } = checkout?.run ? await checkout.restore(dir, name) : repo;
     if (!await git(dir, 'branch', '--list', branch)) {
