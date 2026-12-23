@@ -1,4 +1,4 @@
-import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '@polyforge/contract';
+import { terminalWorkItemStatuses, workItemDisplayStatuses } from '@polyforge/contract';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -69,21 +69,16 @@ type Read<T> = { value: T; error?: never } | { error: string; value?: never };
 /** A page alert the owner acts on; receipts are toasts. */
 type Notice = { text: string; refresh?: true };
 
-/** The statuses of running and of waiting work, by their label (statusLabel's). */
+/** The statuses of running and of waiting work, by their AIHub status. */
 const runningStatuses = ['running', 'in_progress'];
 /**
- * The status filter's choices, by the label a row shows (statusLabel), each with the AIHub statuses (work-items.ts) the
- * host reads for it.
+ * The status filter's choices: the work-item display statuses the host derives and filters the list by, in the status
+ * table's order.
  */
-const statusChoices: readonly { label: string; reads: readonly string[] }[] = [
-  ...workItemStatuses.filter(s => unfinishedWorkItemStatuses.includes(s.value)).map(s => ({ label: s.label, reads: [s.value] })),
-  ...workItemStatuses.filter(s => terminalWorkItemStatuses.includes(s.value)).map(s => ({ label: s.label, reads: [s.value] })),
-];
-/** The AIHub's work-item statuses in the host's order: the unfinished ones first. */
-const aihubStatuses = workItemStatuses.map(s => s.value as string);
+const statusChoices: readonly { value: string; label: string }[] = workItemDisplayStatuses.map(s => ({ value: s.value, label: s.label }));
 const statusLabels = statusChoices.map(choice => choice.label);
-/** 进行中: the unfinished work items, as the host's active view lists them. */
-const activeLabels = statusLabels.slice(0, unfinishedWorkItemStatuses.length);
+/** 进行中: the display statuses that are not terminal, as the host's active view lists them. */
+const activeLabels = workItemDisplayStatuses.filter(s => !terminalWorkItemStatuses.includes(s.value)).map(s => s.label);
 const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进行中', values: activeLabels }];
 /**
  * A work item's type. The AIHub stores no kind (v2-converge §12, ruling 1): a work item with children, or on the epic
@@ -101,16 +96,18 @@ function workType(row: WorkRow): string {
 const activeStatus = (value: string) => runningStatuses.includes(value);
 const allSelected = (labels: readonly string[]) => statusLabels.every(label => labels.includes(label));
 /**
- * The host's list for the selected statuses (`status=`), one paged list the latest by creation first: `all` every status
- * (the default), `active` the unfinished ones, else the AIHub statuses the labels need, comma-separated, merged by the
- * host into one order. The rows of a status the list holds but no label selects are filtered here (statusMatches).
+ * The host's list for the selected display statuses (`status=`): `all` every status (the default), `active` the
+ * unfinished ones, else the display statuses comma-separated; the host reads their AIHub statuses and filters the page
+ * by display status. The rows of a status the list holds but no label selects are filtered here too.
  */
 function hostView(labels: readonly string[]): string {
   if (allSelected(labels)) return 'all';
-  const reads = new Set<string>(statusChoices.filter(choice => labels.includes(choice.label)).flatMap(choice => choice.reads));
-  const statuses = aihubStatuses.filter(status => reads.has(status));
-  return statuses.length === unfinishedWorkItemStatuses.length && unfinishedWorkItemStatuses.every(status => reads.has(status)) ? 'active' : statuses.join(',');
+  if (labels.length === activeLabels.length && activeLabels.every(label => labels.includes(label))) return 'active';
+  return statusChoices.filter(choice => labels.includes(choice.label)).map(choice => choice.value).join(',');
 }
+/** A work item row's host display status; a task row only has its own status. */
+const rowStatus = (row: WorkRow, task: boolean) => task ? row.status
+  : (row as WorkRow & { displayStatus?: string }).displayStatus ?? row.status;
 /** The status dropdown's closed face (owner 2026-12-02): 状态 when all are selected, 进行中, the one label, or how many. */
 function statusSummary(labels: readonly string[]) {
   if (allSelected(labels)) return '状态';
@@ -235,8 +232,8 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
   const profile = row.profile;
   const task = section === 'tasks';
   const watchable = !task && validWorkItem(item.id);
-  const status = item.status;
-  const canOpen = onOpenRunning && watchable && activeStatus(status);
+  const status = rowStatus(item, task);
+  const canOpen = onOpenRunning && watchable && activeStatus(item.status);
   const report = task ? item.content || item.summary || row.summary : undefined;
   const updatedAt = item.updatedAt ?? row.updatedAt;
   const elapsed = task ? taskElapsed(item) : undefined;
@@ -533,7 +530,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   // The type, like the search, filters the pages read so far: the list's end stays in view and reads on (ListEnd) until
   // the list fills or 「已全部加载」. The AIHub's list filters one lane exactly and cannot select 登记 (no lane) or an
   // epic (children), so the host does not filter by type.
-  const visible = rows.filter(row => (task || every || filter.includes(statusLabel(row.status))) &&
+  const visible = rows.filter(row => (task || every || filter.includes(statusLabel(rowStatus(row, task)))) &&
     (task || !type || workType(row) === type) &&
     [row.id, row.slug, row.goal, row.project].some(value => value?.toLocaleLowerCase().includes(search)));
   // The types to pick: the known ones, then any other lane the rows read so far run (a workspace's own lane).
@@ -672,7 +669,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
                 {!task && row.brief && <BriefLines brief={row.brief} />}
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
-              <WorkStatus value={row.status} />
+              <WorkStatus value={rowStatus(row, task)} />
             </button>
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`
