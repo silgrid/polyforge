@@ -3,8 +3,7 @@
 // Step mode = PF_WI_ID and PF_DAEMON_ID both set; task mode = PF_TASK_ID
 // and PF_DAEMON_ID (a process carrying both families is a step). A step
 // cannot use data or management commands except to message its butler;
-// a task runs recall, memory, watch, version,
-// `pf task queue` and `pf task analysis-write` only; neither may name a Cell (--profile). The
+// a task runs recall, memory, watch and version only; neither may name a Cell (--profile). The
 // station enforces the same on its side by the step/task token; these
 // refusals are the accident guard before any wire call.
 

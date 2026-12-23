@@ -1,7 +1,7 @@
 {
-  "commit": "1e889d9ec5b4d06cf489d62054d25bfbbc7297f7",
-  "describe": "v0.3.0-dev.20261221.3-220-g1e889d9ec",
-  "pf_under_test": "polyforge#558: submit --models precedence help",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens",
-  "recorded_at": "2026-12-23T12:25:52.932Z"
+  "commit": "f9f1e9bbea52c222e090ccf17748d3c8a7f06658",
+  "describe": "v0.3.0-dev.20261221.3-395-gf9f1e9bbe",
+  "pf_under_test": "polyforge#635 B: submit takes a reviewed ticket",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --drop <file> --only TestAihubFaceVerbExitCodeGoldens,TestDaemonFaceVerbExitCodeGoldens,TestDaemonRequestsCarryTheResolvedProfile,TestDaemonVerbJSONPassthrough,TestHelpRegistryListsTheExtensionsTopic,TestPF233HelpFileNamesRedo,TestPF27SubmitAnalysisCheck,TestSubmitGuidanceByVia,TestSubmitHumanOutputStatesPlacement,TestSubmitHumanOutputUnknownSilent,TestSubmitHumanOutputWarnsMissingClones,TestVerbSubmitModels,TestVerbSubmitPrecheckRefusesTerminal,TestW18SubmitAcceptanceCheckReadsTheRoutedMapping,TestW291SharedCwdRoutesByProject,TestW291SharedCwdWithoutProjectIsRefused,TestW30SubmitNamesDeactivatedProject,TestW350UnreadableIndexFailsBusinessClosed,TestW460SubmitAcceptanceCheck,TestW47SubmitAnalysisCheckSparesProgressTicket,TestW516ShippedLanesAcceptance,TestW516SubmitFollowsTheLaneAcceptance,TestW72FileAnalysisConfirmRemovesMarker",
+  "recorded_at": "2026-12-23T19:04:08.134Z"
 }

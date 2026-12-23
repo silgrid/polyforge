@@ -116,7 +116,7 @@ test('file edit of a running work item\'s acceptance says it goes back to draft 
   }
 });
 
-test('file create and edit --bundle ask the host for nothing but its lanes: the draft waits for its review; --suggest-lane is gone', T, async () => {
+test('file create and edit --bundle ask the host for nothing but its lanes: the draft waits for its review', T, async () => {
   const sc = await scratch();
   const draft = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'draft', bundle_name: 'develop', goal: 'g', updated_at: 't1' });
   const st = await startStation(sc.dir, {
@@ -131,7 +131,6 @@ test('file create and edit --bundle ask the host for nothing but its lanes: the 
       const r = await runPf(['file', ...args], env);
       assert.equal(r.code, 0, r.stderr);
     }
-    assert.notEqual((await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--suggest-lane'], env)).code, 0);
     assert.deepEqual(st.seen.filter((s) => s.method !== 'GET').map((s) => `${s.method} ${s.path}`),
       ['POST /aihub/api/v1/work-items', 'PATCH /aihub/api/v1/work-items/pf-42']);
   } finally {

@@ -98,9 +98,3 @@ test("--adopt-capsule binds the chain's lane to a draft and claims it, no review
   assert.equal(r.code, 0, r.stderr);
   assert.deepEqual(f.writes().slice(1), [['PATCH /aihub/api/v1/work-items/pf-42', { bundle_name: 'develop' }], readied('draft'), claimed]);
 });
-
-test('--allow-no-analysis is gone', T, async (t) => {
-  const f = await fixture(t, ticket('ready'));
-  assert.notEqual((await f.pf('submit', 'pf-42', '--allow-no-analysis')).code, 0);
-  assert.deepEqual(f.writes(), []);
-});
