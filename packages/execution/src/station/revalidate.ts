@@ -9,7 +9,7 @@ interface Options {
   guard: Guard;
   claims: { sessionID(wi: string): string | undefined; forget(wi: string): void };
   verify(wi: string, id: string): Promise<{ matches: boolean; status: string }>;
-  /** This host no longer holds the ticket: called before its records move away. */
+  /** Told of a ticket this host turns out not to hold, before its records move away: finding its members needs them. */
   lost(wi: string, project: string): Promise<void>;
   log(message: string): void;
 }

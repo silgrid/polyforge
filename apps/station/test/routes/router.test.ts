@@ -68,10 +68,10 @@ test('registerRoute serves a row once; routes() lists the rows served, the Host\
   router.registerRoute('GET', '/events', 'host', echo('events'));
   router.registerRoute('GET', '/status', 'host', echo('status'));
   assert.deepEqual(router.routes(), [
-    { scope: 'host', method: 'POST', path: '/jobs/{wi}/answer', userOnly: false },
+    { scope: 'host', method: 'POST', path: '/jobs/{wi}/answer', userOnly: true },
     { scope: 'host', method: 'GET', path: '/events', userOnly: true },
     { scope: 'host', method: 'GET', path: '/status', userOnly: false },
-    { scope: 'cell', method: 'POST', path: '/jobs/{wi}/answer', userOnly: false },
+    { scope: 'cell', method: 'POST', path: '/jobs/{wi}/answer', userOnly: true },
   ]);
   assert.equal((await call(router, 'POST', '/jobs/wi_1/pause')).status, 404, 'a row nobody registered is not served');
   const of = (scope: string) => STATION_ROUTES.filter((r) => r.scope === scope).map(key);

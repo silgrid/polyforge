@@ -35,6 +35,7 @@ const socket = [
     'POST /ops/envs/set',
     'POST /ops/envs/credential',
     'POST /ops/envs/deploy',
+    'POST /jobs/{wi}/answer',
     'POST /jobs/{wi}/claim',
     'POST /jobs/{wi}/pause',
     'POST /jobs/{wi}/adopt',
