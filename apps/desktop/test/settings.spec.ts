@@ -491,6 +491,7 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(permissionRow.getByRole('tooltip')).toContainText(descriptions.claude['allow-all']);
   await permission.selectOption('guard');
   await expect(permission).toHaveValue('guard');
+  await permissionRow.getByRole('button', { name: /^说明：/ }).click();
   await expect(permissionRow.getByRole('tooltip')).toBeVisible();
   await expect(permissionRow.getByRole('tooltip')).toContainText(descriptions.claude.guard);
   await expect(harnessPanel(page)).toHaveCount(1);

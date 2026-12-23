@@ -601,7 +601,7 @@ function HarnessDefaults({ values, disabled, onChange }: {
       </Fragment>;
       const hasAlternative = options.some(option => option.value !== value);
       return <Fragment key={field}>
-        <SettingRow label={label} help={description}>
+        <SettingRow label={label} htmlFor={`harness-default-${field}`} help={description}>
           <InlineSelect layout="bare" label={label} value={value} options={options} disabled={disabled || !hasAlternative}
             onChange={onChange && (next => onChange({ harness: values.harness, field, value: next }))} />
         </SettingRow>
@@ -653,7 +653,7 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
   const explanation = [requested.description, permission.description].filter(Boolean).join(' ');
   const unavailable = refused.length ? `本机不可用——${refused.join(' ')}` : undefined;
   return <>
-    <SettingRow label={label} help={explanation}>
+    <SettingRow label={label} htmlFor="harness-default-permission" help={explanation}>
       <InlineSelect layout="bare" label={label} value={requested.id} options={options}
         disabled={disabled || !presets.some(preset => preset.available && preset.id !== requested.id)}
         onChange={onChange && (async id => {

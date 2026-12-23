@@ -52,7 +52,7 @@ export function SettingsButler({ cell }: { cell: string }) {
           item.cell === next.cell && item.project === next.project ? next : item) } } : current);
         else setAgain(value => value + 1);
       }} />)}
-    {threshold !== undefined && <SettingRow label="交接阈值" help="上下文约到这个值（tokens）时，管家交接给新会话。">
+    {threshold !== undefined && <SettingRow label="交接阈值" htmlFor="butler-handover-threshold" help="上下文约到这个值（tokens）时，管家交接给新会话。">
       <InlineField layout="bare" label="交接阈值" value={String(threshold)} inputMode="numeric" mono
       validate={value => /^\d+$/.test(value) && Number(value) >= 50_000 && Number(value) <= 2_000_000 ? undefined : '请输入 50000 到 2000000 之间的整数。'}
       onSave={async value => {

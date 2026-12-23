@@ -153,13 +153,13 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, cre
     <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'basics'}>
     <SettingsSection title="基本信息" className="pf-settings-workspace-basics">
-      <SettingRow label="名称" help="只改显示的名称，目录不变。">
+      <SettingRow label="名称" htmlFor="workspace-name" help="只改显示的名称，目录不变。">
         <span data-settings-target="name">
           <InlineField layout="bare" label="名称" value={workspace.name} maxLength={64} validate={nameProblem}
             onSave={onRenameWorkspace && (name => onRenameWorkspace(workspace.path, name))} />
         </span>
       </SettingRow>
-      <SettingRow label="启用" help={workspace.disabled ? '已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}>
+      <SettingRow label="启用" htmlFor="workspace-enabled" help={workspace.disabled ? '已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。' : '停用后从侧栏和选择器隐藏，目录和映射保留。'}>
         <span data-settings-target="enabled">
           <InlineSwitch layout="bare" label="启用" checked={!workspace.disabled}
             onChange={onSetWorkspaceDisabled && (on => onSetWorkspaceDisabled(workspace.path, !on))} />
@@ -183,8 +183,8 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section, cre
     <div role="tabpanel" hidden={tab !== 'upkeep'}>
     <Maintenance props={props} workspace={workspace} />
     {props.onDeregisterWorkspace && <SettingsSection title="注销">
-      <SettingRow label="注销工作空间" help="移除登记和项目映射；目录和文件保留，会话变为只读历史。">
-        <Button size="small" onClick={() => setRemoving(true)}>注销工作空间</Button>
+      <SettingRow label="注销工作空间" controlId="workspace-deregister" help="移除登记和项目映射；目录和文件保留，会话变为只读历史。">
+        <Button id="workspace-deregister" size="small" onClick={() => setRemoving(true)}>注销工作空间</Button>
       </SettingRow>
     </SettingsSection>}
     </div>
@@ -217,8 +217,8 @@ function Maintenance({ props, workspace }: { props: WorkspacesPageProps; workspa
     setRunning(undefined);
   }
   return <SettingsSection title="维护" id="maintenance">
-    <SettingRow label="重新初始化" help="重建工作空间说明。">
-      <Button size="small" disabled={!onInitWorkspace || running !== undefined} onClick={() => void run()}>
+    <SettingRow label="重新初始化" controlId="workspace-reinit" help="重建工作空间说明。">
+      <Button id="workspace-reinit" size="small" disabled={!onInitWorkspace || running !== undefined} onClick={() => void run()}>
         {running !== undefined ? `正在初始化（${running + 1}/${profiles.length}）…` : '重新初始化'}</Button>
     </SettingRow>
     {results && results.length > 0 && <SettingBlock><InitResults results={results} cells={props.workspaces?.cells}
@@ -366,7 +366,7 @@ function CellBinding({ props, index, workspace, cell, builtin, readOnly, createP
       : <>
         {'error' in candidates ? <ErrorDetail className="pf-settings-muted" role="status" detail={candidates.error}>无法读取项目列表，请手动填写。</ErrorDetail>
           : <p className="pf-settings-muted">{'reason' in candidates ? reasonText[candidates.reason] : ''}</p>}
-        <SettingRow label="项目名（逗号或空格分隔）" help="清空并按 Enter 会解除此 AIHub 的映射。">
+        <SettingRow label="项目名（逗号或空格分隔）" htmlFor={`workspace-projects-${cell.profile}`} help="清空并按 Enter 会解除此 AIHub 的映射。">
           <InlineField key={typedKey} layout="bare" label="项目名（逗号或空格分隔）" value={bound.join(', ')} mono placeholder="例如 polyforge, sandbox"
             validate={typedProblem}
             onSave={readOnly || !onBindWorkspace ? undefined : text => save([...new Set(typedNames(text))])} />
