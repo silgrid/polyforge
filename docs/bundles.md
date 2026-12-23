@@ -123,8 +123,9 @@ prompt instructions). Repository-local `AGENTS.md` files are still read in
 each repository. Antigravity steps require an explicit `access.network: open`
 with permissions the runtime can satisfy; the default `network: off` refuses
 Antigravity before dispatch, and a model override naming Antigravity is
-refused for such a step. `task.models` refuses Antigravity; shared model
-chains keep it for the uses it supports and skip it for tasks.
+refused for such a step. One-shot tasks skip candidates whose harness cannot
+run tasks (Antigravity); shared model chains keep it for the uses it supports
+and skip it for tasks.
 
 ## Parameters and preparation
 

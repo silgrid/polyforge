@@ -6,7 +6,6 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { taskModels } from '@polyforge/workspace';
 import { ReportsDirName, StuckError } from '@polyforge/session/service';
 import { T, World, waitFor } from './fixtures.ts';
 
@@ -41,7 +40,7 @@ test('each task inherits its supervision windows and reports a stuck attempt', T
   const w = await new World({ manager: 'production', limits: { silenceMs: 7 * 60_000, toolMs: 11 * 60_000 } }).start();
   try {
     const candidates = ['pi:w72/first', 'pi:w72/second'];
-    w.candidates = taskModels({ models: ['claude:project'], task: { models: candidates } }, undefined)!;
+    w.candidates = candidates;
     let proceed!: () => void;
     const gate = new Promise<void>((r) => (proceed = r));
     w.runner.custom = async (signal, _spec, n) => {

@@ -48,8 +48,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     }
   }
   const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
-  const projectChain = (config: Partial<ProjectSettings>) => projectButlerModels(config, config.models);
-  const ticketChain = (config: Partial<ProjectSettings>) => ticketButlerModels(config, config.models);
+  const hostModels = () => c.live.getDefaultModels();
+  const projectChain = (config: Partial<ProjectSettings>) => projectButlerModels(config, hostModels());
+  const ticketChain = (config: Partial<ProjectSettings>) => ticketButlerModels(config, hostModels());
   const driverKey = (cwd: string, config: Partial<ProjectSettings>) =>
     JSON.stringify([cwd, projectChain(config), config.butler?.auto_run, config.butler?.file]);
   const bindingKey = (project: string, wi: string) => `${project}\0${wi}`;

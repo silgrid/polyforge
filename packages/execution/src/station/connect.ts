@@ -14,7 +14,7 @@ import { configFile, importedProjectSettings, pendingProjectImportFiles, pending
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
-import { freezeSettings, isRepoClone, projectModels, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
+import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
   returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
@@ -187,6 +187,16 @@ export function mintStepToken(tokens: Pick<TokenRegistry, 'mint'>, input: {
     spawnN: input.spawnN, project: input.project });
 }
 
+/** The host default chain filtered to harnesses that can run one-shot tasks, refusing when none is left. */
+export function taskCandidates(project: string, defaultModels: readonly string[] | undefined): string[] {
+  const list = (defaultModels ?? []).filter(candidate => {
+    const pick = candidatePicks(candidate);
+    return pick !== undefined && harnessFacts[pick.harness]?.uses.task === true;
+  });
+  if (!list.length) throw new Error(`task model candidates for project ${project} are not configured: set host.default_models in config.toml`);
+  return list;
+}
+
 export type Connection = ReturnType<typeof connect>;
 export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegistry, taskSlots: TaskSlots,
   opts: EngineInputs, envDeploy: Parameters<typeof productionSteps>[0]['envDeploy']) {
@@ -213,10 +223,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (ws?.disabled || !section || section.hub !== hub) throw new PfError('DAEMON-412', unmapped(project));
     const pending = pendingProjectSettings(cfg.hostDataDir, hub, project);
     const merge = (raw: unknown) => {
-      let parsed;
-      try { parsed = parseProjectSettings(raw); }
+      try { return parseProjectSettings(raw); }
       catch (error) { throw new PfError('DAEMON-414', `项目设置不合法：${errorText(error)}`); }
-      return { ...parsed, models: projectModels(parsed, c.live.getDefaultModels()) };
     };
     let record;
     try { record = await client.getProjectSettings(project); }
@@ -243,7 +251,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   // Push and close failures live in memory: after a restart the next retry failure records them again.
   const finishFailures = new Map<string, string>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
-    lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '') });
+    lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
   const markWrapping = async (wi: string) => {
     const id = claims.sessionID(wi);
     if (id) await client.sessionEnd(wi, { session_id: id, status: 'wrapping' });
@@ -293,12 +301,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       envSecrets: () => [c.core.effectiveKey], baseEnv: () => opts.env, piEnv: () => opts.piEnv?.() ?? {},
       workspaceRoots: () => registeredWorkspacePaths(file) }),
     resolve: async project => {
-      const list = taskModels(await settings(project))?.filter(candidate => {
-        const pick = candidatePicks(candidate);
-        return pick !== undefined && harnessFacts[pick.harness]?.uses.task === true;
-      });
-      if (!list?.length) throw new Error(`task model candidates for project ${project} are not configured: set task.models or project models in AIHub project settings, or host.default_models in config.toml`);
-      return list;
+      await settings(project);
+      return taskCandidates(project, c.live.getDefaultModels());
     }, now: opts.now });
   async function projectRepos(project: string): Promise<api.ProjectRepo[]> {
     const doc = JSON.parse(String(await client.getProject(project)));

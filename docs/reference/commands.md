@@ -1410,8 +1410,8 @@ outside a running task the station refuses it `DAEMON-403`.
   keys on what the process carries — its token and `PF_TASK_ID` — so a
   process started with `env -i` leaves it: it stops a model's ordinary
   mistakes, not a determined attacker.
-- **Models.** Use `task.models` in the project's AIHub project settings,
-  else project `models`, else `host.default_models` in `config.toml`. Configure a usable
+- **Models.** Use `host.default_models` in `config.toml`; candidates whose
+  harness cannot run tasks (Antigravity) are skipped. Configure a usable
   candidate before asking the host to run the task.
 - **Budgets.** Wall clock 40m and 1000000 tokens by default,
   hard-killed on crossing. No project setting changes these limits. The token budget counts

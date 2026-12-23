@@ -1,7 +1,7 @@
 import { errorText } from '@polyforge/kernel';
 import { parseProjectSettings, type ProjectSettings } from '@polyforge/contract';
 import { dataDir as defaultDataDir, pendingProjectImportFiles, isPlaceholder } from '@polyforge/settings';
-import { projectModels, staleKeys } from '@polyforge/workspace';
+import { staleKeys } from '@polyforge/workspace';
 import { proxyClient, type DoctorRun } from './ladder.ts';
 import { capRows, type Row } from './report.ts';
 
@@ -39,7 +39,7 @@ export async function projectSettingsCheck(r: DoctorRun): Promise<Row> {
       for (const lane of lanes) {
         for (const step of lane.steps) {
           if (step.run !== 'session' && !(step.run === 'tool:sync' && step.brief)) continue;
-          const chain = project.workflows?.[lane.lane]?.step?.[step.id]?.models ?? projectModels(project, document.host.default_models);
+          const chain = project.workflows?.[lane.lane]?.step?.[step.id]?.models ?? document.host.default_models;
           if (chain?.[0] && isPlaceholder(chain[0])) placeholders.push(`${name}/${lane.lane}/${step.id} → ${chain[0]}`);
         }
       }
@@ -59,7 +59,7 @@ export async function projectSettingsCheck(r: DoctorRun): Promise<Row> {
   if (pendingText) warnings.push(pendingText);
   if (stale.length) warnings.push(`${stale.length} stale key(s) name no step of an installed lane and govern nothing: ${stale.join(', ')} — rename or delete each (see docs/upgrade.md and the installed LANE.md files)`);
   if (params.length) warnings.push(`${params.length} param value(s) set a param no lane of the set declares for its step and govern nothing: ${params.join(', ')} — declare the param in the lane header (params) or delete each`);
-  if (placeholders.length) warnings.push(`${placeholders.length} step(s) would run on a placeholder model no gateway serves: ${capRows(placeholders).join(', ')} — set host.default_models or the project's or step's models in AIHub project settings`);
+  if (placeholders.length) warnings.push(`${placeholders.length} step(s) would run on a placeholder model no gateway serves: ${capRows(placeholders).join(', ')} — set host.default_models or the step's models in AIHub project settings`);
   if (warnings.length) return ['warn', warnings.join('; ')];
   return ['pass', `every per-step key is a step id of ${root} and every candidate names its harness`];
 }
