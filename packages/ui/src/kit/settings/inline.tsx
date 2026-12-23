@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useId, useRef, useState } from 'r
 import type { FocusEvent, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import { Icon } from './ui.tsx';
+import { SettingControlId } from './layout.tsx';
 
 /** A select's choice; `disabled` lists it without letting it be picked (a preset this host cannot start). */
 export type SettingsChoice = { value: string; label: string; disabled?: boolean };
@@ -43,6 +44,13 @@ export class InlineRefusal extends Error {
 }
 
 type Refusal = { message: string; field?: string };
+
+/** A field control's id: its own, else its SettingRow's, else a generated one. */
+export function useRowControlId(id?: string) {
+  const auto = useId();
+  const row = useContext(SettingControlId);
+  return id ?? row ?? auto;
+}
 
 /** One save at a time: its phase (a spinner, then a check that fades) and its refusal. */
 function useCommit() {
@@ -299,6 +307,7 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
 }
 
 type TextOptions = {
+  id?: string;
   label: string;
   description?: ReactNode;
   placeholder?: string;
@@ -339,22 +348,22 @@ function FieldShell({ id, label, description, layout, control, error, status }: 
   </div>;
 }
 
-function useField(name: string, entry: FieldEntry) {
+function useField(name: string, entry: FieldEntry, ownId?: string) {
   const group = useGroup('A group field');
   const { register } = group;
   const { check, secret, trim } = entry;
   useEffect(() => register(name, { check, secret, trim }), [register, name, check, secret, trim]);
-  const id = useId();
+  const id = useRowControlId(ownId);
   const error = group.fieldError(name) ?? group.single?.error;
   const layout = group.single?.layout;
   return { group, id, error, layout, status: group.single?.status };
 }
 
 /** A text field of an InlineGroup; `name` is its key in the group's values. */
-export function GroupField({ name, validate, label, description, placeholder, multiline, mono, type = 'text', inputMode, maxLength,
+export function GroupField({ id: ownId, name, validate, label, description, placeholder, multiline, mono, type = 'text', inputMode, maxLength,
   autoComplete = 'off', trim, layout: own }: TextOptions & { name: string; validate?: InlineCheck }) {
   const check = validate && ((value: unknown) => validate(typeof value === 'string' ? value : ''));
-  const { group, id, error, layout = own ?? 'stack', status } = useField(name, { check, trim });
+  const { group, id, error, layout = own ?? 'stack', status } = useField(name, { check, trim }, ownId);
   const value = String(group.draft[name] ?? '');
   const common = {
     id, value, placeholder, maxLength, spellCheck: false, autoComplete, 'data-inline-name': name,
@@ -372,12 +381,13 @@ export function GroupField({ name, validate, label, description, placeholder, mu
  * A secret of an InlineGroup: 「已配置」 or 「未配置」, never the value; empty keeps the saved one. trim false keeps a secret
  * whose spaces count (a host key) as typed.
  */
-export function GroupSecret({ name, configured, validate, label, description, placeholder, layout: own, trim }: {
+export function GroupSecret({ id: ownId, name, configured, validate, label, description, placeholder, layout: own, trim }: {
+  id?: string;
   name: string; configured: boolean; validate?: InlineCheck; label: string; description?: ReactNode; placeholder?: string; layout?: InlineLayout;
   trim?: boolean;
 }) {
   const check = validate && ((value: unknown) => validate(typeof value === 'string' ? value : ''));
-  const { group, id, error, layout = own ?? 'stack', status } = useField(name, { check, secret: true, trim });
+  const { group, id, error, layout = own ?? 'stack', status } = useField(name, { check, secret: true, trim }, ownId);
   const control = <input id={id} type="password" autoComplete="new-password" spellCheck={false} data-inline-name={name}
     className="pf-inline-input" value={String(group.draft[name] ?? '')} readOnly={group.readOnly || group.saving}
     placeholder={placeholder ?? (configured ? '已配置' : '未配置')} aria-invalid={error ? true : undefined}
@@ -419,13 +429,13 @@ export function InlineField({ value, onSave, validate, layout = 'row', className
 }
 
 /** A secret edited in place: 「已配置」 until a new value and Enter replace it; the field empties after the save. */
-export function InlineSecret({ configured, onSave, validate, label, description, placeholder, layout = 'row', className, trim }: {
-  configured: boolean; onSave?: (value: string) => Work; validate?: InlineCheck; label: string; description?: ReactNode;
+export function InlineSecret({ id, configured, onSave, validate, label, description, placeholder, layout = 'row', className, trim }: {
+  id?: string; configured: boolean; onSave?: (value: string) => Work; validate?: InlineCheck; label: string; description?: ReactNode;
   placeholder?: string; layout?: InlineLayout; className?: string; trim?: boolean;
 }) {
   return <InlineGroup single label={label} layout={layout} className={className} values={{ value: '' }}
     onSave={onSave && (draft => onSave(String(draft.value)))}>
-    <GroupSecret name="value" configured={configured} validate={validate} label={label} description={description}
+    <GroupSecret id={id} name="value" configured={configured} validate={validate} label={label} description={description}
       placeholder={placeholder} layout={layout} trim={trim} />
   </InlineGroup>;
 }
@@ -458,7 +468,7 @@ export function useInstant<T>(value: T, onChange?: (next: T) => InstantWork) {
   return { value: current, phase, error, clearError: () => setError(''), change, enabled: Boolean(onChange) };
 }
 
-type InstantRow = { label: string; description?: ReactNode; disabled?: boolean; layout?: 'row' | 'bare'; className?: string };
+type InstantRow = { id?: string; label: string; description?: ReactNode; disabled?: boolean; layout?: 'row' | 'bare'; className?: string };
 
 function InstantShell({ label, description, layout, className, phase, error, children }: InstantRow & {
   phase: InlinePhase; error: string; children: ReactNode;
@@ -477,22 +487,24 @@ function InstantShell({ label, description, layout, className, phase, error, chi
 }
 
 /** A switch that applies on change. No onChange disables it. */
-export function InlineSwitch({ checked, onChange, ...row }: InstantRow & { checked: boolean; onChange?: (checked: boolean) => Work }) {
+export function InlineSwitch({ checked, onChange, id: ownId, ...row }: InstantRow & { checked: boolean; onChange?: (checked: boolean) => Work }) {
   const instant = useInstant(checked, onChange);
+  const id = useRowControlId(ownId);
   return <InstantShell {...row} phase={instant.phase} error={instant.error}>
-    <input className="pf-settings-switch" type="checkbox" role="switch" checked={instant.value} disabled={row.disabled || !instant.enabled}
+    <input id={id} className="pf-settings-switch" type="checkbox" role="switch" checked={instant.value} disabled={row.disabled || !instant.enabled}
       aria-label={row.layout === 'bare' ? row.label : undefined} onChange={event => instant.change(event.target.checked)} />
   </InstantShell>;
 }
 
 /** A drop-down that applies on change. No onChange or no options disables it. */
-export function InlineSelect({ value, options, onChange, placeholder = '未配置', ...row }: InstantRow & {
+export function InlineSelect({ value, options, onChange, placeholder = '未配置', id: ownId, ...row }: InstantRow & {
   value?: string; options: readonly SettingsChoice[]; onChange?: (value: string) => InstantWork; placeholder?: string;
 }) {
   const instant = useInstant(value, onChange && ((next?: string) => onChange(next ?? '')));
+  const id = useRowControlId(ownId);
   const known = options.some(option => option.value === instant.value);
   return <InstantShell {...row} phase={instant.phase} error={instant.error}>
-    <select className="pf-inline-select" aria-label={row.label} value={known ? instant.value : ''}
+    <select id={id} className="pf-inline-select" aria-label={row.label} value={known ? instant.value : ''}
       disabled={row.disabled || !instant.enabled || !options.length} onChange={event => instant.change(event.target.value)}>
       {!known && <option value="" disabled>{instant.value || placeholder}</option>}
       {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
@@ -509,11 +521,11 @@ const rangeRest = 300;
  * (rangeRest after the last step), so only that write shows the check; ↺ writes at once, and a slider taken away
  * before it rests still writes its last value. No onChange or no value disables it.
  */
-export function InlineRange({ value, min, max, step, reset, onChange, ...row }: InstantRow & {
+export function InlineRange({ value, min, max, step, reset, onChange, id: ownId, ...row }: InstantRow & {
   value?: number; min: number; max: number; step: number; reset: number; onChange?: (value: number) => InstantWork;
 }) {
   const instant = useInstant(value, onChange && ((next?: number) => onChange(next ?? min)));
-  const id = useId();
+  const id = useRowControlId(ownId);
   // The value while the slider has not come to rest, and the write waiting for it.
   const [moving, setMoving] = useState<number>();
   const rest = useRef<{ timer: ReturnType<typeof setTimeout>; value: number }>(undefined);

@@ -173,6 +173,9 @@ test.describe('in the page, a phone browser', () => {
     expect(reads).toEqual([]);
     const row = settings(page).locator('.pf-recent-days');
     const [field, unit] = await Promise.all([box(row.getByRole('textbox', { name: '只显示最近 N 天', exact: true })), box(row.locator('.pf-set-value'))]);
+    const days = row.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
+    const helpId = await row.locator('[role="tooltip"]').getAttribute('id');
+    expect((await days.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId!);
     expect(field.y).toBeLessThanOrEqual(unit.y);
     expect(field.y + field.height).toBeGreaterThanOrEqual(unit.y + unit.height);
     expect(unit.x).toBeGreaterThanOrEqual(field.x + field.width);
