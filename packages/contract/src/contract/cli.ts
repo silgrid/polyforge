@@ -445,7 +445,6 @@ export interface WIView {
   comments: api.Comment[] | null; // Comments []api.Comment
   acceptance_missing?: boolean; // AcceptanceMissing bool
   analysis_missing?: boolean; // AnalysisMissing bool
-  analysis_unconfirmed?: boolean; // AnalysisUnconfirmed bool
   child_failed?: boolean; // ChildFailed bool
   blocker_parked?: boolean; // a dependency blocker parked for a person (前置被搁置)
   cell?: string; // Cell string
@@ -483,7 +482,6 @@ export const WIView: GoType<WIView> = go.struct("cli.WIView", () => [
   go.field("comments", go.slice(api.Comment)),
   go.field("acceptance_missing", go.bool, 'omitempty'),
   go.field("analysis_missing", go.bool, 'omitempty'),
-  go.field("analysis_unconfirmed", go.bool, 'omitempty'),
   go.field("child_failed", go.bool, 'omitempty'),
   go.field("blocker_parked", go.bool, 'omitempty'),
   go.field("cell", go.string, 'omitempty'),

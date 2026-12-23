@@ -175,7 +175,7 @@ export interface GateResult {
 
 /** The `## 发版门禁` section body for a result checked at `at` (RFC 3339). */
 export function renderGateSection(r: GateResult, at: string): string {
-  const lines = [`检查于 ${at}。第 1–5 项全部通过后转「待人回答」，由维护者确认发版（第 6 项）。`, ''];
+  const lines = [`检查于 ${at}。第 1–5 项全部通过后转「等你确认」，由维护者确认发版（第 6 项）。`, ''];
   for (const it of r.items) {
     lines.push(`- ${it.ok ? '通过' : '不通过'} ${it.id}. ${it.title}`);
     for (const d of it.details) lines.push(`  - ${d}`);

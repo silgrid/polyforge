@@ -58,7 +58,7 @@ function sameModuloPlaceholders(recorded: string, out: string): number {
 
 interface Doc {
   id: string;
-  kind: 'stdout' | 'envelope' | 'notice' | 'request';
+  kind: 'stdout' | 'envelope' | 'request';
   origin: 'cli' | 'daemon' | 'fake-passthrough' | 'workflows';
   producer?: StructInfo;
   text: string;
@@ -88,9 +88,8 @@ function collect(): Doc[] {
         docs.push({ id, kind: 'stdout', origin: responses.includes(text) ? 'fake-passthrough' : 'cli', text, producer });
       }
       const last = (ev.stderr as string).trimEnd().split('\n').pop() ?? '';
-      // the last stderr line under --json: the refusal envelope (api.Error),
-      // or file create's analysis notice (verbs_aihub.go:520-531)
-      if (last.startsWith('{')) docs.push({ id, kind: /^\{"code":/.test(last) ? 'envelope' : 'notice', origin: 'cli', text: last });
+      // the last stderr line under --json: the refusal envelope (api.Error)
+      if (last.startsWith('{')) docs.push({ id, kind: 'envelope', origin: 'cli', text: last });
     }
   }
   for (const sub of ['show', 'simulate', 'validate']) {
@@ -251,10 +250,6 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
   assert.equal(envelopes, 66);
   assert.equal(docs.filter(d => d.kind === 'envelope' && d.origin === 'cli').length, 11);
   assert.deepEqual(envelopeRoots, new Array(envelopes).fill('api.Error'));
-  // the analysis notice, through a hand-written descriptor of its Go struct
-  const notices = docs.filter((d) => d.kind === 'notice');
-  assert.equal(notices.length, 2);
-  for (const d of notices) assert.equal(marshal(analysisNotice, decode(analysisNotice, d.text)), d.text, d.id);
   // typed coverage may only grow (raise the floor with the recordings)
   assert.ok(typedByType[mailbox.name] >= 10, 'all mailbox send requests');
   assert.ok(typedByType[showPin.name] >= 8, 'all workflows show pins');
@@ -264,15 +259,6 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
   assert.deepEqual(unexplained, [], 'a node fitting a schema type must re-encode from it, or be listed with its reason');
   assert.ok(notGo.length <= NOT_GO_CEILING, `${notGo.length} documents are not Go output (ceiling ${NOT_GO_CEILING})`);
 });
-
-// verbs_aihub.go:520-526's anonymous struct
-const analysisNotice = go.struct('cli.analysisNote', () => [
-  go.field('analysis', go.struct('cli.analysisNote.Analysis', () => [
-    go.field('state', go.string),
-    go.field('task_id', go.string, 'omitempty'),
-    go.field('detail', go.string, 'omitempty'),
-  ])),
-]);
 
 // The floor of typed verification on today's recordings (raise it with them). The doctor recordings' harness facts
 // still carry the retired source and source_kind fields, so they do not fit cli.HarnessStatus; a doctor run is

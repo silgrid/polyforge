@@ -2,25 +2,27 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
   emptyLocalCardFacts, deriveCardStatus, deriveWorkItemStatus, displayStatusReads, workItemDisplayStatuses,
-  type CardStatusFacts, type ContextUsage, type LocalCardFacts, type Service, type WorkItemDisplayStatus } from '@polyforge/contract';
+  type CardStatusFacts, type ContextUsage, type LocalCardFacts, type PrepAction, type Service, type SubmitReply, type SubmitStage,
+  type WorkItemDisplayStatus } from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
 import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
-import { briefOf, parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection, SuggestLaneAttr, SuggestLaneValue } from '../../contract/index.ts';
+import { briefOf, parkedPredecessors, releasePlanOf, renderGateSection, ticketReviewOf } from '../../contract/index.ts';
 import { errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
-import { fileAnalysisAnswer, fileAnalysisConfirm, fileCreate } from './verbs/file/ops.ts';
-import { scheduleAnalysis } from './verbs/file/analysis-notice.ts';
+import { fileAnalysisConfirm, fileCreate, fileReadyExempt } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
+import { submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
-type CliContext = { needsAnalysis(project: string, bundle: string): Promise<boolean> };
-type CreateInput = { project: string; goal: string; bundle?: string; content: string; suggest?: boolean };
-type PrepInput = { wi: string; action: 'confirm' | 'answer'; text?: string; approve?: boolean; bundle?: string };
+type CliContext = { requiresAcceptance: LaneRequires };
+type CreateInput = { project: string; goal: string; bundle?: string; content: string };
+/** `onReady`: a submit's ticket is ready, so a later refusal is the claim's. */
+type PrepInput = { wi: string; action: PrepAction; approve?: boolean; onReady?(): void };
 export interface WorkSource extends WorkReads {
-  /** One Cell's local runs, manual claims, submitted tickets, questions and running analyses. */
+  /** One Cell's local runs, manual claims, submitted tickets and questions. */
   localCards?(at: ReadAt): Promise<LocalCardFacts> | LocalCardFacts;
   tasks(at: ReadAt): Promise<unknown>;
   task(at: ReadAt, id: string): Promise<unknown>;
@@ -271,32 +273,21 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   // a confirm the AIHub refuses without a maintainer's approval: the one rule pf and the station apply
   const attrs = row.attrs as Data | undefined;
   const approval = wistatus.approvalNeeded(source ?? '', attrs);
-  // filed without a lane, for the analysis to suggest one
-  const suggestLane = !bundle && attrs?.[SuggestLaneAttr] === SuggestLaneValue;
   // a milestone's version ticket: its confirmation is a maintainer's release confirmation
   const version = line((attrs?.release as Data | undefined)?.milestone, Infinity);
-  // the lane its analysis suggests (report item 9), read from any row that carries the body (a detail, or a
-  // needs_owner full-list row)
-  const suggestedLane = suggestLane && typeof row.content === 'string' ? line(parsePrepReport(row.content).lane, Infinity) : undefined;
-  // the questions the analysis put to a person (item 8) on a work item waiting on them; the station's own are in a
-  // comment; a needs_owner full-list row carries these too, though only the detail shows them
-  const prepAsks = status === wistatus.StatusNeedsOwner && typeof row.content === 'string'
-    ? parsePrepReport(row.content).asks.slice(0, 20).flatMap(ask => {
-      const trigger = line(ask.trigger, Infinity);
-      const text = cappedText(ask.text, 2000);
-      return trigger && text ? [{ trigger, text }] : [];
-    }) : [];
   // the three plain-language lines only on a ticket waiting on a person; the content itself never rides a list row
   const brief = status === wistatus.StatusNeedsOwner && typeof row.content === 'string' ? briefOf(row.content) ?? undefined : undefined;
+  // the plan review, off any row that carries the body: a draft's detail, or a ticket waiting on a person
+  const review = (status === wistatus.StatusDraft || status === wistatus.StatusNeedsOwner) && typeof row.content === 'string'
+    ? ticketReviewOf(row.content) : null;
   // 「前置被搁置」: a dependency blocker parked for a person (the work item waits on it, nothing runs it meanwhile)
   const parked = parkedPredecessors(waitingFor(row.waiting_for)).slice(0, 20).map(w => w.slug);
   return { id, slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
-    ...(source ? { source } : {}), ...(approval ? { approval: true } : {}), ...(suggestLane ? { suggestLane: true } : {}), ...(version ? { version } : {}),
-    ...(suggestedLane ? { suggestedLane } : {}),
-    ...(brief ? { brief } : {}),
-    ...(prepAsks.length ? { prepAsks } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
+    ...(source ? { source } : {}), ...(approval ? { approval: true } : {}), ...(version ? { version } : {}),
+    ...(brief ? { brief } : {}), ...(review ? { review } : {}),
+    ...(parked.length ? { blockerParked: parked } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 
@@ -540,34 +531,31 @@ function overrideInput(wi: string, change?: { step: string; action: OverrideActi
 }
 
 /**
- * `pf file create` in process: placed in the routed Cell's mapping, filed, and — for a fresh execution ticket whose
- * lane wants it — its analysis asked for (the notice pf would print about it is no part of the answer). Answers the
- * created work item's JSON.
+ * `pf file create` in process: placed in the routed Cell's mapping, filed, and moved to ready when its lane requires no
+ * acceptance. Answers the created work item's JSON.
  */
 export async function createWork(ctx: OpContext, cli: CliContext, input: CreateInput) {
-  const { project, goal, bundle, content, suggest } = input;
-  const req = { project, goal, content, ...(bundle ? { bundle_name: bundle } : {}), ...(suggest ? { attrs: { [SuggestLaneAttr]: SuggestLaneValue } } : {}) };
-  const created = jsonOf(await fileCreate(ctx, { req }));
+  const { project, goal, bundle, content } = input;
+  const created = jsonOf(await fileCreate(ctx, { req: { project, goal, content, ...(bundle ? { bundle_name: bundle } : {}) } }));
   const written = record(created);
-  const id = written?.id;
-  if (typeof id === 'string' && id) {
-    await scheduleAnalysis({
-      ctx, wiID: id, project, bundle: bundle ?? '', suggest: suggest === true, butler: false,
-      status: typeof written?.status === 'string' ? written.status : undefined,
-      needsAnalysis: () => cli.needsAnalysis(project, bundle ?? ''),
-    });
+  if (bundle && typeof written?.id === 'string' && written.id) {
+    await fileReadyExempt(ctx, { ref: written.id, status: typeof written.status === 'string' ? written.status : undefined,
+      requiresAcceptance: () => cli.requiresAcceptance(project, bundle, null) });
   }
   return created;
 }
 
-export async function prepareWork(ctx: OpContext, { wi, action, text, approve, bundle }: PrepInput) {
-  const request = { ref: wi, approve: approve === true, ...(bundle ? { bundle } : {}) };
-  if (action === 'answer') return fileAnalysisAnswer(ctx, { ...request, answer: text ?? '' });
-  if (!releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan) return fileAnalysisConfirm(ctx, request);
+/** A person's decision on a ticket: `submit` confirms and submits it; `confirm` readies it, or a version ticket's release. */
+export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action, approve, onReady }: PrepInput) {
+  if (action === 'submit') {
+    const { raw } = await submitTicket(ctx, { wi, approve, onReady, laneRequires: (...lane) => cli.requiresAcceptance(...lane) });
+    return jsonOf(raw);
+  }
+  if (!releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan) return fileAnalysisConfirm(ctx, { ref: wi, approve });
   const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
   if (r.raw !== null) return r.raw;
   throw new PfError('CORE-409', r.check.result.pass
-    ? `版本票在 ${r.check.ticket.status}，不在待人回答：发版门禁交给维护者之后才能确认`
+    ? `版本票在 ${r.check.ticket.status}，不在等你确认：发版门禁交给维护者之后才能确认`
     : `发版门禁没有通过，什么都没有改：\n${renderGateSection(r.check.result, new Date().toISOString())}`);
 }
 
@@ -905,8 +893,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
-  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; suggestLane?: boolean },
-    facts: LocalCardFacts, analysisRunning = false): CardStatusFacts {
+  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string },
+    facts: LocalCardFacts): CardStatusFacts {
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
     const run = facts.runs.find(same), manual = facts.manual.find(same);
     const submitted = facts.submitted.some(same);
@@ -915,8 +903,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
       ...(run.finishReason ? { finishReason: run.finishReason } : {}) };
     return {
-      aiStatus: item.status, versionTicket: Boolean(item.version), hasWorkflow: Boolean(item.bundle_name || item.suggestLane),
-      analysisRunning: analysisRunning || facts.analysisRunning.includes(item.id), submitted, hasQuestion: facts.questions.includes(item.id),
+      aiStatus: item.status, versionTicket: Boolean(item.version), hasWorkflow: Boolean(item.bundle_name),
+      submitted, hasQuestion: facts.questions.includes(item.id),
       ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
       ...(runFacts ? { run: runFacts } : {}),
     };
@@ -969,8 +957,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const rowByKey = new Map<string, WorkRow>();
     const pairPages = await mapLimited(pairs, pairConcurrency, async pair => {
       const hasLocal = factsList.some(facts => facts.runs.some(run => run.project === pair.project)
-        || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project))
-        || taskLists.some(list => (list.rows ?? []).some(task => task.project === pair.project && task.analysisOf));
+        || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project));
       const read = await Promise.all([
         summaryPage(pair, wistatus.StatusNeedsOwner, wideLimit, '', verify),
         summaryPage(pair, wistatus.StatusParked, wideLimit, '', verify, false),
@@ -987,8 +974,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
     type CardTask = NonNullable<ReturnType<typeof taskRow>>;
     const taskRowsByCell: CardTask[][] = taskLists.map(list => (list.rows ?? []).filter((row): row is CardTask => row !== undefined));
-    const analysisOfCell = new Map<string, CardTask>();
-    taskRowsByCell.forEach(rows => { for (const task of rows) if (task.analysisOf && (task.status === 'running' || task.status === 'in_progress')) analysisOfCell.set(`${task.profile}\n${task.analysisOf}`, task); });
     const out: Data[] = [];
     cells.forEach((cell, index) => {
       if (failedCells.has(index)) return;
@@ -1002,15 +987,14 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       for (const row of facts.manual) add(row.wi, row.project, row.slug);
       for (const row of facts.submitted) add(row.wi, row.project, row.slug);
       for (const row of rowByKey.values()) if (row.profile === cell.profile && (row.status === wistatus.StatusNeedsOwner || row.status === wistatus.StatusParked)) add(row.id, row.project, row.slug);
-      for (const task of taskRowsByCell[index]) if (task.analysisOf && (task.status === 'running' || task.status === 'in_progress')) add(task.analysisOf, task.project);
       for (const { wi, project, slug } of candidates) {
         const row = rowByKey.get(`${cell.profile}\n${wi}`);
         const run = facts.runs.find(entry => entry.wi === wi && entry.project === project);
         const manual = facts.manual.find(entry => entry.wi === wi && entry.project === project);
         const submitted = facts.submitted.find(entry => entry.wi === wi && entry.project === project);
-        if (!row && !run && !manual && !submitted && !analysisOfCell.has(`${cell.profile}\n${wi}`)) continue;
-        if (row && row.status !== wistatus.StatusNeedsOwner && row.status !== wistatus.StatusParked && !run && !manual && !submitted && !analysisOfCell.has(`${cell.profile}\n${wi}`)) continue;
-        const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts, analysisOfCell.has(`${cell.profile}\n${wi}`)));
+        if (!row && !run && !manual && !submitted) continue;
+        if (row && row.status !== wistatus.StatusNeedsOwner && row.status !== wistatus.StatusParked && !run && !manual && !submitted) continue;
+        const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts));
         if (!state) continue;
         const job = jobs.get(wi);
         const step = job?.currentStep ?? (run && !run.returnedToDraft && state.status !== 'queued' ? run.step : undefined);
@@ -1023,7 +1007,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         });
       }
       for (const task of taskRowsByCell[index]) {
-        if (task.analysisOf || (task.status !== 'running' && task.status !== 'in_progress')) continue;
+        if (task.status !== 'running' && task.status !== 'in_progress') continue;
         out.push({
           key: `task:${cell.profile}:${task.id}`, taskId: task.id, profile: cell.profile,
           workspace: workspaceOf.get(`${cell.profile}\n${task.project}`) ?? cell.cwd, project: task.project,
@@ -1161,11 +1145,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
    * A lane makes it an execution ticket the daemon can claim; without one it is only registered.
    */
   async function create(pair: Scoped, input: Data, verify: Verify) {
-    const { goal, content, bundle, suggest } = input as CreateInput;
+    const { goal, content, bundle } = input as CreateInput;
     if (creating.has(pair.profile)) throw refused(409, '已有工单正在创建，请稍候。');
     creating.add(pair.profile);
     try {
-      const result = await source.create(at(pair, writeTimeout), { project: pair.project, goal: goal.trim(), bundle, content, suggest: suggest === true });
+      const result = await source.create(at(pair, writeTimeout), { project: pair.project, goal: goal.trim(), bundle, content });
       verifyWritten(verify);
       const created = workRow(decoded(result), pair);
       if (created) return { ok: true, item: created };
@@ -1244,30 +1228,34 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * A person's decision on a work item waiting on its answers (`pf file analysis confirm|answer` in process): confirm
-   * accepts every recommendation, answer records the text and starts an update round; approve is the maintainer's
-   * approval of an AI-started ticket (the AIHub decides who may give it).
+   * A person's decision on a work item waiting on them; approve is the maintainer's approval of an AI-started ticket
+   * (the AIHub decides who may give it). A refused submit says whether the ticket was ready by then.
    */
-  async function prep(cell: Cell, input: Data, verify: Verify) {
-    const { wi, action } = input as PrepInput;
+  async function prep(cell: Cell, { wi, action, approve }: PrepInput, verify: Verify) {
     await writable(cell, wi, verify);
-    const result = await source.prep(at(cell, writeTimeout), input as PrepInput);
+    let ready = false;
+    const result = await source.prep(at(cell, writeTimeout), { wi, action, approve, onReady: () => { ready = true; } });
     verifyWritten(verify);
-    if (result instanceof PfRefusal) throw writeFailure(result, pfMessage(result) ?? '准备期操作被拒绝。');
-    return { ok: true, action };
+    if (result instanceof PfRefusal) {
+      const message = pfMessage(result) ?? '准备期操作被拒绝。';
+      if (action !== 'submit' || result.timedOut || (!ready && !result.declined)) throw writeFailure(result, message);
+      throw failure(pfStatus(result), message.slice(0, 2_000), { ...(result.code ? { code: result.code } : {}), ok: false, outcome: 'refused',
+        stage: ready ? 'after_ready' : 'before_ready' satisfies SubmitStage });
+    }
+    if (action === 'confirm') return { ok: true, action };
+    const claimed = record(result);
+    const queuedReason = line(claimed?.queued_reason, Infinity);
+    return { ok: true, action, state: claimed?.state === 'claimed' ? 'claimed' : 'queued', ...(queuedReason ? { queuedReason } : {}) } satisfies SubmitReply;
   }
 
   async function write(kind: string, input: Data, verify: Verify) {
     if (kind === 'prep') {
-      const { wi, action, text, approve, bundle } = input;
-      if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'text', 'approve', 'bundle'].includes(key)) || !matches(wi, workItemId) ||
-          (bundle !== undefined && !matches(bundle, bundleName)) ||
-          (action !== 'confirm' && action !== 'answer') || (approve !== undefined && typeof approve !== 'boolean') ||
-          (action === 'answer' && (typeof text !== 'string' || text.length > 16_000 || !text.isWellFormed() || !text.trim() || textControls.test(text))) ||
-          (action === 'confirm' && text !== undefined)) {
-        throw refused(400, '工单 ID、操作或回答正文无效。');
+      const { wi, action, approve } = input;
+      if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'approve'].includes(key)) || !matches(wi, workItemId) ||
+          (action !== 'confirm' && action !== 'submit') || (approve !== undefined && typeof approve !== 'boolean')) {
+        throw refused(400, '工单 ID 或操作无效。');
       }
-      return prep(await cellFor(input.profile, workspaceParam(input.workspace), verify), input, verify);
+      return prep(await cellFor(input.profile, workspaceParam(input.workspace), verify), { wi, action, approve }, verify);
     }
     if (kind === 'override') {
       if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'step', 'action', 'models'].includes(key)) ||
@@ -1277,9 +1265,8 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       const change = overrideChange(input);
       return override(await cellFor(input.profile, workspaceParam(input.workspace), verify), input.wi as string, change, verify);
     }
-    const { goal, content, bundle, profile, project, workspace, suggest } = input;
-    if (Object.keys(input).some(key => !['goal', 'content', 'bundle', 'profile', 'project', 'workspace', 'suggest'].includes(key)) ||
-        (suggest !== undefined && (typeof suggest !== 'boolean' || (suggest && bundle !== undefined))) ||
+    const { goal, content, bundle, profile, project, workspace } = input;
+    if (Object.keys(input).some(key => !['goal', 'content', 'bundle', 'profile', 'project', 'workspace'].includes(key)) ||
         typeof goal !== 'string' || !goal.trim() || [...goal].length > 500 || !goal.isWellFormed() || controls.test(goal) ||
         typeof content !== 'string' || !content.trim() || Buffer.byteLength(content) > contentCap || !content.isWellFormed() ||
         textControls.test(content) || (bundle !== undefined && !matches(bundle, bundleName))) {

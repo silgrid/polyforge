@@ -219,7 +219,7 @@ test('dispatch(req, identity) is the in-process call (F1): the user identity nam
 test('row policy applies before resource lookup, even when the handler would answer anyone', T, async () => {
   const cs = cells();
   const router = station(cs);
-  for (const [method, path] of [['GET', '/task/memories/search'], ['POST', '/step/call'], ['POST', '/task/analysis-write']]) {
+  for (const [method, path] of [['GET', '/task/memories/search'], ['POST', '/step/call']]) {
     assert.equal((await call(router, method, path)).status, 403);
   }
   assert.deepEqual(cs.asked, []);

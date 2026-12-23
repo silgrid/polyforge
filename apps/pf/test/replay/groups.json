@@ -1,7 +1,5 @@
 {
  "analysis_redo": [
-  "TestPF233FileAnalysisRedo",
-  "TestPF233FileAnalysisRedoRefusal",
   "TestPF233HelpFileNamesRedo"
  ],
  "c5_exclusive_create": [
@@ -410,16 +408,10 @@
   "TestW72AnalysisWriteAllowedOnlyInAnalysisTask"
  ],
  "w72_file_create_analysis": [
-  "TestW72FileCreateAnalysisNoticeJSON",
-  "TestW72FileCreateAnalysisNoticeOnDaemonDown",
-  "TestW72FileCreateEnqueuesAnalysis",
   "TestW72FileCreateSkipsAnalysisWhenExempt"
  ],
  "w72_task_show_attempts": [
   "TestW72TaskShowRendersStuckAttempts"
- ],
- "w72_unconfirmed_gate": [
-  "TestW72FileAnalysisConfirmRemovesMarker"
  ],
  "w78_doctor_params": [
   "TestW78DoctorNamesAnUndeclaredParam"

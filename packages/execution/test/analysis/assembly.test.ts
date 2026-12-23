@@ -2,6 +2,7 @@
 // face's hooks, the Host Slots, the real task-reports Store).
 
 import assert from 'node:assert/strict';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { StuckError } from '@polyforge/session/service';
@@ -58,6 +59,20 @@ test('TaskListShowContextLifecycle: both read faces carry a running task\'s cont
     const row = ((await w.req('GET', '/task/list')).json.tasks as Array<Record<string, unknown>>).find((r) => r.id === tk.id)!;
     assert.equal('context' in row, false);
     assert.equal('context' in (await w.req('GET', '/task/show/' + tk.id)).json, false);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('startup removes the files nothing reads any more; a stopping station admits no task', T, async () => {
+  const w = new World({ manager: 'production' });
+  try {
+    const retired = ['analysis-queue.json', 'analysis-leases.json'].map(name => join(w.dataDir, name));
+    for (const file of retired) writeFileSync(file, '{}');
+    await w.start();
+    assert.deepEqual(retired.map(file => existsSync(file)), [false, false]);
+    w.shuttingDown = true;
+    await assert.rejects(w.tasks.spawn({ project: 'proj', prompt: 'too late' }), /DAEMON-410/);
   } finally {
     await w.dispose();
   }

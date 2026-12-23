@@ -401,7 +401,7 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
     if (it.id !== inp.release.id && WaitingStatuses.includes(it.status)) d3.push(`${label(it)}：${it.status}`);
   }
   d3.sort();
-  items.push({ id: '3', ok: d3.length === 0, title: '没有待人回答或搁置的票', details: d3 });
+  items.push({ id: '3', ok: d3.length === 0, title: '没有等你确认或搁置的票', details: d3 });
 
   // 5 — every manual check of a done ticket has its record (what it found is written in the record)
   const d5: string[] = [];

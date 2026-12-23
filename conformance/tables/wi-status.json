@@ -9,7 +9,7 @@
     },
     {
       "value": "needs_owner",
-      "label": "待人回答",
+      "label": "等你确认",
       "held": false,
       "terminal": false
     },

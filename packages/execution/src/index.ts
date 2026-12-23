@@ -17,6 +17,7 @@ export * from './butler/index.ts';
 export { butlerPf, candidatePicks, maxHandbookBytes, projectHandbookType, ticketHandbookType } from './butler.ts';
 export * from './watch/index.ts';
 export * from './analysis/index.ts';
+export * from './review/index.ts';
 export * from './envs/index.ts';
 export * from './step/index.ts';
 export { HubVerbs } from './step/ops.ts';
