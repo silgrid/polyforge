@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, type Catalog, type HarnessUse, type LaneHeader } from '@polyforge/contract';
+import { canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -22,6 +22,7 @@ import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import { projectDrivers } from './projects.ts';
+import { localRunFacts, ownerPaused, parkNote } from './card-facts.ts';
 import { laneSessionPort } from '../workflow/lane-session.ts';
 
 const exec = promisify(execFile);
@@ -61,23 +62,7 @@ export interface StationWiring {
   handbook: ReturnType<typeof butlerPf>['handbook'] | undefined;
 }
 
-// runTools.pause records a park; later settings edits must not hide the operator's decision.
-export function ownerPaused(guard: Guard, run: Run) {
-  if (run.status !== 'needs_owner') return false;
-  const change = guard.ledger(run.wi).findLast(entry => entry.change.kind === 'decision')?.change;
-  return change?.kind === 'decision' && change.action === 'park' && change.why === 'owner 暂停';
-}
-// An untyped wait keeps the session: the butler can send its question before or after deciding.
-function parkNote(guard: Guard, run: Run) {
-  const entries = guard.ledger(run.wi).filter(e => e.change.kind !== 'run.settings');
-  const decision = entries.at(-1)?.change;
-  if (decision?.kind !== 'decision' || decision.action !== 'park') return;
-  if (/^(env|question|human-gate|approval|engine): /.test(decision.why)) return `parked:${decision.why}`;
-  const end = entries.at(-2)?.change;
-  if (end?.kind === 'step.ended' && (end.cause === 'exit_other' || end.cause === 'ended_without_result')) {
-    return `parked:engine: ${decision.why}`;
-  }
-}
+export { ownerPaused } from './card-facts.ts';
 export interface MailState {
   machines: api.MachineStatus[];
   nonAdmin: boolean;
@@ -255,6 +240,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const mailState: MailState = { machines: [], nonAdmin: false };
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
   const awaitingButler = new Map<string, { project: string; at: string; slug: string }>();
+  // Push and close failures live in memory: after a restart the next retry failure records them again.
+  const finishFailures = new Map<string, string>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
     lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '') });
   const markWrapping = async (wi: string) => {
@@ -263,7 +250,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   };
   const guard: Guard = new Guard({ root, hub, slots, bus, log,
     capsule: { remoteBase: cfg.gitRemoteBase, sessionID: claims.sessionID, log,
-      history: id => sessions.store.history(id, Infinity).messages },
+      history: id => sessions.store.history(id, Infinity).messages,
+      onPushFailed: (wi, reason) => finishFailures.set(wi, `推送失败：${reason}`),
+      onPushSucceeded: wi => { if (finishFailures.get(wi)?.startsWith('推送失败：')) finishFailures.delete(wi); } },
     get stepTimeoutMs() { return Number(c.live.getStepTimeout()) / 1e6; },
     deadlineCause: sessions.deadlineCause,
     landing: { client, branch: wi => (guard.get(wi).lane as Snapshot).repos[0]?.target ?? 'main' },
@@ -375,6 +364,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (draftReason) {
       await client.sessionEnd(run.wi, { session_id: id, status: 'draft', note: draftReason });
       claims.forget(run.wi);
+      finishFailures.delete(run.wi);
     } else if (run.status === 'active') {
       if (guard.ledger(run.wi).at(-1)?.change.kind === 'run.resumed') {
         const holder = await verifyHolder(run.wi, id);
@@ -400,12 +390,18 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       }
     } else {
       const status = run.status === 'done' ? 'done' : 'failed';
-      if (status === 'done') {
-        await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
-        await completeRun(client, machine, root, run, guard.ledger(run.wi));
+      try {
+        if (status === 'done') {
+          await client.sessionEnd(run.wi, { session_id: id, status: 'wrapping' });
+          await completeRun(client, machine, root, run, guard.ledger(run.wi));
+        }
+        await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
+        await claims.forget(run.wi);
+        finishFailures.delete(run.wi);
+      } catch (error) {
+        finishFailures.set(run.wi, `关票失败：${errorText(error)}`);
+        throw error;
       }
-      await client.sessionEnd(run.wi, { session_id: id, status, clean_pause: false });
-      await claims.forget(run.wi);
     }
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
   }
@@ -475,6 +471,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const dir = join(root, wi);
       renameSync(dir, `${dir}.quarantined.${Date.now()}`);
     });
+    finishFailures.delete(wi);
     await tools.call(principal, '/run/start', { wi }, signal);
   }
   const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
@@ -710,6 +707,24 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return [...jobs,
       ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
+  async function cardFacts(): Promise<LocalCardFacts> {
+    const projects = c.plan().projects();
+    const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: projects[0] ?? '' }).inbox('owner', { unread: true });
+    const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
+    const taskRows = await tasks.list().catch(() => []);
+    return {
+      runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
+        claimed: claims.sessionID(run.wi) !== undefined,
+        projectMapped: projects.includes(run.lane.project),
+        ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
+      })),
+      manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
+      submitted: submittedJobs().map(job => ({ wi: job.work_item_id, project: job.project, slug: job.slug, waiting: job.waiting_for_slot })),
+      questions,
+      analysisRunning: [...new Set(taskRows.filter(t => t.state === 'running' && t.spec.analysis_of && projects.includes(t.spec.project))
+        .map(t => t.spec.analysis_of!))],
+    };
+  }
   function submittedJobs(): cli.SubmittedJob[] {
     const excluded = new Set(statusJobs().map(row => row.work_item_id));
     for (const run of guard.list()) if (!returnedToDraft(run)) excluded.add(run.wi);
@@ -766,7 +781,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     });
     return { cell: hub, mappings, executions, butlers };
   }
-  return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, submittedJobs, verify,
+  return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, submittedJobs, cardFacts, verify,
     lanes, recover, reconcile, stop, workspace, machine, settings, directory, memberMailbox: memberMail,
     ownerAnswerRecorded(wi: string) {
       const run = guard.list().find(row => row.wi === wi);

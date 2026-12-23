@@ -27,6 +27,7 @@ export interface Connected {
   projects: ReturnType<typeof projectDrivers>;
   tools: ReturnType<typeof runTools>;
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
+  cardFacts?(): Promise<import('@polyforge/contract').LocalCardFacts>;
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
   directory(): DirectoryContribution;

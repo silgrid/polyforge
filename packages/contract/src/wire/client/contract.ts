@@ -4,6 +4,7 @@ import type {
   ToolArgs, ToolDiff, Workspace, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex,
 } from '../../index.ts';
 import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
+import type { CardGroupValue, CardStatusValue, WorkItemDisplayStatus } from '../../card-status.ts';
 
 export type Harness = CandidateHarness;
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
@@ -164,10 +165,24 @@ export type JobRow = {
   /** The running step session's context use: counts and a model id only. */
   context?: ContextUsage;
 };
+/** One card of `GET /api/polyforge/cards`: a ticket, an analysis, or a running task. */
+export type CardRow = {
+  key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
+  slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
+  reason?: string; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage;
+};
+/** A Cell or project whose card read failed. */
+export type CardFailure = { profile: string; project?: string; reason: string };
+/** `GET /api/polyforge/cards`: the whole run panel in one read. */
+export type CardsReply = {
+  cards: CardRow[] | null; error?: string; unconfigured?: true; failures: CardFailure[];
+};
 /** One task of `GET /api/polyforge/tasks` (a one-off `pf task`); `goal` is the prompt summary, `summary` its report tail. */
 export type TaskRow = {
   id: string; profile: string; project: string; status: string; goal: string;
   summary?: string; model?: string; startedAt?: string; endedAt?: string; wallMs?: number;
+  /** The work item an analysis task belongs to (its `spec.analysis_of`). */
+  analysisOf?: string;
 };
 /**
  * Why the host could not read (part of) a list: `reason` is its one line (which AIHub·项目 and why, pf's code and words
@@ -259,11 +274,8 @@ type Operations = {
   connect: [Config, Connection];
   disconnect: [null, void];
   list: [{ key: string }, SessionList];
-  /**
-   * `unconfigured`: no workspace links an AIHub · 项目 yet, so there is nothing to list (an empty state, no failure).
-   * `reason` is the sentence the pane shows; `failure` the host's own reason under it, when it reported one.
-   */
-  jobs: [{ key: string }, { jobs: JobRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
+  /** `GET /api/polyforge/cards`: the panel's cards and counts from one host read. */
+  jobs: [{ key: string }, CardsReply];
   /** How many of the jobs `jobs` lists are running or waiting for an answer; null when the workstation cannot tell. */
   runningJobs: [{ key: string }, number | null];
   /** Every task of the workspaces the host has registered; null with a reason when none could be read. */

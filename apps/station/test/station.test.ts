@@ -1472,12 +1472,12 @@ test('The page client exercises both harnesses without starting one on create, l
   assert.deepEqual(new Set((await api.list()).sessions.map(row => row.harness)), new Set(['pi', 'claude']));
   assert.deepEqual((await api.history(p.id)).messages, []);
   assert.deepEqual(await api.status(p.id), { running: false, awaiting: false });
-  assert.deepEqual(await api.jobs(), { jobs: [], unconfigured: true });
+  assert.deepEqual(await api.jobs(), { cards: null, unconfigured: true, failures: [] });
   const file = configFile(config.pfCalls!.configPath);
   await file.update({ hub: 'default' }, { server: 'http://127.0.0.1:9' }, file.read({ hub: 'default' }));
   const section = { workspace: join(workspace, 'project') };
   await file.update(section, { project: { demo: { hub: 'default' } } }, file.read(section));
-  assert.equal((await api.jobs()).jobs, null);
+  assert.equal((await api.jobs()).cards, null);
   const events = await watch(api, p.id);
   assert.deepEqual(agentEvent(await events.next(), p.id), { type: 'connected', running: false });
   assert.equal(pi.calls.starts.length + claude.calls.starts.length, 0);

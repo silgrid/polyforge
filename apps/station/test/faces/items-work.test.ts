@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { deflateRawSync } from 'node:zlib';
 import { pfConcurrency, type Pf } from '@polyforge/contract/host';
 import { offlinePf } from '../../src/assemble.ts';
+import { emptyLocalCardFacts, type LocalCardFacts } from '@polyforge/contract';
 import { createBus } from '@polyforge/events';
 import { Guard, Slots } from '@polyforge/execution';
 import type { Pair } from '@polyforge/workspace';
@@ -95,7 +96,7 @@ after(() => {
 
 /** One workspace a whose fixture-cell maps polyforge, unless pairs names the scope; b is a second registered workspace. */
 async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a: string, b: string) => Pair[]; unreadable?: boolean;
-  listTimeoutMs?: number; jobsShareMs?: number } = {}) {
+  listTimeoutMs?: number; jobsShareMs?: number; facts?: LocalCardFacts | ((profile: string) => LocalCardFacts) } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-work-items-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -110,7 +111,8 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const pf: Pf = options.missing ? offlinePf() : station.pf;
   // every read its own unless a test shares the Cells' ops status
-  const served = await serveItems(t, pf, root, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0 });
+  const served = await serveItems(t, pf, root, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0,
+    localCards: profile => typeof options.facts === 'function' ? options.facts(profile) : options.facts ?? emptyLocalCardFacts() });
   /** Every request as it started (its Cell, the pf verb that made it, a pid) and as it ended. */
   const lines = async (): Promise<Record<string, any>[]> => station.log;
   /** Every request the station's pf made: its Cell and the pf verb that made it. */
@@ -137,9 +139,11 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
 }
 
 const { created_at: _, ...rowFields } = row;
-const projectedWork = { ...rowFields, createdAt: rowCreated, profile: 'fixture-cell' };
+const projectedWork = { ...rowFields, createdAt: rowCreated, profile: 'fixture-cell', displayStatus: 'running' };
 /** A summary row as the station lists it: profile added, created_at as createdAt. */
-const listed = ({ created_at, ...fields }: Record<string, unknown>, profile = 'fixture-cell') => ({ ...fields, createdAt: created_at, profile });
+const displayOf = (status: unknown) => ({ draft: 'draft', needs_owner: 'awaiting_analysis', ready: 'ready', running: 'running', paused: 'paused',
+  parked: 'parked', wrapping: 'wrapping', done: 'done', canceled: 'canceled', failed: 'failed' } as Record<string, string>)[String(status)] ?? 'draft';
+const listed = ({ created_at, ...fields }: Record<string, unknown>, profile = 'fixture-cell') => ({ ...fields, createdAt: created_at, profile, displayStatus: displayOf(fields.status) });
 const baseTask = { id: taskId, project: 'polyforge', profile: 'fixture-cell', status: 'completed', goal: '验证任务' };
 const post = (text = '确认', profile = 'fixture-cell') => ({ method: 'POST', body: { wi, profile, text } });
 /** One override write: skip the merge step of `wi`. */
@@ -154,6 +158,12 @@ const statusQueue = (project: string, limit: string, briefs = true) => ['draft',
 const activeQueue = (project: string) => statusQueue(project, '50');
 /** The cards' goals of one project: the first page of each unfinished status, pf's largest --limit. */
 const goalQueue = (project: string) => statusQueue(project, '200', false);
+const cardQueue = (project: string, local: boolean) => [
+  ['queue', '--project', project, '--status', 'needs_owner', '--limit', '200'],
+  ['queue', '--project', project, '--summary', '--status', 'parked', '--limit', '200'],
+  ...(local ? ['draft', 'ready', 'running', 'paused', 'wrapping'].map(status =>
+    ['queue', '--project', project, '--summary', '--status', status, '--limit', '200']) : []),
+];
 
 test('list and detail commands project the official pf JSON onto the workstation wire', async t => {
   const f = await fixture(t);
@@ -185,7 +195,7 @@ test('needs_owner rows read the full list for the brief without its content; oth
   const ready = { ...row, id: 'wi_ready1', slug: 'polyforge#288', status: 'ready', content: body, created_at: '2026-11-29T15:59:00Z' };
   await f.replies({ queue: { json: { items: [waiting, ready], total: 2, next_cursor: '' } },
     'ops status': { json: { queue: {}, jobs: [] } } });
-  const { items } = (await f.raw(`${prefix}/work-items?project=polyforge&status=needs_owner,ready`)).body;
+  const { items } = (await f.raw(`${prefix}/work-items?project=polyforge&status=awaiting_analysis,ready`)).body;
   assert.deepEqual(items.map((item: Record<string, unknown>) => [item.id, item.brief, 'content' in item]),
     [[wi, { what: '关掉遥测', why: '用户要求', after: '不再上报' }, false], ['wi_ready1', undefined, false]]);
   assert.deepEqual(unordered(await f.calls()), unordered([
@@ -212,8 +222,9 @@ test('task titles come only from explicit metadata or safe IDs on list and detai
   ] as const) {
     const item = { ...fixtureTask, prompt_summary: '# Prohibited actions', spec: { project, prompt: 'raw prompt', ...metadata } };
     await f.replies({ 'task list': { json: { tasks: [item] } }, 'task show': { json: item } });
-    assert.deepEqual((await f.raw(`${prefix}/tasks`)).body, { pairs: f.pairs, tasks: [{ ...baseTask, goal: expected }] });
-    assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, goal: expected } });
+    const analysisOf = metadata.analysis_of === wi ? { analysisOf: wi } : {};
+    assert.deepEqual((await f.raw(`${prefix}/tasks`)).body, { pairs: f.pairs, tasks: [{ ...baseTask, goal: expected, ...analysisOf }] });
+    assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, goal: expected, ...analysisOf } });
   }
   assert.deepEqual(await f.calls(), Array.from({ length: 4 }, () => [['task', 'list'], ['task', 'show', taskId]]).flat());
 });
@@ -318,23 +329,31 @@ test('tasks read one task list per Cell and keep the tasks of its projects in sc
 });
 
 test('cards and running read one ops status per Cell and keep its jobs in scope', async t => {
-  const f = await fixture(t, { pairs: multi });
+  const facts: LocalCardFacts = { ...emptyLocalCardFacts(), runs: [
+    { wi, project: 'polyforge', slug: row.slug, status: 'active', awaiting: 'session', returnedToDraft: false, claimed: true,
+      ownerPaused: false, step: 'build' },
+    { wi: 'wi_docs1', project: 'docs', slug: 'docs#9', status: 'active', awaiting: 'session', returnedToDraft: false, claimed: true,
+      ownerPaused: false, step: 'review' },
+  ] };
+  const f = await fixture(t, { pairs: multi, facts: profile => profile === 'other-cell' ? { ...emptyLocalCardFacts(), runs: facts.runs.slice(1) } : { ...emptyLocalCardFacts(), runs: facts.runs.slice(0, 1) } });
   await f.replies(multiReplies);
   const cards = await f.raw(`${prefix}/cards`);
-  assert.deepEqual(cards.body, { pfPresent: true, pairs: f.pairs, cards: [
-    { job: { wi, slug: row.slug, status: 'running', profile: 'fixture-cell', project: 'polyforge' }, goal: row.goal,
-      currentStep: 'build' },
-    { job: { wi: 'wi_docs1', slug: 'docs#9', status: 'running', profile: 'other-cell', project: 'docs' }, goal: row.goal,
-      currentStep: 'review' },
-  ] });
-  // Goals come from the unfinished summary lists of the pairs with jobs only: web has none.
+  assert.deepEqual(cards.body, { cards: [
+    { key: `wi:fixture-cell:${wi}`, wi, profile: 'fixture-cell', workspace: f.a, project: 'polyforge', slug: row.slug, goal: row.goal,
+      status: 'running', group: 'running', step: 'build' },
+    { key: 'wi:other-cell:wi_docs1', wi: 'wi_docs1', profile: 'other-cell', workspace: f.b, project: 'docs', slug: 'docs#9', goal: row.goal,
+      status: 'running', group: 'running', step: 'review' },
+  ], failures: [] });
+  // Jobs' goals and parked candidates come from each pair: local pairs also read the other unfinished summaries.
   const argv = (await f.fullCalls()).map(call => [call.profile, ...call.argv]);
   assert.deepEqual(argv.filter(call => call[1] === 'ops').length, 2);
   assert.deepEqual(unordered(argv.filter(call => call[1] === 'queue')), unordered([
-    ...goalQueue('polyforge').map(call => ['fixture-cell', ...call]), ...goalQueue('docs').map(call => ['other-cell', ...call])]));
+    ...cardQueue('polyforge', true).map(call => ['fixture-cell', ...call]),
+    ...cardQueue('web', false).map(call => ['fixture-cell', ...call]),
+    ...cardQueue('docs', true).map(call => ['other-cell', ...call]),
+  ]));
   const before = argv.length;
   assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 2, pairs: f.pairs });
-  // The two Cells are read concurrently: the order pf records them in is not fixed.
   assert.deepEqual(unordered((await f.fullCalls()).slice(before).map(call => [call.profile, ...call.argv])),
     unordered([['fixture-cell', 'ops', 'status'], ['other-cell', 'ops', 'status']]));
   await f.replies({ ...multiReplies, 'other-cell/ops status': { exit: 1, stderr: 'daemon down' } });
@@ -344,12 +363,17 @@ test('cards and running read one ops status per Cell and keep its jobs in scope'
   assert.match(detail, /^other-cell\n步骤：读取运行状态\n调用：进程内调用 ops status（AIHub other-cell，目录 .+）\n/);
   const partial = (await f.raw(`${prefix}/cards`)).body;
   assert.equal(partial.cards.length, 1);
-  assert.equal(partial.error, '无法读取 other-cell 的运行工单。');
-  assert.equal(partial.reason, 'other-cell：pf 返回 DAEMON-500：daemon down。');
+  assert.equal(partial.error, undefined);
+  assert.deepEqual(partial.failures.map(({ profile, project }: any) => [profile, project]), [['other-cell', undefined]]);
+  assert.match(partial.failures[0].reason, /pf 返回 DAEMON-500：daemon down/);
 });
 
 test('cards carry submitted rows with their marker, dedupe ids and read submitted projects for goals', async t => {
-  const f = await fixture(t);
+  let facts: LocalCardFacts = { ...emptyLocalCardFacts(), submitted: [
+    { wi: 'wi_sub1', project: 'polyforge', slug: 'polyforge#290', waiting: false },
+    { wi: 'wi_sub2', project: 'polyforge', slug: 'polyforge#291', waiting: true },
+  ] };
+  const f = await fixture(t, { facts: () => facts });
   const sub = (id: string, slug: string, extra: Record<string, unknown> = {}) => ({
     work_item_id: id, slug, project: 'polyforge', submitted_at: '2026-11-29T16:30:00Z', ...extra });
   await f.replies({
@@ -364,12 +388,16 @@ test('cards carry submitted rows with their marker, dedupe ids and read submitte
     ] } },
   });
   assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards, [
-    { job: { wi: 'wi_sub1', slug: 'polyforge#290', status: 'ready', profile: 'fixture-cell', project: 'polyforge', submitted: 'taking' },
-      goal: '接手中的目标' },
-    { job: { wi: 'wi_sub2', slug: 'polyforge#291', status: 'ready', profile: 'fixture-cell', project: 'polyforge', submitted: 'waiting' },
-      goal: '等空位目标' },
+    { key: 'wi:fixture-cell:wi_sub1', wi: 'wi_sub1', profile: 'fixture-cell', workspace: f.a, project: 'polyforge', slug: 'polyforge#290',
+      goal: '接手中的目标', status: 'queued', group: 'queued', waiting: 'taking' },
+    { key: 'wi:fixture-cell:wi_sub2', wi: 'wi_sub2', profile: 'fixture-cell', workspace: f.a, project: 'polyforge', slug: 'polyforge#291',
+      goal: '等空位目标', status: 'queued', group: 'queued', waiting: 'waiting' },
   ]);
-  assert.deepEqual(unordered((await f.calls()).filter(argv => argv[0] === 'queue')), unordered(goalQueue('polyforge')));
+  assert.deepEqual(unordered((await f.calls()).filter(argv => argv[0] === 'queue')), unordered(cardQueue('polyforge', true)));
+  facts = { ...emptyLocalCardFacts(), runs: [
+    { wi: 'wi_sub1', project: 'polyforge', slug: 'polyforge#290', status: 'active', awaiting: 'session', returnedToDraft: false,
+      claimed: true, ownerPaused: false },
+  ] };
   await f.replies({
     'ops status': { json: { queue: { running: 1, max_concurrent: 2 }, jobs: [
       { work_item_id: 'wi_sub1', slug: 'polyforge#290', status: 'running' },
@@ -377,9 +405,80 @@ test('cards carry submitted rows with their marker, dedupe ids and read submitte
     queue: { json: { items: [] } },
     watch: { json: { known: true, work_item: 'wi_sub1', slug: 'polyforge#290', execution: { workflow_status: 'running', steps: {} } } },
   });
-  assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards.map(({ job }: any) => job), [
-    { wi: 'wi_sub1', slug: 'polyforge#290', status: 'running', profile: 'fixture-cell', project: 'polyforge' },
+  assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards, [
+    { key: 'wi:fixture-cell:wi_sub1', wi: 'wi_sub1', profile: 'fixture-cell', workspace: f.a, project: 'polyforge', slug: 'polyforge#290',
+      status: 'running', group: 'running' },
   ]);
+});
+
+test('cards derive host statuses, merge analysis tasks and skip version and old runs; work rows agree with cards', async t => {
+  const p = 'polyforge';
+  const run = (id: string, over: Record<string, unknown>) => ({ wi: id, project: p, slug: `polyforge#${id.length}`, status: 'active' as const,
+    awaiting: 'session' as const, returnedToDraft: false, claimed: true, ownerPaused: false, ...over });
+  const facts: LocalCardFacts = {
+    runs: [run('wi_draft', { status: 'needs_owner', awaiting: null, returnedToDraft: true }), run('wi_done', { status: 'done', awaiting: null, claimed: false }),
+      run('wi_accept', { awaiting: 'acceptance' }), run('wi_pause', { status: 'needs_owner', awaiting: 'owner', ownerPaused: true }),
+      run('wi_error', { status: 'needs_owner', awaiting: 'owner', parkWhy: 'engine: boom' }), run('wi_answer', {}), run('wi_analyze', {})],
+    manual: [{ wi: 'wi_manual', project: p, slug: 'polyforge#50', state: 'held' }, { wi: 'wi_manual_p', project: p, slug: 'polyforge#51', state: 'paused' }],
+    submitted: [{ wi: 'wi_sub', project: p, slug: 'polyforge#52', waiting: true }],
+    questions: ['wi_answer'], analysisRunning: ['wi_analyze', 'wi_anadraft'],
+  };
+  const f = await fixture(t, { facts });
+  const item = (id: string, status: string, extra: Record<string, unknown> = {}) =>
+    ({ ...row, id, slug: `polyforge#${id.slice(3).length}`, status, goal: `目标 ${id}`, created_at: rowCreated, ...extra });
+  const items = [
+    item('wi_draft', 'draft'), item('wi_done', 'done'), item('wi_accept', 'running'), item('wi_pause', 'paused'),
+    item('wi_error', 'running'), item('wi_answer', 'running'), item('wi_manual', 'running'), item('wi_manual_p', 'paused'),
+    item('wi_sub', 'ready'), item('wi_needs', 'needs_owner', { bundle_name: 'quick-fix' }),
+    item('wi_version', 'needs_owner', { bundle_name: 'quick-fix', attrs: { release: { milestone: 'v1' } } }),
+    item('wi_parked', 'parked'), item('wi_analyze', 'needs_owner', { bundle_name: 'quick-fix' }), item('wi_anadraft', 'draft'),
+  ];
+  await f.replies({
+    queue: { json: { items, total: items.length, next_cursor: '' } },
+    'ops status': { json: { queue: {}, jobs: [] } },
+    'task list': { json: { tasks: [
+      { id: 'task_1111111111111111', spec: { project: p, analysis_of: 'wi_analyze', title: '分析' }, state: 'running' },
+      { id: 'task_2222222222222222', spec: { project: p, title: '后台任务' }, state: 'running', candidate: 'pi:m' },
+      { id: 'task_3333333333333333', spec: { project: p, title: '已完成' }, state: 'completed' },
+      { id: 'task_4444444444444444', spec: { project: p, analysis_of: 'wi_anadraft', title: '分析草稿' }, state: 'running' },
+    ] } },
+  });
+  const { cards, failures } = (await f.raw(`${prefix}/cards`)).body;
+  assert.deepEqual(failures, []);
+  const byWi = new Map<string, any>(cards.filter((entry: any) => entry.wi).map((entry: any) => [entry.wi, entry]));
+  assert.deepEqual(Object.fromEntries([...byWi].map(([wi, e]) => [wi, [e.status, e.group, e.reason ?? '']])), {
+    wi_accept: ['awaiting_acceptance', 'running', ''], wi_pause: ['paused', 'running', ''], wi_error: ['parked', 'waiting', 'engine: boom'],
+    wi_answer: ['awaiting_answer', 'waiting', ''], wi_analyze: ['running', 'running', ''], wi_manual: ['running', 'running', ''],
+    wi_manual_p: ['paused', 'running', ''], wi_sub: ['queued', 'queued', ''], wi_needs: ['awaiting_analysis', 'waiting', ''],
+    wi_parked: ['parked', 'waiting', ''], wi_anadraft: ['analyzing', 'running', ''],
+  });
+  assert.deepEqual([byWi.get('wi_sub').waiting, byWi.has('wi_version'), byWi.has('wi_draft'), byWi.has('wi_done')], ['waiting', false, false, false]);
+  assert.deepEqual(cards.filter((entry: any) => entry.taskId), [{
+    key: 'task:fixture-cell:task_2222222222222222', taskId: 'task_2222222222222222', profile: 'fixture-cell',
+    workspace: f.a, project: p, goal: '后台任务', status: 'running', group: 'running', model: 'pi:m',
+  }]);
+  const listedRows = (await f.raw(`${prefix}/work-items?project=${p}`)).body.items;
+  const listStatus = new Map(listedRows.map((entry: any) => [entry.id, entry.displayStatus]));
+  for (const entry of byWi.values() as Iterable<any>) assert.equal(listStatus.get(entry.wi), entry.status, entry.wi);
+  assert.equal(listStatus.get('wi_version'), 'awaiting_release');
+  assert.equal(listStatus.get('wi_draft'), 'draft');
+  await f.replies({ 'file show': { json: item('wi_done', 'done') } });
+  assert.equal((await f.raw(`${prefix}/work-items/wi_done?profile=fixture-cell`)).body.item.displayStatus, 'done');
+});
+
+test('a failed local facts read names the Cell in failures and still shows AIHub cards', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const f = await fixture(t, { facts: () => { throw new Error('facts boom'); } });
+  const waiting = { ...row, id: 'wi_needs1', slug: 'polyforge#90', status: 'needs_owner', bundle_name: 'quick-fix', created_at: rowCreated };
+  await f.replies({ queue: { json: { items: [waiting], total: 1, next_cursor: '' } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const body = (await f.raw(`${prefix}/cards`)).body;
+  assert.equal(body.cards.length, 1);
+  assert.equal(body.cards[0].status, 'awaiting_analysis');
+  assert.deepEqual(body.failures.map(({ profile, reason }: any) => [profile, reason.includes('facts boom')]), [['fixture-cell', true]]);
+  assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).includes('facts boom')));
+  const list = await f.raw(`${prefix}/work-items?project=polyforge`);
+  assert.equal(list.status, 200);
+  assert.equal(list.body.items[0].displayStatus, 'awaiting_analysis');
 });
 
 test('the queue names the current step of each item this Cell runs', async t => {
@@ -388,7 +487,7 @@ test('the queue names the current step of each item this Cell runs', async t => 
     row] } } });
   // The status lists merge newest first, as one pf queue lists them; the job waiting for an answer is marked.
   assert.deepEqual((await f.raw(`${prefix}/work-items`)).body.items, [
-    { ...projectedWork, id: 'wi_queued', slug: 'polyforge#287', status: 'ready', createdAt: '2026-11-29T16:05:00Z' },
+    { ...projectedWork, id: 'wi_queued', slug: 'polyforge#287', status: 'ready', createdAt: '2026-11-29T16:05:00Z', displayStatus: 'ready' },
     { ...projectedWork, currentStep: 'build' },
   ]);
   assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'],
@@ -415,16 +514,20 @@ test('scope and command validation reject foreign and malformed input before run
 });
 
 test('cards and watch expose only the scoped job and its steps', async t => {
-  const f = await fixture(t);
+  const facts: LocalCardFacts = { ...emptyLocalCardFacts(), runs: [
+    { wi, project: 'polyforge', slug: row.slug, status: 'active', awaiting: 'session', returnedToDraft: false, claimed: true,
+      ownerPaused: false, step: 'build' },
+  ] };
+  const f = await fixture(t, { facts });
   const job = { work_item_id: wi, slug: row.slug, status: 'running' };
   await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, profile: 'other' },
     { ...job, work_item_id: 'wi_foreign', slug: 'polyforge-other#286' }], env_names: ['SECRET'] } } });
-  assert.deepEqual((await f.raw(`${prefix}/cards`)).body, { pfPresent: true, pairs: f.pairs, cards: [{
-    job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'running' }, goal: row.goal,
-    currentStep: 'build',
-  }] });
-  assert.deepEqual(unordered(await f.calls()), unordered([['ops', 'status'], ...goalQueue('polyforge'),
-    ['watch', wi, '--once']]));
+  assert.deepEqual((await f.raw(`${prefix}/cards`)).body, { cards: [{
+    key: `wi:fixture-cell:${wi}`, wi, profile: 'fixture-cell', workspace: f.a, project: 'polyforge', slug: row.slug, goal: row.goal,
+    status: 'running', group: 'running', step: 'build',
+  }], failures: [] });
+  assert.deepEqual(unordered(await f.calls()), unordered([['ops', 'status'], ...cardQueue('polyforge', true),
+    ['task', 'list'], ['watch', wi, '--once']]));
   const { status } = (await f.raw(prefix + watch)).body;
   assert.equal(status.wi, wi);
   assert.equal(status.profile, 'fixture-cell');
@@ -432,7 +535,7 @@ test('cards and watch expose only the scoped job and its steps', async t => {
   assert.equal(status.currentStep, 'build');
   assert.deepEqual(status.steps, [{ name: 'build', status: 'in_progress', startedAt: '2026-11-29T16:27:40Z' }]);
   assert.equal('pendingQuestion' in status, false);
-  assert.deepEqual((await f.calls()).slice(9), [['file', 'show', wi], ['watch', wi, '--once']]);
+  assert.deepEqual((await f.calls()).slice(10), [['file', 'show', wi], ['watch', wi, '--once']]);
   await f.replies({ watch: { json: { known: true, work_item: 'wi_foreign', slug: row.slug, execution: { workflow_status: 'running', steps: {} } } } });
   assert.equal((await f.raw(prefix + watch)).body.status, null);
 });
@@ -657,7 +760,7 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
     assert.deepEqual((await empty.raw(`${prefix}/${name}`)).body, { [key]: [], pairs: [], unavailable: noPairs, unconfigured: true });
   }
   // No AIHub · 项目 linked is an empty state the page words as such (`unconfigured`); an unreadable scope is not.
-  assert.deepEqual((await empty.raw(`${prefix}/cards`)).body, { pfPresent: null, cards: null, pairs: [], unavailable: noPairs, unconfigured: true });
+  assert.deepEqual((await empty.raw(`${prefix}/cards`)).body, { cards: null, unconfigured: true, failures: [] });
   assert.equal((await empty.raw(`${prefix}/override`, skipMerge())).status, 403);
   assert.equal((await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 403);
   assert.deepEqual(await empty.fullCalls(), []);
@@ -788,7 +891,11 @@ test('a summary row\'s child count rides the list row, so the page can type an e
 });
 
 test('cards and watch carry the in-flight model and context usage, never the transcript', async t => {
-  const f = await fixture(t);
+  const facts: LocalCardFacts = { ...emptyLocalCardFacts(), runs: [
+    { wi, project: 'polyforge', slug: row.slug, status: 'active', awaiting: 'session', returnedToDraft: false, claimed: true,
+      ownerPaused: false, step: 'review' },
+  ] };
+  const f = await fixture(t, { facts });
   const context = { tokens: 68_600, window: 272_000, percent: 25.2, model: 'gpt-6.1-sol', as_of: '2026-11-29T16:27:41Z', text: 'private' };
   await f.replies({
     'ops status': { json: { queue: {}, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running', candidate: 'pi:gpt-6.1-sol:high',
@@ -801,8 +908,8 @@ test('cards and watch carry the in-flight model and context usage, never the tra
   // The page's one shape of context use (@polyforge/contract ContextUsage): the percent follows from the counts.
   const projected = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
   assert.deepEqual((await f.raw(`${prefix}/cards`)).body.cards[0], {
-    job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'running' }, goal: row.goal,
-    currentStep: 'review', model: 'pi:gpt-6.1-sol:high', context: projected,
+    key: `wi:fixture-cell:${wi}`, wi, profile: 'fixture-cell', workspace: f.a, project: 'polyforge', slug: row.slug, goal: row.goal,
+    status: 'running', group: 'running', step: 'review', model: 'pi:gpt-6.1-sol:high', context: projected,
   });
   const { status } = (await f.raw(prefix + watch)).body;
   assert.deepEqual(status.context, projected);
@@ -1162,7 +1269,8 @@ test('a list pf cannot read carries why: pf\'s code and words, its time limit or
   assert.equal(shapeless.reason, 'fixture-cell：pf 的输出缺少任务列表（tasks）。');
   assert.match(shapeless.detail, /\n内容：顶层字段 error$/);
   const jobs = (await f.raw(`${prefix}/cards`)).body;
-  assert.deepEqual([jobs.cards, jobs.error, jobs.reason], [null, '无法读取运行工单。', 'fixture-cell：pf 的输出缺少运行队列（queue 与 jobs）。']);
+  assert.deepEqual([jobs.cards, jobs.error, jobs.failures], [null, '无法读取运行工单。',
+    [{ profile: 'fixture-cell', reason: 'pf 的输出缺少运行队列（queue 与 jobs）；pf 的输出缺少任务列表（tasks）' }]]);
 
   // No engine running.
   const missing = await fixture(t, { missing: true });
@@ -1183,18 +1291,19 @@ test('each view reads its statuses\' summary lists: active the unfinished ones, 
   const active = (await f.raw(`${prefix}/work-items`)).body;
   assert.deepEqual([slugs(active), active.nextCursor], [['polyforge#287', 'polyforge#286'], undefined]);
   assert.deepEqual(unordered((await f.calls()).filter(([verb]) => verb === 'queue')), unordered(activeQueue('polyforge')));
-  for (const [view, expected, argv] of [['done', ['polyforge#200'], ['--status', 'done']],
-    ['failed', ['polyforge#201'], ['--status', 'failed']], ['canceled', ['polyforge#202'], ['--status', 'canceled']],
-    ['ready', ['polyforge#287'], ['--status', 'ready']], ['running', ['polyforge#286'], ['--status', 'running']],
+  for (const [view, expected, statuses] of [['done', ['polyforge#200'], ['done']],
+    ['failed', ['polyforge#201'], ['failed']], ['canceled', ['polyforge#202'], ['canceled']],
+    ['ready', ['polyforge#287'], ['ready']], ['running', ['polyforge#286'], ['running', 'wrapping']],
     ['all', ['polyforge#287', 'polyforge#286', 'polyforge#202', 'polyforge#201', 'polyforge#200'], []]] as const) {
     const before = (await f.calls()).length;
     const body = (await f.raw(`${prefix}/work-items?status=${view}&project=polyforge`)).body;
     assert.deepEqual([slugs(body), body.nextCursor], [expected, undefined], view);
-    assert.deepEqual((await f.calls()).slice(before).filter(([verb]) => verb === 'queue'),
-      [['queue', '--project', 'polyforge', '--summary', ...argv, '--limit', '50']], view);
+    const queues = view === 'all' ? [['queue', '--project', 'polyforge', '--summary', '--limit', '50']]
+      : statuses.map(status => ['queue', '--project', 'polyforge', '--summary', '--status', status, '--limit', '50']);
+    assert.deepEqual((await f.calls()).slice(before).filter(([verb]) => verb === 'queue'), queues, view);
   }
   const count = (await f.calls()).length;
-  for (const path of ['/work-items?status=wrapped', '/work-items?status=', '/work-items?status=all&status=all', '/work-items?status=running,queued',
+  for (const path of ['/work-items?status=wrapped', '/work-items?status=', '/work-items?status=all&status=all', '/work-items?status=needs_owner',
     '/work-items?status=running,running', '/work-items?status=running,', '/work-items?status=active,wrapped', '/work-items?status=all,queued',
     '/tasks?status=all', '/cards?status=active', '/running?status=active', `/work-items/${wi}?profile=fixture-cell&status=all`,
     '/tasks?cursor=abc', `/work-items/${wi}?profile=fixture-cell&cursor=abc`]) {
@@ -1213,8 +1322,8 @@ test('a view of several AIHub statuses (the client\'s status filter) merges thei
   const expected = rows.filter(item => item.status === 'running' || item.status === 'done');
   assert.deepEqual(read.flatMap(page => page.items.map(item => item.slug)), expected.map(item => item.slug));
   assert.deepEqual(read.map(page => page.items.length), [36]);
-  const first = (await f.calls()).filter(([verb]) => verb === 'queue').slice(0, 2);
-  assert.deepEqual(unordered(first), unordered(['running', 'done'].map(status =>
+  const first = (await f.calls()).filter(([verb]) => verb === 'queue').slice(0, 3);
+  assert.deepEqual(unordered(first), unordered(['running', 'wrapping', 'done'].map(status =>
     ['queue', '--project', 'polyforge', '--summary', '--status', status, '--limit', '50'])));
   assert.ok((await f.calls()).some(([verb]) => verb === 'ops'));
   // Paged across the lists: 50 at a time, each row once, the order the AIHub's.

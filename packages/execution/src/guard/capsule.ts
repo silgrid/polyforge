@@ -12,6 +12,10 @@ export interface CapsuleOptions {
   sessionID(wi: string): string | undefined;
   history(id: string): unknown[];
   log(line: string): void;
+  /** A push failure the caller keeps in memory for the card's reason. */
+  onPushFailed?(wi: string, reason: string): void;
+  /** A successful push clears an earlier push failure reason (not the close failure). */
+  onPushSucceeded?(wi: string): void;
 }
 
 const syncMs = 5000;
@@ -90,6 +94,7 @@ export class Capsule {
       if (closing || !run.session) await gitops.pushTaskWIP(opts, run.status !== 'done', pushed);
       if (err) throw err;
       this.#retryMs = syncMs;
+      this.#options.onPushSucceeded?.(wi);
       opts.eventSink?.('published', { wi, seq, sha });
       this.#options.log(`${wi} published ${sha}`);
       return { pushed, retryMs: syncMs };
@@ -98,6 +103,7 @@ export class Capsule {
       const kind = local ? 'push_poisoned_local' : 'push_failed';
       this.#retryMs = local ? Math.min(300_000, 2 * this.#retryMs) : syncMs;
       opts.eventSink?.(kind, { wi, seq });
+      this.#options.onPushFailed?.(wi, errorText(err));
       this.#options.log(`${wi} ${kind}: ${errorText(err)}`);
       return { pushed: false, retryMs: this.#retryMs };
     }
