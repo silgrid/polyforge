@@ -85,7 +85,7 @@ func TestUserLaneFromTheReferenceRunsToTheEnd(t *testing.T) {
 		{"do": "envelope", "id": "draft", "outcome": "completed", "output": map[string]any{"summary": "a short note"}},
 		{"do": "envelope", "id": "check", "outcome": "completed", "output": map[string]any{"notes": "the note matches"}},
 	})
-	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
+	if out := d.pf(t, "submit", wi, "--approve"); !strings.Contains(out, "accepted") {
 		t.Fatalf("submit answer: %q", out)
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)

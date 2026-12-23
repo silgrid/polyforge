@@ -2010,21 +2010,19 @@ func v1BusinessCmd(t *testing.T, cmd *exec.Cmd) {
 		}
 	}
 	cmd.Env = v1BusinessEnvWith(t, cmd.Env, fileSock)
-	cmd.Args = append(cmd.Args[:1:1], submitAllowNoPrechecks(cmd.Args[1:])...)
+	cmd.Args = append(cmd.Args[:1:1], submitAllowNoAcceptance(cmd.Args[1:])...)
 }
 
 // pfGlobalValueFlags are pf's global flags that take a value (cli.Run's
 // global flag set); --json and --version take none.
 var pfGlobalValueFlags = map[string]bool{"config": true, "server": true, "api-key": true, "socket": true, "user": true, "profile": true}
 
-// submitAllowNoPrechecks answers pf's argv (without the program) with
-// `--allow-no-acceptance` and `--allow-no-analysis` appended when its
-// verb — the first positional after the global flags and their values —
-// is `submit` and the switch is absent. The e2e scenarios submit
-// content-less tickets to exercise the daemon, not `pf submit`'s
-// acceptance and analysis prechecks (pinned by the cli package's
-// TestW460SubmitAcceptanceCheck and TestPF27SubmitAnalysisCheck).
-func submitAllowNoPrechecks(args []string) []string {
+// submitAllowNoAcceptance answers pf's argv (without the program) with
+// `--allow-no-acceptance` appended when its verb — the first positional
+// after the global flags and their values — is `submit` and the switch is
+// absent. The e2e scenarios submit content-less tickets to exercise the
+// daemon, not `pf submit`'s acceptance precheck.
+func submitAllowNoAcceptance(args []string) []string {
 	i := 0
 	for i < len(args) && strings.HasPrefix(args[i], "-") && args[i] != "--" {
 		if pfGlobalValueFlags[strings.TrimLeft(args[i], "-")] {
@@ -2038,13 +2036,10 @@ func submitAllowNoPrechecks(args []string) []string {
 	if i >= len(args) || args[i] != "submit" {
 		return args
 	}
-	out := args
-	for _, flag := range []string{"--allow-no-acceptance", "--allow-no-analysis"} {
-		if !slices.Contains(out[i+1:], flag) {
-			out = append(slices.Clip(out), flag)
-		}
+	if slices.Contains(args[i+1:], "--allow-no-acceptance") {
+		return args
 	}
-	return out
+	return append(slices.Clip(args), "--allow-no-acceptance")
 }
 
 // v1BusinessEnvWith is v1BusinessEnv with the fallback daemon socket to
