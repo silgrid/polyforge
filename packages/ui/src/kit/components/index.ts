@@ -13,6 +13,7 @@ export * from '../model-controls.tsx';
 import '../desktop-surfaces.css';
 import '../list-filters.css';
 export * from '../settings/inline.tsx';
+export * from '../settings/layout.tsx';
 export * from '../settings/terms.ts';
 export * from '../settings/ui.tsx';
 export * from '../ui/EmptyState.tsx';
