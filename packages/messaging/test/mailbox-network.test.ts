@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { createMailbox, type Project, type MailNetwork } from '@polyforge/messaging';
+import { createMailbox, type MailboxPorts, type Project, type MailNetwork } from '@polyforge/messaging';
 
 const project = { hub: 'red', project: 'demo' };
 const me = 'butler:red/demo';
@@ -46,12 +46,13 @@ function world(t: TestContext) {
     },
   };
   const hosts = (scope: Project) => scope.hub === 'red' && scope.project === 'demo' ? machines : ['east'];
-  const host = (machine: string) => createMailbox({
+  const host = (machine: string, ports: Partial<MailboxPorts> = {}) => createMailbox({
     state: join(dir, machine),
     bus: { publish() {}, snapshotOf() {} },
     network: scope => ({ machine, machines: hosts(scope), client }),
     projectOf: id => id === 'task' ? project : undefined,
     async deliver({ id, text }) { delivered.push(`${machine}:${id}:${text}`); },
+    ...ports,
   });
   return { host, machines, groups, history, afters, delivered, push, client, listings: () => listings };
 }
@@ -194,4 +195,24 @@ test('an explicit cross-machine scope is not overridden by another Cell project 
   await mailbox.local(human).send({ to: 'session:task@west', text: 'scoped', scope: { hub: 'blue', project: 'demo' } });
   assert.equal(sent[0]?.hub, 'blue');
   assert.equal(sent[0]?.project, 'demo');
+});
+
+test('a letter from another machine to butler takes the same route here, and a replay finds it where it first went', async t => {
+  const w = world(t);
+  const open = new Set(['wi_a']);
+  const start = () => w.host('west', { ticketOpen: (_scope, wi) => open.has(wi), resolveButler: () => 'session:task',
+    dispatchOf: id => ({ session: id, generation: 3 }) });
+  const east = w.host('east', { dispatchOf: id => ({ session: id, generation: 1 }) }).for(agent, project);
+  const running = await east.send(me, `${me}@west`, { text: 'running', ref: { wi: 'wi_a' } });
+  const elsewhere = await east.send(me, `${me}@west`, { text: 'not here', ref: { wi: 'wi_b' } });
+  const west = start();
+  await west.poll(project);
+  const kept = async (box: typeof west, id: string) => { const found = await box.message(project, id); return [found?.to, found?.toGeneration]; };
+  assert.deepEqual(await kept(west, running.id), ['session:task', 3]);
+  assert.deepEqual(await kept(west, elsewhere.id), ['user:owner@localhost', undefined]);
+  open.clear();
+  const again = start();
+  await again.poll(project);
+  assert.deepEqual((await again.local(human).inbox()).map(message => message.id), [elsewhere.id]);
+  assert.deepEqual(w.delivered.filter(line => line.includes('running')).length, 1);
 });

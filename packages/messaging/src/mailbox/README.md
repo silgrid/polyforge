@@ -2,12 +2,13 @@
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
 deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
-resolveButler, ticketButlerSession, ticketOpen, formal, formalRoute, recordFormal,
+resolveButler, butlerTicket, ticketOpen, formal, formalRoute, recordFormal,
 formalState, formalUndelivered, machines, members})`. `members` is the ticket
 member-file port: `fixedStep(session)` maps a public Step session to its fixed
 `agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
 maps a fixed Step or ticket-butler address to its current or woken session, or the
-logical butler box when the ticket butler is down.
+logical butler box when the ticket butler is down; an ended ticket's butler has no
+target, and a letter to it is refused with `票已结束`.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
 its `{hub, project}` including stopped sessions. `admitMail` is the Station's admission
 of one stored message: it resumes a stopped ordinary session through its interactive
@@ -56,18 +57,30 @@ ordinary mail (`formal` replays owner answers before the brief); continuation ma
 prefaced by the station's delivery layer, not stored in the message. `pending(addresses?)`
 lists undelivered mail, `failPending(address, reason, only)` fails only the matching
 pending letters when a wake fails (outsider owner mail stays queued), and
-`expireTicket(scope, wi, reason)` fails pending mail addressed to that ticket's fixed
-members or its ticket butler's ticket mail when the ticket reaches a terminal status,
-leaving project mail and other tickets untouched.
+`expireTicket(scope, wi, reason)` runs when the ticket reaches a terminal status: it
+fails the pending mail of that ticket's fixed members, of its butler's session and of
+the logical butler box where the letter names the ticket, and marks its unanswered
+owner questions read. Other tickets stay untouched.
 
 Bind trusted identity and project at assembly: `service.for({kind:'butler'}, scope)`
 returns a `Mailbox`. `butlerAddress(scope)` is `butler:<hub>/<project>`. Ordinary local
 mail goes through `service.local(actor)` from `user:owner@localhost` or a concrete
 `session:<id>`; ordinary mail never uses the formal `owner` address. A butler may send
-to owner, other butlers and its project's sessions and read/ack only its own box. A
-ticket butler (`{kind:'butler', wi}`) reads/acknowledges only its own ticket's mail in
-the logical box, and mail it sends to the logical box resolves to the project butler
-instead of itself. A step (`{kind:'step', session:id}`) sends from its fixed member
+to owner, other butlers and its project's sessions and read/ack only its own box; with
+`wi` it reads/acknowledges only that ticket's mail in the logical box.
+
+A project has no butler of its own, so a letter to `butler:<hub>/<project>` goes by the
+ticket it names:
+
+| Letter | Goes to |
+|---|---|
+| names a running ticket, and its sender is not that ticket's butler | that ticket's butler; it waits in the logical box until the butler is up |
+| any other from a session, a step or a butler | `user:owner@localhost` |
+| any other from the owner | refused: `这张票没在跑，请在会话里问`, or `没写是哪张票，请在会话里问` when it names none |
+
+A letter from another machine takes the same route where it arrives, except that the
+owner's goes to that machine's `user:owner@localhost` instead of being refused; a replay finds it where it first
+went. The owner's formal words (`owner`) never take this route. A step (`{kind:'step', session:id}`) sends from its fixed member
 address to agents of its project or to its butler, and reads only its own mailbox. A fixed ticket-butler
 address routes to the current session (or logical box) and keeps the generation
 migration path; a ticket butler sending from its fixed address still reads its
@@ -100,9 +113,8 @@ state and internal scope/dispatch/generation; the default channel contains
 recoverable ordinary sessions only, while ticket channels are keyed by Cell,
 project, work item and the Guard ledger `run.opened` or settings-bearing
 reclaim anchor. Every session step of an open run is listed under its fixed address, with its current
-session and round (`0` before a formal dispatch); project and ticket butlers by
-their bound generation keyed by Cell, project and ticket (`wi`), so a ticket
-channel names its ticket butler while the project butler stays listed beside it. `resolve(actor, selector)` returns a unique member,
+session and round (`0` before a formal dispatch), and its ticket butler by the latest
+bound generation keyed by Cell, project and ticket (`wi`). `resolve(actor, selector)` returns a unique member,
 all candidates when ambiguous, or an unavailable reason, including
 `remote-unsupported` for remote machine addresses. Resolve once at entry;
 sending later uses the concrete member address.
@@ -136,13 +148,14 @@ status. Cross-machine business delivery and replay stay on the project group and
 enter the same receive path; new remote agent addresses are refused before any
 group write or replay.
 
-`migrateSession(scope, sessionId, wi?)` re-resolves unread pending mail from a replaced butler session: a message naming an open ticket goes to that ticket's butler (or the logical box while it is down), any other goes to the project butler, and the old copy is marked delivered so recovery does not retry it. `migrate(scope, target?)` moves unread mail from a logical butler box: a formal
-owner message is routed through the Station's `formal` callback into the current
-active Step or recorded for execution, while an unresolved ordinary request moves to
-the ready bound butler instance. A resolved `session:<id>` box is never rewritten.
-The original id and generations are kept, the destination is persisted before the
-source record is acknowledged, and a rerun neither duplicates nor re-delivers it; a
-message naming a superseded generation fails and notifies its sender. `formalState` skips a consumed or already-pending
+`migrateSession(scope, sessionId, wi)` moves the unread pending mail of a ticket's
+replaced butler session to its present butler, or to the logical box while none is up.
+`migrate(scope, target, wi)` hands the mail that waited in the logical box for one
+ticket to that ticket's butler once it is up; a formal owner message is routed through
+the Station's `formal` callback into the current active Step or recorded for execution.
+The original id is kept, the destination is persisted before the source record is
+acknowledged and marked delivered, and a rerun neither duplicates nor re-delivers it.
+`formalState` skips a consumed or already-pending
 answer by its original id without notify or forwarding to a new Step round. Lookups
 prefer the concrete session copy and recovery includes read-but-pending inputs; a
 final failure from an AIHub user sends one durable notice to the local human box.
@@ -156,7 +169,7 @@ explicit cross-machine scopes are kept rather than replaced by another Cell.
 can reply to a specific card via `ack`. `service.answer(scope, run, text, by)` records
 the writer supplied by the station and sends verbatim as a formal owner input to an
 active Step with its dispatch; an answer with no active Step is persisted for
-execution's recovery event instead of being delivered to the project butler. A
+execution's recovery event instead of being delivered to a butler session. A
 pending or failed formal answer reports that disposition instead of promising another
 dispatch.
 Only the caller can resume a parked run; a message does not change execution state.

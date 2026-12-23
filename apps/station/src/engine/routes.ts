@@ -78,9 +78,11 @@ function mail(call: Call): MailContext {
     const fixed = c.memberMailbox?.fixedStep?.(who.claims.session);
     if (fixed) party.address = fixed;
   }
-  return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: party.session,
+  return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: who.claims.session,
     ...(party.wi && { wi: party.wi }) };
 }
+/** A work item id from the id or slug a letter names, when this host has its run. */
+const ticketID = (c: Connection, ref: string | undefined) => ref && (c.guard.list().find(run => run.lane.slug === ref)?.wi ?? ref);
 function hubUserId(value: string): string | undefined {
   const parsed = parseAddress(value);
   if (parsed?.kind === 'user') return parsed.domain === 'aihub' ? parsed.id : undefined;
@@ -107,12 +109,18 @@ export const executionRoutes = [
     if (from !== undefined && from !== ctx.address && !(ctx.kind === 'user' && from === 'user:owner@localhost')) {
       throw new PfError('AUTH-403', 'Wrong sender');
     }
-    const content = call.body as Content;
+    const claims = call.req.identity.kind === 'user' ? undefined : call.req.identity.claims;
+    const about = ticketID(call.c, (call.body as Content).ref?.wi ?? claims?.wi);
+    const content: Content = { ...call.body as Content, ...(about && { ref: { ...(call.body as Content).ref, wi: about } }) };
     if (ctx.kind === 'step' || ctx.kind === 'butler') {
       const { address, box, scope } = formalBox(call, ctx);
-      const ticket = call.req.identity.kind === 'step' ? call.req.identity.claims.wi : undefined;
-      const anchored: Content = ticket && !content.ref?.wi ? { ...content, ref: { ...content.ref, wi: ticket } } : content;
-      return box.send(address, to === 'butler' ? butlerAddress(scope) : to as Address, anchored);
+      if (ctx.kind === 'butler' && ctx.session && to === 'butler') {
+        // From its session: another ticket's butler answers that session, not the address all butlers share.
+        const { id } = await call.services.mailbox.local({ kind: 'butler', address: `session:${ctx.session}`, generation: claims!.spawnN }).send({
+          to: butlerAddress(scope), text: content.text, ref: content.ref, scope });
+        return { id };
+      }
+      return box.send(address, to === 'butler' ? butlerAddress(scope) : to as Address, content);
     }
     let target = to;
     if (to === 'butler') {
@@ -120,7 +128,7 @@ export const executionRoutes = [
       target = butlerAddress(ctx.scope);
     }
     if (ctx.kind === 'agent') {
-      const teamTo = to === 'owner' || to === 'user:owner@localhost' || /^(?:agent:|butler:|session:)/.test(to) ? undefined : hubUserId(to);
+      const teamTo = to === 'owner' || to === 'user:owner@localhost' || /^(?:agent:|butler:|session:)/.test(target) ? undefined : hubUserId(to);
       if (teamTo !== undefined) {
         if (!call.services.teamSend) throw new PfError('HTTP-503', '团队消息服务未启用。');
         if (typeof content.text !== 'string' || !content.text.trim()) throw new PfError('CORE-400', 'Invalid message text.');
@@ -192,22 +200,15 @@ export const executionRoutes = [
     return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
   route(socket.postJobsAdopt, ({ c, req, body }) => c.claims.adopt(req.params.wi, String(body.bundle))),
-  jobTicket(socket.postJobsAnswer, route, async ({ c, services, body, req }, wi) => {
-    const run = c.guard.get(wi);
+  jobTicket(socket.postJobsAnswer, route, async ({ c, body, req }, wi) => {
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
-    const released = run.awaiting === 'owner' && !c.claims.sessionID(wi);
-    if (released) {
-      if (!body.wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park: 'parked', wake: 'parked' };
-      if (body.wake !== 'parked') throw new PfError('DAEMON-409', 'Expected a parked work item');
-      await c.reclaim(wi, req.identity, req.signal);
-    } else if (ownerPaused(c.guard, run)) {
-      if (!body.wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park: 'paused', wake: 'paused' };
-      if (body.wake !== 'paused' || !await c.mayAttach(wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
-    }
-    const ack = await services.mailbox.answer({ hub: c.hub, project: run.lane.project }, run, body.answer_text, body.answered_by);
-    if (run.status === 'needs_owner' && !released) await c.tools.resume(wi);
-    return ack;
+    const run = c.guard.get(wi);
+    const park = c.parkOf(run);
+    if (park && !body.wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park, wake: park };
+    if (park === 'parked' && body.wake !== park) throw new PfError('DAEMON-409', 'Expected a parked work item');
+    if (park === 'paused' && body.wake !== park) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    return c.answer(run, body.answer_text, body.answered_by, req.identity, req.signal);
   }),
   jobTicket(socket.postJobsCancel, route, async ({ c }, wi) => {
     if (c.guard.list().some(run => run.wi === wi)) await c.tools.cancel(wi);

@@ -275,6 +275,7 @@ async function resolveTarget(svc: LocalServices, ctx: LocalActorContext, input: 
     return resolutionError(resolution).address;
   }
   let to = parsed.target.address;
+  svc.mailbox.refuseEnded(to);
   if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
   if (to.startsWith('agent:')) {
     to = normalizeTarget(svc, ctx, to);

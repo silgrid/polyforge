@@ -29,6 +29,7 @@ export interface Connected {
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   cardFacts?(): Promise<import('@polyforge/contract').LocalCardFacts>;
   retryClaimed?(wi: string): unknown;
+  answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined>;
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
   directory(): DirectoryContribution;
@@ -292,20 +293,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     network: scope => hubs.get(scope.hub)?.network(scope.project),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketOpen: ticketIsOpen,
-    ticketButlerSession(id) {
-      return service.store.sessions.get(id)?.butler?.wi !== undefined;
-    },
-    resolveButler(scope, opts) {
-      const wi = opts?.wi;
-      const connection = hubs.get(scope.hub);
-      const fromSession = opts?.from?.startsWith('session:') ? service.store.sessions.get(opts.from.slice('session:'.length)) : undefined;
-      const fromTicketButler = opts?.fromTicketButler === true || fromSession?.butler?.wi !== undefined;
-      if (!fromTicketButler && wi && ticketIsOpen(scope, wi)) {
-        const row = connection?.projects.rowFor(scope.project, wi);
-        const sessionId = row?.view().sessionId;
-        return sessionId ? `session:${sessionId}` as const : undefined;
-      }
-      return undefined;
+    butlerTicket: id => service.store.sessions.get(id)?.butler?.wi,
+    resolveButler(scope, wi) {
+      const session = hubs.get(scope.hub)?.projects.rowFor(scope.project, wi)?.view().sessionId;
+      return session ? `session:${session}` : undefined;
     },
     dispatchOf(id) {
       const located = viewOf(id);
