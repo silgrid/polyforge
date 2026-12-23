@@ -1843,6 +1843,15 @@
   display: none;
 }
 
+/* Embedded sessions spell out an unreported usage in place of the dash; the main session page keeps the dash. */
+.session-view .session-context-meter[data-unknown] strong {
+  display: none;
+}
+
+.session-view .session-context-meter[data-unknown] small {
+  display: inline;
+}
+
 .session-context-ring {
   width: 13px;
   height: 13px;

@@ -16,6 +16,7 @@ const transport = browserTransport();
 const editorMode = query.get('editor') === '1';
 const copyId = query.get('copy') ?? 'wf_0123456789abcdef';
 const sessionLabel = '工作流编辑对话';
+const beforeComposer = query.get('slot') === '1' ? <div className="fixture-slot" style={{ padding: '0 16px' }}>插槽内容</div> : undefined;
 
 function Fixture() {
   const [connection, setConnection] = useState<Connection>();
@@ -39,10 +40,11 @@ function Fixture() {
       {error && <p role="alert">{error}</p>}
     </div>
   </main>;
-  return <main aria-label="工作流编辑" style={{ display: 'grid', gridTemplateColumns: '420px minmax(0, 1fr)', height: '100dvh' }}>
+  return <main aria-label="工作流编辑" style={{ display: 'grid', gridTemplateColumns: '420px minmax(0, 1fr)', height: '100dvh' }}
+    onKeyDown={event => { if (event.key === 'Escape') setEvents(list => [...list, 'escape']); }}>
     <div className="fixture-chat-cell" style={{ display: 'grid', gridTemplateRows: 'minmax(0, 1fr)', minHeight: 0, overflow: 'hidden' }}>
       {connection && <SessionPanel transport={transport} connection={connection} sessionId={sessionId} label={sessionLabel}
-        record={query.get('record') === '1'} {...callbacks} />}
+        record={query.get('record') === '1'} beforeComposer={beforeComposer} {...callbacks} />}
     </div>
     <aside aria-label="宿主">
       <button type="button" onClick={() => setSessionId('seed-claude')}>换到 Claude 会话</button>

@@ -1,0 +1,94 @@
+import { useId, useLayoutEffect, useRef, useState } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
+import './session-running-detail.css';
+
+export type SessionPopoverProps = {
+  /** The trigger button's accessible name. */
+  label: string;
+  /** The trigger button's classes; the caller keeps its own look. */
+  buttonClassName?: string;
+  /** The trigger button's content. */
+  buttonContent: ReactNode;
+  /** The popover's classes; defaults to the shared popover surface. */
+  popoverClassName?: string;
+  /** Widest the popover grows inside the session pane; 420 by default. */
+  maxWidth?: number;
+  /** Tallest the popover grows above the trigger; 360 by default. */
+  maxHeight?: number;
+  /** Rendered only while open; close closes it, focusToggle puts focus back on the trigger. */
+  children: (api: { close: () => void; focusToggle: () => void }) => ReactNode;
+  /** Takes the focus the trigger or popover held when both unmount. */
+  onGone?: () => void;
+};
+
+/** A trigger and its top-layer popover over the button, bounded by the session pane and the screen. */
+export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover',
+  maxWidth = 420, maxHeight = 360, children, onGone }: SessionPopoverProps) {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const popupId = useId();
+  const gone = useRef(onGone);
+  useLayoutEffect(() => { gone.current = onGone; });
+  // Unmounted with the last item: a layout cleanup runs while the nodes are still in the page, so it sees where the
+  // focus is.
+  useLayoutEffect(() => () => {
+    const focused = document.activeElement;
+    if (focused && (toggle.current?.contains(focused) || popup.current?.contains(focused))) gone.current?.();
+  }, []);
+  useLayoutEffect(() => {
+    const box = popup.current;
+    const anchor = toggle.current;
+    if (!open || !box || !anchor) return;
+    const pane = anchor.closest('.session-view');
+    // In the top layer, out of the dock's scrolling: over the button, as wide as the pane allows, inside the screen.
+    const place = () => {
+      const bounds = pane?.getBoundingClientRect() ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+      const button = anchor.getBoundingClientRect();
+      const left = Math.max(0, bounds.left) + 8;
+      const right = Math.min(window.innerWidth, bounds.right) - 8;
+      box.style.maxWidth = `${Math.max(0, Math.min(maxWidth, right - left))}px`;
+      box.style.bottom = `${window.innerHeight - button.top + 6}px`;
+      box.style.maxHeight = `${Math.max(0, Math.min(maxHeight, button.top - Math.max(0, bounds.top) - 12))}px`;
+      box.style.left = `${Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth))}px`;
+    };
+    box.showPopover();
+    place();
+    const resize = new ResizeObserver(place);
+    if (pane) resize.observe(pane);
+    resize.observe(anchor);
+    resize.observe(box);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+      if (box.matches(':popover-open')) box.hidePopover();
+    };
+  }, [open, maxWidth, maxHeight]);
+  const close = () => setOpen(false);
+  const focusToggle = () => toggle.current?.focus();
+  // Esc closes this layer while it is open: it must not reach an enclosing flyout. A closed trigger lets Esc
+  // continue to the page, as an ordinary button does.
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+    focusToggle();
+  };
+  return <>
+    <button ref={toggle} type="button" className={buttonClassName} aria-label={label}
+      aria-expanded={open} aria-controls={popupId} popoverTarget={popupId}
+      onKeyDown={event => { if (open) closeOnEscape(event); }}
+      onClick={event => { event.preventDefault(); setOpen(!open); }}>
+      {buttonContent}
+    </button>
+    <div ref={popup} id={popupId} className={popoverClassName} popover="auto"
+      onToggle={event => { if (event.newState === 'closed') close(); }}
+      onKeyDown={closeOnEscape}>
+      {open && children({ close, focusToggle })}
+    </div>
+  </>;
+}
