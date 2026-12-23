@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -81,6 +81,83 @@ test('embedded by session id, the panel is a named region in the page, without t
   const box = await region.boundingBox();
   expect(Math.round(box!.height)).toBe(Math.round(cell!.height));
   expect(await page.evaluate(() => document.scrollingElement!.scrollHeight <= innerHeight)).toBe(true);
+});
+
+test('embedded and record sessions show context usage, with 用量未报告 visible when none was reported', async ({ page, request }) => {
+  // An embedded session with no reported usage shows the words, not only a hidden text node.
+  await open(page);
+  await expect(panel(page).getByText('用量未报告')).toBeVisible();
+  // A reported usage shows its share instead.
+  expect((await request.post(`${origin}/__fixture/reset`, { data: { usage: { usedTokens: 1_200, contextWindow: 100_000 } } })).ok()).toBe(true);
+  await open(page);
+  await expect(panel(page).locator('.session-context-meter strong')).toHaveText('1.2%');
+  await expect(panel(page).locator('.session-context-meter strong')).toBeVisible();
+  // A record session shows the meter beside its read-only state, and the same words when nothing was reported.
+  expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
+    { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
+  await page.goto(`${origin}/?session=step-1&record=1`);
+  const region = panel(page);
+  await expect(region.getByText('步骤会话')).toBeVisible();
+  await expect(region.locator('.session-meta .session-context-meter')).toBeVisible();
+  await expect(region.getByText('用量未报告')).toBeVisible();
+  await expect(region.locator('.session-state')).toHaveText('只读');
+  // A reported usage in the record session shows the share too.
+  expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'step-1',
+    event: { type: 'context_usage', usedTokens: 1_200, contextWindow: 100_000 } } })).ok()).toBe(true);
+  await page.goto(`${origin}/?session=step-1&record=1`);
+  await expect(region.locator('.session-context-meter strong')).toHaveText('1.2%');
+  await expect(region.locator('.session-context-meter strong')).toBeVisible();
+});
+
+test('beforeComposer renders between the history and the composer, in record mode too, and leaves no DOM when absent', async ({ page, request }) => {
+  await page.goto(`${origin}/?slot=1`);
+  const region = panel(page);
+  await expect(region.getByText('Pi 历史回答')).toBeVisible();
+  const slot = region.locator('.fixture-slot');
+  await expect(slot).toHaveText('插槽内容');
+  const [transcript, composer, slotBox] = await Promise.all([
+    region.locator('.session-transcript-frame').boundingBox(), region.locator('.session-dock').boundingBox(), slot.boundingBox()]);
+  expect(slotBox!.y).toBeGreaterThanOrEqual(transcript!.y + transcript!.height - 1);
+  expect(composer!.y).toBeGreaterThanOrEqual(slotBox!.y + slotBox!.height - 1);
+  expect((await request.post(`${origin}/__fixture/reset`, { data: { sessions: [
+    { id: 'step-1', name: '步骤会话', kind: 'step', harness: 'pi' } ] } })).ok()).toBe(true);
+  await page.goto(`${origin}/?session=step-1&record=1&slot=1`);
+  await expect(region.getByText('步骤会话')).toBeVisible();
+  await expect(region.locator('.fixture-slot')).toHaveText('插槽内容');
+  await expect(region.locator('.session-composer')).toHaveCount(0);
+  await page.goto(`${origin}/?session=step-1&record=1`);
+  await expect(region.getByText('步骤会话')).toBeVisible();
+  await expect(region.locator('.fixture-slot')).toHaveCount(0);
+});
+
+test('the background popover closes on Esc from its trigger without reaching the enclosing page', async ({ page, request }) => {
+  await open(page);
+  const region = panel(page);
+  // A running turn watches the session, so its background work reaches the page.
+  await region.getByLabel('消息', { exact: true }).fill('并行核对');
+  await region.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(region.locator('.session-state')).toHaveText('运行中');
+  const identity = { toolCallId: 'call-background', toolName: 'Agent', toolKey: '00000000-0000-4000-8000-000000000999' };
+  expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'seed-pi', event: { type: 'tool_execution_start',
+    ...identity, args: { description: '后台核对', run_in_background: true } } } })).ok()).toBe(true);
+  expect((await request.post(`${origin}/__fixture/emit`, { data: { id: 'seed-pi', event: { type: 'subagent_update',
+    ...identity, agent: { status: 'running', toolCount: 0, tools: [] } } } })).ok()).toBe(true);
+  const toggle = region.locator('.session-meta .session-background');
+  await expect(toggle).toHaveText('后台 1');
+  await toggle.click();
+  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
+  await expect(list).toBeVisible();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(toggle).toBeFocused();
+  const events = page.getByRole('list', { name: '组件事件' });
+  await expect(events.getByRole('listitem').filter({ hasText: 'escape' })).toHaveCount(0);
+  // The enclosing page does hear Esc when it is not stopped by the popover.
+  await page.getByRole('button', { name: '换到 Claude 会话' }).focus();
+  await page.keyboard.press('Escape');
+  await expect(events.getByRole('listitem').last()).toHaveText('escape');
 });
 
 test('the panel keeps its own draft, sends it, and reports tool ends and the settled turn to the host', async ({ page, request }) => {

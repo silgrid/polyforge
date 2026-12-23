@@ -1,7 +1,7 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { elapsed } from './session-running.ts';
 import { useNow } from '../kit/session-time.ts';
+import { SessionPopover } from './SessionPopover.tsx';
 import type { RunningItem } from './session-running.ts';
 import './session-running-detail.css';
 
@@ -57,67 +57,11 @@ export function SessionBackground(props: BackgroundProps) {
 }
 
 function BackgroundButton({ items, onOpen, onDetail, onGone }: BackgroundProps) {
-  const [open, setOpen] = useState(false);
-  const toggle = useRef<HTMLButtonElement>(null);
-  const popup = useRef<HTMLDivElement>(null);
-  const popupId = useId();
-  const gone = useRef(onGone);
-  useLayoutEffect(() => { gone.current = onGone; });
-  // Unmounted with the last item: a layout cleanup runs while the nodes are still in the page, so it sees where the focus is.
-  useLayoutEffect(() => () => {
-    const focused = document.activeElement;
-    if (focused && (toggle.current?.contains(focused) || popup.current?.contains(focused))) gone.current();
-  }, []);
-  useLayoutEffect(() => {
-    const box = popup.current;
-    const anchor = toggle.current;
-    const pane = anchor?.closest('.session-view');
-    if (!open || !box || !anchor || !pane) return;
-    // In the top layer, out of the dock's scrolling: over the button, as wide as the column allows, inside the screen.
-    const place = () => {
-      const bounds = pane.getBoundingClientRect();
-      const button = anchor.getBoundingClientRect();
-      const left = Math.max(0, bounds.left) + 8;
-      const right = Math.min(window.innerWidth, bounds.right) - 8;
-      box.style.maxWidth = `${Math.max(0, Math.min(420, right - left))}px`;
-      box.style.bottom = `${window.innerHeight - button.top + 6}px`;
-      box.style.maxHeight = `${Math.max(0, Math.min(360, button.top - Math.max(0, bounds.top) - 12))}px`;
-      box.style.left = `${Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth))}px`;
-    };
-    box.showPopover();
-    place();
-    const resize = new ResizeObserver(place);
-    resize.observe(pane);
-    resize.observe(anchor);
-    resize.observe(box);
-    window.addEventListener('scroll', place, true);
-    window.addEventListener('resize', place);
-    return () => {
-      resize.disconnect();
-      window.removeEventListener('scroll', place, true);
-      window.removeEventListener('resize', place);
-      if (box.matches(':popover-open')) box.hidePopover();
-    };
-  }, [open]);
-  const close = () => setOpen(false);
-  return <>
-    <button ref={toggle} type="button" className="session-background" aria-label={`后台：${items.length} 个子 Agent 或任务在运行`}
-      aria-expanded={open} aria-controls={popupId} popoverTarget={popupId}
-      onClick={event => { event.preventDefault(); setOpen(!open); }}>
-      后台 {items.length}
-    </button>
-    <div ref={popup} id={popupId} className="session-running-popover" popover="auto"
-      onToggle={event => { if (event.newState === 'closed') close(); }}
-      onKeyDown={event => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-        toggle.current?.focus();
-      }}>
-      {/* A row's detail drawer takes the button for its opener, where its Esc puts the focus back (the row goes). */}
-      {open && <RunningItems items={items} onDetail={onDetail && (taskId => { close(); toggle.current?.focus(); onDetail(taskId); })}
-        onOpen={key => { close(); onOpen(key); }} />}
-    </div>
-  </>;
+  return <SessionPopover label={`后台：${items.length} 个子 Agent 或任务在运行`} buttonClassName="session-background"
+    buttonContent={<>后台 {items.length}</>} popoverClassName="session-running-popover session-popover" onGone={onGone}>
+    {/* A row's detail drawer takes the button for its opener, where its Esc puts the focus back (the row goes). */}
+    {({ close, focusToggle }) => <RunningItems items={items}
+      onDetail={onDetail && (taskId => { close(); focusToggle(); onDetail(taskId); })}
+      onOpen={key => { close(); onOpen(key); }} />}
+  </SessionPopover>;
 }

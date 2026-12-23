@@ -1,4 +1,5 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
+import type { ReactNode } from 'react';
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/contract';
 import { hostBackground, onHostBackground } from '../kit/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../kit/connection-status.ts';
@@ -202,6 +203,8 @@ export type SessionPanelProps = {
    * permission controls. Only the read-only transport actions (history, status, watch) address it.
    */
   record?: boolean;
+  /** Rendered between the conversation history and the composer (in record mode too); absent leaves no DOM. */
+  beforeComposer?: ReactNode;
 };
 
 export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {

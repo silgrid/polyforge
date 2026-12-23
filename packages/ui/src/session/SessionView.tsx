@@ -43,6 +43,7 @@ function SessionBody(props: PanelProps) {
   return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
     <Title className="session-sr-only">{session.title}</Title>
     <SessionList state={state} />
+    {props.beforeComposer}
     <Composer state={state} />
   </Root></ShowThinking.Provider>;
 }
