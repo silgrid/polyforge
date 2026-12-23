@@ -225,6 +225,13 @@ test('reconcile rereads the row after awaiting settings and keeps a row ensured 
   assert.equal(projects.rows.get('demo'), swapped);
 });
 
+test('reconcile keeps the row when only workspace settings are broken and its directory is unchanged', async t => {
+  const { mapping, projects, row } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  mapping.broken = true;
+  await projects.reconcile();
+  assert.equal(projects.rows.get('demo'), row);
+});
+
 test('a task-only edit preserves the project session; removing the mapping stops it', async t => {
   const { mapping, row, projects, children } = await setup(t, ['pi:local/small'], true);
   const before = row.view();

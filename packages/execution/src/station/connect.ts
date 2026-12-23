@@ -16,7 +16,7 @@ import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, projectModels, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
-  runTools, type Members, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
+  returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
@@ -712,7 +712,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   function submittedJobs(): cli.SubmittedJob[] {
     const excluded = new Set(statusJobs().map(row => row.work_item_id));
-    for (const run of guard.list()) excluded.add(run.wi);
+    for (const run of guard.list()) if (!returnedToDraft(run)) excluded.add(run.wi);
     for (const row of manual.list()) excluded.add(row.work_item_id);
     const ready = new Set<string>();
     for (const { driver } of projects.rows.values()) for (const wi of driver.snapshot().ready) ready.add(wi);
@@ -721,8 +721,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
     const out: cli.SubmittedJob[] = [];
     for (const [wi, entry] of awaitingButler) {
-      if (excluded.has(wi)) { awaitingButler.delete(wi); continue; }
-      if (!ready.has(wi) && !staged.has(wi) && !queued.has(wi)) { awaitingButler.delete(wi); continue; }
+      if (excluded.has(wi)) continue;
+      if (!ready.has(wi) && !staged.has(wi) && !queued.has(wi)) continue;
       out.push({ work_item_id: wi, slug: entry.slug, project: entry.project, submitted_at: entry.at, waiting_for_slot: full });
     }
     return out;
