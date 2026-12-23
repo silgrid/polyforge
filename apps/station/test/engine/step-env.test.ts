@@ -83,7 +83,10 @@ project.demo.hub = "default"
     if (!('reset' in message) && message.kind === 'step.ended') ended.resolve();
   });
   await call('/agent/start', { role: 'step', wi: item.id, step: 'work' });
+  const stepSession = [...services.sessions.store.sessions.values()].find(session => session.dispatch === 'step');
+  if (stepSession) later(t, () => services.sessions.stop({ kind: 'user' }, { id: stepSession.id }));
   // The step's end is handled in the background after its session closes; wait for it before the engine and directory go.
+  // The stop above runs after this wait: a session stopped before its own end reports none.
   later(t, async () => {
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -96,8 +99,6 @@ project.demo.hub = "default"
       stopWatching();
     }
   });
-  const stepSession = [...services.sessions.store.sessions.values()].find(session => session.dispatch === 'step');
-  if (stepSession) later(t, () => services.sessions.stop({ kind: 'user' }, { id: stepSession.id }));
   let handed: { socket: string; configDir: string; workspaces?: string; step?: string } | undefined;
   const records: { socket: string; configDir: string; workspaces?: string; step?: string }[] = [];
   for (let i = 0; i < 200 && !handed; i++) {
