@@ -30,10 +30,12 @@ export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options:
   const decision = ledger.findLast(entry => entry.change.kind === 'decision')?.change;
   const failWhy = decision?.kind === 'decision' && decision.action === 'fail' ? decision.why : undefined;
   const reworkWhy = run.status === 'needs_owner' && decision?.kind === 'decision' && decision.action === 'rework' ? decision.why : undefined;
+  const stuck = run.status === 'needs_owner' && decision?.kind === 'decision' && decision.action === 'park' && decision.why.startsWith(StuckReasonPrefix);
   const slug = typeof run.lane.slug === 'string' ? run.lane.slug : undefined;
   return {
     wi: run.wi, project: run.lane.project, ...(slug ? { slug } : {}), status: run.status, awaiting: run.awaiting,
     returnedToDraft: returnedToDraft(run), claimed: options.claimed, ownerPaused: ownerPaused(own, run),
+    ...(stuck ? { stuck } : {}),
     ...(parkWhy ? { parkWhy } : {}), ...(!options.projectMapped ? { unmappedReason: unmappedReason(run.lane.project) } : {}),
     ...(failWhy ? { failWhy } : {}), ...(reworkWhy ? { reworkWhy } : {}),
     ...(options.finishReason ? { finishReason: options.finishReason } : {}), ...(run.step ? { step: run.step } : {}),

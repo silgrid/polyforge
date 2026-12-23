@@ -1,0 +1,11 @@
+{
+  "about": "polyforge#638: a refused completion as the host writes a Claude session: Bash puts its exit code first.",
+  "rows": [
+    ["00000638-0001-4000-8000-000000000001", { "role": "user", "content": [{ "type": "text", "text": "完整门禁已交接。" }], "timestamp": 1796616000000 }],
+    ["00000638-0001-4000-8000-000000000002", { "role": "assistant", "content": [{ "type": "text", "text": "门禁 62 项全部通过，收尾报告也登记了。我来结束这张票。" }], "timestamp": 1796616010000 }],
+    ["00000638-0001-4000-8000-000000000003", { "type": "tool", "toolKey": "00000638-0002-4000-8000-000000000003", "toolName": "Bash", "ended": true, "isError": true,
+      "args": { "command": "pf run decide wi_705 --done --expect full-gate@2 --why 门禁通过", "description": "结束这张票" },
+      "output": "Exit code 1\npf: DAEMON-409: 完成检查没过，缺 2 项\n- 缺 evidence:full-gate：最后一次跑在 3f2a91c，现在是 8c07d5e\n- 缺 file:artifacts/integrate/gate-decision.json：没有这个文件\n- 有 handoff:verdict\n- 有 wrap_report" }],
+    ["00000638-0001-4000-8000-000000000004", { "role": "assistant", "content": [{ "type": "text", "text": "还不能完成，已把票退回「完整门禁」。" }], "timestamp": 1796616020000 }]
+  ]
+}

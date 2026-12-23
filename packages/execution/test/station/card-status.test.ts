@@ -41,16 +41,24 @@ test('engine, environment and unmapped parks are 出错搁置 with their reason'
     state(history(started(), ended(), parked('step failed')), { projectMapped: false })],
   [{ status: 'parked', group: 'waiting', reason: 'engine: exit 1' }, { status: 'parked', group: 'waiting', reason: 'env: missing token' },
     { status: 'parked', group: 'waiting', reason: '项目 p 在这台机器上没有对应的工作空间' }]);
+});
+test('the host\'s own park is 停票等你 with its question, an ordinary question stays 等你回答', () => {
   // The host asks its question after this park, so the claim has to stay for the answer.
-  assert.deepEqual(state(history(started(), ended('sess_1', 'exit_other'), parked('stuck: 没有进展'))), { status: 'awaiting_answer', group: 'waiting' });
+  const stuck = history(started(), ended('sess_1', 'exit_other'), parked('stuck: 没有进展'));
+  assert.deepEqual([state(stuck), state(stuck, {}, { hasQuestion: true })], [{ status: 'stuck', group: 'waiting' }, { status: 'stuck', group: 'waiting' }]);
+  assert.deepEqual(state(history(started(), ended(), parked('question: 选哪个')), {}, { hasQuestion: true }), { status: 'awaiting_answer', group: 'waiting' });
+  // Answered, it runs on; a later park by the owner is the last decision.
+  assert.equal(state(history(started(), ended(), parked('stuck: 没有进展'), { kind: 'run.resumed' }))?.status, 'running');
+  assert.equal(state(history(started(), ended(), parked('stuck: 没有进展'), { kind: 'run.resumed' }, parked('owner 暂停')))?.status, 'paused');
 });
 test('a ticket butler that is down shows why, whatever its run waits for', () => {
   const h = history(started());
   const facts = (butler: { state: string; reason?: string }) => localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, butler });
   assert.deepEqual(facts({ state: 'no-model', reason: '没有模型' }).butler, { state: 'no-model', reason: '没有模型' });
   assert.deepEqual(deriveCardStatus({ run: facts({ state: 'stopped', reason: '拉不起来' }) }),
-    { status: 'parked', group: 'waiting', reason: '票管家没起来：拉不起来', retry: 'butler' });
-  for (const state of ['starting', 'restarting', 'running']) assert.equal(deriveCardStatus({ run: facts({ state }) })?.status, 'running');
+    { status: 'butler_down', group: 'waiting', reason: '拉不起来', retry: 'butler' });
+  assert.deepEqual(['starting', 'restarting', 'running'].map(state => deriveCardStatus({ run: facts({ state }) })?.status),
+    ['butler_starting', 'butler_starting', 'running']);
 });
 test('returned-to-draft and finished old runs make no card, and the last rows fill from host facts', () => {
   assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' }), undefined);

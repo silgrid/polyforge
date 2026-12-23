@@ -173,6 +173,11 @@
   padding: 14px var(--session-gutter);
 }
 
+.session-transcript > .session-transcript-end {
+  justify-self: stretch;
+  min-width: 0;
+}
+
 /* The next page loads as it comes near (SessionView's IntersectionObserver); the button stays for keyboard use. */
 .session-transcript > .session-older {
   justify-self: center;
