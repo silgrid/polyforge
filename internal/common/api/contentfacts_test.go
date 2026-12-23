@@ -49,7 +49,7 @@ func TestAnalysisSectionPresence(t *testing.T) {
 		{"## 分析\n", false},
 		{"## 分析\n\n   \n\n## 其他\n\nx\n", false},
 		{"## 背景\n\nan idea\n\n## 分析\n\n- 改动范围：internal/x\n", true},
-		{"## 分析\n\n免分析（2026-11-14，owner 明确跳过）\n", true},
+		{"## 分析\n\n免审查（2026-11-14，owner 明确跳过）\n", true},
 		{"## Analysis\n\nscope: one module\n", true},
 		{"## analysis notes\n\nscope\n", true},
 		{"## 分析（提交前）\n\n- scope\n", true},
