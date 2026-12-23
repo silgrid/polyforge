@@ -105,8 +105,8 @@ function ShownHost({ props, target, navigate, hosts }: {
       {navigate && <SettingRow label={copy.harness} help={copy.harnessHelp}>
         <Button size="small" icon={<Icon name="arrow" />} onClick={() => navigate('models')}>{copy.toHarness}</Button>
       </SettingRow>}
-      <SettingBlock><ActionFeedback action={refreshing} at="refresh" />
-      {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}</SettingBlock>
+      {(refreshing.slow || refreshing.error) && <SettingBlock><ActionFeedback action={refreshing} at="refresh" />
+      {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}</SettingBlock>}
     </SettingsSection>}
     {workstation && <HostCapacity props={props} />}
     {workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}

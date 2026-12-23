@@ -632,7 +632,7 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   await expect(settings(page).getByRole('region', { name: '连接', exact: true }).locator('.pf-set-row-label')).toHaveText(['名称', '地址']);
   // The Bundle's version.
   const environment = versions(page);
-  await expect(environment.locator('.pf-set-row-label > span:first-child')).toHaveText(['Bundle 版本', 'Harness']);
+  await expect(environment.locator('.pf-set-row-label > :first-child')).toHaveText(['Bundle 版本', 'Harness']);
   // Without the Mac app there is no host list, no 「添加远程主机」 and no line about updating the app.
   await expect(settingsList(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);

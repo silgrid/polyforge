@@ -180,12 +180,12 @@ const cursorStyles = choices([['block', '方块'], ['bar', '竖线'], ['underlin
  * 主题 in 终端面板: each palette as a small screen in its own colours — a prompt, a listing and its 16 ANSI colours —
  * applied to the running terminals on change. 跟随界面 shows the palette it takes on the page's theme now (`page`).
  */
-function TerminalThemeOptions({ value, page, onChange }: {
-  value?: TerminalThemeChoice; page: Theme; onChange?: (choice: TerminalThemeChoice) => void | Promise<void>;
+function TerminalThemeOptions({ value, page, onChange, id }: {
+  value?: TerminalThemeChoice; page: Theme; onChange?: (choice: TerminalThemeChoice) => void | Promise<void>; id?: string;
 }) {
   const instant = useInstant(value, onChange && ((next?: TerminalThemeChoice) => onChange(next ?? 'default')));
   const name = useId();
-  return <fieldset className="pf-inline-choice pf-terminal-themes" disabled={!instant.enabled}>
+  return <fieldset id={id} className="pf-inline-choice pf-terminal-themes" disabled={!instant.enabled}>
     <legend className="pf-settings-sr">主题</legend>
     <div className="pf-terminal-theme-options">
       {terminalThemeChoices.map(([choice, label]) => {
@@ -217,6 +217,7 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const { prefs, save } = usePreferences(props);
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;
   const page = useResolvedTheme(prefs?.theme ?? 'system');
+  const themeId = useId();
   return <PageBody>
     <PageHead title="终端" />
     <SettingsSection title="终端面板">
@@ -244,8 +245,8 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
           onChange={write && (value => write({ terminalFontSize: value }))} />
       </SettingRow>
       <SettingBlock className="pf-terminal-themes-block">
-        <div className="pf-set-row-label"><span>主题</span><HelpTip>跟随界面：浅色、雾青界面用 GitHub Light，深色界面用默认。</HelpTip></div>
-        <TerminalThemeOptions value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
+        <div className="pf-set-row-label"><span>主题</span><HelpTip controlId={themeId}>跟随界面：浅色、雾青界面用 GitHub Light，深色界面用默认。</HelpTip></div>
+        <TerminalThemeOptions id={themeId} value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
       </SettingBlock>
     </SettingsSection>
   </PageBody>;

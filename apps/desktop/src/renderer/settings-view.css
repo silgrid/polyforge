@@ -564,11 +564,15 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-block + .pf-set-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
-.pf-settings .pf-inline-group:has(> .pf-set-row) { gap: 0; padding: 0; }
-.pf-settings:not([data-phone]) .pf-set-row + .pf-inline-group:has(> .pf-set-row) > .pf-set-row:first-child,
-.pf-settings:not([data-phone]) .pf-inline-group:has(> .pf-set-row) + .pf-set-row {
+.pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) { gap: 0; padding: 0; }
+.pf-settings:not([data-phone]) .pf-set-row + .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-set-row:first-child,
+.pf-settings:not([data-phone]) .pf-inline-group:not([data-adding]):has(> .pf-set-row) + .pf-set-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
+.pf-settings .pf-set-block .pf-set-row { padding-inline: 0; }
+.pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 16px 8px; }
+.pf-settings[data-phone] .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 12px 8px; }
+.pf-settings .pf-set-block .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding-inline: 0; }
 .pf-settings .pf-set-row-label { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
 .pf-settings .pf-set-row-label > label,
 .pf-settings .pf-set-row-label > span { min-width: 0; }

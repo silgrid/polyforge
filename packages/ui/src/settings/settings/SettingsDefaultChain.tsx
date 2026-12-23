@@ -23,7 +23,7 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
     </HelpTip>}>
     {props.failures?.tiers && <SettingBlock><ErrorDetail className="pf-settings-error" role="note" detail={props.failures.tiers.detail}>
       {props.failures.tiers.reason}</ErrorDetail></SettingBlock>}
-    <SettingBlock className="pf-settings-default-chain-field"><ChainField candidates={candidates ?? []} catalogs={props.harnessCatalogs} editable={editable && candidates !== undefined}
+    <SettingBlock><ChainField candidates={candidates ?? []} catalogs={props.harnessCatalogs} editable={editable && candidates !== undefined}
       onSave={async next => {
         if (!onSaveTier) throw new Error('主机默认回退链只读。');
         await onSaveTier({ id: 'default', candidates: next, expected: candidates?.length ? candidates : null });
