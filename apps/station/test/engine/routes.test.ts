@@ -605,8 +605,11 @@ test('a successful push clears an earlier push failure reason on a completed run
   const run = await c.guard.open('wi_clear', { project: 'p', slug: 'p#20', header,
     lane_pin: { source: 'workspace', name: 'demo', version: 0, hash: 'a'.repeat(64) } } as never, {});
   await c.guard.apply('wi_clear', { kind: 'step.started', step: 'build', session: 'sess_clear' }, run);
+  const failedPush = (await c.cardFacts()).runs.find(entry => entry.wi === 'wi_clear');
+  assert.match(failedPush?.finishReason ?? '', /^推送失败：/);
   git(w.remoteBase, 'init', '-q', '--bare', '-b', 'main', join(w.remoteBase, 'wi_clear.git'));
   await c.guard.apply('wi_clear', { kind: 'step.ended', session: 'sess_clear', cause: 'done' }, c.guard.get('wi_clear'));
+  assert.equal((await c.cardFacts()).runs.find(entry => entry.wi === 'wi_clear')?.finishReason, undefined);
   await c.guard.apply('wi_clear', { kind: 'decision', action: 'done', why: '完成' }, c.guard.get('wi_clear'));
   await writeFile(join(c.root, '.claims', 'wi_clear'), JSON.stringify({ session: 'sess_clear' }));
   const home = join(w.dir, 'home'), ws = join(w.dir, 'ws');
