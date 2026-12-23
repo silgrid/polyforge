@@ -845,6 +845,18 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const failure = () => readFailure(cell.profile, '读取运行状态', 'ops status', cell, readTimeout, result, '运行队列（queue 与 jobs）');
     const ops = decoded(result);
     if (!record(ops?.queue) || !Array.isArray(ops?.jobs)) return { failure: failure() };
+    const submitted: { id: string; slug: string; project: string; waiting: boolean }[] = [];
+    const seen = new Set<string>();
+    for (const value of Array.isArray(ops.submitted) ? ops.submitted : []) {
+      const row = record(value);
+      const project = line(row?.project, 128);
+      const slug = line(row?.slug, 512);
+      if (!row || !matches(row.work_item_id, workItemId) || !project || !isProject(project) || !cell.projects.includes(project) ||
+          (row.profile !== undefined && row.profile !== cell.profile) || !slug || slugProject(slug) !== project ||
+          (row.waiting_for_slot !== undefined && typeof row.waiting_for_slot !== 'boolean') || seen.has(row.work_item_id)) continue;
+      seen.add(row.work_item_id);
+      submitted.push({ id: row.work_item_id, slug, project, waiting: row.waiting_for_slot === true });
+    }
     return { jobs: projectRows(ops.jobs, value => {
       const job = record(value);
       const project = slugProject(job?.slug);
@@ -855,7 +867,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       const context = contextUsage(job.context);
       if (status) return { id: job.work_item_id, slug: job.slug as string, project, status,
         ...(model ? { model } : {}), ...(context ? { context } : {}) };
-    }).slice(0, 200) };
+    }).slice(0, 200), submitted };
   }
 
   /** The Cell's daemon jobs in scope, each with its current step. */
@@ -889,20 +901,33 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     if (failed.length === cells.length) return { pfPresent: true, cards: null, error: jobsUnavailable, ...report };
     // Goals come from the unfinished summary lists of the pairs that have jobs only (a running job's work item is
     // unfinished): the first `wideLimit` of each status. Cards need no brief, so `needs_owner` stays on summaries too.
-    const wanted = distinctPairs(cells.flatMap((cell, index) => [...new Set(actives[index].jobs?.map(job => job.project))]
-      .map(project => ({ workspace: cell.cwd, profile: cell.profile, project }))));
+    const wanted = distinctPairs(cells.flatMap((cell, index) => [...new Set([
+      ...(actives[index].jobs ?? []).map(job => job.project),
+      ...(actives[index].submitted ?? []).map(job => job.project),
+    ])].map(project => ({ workspace: cell.cwd, profile: cell.profile, project }))));
     const pages = await mapLimited(wanted, pairConcurrency, pair => Promise.all(unfinished.map(status =>
       summaryPage(pair, status, wideLimit, '', verify, false))));
     verify();
     const listed = new Map(pages.flat().flatMap(page => page.rows ?? []).map(item => [`${item.profile}\n${item.id}`, item]));
-    return { pfPresent: true, cards: cells.flatMap((cell, index) => (actives[index].jobs ?? []).map(
-      ({ id, slug, project, status, model, context, currentStep }) => {
-        const item = listed.get(`${cell.profile}\n${id}`);
-        return { job: { wi: id, slug, status, profile: cell.profile, project },
-          ...(item?.slug === slug && item.goal ? { goal: item.goal } : {}),
-          ...(currentStep ? { currentStep } : {}),
-          ...(model ? { model } : {}), ...(context ? { context } : {}) };
-      })),
+    return { pfPresent: true, cards: cells.flatMap((cell, index) => {
+      const jobs = actives[index].jobs ?? [];
+      const running = new Set(jobs.map(job => job.id));
+      const submitted = (actives[index].submitted ?? []).filter(job => !running.has(job.id));
+      return [
+        ...jobs.map(({ id, slug, project, status, model, context, currentStep }) => {
+          const item = listed.get(`${cell.profile}\n${id}`);
+          return { job: { wi: id, slug, status, profile: cell.profile, project },
+            ...(item?.slug === slug && item.goal ? { goal: item.goal } : {}),
+            ...(currentStep ? { currentStep } : {}),
+            ...(model ? { model } : {}), ...(context ? { context } : {}) };
+        }),
+        ...submitted.map(({ id, slug, project, waiting }) => {
+          const item = listed.get(`${cell.profile}\n${id}`);
+          return { job: { wi: id, slug, status: 'ready', profile: cell.profile, project, submitted: waiting ? 'waiting' : 'taking' },
+            ...(item?.slug === slug && item.goal ? { goal: item.goal } : {}) };
+        }),
+      ];
+    }),
     ...(failed.length ? { error: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}), ...report };
   }
 

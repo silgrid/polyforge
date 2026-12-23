@@ -140,9 +140,12 @@ class Station implements EngineHost {
     const r = this.router;
     for (const row of HUBS_ROUTES) {
       const serve = row.handler({ registry: this.#registry, stampSessionWriter });
+      const proxy = row.path === '/aihub/{path...}';
       r.registerRoute(row.method, row.path, row.scope, async req => {
         if (req.method === 'POST' && '/' + req.params.path === WorkItemsCreatePath) await this.#checkCreate(req);
-        return serve(req);
+        const res = await serve(req);
+        if (proxy) this.#readyWrite(req, res);
+        return res;
       });
     }
     registerAnalysis(r, { face: c => this.#connection(c).analysis });
@@ -174,6 +177,28 @@ class Station implements EngineHost {
     const lane = input.bundle_name ?? '';
     await checkButlerReady(connection.client, connection.machine, row.pair.workspace, project, lane, input.idempotency_key ?? '');
     await row.source.lanes.read(lane);
+  }
+
+  /** A successful proxied write that made a ticket ready rechecks its project (or all mapped projects without one). */
+  #readyWrite(req: RouteRequest, res: { status: number; body?: Uint8Array }): void {
+    if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return;
+    if (res.status < 200 || res.status >= 300) return;
+    let body: unknown;
+    try { body = JSON.parse(Buffer.from(res.body ?? []).toString('utf8')); } catch { return; }
+    const answer = body && typeof body === 'object' ? body as { status?: unknown; project?: unknown } : undefined;
+    if (answer?.status !== 'ready') return;
+    const profile = req.identity.kind === 'user' ? req.identity.profile : req.identity.claims.cell;
+    let connection: Connection;
+    try { connection = this.#connection(this.#registry.resolve(profile === '' ? DefaultProfile : profile)); }
+    catch (error) { this.#opts.log(`daemon: ready check after proxy write: ${(error as Error).message}`); return; }
+    const rows = typeof answer.project === 'string' && answer.project !== ''
+      ? [connection.projects.rowFor(answer.project)] : [...connection.projects.rows.values()];
+    for (const row of rows) {
+      if (!row) continue;
+      try {
+        void Promise.resolve(row.driver.refresh()).catch(error => this.#opts.log(`daemon: ready check after proxy write: ${(error as Error).message}`));
+      } catch (error) { this.#opts.log(`daemon: ready check after proxy write: ${(error as Error).message}`); }
+    }
   }
 
   /** What a Cell's environment deploys read (the routes behind `pf ops envs` and a step's env.deploy). */

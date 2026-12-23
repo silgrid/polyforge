@@ -16,7 +16,7 @@ import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, projectModels, registeredWorkspacePaths, repoCloneDir, taskModels } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, candidatePicks, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
-  runTools, type Members, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
+  returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
@@ -254,7 +254,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const headers = new Map<string, LaneHeader[]>();
   const mailState: MailState = { machines: [], nonAdmin: false };
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
-  const awaitingButler = new Map<string, { project: string; at: string }>();
+  const awaitingButler = new Map<string, { project: string; at: string; slug: string }>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
     lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '') });
   const markWrapping = async (wi: string) => {
@@ -350,8 +350,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const cwd = workspace(project);
     const missing = missingClones(cwd, repositories);
     await projects.ensure(project, cwd, cwd === checked ? config : await settings(project));
-    awaitingButler.set(id, { project, at });
+    awaitingButler.set(id, { project, at, slug: submitted.slug });
     station.sources.submitted(hub, submitted.project, id);
+    await projects.rowFor(project)?.driver.refresh();
     const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
     return { accepted: true, work_item_id: id, state: 'queued',
       queued_reason: full ? 'waiting for a free execution slot' : 'awaiting project butler',
@@ -423,8 +424,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
     async claim(wi, signal) {
       const submission = awaitingButler.get(wi);
-      awaitingButler.delete(wi);
       const claim = await claims.claim(wi, signal).catch(error => {
+        awaitingButler.delete(wi);
         const refusal = asPfError(error);
         if (submission && refusal?.code === 'CORE-409') rejected(wi, submission.project, refusal, submission.at);
         throw error;
@@ -435,6 +436,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     },
     progress, async cancel(wi) {
       await client.cancelWorkItem(wi);
+      awaitingButler.delete(wi);
       // Cancel already revoked the session. The guard's fail decision is local.
       claims.forget(wi);
     },
@@ -477,6 +479,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
   guard.onChange(event => {
+    if (!('removed' in event)) awaitingButler.delete(event.wi);
     projects.syncTicket(event);
     cleanupEndedTicket(mailbox, hub, event, log);
     station.recheckTicket(hub, event.wi);
@@ -707,6 +710,23 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return [...jobs,
       ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
+  function submittedJobs(): cli.SubmittedJob[] {
+    const excluded = new Set(statusJobs().map(row => row.work_item_id));
+    for (const run of guard.list()) if (!returnedToDraft(run)) excluded.add(run.wi);
+    for (const row of manual.list()) excluded.add(row.work_item_id);
+    const ready = new Set<string>();
+    for (const { driver } of projects.rows.values()) for (const wi of driver.snapshot().ready) ready.add(wi);
+    const staged = new Set(claims.pending());
+    const queued = new Set(slots.waitingJobs(hub));
+    const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
+    const out: cli.SubmittedJob[] = [];
+    for (const [wi, entry] of awaitingButler) {
+      if (excluded.has(wi)) continue;
+      if (!ready.has(wi) && !staged.has(wi) && !queued.has(wi)) continue;
+      out.push({ work_item_id: wi, slug: entry.slug, project: entry.project, submitted_at: entry.at, waiting_for_slot: full });
+    }
+    return out;
+  }
   async function recheck() {
     let released = 0;
     await manual.reconcile(wi => { checks.manualGone(wi); released++; });
@@ -746,7 +766,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     });
     return { cell: hub, mappings, executions, butlers };
   }
-  return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, verify,
+  return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, submittedJobs, verify,
     lanes, recover, reconcile, stop, workspace, machine, settings, directory, memberMailbox: memberMail,
     ownerAnswerRecorded(wi: string) {
       const run = guard.list().find(row => row.wi === wi);

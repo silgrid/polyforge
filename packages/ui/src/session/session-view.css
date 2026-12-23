@@ -1806,12 +1806,6 @@
   cursor: not-allowed;
 }
 
-.session-picker-group {
-  display: flex;
-  gap: 2px;
-  min-width: 0;
-}
-
 .session-view .session-permission:disabled {
   opacity: 1;
   color: var(--muted);
