@@ -261,50 +261,35 @@ See [project settings](config.md#project-settings).
 
 ## `pf submit` — the prechecks; `pf queue` — the interaction marks
 
-An ordinary `pf submit` of an unbound ticket in preparation (`draft`, `needs_owner` or `ready`, no `bundle_name`, not a version ticket and not a `--suggest-lane` ticket waiting for confirmation) first determines the ticket's workflow: the project's `default_workflow` setting, or the built-in `develop` when the key is omitted. A ticket that already names a workflow is left unchanged and its project settings are not read; `--session`, `--adopt-capsule` and `pf answer` keep their existing behavior. In order, submit reads the project settings, resolves the name, asks this host's lane set whether the workflow exists, writes `bundle_name` with `expected_updated_at` (the PATCH is refused with AIHub's reason; `CORE-409 CONTENT_STALE` asks to run `pf submit` again), and then proceeds. Unreadable or invalid settings and a workflow this host does not have refuse the submit without changing the ticket, naming the workflow, and never fall back to `develop`. If the bound workflow requires analysis and the ticket has none (and `--allow-no-analysis` is not given), the same PATCH returns a ready or needs_owner ticket to `draft`, schedules the analysis (`POST /analysis/enqueue`), and the submit ends with a non-zero exit and `已绑定 <name> 并安排分析，本次没有提交`, without moving to ready or claiming; `--json` follows the same error path. `--allow-no-analysis` continues to the checks and claim.
+An ordinary `pf submit` refuses, before the local daemon is contacted (exit 1,
+the ticket unchanged), a `draft` on a lane that requires acceptance — its plan
+is reviewed first (`pf file review`, below) — and a `draft` or `needs_owner`
+ticket that names no workflow: a passed review binds one, submit does not.
+`--session`, `--adopt-capsule` and version tickets go their own way (below).
 
 An execution ticket (one with a bundle) on a lane that requires acceptance
 (the lane's `LANE.md` key `acceptance`, default `required`; the shipped
-`integrate` and `release` lanes declare `none`) passes two CLI prechecks
-before the local daemon is contacted — each with its own bypass flag, each
-refusing with exit 1 and nothing claimed:
+`integrate` and `release` lanes declare `none`) then passes the acceptance
+check: at least one criterion (a top-level list item) under `## Acceptance` or
+`## 验收`, else exit 1 and nothing claimed. `pf submit <id>
+--allow-no-acceptance` submits the ticket anyway; it does not let an
+unreviewed draft through.
 
-- **the acceptance check** — at least one criterion (a top-level list item)
-  under `## Acceptance` or `## 验收`; `pf submit <id> --allow-no-acceptance`
-  submits the ticket anyway.
-- **the analysis check (polyforge#27)** — a `## 分析` (or `## Analysis`)
-  section with content; a dated 「免分析」 the session writes on the owner's
-  explicit skip counts as content; `pf submit <id> --allow-no-analysis`
-  submits the ticket anyway. The check never judges what the section says.
-  A ticket that already made release progress — its event history carries
-  a session lifecycle event or a resume — is past the check: the
-  `pf ops end-session` takeover resubmits exactly such a ticket with a
-  plain `pf submit`, which the check no longer blocks (polyforge#47).
-- **the approval** — `pf submit <id> --approve` records a maintainer's
-  approval of an AI-started ticket (source `ai`) on its move to ready,
-  only when the owner has said so. Submit itself does not refuse an
-  unapproved ticket: the preparation holds one in needs_owner until a
-  maintainer approves it (`pf file analysis confirm --approve`, or the
-  work item page).
+`pf submit` is the owner's confirmation, run only when the owner has said so: a
+`needs_owner` ticket that passes gets its `after #N` dependency edges, moves to
+`ready` and is claimed. Refused before the move, the ticket is unchanged;
+refused after it (a blocker is not done, the engine is not running), it is
+`ready` and the same command tries again. A ticket that needs approval (source
+`ai`, or the butler's) is refused without `--approve`, and `--approve` from
+anyone but a maintainer or an admin is refused too. The page's 「确认并开跑」 is
+the same operation.
 
-`pf submit` is also the owner's confirmation of the ticket's analysis: a
-ticket in `draft` or `needs_owner` that passes the checks above accepts its
-analysis first (the unconfirmed marker goes, each recommendation is written
-into `## 已定`, and the `after #N` dependency edges are written before the
-move), then the ticket moves to `ready` and is claimed. `pf submit --session`
-does the same before its session claim. Submit only when the owner has said
-to run this ticket; an AI-started ticket still needs `--approve`.
-
-A ticket missing these requirements stays unclaimed. `pf queue` marks
-it in the STATUS cell —
-`ready (需要交互：缺验收)` (no acceptance criterion),
-`ready (需要交互：未分析)` (no analysis section), and both marks when both
-are missing. It also skips a ticket whose analysis the daemon's analysis
-task wrote and the owner has not yet confirmed (the section still carries
-the unconfirmed marker): `needs_owner (需要交互：分析待确认)`. The merged `--json`
-document (`pf queue` without `--project`) carries
-`"acceptance_missing": true`, `"analysis_missing": true` and
-`"analysis_unconfirmed": true` on such items (absent on every other); the
+`pf queue` marks a ticket in preparation whose lane requires acceptance, and
+the butler leaves it unclaimed: `ready (需要交互：缺验收)` (no acceptance
+criterion), `ready (需要交互：未分析)` (no `## 分析` section with content), and
+both marks when both are missing. The merged `--json` document (`pf queue`
+without `--project`) carries `"acceptance_missing": true` and
+`"analysis_missing": true` on such items (absent on every other); the
 `--project` `--json` body is the server's raw answer and carries none.
 In a directory several Cells map, `pf queue` without `--project` (and
 without `--profile`) lists every candidate Cell's merged queue, each
@@ -312,155 +297,6 @@ through its own connection: the header reads
 `N work item(s) across Cells alpha, beta`, a leading CELL column names
 each row's Cell, every `--json` item carries `cell`, and a Cell's failed
 read fails the verb naming the Cell.
-
-**The analysis mechanism (polyforge#72).** `pf file create` of an execution
-ticket on a lane that requires acceptance, whose content has no `## 分析`
-section, asks this machine's daemon (`POST /analysis/enqueue`) to schedule
-one analysis task — after registering the ticket's analysis round at the
-AIHub (below: a ticket another machine is analyzing is not scheduled): the
-output names the task id, says 分析已排队 (the task lane
-is full, or older requests still wait — the request is persisted, survives
-a daemon restart, and dispatches in enqueue order; an analysis a daemon stop
-interrupted is re-queued at most twice, one the owner ended with
-`pf task cancel` is not, and an entry whose ticket the daemon can no longer
-read is dropped), or says 未安排分析 with the
-reason (no daemon reachable, or the daemon refused) — the ticket is filed
-either way. Only `pf file create` asks: a ticket a workflow step files
-(`pf step hub file`) gets no automatic analysis. A content that already carries its
-`## 分析` (a session's report, or a dated 「免分析」 waiver) is decided at create
-instead (`POST /analysis/enqueue` answers `{"state":"decided","outcome":…}`; the create
-says 票里已有分析，主机判定：… — 等你确认 (or 先由独立审查代理审方案). The create's
-analysis notice also says 结束后等你确认. The analysis task follows the 9-item report format and writes
-its draft with `pf task analysis-write`
-(`pf task analysis-write --content <text|@file|->`), which replaces only
-the analyzed ticket's `## 分析` section (a compare-and-swap on the ticket's
-`updated_at`, retried on a concurrent edit) and marks it unconfirmed; it is
-the one write a task may make. A draft with a line that would end the section (one that,
-trimmed, starts with `# ` or `## ` — a code-block comment included) is
-refused `DAEMON-400` and the ticket is unchanged: items use `###` headings. A task carries its idle and tool windows like
-a step: a silent or stuck candidate is killed and the next candidate model
-starts from the ticket as it stands; a stopped analysis leaves a comment
-naming the cause and the last item written. A finished analysis task that
-left the draft ticket with no report item runs once more under the same
-round; a second such run sends the ticket to needs_owner, its comment
-naming the two empty runs and the last run's final words. Before the
-decision the daemon writes the facts the report states — item 1's
-`组件：` names (`<repo>:<component>`) and its `底层：是|否` line — into the
-ticket's reserved attrs `components` and `foundational`
-(`PUT /work-items/{id}/analysis-facts`, on the round's machine-signed
-client); a report without both lines writes neither, and the daemon
-logs why.
-
-The analysis prompt includes the component division of the ticket's repositories
-from `component` declarations in each workspace clone's `.polyforge/verify-scope.conf`.
-If a clone is missing or its component declarations are absent, unreadable or
-malformed, the component lookup answers one fallback line and the dispatch proceeds:
-the analyst counts modules by top-level directory.
-
-Before each candidate's run the daemon clones every repository
-of the ticket from the workspace's `.repo/<repo>` into the task's
-`scratch/tasks/<task id>/head/<repo>` (`git clone --shared`, detached at
-the clone's `origin/<default branch>`, else its HEAD) and names the clones
-in the prompt: the analysis reads the code a change would start from,
-whatever branch the workspace clone is on; a repository that cannot be
-cloned is logged and left out. The report's item 4 compares the ticket,
-one by one, with the work items `pf task queue` lists and ends with one
-line `依赖：after #N[, after #M]` (or `依赖：无`); when the ticket is made
-ready — by `pf file analysis confirm` or by `pf submit` (which accepts the
-analysis as confirm does, `pf submit --session` too) — each `after #N`
-becomes the edge "#N blocks this ticket", written before the ready move so
-the claim waits for it (an existing edge is no change; an edge the AIHub
-refuses stops the confirm or submit with that refusal and writes nothing
-more). A finished analysis task is always decided into `needs_owner`, never
-directly to ready: the daemon's decision moves `draft` → `needs_owner` in
-one write fenced by the round, with the marker kept. Its one comment first
-gives the ticket's three brief lines (做什么 / 为什么 / 做完后, read from the
-top of `## 分析`, else the top of the ticket; the ticket title when any is
-missing) and then 「等你确认」, followed by the host-added questions when
-there are any, and ends with the confirm and answer commands. The host adds
-a question for: a question list naming a trigger (与已有裁定冲突、改变产品行为、
-删除数据或对外写入、凭据或权限、验收写不清), an acceptance criterion with no
-command and observable result, a malformed report, a failed or canceled
-blocker, `confirm_plan: true`, an AI-started ticket (source `ai`) no
-maintainer approved, a bound lane whose `fits` (`LANE.md`) the expected
-paths (item 1's `涉及路径：<repo>:<path>` lines) or file count break, or a
-ticket filed without a lane (its suggestion to confirm); a change of more
-than 20 files or 3+ components → an independent plan review task over the
-same analysis round, which writes the ticket's `## 方案审查` section
-(`结论：通过|改后通过|退回`) through the same `pf task analysis-write`; not
-passed → an update round and a second review, then needs_owner; a passed
-review also ends in needs_owner. `pf file analysis confirm`
-(`pf file analysis confirm <id> [--approve] [--bundle <lane>]`) strips the marker, writes each question's
-recommendation into `## 已定`, writes the dependency edges and moves
-needs_owner → ready — on a ticket filed with `--suggest-lane` it binds the
-lane the analysis suggests, or the `--bundle` named, in that same write
-(one with neither is refused, nothing written). A draft is refused too: its analysis is
-still running or not decided, and the analysis task's writes never move
-the ticket — only the decision after the task ends does;
-`pf file analysis answer <id> --content <text|@file|-> [--approve] [--bundle <lane>]` writes
-the answers into `## 已定`, moves needs_owner → draft and asks the daemon
-for an update round (`POST /analysis/redo` with `"mode":"update"`: the
-draft is revised in place, nothing archived; the update round also ends in
-needs_owner, so the owner confirms again). `pf submit` itself counts as
-confirmation: on a `draft` or `needs_owner` ticket it accepts the analysis
-(marker gone, recommendations into `## 已定`, dependency edges written),
-then writes the new content and the move to `ready` in the same PATCH
-(fenced by `expected_updated_at`) and claims; `pf submit --session` does the
-same before its session claim. On a `ready` ticket it only claims, and an
-unchanged body still moves the status alone. An answer to a session-authored analysis
-(one with no unconfirmed marker) is written with
-`pf file edit <id> --content @file` (pass the bound lane again to make the
-daemon decide a draft): `pf file analysis answer` starts an update round that
-needs the marker and refuses the ticket otherwise. On an AI-started ticket both
-refuse without `--approve` (a maintainer's approval, recorded by the
-AIHub); `pf submit --approve` records it on the submit's own move. Only
-a ticket's reporter, a project maintainer or an admin moves it on from
-needs_owner: the AIHub's `CORE-403` is reported as such, and a ticket
-another write moved first (`CORE-409 STATUS_CHANGED`) as moved on
-meanwhile, nothing written either way. The preparation task uses the
-project repositories and the ticket's expected paths to assess scope.
-
-**Re-scheduling a stale analysis (polyforge#233).** `pf file analysis redo <id>`
-re-schedules the pre-submit analysis of an execution ticket in preparation or parked
-on an acceptance lane — for an analysis in the old format, written against a
-stale base, or after a materially changed scope. The daemon first copies the
-active `## 分析` section verbatim (its heading included) into the ticket's
-`## 历次分析` area, appended after the active section, and prefixes the
-active section with a pending redo marker in the same content CAS; the
-request is persisted before that CAS, so a restart continues the same round.
-The scheduled analysis task runs the same prompt a create-time analysis
-runs, writes through the existing narrow path, and the ticket is decided
-again when it finishes (an earlier `## 方案审查` is dropped with the redo).
-A running,
-paused or terminal ticket, one with a local execution job, a running
-analysis task or a pending analysis request is refused with the reason and
-the ticket unchanged; a confirm before the task writes abandons that round,
-and the task's later write is still refused.
-
-**One analysis round per ticket across machines (polyforge#246).** Every
-machine sharing one AIHub sees the same rounds: a ticket has at most one
-analysis round at a time, held at the AIHub as the ticket's `analysis` lease
-(the request id is the round id — the redo request id, or `ana_…` for a
-create-time analysis). A redo and a create-time analysis register the round
-before anything is queued, spawned or written; a ticket another machine's
-round holds is refused `DAEMON-409` naming it — `analysis round <round> of
-<ticket> is held by machine <machine> until <time>` — the redo leaving the
-ticket unchanged and the create saying 未安排分析 with that reason. The daemon
-renews its round every 60 s while the ticket has a request queued, a redo
-being prepared or an analysis task running there, and releases it when none
-remains (a task that ends, a request dropped); a round whose machine stops
-renewing it — the machine crashed or lost the AIHub — lapses after 5 minutes
-on the AIHub's clock and the next redo registers. The redo marker and every
-`pf task analysis-write` carry the round as the write's fence: a round that
-lapsed, was released or another machine took over is refused (the task's
-write answers `DAEMON-409`, the ticket byte-identical, never retried). A
-restarted daemon releases the rounds it can no longer renew and registers a
-replayed request again (one another machine registered meanwhile is dropped,
-logged). An AIHub that predates analysis rounds refuses the registration:
-redo and the create-time analysis answer that the AIHub must be upgraded
-first. So upgrade the AIHub before the machines; a machine still on the
-previous release registers no round and its writes carry no fence, so the
-guarantee holds once every machine runs this release.
 
 A third mark is lane-independent (polyforge#77): a bundle-bound parent waits
 for each child that is not done (aihub's `waiting_for` entries with
@@ -477,6 +313,53 @@ someone resumes it, so the row waits too; the merged `--json` document
 carries `"blocker_parked": true`. It is only a mark — the row moves on by
 itself once the blocker finishes.
 
+### `pf file review` — record a ticket's plan review
+
+```
+pf file review <id> --content <text|@file|->
+pf file review <id> --skip '<the owner's words>'
+```
+
+The session that talks a ticket through has its own read-only sub-agent look
+for holes in the plan (`skills/ticket-talk/SKILL.md`) and hands the conclusion
+in here; the station starts no analysis or review itself. `--content` states
+one line `结论：通过`, `结论：改后通过` or `结论：退回`, one line `审查方式：子代理`
+or `审查方式：会话自查`, and the points to change, with no first- or second-level
+heading. `--skip` records the owner's words that waive the review instead.
+
+The local station (`POST /ticket/review`) works in this order:
+
+1. **The machine checks**, for `--skip` too: the three brief lines
+   (`**做什么：**`, `**为什么：**`, `**做完后：**`) open the body; the lane is on
+   this host and its `fits` holds; every criterion names its command and
+   expected result (`proof: …; expect: …`) or is marked `人工核对`; item 1 of
+   `## 分析` has its `估算：`, `组件：`, `底层：` and `涉及路径：` lines; no blocker
+   has failed or was canceled. Any failure answers `DAEMON-409` with
+   `extra.reason: REVIEW_CHECKS` and every problem in `extra.problems`.
+2. **The facts** `components` and `foundational`, which hold two tickets
+   touching one component apart at claim, written under the ticket's `analysis`
+   lease (a crash here leaves it for at most 300 seconds; then run it again).
+3. **The outcome, in one write**: the `## 方案审查` section together with the
+   status. `通过` and `--skip` (the section then reads 「免审查（<date>，<who>）：<the
+   owner's words>」) → `needs_owner`, with a comment carrying the three lines and
+   「等你确认」; `改后通过` and `退回` → `draft`.
+
+Any refusal leaves the ticket's body and status as they were. A ticket with no
+workflow is checked against the project's `default_workflow` setting, or the
+built-in `develop` when the key is omitted, and bound to it in step 3, only on
+`通过` or `--skip`; invalid settings, or a workflow this host lacks, refuse the
+review and `develop` is never used instead.
+
+It takes a `draft`, `needs_owner` or unclaimed `ready` ticket, so a changed one
+is reviewed again, but no version ticket; a step, a task or a butler is refused
+`DAEMON-403`. `pf file edit --content` replaces the whole body, this section too.
+
+`pf file analysis confirm <id> [--approve]` moves a `needs_owner` ticket to
+`ready` without submitting it. Like `pf submit`, it first writes the edges
+item 4 of `## 分析` names (`依赖：after #N[, after #M]`: "#N blocks this
+ticket"); an edge the AIHub refuses stops it. Only a ticket's reporter, a
+project maintainer or an admin moves it on from `needs_owner` (`CORE-403`).
+
 ### `pf submit --adopt-capsule` — continue an exported capsule chain
 
 `pf submit <id> --adopt-capsule <chain.bundle> [--priority …] [--models …]`
@@ -484,7 +367,7 @@ continues an exported capsule chain — a `git bundle create --all` of a work
 item's hub repo (`refs/heads/main`, `refs/pf-task/*`, `refs/pf-wip/*`), which
 the v0.2 workstation export writes for an unfinished, paused work item — as the
 registration ticket `<id>` in preparation (filed with `pf file create` and no
-`--bundle`, never claimed). The acceptance and analysis checks above do not
+`--bundle`, never claimed). The acceptance check and the plan review above do not
 apply: the chain carries the run they guard. In order:
 
 1. Inside a workflow step (or a task) the flag is refused `DAEMON-403` before
@@ -543,17 +426,22 @@ parked.
 
 ### `pf submit --session` — a work item worked by hand in a session
 
-`pf submit <id> --session [--allow-no-acceptance] [--allow-no-analysis]`
+`pf submit <id> --session [--allow-no-acceptance]`
 takes the work item to running for the session that asked, when the owner
 chose to work it by hand there instead of having a lane run it. It runs the
-same acceptance and analysis checks as a plain submit, then the local
+acceptance check of a plain submit, needs no plan review, then the local
 station moves a work item still in preparation (`draft`, `needs_owner`) to
 `ready` and claims it through AIHub's one claim door (ready and on a lane
 only). The station holds the claim and runs nothing for it: no capsule, no
 step. Its current step at AIHub reads `session`, which `pf watch` and the
 page show, and the station's project butler leaves it alone. `--models` and
 `--adopt-capsule` are refused with it (no lane runs), and a step may not use
-it (`DAEMON-403`).
+it (`DAEMON-403`). A refused claim leaves the ticket where it was: a `draft`
+or `needs_owner` ticket with no workflow is refused `CORE-409 NOT_CLAIMABLE`
+before any move; after any other refusal the station moves it from `ready`
+back to its earlier status, unless someone moved it meanwhile. What the move
+to `ready` wrote (dependency edges, the approval) stays. If the connection
+breaks on the way back, the error says so and the ticket stays `ready`.
 
 While the session holds it:
 
@@ -626,15 +514,15 @@ shows — `id`, `slug`, `seq`, `project`, `goal`, `status`, `priority`,
 `session_fingerprint`, `session_machine`, `session_started_at`,
 `landing_lock` and `waiting_for` (an AIHub before dev.31 sends no
 `reporter`, `assignee`, `session_machine` or `session_started_at`) —
-plus `content_facts` `{acceptance, analysis, analysis_unconfirmed}`, what
+plus `content_facts` `{acceptance, analysis}`, what
 the omitted content carries, and `child_count`, how many work items name
 the row their parent (any status; a row with children is an epic). No `content`, `attrs`, `labels`, `comments`
 or `repo_inventory` is sent. The human table is the
-plain queue's, its marks (需要交互：缺验收 / 未分析 / 分析待确认 / 子票失败, 前置被搁置)
+plain queue's, its marks (需要交互：缺验收 / 未分析 / 子票失败, 前置被搁置)
 read off `content_facts`; `--json` with `--project` is the server's raw
 page, `{items, total, next_cursor}`, without it the merged document whose
 items are summary rows (`child_count` kept) carrying the same `acceptance_missing` /
-`analysis_missing` / `analysis_unconfirmed` / `child_failed` / `blocker_parked` / `cell` keys
+`analysis_missing` / `child_failed` / `blocker_parked` / `cell` keys
 as the plain merged document. It is the list mode's flag: with `--ready`
 it is refused, nothing sent. An AIHub that predates the route reads `summary` as a work-item
 reference and answers `CORE-404`; the verb then fails `CORE-404 queue
@@ -726,8 +614,8 @@ dashboard reads 只看我的 this way (`--mine any`).
 ## Work-item statuses and the verbs that move them
 
 A work item is in one of ten statuses (polyforge#346): `draft` (being
-written, not handed over), `needs_owner` (waits for the maintainer: an
-unconfirmed analysis, a gate; waits on `owner`), `ready` (claimable),
+written, not handed over), `needs_owner` (waits for the maintainer: a
+reviewed plan to confirm, a gate; waits on `owner`), `ready` (claimable),
 `running`, `paused`, `parked` (the run stopped and waits for a person;
 waits on `owner`), `wrapping` (finished, the wrap-up still holds the
 session), then the terminal `done`, `canceled` and `failed`. AIHub judges
@@ -741,16 +629,11 @@ a status is named (`pf queue --status`, the list filter).
   to `ready` through the preparation door (`POST
   /api/v1/work-items/{id}/transition` `{from, to, note}`, compare-and-set
   on `from`; `CORE-409 STATUS_CHANGED` when the status moved first); on
-  any other lane the station's decision of its analysis moves it on. A
-  ticket with no workflow is bound at an ordinary `pf submit` as described
-  in `pf submit` above (`pf file edit --bundle` keeps its own behavior). With
-  `--suggest-lane` (not with `--bundle`) it files no lane, the attribute
-  `prep_lane: suggest`, and asks for the analysis, which names a lane in
-  its item 9; such a ticket always waits on a person (`needs_owner`), and
-  `pf file analysis confirm` binds the suggestion (`--bundle <lane>`
-  another) in the same write that moves it to `ready`. `pf submit` moves a ticket in preparation that passes its checks
-  to `ready` and claims it (accepting its analysis in the same write as
-  `pf file analysis confirm` does); AIHub claims `ready` only.
+  any other lane it stays `draft` until `pf file review` moves it on, which
+  also binds a ticket with no workflow (`pf file review` above;
+  `pf file edit --bundle` keeps its own behavior). `pf submit` moves a
+  `needs_owner` ticket that passes its checks to `ready` and claims it; AIHub
+  claims `ready` only.
 - `pf file create --relation KIND:ID` (repeatable) writes an edge from ID
   to the new work item in the create's transaction (KIND `blocks`,
   `fixes`, `follows_up`, `supersedes` or `related`; a bad entry creates
@@ -1291,8 +1174,6 @@ fallback for it: groups need the AIHub upgraded.
 pf task list [--json]
 pf task show <id> [--json]
 pf task cancel <id>
-pf task analysis-write --content <text|@file|->   (a running analysis task only)
-pf task queue [--q <keyword>] [--json]   (a running task only)
 ```
 
 A task is ONE fresh harness agent started from a prompt (no session
@@ -1305,13 +1186,11 @@ added patterns included) runs the same candidate again after 1 s, then
 2 s, and the third in a row moves to the next candidate; a stuck verdict,
 a model-class or any other failure moves on at once; on the last
 candidate a transient failure keeps backing off until the wall budget
-ends — `capped` with the error naming the outage, and an analysis capped
-so is re-queued once. `task show` lists each ended run: `stuck:` for a
-stuck verdict, `failed:` for a transient one. dev.29 starts tasks only
-for the station's own analysis requests — the pre-submit analysis
-(polyforge#72, `pf submit` above) and its redo (polyforge#233); the
-user-started errand is gone (cut-list D10: a session runs an errand on its
-own sub-agents). A task runs in the background; `pf task show <id>`
+ends — `capped` with the error naming the outage. `task show` lists each ended run: `stuck:` for a
+stuck verdict, `failed:` for a transient one. The station starts
+tasks only for the page's analysis of a lane's past runs (`POST
+/lane-analysis`); no task prepares a ticket. The user-started errand is gone
+(cut-list D10: a session runs an errand on its own sub-agents). A task runs in the background; `pf task show <id>`
 (`--json` re-emits the station's route document unchanged: the metadata plus
 the report) reads it. The `--json` documents of `task list` and `task show` carry
 durations as integer **nanoseconds** in `max_duration_ns` and
@@ -1351,19 +1230,6 @@ text output is unchanged — `context` is a `--json` field. It is not
 `tokens_consumed`: that is the cumulative fresh budget spend, while
 `context` is the fill of the current conversation.
 
-`pf task queue` is a running task's one read of its project's work items
-(`GET /task/work-items`, `docs/reference/uds-routes.md`): every unfinished
-work item, and every one finished since the project's last release or 30
-days ago, whichever is earlier — the window's start is the header line's
-`since`; each with its status, goal, the analysis facts (`components`,
-`foundational`; `unknown` when not recorded) and its analysis's expected
-paths, and for a work item this machine runs, its current step and the
-files its capsule repos changed (`running here:`). `--q <keyword>` searches
-the work items finished before the window instead (slug, goal and content,
-case-insensitive, at most 20). `--json` re-emits the station's answer. The
-task's own ticket is not listed, and the project is always the task's own:
-outside a running task the station refuses it `DAEMON-403`.
-
 - **Trust: the same as a session agent's.** A task agent runs with the
   station user's own filesystem and network reach — there is no OS-level
   sandbox, no read-only mount, no masked home (owner ruling 2026-10-26; the
@@ -1395,9 +1261,7 @@ outside a running task the station refuses it `DAEMON-403`.
   `DAEMON-403` on EVERY mutating request to its socket (cancelling a task,
   `/step/call`, job lifecycle included) and
   `pf` refuses it every write verb locally before any config read or network
-  call. The one exception is `pf task analysis-write` from a running analysis
-  task: `POST /task/analysis-write` replaces only its own ticket's `## 分析`
-  section (`docs/reference/uds-routes.md`). Its reads stay open: `pf recall` and `pf memory show` go through the
+  call. Its reads stay open: `pf recall` and `pf memory show` go through the
   daemon's `/task/memories` face, scoped to the task's own project, so that
   face needs no aihub key. The aihub-direct verbs (`file create/edit/dep`,
   `remember`, `msg send`) never reach the daemon: the spawn env carries no
@@ -1436,17 +1300,12 @@ outside a running task the station refuses it `DAEMON-403`.
   resumed).
 - **Limit.** At most `max_tasks` tasks run per Host
   (`[host]`, default 2 — every Cell's tasks share it).
-  An analysis request beyond it — or on a Cell whose execution is disabled,
-  or whose connection rotation is pending — is queued: the station persists
-  the request and dispatches it when it can, and re-queues an analysis a
-  restart interrupted at most twice. Tasks take no
-  `max_jobs` slot.
+  Tasks take no `max_jobs` slot.
 - **Reports** live only on the machine (`<data-dir>/task-reports/`): the newest
   50 and the last 7 days. Nothing is sent to aihub or memory, and a
   finished task is read through `pf task list|show` (dev.29 records no
   decision-feed entry for it, cut-list D1).
-- Inside a task, `pf recall`, `pf memory show`, `pf watch <wi> --once`,
-  `pf task queue` and, for a running analysis task, `pf task analysis-write`
+- Inside a task, `pf recall`, `pf memory show` and `pf watch <wi> --once`
   work; every other
   `pf` verb is refused with `DAEMON-403`. The refusal is an
   accident guard, not a boundary: no aihub key is placed in the spawn env and

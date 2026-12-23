@@ -15,19 +15,21 @@ submit as usual.
 ## Command
 
 ```
-pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--allow-no-analysis] [--approve] [--adopt-capsule <chain.bundle>] [--session]
+pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:<effort>],...] [--allow-no-acceptance] [--approve] [--adopt-capsule <chain.bundle>] [--session]
 ```
 
-AIHub claims only a `ready` work item. A ticket still in preparation
-(`draft` or `needs_owner`) that passes the checks below is moved to `ready`
-first (the preparation door, compare-and-set; a status that moved
-meanwhile refuses with `CORE-409 STATUS_CHANGED` and nothing is claimed),
-then claimed. A `parked` one is continued with `pf answer`, never here.
+AIHub claims only a `ready` work item. A ticket waiting on the owner
+(`needs_owner`) that passes the checks below is moved to `ready` first (the
+preparation door, compare-and-set; a status that moved meanwhile refuses
+with `CORE-409 STATUS_CHANGED` and nothing is claimed), then claimed. A
+`draft` on a lane that requires acceptance is refused: its plan is reviewed
+first (`pf file review`, below). A `parked` one is continued with
+`pf answer`, never here.
 
-Submitting counts as the owner's confirmation: it accepts every
-recommendation left in the analysis. Run it only when the owner has said to
-run this ticket (`skills/ticket-talk/SKILL.md`, step 5), and add `--approve`
-to a ticket a session filed.
+Submitting counts as the owner's confirmation: run it only when the owner
+has said to run this ticket (`skills/ticket-talk/SKILL.md`, step 6). Add
+`--approve` only to a ticket that needs approval — one a session or the
+butler filed; it is refused when the caller is not a maintainer.
 
 `--adopt-capsule` continues an exported capsule chain as this registration
 ticket — the section "Adopting an exported capsule chain" below; without it
@@ -73,35 +75,11 @@ installed bundle is missing; the work item stays where it was):
 re-bind it while it is in preparation and never claimed (`pf file edit <id> --bundle develop`),
 or cancel it. New development work is filed on `develop` (`verbs/file.md`).
 
-## Before submitting: the default workflow
+## Before submitting: the workflow
 
-An ordinary `pf submit` binds a workflow to a ticket in preparation
-(`draft`, `needs_owner` or `ready`) that names none, before the acceptance
-and analysis checks. The workflow is the project's `default_workflow`
-setting, or the built-in `develop` when the key is omitted. A ticket that
-already names a workflow keeps it and its project settings are not read.
-`--session`, `--adopt-capsule`, version tickets, `--suggest-lane` tickets
-waiting for confirmation and `pf answer` keep their existing behavior.
-
-In order, submit reads the project's settings, resolves the workflow,
-confirms this host's lane set has it, writes `bundle_name` with
-`expected_updated_at`, and only then runs the acceptance and analysis
-checks, the move to `ready` and the claim. Unreadable or invalid project
-settings refuse the submit naming why, without changing the ticket; a
-workflow this host does not have refuses naming it, never falling back to
-`develop`. A PATCH refusal reports AIHub's reason as given; only
-`CORE-409 CONTENT_STALE` asks you to run `pf submit` again (the ticket was
-changed since it was read). Nothing is bound when the PATCH is refused.
-
-If the bound workflow requires analysis and the ticket has none (and
-`--allow-no-analysis` is not given), submit writes `bundle_name` and — on
-`ready` or `needs_owner` — returns the ticket to `draft` in the same PATCH,
-schedules the analysis, and ends with exit 1 and
-`已绑定 <name> 并安排分析，本次没有提交` when the analysis was scheduled or
-queued, or `已绑定 <name>，但分析没有安排成功，本次没有提交` with a
-`pf file analysis redo <id>` hint otherwise; it does not move the ticket to
-`ready` or claim it. Wait for the analysis; `--json` takes the same error
-path. `pf submit <id> --allow-no-analysis` continues to the checks and claim.
+An ordinary `pf submit` binds nothing: a `draft` or `needs_owner` ticket that
+names no workflow is refused, and `pf file review` (below) binds the project's
+default one. `--session` and `--adopt-capsule` have their own sections.
 
 ## Before submitting: the acceptance check
 
@@ -124,95 +102,62 @@ ticket in preparation with `pf file edit <id> --bundle develop`).
 requires acceptance (exit 1, nothing is claimed): the lane's steps need a
 criterion to carry, so the ticket needs interaction first. `pf submit <id>
 --allow-no-acceptance` bypasses the check — only when the owner explicitly says
-to submit without acceptance, never on your own.
+to submit without acceptance, never on your own; it does not let an unreviewed
+draft through.
 
-## Before submitting: the analysis check
+## Before submitting: the plan review
 
-Beside the acceptance check, an execution ticket on a lane that requires
-acceptance carries a **pre-submit analysis**: a `## 分析` (or `## Analysis`)
-section with content in the ticket body. `pf submit` refuses the ticket
-without one (exit 1, nothing is claimed) and names the way out;
-`pf submit <id> --allow-no-analysis` bypasses the check — only when the
-owner explicitly says to submit without analysis, never on your own. The
-check applies on exactly the lanes the acceptance check does (a lane
-declaring `acceptance: none` is submitted as is), and it never judges what
-the section says: content is enough. A ticket that already made release
-progress (its event history carries a session lifecycle event or a resume)
-is past the check: the `pf ops end-session` takeover resubmits exactly
-such a ticket with a plain `pf submit` (polyforge#47).
+Every ticket on a lane that requires acceptance is reviewed in the session
+before the owner is asked to run it; the station starts no analysis or review
+of its own. The steps, the reviewer's checklist and the conclusion's format
+are `skills/ticket-talk/SKILL.md`, step 5. The verb records the outcome:
 
-- **Who runs it (polyforge#72's mechanism)**: `pf file create` of a ticket
-  whose lane requires acceptance and whose body has no `## 分析` section
-  asks this machine's daemon to schedule one analysis task at once — the
-  create's output names the task id, or says 已排队 when the task lane is
-  full (the daemon queues what it cannot dispatch, survives its own
-  restart, and re-queues an interrupted analysis at most twice). The task
-  writes its draft itself, as it analyzes, through the ONE write a task may
-  make: `pf task analysis-write --content <text|@file|->`, which replaces
-  only the analyzed ticket's `## 分析` section; everything else a task
-  writes is still refused. The section the mechanism writes carries the
-  unconfirmed marker while the analysis runs. When the task finishes, the
-  daemon leaves the ticket waiting on a person in `needs_owner` (the questions
-  in a comment, the marker kept, so the butler leaves it unclaimed and `pf queue`
-  marks it 需要交互：分析待确认); a change of more than 20 files or 3+ components
-  → an independent plan review task first (its verdict in `## 方案审查`, at
-  most two rounds, then a person). The person answers a waiting ticket with
-  `pf file analysis confirm <id>`
-  (every recommendation accepted into `## 已定`, ready) or
-  `pf file analysis answer <id> --content <answers>` (answers into `## 已定`,
-  back to draft, an update round over the same draft). An AI-started ticket
-  needs `--approve` on either — a maintainer's, only when the owner has said
-  so in this session; otherwise the owner approves it on the work item page.
-  A stopped analysis leaves a comment on the ticket; what it wrote stays. If no analysis was scheduled
-  (the create's notice said 未安排分析), the fallback is the session's own
-  errand — a read-only sub-agent of the session over the ticket and the code it
-  touches, the session writing its report with
-  `pf file edit <id> --content @file` — and on the owner's explicit skip
-  the dated line below.
-- **The report's fixed format — 9 items, defined here and here only** (the
-  filing, task and execute-intent fragments reference this list; the daemon's
-  decision parses items 1, 2, 7, 8 and 9; each item is its own subsection
-  headed `### <n>. <标题>`, e.g. `### 1. 改动范围` — a plain numbered list is
-  read as a report with every item missing):
-  1. 改动范围（文件 / 模块）；末尾每个仓库一行估算：估算行单独成行、不加列表符号、不加反引号，格式
-     `估算：<仓库> 新增 N 个文件、修改 M 个文件、单元 K 个`（N、M、K 写整数，拿不准时取上限并在第 6 项说明）；
-     其后单独一行 `组件：N 个（<组件名>、…）`（每个组件写成 `<仓库>:<组件名>`），再一行 `底层：是（<理由>）` 或 `底层：否（<理由>）`（改别的改动所依赖的共享接口、状态名、线协议或存储 schema 时为「是」），再一行 `涉及路径：<仓库>:<路径>, …`（主机按它核对车道的 `fits`，漏写算报告不完整）。
-  2. 验收：每条以 `AC<n>` 开头，写成「动作 + 精确命令 + 可观察结果」
-     `- AC<n> <动作> (proof: <命令>, run in <运行目录>; expect: <可观察的结果>)`，改变行为的加 `[能失败]`，
-     不能自动检查的写 `[人工核对: <步骤>]`，要特殊主机能力的加 `[需要能力: <名>]`；同一行给出测试用例：
-     测试名与所在文件、输入、独立推导的期望值（从需求推出，不照抄实现的输出）、至少一个反例或边界用例。
+```
+pf file review <id> --content <text|@file|->      # the review's conclusion
+pf file review <id> --skip '<the owner's words>'  # the owner said: no review
+```
+
+- **It checks first**, reports every failed check and leaves the ticket's
+  body and status as they were: the three brief lines (做什么 / 为什么 /
+  做完后) at the top of the body; the lane installed on this host and its
+  `fits` met; every criterion under `## Acceptance` / `## 验收` naming its
+  command and expected result (`proof:` and `expect:`) or marked `人工核对`;
+  item 1 of `## 分析` readable (the format below); no failed or canceled
+  blocker. Fix the body and run the same command again.
+- **Then it writes** the ticket's components and whether the change is
+  foundational (AIHub schedules by both), and last the `## 方案审查` section
+  together with the status: `结论：通过` → `needs_owner`, with a comment
+  carrying the three lines and 「等你确认」; `结论：改后通过` or `结论：退回` →
+  `draft`. A run cut off half-way is run again, after at most 300 seconds.
+- **Without a workflow** the ticket is checked against the project's
+  `default_workflow` (the built-in `develop` when unset) and bound to it in
+  that last write, only on `通过` or `--skip`. Unreadable or invalid project
+  settings, or a workflow this host lacks, refuse the review.
+- **`--skip`** runs the same checks and writes 「免审查（<date>，<who>）：<the
+  owner's words>」: only on the owner's explicit say-so, quoting them.
+- It takes a `draft`, `needs_owner` or unclaimed `ready` ticket, never a version
+  ticket. `pf file analysis confirm <id> [--approve]` readies a waiting ticket
+  without submitting it, for an owner who wants to run it later.
+- **The `## 分析` section's fixed format, defined here and here only** (the
+  filing and execute-intent fragments reference it). The session writes it
+  from what it read; each item is its own subsection headed `### <n>. <标题>`.
+  Read mechanically: item 1 (the review) and item 4's last line (the edges):
+  1. 改动范围：改哪些文件和模块，末尾四种行，各自单独成行、不加列表符号、不加反引号：
+     - `估算：<仓库> 新增 N 个文件、修改 M 个文件、单元 K 个`，每个仓库一行，写整数，拿不准时取上限；
+     - `组件：N 个（<仓库>:<组件>、…）`，名字取自该仓库 `.polyforge/verify-scope.conf` 的 `component=`；
+     - `底层：是（<理由>）` 或 `底层：否（<理由>）`，改别的改动所依赖的共享接口、状态名、线协议或存储 schema 时为「是」；
+     - `涉及路径：<仓库>:<路径>, …`，用来核对车道的 `fits`，不能漏写。
+  2. 测试用例：每条验收对应的测试名与所在文件、输入、独立推导的期望值（从需求推出，不照抄实现的输出）、至少一个反例或边界用例；
   3. 断言旧行为的已有测试与文档（需要同步修改的义务）；
-  4. 与其他未完成票的依赖或冲突；
+  4. 与其他未完成票的依赖或冲突，末尾单独一行 `依赖：after #N` 或 `依赖：无`，确认或提交时写成依赖边；
   5. 相关记忆（`pf recall` 命中）；
   6. 风险；
-  7. 已定（原型验证）：跑一次就能回答的问题在 scratch 目录里跑小原型，命令、输出、结论写在这里；
-     没有命中触发清单、按推荐定下的点也写在这里；
-  8. 问人清单：只放命中触发清单的问题，每条 `- [<触发>] <问题>；选项：…；推荐：…`，不拍板；
-     触发清单：与已有裁定冲突、改变产品行为、删除数据或对外写入、凭据或权限、验收写不清。
-     规模不是问人的理由：超过 20 个文件或 3 个以上组件时另写 `### 方案`，由独立审查代理审。
-  9. 建议车道：单独一行 `建议车道：<车道名>`，从本项目可用的车道（内置、已安装、工作空间本地）里挑，写理由；
-     先核对车道的适用条件 `fits`，再按描述判断；已绑的车道违反它自己的 `fits` 时，主机把它列为「车道条件冲突」问人。
-- **Decidable, and when to hand back**: every acceptance and recommendation
-  states its boundary cases and what to do when it cannot be carried out
-  (可判定、边界情况、做不到时怎么办). After the 9 items, a separate section
-  `### 何时必须交回` names when build must stop and ask or hand back rather than
-  improvise: 分析与代码对不上、测试用例看起来不对、需要改动分析没提到的接口.
-- **Writing it in**: the auto-scheduled analysis task writes the report
-  into the ticket's `## 分析` section itself (`pf task analysis-write`);
-  the daemon then decides the ticket (above), and a waiting ticket is
-  answered with `pf file analysis confirm`
-  (`pf file analysis confirm <id>`) or `pf file analysis answer`. The analysis of a ticket in preparation or parked
-  is re-scheduled with `pf file analysis redo <id>` when it is in the old
-  format, written against a stale base, or after a materially changed scope; the
-  old `## 分析` section is archived verbatim in `## 历次分析`, the new task
-  runs the same create-time prompt, and its draft is decided again when it
-  finishes. A session errand writes with
-  `pf file edit` (`pf file edit <id> --content @file`); on the owner's
-  explicit skip, one dated line 「免分析（<date>，<who>）」 goes in that
-  section (the daemon decides such a ticket without a report).
-  Pass the ticket's lane again in the same edit (`--bundle <its lane>`): that
-  is what makes the daemon decide a draft. Then the owner confirms
-  (`skills/ticket-talk/SKILL.md`, step 5).
+  7. 已验证：跑一次就能回答的问题，写命令、输出和结论。
+
+  Then a subsection `### 何时必须交回`: when build must stop and ask rather
+  than improvise — 分析与代码对不上、测试用例看起来不对、需要改动分析没提到的接口.
+  Questions for the owner are settled in the talk and land in `## 已定`,
+  never here.
 
 ## Success
 
@@ -264,10 +209,8 @@ came back on the spot or at a later claim.
 | `CORE-404` | Unknown or invisible id (CLI precheck) | No such work item — check the `wi_` id. |
 | (no code) `submit: <slug> is terminal (<status>)` | The work item is already done/failed/canceled (CLI precheck) | It is finished and can never be claimed again — file a new work item instead. |
 | (no code) `submit: <slug> has no acceptance section …` | An execution ticket with no criterion under `## Acceptance` / `## 验收`, on a lane that requires acceptance (`acceptance`, default `required`; CLI check, exit 1; nothing submitted) | 这张票需要先交互、补齐验收才能提交 — run the acceptance check above, then submit. |
-| (no code) `submit: <slug> has no analysis section …` | An execution ticket with no content under `## 分析` / `## Analysis`, on a lane that requires acceptance (the same lanes as the acceptance check; CLI check, exit 1; nothing submitted) | 这张票需要先提交前分析 — run the analysis check above (a read-only sub-agent errand of your own session, the report into `## 分析`), or the owner's dated 免分析, then submit; `--allow-no-analysis` only on the owner's explicit say-so. |
-| (no code) `submit: <name>: 项目绑定的工作流 <name> 在本机不可用 …` / `submit: <name>: 默认工作流 develop 在本机不可用 …` / `submit: <name>: 项目设置读取失败或不合法，无法确定默认工作流（未改票）：…` | The project's `default_workflow` has no lane on this host, the default `develop` has no lane, or project settings could not be read/validated (CLI check, exit 1; AIHub 返回 5xx 时退出 2; the read failure keeps its error code; nothing written or claimed) | Nothing was bound and the ticket is unchanged; tell the owner which workflow is missing or why the settings are invalid — do not substitute `develop`. |
-| `CORE-409` `CONTENT_STALE` (or other PATCH refusal) | Writing `bundle_name` failed: the ticket changed since it was read, or AIHub refused the binding (exit 1; nothing further sent) | For `CONTENT_STALE`, run `pf submit` again on the fresh ticket; for any other refusal relay AIHub's reason as given. |
-| (exit 1) `已绑定 <name> 并安排分析，本次没有提交` / `已绑定 <name>，但分析没有安排成功，本次没有提交` | The bound workflow requires analysis and the ticket has none: submit bound it, returned a ready/needs_owner ticket to draft, scheduled analysis and did not claim; or scheduling did not succeed (the message names `pf file analysis redo <id>`) | Wait for the analysis (or confirm it), or reschedule with `pf file analysis redo <id>`; the ticket is not submitted yet. `--allow-no-analysis` only on the owner's explicit say-so. |
+| (no code) `submit: <slug> is a draft …` | A `draft` on a lane that requires acceptance: its plan is not reviewed yet (CLI check, exit 1; nothing submitted, the ticket unchanged) | 这张票还没审过方案 — review it (`pf file review`, above), then submit once the owner says so. |
+| (no code) `submit: <slug> names no workflow …` | A `draft` or `needs_owner` ticket with no workflow (CLI check, exit 1; nothing submitted, the ticket unchanged) | Review it first: a passed review binds the project's default workflow. `pf file edit <id> --bundle <lane>` picks another one. |
 | `DAEMON-409` | The work item is already active or queued on this daemon, or a `pf wrap` / `pf pause` landed while this submit's claim was materializing | Wait for the running attempt; after a wrap or pause, `pf watch <id> --once` shows where it stands. |
 | `DAEMON-409` `execution is disabled on this Cell: <reason>` | This Cell's execution is closed — the reason names why: no `[workspace]` mapping (`no workspace configured …`), or its last workspace was removed while the submit was on its way (exit 1; nothing was claimed or kept queued) | Nothing was submitted. Relay the reason and its fix as it reads (add the mapping and reload); `pf doctor` checks the mapping. Submit again once the Cell admits work; queries, cancel and running work go on meanwhile. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |
@@ -301,7 +244,7 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
   item continues at the step where it stopped — finished steps are not run
   again, the task repos come back on their last commit with the uncommitted
   work on top.
-- The acceptance and analysis checks do not apply. Ask the owner before
+- The acceptance check and the plan review do not apply. Ask the owner before
   running it like any submit (placement precheck above); run it only from
   the owner's session, never from a step (refused `DAEMON-403`).
 - Success adds one line before the usual answer, exactly
@@ -344,7 +287,9 @@ runs it.
 pf submit <id> --session
 ```
 
-The same acceptance and analysis checks run first. The local station moves a
+The acceptance check runs first; the plan review does not apply, so a
+`draft` is taken as it is. The ticket must name a workflow (`pf file edit
+<id> --bundle <lane>`). The local station moves a
 ticket in preparation to ready and claims it for the session: it is running,
 its current step reads `session`, and no lane runs it (no capsule). Then:
 
@@ -361,8 +306,13 @@ its current step reads `session`, and no lane runs it (no capsule). Then:
   — to abandon it, `pf pause` then `pf cancel`.
 
 Refusals: `DAEMON-409` when this station already runs or queued the ticket
-as a lane run; AIHub's own refusal (`CORE-409`, not ready or already held)
-passes through with the next move; `DAEMON-403` from a step.
+as a lane run; AIHub's own refusal (`CORE-409`, not claimable or already held)
+passes through with the next move; `DAEMON-403` from a step. A refused claim
+leaves the ticket where it was: one with no workflow is refused
+(`CORE-409 NOT_CLAIMABLE`) before anything moves, any other goes back from
+`ready` to its earlier status unless someone moved it meanwhile. If the
+connection breaks on the way back, the error says so and the ticket stays
+`ready`: run the command again.
 
 ## Recovering a work item held by a dead or stuck daemon
 

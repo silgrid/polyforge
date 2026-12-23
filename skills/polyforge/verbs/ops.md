@@ -44,7 +44,7 @@ writer — checked server-side), ends the running, paused or wrapping session wi
 secret, and returns the work item to `ready`; the old holder is fenced (its
 secret no longer matches). Before resubmitting, inspect `pf queue`:
 需要交互：缺验收 means no acceptance criterion, 需要交互：未分析 means no
-pre-submit analysis section, and 分析待确认 calls for the owner's decision.
+`## 分析` section, and `needs_owner` calls for the owner's decision.
 Use `pf submit <wi>` on the intended host when ready. The butler resumes
 from the recovered capsule. Nothing returns a silent host's work item by
 itself: a person (or the butler) runs `pf ops end-session` for it. Failures: `AUTH-403`

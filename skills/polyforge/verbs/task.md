@@ -2,11 +2,11 @@
 
 Execution-plane verb: the whole `pf task` face lives on the local daemon's
 unix-socket face. A task is ONE fresh harness agent the daemon itself
-starts from a free-text prompt — the pre-submit analysis (below) — running
-under a hard wall-clock and token budget in a mapped project's workspace;
-no session reuse, no resume. The session reads, and may cancel, the tasks
-the daemon runs; it starts none: a read-only errand runs in the session's
-own sub-agent (below), never through `pf task`.
+starts from a free-text prompt — today only the page's analysis of a lane's
+past runs — running under a hard wall-clock and token budget in a mapped
+project's workspace; no session reuse, no resume. The session reads, and may
+cancel, the tasks the daemon runs; it starts none: a read-only errand runs in
+the session's own sub-agent (below), never through `pf task`.
 
 ## Triggers
 
@@ -58,34 +58,8 @@ through a ticket (`pf file create --bundle <lane>` + `pf submit`,
 `verbs/execute-intent.md`); an errand owns no work item and produces no
 deliverable.
 
-The **pre-submit analysis** (polyforge#27, polyforge#72) is the one task
-that writes: when `pf file create` files a ticket on a lane that requires
-acceptance with no `## 分析` section, the daemon schedules an analysis task
-over the ticket and the code it touches (queued when the task lane is full;
-re-queued at most twice when interrupted). It follows the 9-item report
-(the format lives once in `verbs/submit.md`, the analysis check), answers
-what one run can answer with a small prototype in its scratch directory
-(never in the workspace), and writes
-its draft as it goes with `pf task analysis-write --content <text|@file|->`
-— the ONE write a task may make, replacing only the analyzed ticket's
-`## 分析` section (a task carrying no analysis binding is refused, as is any
-other ticket). Each candidate model starts from the ticket as it stands, so
-what an earlier candidate wrote is kept and continued. A stopped analysis
-leaves a comment on the ticket naming the cause and how far it got; a
-finished one is left by the daemon waiting on its owner in `needs_owner` (or
-an independent plan review task first — that review is the other task that
-writes, through the same command, into the ticket's `## 方案审查` section
-only; after the owner confirms, the ticket becomes ready). Before it runs, the daemon refreshes each of the ticket's repositories'
-default branch from its remote into the workspace clone's remote-tracking
-refs (its working tree and local branches stay untouched), clones that head
-into the task's scratch directory and names the clones in the prompt. When
-the refresh fails, the analysis still runs from the cached head and the
-prompt row marks that clone as possibly not the latest; the analysis lists its project's work items with
-`pf task queue` (a running task's one project read), compares the ticket
-with each in item 4 and ends it with `依赖：after #N` (or `依赖：无`) — the
-daemon, and `pf file analysis confirm`, turn each `after #N` into a blocks
-edge when the ticket is made ready. A sub-agent's analysis errand does not write the ticket: the session writes
-its report (`pf file edit <id> --content @file`).
+A ticket's plan review is such an errand too (`skills/ticket-talk/SKILL.md`,
+step 5): the sub-agent writes no ticket, and no task prepares one.
 
 - The task process carries its scratch directories (polyforge#121):
   the daemon creates `scratch/tasks/<task id>/` and the task's own raw
@@ -101,10 +75,8 @@ its report (`pf file edit <id> --content @file`).
 - The task process carries `PF_TASK_ID` (with `PF_DAEMON_ID`) and its
   dispatch token `PF_TASK_TOKEN`: the station refuses every mutating
   unix-socket request carrying that token with `DAEMON-403`, and `pf`
-  refuses every write verb locally before any config read or network call —
-  except `pf task analysis-write` from a running analysis task (above). Its
-  reads stay open (`pf recall`, `pf memory show`, `pf watch <wi> --once`,
-  `pf task queue`).
+  refuses every write verb locally before any config read or network call.
+  Its reads stay open (`pf recall`, `pf memory show`, `pf watch <wi> --once`).
 - There is no supported bypass. Do not teach or attempt one — unsetting the
   markers, `setsid`/`env -i`, or a raw call to the hub are not a path. Treat
   `DAEMON-403` as a stop and route the code work into a ticket instead.
@@ -152,12 +124,11 @@ its report (`pf file edit <id> --content @file`).
   hit — the partial report is kept and marked truncated), `failed` (every
   candidate errored) or `interrupted` (`cancel` or a daemon restart).
 - At most `max_tasks` tasks run per Host (`[host]`, default 2;
-  every Cell's tasks share it); an analysis task beyond the bound waits in
-  the daemon's queue. Tasks take no `max_jobs` slot.
+  every Cell's tasks share it). Tasks take no `max_jobs` slot.
 - Reports stay on this machine: the store keeps the newest 50 entries and the
   last 7 days, oldest removed first. Nothing is uploaded to AIHub or memory.
 - A station restart marks a running task `interrupted` and never resumes
-  it; an analysis task is re-queued at most twice (above).
+  it.
 
 ## Presentation (回投呈现)
 

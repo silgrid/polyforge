@@ -109,8 +109,8 @@ automatically.
    item's completion standard can be settled from the wrap's evidence, write
    the ticket's `## Acceptance` at creation (`verbs/file.md`, "Acceptance at
    creation"), so it passes the submit-time acceptance check; it is submitted
-   once the pre-submit analysis (`verbs/submit.md`) is in it too, after both
-   the acceptance and the analysis checks pass. Otherwise file it without one.
+   once its plan is reviewed too (`verbs/submit.md`) and the owner says to
+   run it. Otherwise file it without one.
 3. Claim the row for it: `pf file followup claim <fu_id> --ticket <new slug>`
    (a project writer may). The slug is the back-link; tell the owner both. A
    row another work item claimed answers `FOLLOWUP_CLAIMED`, naming it.
@@ -137,8 +137,8 @@ and only the owner decides that a follow-up becomes work.
 The one exception is the ticket butler: when it closes a ticket (`pf run wrap`,
 before `--accept`) and enough items are unclaimed (10 by default), it files a
 single cleanup ticket (attr `followup_cleanup=yes`) that claims them. The ticket
-stays a draft with no lane and no automatic analysis; the owner or a session
-fills it in and binds a lane when they want to handle it. Present its rows as
+stays a draft with no lane; when the owner wants to handle it, talk it
+through and have its plan reviewed (`skills/ticket-talk/SKILL.md`). Present its rows as
 claimed by it. The project butler only checks the ledger once per acceptance and
 asks the ticket butler to file a missing cleanup ticket; it files none itself.
 

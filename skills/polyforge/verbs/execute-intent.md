@@ -27,8 +27,8 @@ it" of an existing work item → `verbs/submit.md`.
    its steps declare; a work item chooses no tier.
    - **Lane + reason** — the chosen `--bundle` and one line why; the owner may
      veto or re-route. Apply the filing skill's `Size and risk` section first:
-     use `--suggest-lane` when the project carries lanes of its own or you
-     cannot tell which lane fits. Never choose a lane whose step table carries no step for the acceptance criteria.
+     when the project carries lanes of its own or you cannot tell which lane
+     fits, compare them there and recommend one. Never choose a lane whose step table carries no step for the acceptance criteria.
      Shipped lanes: `develop` — **the default** for
      development work (build → review → sync → verify → publish → merge: one build session
      plans against the ticket's `## Acceptance`, writes each unit's test red before
@@ -40,11 +40,11 @@ it" of an existing work item → `verbs/submit.md`.
      work on `docs/concepts.md`'s "never unattended" list is filed `develop` with
      the content line `confirm_plan: true` (build stops for the owner after its
      plan; the butler requires the owner's reply before proceeding). A project may carry its own
-     bundles — when unsure which fits, file with `--suggest-lane` (no
-     `--bundle`): the analysis suggests the lane and the owner confirms it.
+     bundles — when unsure which fits, recommend one and ask the owner.
    - **Acceptance carrier** — every acceptance criterion is written
      `<criterion> — carried by <step id>`, its proof — the command that
-     shows it holds and the directory that command runs in — riding before
+     shows it holds, the directory that command runs in and the result to
+     expect — riding before
      the carrier (the slot's shape in `verbs/file.md`), the step id taken
      from the chosen
      lane's step table (the `steps:` list of its `LANE.md`; the lane
@@ -76,9 +76,8 @@ it" of an existing work item → `verbs/submit.md`.
    the acceptance. A pure registry / design / tracking
    ticket (no bundle) is a **light ticket** and is exempt.
 3. `pf file create --project P [--bundle <lane>] --goal "<one line>"` — `--bundle`
-   selects the lane; omit it (or pass `--suggest-lane`, which binds the lane at
-   `pf file analysis confirm`) and the project's default workflow (`develop` when unset)
-   is bound at `pf submit`; a ticket without a workflow does not run until then
+   selects the lane; omit it and a passed plan review binds the project's default workflow
+   (`develop` when unset); a ticket without a workflow does not run until then
    (a claim without a lane is refused `CORE-409`). Never submit a pure design, decision
    or tracking ticket. Background goes in `--content`, the clone scope in `--repo`,
    dependencies in `--after` (full shape: `verbs/file.md`); the deepening
@@ -90,15 +89,11 @@ it" of an existing work item → `verbs/submit.md`.
    target workspace differs from the session cwd or a repo clone is
    missing under `<workspace>/.repo/<name>` ("this ticket will land in
    X": machine + workspace), and submit only after the owner agrees.
-   Before that submit, the ticket needs its pre-submit analysis — on
-   `pf file create` the daemon schedules an analysis task that writes the
-   ticket's `## 分析` section itself, and when it finishes the ticket waits
-   on the owner in `needs_owner` until `pf file analysis confirm <id>` or
-   `pf file analysis answer <id>` (an update round waits again); when the create said 未安排分析, a
-   read-only errand in the session's own sub-agent whose report the session writes in; or
-   the owner's dated 「免分析」 — and the acceptance and analysis checks of
-   `verbs/submit.md` (the analysis check there owns the 9-item report
-   format; the chat and confirmation flow is `skills/ticket-talk/SKILL.md`).
+   Before that submit, talk the ticket through with the owner and have its
+   plan reviewed (`skills/ticket-talk/SKILL.md`): your own read-only sub-agent
+   looks for holes, and `pf file review <id>` records the conclusion
+   (`verbs/submit.md` owns its checks and the `## 分析` format). The ticket then
+   waits in `needs_owner` until the owner says 「可以跑」.
    Then watch and answer its parks (`verbs/answer.md`); the publish
    step's owner-review park is human-only (`verbs/ship.md`), and so are a
    develop build's parks (after the plan: the owner resumes it in free text

@@ -42,7 +42,7 @@ an old word — `queued`, `blocked`, `wrapped` — is refused `CORE-400`);
 (`ready`, a lane bound, no unfinished blocker), ordered priority-first.
 
 The ten statuses: `draft` (being written, not handed over), `needs_owner`
-(waits for the maintainer — an unconfirmed analysis, a gate), `ready`
+(waits for the maintainer — a reviewed plan to confirm, a gate), `ready`
 (claimable), `running`, `paused`, `parked` (the run stopped and waits for
 a person), `wrapping` (finished, the wrap-up still holds the session),
 then the terminal `done`, `canceled` and `failed`.
@@ -99,7 +99,7 @@ filters, order and limit, each without its ticket body — no `content`,
 `closed_at`, and when present `session_fingerprint`, `session_machine`,
 `session_started_at`, `landing_lock` and `waiting_for` (`reporter`,
 `assignee` and the two session fields from a dev.31 AIHub on), plus
-`content_facts` `{acceptance, analysis, analysis_unconfirmed}` — what the
+`content_facts` `{acceptance, analysis}` — what the
 omitted content carries, which the marks below read in its place, so the
 table is the plain one — and `child_count`, the number of work items
 naming the row their parent (any status; a row with children is an
@@ -179,27 +179,17 @@ settled with the owner and written in (`pf file edit <id> --content
 document carries `"acceptance_missing": true` on such an item (absent on
 every other); the `--project` `--json` body is the server's and does not.
 
-The same lane gate marks the missing **pre-submit analysis** (polyforge#27):
-an execution ticket in preparation whose content carries no `## 分析` (or `##
-Analysis`) section with content — 「免分析」 with its date counts as content —
-has the STATUS cell `<status> (需要交互：未分析)`, and a ticket missing both
-shows both marks (`ready (需要交互：缺验收) (需要交互：未分析)`); the butler
-leaves it unclaimed the same way. The merged `--json` document carries
-`"analysis_missing": true` on such an item (absent on every other). The way
-out is `verbs/submit.md`'s analysis check: the analysis task the daemon
-schedules at `pf file create` (or, when none was scheduled, a read-only
-errand in the session's own sub-agent whose report the session writes into
-the ticket's `## 分析` section), or the owner's dated 「免分析」.
+The same lane gate marks a missing **`## 分析` section**: an execution
+ticket in preparation whose content carries no `## 分析` (or `## Analysis`)
+section with content has the STATUS cell `<status> (需要交互：未分析)`, and a
+ticket missing both shows both marks (`ready (需要交互：缺验收) (需要交互：未分析)`);
+the butler leaves it unclaimed the same way. The merged `--json` document
+carries `"analysis_missing": true` on such an item (absent on every other).
+The way out is `verbs/submit.md`'s plan review: the session writes the
+section and hands the review in with `pf file review <id>`.
 
-An analysis the daemon's analysis task wrote stays unconfirmed while it
-runs and while the ticket waits on the owner's answers (the daemon's
-decision sent it there; its questions are in a comment): such a ticket has
-the STATUS cell `needs_owner (需要交互：分析待确认)`, the merged `--json` document
-carries `"analysis_unconfirmed": true` on it (absent on every other), and
-the butler waits for confirmation. The way out is the owner reading the draft
-and the questions, then running `pf file analysis confirm`
-(`pf file analysis confirm <id>`: every recommendation accepted) or
-`pf file analysis answer <id> --content <answers>`.
+A `draft` with neither mark waits for its plan review; a `needs_owner` one has
+been reviewed and waits for the owner's 「可以跑」, then `pf submit <id>`.
 
 A row whose dependency blocker (a `waiting_for` entry without `via`) is
 parked for a person has the STATUS cell `<status> (前置被搁置)` and, in the
@@ -244,9 +234,7 @@ bundle (the lane table in `verbs/file.md`). A row with
 `acceptance_missing: true` (set only when its lane requires acceptance) is presented with STATUS 「需要交互：缺验收」
 (needs interaction: no acceptance), never as a plain `ready`; a row with
 `analysis_missing: true` likewise with STATUS 「需要交互：未分析」
-(needs interaction: no analysis), a row with `analysis_unconfirmed: true`
-with STATUS 「需要交互：分析待确认」 (needs interaction: analysis awaiting
-confirmation), a row with `child_failed: true` with
+(needs interaction: no analysis), a row with `child_failed: true` with
 STATUS 「需要交互：子票失败」 (needs interaction: a child failed), and a row
 carrying several marks presents them all.
 

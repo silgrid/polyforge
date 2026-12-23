@@ -47,7 +47,7 @@ func TestEpicSplitDocsContract(t *testing.T) {
 	// analysis does not read them and where the confirmed procedure lives.
 	cfg := w68Flat(t, "docs/reference/config.md")
 	for _, want := range []string{
-		"the pre-submit analysis no longer reads it",
+		"the plan review does not read it",
 		"The owner-confirmed split's filing steps are the routing skill's file verb's",
 	} {
 		if !strings.Contains(cfg, want) {

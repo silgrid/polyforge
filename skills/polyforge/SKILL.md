@@ -76,9 +76,9 @@ EXTENDED_GLOB and starts a comment after whitespace.
 
 | Intent (EN / 中文) | Fragment | Face |
 |---|---|---|
-| the analysis recommends upgrading this ticket into an epic - do it / split it into an epic and sub-tickets / upgrade it into an epic / 升级成 epic / 把这张票拆成 epic / 按分析拆掉 | `verbs/file.md` (the owner-confirmed split procedure) | AIHub |
+| the plan recommends upgrading this ticket into an epic - do it / split it into an epic and sub-tickets / upgrade it into an epic / 升级成 epic / 把这张票拆成 epic / 按分析拆掉 | `verbs/file.md` (the owner-confirmed split procedure) | AIHub |
 | file a new work item / create a ticket / new task / 建票 / 新建任务 / 提个需求 | `verbs/file.md` (create; check `pf queue --project P` first; when a second ticket is in the same area（同一组文件或同一概念）, add a dependency with `--after`, or merge them into one ticket) | AIHub |
-| 聊票 / 把这件事聊清楚 / 整理一下存量票 | `skills/ticket-talk/SKILL.md` | session |
+| 聊票 / 把这件事聊清楚 / 审一下这张票的方案 / 整理一下存量票 | `skills/ticket-talk/SKILL.md` | session |
 | run it after X / this waits for X / drop that dependency / who is it waiting for / 等 X 做完再做 / 加依赖 / 去掉依赖 / 它在等谁 | `verbs/file.md` (`dep add` / `dep rm` / `dep list`) | AIHub |
 | edit a work item / update goal or content / 改一下目标 / 编辑这个票 / 更新优先级 | `verbs/file.md` (edit) | AIHub |
 | show me this work item / 看看这个票 / 详情 | `verbs/file.md` (show) | AIHub |
@@ -98,7 +98,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | start a group / add someone to the group / leave the group / delete the group / who is in it / 建群 / 拉人进群 / 退群 / 删群 / 解散群 / 群里有谁 | `verbs/message.md` (group create/add/leave/delete, members; post with `send --conversation`) | AIHub |
 | analyze a message / turn a message into a prompt / 分析这条消息 / 把这条消息整理成 prompt | `verbs/message.md` (`pf msg show`, then analyze or restate it yourself — no verb does it) | AIHub + session |
 | owner-directed code work on a project repo / upgrade a library / bump the dependency / fix this bug in the repo / change the code / make it do X / refactor X / 升级 X 库 / 升级一下依赖 / 修一下这个 bug / 改一下仓里的 X / 让它支持 X / 重构一下 X | `verbs/execute-intent.md` (execution intent → execution ticket: `file create --bundle <lane>` + `submit`; the session agent never hand-executes) | AIHub + daemon |
-| run it / submit it / start this work item / execute / 跑起来 / 执行这个 WI / 提交执行 | `verbs/submit.md` (its acceptance and analysis checks first) | daemon |
+| run it / submit it / start this work item / execute / 跑起来 / 执行这个 WI / 提交执行 | `verbs/submit.md` (its acceptance check and plan review first) | daemon |
 | outsource a research errand / have a fresh agent look into X / start a background investigation / 起个任务 / 外包给一个新 agent / 调研一下 X / 派个只读跑腿 | `verbs/task.md` (a read-only errand runs in the session's own sub-agent: research / analysis / report / pre-review only — a code change stays on the execution-ticket route above) | session |
 | what tasks are running / read that task's report / cancel that task / 现在有哪些任务在跑 / 看那个任务的报告 / 取消那个任务 | `verbs/task.md` (`pf task list` / `show` / `cancel`: the daemon's own tasks) | daemon |
 | take over a stuck work item / its machine is dead / force takeover / 接管 / 强制接管 | `verbs/ops.md` (`pf ops end-session`, then `verbs/submit.md`) | AIHub + daemon |
@@ -212,8 +212,8 @@ where the result will appear.
 3. A work item shown as `queued/preparing` is submitted but not yet registered
    with a monitor — normal for a few seconds, not an error.
 4. **A follow-up promise needs a means.** When you promise the owner to do
-   something once work finishes ("I'll check the analysis when it is
-   written"), say in the same reply how you will learn that it is due — one
+   something once work finishes ("I'll submit the next one when this
+   is merged"), say in the same reply how you will learn that it is due — one
    of these two, never neither:
    - **Start a monitor** when the session outlives the wait: use the host's
      background-task capability (pi's `bg_run` and Claude Code's background
@@ -338,9 +338,9 @@ Nine standing rules, binding on every polyforge session:
 7. **Execution work routes into the lifecycle (owner ruling 2026-10-20).** Owner-directed
    code work on a project repo — change it, upgrade a library, fix a bug — is execution
    work. Your whole action is routing it into the lifecycle: `pf file create --project P
-   [--bundle <lane>]` (an execution ticket; without `--bundle` the project's default
-   workflow is bound at `pf submit`, and a ticket with no workflow does not run until
-   then; never submit a pure design, decision or tracking ticket) → `pf submit` → watch and answer its parks
+   [--bundle <lane>]` (an execution ticket; without `--bundle` a passed plan review binds the
+   project's default workflow, and a ticket with no workflow does not run until
+   then; never submit a pure design, decision or tracking ticket) → `pf file review` → the owner's 「可以跑」 → `pf submit` → watch and answer its parks
    (`verbs/execute-intent.md` owns the procedure). You never hand-execute: no `git
    branch` / `git commit` / `git push`, no `gh pr create`, no Edit/Write under `.repo/` —
    write operations happen only inside the daemon's claimed work-item capsule. Before
@@ -354,14 +354,11 @@ Nine standing rules, binding on every polyforge session:
    Filing does not grill: a ticket may be filed as a bare idea; to chat a ticket clear
    — the questions, the plan, the acceptance and the owner's 「可以跑」 — use the
    `ticket-talk` skill (`skills/ticket-talk/SKILL.md`). Before `pf submit`, run
-   the acceptance check of `verbs/submit.md` — and, beside it, its analysis check: no
+   the acceptance check of `verbs/submit.md` — and, beside it, its plan review: no
    criterion under `## Acceptance` / `## 验收` means stop and settle the acceptance
-   through `ticket-talk`; no content under `## 分析` means the pre-submit analysis is not in yet —
-   the daemon schedules it at `pf file create` (the analysis task writes the section
-   itself and, when it finishes, the ticket waits on the owner in `needs_owner` for
-   `pf file analysis confirm <id>` / `pf file analysis answer <id>`), else a
-   read-only errand in the session's own sub-agent whose report the session writes in,
-   or the owner's dated 「免分析」.
+   through `ticket-talk`; a ticket still in `draft` has not passed its review — your own
+   read-only sub-agent looks for holes, and `pf file review <id>` records the conclusion.
+   Nothing on the host prepares a ticket for you.
 8. **Sync the session clone before reading it as fact (session-layer clone sync).**
    Nothing keeps `<workspace>/.repo/<repo>` current: a claim clones fresh into the
    capsule, but the session's reading copy can sit hundreds of commits behind origin's
