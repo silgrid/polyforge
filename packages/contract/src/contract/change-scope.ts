@@ -36,15 +36,11 @@ export function changeScopeOf(content: string): ChangeScope {
     problems.push('`## 分析` 里没有「### 1. 改动范围」');
     return scope;
   }
-  let estimated = false;
   let listed: string[] | null = null;
   const verdicts = new Set<string>();
   for (const line of lines) {
     const estimate = estimateRe.exec(line);
-    if (estimate !== null) {
-      estimated = true;
-      scope.files += Number(estimate[1]) + Number(estimate[2]);
-    }
+    if (estimate !== null) scope.files += Number(estimate[1]) + Number(estimate[2]);
     for (const v of names(pathsRe.exec(line)?.[1] ?? '')) {
       const at = v.indexOf(':');
       if (at <= 0 || at === v.length - 1) problems.push(`改动范围的涉及路径「${v}」不是 <仓库>:<路径>`);
@@ -59,7 +55,6 @@ export function changeScopeOf(content: string): ChangeScope {
     const foundational = foundationalRe.exec(line);
     if (foundational !== null) verdicts.add(foundational[1]!);
   }
-  if (!estimated) problems.push('改动范围缺「估算：<仓库> 新增 N 个文件、修改 N 个文件、单元 N 个」一行');
   if (scope.paths.length === 0) problems.push('改动范围缺「涉及路径：<仓库>:<路径>」一行');
   if (listed === null) problems.push('改动范围缺「组件：N 个（<仓库>:<组件>）」一行');
   if (verdicts.size !== 1 || !(verdicts.has('是') || verdicts.has('否'))) problems.push('改动范围缺「底层：是／否」一行，或写得不一致');

@@ -8,11 +8,11 @@ import { acceptanceProblems, changeScopeOf, checkableCriterion } from '../src/co
 const estimate = '估算：app 新增 1 个文件、修改 2 个文件、单元 2 个';
 const doc = (...item1: string[]) => ['## 背景', '', 'x', '', '## 分析', '', '### 1. 改动范围', '', '- a', '', ...item1, '', '### 2. 风险', '', '组件：9 个', ''].join('\n');
 const facts = (...item1: string[]) => {
-  const { components, foundational, problems } = changeScopeOf(doc(estimate, ...item1));
+  const { components, foundational, problems } = changeScopeOf(doc(...item1));
   assert.deepEqual(problems, []);
   return { components, foundational };
 };
-const problems = (...item1: string[]) => changeScopeOf(doc(estimate, ...item1)).problems.join('\n');
+const problems = (...item1: string[]) => changeScopeOf(doc(...item1)).problems.join('\n');
 
 test('repo-qualified names and 底层：是 read as written, deduplicated and sorted', () => {
   assert.deepEqual(facts('组件：2 个（app:web、`app:core`、app:core）', '底层：是（改了线协议的字段）', '涉及路径：app:src/a.ts'),
