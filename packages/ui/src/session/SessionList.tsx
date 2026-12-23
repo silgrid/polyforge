@@ -1,4 +1,5 @@
-import type { CSSProperties } from 'react';
+import { useLayoutEffect } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { FileLinkProvider } from '../kit/FileLinks.tsx';
 import { MessageLocks, MessageRow, StreamingMessage } from './SessionMessage.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
@@ -13,7 +14,8 @@ import type { useSessionPane } from './useSessionPane.tsx';
 
 import { readingPositions, readPosition, messageKey, excerpt } from './useSessionPane.tsx';
 
-export function SessionList({ state }: { state: ReturnType<typeof useSessionPane> }) {
+/** `end`: what the host page adds after the last message; it scrolls with the transcript. */
+export function SessionList({ state, end }: { state: ReturnType<typeof useSessionPane>; end?: ReactNode }) {
   const { transport, session, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
@@ -21,6 +23,11 @@ export function SessionList({ state }: { state: ReturnType<typeof useSessionPane
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, measureDistance,
     jumpToLatest, messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn } = state;
+  const ended = Boolean(end) && (!loading || Boolean(cached));
+  // It appeared under a reader at the bottom, who stays there; one reading higher up is left where they are.
+  useLayoutEffect(() => {
+    if (ended && thread.current && follow.current && !restoring.current) thread.current.scrollTop = thread.current.scrollHeight;
+  }, [ended]);
   return <div className="session-transcript-frame">
       <section ref={thread} className="session-thread" aria-label="会话历史" {...(phone ? historyPullUp.handlers : historyPull.handlers)} onScroll={event => {
         const el = event.currentTarget;
@@ -75,6 +82,7 @@ export function SessionList({ state }: { state: ReturnType<typeof useSessionPane
           </MessageLocks.Provider>
           </WorktreeActionsContext.Provider>
           </AgentDetailContext.Provider>
+          {ended && <div className="session-transcript-end">{end}</div>}
         </div>
       </section>
       <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined}

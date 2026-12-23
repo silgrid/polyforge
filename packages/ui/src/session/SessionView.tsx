@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import type { ReactNode } from 'react';
 import type { Session } from '@polyforge/contract';
 import { ShowThinking } from './SessionMessage.tsx';
 import '../kit/pull-refresh.css';
@@ -6,6 +7,9 @@ import './session-view.css';
 import { SessionList } from './SessionList.tsx';
 import { Composer } from './Composer.tsx';
 import { useSessionPane, emptyComposer, type SessionPanelProps, type PanelProps, type ComposerState } from './useSessionPane.tsx';
+/** `transcriptEnd` shows after the last message and scrolls with it: a ticket's question to the owner. */
+type WithEnd<T> = T & { transcriptEnd?: ReactNode };
+
 /** The conversation page's session: the panel as the page's main landmark, its composer kept by App per session. */
 export function SessionView(props: Omit<SessionPanelProps, 'sessionId' | 'landmark' | 'composer' | 'updateComposer'> & {
   session: Session; composer: ComposerState; updateComposer: PanelProps['updateComposer']; onSettled: () => void;
@@ -13,7 +17,7 @@ export function SessionView(props: Omit<SessionPanelProps, 'sessionId' | 'landma
   return <SessionPanel {...props} sessionId={props.session.id} landmark="main" />;
 }
 
-export function SessionPanel({ sessionId, session: given, composer, updateComposer, ...props }: SessionPanelProps) {
+export function SessionPanel({ sessionId, session: given, composer, updateComposer, ...props }: WithEnd<SessionPanelProps>) {
   const session = given ?? props.connection.list.sessions.find(row => row.id === sessionId) ??
     (props.record ? { id: sessionId, title: props.label ?? '步骤记录', cwd: '', harness: 'unknown' as const, archived: true, workspace: null, general: false } : undefined);
   if (!session) {
@@ -30,19 +34,19 @@ export function SessionPanel({ sessionId, session: given, composer, updateCompos
 }
 
 /** A host that keeps no composer state: the panel keeps it, for this session only. */
-function OwnComposer(props: Omit<PanelProps, 'composer' | 'updateComposer'>) {
+function OwnComposer(props: WithEnd<Omit<PanelProps, 'composer' | 'updateComposer'>>) {
   const [composer, setComposer] = useState(emptyComposer);
   return <SessionBody {...props} composer={composer} updateComposer={setComposer} />;
 }
 
-function SessionBody(props: PanelProps) {
+function SessionBody(props: WithEnd<PanelProps>) {
   const state = useSessionPane(props);
   const { session, showThinking, label, turns, landmark } = state;
   const Root = landmark === 'main' ? 'main' : 'section';
   const Title = landmark === 'main' ? 'h1' : 'h2';
   return <ShowThinking.Provider value={showThinking}><Root className="session-view" aria-label={label} data-rail={turns.length > 0 || undefined}>
     <Title className="session-sr-only">{session.title}</Title>
-    <SessionList state={state} />
+    <SessionList state={state} end={props.transcriptEnd} />
     {props.beforeComposer}
     <Composer state={state} />
   </Root></ShowThinking.Provider>;

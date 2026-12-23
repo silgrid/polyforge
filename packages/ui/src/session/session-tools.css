@@ -283,3 +283,55 @@
     gap: 0;
   }
 }
+
+/* A refused completion check: what is missing, then what is there. */
+.session-check {
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--sub);
+  overflow-wrap: anywhere;
+}
+
+.session-check p {
+  margin: 0;
+}
+
+.session-check p b {
+  color: var(--amber);
+}
+
+.session-check ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.session-check li {
+  position: relative;
+  margin: 4px 0;
+  padding-inline-start: 20px;
+  color: var(--muted);
+}
+
+.session-check li::before {
+  position: absolute;
+  inset-inline-start: 0;
+  color: var(--green);
+  content: '✓' / '有';
+}
+
+.session-check li[data-missing]::before {
+  color: var(--amber);
+  content: '✕' / '缺';
+}
+
+.session-check li b {
+  color: var(--text);
+  font-weight: var(--pf-ui-medium, 500);
+}
+
+.session-check li span {
+  display: block;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+}

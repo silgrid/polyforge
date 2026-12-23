@@ -8,5 +8,6 @@ export { RunFlyout, cardKey, cardRef, type RunCard } from './RunFlyout.tsx';
 export { PrepDecision, ReleaseDecision } from './PrepReady.tsx';
 export { ButlerHandbook } from './ButlerHandbook.tsx';
 export { SettingsButler } from './SettingsButler.tsx';
+export { StepFlyout, type StepFlyoutProps } from './StepFlyout.tsx';
 export { runClient } from './run-client.ts';
 export * from './butler-client.ts';
