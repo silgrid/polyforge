@@ -1,7 +1,7 @@
 # Bundles — authoring a workflow bundle
 
 A workflow bundle is a directory, not a program. Write the decisions for
-the project butler in `LANE.md`. Write the work for each session in a
+the ticket butler in `LANE.md`. Write the work for each session in a
 brief such as `steps/check.md`. A tool step needs no agent unless you want
 a session to handle a case such as a sync conflict.
 
@@ -22,8 +22,8 @@ The name in the header must match the directory. Edit copies live under
 The station manages the underscore entries under `.polyforge/workflows/`
 (`_installed/manifest.json`, `_installed/lanes.json` with ids, sources and
 version history, the immutable content library under `_installed/content/`,
-and `_drafts/`); do not edit them by hand, and keep the three butler handbooks
-`_butler/common.md`, `_butler/project.md` and `_butler/ticket.md` separate. `_installed/custom.json` is no longer read; old labels fall back to
+and `_drafts/`); do not edit them by hand, and keep the two butler handbooks
+`_butler/common.md` and `_butler/ticket.md` separate. `_installed/custom.json` is no longer read; old labels fall back to
 the short hash. A changed built-in is installed explicitly: upgrading the host
 preserves the installed content, your edits and your deletions until you
 update, reinstall or delete that lane. There is no upstream merge for custom
@@ -38,8 +38,8 @@ content library. Only an explicit save or install writes the installed lane. A
 brief under `_shared/steps/` referenced by a built-in is materialized with that
 lane when it is installed. Keep every brief you reference in the files you save.
 
-The common and role handbooks are separate. A local `_butler/common.md`,
-`_butler/project.md` or `_butler/ticket.md` under the same workflows directory
+The common and ticket butler handbooks are separate. A local
+`_butler/common.md` or `_butler/ticket.md` under the same workflows directory
 overrides its shipped counterpart. Put project workflow decisions in the lane,
 not the handbooks: changing **when to publish** in one lane should not change
 any other lane.

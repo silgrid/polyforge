@@ -3,7 +3,9 @@
 Execution-plane verb: routed to the local daemon (the wrap route). `wrap`
 is a terminal outcome: the session moves to `wrapping` and then `done`,
 the capsule is sealed read-only and pushed, and no re-claim happens
-automatically.
+automatically. A lane's own run is closed by its ticket butler with `pf run
+decide --done`, which is checked first; this verb is the owner's close, skips
+that check, and the decision it records says 「owner wrap，未检查」.
 
 Before wrapping a work item whose close restates a repo's state, sync that clone first:
 SKILL.md session rule 8.

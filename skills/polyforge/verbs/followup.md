@@ -135,12 +135,11 @@ ticket: a row records what a delivery left behind; a ticket queues work,
 and only the owner decides that a follow-up becomes work.
 
 The one exception is the ticket butler: when it closes a ticket (`pf run wrap`,
-before `--accept`) and enough items are unclaimed (10 by default), it files a
+before `--done`) and enough items are unclaimed (10 by default), it files a
 single cleanup ticket (attr `followup_cleanup=yes`) that claims them. The ticket
 stays a draft with no lane; when the owner wants to handle it, talk it
 through and have its plan reviewed (`skills/ticket-talk/SKILL.md`). Present its rows as
-claimed by it. The project butler only checks the ledger once per acceptance and
-asks the ticket butler to file a missing cleanup ticket; it files none itself.
+claimed by it.
 
 A sweep ticket an earlier host filed (its source `schedule:followup-sweep`)
 claims the items it names like any other ticket: present a row claimed by

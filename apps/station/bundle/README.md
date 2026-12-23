@@ -23,7 +23,7 @@ node apps/station/bundle/native-package.mjs --unsigned --arch amd64 \
 | `station/station.mjs`、`package.json`、`aihub/`、`adapters/`、`pi-extensions/`、`skills/` | station 直接用包内 Node 启动；适配器、Pi 扩展与 skill 保持相对路径，不依赖 `node_modules` |
 | `hostop/hostop.mjs` | 客户端用版本目录的 `runtime/bin/node` 运行，不能从 station 拉起 |
 | `tailscale/tailscale`、`tailscale/tailscaled`、`tailscale/LICENSE` | 主机自带的 Tailscale 节点程序：Mac 本机主机的看管器运行 `tailscaled`，`tailscale` CLI 做 Serve 与登录；Linux 主机不运行节点，包里仍带这三个文件（hostop 预检要求它们都在，将来需要时再用）。发布工具对 Linux 按 `tailscale.json` 的钉值取官方发布，对 darwin 用同版本模块源码构建（`tools/release/lib/common.sh` 的 `tailscale_source_dir`） |
-| `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_butler/{common,project,ticket}.md` 是三份管家手册 |
+| `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_butler/{common,ticket}.md` 是票管家的两份手册 |
 | `bin/pf-pty`（仅 Darwin） | 原生站点网页终端的 Go PTY 助手，随站点源码一同构建（须支持 `--cwd-fd=3`） |
 
 包里没有 systemd unit、sudoers 或 root-setup：`hostop/hostop.mjs` 的子命令是

@@ -604,7 +604,7 @@ func TestDocSetReferencePages(t *testing.T) {
 		{"project placement", `[workspace."<path>".project.<project>]`},
 		{"the project connection", "| `hub` |"},
 		{"the default workflow key", "| `default_workflow` |"},
-		{"the project butler chain", "| `butler.project.models` |"},
+		{"the ticket butler chain", "| `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `host.default_models`, then Pi."},
 		{"step candidates", "`workflows.<lane>.step.<id>.models`"},
 		{"memory policy", "`memory_policy.record`, `memory_policy.skip`"},
 		{"section CAS", "compare the selected section's version (CAS)"},

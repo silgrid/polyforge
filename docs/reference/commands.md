@@ -61,7 +61,7 @@ the snapshot when the stream cannot resume. A decision in the ledger records
 the step and round; only a counted return consumes rework.
 
 `pf pause <wi>` stops the current session and parks that item. `pf resume <wi>`
-returns control to the project butler; use `pf answer` for a reply. These are
+returns control to its ticket butler; use `pf answer` for a reply. These are
 not host-wide operations.
 
 **Native host maintenance.** Run `pf pause --host` and `pf resume --host`
@@ -136,7 +136,7 @@ What each group covers:
   `pf queue` lists them, `pf cancel` abandons work with owner consent.
   Memory reads, writes and redaction use `pf recall`, `pf remember` and
   `pf memory`. See also `pf msg`, `pf fleet` and `pf feedback` below.
-- **Execution:** `pf submit` notifies the project butler. Use `pf watch`,
+- **Execution:** `pf submit` has this host claim and start a ticket. Use `pf watch`,
   `pf answer`, `pf pause` and `pf resume` for an existing run. `pf wrap`
   is the human close operation. `pf override` changes one ticket. `pf run`
   directs execution; `pf step` is the step agent's interface. `pf task`
@@ -169,9 +169,9 @@ Host operation readiness probes are separate from the doctor verdict.
 
 ## `pf run` — inspect and direct a work item
 
-`run` is an execution-plane verb for a project butler or a local user.
-A step or task agent cannot direct a run. `pf submit` requests work from
-this host's butler; submission alone does not mean a step has started.
+`run` is an execution-plane verb for a ticket butler (its own ticket only) or a
+local user. A step or task agent cannot direct a run. `pf submit` has the host
+claim the ticket; submission alone does not mean a step has started.
 Use `pf run show <wi>` to see the current step, round and outstanding work.
 The station returns JSON for these tools.
 
@@ -180,35 +180,41 @@ The station returns JSON for these tools.
 | `pf run start <wi>` | Claim the item and freeze its lane and project settings. |
 | `pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]` | Read recorded evidence, optionally filtered. |
 | `pf run check <wi> <step>` | Check what the step owes against current repository heads. |
-| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`; `--rework STEP` takes an optional `--note TEXT`. |
+| `pf run decide <wi> --expect STEP@ROUND --why TEXT ACTION` | Record one decision for that step and round. `--park` requires `--question TEXT`; `--done` is checked first (below). |
 | `pf run sync <wi> [--continue]` | Synchronize the working branches, or continue after resolving conflicts. |
 | `pf run publish <wi>` / `pf run merge <wi> [--heads JSON]` | Publish or merge the specified work. |
-| `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it; the project butler does not run it again. |
+| `pf run wrap <wi>` | Write the wrap report and follow-ups; refuses while a step or tool is running, marks the item `wrapping` before writing follow-ups, and with no closing session takes the conclusion from `artifacts/wrap.md`. The ticket butler runs it before `--done`. |
 | `pf run stop <wi>` | Stop the current step and all awake member sessions for this ticket, for now. |
-| `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. Supply `--project NAME` outside the project butler. |
+| `pf run landings`, `pf run known-red [list\|open\|close]`, `pf run release-object` | Read project landings, manage known failures or select the release object. A ticket butler reads its own project; anyone else supplies `--project NAME`. |
 
 A decision takes exactly one action: `--next STEP`, `--rework STEP`,
-`--accept`, `--park`, `--done` or `--fail`. `--accept` is allowed only while
-the run awaits the butler and moves it to `awaiting: "acceptance"`; there
-only `--done`, `--rework`, `--park` and `--fail` are allowed. Cite evidence
+`--park`, `--done` or `--fail`. Cite evidence
 with repeated `--evidence ID`; a decision that cites none automatically
 references the step's latest recorded evidence. `--park` requires
 `--question TEXT` and sends that question to the owner's inbox in the same
-operation — exactly one message per park, never a separate send. `--note
-TEXT` is valid only with `--rework`: while the run stays active the rework
-and its note are one operation and the note is sent to the butler mailbox;
-when the rework exceeds `max_rework` the run becomes `needs_owner` and the
-note instead becomes an owner question card beginning
-「验收退回超出返工上限：」. An acceptance rejection is a `--rework` too and
-shares the same `max_rework` allowance. Use `--per-owner MESSAGE_ID` only for
-an explicit owner instruction on the item. If the expected step or round has
-changed, read the run again before deciding. For example:
+operation — exactly one message per park, never a separate send. When a
+rework exceeds `max_rework` the run becomes `needs_owner`. Use `--per-owner
+MESSAGE_ID` only for an explicit owner instruction on the item. If the
+expected step or round has changed, read the run again before deciding. For
+example:
 
 ```sh
 pf run show demo#7
 pf run check demo#7 build
 pf run decide demo#7 --expect build@1 --next review --why 'Build verified' --evidence e1
 ```
+
+`--done` is checked before anything is written: nothing of the ticket still
+running, `wrap_report` registered, passing evidence or a `done` handoff on every
+merged commit, and each entry of the frozen lane's `done`. The answer's `checks`
+lists the items. A refusal is `DAEMON-409`, changes nothing and prints one line
+per item under `完成检查没过，缺 N 项`, where `idle` stands for something still
+running and `merge:<repo>` for a merged commit without proof. `--done
+--per-owner MESSAGE_ID` waives the lane's entries and `merge:<repo>`, never the
+other two; the message must be the owner's formal answer on this ticket
+(`DAEMON-400` otherwise), and the waived items are appended to the recorded
+`--why`. An AIHub that does not answer is `DAEMON-503`: decide again later. See
+[completing a run](workflow-contract.md#completing-a-run).
 
 Use the frozen project settings returned by `pf run show`; they are the
 ticket workflow's snapshot of project setting `workflows.<lane>.step.merge.*`.
@@ -225,8 +231,8 @@ refuses while a step or a tool is running (or a woken step is still live).
 It marks the work item `wrapping` before writing follow-ups and the ledger
 accepts them only in that status; with no closing session the conclusion
 comes from `artifacts/wrap.md`, and a retry writes no duplicate follow-up.
-The whole close-out belongs to the ticket butler; the project butler checks
-`wrap_report` and never runs `pf run wrap` a second time.
+The whole close-out belongs to the ticket butler; `--done` checks that
+`wrap_report` is there.
 
 `pf run stop <wi>` stops the current step session and every awake member session of the
 ticket, but the ticket stays active and only this moment is stopped: later mail still wakes
@@ -289,7 +295,7 @@ but a maintainer or an admin is refused too. The page's 「确认并开跑」 is
 operation.
 
 `pf queue` marks a ticket in preparation whose lane requires acceptance, and
-the butler leaves it unclaimed: `ready (需要交互：缺验收)` (no acceptance
+the host leaves it unclaimed: `ready (需要交互：缺验收)` (no acceptance
 criterion), `ready (需要交互：未分析)` (no `## 分析` section with content), and
 both marks when both are missing. The merged `--json` document (`pf queue`
 without `--project`) carries `"acceptance_missing": true` and
@@ -406,7 +412,7 @@ the next time. A claim whose lane is no longer the chain's (the ticket re-bound
 since the staging) is refused `DAEMON-409` `ADOPT_LANE_MISMATCH` and the ticket
 ends parked, nothing published. When the claim waits on the queue (the answer
 is `state: queued`: no free slot), the ticket sits at aihub `ready` and already
-bound to the lane: on a shared AIHub another machine's project butler may take it
+bound to the lane: on a shared AIHub another machine may take it
 there and start it from step 1, after which this machine's claim refuses
 `ADOPT_CHAIN_NOT_EMPTY`. A staged chain no claim took — the ticket canceled first — is
 removed by `pf doctor --prune-capsules` once the work item is terminal past the
@@ -438,7 +444,7 @@ station moves a work item still in preparation (`draft`, `needs_owner`) to
 `ready` and claims it through AIHub's one claim door (ready and on a lane
 only). The station holds the claim and runs nothing for it: no capsule, no
 step. Its current step at AIHub reads `session`, which `pf watch` and the
-page show, and the station's project butler leaves it alone. `--models` and
+page show, and the station opens no run for it. `--models` and
 `--adopt-capsule` are refused with it (no lane runs), and a step may not use
 it (`DAEMON-403`). A refused claim leaves the ticket where it was: a `draft`
 or `needs_owner` ticket with no workflow is refused `CORE-409 NOT_CLAIMABLE`
@@ -657,19 +663,16 @@ a status is named (`pf queue --status`, the list filter).
   READY_NEEDS_BUTLER`). A person approves an `ai` work item before it
   runs, and a `butler` one too unless it carries `claim_for` (a fix a
   step filed for what it found).
-- **The butler's creates.** Under `PF_ACTOR=butler`, `pf file create
-  --ready --idem <key> --bundle <lane>` files the work item `ready`, once
-  per key (a later create with the key answers the same work item). It is
-  refused before any request unless the lane is one the project's
-  repositories list in `.polyforge/butler.conf` (`ready_lanes=a,b`;
-  nothing declared, nothing is filed ready), the key is given and this host is the
-  user's primary host. `--ready` and `--idem` are refused to anyone else.
-  The butler does not authorize a release on behalf of a maintainer.
+- **The butler's creates.** A ticket butler (`PF_ACTOR=butler`) files drafts of
+  its own project only; the station refuses a `ready` one (`DAEMON-403`). Only
+  the host files a work item `ready` by itself, for a filing rule of the project
+  (`butler.file`), on a lane the project's repositories list in
+  `.polyforge/butler.conf`; see [config.md](config.md#project-settings).
 - A run's end moves to `wrapping` (the session kept) and then `done`;
   `pf ops end-session` takes a `running`, `paused` or `wrapping` work item
   back to `ready`.
 - `pf answer <id> --text TEXT` delivers a reply to the active session
-  or the butler. Use `pf resume <id>` to continue a paused item. If the
+  or the ticket butler. Use `pf resume <id>` to continue a paused item. If the
   goal changes, record it on the ticket and ask the butler to revisit
   the plan. Do not assume an edit replaces the frozen lane or settings.
 - `pf cancel` takes `draft`, `needs_owner`, `ready`, `paused` and `parked`;
@@ -689,8 +692,8 @@ never compressed.
 A work item runs on its **executor's primary host** only. The executor is
 its `assignee`; with none, the user its `attrs.claim_for` names; with
 neither, its reporter. A user's primary host is the first machine they
-registered, until they name another. Any other host's claim — its
-project butler or `pf submit` — is refused `CORE-409 CLAIM_HELD` ("waits for
+registered, until they name another. Any other host's claim, automatic
+or by `pf submit`, is refused `CORE-409 CLAIM_HELD` ("waits for
 the primary host <m> of its executor <name> (<usr>)"), and while the
 primary host is offline the work item waits. A user who registered no
 machine holds nothing: their work items go to any host.
@@ -995,17 +998,23 @@ pf msg ack --id <id> [--reply <text>] [--project NAME]
 ```
 
 Address a fixed member (`agent:<uuid>@localhost` or a unique short prefix),
-a concrete session (`session:<id>`), a project butler (`butler:<project>`) or
-`owner`; `pf agent list` shows each ticket member's fixed address. A step sends
+a concrete session (`session:<id>`), the butler of a ticket (`butler` or
+`butler:<project>` with `--about-wi <wi>`; a step's own ticket is implied) or
+`owner`; `pf agent list` shows each ticket member's fixed address. Mail to `butler` that names a running ticket goes to that ticket's butler and
+waits there while it is not up yet. Anything else a session or a step sends to
+that address — no ticket named, the ticket not running, or a ticket butler
+writing itself — goes to the owner's local messages. A person writing to a ticket
+that is not running gets 「这张票没在跑，请在会话里问」 and nothing is sent. A step sends
 from its fixed member address to agents of its project or to `butler`, and reads
 only its own mailbox. Ordinary mail between
 ticket members carries no round stamp: it is delivered across session replacement
 and round changes, and a letter from a same-ticket member or the ticket butler to
-a sleeping step wakes it (letters from the owner, other tickets or the project
-butler only queue until the step wakes). While a tool step runs or the ticket is
+a sleeping step wakes it (letters from the owner or other tickets only queue
+until the step wakes). While a tool step runs or the ticket is
 parked, letters stay queued. A failed delivery leaves one failure notice in the
 sender's fixed mailbox; a ticket that ends fails mail still pending for its members
-and notifies senders. A question returns a message ID. `--option` is repeatable; a
+and its butler, notifies the senders and marks its unanswered questions read. A
+letter to an ended ticket butler's fixed address is answered 「票已结束」. A question returns a message ID. `--option` is repeatable; a
 send is not a park. The butler records a separate decision to wait. Read the inbox
 before acknowledging an item. Do not confuse a mailbox ID with a team
 conversation's sequence.
@@ -1013,7 +1022,6 @@ conversation's sequence.
 ## `pf agent` and local messages
 
 ```
-pf agent start --role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent self
 pf agent list [--channel <channel>] [--role <session|step|butler>] [--name <name>]
@@ -1027,7 +1035,7 @@ pf msg inbox --agent [--since <id>] [--unread]
 ```
 
 `pf agent start` launches an agent through the station's tool route
-(`POST /agent/start`). With `--role step` it starts, resumes or promotes one step
+(`POST /agent/start`). It takes `--role step` only and starts, resumes or promotes one step
 session of an open work item and returns its session, step and round: an awake step
 is promoted in the same session; `--resume` continues its previous session
 (including a session woken by mail, and a step that never started opens a new
@@ -1038,11 +1046,8 @@ sleeping step; its `PF_ROUND` is `0`, its brief is marked not yet its formal tur
 and it may read, run checks, reply, create its own checkout and write its own
 `artifacts/`, but does not change the code under review or commit and cannot hand
 off or record hub writes until dispatched (refusals say 「还没轮到 <step>，当前是
-<current>；先用 pf msg send 说」). `--role ticket-butler` validates the candidate and starts the ticket run in
-the background, returning `{ "state": "queued" }`; `--cwd` and `--context`
-bind to that ticket butler session. A project butler may only start a ticket
-butler; a ticket butler may only start steps of its own ticket; a step token
-cannot call this route. `--harness`, `--model` and `--effort` choose an
+<current>；先用 pf msg send 说」). A ticket butler starts by itself with its run and
+may only start steps of its own ticket; a step token cannot call this route. `--harness`, `--model` and `--effort` choose an
 explicit session candidate and `--context` injects text (or an `@file`) into
 the brief. Every session step and the ticket butler have a fixed
 `agent:<UUID>@localhost` member address from the run's opening; `pf agent list`
@@ -1560,15 +1565,17 @@ session, the workstation, a task agent — can.
 ## `pf answer` — speak to the current step's agent
 
 `pf answer <wi> --text "<your words>"` delivers an owner reply to the active
-step session, or to the butler when no step is running. For a pending owner
-question the reply keeps its reference. Check the ticket and question before
+step session, or to the ticket butler when no step is running. For a pending owner
+question the reply keeps its reference; a parked ticket without a question is
+answered by its number all the same, and the answer has a message ID. Check the ticket and question before
 answering. The owner must explicitly name any red result they accept. The
 butler records that decision with the owner's message ID. Answering does
 not itself merge, cancel, change the lane or replace the frozen settings.
 
 Use `pf resume <wi>` to continue a paused ticket without sending new
 instructions. Use `pf cancel <wi>` only with owner consent. `pf wrap <wi>`
-closes a live run as done; `pf wrap <wi> --note TEXT` closes a tracking
+closes a live run as done without the completion check, and its decision says
+「owner wrap，未检查」; `pf wrap <wi> --note TEXT` closes a tracking
 ticket without a bundle. Inspect progress with `pf watch <wi> --once`.
 
 ## The commands a step runs
@@ -1794,7 +1801,7 @@ A running AIHub server looks after two things on its own disk:
 ## The station's engine — what the daemon became (dev.29)
 
 The service manager owns station lifetime. On restart the guard recovers
-runs before project butlers start. Jobs, tasks and heavy commands share
+runs, then starts the tickets submitted before it stopped. Jobs, tasks and heavy commands share
 host-wide capacity. Connections have independent identities, workspaces,
 projects and pending writes. A disconnected hub need not stop work on
 another hub. Consult `pf watch --host` and `pf doctor` before intervening.

@@ -35,8 +35,8 @@ pf msg ack --id <id> [--reply <text>] [--project NAME]
 ```
 
 Use a member's fixed `agent:<uuid>@localhost` address (or a concrete
-`session:<id>`), or the project's `butler:<project>` while it resolves to its
-ready bound instance. Every session step and the ticket butler have a fixed
+`session:<id>`), or `--to butler --about-wi <wi>` for the butler of a running
+ticket (`butler:<project>` is the same address). Every session step and the ticket butler have a fixed
 member address from the run's opening, listed by `pf agent list` and in each
 brief's address book; resumes, reworks and restarts keep it. Ordinary human
 mail uses `user:owner@localhost` and never the formal `owner` address;
@@ -50,18 +50,14 @@ agents of their project only (`pf msg send --to agent:…` or `--member …
 inside their own local mailbox. Ordinary mail
 between ticket members is not bound to a dispatch round and stays deliverable
 across session replacement. A letter from a same-ticket member or the ticket
-butler to a sleeping step wakes it; owner, other-ticket and project-butler mail
+butler to a sleeping step wakes it; owner and other-ticket mail
 only queues until the step wakes, and letters queue while a tool step runs or
 the ticket is parked. A failed delivery leaves one failure notice in the
-sender's mailbox; mail still pending for a finished ticket's members fails and
-notifies its sender. `pf agent self|list|show` reads the same local directory; it
+sender's mailbox; mail still pending for a finished ticket's members or butler
+fails and notifies its sender, and its unanswered questions are marked read. `pf agent self|list|show` reads the same local directory; it
 needs no AIHub or selected project, and `--to` / `--member` are exclusive.
-`pf agent start` launches an agent:
-`--role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]`
-validates the candidate and starts the ticket run in the background, returning
-`{state:'queued'}`; `--cwd` and `--context` bind to the ticket butler session,
-and a project butler may only start ticket butlers while a ticket butler may
-only start steps of its own ticket. `--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
+`pf agent start` launches a step; a ticket butler starts by itself with its run
+and may only start steps of its own ticket. `--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
 starts, resumes or promotes one step session (`POST /agent/start`): an awake
 step is promoted in the same session (an explicit model closes it and opens a
 new one), `--resume` continues its previous session (including the session a
@@ -74,12 +70,16 @@ record hub writes until dispatched — refusals say 「还没轮到 <step>，当
 awake members before starting and queues mail until it ends; `pf run stop` stops
 every awake member but only for that moment (later mail still wakes them, and
 letters already queued may wake them immediately) — pause or park the ticket to
-keep it stopped. A step agent cannot call it. Mail for a running ticket resolves to its ticket butler; a
-ticket butler reads and acknowledges only its own ticket's mail, while mail it
-sends to the logical butler address resolves to the project butler. A replaced
-ticket butler session's undelivered mail is re-resolved by ticket state and
-ticket ownership. The directory lists project and ticket butlers side by side,
-each ticket channel naming that ticket's butler (`pf agent list --role butler`).
+keep it stopped. A step agent cannot call it. Mail to `butler` that names a
+running ticket goes to its ticket butler and waits while that one is not up yet;
+a ticket butler reads and acknowledges only its own ticket's mail. What else a
+session or step sends there (no ticket named, the ticket not running, or a
+ticket butler writing itself) goes to the owner's local messages. A person
+writing to a ticket that is not running gets 「这张票没在跑，请在会话里问」 and
+nothing is sent; a letter to an ended ticket butler's fixed address is answered
+「票已结束」. A replaced ticket butler session's undelivered mail is re-resolved by
+ticket state and ticket ownership. `pf agent list --role butler` lists the
+ticket butlers.
 Preserve the message ID for an owner decision. A question alone
 does not park a run. Distinguish `ack --id` in the mailbox from the
 conversation read cursor below; local `reply` sends to the original sender,
@@ -91,7 +91,6 @@ sender once. Never invent an answer.
 ## Command
 
 ```
-pf agent start --role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent self | pf agent list [--channel …] [--role …] [--name …] [--all] | pf agent show (--to … | --member … [--channel …])
 pf msg send [--to <agent address> | --member <name> [--channel <channel>]] --text <text> [--about-wi <wi>]

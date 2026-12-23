@@ -14,8 +14,9 @@ pf answer <id> --text "<owner's words>"
 Read `pf watch <id> --once` first. If the intended question or ticket is
 ambiguous, ask. Relay the owner's exact words, never an inferred approval.
 The station records a formal owner answer for the active step and its
-dispatch, or sends it to the project butler when no step is running. An
-answer can wake work waiting for the owner. A pending answer is reported as
+dispatch, or sends it to the ticket butler when no step is running. An
+answer can wake work waiting for the owner, also when the ticket is parked
+without a question: the answer then has a message ID of its own. A pending answer is reported as
 pending for that dispatch and is not promised to another generation; an
 ended dispatch reports that it was not delivered. Ordinary messages are not
 answers and cannot authorize `--per-owner`. For a simple pause without a
@@ -24,7 +25,8 @@ question use `pf resume <id>`.
 ## Success
 
 Report the ticket and delivery result. A message is not itself a decision
-to accept a red check or a new merge policy. The butler records the basis
+to accept a red check or a new merge policy, or to waive an item the completion
+check found missing: only the owner's own words do. The butler records the basis
 for its next decision on the ticket. Review the resulting state with
 `pf watch <id> --once`. For owner-review, relay the artifact links and wait
 for an explicit answer. To cancel, obtain consent and use `pf cancel`.

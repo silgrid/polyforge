@@ -173,7 +173,7 @@ submit` applies), when its lane requires acceptance (the lane's
 `acceptance: none` is never marked, and while the daemon does not answer
 every lane counts as requiring it), has the STATUS cell `<status> (需要交互：缺验收)`
 (for example `ready (需要交互：缺验收)`): the
-butler leaves it unclaimed until its acceptance is
+host leaves it unclaimed until its acceptance is
 settled with the owner and written in (`pf file edit <id> --content
 @file`), then it is submitted (`verbs/submit.md`). The merged `--json`
 document carries `"acceptance_missing": true` on such an item (absent on
@@ -183,7 +183,7 @@ The same lane gate marks a missing **`## 分析` section**: an execution
 ticket in preparation whose content carries no `## 分析` (or `## Analysis`)
 section with content has the STATUS cell `<status> (需要交互：未分析)`, and a
 ticket missing both shows both marks (`ready (需要交互：缺验收) (需要交互：未分析)`);
-the butler leaves it unclaimed the same way. The merged `--json` document
+the host leaves it unclaimed the same way. The merged `--json` document
 carries `"analysis_missing": true` on such an item (absent on every other).
 The way out is `verbs/submit.md`'s plan review: the session writes the
 section and hands the review in with `pf file review <id>`.
