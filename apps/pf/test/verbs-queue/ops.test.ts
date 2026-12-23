@@ -58,7 +58,7 @@ function fakeCtx(hub: Record<string, Answer>, engine: Record<string, Answer> = {
   return { ctx, hubSeen, engineSeen };
 }
 
-const page = '{"items":[{"id":"wi_1","slug":"p#1","project":"p","status":"ready","bundle_name":"develop","content_facts":{"acceptance":false,"analysis":true,"analysis_unconfirmed":false}}],"total":1,"next_cursor":"c2"}';
+const page = '{"items":[{"id":"wi_1","slug":"p#1","project":"p","status":"ready","bundle_name":"develop","content_facts":{"acceptance":false,"analysis":true}}],"total":1,"next_cursor":"c2"}';
 
 test('queue: one project\'s summary page, the server body byte for byte', { timeout: 10_000 }, async () => {
   const { ctx, hubSeen } = fakeCtx({ 'GET /api/v1/work-items/summary?after=c1&limit=5&project=p&status=ready': { body: page } });

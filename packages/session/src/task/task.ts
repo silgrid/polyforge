@@ -82,14 +82,8 @@ export interface Spec {
   caller_id?: string;
   /** the spawn-time display-name snapshot of caller_id ("" reads as ReporterMachine) */
   reporter?: string;
-  /** the work item a station-scheduled analysis task analyzes ("" = an ordinary task) */
+  /** the work item an earlier release's analysis task analyzed; its stored record still names it ("" = an ordinary task) */
   analysis_of?: string;
-  /** how often a restarted station has re-queued this analysis (the cap is 2) */
-  analysis_retries?: number;
-  /** what an analysis task of analysis_of does: "" a first analysis, update, replan, or plan_review (the independent review) */
-  analysis_mode?: string;
-  /** a plan review's round (1 or 2) */
-  analysis_round?: number;
   /** Display metadata, independent of the prompt given to the task. */
   title?: string;
 }
@@ -102,9 +96,6 @@ export const Spec: GoType<Spec> = go.struct('task.Spec', () => [
   go.field('caller_id', go.string, 'omitempty'),
   go.field('reporter', go.string, 'omitempty'),
   go.field('analysis_of', go.string, 'omitempty'),
-  go.field('analysis_retries', go.int, 'omitempty'),
-  go.field('analysis_mode', go.string, 'omitempty'),
-  go.field('analysis_round', go.int, 'omitempty'),
   go.field('title', go.string, 'omitempty'),
 ]);
 
