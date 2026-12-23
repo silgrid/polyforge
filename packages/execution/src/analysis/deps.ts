@@ -24,8 +24,6 @@ export interface AnalysisPorts {
   /** Go cfg.DataDir: the Cell's data dir */
   dataDir: string;
   root: string;
-  /** Go cfg.DrainInterval: a blocked queue's head is re-read (ruling 12's cleanup) at most once per this period */
-  drainIntervalMs: number;
   /** Go d.taskSlots(): the Host's shared task bound — the same Slots newTaskManager hands the manager */
   slots: Slots;
   /** Go d.modes.ShuttingDown: the station's shutdown latch (W72: no analysis spawns once it is set) */
@@ -39,15 +37,11 @@ export interface AnalysisPorts {
   /** Go d.laneOf: the lane bundle of project's lane set; null when there is no workflows dir or it does not load */
   /** the lane of project's work item on bundle — by its pin when it has one */
   laneOf(project: string, bundle: string, pin?: api.LanePin | null): LaneHeader | null;
-  /** the lanes a work item of project may be bound to (the analysis suggests one of them); absent = none listed */
+  /** the lanes a work item of project may be bound to; absent = none listed */
   lanesOf?(project: string): LaneHeader[];
-  /** Go d.claimRepoNames: the repo names a claim of wi clones (its repo_inventory, else the project's); null = unread */
-  claimRepoNames(wi: string, project: string): Promise<string[] | null>;
-  /** Go d.q.IsRunning(wi) || d.q.IsPending(wi): a local execution job holds wi */
-  jobHeld(wi: string): boolean;
   /** the station log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;
-  /** the clock (enqueued_at stamps, the redo stamp, the sweep period); default new Date() */
+  /** the clock; default new Date() */
   now?: (() => Date) | null;
   /** the Cell's machine-signed AIHub client the analysis rounds register on (null = none: every round is refused) */
   roundHub: RoundHub | null;

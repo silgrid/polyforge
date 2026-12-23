@@ -121,8 +121,6 @@ export class Hub {
   clockMs: number | null = null;
   /** an older AIHub: every round registration answers AUTH-403 with this reason ("" = rounds served) */
   refuseRounds = '';
-  /** every lease call answers this much later (an AIHub round trip; 0 = at once) */
-  leaseDelayMs = 0;
   /** the round registrations a machine was refused, in order */
   readonly roundRefusals: Array<{ machine: string; wi: string }> = [];
   #stampN = 0;
@@ -234,7 +232,6 @@ export class Hub {
     if ((m = /^\/api\/v1\/leases\/analysis\/(acquire|renew|release)$/.exec(p)) && x.method === 'POST') {
       let machine = '';
       for (let i = 0; i < x.headers.length; i += 2) if (x.headers[i]!.toLowerCase() === 'x-pf-machine-id') machine = x.headers[i + 1]!;
-      if (this.leaseDelayMs > 0) await new Promise((r) => setTimeout(r, this.leaseDelayMs));
       return this.#lease(m[1]!, machine, body);
     }
     if ((m = /^\/api\/v1\/work-items\/([^/]+)\/analysis-facts$/.exec(p)) && x.method === 'PUT') {
@@ -393,25 +390,6 @@ function ticketJSON(t: Ticket): string {
   });
 }
 
-/** One persisted queue entry as a test reads it. */
-export interface QueueEntryView {
-  work_item_id: string;
-  redo_request_id?: string;
-  retries: number;
-  enqueued_at: string;
-}
-
-/** Go readW72Queue / pf233QueueEntriesFrom: the queue file's entries under dataDir ([] when there is none). */
-export function readQueue(dataDir: string): QueueEntryView[] {
-  let raw: string;
-  try {
-    raw = readFileSync(join(dataDir, 'analysis-queue.json'), 'utf8');
-  } catch {
-    return [];
-  }
-  return (JSON.parse(raw) as { entries: QueueEntryView[] | null }).entries ?? [];
-}
-
 export function writeLane(root: string, name: string, front: string): string {
   const dir = join(root, name);
   mkdirSync(dir, {recursive: true});
@@ -496,8 +474,6 @@ export interface ManagerParts {
   candidates: (project: string) => string[];
   /** called at the admission point (the slot taken, before the record exists) with the spec's analysis_of */
   onAdmitted?: (wi: string) => void;
-  /** awaited after the record exists and its run started, before spawn answers (a race seam) */
-  afterCreate?: (t: Task) => Promise<void>;
 }
 
 let idN = 0;
@@ -509,7 +485,7 @@ function testTaskID(): string {
 /**
  * A stand-in of E8's Manager with the same F21 semantics (spawn → admit, the bound, a running record, the candidates in
  * order, one terminal state, then release → done → onTerminal; close() the linearization point), kept for the two
- * race-seam tests only: afterCreate holds a spawn's answer back while the test interleaves a shutdown or a request.
+ * race-seam tests only.
  * Every other test runs on E8's Manager over the real task-reports Store (DEFAULT_MANAGER).
  */
 export class FakeManager implements AnalysisTasks {
@@ -557,7 +533,6 @@ export class FakeManager implements AnalysisTasks {
     const run = this.#run(e, dir);
     this.#runs.add(run);
     void run.finally(() => this.#runs.delete(run));
-    await this.#p.afterCreate?.(structuredClone(t));
     return structuredClone(t);
   }
 
@@ -669,7 +644,6 @@ export interface WorldOptions {
   /** the analysis rounds' renewal period (default: an hour — tests tick by hand) */
   roundRenewEveryMs?: number;
   runner?: GateRunner;
-  drainIntervalMs?: number;
   execDisabled?: string;
   /** the project's task candidates (default pi:w72/m) */
   candidates?: string[];
@@ -703,12 +677,9 @@ export class World {
   shuttingDown = false;
   execDisabled!: string;
   drain: Error | null = null;
-  readonly jobs = new Set<string>();
   candidates!: string[];
   /** the manager's admission probe (W72) */
   onAdmitted: ((wi: string) => void) | null = null;
-  /** the manager's race seam: awaited between a spawn's record and its answer */
-  afterCreate: ((t: Task) => Promise<void>) | null = null;
 
   constructor(opts: WorldOptions = {}) {
     this.root = mkdtempSync(join(tmpdir(), 'pf-e7-'));
@@ -747,7 +718,6 @@ export class World {
       roundRenewEveryMs: opts.roundRenewEveryMs ?? 3_600_000,
       dataDir: this.dataDir,
       root: join(this.dataDir, 'runs'),
-      drainIntervalMs: opts.drainIntervalMs ?? 50,
       slots: this.slots as unknown as Slots,
       shuttingDown: () => self.shuttingDown,
       execDisabledRefusal: () => (self.execDisabled === '' ? null : new PfError('DAEMON-409', 'execution is disabled on this machine: ' + self.execDisabled)),
@@ -758,12 +728,6 @@ export class World {
       },
       laneOf: (project, bundle) => laneOf(self.wf, project === 'proj' ? self.ws : '', bundle),
       lanesOf: (project) => lanesOf(self.wf, project === 'proj' ? self.ws : ''),
-      claimRepoNames: async (wi, project) => {
-        const t = self.hub.tickets.get(wi);
-        if (t?.repoInventory !== undefined && t.repoInventory.length > 0) return [...t.repoInventory];
-        return self.hub.projectRepos.get(project) ?? [];
-      },
-      jobHeld: (wi) => self.jobs.has(wi),
       log: (line) => self.logs.push(line),
     });
     const hooks = this.face.taskHooks();
@@ -795,7 +759,7 @@ export class World {
         limits: opts.limits === undefined ? null : () => opts.limits!,
       });
     } else {
-      this.fake = new FakeManager({ hooks, slots: this.slots as FakeSlots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi), afterCreate: async (t) => self.afterCreate?.(t) });
+      this.fake = new FakeManager({ hooks, slots: this.slots as FakeSlots, runner: this.runner, dataDir: this.dataDir, candidates: () => self.candidates, onAdmitted: (wi) => self.onAdmitted?.(wi) });
       this.tasks = this.fake;
     }
     if (kind !== 'production') this.face.bindTasks(this.tasks);
@@ -829,15 +793,6 @@ export class World {
     return r.json;
   }
 
-  /** Go readW72Queue: the persisted queue file's work item ids (null file = none). */
-  queueIDs(): string[] {
-    return this.queueEntries().map((e) => e.work_item_id);
-  }
-
-  queueEntries(): QueueEntryView[] {
-    return readQueue(this.dataDir);
-  }
-
   /** A task token's identity for task id (claims.step = the task id, claims.wi = the work item it serves). */
   taskIdentity(taskID: string, wi = ''): Identity {
     const claims: Claims = { cell: DEFAULT_PROFILE, wi, step: taskID, round: 0, spawnN: 1, kind: 'task' };
@@ -849,35 +804,10 @@ export class World {
     return { kind: 'step', claims };
   }
 
-  /** Go w72ProbeWrite: one draft write as the task (its token). */
-  async probeWrite(taskID: string, content: string, wi?: string): Promise<{ code: number; body: string }> {
-    const tk = await this.tasks.show(taskID).catch(() => null);
-    return this.req('POST', '/task/analysis-write', JSON.stringify({ content }), this.taskIdentity(taskID, wi ?? tk?.spec.analysis_of ?? ''));
-  }
-
   /** A finished record in the store (Go store.Save in a test). */
   async seed(t: Task): Promise<void> {
     if (this.fake !== null) await this.fake.seed(t);
     else await new Store(this.dataDir).save(t);
-  }
-
-  /** Go w72FillSlots: n running filler tasks (POST /task/spawn is cut: the manager is called directly). */
-  async fill(n: number): Promise<void> {
-    for (let i = 0; i < n; i++) await this.tasks.spawn({ project: 'proj', prompt: 'filler' });
-  }
-
-  /** Go w72AnalysisTask: one scheduled analysis, running (its runner call started). */
-  async analysisTask(wi: string, body = '## 背景\n\nthe body before the write\n\n## Acceptance\n\n- AC1 x — carried by build\n'): Promise<string> {
-    this.hub.ticket(wi, body);
-    const res = await this.enqueue(wi);
-    if (res.state !== 'scheduled') throw new Error(`the analysis must schedule at once: ${JSON.stringify(res)}`);
-    await waitFor('the analysis task running', () => this.runner.calls.includes(res.task_id!));
-    return res.task_id!;
-  }
-
-  /** The tasks bound to wi (analysis_of). */
-  async tasksOf(wi: string): Promise<Task[]> {
-    return (await this.tasks.list()).filter((t) => t.spec.analysis_of === wi);
   }
 
   async close(): Promise<void> {

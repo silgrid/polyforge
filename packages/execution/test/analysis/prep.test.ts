@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { applyDecision } from '../../src/analysis/prep.ts';
 import { T, World, writeLane } from './fixtures.ts';
 
 const body = '## 背景\n\nthe ticket body\n\n## 验收\n\n- AC1 it works\n';
@@ -61,7 +62,7 @@ test('a clean hand-written report: one PATCH moves draft→needs_owner under the
     assert.ok(decision[0]!.expected_updated_at, 'an edit after the read is refused, not decided over');
     assert.equal(w.hub.roundOf('wi_p'), undefined, 'the round is released');
     assert.deepEqual(w.hub.commentsOf('wi_p'), [
-      'the goal\n\n等你确认。\n\n按建议放行：pf file analysis confirm wi_p；回答后重新分析：pf file analysis answer wi_p --content <回答>。',
+      'the goal\n\n等你确认。\n\n要改就改正文：pf file edit wi_p --content @<文件> --bundle <当前车道>（写入后会转「等你确认」）；按建议放行：pf file analysis confirm wi_p。',
     ]);
     assert.equal((await w.tasks.list()).length, 0);
   } finally {
@@ -114,6 +115,20 @@ test('item 4 names after #N: the decision writes no edge; the edges wait for con
   }
 });
 
+test('a lost analysis round leaves the ticket in draft and logs why', T, async () => {
+  const w = await world(body);
+  try {
+    await w.face.rounds.register('wi_p', 'ana_0000000000000001');
+    w.hub.rounds.delete('wi_p');
+    const out = await applyDecision(w.face, 'wi_p', async () => ({ kind: 'needs_owner', asks: [] }));
+    assert.deepEqual(out, { kind: 'skipped', why: 'round lost' });
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'draft');
+    assert.ok(w.logs.some((l) => l.includes('the analysis round was lost')), w.logs.join('\n'));
+  } finally {
+    await w.dispose();
+  }
+});
+
 test('a report without the 底层 line: no facts write, one log line saying why, the decision unchanged', T, async () => {
   const w = await world(body + '\n## 分析\n\n' + report() + '\n');
   try {
@@ -130,6 +145,7 @@ test('a report without the 底层 line: no facts write, one log line saying why,
 const stationAsks: [string, ReportParts, { waitingFor?: { slug: string; status: string }[]; source?: string; content?: string; attrs?: Record<string, unknown> }, string][] = [
   ['an acceptance line without a command and a result', { ac: '- AC1 只说了动作' }, {}, '[验收写不清] AC1'],
   ['a report missing its question list', { drop8: true }, {}, '[分析报告不完整] 缺第 8 项'],
+  ['a question from item 8', { asks: '- [改变产品行为] 默认开还是关？选项：A 开／B 关；推荐：B' }, {}, '[改变产品行为] 默认开还是关'],
   ['a blocker that failed', {}, { waitingFor: [{ slug: 'proj#9', status: 'failed' }] }, '[前置票取消或失败] 前置票 proj#9 是 failed'],
   ['an AI-started ticket nobody approved', {}, { source: 'ai' }, '[立项同意]'],
   ["the butler's ticket nobody approved", {}, { source: 'butler' }, '[立项同意]'],

@@ -1,6 +1,6 @@
 // task.ts — the one-shot task agent's pure core: the states, the record and spec shapes (the task-reports document,
 // encoding/json bytes through the descriptors below), the fixed budgets, id minting and the list's bounded prompt
-// and report lines. A task is spawned only by the station's own analysis queue: `pf task spawn` and
+// and report lines. A task is spawned only by the station's own lane analysis: `pf task spawn` and
 // POST /task/spawn are gone, so is the read-only tool profile with its `read_only_tools` /
 // `synchronous` record keys (omitempty, so a reader rolled back sees false; a record
 // that still carries them reads fine and is written back without them).
@@ -78,7 +78,7 @@ export interface Spec {
   candidates?: string[] | null;
   max_duration_ns: number;
   max_tokens: number;
-  /** the spawning caller's self-asserted user id (none: the station's own analysis queue spawns) */
+  /** the spawning caller's self-asserted user id (none: the station itself spawns) */
   caller_id?: string;
   /** the spawn-time display-name snapshot of caller_id ("" reads as ReporterMachine) */
   reporter?: string;

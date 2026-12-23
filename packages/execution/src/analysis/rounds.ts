@@ -1,18 +1,16 @@
 // rounds.ts — the station's analysis rounds. A ticket has at most one analysis round at a time across every machine
 // sharing the AIHub: the round is the ticket's lease of the AIHub's `analysis` kind (one holder, refused at once
-// naming the holder, keyed by the ticket, 300 s on the server clock). A redo and a create-time analysis register the
-// round before anything is dispatched or written, the station renews it while the ticket still has a request queued,
-// a redo being prepared or an analysis task running here, and every ticket write of the round (the redo marker, the
-// task's drafts) carries the round as the PATCH's lease_fence — so a round that lapsed or was taken over changes
-// nothing. The module knows tickets and request ids only, never the queue, the task or a ticket status.
+// naming the holder, keyed by the ticket, 300 s on the server clock). A hand-written decision registers the round
+// before its facts write and decision PATCH, the station renews it while that decision is in flight, and the decision
+// PATCH carries the round as its lease_fence — so a round that lapsed or was taken over changes nothing. The module
+// knows tickets and request ids only, never a ticket status.
 //
 // The grant tokens live in memory only; the journal (<dataDir>/analysis-leases.json, 0600) keeps the request ids so a
 // restarted station can release by request id the rounds it cannot renew. A round whose renewal finds it lost
-// is forgotten: the next write of its task is refused here, the ticket unchanged.
+// is forgotten: the next decision write of its ticket is refused by the AIHub, the ticket unchanged.
 //
 // Reach: station code only. The AIHub lease routes are signed machine routes and the fence rides the station's own
 // client; a step or task agent holds neither key.
-
 import { randomBytes } from 'node:crypto';
 import { LeaseJournal, type AihubClient } from '@polyforge/hub';
 import { type GoRawJSON } from '@polyforge/kernel';
@@ -52,7 +50,7 @@ export class RoundRefused extends PfError {
   }
 }
 
-/** A create-time round's id (`ana_` + 16 hex; a redo round keeps its redo request id). */
+/** A decision round's id (`ana_` + 16 hex). */
 export function newAnalysisRoundID(): string {
   return 'ana_' + randomBytes(8).toString('hex');
 }
@@ -80,20 +78,12 @@ function refusedByHub(err: unknown): boolean {
   return ae !== null && ae.httpStatus >= 400 && ae.httpStatus < 500;
 }
 
-/** The refusal of a write whose round is not the current one. */
-export function roundGoneError(wi: string): PfError {
-  return new PfError(
-    ERROR_CODES.ErrDaemonConflict,
-    'the analysis round of ' + wi + ' is no longer current on this machine (it lapsed, was released or another machine took the ticket over): the write is refused and the ticket is unchanged',
-  );
-}
-
 /** The station's analysis rounds of one Cell. */
 export class AnalysisRounds {
   readonly #hub: RoundHub | null;
   readonly #journal: LeaseJournal;
   readonly #log: (line: string) => void;
-  /** whether the station still needs wi's round (a queued request, a redo being prepared, a running task) */
+  /** whether a decision in flight still needs wi's round */
   readonly #needed: (wi: string) => Promise<boolean>;
   readonly #renewEveryMs: number;
   readonly #rounds = new Map<string, Round>();
@@ -150,7 +140,7 @@ export class AnalysisRounds {
     if (this.#hub === null) {
       throw new RoundRefused('analysis round of ' + wi + ': this station has no machine-signed AIHub client — analysis rounds need one');
     }
-    // a stale round of ours (its task ended, its request was dropped) gives way first
+    // a stale round of ours gives way first
     const stale = this.#rounds.get(wi);
     if (stale !== undefined && stale.requestID !== requestID) await this.release(wi, stale.requestID);
     if (this.#rounds.get(wi)?.requestID === requestID) return;
@@ -198,13 +188,13 @@ export class AnalysisRounds {
       await this.#journal.remove(requestID).catch(() => {});
       return new RoundRefused(
         'analysis round ' + extraField(err, 'request_id') + ' of ' + wi + ' is held by machine ' + extraField(err, 'machine_id') +
-          ' until ' + extraField(err, 'expires_at') + ' — another analysis of this ticket is queued or running; wait for it to finish (or for the round to lapse), then retry',
+          ' until ' + extraField(err, 'expires_at') + ' — another decision of this ticket is in progress; wait for it to finish (or for the round to lapse), then retry',
       );
     }
     if (ae !== null && (reason === 'LEASE_SESSION_NOT_HELD' || reason === 'LEASE_UNKNOWN_KIND')) {
       await this.#journal.remove(requestID).catch(() => {});
       return new RoundRefused(
-        'the AIHub does not register analysis rounds (it predates them): upgrade the AIHub first — until then no analysis of ' + wi + ' can be scheduled',
+        'the AIHub does not register analysis rounds (it predates them): upgrade the AIHub first — until then no decision of ' + wi + ' can be made',
       );
     }
     // a refusal is final; an unreachable AIHub may have granted it: the entry stays for the sweep
@@ -237,7 +227,7 @@ export class AnalysisRounds {
     if (this.#rounds.get(wi)?.requestID === requestID) this.#rounds.delete(wi);
   }
 
-  /** One renewal pass: renew what the station still needs, release what it does not, sweep the journal. */
+  /** One renewal pass: renew the rounds decisions still need, release the rest, sweep the journal. */
   tick(): Promise<void> {
     this.#ticking ??= this.#tick().finally(() => (this.#ticking = null));
     return this.#ticking;

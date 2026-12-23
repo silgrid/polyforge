@@ -45,7 +45,7 @@ export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
   faceRoute(socket.postTaskCancel, taskCancelRoute),
   faceRoute(socket.getTaskMemoriesSearch, taskSearchRoute),
   faceRoute(socket.getTaskMemoryById, taskMemoryRoute),
-  // the two routes that write the queue run through the face's shutdown gate (W72)
+  // the two preparation routes run through the face's shutdown gate (W72)
   faceRoute(socket.postAnalysisEnqueue, (face, req) => face.serve('/analysis/enqueue', () => analysisEnqueueRoute(face, req))),
   faceRoute(socket.postAnalysisRedo, (face, req) => face.serve('/analysis/redo', () => analysisRedoRoute(face, req))),
   faceRoute(socket.postLaneAnalysis, (face, req) => face.serve('/lane-analysis', () => laneAnalysisStartRoute(face, req))),

@@ -24,6 +24,9 @@ test('enqueue without an analysis answers failed and spawns no task; startup rem
     const r = await w.enqueue('wi_p');
     assert.equal(r.state, 'failed');
     assert.match(r.detail ?? '', /先在会话里写好分析/);
+    assert.match(r.detail ?? '', /pf file edit <票> --content @<文件> --bundle <当前车道>/);
+    assert.match(r.detail ?? '', /转「等你确认」/);
+    assert.equal((r.detail ?? '').includes('再提交'), false);
     assert.equal(w.hub.tickets.get('wi_p')!.status, 'draft');
     assert.equal(w.runner.calls.length, 0);
     assert.equal((await w.tasks.list()).length, 0);
@@ -55,7 +58,29 @@ test('redo is refused with its reason and leaves the ticket alone', T, async () 
     const r = await w.req('POST', '/analysis/redo', JSON.stringify({ work_item_id: 'wi_p', project: 'proj' }));
     assert.equal(r.code, 409, r.body);
     assert.match(r.json.detail, /重新分析已停用/);
+    assert.match(r.json.detail, /pf file edit <票> --content @<文件> --bundle <当前车道>/);
+    assert.match(r.json.detail, /转「等你确认」/);
     assert.equal(w.hub.content('wi_p'), content);
     assert.equal((await w.tasks.list()).length, 0);
   } finally { await w.dispose(); }
+});
+test('a draft with the old auto-analysis unconfirmed marker is decided and its facts written', T, async () => {
+  const w = await new World().start();
+  try {
+    const marker = '<!-- pf:auto-analysis task_00000000000000aa unconfirmed -->\n\n';
+    w.hub.ticket('wi_p', body + '\n## 分析\n\n' + marker + report('组件：1 个（core）\n底层：否（x）\n'), { status: 'draft' });
+    assert.deepEqual(await w.enqueue('wi_p'), { state: 'decided', outcome: 'needs_owner' });
+    const t = w.hub.tickets.get('wi_p')!;
+    assert.equal(t.status, 'needs_owner');
+    assert.deepEqual(t.attrs, { components: ['app:core'], foundational: false });
+  } finally { await w.dispose(); }
+});
+test('a canceled or completed ticket without an analysis answers not_needed', T, async () => {
+  for (const status of ['canceled', 'done']) {
+    const w = await new World().start();
+    try {
+      w.hub.ticket('wi_p', body, { status });
+      assert.equal((await w.enqueue('wi_p')).state, 'not_needed', status);
+    } finally { await w.dispose(); }
+  }
 });

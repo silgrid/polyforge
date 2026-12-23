@@ -4,7 +4,7 @@
 import { ERROR_CODES, encodeDocument, type api } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { answerError, answerJSON, type EngineResponse, type RouteRequest } from '@polyforge/contract/host';
-import { analysisUnconfirmed, hasAnalysis } from '../../../contract/index.ts';
+import { hasAnalysis, wistatus } from '../../../contract/index.ts';
 import type { AnalysisFace } from './face.ts';
 import { StatusDraft, applyDecision, decideTicket, preparedByAnalysis, writeReportedFacts } from './prep.ts';
 import { newAnalysisRoundID } from './rounds.ts';
@@ -30,11 +30,10 @@ export function contentOf(item: api.WorkItem): string {
   return item.content ?? '';
 }
 
-/** A draft whose analysis a person or a session wrote itself (no analysis marker): decided as it is. */
+/** A draft whose analysis a person or a session wrote: decided as it is. */
 function analyzedByHand(face: AnalysisFace, item: api.WorkItem): boolean {
   if (item.status !== StatusDraft) return false;
-  const content = contentOf(item);
-  return hasAnalysis(content) && !analysisUnconfirmed(content) && preparedByAnalysis(face, item);
+  return hasAnalysis(contentOf(item)) && preparedByAnalysis(face, item);
 }
 
 /** The decision over an analysis written by hand, under a round of its own; its facts are written first. */
@@ -75,15 +74,15 @@ export async function analysisEnqueueRoute(face: AnalysisFace, req: RouteRequest
     return answerState({ state: 'failed', detail: (err as Error).message });
   }
   if (analyzedByHand(face, item)) return decideHandWritten(face, item);
-  if (!preparedByAnalysis(face, item) || hasAnalysis(contentOf(item))) return answerState({ state: 'not_needed' });
-  return answerState({ state: 'failed', detail: '没有 `## 分析`：主机不再派分析任务，请先在会话里写好分析（`## 分析`）并用 `pf file edit` 写入票，再提交' });
+  if (!preparedByAnalysis(face, item) || wistatus.isTerminal(item.status) || hasAnalysis(contentOf(item))) return answerState({ state: 'not_needed' });
+  return answerState({ state: 'failed', detail: '没有 `## 分析`：主机不再派分析任务，请先在会话里写好分析，再运行 `pf file edit <票> --content @<文件> --bundle <当前车道>` 写入票，之后会转「等你确认」' });
 }
 
 /** POST /analysis/redo: preparation redo is retired; the refusal names the way on. */
 export async function analysisRedoRoute(_face: AnalysisFace, _req: RouteRequest): Promise<EngineResponse> {
   return answerError(
     ERROR_CODES.ErrDaemonConflict,
-    'analysis redo: 主机不再派分析任务，重新分析已停用；请先在会话里写好 `## 分析` 并用 `pf file edit` 写入票',
+    'analysis redo: 主机不再派分析任务，重新分析已停用；请在会话里写好 `## 分析` 后运行 `pf file edit <票> --content @<文件> --bundle <当前车道>` 写入票，之后会转「等你确认」',
   );
 }
 

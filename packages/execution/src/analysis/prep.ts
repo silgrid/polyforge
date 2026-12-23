@@ -166,7 +166,7 @@ export function needsOwnerComment(t: PrepTicket, asks: string[]): string {
     '等你确认。',
     ...(asks.length > 0 ? ['', ...asks.map((a) => `- ${a}`)] : []),
     '',
-    `按建议放行：pf file analysis confirm ${t.slug}；回答后重新分析：pf file analysis answer ${t.slug} --content <回答>。`,
+    `要改就改正文：pf file edit ${t.slug} --content @<文件> --bundle <当前车道>（写入后会转「等你确认」）；按建议放行：pf file analysis confirm ${t.slug}。`,
   ].join('\n');
 }
 
@@ -208,7 +208,7 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
     }
     return out;
   }
-  log(`daemon: prep decision of ${wi}: the ticket kept changing under the decision — it stays draft (redo its analysis to decide again)`);
+  log(`daemon: prep decision of ${wi}: the ticket kept changing under the decision — it stays draft (edit its body with \`pf file edit ${wi} --content @<文件> --bundle <当前车道>\` to decide again)`);
   return { kind: 'skipped', why: 'stale' };
 }
 

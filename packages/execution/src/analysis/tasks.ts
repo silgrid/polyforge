@@ -32,8 +32,7 @@ import type { AnalysisFace } from './face.ts';
 
 /**
  * Go newTaskManager: the Cell's task manager over base (E6: store, runner, resolve, limits, now) with the face's
- * hooks (taskWorkDir, admitTask, taskDone, the analysis OnTerminal, the per-candidate re-read) and the ports' Slots;
- * the face is bound to it.
+ * hooks (taskWorkDir, admitTask, taskDone) and the ports' Slots; the face is bound to it.
  */
 export function newTaskManager(face: AnalysisFace, base: TaskManagerBase): Manager {
   const m = new Manager({ ...base, ...face.taskHooks(), slots: face.ports.slots });
