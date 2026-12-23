@@ -1,20 +1,14 @@
-// prep.test.ts — the person's side of the preparation: `pf file analysis confirm` (accept every recommendation),
-// `pf file analysis answer` (answers into `## 已定`, back to draft, an update round) and the approval an AI-started
-// ticket needs.
+// prep.test.ts — the person's side of the preparation: `pf file analysis confirm` (ready, not submitted), the approval
+// an AI-started ticket needs, and what a create or an edit that binds a lane leaves to the review.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { runPf, scratch, startStation, type Seen } from './helpers.ts';
+import { runPf, scratch, startStation, writeDevelopLane, type Seen } from './helpers.ts';
 
 const T = { timeout: 20_000 };
 const noIndex = { status: 200, body: '{"profiles":[],"index":[]}' };
 
-const analysis = [
-  '## 分析', '', '<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->', '',
-  '### 1. 改动范围', '', '估算：app 新增 1 个文件、修改 1 个文件、单元 1 个', '组件：1 个（core）', '',
-  '### 2. 验收', '', '- AC1 x (proof: `t`, run in app; expect: ok)', '', '### 7. 已定（原型验证）', '', '无', '',
-  '### 8. 问人清单', '', '- [改变产品行为] 默认开还是关？选项：A 开／B 关；推荐：B', '',
-].join('\n');
+const analysis = '## 分析\n\n### 1. 改动范围\n\n组件：1 个（core）\n';
 
 function ticket(status: string, extra: Record<string, unknown> = {}): string {
   return JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status, content: '## 背景\n\nx\n\n## 验收\n\n- AC1 x\n\n' + analysis, updated_at: 't1', ...extra });
@@ -22,7 +16,7 @@ function ticket(status: string, extra: Record<string, unknown> = {}): string {
 
 const patchOf = (seen: Seen[]): Record<string, any> => JSON.parse(seen.find((s) => s.method === 'PATCH')!.body);
 
-test('confirm on a ticket waiting on answers: the marker goes, the recommendations go into 已定, needs_owner → ready in one PATCH', T, async () => {
+test('confirm moves a waiting ticket to ready in one PATCH, its body untouched, and submits nothing', T, async () => {
   const sc = await scratch();
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
@@ -32,12 +26,9 @@ test('confirm on a ticket waiting on answers: the marker goes, the recommendatio
   try {
     const r = await runPf(['--user', 'usr_o', 'file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
     assert.equal(r.code, 0, r.stderr);
-    assert.ok(r.stdout.includes('已确认分析（按建议放行'), r.stdout);
-    const p = patchOf(st.seen);
-    assert.deepEqual(p.transition, { from: 'needs_owner', to: 'ready' });
-    assert.equal(p.expected_updated_at, 't1');
-    assert.ok(!p.content.includes('pf:auto-analysis'));
-    assert.match(p.content, /## 已定\n\n- 按建议（\d{4}-\d{2}-\d{2}，usr_o）：默认开还是关？选项：A 开／B 关；推荐：B\n\n## 分析/);
+    assert.equal(r.stdout, '已确认，转为就绪，没有提交：pf-42\n');
+    assert.deepEqual(patchOf(st.seen), { expected_updated_at: 't1', transition: { from: 'needs_owner', to: 'ready' } });
+    assert.deepEqual(st.seen.filter((s) => s.method !== 'GET').map((s) => s.method), ['PATCH']);
   } finally {
     await st.close();
     sc.cleanup();
@@ -92,24 +83,6 @@ test("confirm on the butler's ticket: refused without --approve, save its fix of
   }
 });
 
-test('confirm on a waiting ticket whose analysis carries no marker (a session report, a waiver, the cascade) still moves it to ready', T, async () => {
-  const sc = await scratch();
-  const plain = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'needs_owner', content: '## 验收\n\n- AC1 x\n\n## 分析\n\n免分析（2026-12-07，owner）\n', updated_at: 't1' });
-  const st = await startStation(sc.dir, {
-    'GET /profiles': noIndex,
-    'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: plain },
-    'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready') },
-  });
-  try {
-    const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
-    assert.equal(r.code, 0, r.stderr);
-    assert.deepEqual(patchOf(st.seen).transition, { from: 'needs_owner', to: 'ready' });
-  } finally {
-    await st.close();
-    sc.cleanup();
-  }
-});
-
 test('pf resume is gone: a parked work item continues with pf answer, nothing reaches the hub', T, async () => {
   const sc = await scratch();
   const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
@@ -143,57 +116,35 @@ test('file edit of a running work item\'s acceptance says it goes back to draft 
   }
 });
 
-test('file create --suggest-lane: no lane, the attrs say so; not with --bundle', T, async () => {
+test('file create and edit --bundle ask the host for nothing but its lanes: the draft waits for its review', T, async () => {
   const sc = await scratch();
+  const draft = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'draft', bundle_name: 'develop', goal: 'g', updated_at: 't1' });
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
-    'POST /aihub/api/v1/work-items': { status: 200, body: JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'draft', goal: 'g', updated_at: 't1' }) },
+    'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', workflows_dir: writeDevelopLane(sc.dir + '/lanes'), jobs: [], queue: {} }) },
+    'POST /aihub/api/v1/work-items': { status: 200, body: draft },
+    'PATCH /aihub/api/v1/work-items/pf-42': { status: 200, body: draft },
   });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-    const r = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--suggest-lane'], env);
-    assert.equal(r.code, 0, r.stderr);
-    const create = st.seen.find((s) => s.method === 'POST' && s.path === '/aihub/api/v1/work-items')!;
-    const body = JSON.parse(create.body);
-    assert.equal(body.bundle_name, undefined);
-    assert.deepEqual(body.attrs, { prep_lane: 'suggest' });
-    const both = await runPf(['file', 'create', '--project', 'polyforge', '--goal', 'g', '--suggest-lane', '--bundle', 'develop'], env);
-    assert.equal(both.code, 1);
-    assert.ok(both.stderr.includes('does not go with --bundle'), both.stderr);
+    for (const args of [['create', '--project', 'polyforge', '--goal', 'g', '--bundle', 'develop'], ['edit', 'pf-42', '--bundle', 'develop']]) {
+      const r = await runPf(['file', ...args], env);
+      assert.equal(r.code, 0, r.stderr);
+    }
+    assert.deepEqual(st.seen.filter((s) => s.method !== 'GET').map((s) => `${s.method} ${s.path}`),
+      ['POST /aihub/api/v1/work-items', 'PATCH /aihub/api/v1/work-items/pf-42']);
   } finally {
     await st.close();
     sc.cleanup();
   }
 });
 
-test('confirm on a ticket filed without a lane binds the suggested lane in the same write; --bundle names another', T, async () => {
-  const sc = await scratch();
-  const suggested = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'needs_owner', bundle_name: null, attrs: { prep_lane: 'suggest' }, updated_at: 't1',
-    content: '## 验收\n\n- AC1 x\n\n' + analysis + '\n### 9. 建议车道\n\n建议车道：develop\n\n改代码\n' });
-  for (const [args, want] of [[[], 'develop'], [['--bundle', 'epic'], 'epic']] as const) {
-    const st = await startStation(sc.dir, {
-      'GET /profiles': noIndex,
-      'GET /aihub/api/v1/work-items/pf-42': { status: 200, body: suggested },
-      'PATCH /aihub/api/v1/work-items/wi_abc': { status: 200, body: ticket('ready') },
-    });
-    try {
-      const r = await runPf(['file', 'analysis', 'confirm', 'pf-42', ...args], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
-      assert.equal(r.code, 0, r.stderr);
-      const p = patchOf(st.seen);
-      assert.equal(p.bundle_name, want);
-      assert.deepEqual(p.transition, { from: 'needs_owner', to: 'ready' });
-    } finally {
-      await st.close();
-    }
-  }
-  sc.cleanup();
-});
-
-test('a decision the AIHub refuses says why: not the reporter, a maintainer or an admin (CORE-403); moved on meanwhile (STATUS_CHANGED)', T, async () => {
+test('a decision the AIHub refuses says why: not the reporter, a maintainer or an admin (CORE-403); moved on meanwhile (STATUS_CHANGED, CONTENT_STALE)', T, async () => {
   const sc = await scratch();
   const refusals = [
     [{ code: 'CORE-403', detail: 'only the reporter, a maintainer or an admin may move it on' }, 403, /only its reporter, a project maintainer or an admin may decide/],
-    [{ code: 'CORE-409', detail: 'work item wi_abc is ready, not needs_owner', extra: { reason: 'STATUS_CHANGED' } }, 409, /moved on meanwhile — nothing was written/],
+    [{ code: 'CORE-409', detail: 'work item wi_abc is ready, not needs_owner', extra: { reason: 'STATUS_CHANGED' } }, 409, /changed meanwhile — it was not moved/],
+    [{ code: 'CORE-409', detail: 'changed since it was read', extra: { reason: 'CONTENT_STALE' } }, 409, /changed meanwhile — it was not moved/],
   ] as const;
   for (const [envelope, status, want] of refusals) {
     const st = await startStation(sc.dir, {
@@ -221,7 +172,7 @@ test('confirm on a draft (not reviewed yet) is refused before anything is writte
   try {
     const r = await runPf(['file', 'analysis', 'confirm', 'pf-42'], { ...sc.env, PF_DAEMON_SOCKET: st.socket });
     assert.notEqual(r.code, 0);
-    assert.match(r.stderr, /the ticket is draft — there is no review of it to confirm yet/);
+    assert.match(r.stderr, /the ticket is draft, not waiting on a person.*pf file review pf-42/);
     assert.ok(!st.seen.some((s) => s.method === 'PATCH'), 'nothing written');
   } finally {
     await st.close();

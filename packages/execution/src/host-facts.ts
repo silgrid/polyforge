@@ -1,5 +1,5 @@
 // host-facts.ts — the daemon's lane facts over the engine face: whether a station answers GET /status and the workflows directory it reports. The lane lookup
-// over the routed Cell stays with the CLI (shared/lanes.ts), the lane parsing itself in the workflow package.
+// over the routed Cell and the lane parsing are the workflow package's.
 
 import { socket as routes } from '@polyforge/contract';
 import { jsonOf } from '@polyforge/contract/host';

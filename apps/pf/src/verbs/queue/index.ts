@@ -172,7 +172,7 @@ function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boole
     const row = summaryRow(item);
     const marks = encodeDocument(new OrderedObject([
       ['acceptance_missing', row.acceptance_missing || undefined], ['analysis_missing', row.analysis_missing || undefined],
-      ['analysis_unconfirmed', row.analysis_unconfirmed || undefined], ['child_failed', row.child_failed || undefined],
+      ['child_failed', row.child_failed || undefined],
       ['blocker_parked', row.blocker_parked || undefined], ['cell', row.cell || undefined],
     ]));
     const base = marshal(api.WorkItemSummary, row);

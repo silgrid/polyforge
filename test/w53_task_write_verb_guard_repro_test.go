@@ -78,12 +78,7 @@ func w53DaemonProbes() []w53DaemonProbe {
 		{"POST", "/profiles", `{"profile":"w53ghost"}`},
 		{"POST", "/msg/ack", `{"id":"msg_0000000000000000"}`},
 		{"POST", "/task/cancel/" + w53TaskID, `{}`},
-		// (AC3): the analysis request a ticket's
-		// filing makes is a write a task may not make either
-		{"POST", "/analysis/enqueue", `{"work_item_id":"wi_x","project":"e2e"}`},
-		// The owner's redo request is a write a task may not
-		// make either; it sits behind the same step-origin guard.
-		{"POST", "/analysis/redo", `{"work_item_id":"wi_x","project":"e2e"}`},
+		{"POST", "/ticket/review", `{"work_item_id":"wi_x","skip":"no review"}`},
 		{"POST", "/run/stop", `{"wi":"wi_0000000000000000"}`},
 	}
 }

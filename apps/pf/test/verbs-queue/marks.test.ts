@@ -7,7 +7,7 @@ import { markNeedsInteraction, renderWITable, summaryRow, type WIView } from '..
 
 const row = (slug: string, waiting: { slug: string; status: string; via?: string }[]): WIView => ({
   id: 'wi_' + slug, slug, project: 'p', goal: 'g', status: 'ready', priority: 'normal', bundle_name: 'develop',
-  content: '## 验收\n\n- AC1 x\n\n## 分析\n\n免分析（2026-12-07）\n', waiting_for: waiting as WIView['waiting_for'],
+  content: '## 验收\n\n- AC1 x\n\n## 分析\n\nx\n', waiting_for: waiting as WIView['waiting_for'],
 });
 
 test('a parked dependency blocker marks 前置被搁置; a parked child, or a blocker still running, does not', async () => {

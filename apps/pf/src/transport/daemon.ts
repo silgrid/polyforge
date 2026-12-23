@@ -11,13 +11,6 @@ function withOrigin(body: Record<string, unknown>, user: string): Record<string,
   return body;
 }
 
-/** Go ClaimWithModels: the interactive claim; priority "" = normal; models null/empty = the default chain. */
-export function claim(engine: EngineTransport, wi: string, priority: string, models: readonly string[] | null, user: string): Promise<RawJSON> {
-  const body: Record<string, unknown> = { priority: priority === '' ? 'normal' : priority };
-  if (models && models.length > 0) body.models = [...models];
-  return stationClient(engine)(routes.postJobsClaim, { params: { wi }, body: withOrigin(body, user) });
-}
-
 /** `pf submit --session`: this host takes wi to running for a session that works it by hand (no lane runs it). */
 export function sessionClaim(engine: EngineTransport, wi: string, user: string, approve: boolean): Promise<RawJSON> {
   return stationClient(engine)(routes.postJobsSessionClaim, { params: { wi }, body: withOrigin(approve ? { approve: true } : {}, user) });

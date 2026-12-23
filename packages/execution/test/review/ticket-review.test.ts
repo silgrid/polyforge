@@ -6,11 +6,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { Identity } from '@polyforge/contract/host';
+import { PfError } from '@polyforge/kernel';
 import { T, World, writeLane, type Ticket } from '../analysis/fixtures.ts';
 
 const brief = '**做什么：** 做一件事\n**为什么：** 因为需要\n**做完后：** 事情可用';
 const criterion = '- AC1 能跑 (proof: `npm test`; expect: 退出码 0)';
-const scope = ['估算：app 新增 1 个文件、修改 2 个文件、单元 1 个', '组件：2 个（app:web、core）', '底层：是（改了线协议）', '涉及路径：app:src/a.ts'];
+const scope = ['组件：2 个（app:web、core）', '底层：是（改了线协议）', '涉及路径：app:src/a.ts'];
 const body = (over: { brief?: string; acceptance?: string; scope?: string[] } = {}) => [
   over.brief ?? brief, '## 背景\n\nx', `## 验收\n\n${over.acceptance ?? criterion}`,
   `## 分析\n\n### 1. 改动范围\n\n${(over.scope ?? scope).join('\n')}\n`].join('\n\n');
@@ -33,7 +34,6 @@ const missing: [name: string, problem: RegExp, over: Partial<Ticket>][] = [
   ['验收的命令', /AC1 没有写命令和预期/, { content: body({ acceptance: '- AC1 能跑 (expect: 退出码 0)' }) }],
   ['验收的预期', /AC1 没有写命令和预期/, { content: body({ acceptance: '- AC1 能跑 (proof: `npm test`)' }) }],
   ['改动范围', /没有「### 1. 改动范围」/, { content: body().replace('### 1. 改动范围', '### 改动') }],
-  ['估算', /缺「估算：/, { content: body({ scope: without('估算') }) }],
   ['涉及路径', /缺「涉及路径：/, { content: body({ scope: without('涉及路径') }) }],
   ['组件', /缺「组件：/, { content: body({ scope: without('组件') }) }],
   ['底层', /缺「底层：/, { content: body({ scope: without('底层') }) }],
@@ -145,6 +145,18 @@ test('另一台机器正占着分析租约：什么都不写；租约到期后�
   assert.match(r.json.detail, /另一次审查占着.*m_other/);
   assert.deepEqual(w.hub.tickets.get('proj#42'), before);
   w.hub.clockMs = Date.now() + 301_000;
+  assert.equal((await review({ content: conclusion('通过') })).code, 200);
+});
+
+test('写事实失败：正文和状态不变，租约放掉；重跑就过', T, async t => {
+  const { w, ticket, review, writes } = await world(t);
+  const before = structuredClone(ticket());
+  const failing = t.mock.method(w.hub.client, 'writeAnalysisFacts', async () => { throw new PfError('CORE-500', 'store is down'); });
+  const r = await review({ content: conclusion('通过') });
+  assert.equal(r.json.code, 'CORE-500', r.body);
+  assert.deepEqual(writes(), ['POST leases/analysis/acquire', 'POST leases/analysis/release']);
+  assert.deepEqual([w.hub.tickets.get('proj#42'), w.hub.roundOf('proj#42')], [before, undefined]);
+  failing.mock.restore();
   assert.equal((await review({ content: conclusion('通过') })).code, 200);
 });
 

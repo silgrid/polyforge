@@ -1,28 +1,6 @@
 import { trimSpace } from '../request.ts';
+import type { LaneHeader } from '@polyforge/contract';
 import type { ChangeScope, WaitingEntry } from '../../../contract/index.ts';
-
-/** A lane's `fits` as the check reads it (pf-core workflow LaneFits). */
-export interface FitsSpec {
-  confPaths: string;
-  paths: string[] | null;
-  maxFiles: number | bigint;
-}
-
-/** A glob over repository-relative paths: ** crosses directories, * and ? do not. */
-function globRe(glob: string): RegExp {
-  let re = '';
-  for (let i = 0; i < glob.length; i++) {
-    const c = glob[i]!;
-    if (c === '*' && glob[i + 1] === '*') {
-      re += '.*';
-      i++;
-      if (glob[i + 1] === '/') i++;
-    } else if (c === '*') re += '[^/]*';
-    else if (c === '?') re += '[^/]';
-    else re += c.replace(/[.+^${}()|[\]\\]/g, '\\$&');
-  }
-  return new RegExp('^' + re + '$');
-}
 
 /** Whether path lies inside a declared path (the path itself, or anything under it). */
 function under(path: string, declared: string): boolean {
@@ -34,23 +12,11 @@ function under(path: string, declared: string): boolean {
  * LaneFitProblems: why the expected change does not fit a lane's fits ([] = it fits). confPaths answers a repository's
  * paths declared under the conf key (null = the repository is not here to read: it is not judged).
  */
-export function laneFitProblems(fits: FitsSpec | null, r: Pick<ChangeScope, 'paths' | 'files'>, confPaths: (repo: string, key: string) => string[] | null): string[] {
-  if (fits === null) return [];
-  const out: string[] = [];
-  const most = Number(fits.maxFiles);
-  if (most > 0 && r.files > most) out.push(`改动 ${r.files} 个文件，超过车道的上限 ${most}`);
-  for (const p of r.paths) {
-    if (fits.paths !== null && fits.paths.length > 0 && !fits.paths.some((g) => globRe(g).test(p.path))) {
-      out.push(`${p.repo}:${p.path} 不在车道声明的路径（${fits.paths.join('、')}）里`);
-      continue;
-    }
-    if (fits.confPaths !== '') {
-      const declared = confPaths(p.repo, fits.confPaths);
-      if (declared === null) continue;
-      if (!declared.some((d) => under(p.path, d))) out.push(`${p.repo}:${p.path} 不在仓库 ${p.repo} 用 ${fits.confPaths} 声明的路径里`);
-    }
-  }
-  return out;
+export function laneFitProblems(fits: LaneHeader['fits'], paths: ChangeScope['paths'], confPaths: (repo: string, key: string) => string[] | null): string[] {
+  if (!fits) return [];
+  const key = fits.conf_paths;
+  return paths.filter(p => confPaths(p.repo, key)?.some(d => under(p.path, d)) === false)
+    .map(p => `${p.repo}:${p.path} 不在仓库 ${p.repo} 用 ${key} 声明的路径里`);
 }
 
 /** ConfDeclared: the values a verify-scope conf text declares under key (one per line; comments and blanks skipped). */
