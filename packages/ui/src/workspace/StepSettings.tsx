@@ -67,7 +67,7 @@ export function sourceLabel(source: string | undefined): string {
   if (!source) return '—';
   if (source === 'step override') return '本票覆盖';
   if (source === 'host.default_models') return '主机默认链';
-  if (source === 'project' || source === 'step') return '项目配置';
+  if (source === 'step') return '项目配置';
   if (/bundle|lane|workflow/.test(source)) return '车道默认';
   return source;
 }
@@ -80,14 +80,10 @@ function errorLine(error: unknown): string {
  * One step's row: its candidate chain (the first, then each fallback), its skip switch and where the chain comes from.
  * A change is saved at once with `pf override` and takes effect from the step's next dispatch.
  */
-function StepRow({ row, posture, models, save, readOnly, onSaved, stepLabel }: {
+function StepRow({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
   row: JobDispatchStep; posture: string; models?: StepModels;
-  save: StepClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string;
+  save: StepClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string; sessionStep: boolean;
 }) {
-  const shown = useMemo(() => {
-    const own = (row.models ?? []).filter(value => parseCandidate(value));
-    return own.length ? own : (row.effective ?? []).slice(0, 1).filter(value => parseCandidate(value));
-  }, [row.models, row.effective]);
   const [state, setState] = useState<{ saving?: true; note?: string; error?: string }>({});
   // The switch shows the owner's choice at once; a refused write puts the host's value back.
   const [skip, setSkip] = useState<boolean>();
@@ -128,44 +124,58 @@ function StepRow({ row, posture, models, save, readOnly, onSaved, stepLabel }: {
   }
   const why = row.skippable ? (queued ? '工单开始运行后才能调整' : '此步骤已开始，不能再跳过') : '此步骤不可跳过';
   const running = row.status === 'in_progress';
+  const effective = row.effective ?? [];
+  const { shown, extras } = useMemo(() => {
+    const own = (row.models ?? []).filter(value => parseCandidate(value));
+    const list = own.length ? own : effective.slice(0, 1).filter(value => parseCandidate(value));
+    return { shown: list, extras: effective.slice(list.length) };
+  }, [row.models, row.effective]);
+  const display = (value: string) => candidateText(candidateName(value, models?.catalogs));
+  const nextText = effective[0] ? display(effective[0]) : shown[0] ? display(shown[0]) : '未设置';
+  const skipped = skip ?? row.skip === true;
+  const summary = skipped ? '已设为跳过'
+    : !sessionStep ? '不用模型'
+    : `${nextText} · ${sourceLabel(row.source)}${extras.length ? ` · 另有 ${extras.length} 个备用` : ''}`;
   return <div className="run-step-settings" data-step={row.id} aria-current={running ? 'step' : undefined}>
-    <div className="run-step-head">
-      <strong>{stepLabel(row.id)}{running && <span className="run-step-live" aria-label="正在运行"> ●</span>}</strong>
-      <label className="run-step-skip">
-        <input type="checkbox" aria-label={`跳过 ${stepLabel(row.id)}`} checked={skip ?? row.skip === true} disabled={!canSkip}
-          title={canSkip ? '跳过后，此步骤不再派发' : why}
-          onChange={event => {
-            const checked = event.target.checked;
-            setSkip(checked);
-            void writeSkip({ action: checked ? 'skip' : 'unskip' }, checked ? '已设为跳过' : '已取消跳过');
-          }} />跳过
-      </label>
-      <span className="run-muted" title={row.source}>{sourceLabel(row.source)}</span>
-    </div>
-    <div className="run-step-models pf-inline-scope">
-      <ChainField candidates={shown} catalogs={models?.catalogs} editable={canModels} pending={state.saving} atLeastOne
-        onSave={saveModels}
-        noConnectionsText={models?.loading ? '正在读取模型…' : models?.error ? '无法读取模型目录。' : undefined} />
-      {!row.canOverrideModels && row.modelOverrideReason && <small className="run-muted">{row.modelOverrideReason}</small>}
-      {state.error
-        ? <small className="run-error" role="alert">{state.error}</small>
-        : <small className="run-muted" role="status">{state.saving ? '保存中…' : state.note ?? ''}</small>}
-      {canModels && models && (models.loading || models.error)
-        && <button type="button" className="run-link" onClick={models.reload}>重读</button>}
-    </div>
-    {row.effective && row.effective.length > 0 && <>
-      <div className="run-muted">下次：</div>
-      <ol className="run-chain-text" aria-label="下次派发">
-        {row.effective.map((model, index) => <li key={index} title={model}>
-          {candidateText(candidateName(model, models?.catalogs))}
-        </li>)}
-      </ol>
-    </>}
+    <details className="run-step-next">
+      <summary>
+        <span className="run-step-setting-label">下次模型{running && <span className="run-step-live" aria-label="正在运行"> ●</span>}</span>
+        <span className="run-step-setting-value">{summary}</span>
+      </summary>
+      <div className="run-step-next-body">
+        {sessionStep && <div className="run-step-models pf-inline-scope">
+          <ChainField candidates={shown} catalogs={models?.catalogs} editable={canModels} pending={state.saving} atLeastOne
+            onSave={saveModels}
+            noConnectionsText={models?.loading ? '正在读取模型…' : models?.error ? '无法读取模型目录。' : undefined} />
+          {!row.canOverrideModels && row.modelOverrideReason && <small className="run-muted">{row.modelOverrideReason}</small>}
+          {extras.length > 0 && <p className="run-step-fallbacks run-muted" aria-label="备用模型">
+            备用：{extras.map(display).join('、')}
+          </p>}
+          {canModels && models && (models.loading || models.error)
+            && <button type="button" className="run-link" onClick={models.reload}>重读</button>}
+        </div>}
+        <div className="run-step-under">
+          <label className="run-step-skip">
+            <input type="checkbox" aria-label={`跳过 ${stepLabel(row.id)}`} checked={skipped} disabled={!canSkip}
+              title={canSkip ? '跳过后，此步骤不再派发' : why}
+              onChange={event => {
+                const checked = event.target.checked;
+                setSkip(checked);
+                void writeSkip({ action: checked ? 'skip' : 'unskip' }, checked ? '已设为跳过' : '已取消跳过');
+              }} />跳过这一步
+          </label>
+          {sessionStep && <span className="run-muted">改了从下一次派发起生效</span>}
+        </div>
+        {state.error
+          ? <small className="run-error" role="alert">{state.error}</small>
+          : <small className="run-muted" role="status">{state.saving ? '保存中…' : state.note ?? ''}</small>}
+      </div>
+    </details>
   </div>;
 }
 
 /** 「步骤设置」: the chosen step's next-dispatch models and skip switch, read and written with `pf override`. */
-export function StepSettings({ client, models, read, step, readOnly, stepLabel }: {
+export function StepSettings({ client, models, read, step, readOnly, stepLabel, sessionStep = true }: {
   client: StepClient; models?: StepModels;
   read: StepSettingsRead;
   step?: string;
@@ -173,14 +183,21 @@ export function StepSettings({ client, models, read, step, readOnly, stepLabel }
   readOnly: boolean;
   /** A step's one label (ui/workitem's stepLabel), injected: ui-workspace cannot depend on ui-workitem. */
   stepLabel: (name: string) => string;
+  /** Tool steps have no model choices: the row reads 不用模型 and opens only the skip switch. */
+  sessionStep?: boolean;
 }) {
   const row = read.view?.steps.find(item => item.id === step);
-  return <section className="run-section" aria-label="步骤设置">
-    <h4>步骤设置 <small className="run-muted">运行中可改，从该步下一次派发起生效</small></h4>
-    {read.error !== undefined ? <p className="run-error" role="alert">无法读取步骤设置：{read.error}</p>
-      : read.loading ? <p className="run-muted" role="status">正在读取步骤设置…</p>
-      : !row ? <p className="run-muted" role="status">没有这一步的设置</p>
-      : <StepRow key={row.id} row={row} posture={read.view!.posture} models={models} save={client.save}
-        readOnly={readOnly} onSaved={read.reload} stepLabel={stepLabel} />}
+  return <section className="run-step-settings-section" aria-label="步骤设置">
+    {read.error !== undefined
+      ? <div className="run-step-setting-row"><span className="run-step-setting-label">下次模型</span>
+        <span className="run-error" role="alert">无法读取步骤设置：{read.error}</span></div>
+      : read.loading
+        ? <div className="run-step-setting-row"><span className="run-step-setting-label">下次模型</span>
+          <span className="run-muted" role="status">正在读取步骤设置…</span></div>
+        : !row
+          ? <div className="run-step-setting-row"><span className="run-step-setting-label">下次模型</span>
+            <span className="run-muted" role="status">没有这一步的设置</span></div>
+          : <StepRow key={row.id} row={row} posture={read.view!.posture} models={models} save={client.save}
+            readOnly={readOnly} onSaved={read.reload} stepLabel={stepLabel} sessionStep={sessionStep} />}
   </section>;
 }

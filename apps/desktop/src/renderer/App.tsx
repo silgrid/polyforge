@@ -157,7 +157,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     recordFork, forkFrom, continueSession, newSession, switchHarness, configureWorkspace } = state;
   // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
   const renderStep = (session: string) => connection
-    ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />
+    ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} hostInputLabel="派发说明" />
     : null;
   // 「管理主机」窗口：主机列表行的 ⋯，或向导完成/失败页移交的会话。有保存 SSH target 的原生远程行用它；
   // 本机行、Docker 行和没有 target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
@@ -192,7 +192,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     transport, connectionKey: connection.key,
     renderSession: (session, { beforeComposer }) => <SessionPanel transport={transport} connection={connection}
       sessionId={session.id} session={session} record={session.archived}
-      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer}
+      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer} hostInputLabel="系统通知"
       {...(!session.archived ? {
         composer: composers?.sessions.get(session.id) ?? emptyComposer,
         updateComposer: update => updateSessionComposer(connection.key, session.id, update),

@@ -105,19 +105,17 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   expect(full.width).toBeGreaterThanOrEqual(width - 1);
   expect(Math.abs(full.y - box.y)).toBeLessThanOrEqual(1);
   expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
-  await expect(detail.getByRole('img', { name: /主路径与返工/ })).toBeVisible();
+  await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
   const settings = detail.getByRole('region', { name: '步骤设置' });
   await expect(settings.getByRole('table')).toHaveCount(0);
   const review = settings.locator('[data-step="review"]');
-  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
   await expect(review).toContainText('Opus 5.5');
+  await review.locator('summary', { hasText: '下次模型' }).click();
+  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
   await expect(review).toContainText('思考 高');
-  const models = review.getByRole('list', { name: '下次派发' }).getByRole('listitem');
-  await expect.soft(models).toHaveText(['Opus 5.5 · Claude Code · 思考 高', 'GLM 5.3 · zai · 思考 中'], { timeout: 1500 });
-  if (await models.count() === 2) {
-    const [first, second] = await Promise.all([models.first().boundingBox(), models.last().boundingBox()]);
-    expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
-  }
+  await expect(review).toContainText('另有 1 个备用');
+  await expect(review.getByLabel('备用模型')).toContainText('GLM 5.3 · zai · 思考 中');
+  await expect(review).toContainText('Opus 5.5 · Claude Code · 思考 高');
   const skip = review.getByRole('checkbox', { name: '跳过 审查' });
   await expect(skip).toBeDisabled();
   await expect(skip).toHaveAttribute('title', '此步骤不可跳过');
