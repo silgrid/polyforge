@@ -3,7 +3,7 @@ import { DEFAULT_WORKFLOW, errorText } from '@polyforge/contract';
 import type { FilingRule, LaneEntry, LaneHeader, LaneStep, ProjectSettings, StepSettings } from '@polyforge/contract';
 import { ChainField, chainText } from '../kit/model-chain.tsx';
 import { ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
-import { GroupField, InlineAdd, InlineField, InlineGroup, InlineSelect, InlineSwitch, useInlineGroup } from '../kit/settings/inline.tsx';
+import { GroupField, InlineAdd, InlineField, InlineGroup, InlineStatus, useInlineGroup, useInstant } from '../kit/settings/inline.tsx';
 import { PageBody, SettingBlock, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { Empty, failureDetail, ReadState } from '../kit/settings/ui.tsx';
 import type { PageTab } from '../kit/settings/ui.tsx';
@@ -21,7 +21,6 @@ export const projectTabs = [
 export type ProjectTab = typeof projectTabs[number]['id'];
 
 export const PROJECT_READONLY_NOTE = '只读：需要维护者（maintainer）权限才能修改项目设置。';
-const readOnlyNote = PROJECT_READONLY_NOTE;
 
 type State = {
   loading: boolean;
@@ -142,13 +141,16 @@ function FollowChain({ label, own, source, catalogs, editable, pending, emptyNot
   async function separately() {
     setError(undefined);
     if (!source.models?.length) { setExpanded(true); return; }
-    try { await onWrite([...source.models]); } catch (failure) { setError(errorText(failure)); }
+    try { await onWrite([...source.models]); setExpanded(false); } catch (failure) { setError(errorText(failure)); }
   }
   async function follow() {
     setError(undefined);
     if (own === undefined) { setExpanded(false); return; }
     try { await onWrite(undefined); setExpanded(false); } catch (failure) { setError(errorText(failure)); }
   }
+  const empty = own === undefined
+    ? <p className="pf-set-value">还没选模型，现在仍跟随{source.label}。</p>
+    : <p className="pf-set-value">单独设置，没有模型。{emptyNote}</p>;
   return <>
     <SettingRow label={label} error={error}>
       {showChain
@@ -160,11 +162,44 @@ function FollowChain({ label, own, source, catalogs, editable, pending, emptyNot
     </SettingRow>
     {showChain && <SettingBlock className="pf-project-chain">
       <ChainField candidates={own ?? []} catalogs={catalogs} editable={editable} pending={pending}
-        onSave={async next => { await onWrite(next.length ? [...next] : undefined); }}
-        empty={<p className="pf-set-value">单独设置，没有模型。{emptyNote}</p>}
+        onSave={async next => { await onWrite(next.length ? [...next] : undefined); setExpanded(false); }}
+        empty={empty}
         addLabel={addLabel} removeTitle={removeTitle} onOpenConnections={onOpenConnections} />
     </SettingBlock>}
   </>;
+}
+
+/** A switch row whose label toggles it and whose help is described on the control. */
+function SwitchRow({ label, checked, disabled, help, onChange }: {
+  label: string; checked: boolean; disabled?: boolean; help?: string;
+  onChange?: (next: boolean) => void | false | Promise<void | false>;
+}) {
+  const id = useId();
+  const instant = useInstant(checked, onChange);
+  return <SettingRow label={label} htmlFor={id} help={help} error={instant.error}>
+    <span className="pf-inline-control pf-inline-instant">
+      <input id={id} className="pf-settings-switch" type="checkbox" role="switch" checked={instant.value}
+        disabled={disabled || !instant.enabled} onChange={event => instant.change(event.target.checked)} />
+      <InlineStatus phase={instant.phase} />
+    </span>
+  </SettingRow>;
+}
+
+/** A select row with an id for its label and help, saving on change with rollback on refusal. */
+function SelectRow({ label, value, options, disabled, help, onChange }: {
+  label: string; value: string; options: readonly { value: string; label: string; disabled?: boolean }[];
+  disabled?: boolean; help?: string; onChange?: (next: string) => void | false | Promise<void | false>;
+}) {
+  const id = useId();
+  const instant = useInstant(value, onChange);
+  const known = options.some(option => option.value === instant.value);
+  return <SettingRow label={label} htmlFor={id} help={help} error={instant.error}>
+    <select id={id} className="pf-set-select pf-projects-workflow-select" value={known ? instant.value : ''}
+      disabled={disabled || !instant.enabled} onChange={event => instant.change(event.target.value)}>
+      {!known && <option value="" disabled>{instant.value || '未配置'}</option>}
+      {options.map(option => <option key={option.value} value={option.value} disabled={option.disabled}>{option.label}</option>)}
+    </select>
+  </SettingRow>;
 }
 
 function paramProblem(value: string) {
@@ -194,8 +229,8 @@ function StepCard({ id, stepDef, laneParams, step, canManage, catalogs, saving, 
     await change({ params: Object.keys(next).length ? next : undefined });
   };
   const showModels = Boolean(stepDef && stepUsesSession?.(stepDef)) || step.models !== undefined;
+  const showHuman = stepDef?.run === 'tool:merge' || step.by !== undefined;
   return <SettingsSection title={`步骤 ${id}`} className="pf-project-step">
-    {!canManage && <p className="pf-set-value pf-project-readonly" role="note">{readOnlyNote}</p>}
     {showModels && <FollowChain label="模型" own={step.models} source={{ label: '主机默认链', ...(hostModels !== undefined ? { models: hostModels } : {}) }}
       catalogs={catalogs} editable={canManage} pending={saving}
       emptyNote="不会回退到主机默认链，步骤会直接使用 Pi 默认模型。"
@@ -203,20 +238,21 @@ function StepCard({ id, stepDef, laneParams, step, canManage, catalogs, saving, 
       onWrite={next => change({ models: next ? [...next] : undefined })} onOpenConnections={onOpenConnections} />}
     {names.map(name => {
       const laneDefault = Object.hasOwn(declared, name) ? declared[name] : undefined;
-      return <SettingRow key={name} label={<><code>{name}</code>{laneDefault !== undefined && <span className="pf-set-value">{laneDefault}</span>}</>}>
-        <InlineField label={name} layout="bare" value={Object.hasOwn(stored, name) ? stored[name] ?? '' : ''}
-          placeholder={laneDefault ?? ''} trim={false} validate={paramProblem}
-          onSave={canManage ? value => changeParam(name, value) : undefined} />
+      const hasStored = Object.hasOwn(stored, name);
+      const value = hasStored ? stored[name] ?? '' : '';
+      return <SettingRow key={name} label={<code>{name}</code>}>
+        <InlineField label={name} layout="bare" value={value}
+          placeholder={hasStored && value === '' ? '空值' : laneDefault ?? ''} trim={false} validate={paramProblem}
+          onSave={canManage ? next => changeParam(name, next) : undefined} />
+        {canManage && hasStored && <button type="button" className="pf-set-link" disabled={saving}
+          onClick={() => { void changeParam(name, '').catch(() => undefined); }}>删除</button>}
       </SettingRow>;
     })}
-    <SettingRow label="跳过这一步">
-      <InlineSwitch label="跳过这一步" layout="bare" checked={Boolean(step.skip)} disabled={!canManage}
-        onChange={canManage ? (async skip => change({ skip: skip || undefined, ...(skip ? { by: undefined } : {}) })) : undefined} />
-    </SettingRow>
-    <SettingRow label="人工合并">
-      <InlineSwitch label="人工合并" layout="bare" checked={step.by === 'human'} disabled={!canManage}
-        onChange={canManage ? (async human => change({ by: human ? 'human' : undefined, ...(human ? { skip: undefined } : {}) })) : undefined} />
-    </SettingRow>
+    <SwitchRow label="跳过这一步" checked={Boolean(step.skip)} disabled={!canManage}
+      onChange={canManage ? (async skip => change({ skip: skip || undefined, ...(skip ? { by: undefined } : {}) })) : undefined} />
+    {showHuman && <SwitchRow label="人工合并" help="与「跳过这一步」不能同时开；开启一个会关闭另一个。"
+      checked={step.by === 'human'} disabled={!canManage}
+      onChange={canManage ? (async human => change({ by: human ? 'human' : undefined, ...(human ? { skip: undefined } : {}) })) : undefined} />}
   </SettingsSection>;
 }
 
@@ -229,7 +265,7 @@ function UnavailableRow({ lane, step, canManage, saving, onRemove }: {
     <span>本机不可用：{label}</span>
     {canManage && <button type="button" className="pf-set-link" disabled={saving} onClick={() => setRemoving(true)}>删除</button>}
     {removing && <ConfirmDialog danger busy={saving} confirmLabel="删除" title={`删除 ${label} 的项目覆盖？`}
-      message={<p>删除后这个步骤使用项目或工作流的默认值。</p>}
+      message={<p>删除后这个步骤使用主机或工作流的默认值。</p>}
       onConfirm={() => { void onRemove().then(() => setRemoving(false), () => undefined); }}
       onCancel={() => setRemoving(false)} />}
   </li>;
@@ -304,10 +340,8 @@ function WorkflowsTab({ state, canManage, catalogs, hostModels, workspaces, work
   };
   return <PageBody>
     <SettingsSection title="工单执行工作流" id="workflows">
-      <SettingRow label="工单执行工作流" help="没指定工作流的工单用它。">
-        <InlineSelect label="工单执行工作流" layout="bare" value={stored ?? ''} options={defaultOptions}
-          onChange={canManage ? saveDefaultWorkflow : undefined} />
-      </SettingRow>
+      <SelectRow label="工单执行工作流" value={stored ?? ''} options={defaultOptions}
+        disabled={!canManage} help="没指定工作流的工单用它。" onChange={canManage ? saveDefaultWorkflow : undefined} />
     </SettingsSection>
     <SettingsSection title="步骤">
       {missingInitial && <SettingBlock><p className="pf-set-value pf-projects-workflow-missing" role="status">{missingInitial} 本机不可用</p></SettingBlock>}
@@ -327,7 +361,7 @@ function WorkflowsTab({ state, canManage, catalogs, hostModels, workspaces, work
         </SettingRow>
         {chosen && !chosen.header
           ? <SettingBlock><ErrorDetail className="pf-settings-error" role="alert">{chosen.error ?? '工作流不可读。'}</ErrorDetail></SettingBlock>
-          : chosen && (steps.length === 0 ? <SettingBlock><Empty>这个工作流没有步骤。</Empty></SettingBlock> : <SettingBlock>
+          : chosen && (steps.length === 0 ? <SettingBlock><Empty>这个工作流没有步骤。</Empty></SettingBlock> : <SettingBlock className="pf-project-graph">
             {renderLaneGraph
               ? renderLaneGraph({ steps, selected: selectedIndex >= 0 ? selectedIndex : undefined,
                 onSelect: index => { const step = steps[index]; if (step) setSelection({ lane: chosen.name, step: step.id }); } })
@@ -419,10 +453,9 @@ function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }
   const ticketSource: FollowSource = projectChain !== undefined ? { label: '项目管家链', models: projectChain } : hostSource;
   return <PageBody>
     <SettingsSection title="项目管家">
-      <SettingRow label="就绪工单自动开跑" help="有就绪工单时，管家自动启动它们。">
-        <InlineSwitch label="就绪工单自动开跑" layout="bare" checked={Boolean(butler.auto_run)} disabled={!canManage}
-          onChange={canManage ? (async checked => { await save({ auto_run: checked || undefined }); }) : undefined} />
-      </SettingRow>
+      <SwitchRow label="就绪工单自动开跑" help="有就绪工单时，管家自动启动它们。"
+        checked={Boolean(butler.auto_run)} disabled={!canManage}
+        onChange={canManage ? (async checked => { await save({ auto_run: checked || undefined }); }) : undefined} />
       <FollowChain label="模型" own={projectChain} source={hostSource} catalogs={catalogs} editable={canManage} pending={state.saving}
         emptyNote="不会回退到主机默认链，管家会直接使用 Pi 默认模型。"
         addLabel="添加项目管家模型" removeTitle="从项目管家模型链删除模型？"
@@ -434,10 +467,12 @@ function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }
         addLabel="添加票管家模型" removeTitle="从票管家模型链删除模型？"
         onWrite={next => save({ ticket: next ? { models: [...next] } : undefined })} onOpenConnections={onOpenConnections} />
     </SettingsSection>
-    <SettingsSection title="建票规则" help={canManage ? '管家按这些规则把发现建成工单。Enter 保存一条规则。' : readOnlyNote}>
-      {rules.map((rule, index) => <RuleEditor key={index} index={index} rule={rule} canManage={canManage} saving={state.saving}
-        onSave={async next => { await save({ file: rules.map((row, at) => at === index ? next : row) }); }}
-        onRemove={async () => { await save({ file: rules.filter((_, at) => at !== index) }); }} />)}
+    <SettingsSection title="建票规则" help="管家按这些规则把发现建成工单。Enter 保存一条规则。">
+      {rules.map((rule, index) => <SettingBlock key={index}>
+        <RuleEditor index={index} rule={rule} canManage={canManage} saving={state.saving}
+          onSave={async next => { await save({ file: rules.map((row, at) => at === index ? next : row) }); }}
+          onRemove={async () => { await save({ file: rules.filter((_, at) => at !== index) }); }} />
+      </SettingBlock>)}
       {!rules.length && <SettingBlock><Empty>暂无建票规则</Empty></SettingBlock>}
       {canManage && <SettingBlock><InlineAdd<RuleDraft> label="添加建票规则" groupLabel="添加建票规则" values={ruleDraft()}
         validate={draft => ruleProblem(draft)} disabled={state.saving}
@@ -451,7 +486,7 @@ function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }
 function MemoryList({ label, values, canManage, onSave }: {
   label: string; values: readonly string[] | undefined; canManage: boolean; onSave: (next: string[] | undefined) => Promise<void>;
 }) {
-  return <InlineField label={label} layout="bare" value={(values ?? []).join('\n')} multiline
+  return <InlineField label={label} layout="stack" value={(values ?? []).join('\n')} multiline
     placeholder="每行一个记忆类型" onSave={canManage ? (async text => {
       const lines = text.split('\n').map(row => row.trim()).filter(Boolean);
       await onSave(lines.length ? [...new Set(lines)] : undefined);
@@ -467,8 +502,8 @@ function MemoryTab({ state, canManage }: { state: ProjectSettingsState; canManag
   };
   return <PageBody>
     <SettingsSection title="记忆" help="管家与步骤记录或跳过这些记忆类型；每行一个。">
-      <SettingRow label="记忆记录"><MemoryList label="记忆记录" values={policy.record} canManage={canManage} onSave={record => save({ record })} /></SettingRow>
-      <SettingRow label="记忆跳过"><MemoryList label="记忆跳过" values={policy.skip} canManage={canManage} onSave={skip => save({ skip })} /></SettingRow>
+      <SettingBlock><MemoryList label="记忆记录" values={policy.record} canManage={canManage} onSave={record => save({ record })} /></SettingBlock>
+      <SettingBlock><MemoryList label="记忆跳过" values={policy.skip} canManage={canManage} onSave={skip => save({ skip })} /></SettingBlock>
     </SettingsSection>
   </PageBody>;
 }

@@ -11,7 +11,7 @@ import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineS
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
 import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, useDetailLevel, usePageTab } from '../kit/settings/ui.tsx';
-import { PageBody, SettingBlock, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
+import { PageBody, SettingBlock, SettingCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { PROJECT_READONLY_NOTE, projectTabs, ProjectSettingsTab, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
@@ -292,30 +292,22 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
   return <PageBody className="pf-project-page">
     <PageHead object title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
       description={project.description} />
-    <SettingRow label="AIHub"><span className="pf-set-value">{hub}</span></SettingRow>
-    <SettingRow label="我的角色"><span>{role}</span></SettingRow>
-    {!canManage && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
+    <SettingsCard>
+      <SettingRow label="AIHub"><span className="pf-set-value">{hub}</span></SettingRow>
+      <SettingRow label="我的角色"><span>{role}</span></SettingRow>
+    </SettingsCard>
+    {!project.canManage && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
     <PageTabs className="pf-projects-tabs" label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'overview'}>
       <SettingsSection title="运行" id="overview">
-        <SettingRow label="最大并发" help="同时运行的工单上限（1–1000）。">
-          <InlineField label="最大并发" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
-            placeholder={maxRunning === undefined ? '未知' : '默认 8'}
-            onSave={canManage ? async value => {
-              const next = Number(value);
-              if (!/^\d+$/.test(value) || next < 1 || next > 1000) throw new Error('最大并发须为 1–1000 的整数。');
-              if (next === maxRunning) return;
-              await onWrite({ action: 'max-running', profile: data.profile, project: project.name, maxRunning: next });
-            } : undefined}
-            validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '最大并发须为 1–1000 的整数。'} />
-        </SettingRow>
+        <MaxRunningRow value={maxRunning} editable={canManage} profile={data.profile} project={project.name} onWrite={onWrite} />
       </SettingsSection>
-      <SettingsSection title={`成员（${members.length}）`} help={!project.canManage && !issue
-        ? project.myRole ? `你是「${role}」成员，只能查看成员。` : '你不能管理此项目的成员。'
-        : '成员变动最多两分钟后同步到团队消息的联系人。'}>
+      <SettingsSection title={`成员（${members.length}）`} help="成员变动最多两分钟后同步到团队消息的联系人。">
         <SettingBlock>
+          {!project.canManage && !issue && <p className="pf-set-value pf-project-note" role="note">
+            {project.myRole ? `你是「${role}」成员，只能查看成员。` : '你不能管理此项目的成员。'}</p>}
           <ul className="pf-projects-members" aria-label="成员列表">
             {members.map(member => <MemberRow key={member.id} member={member} canManage={project.canManage}
               last={member.role === 'maintainer' && maintainers === 1}
@@ -345,6 +337,31 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
   </PageBody>;
 }
 
+/** 最大并发: a numeric field saved on Enter against the project write route. */
+function MaxRunningRow({ value, editable, onWrite, profile, project }: {
+  value: number | undefined; editable: boolean; onWrite: (input: ProjectWrite) => Promise<void>; profile: string; project: string;
+}) {
+  const id = useId();
+  const [draft, setDraft] = useState(value === undefined ? '' : String(value));
+  const [error, setError] = useState<string>();
+  useEffect(() => { setDraft(value === undefined ? '' : String(value)); }, [value]);
+  async function save() {
+    const next = Number(draft);
+    if (!/^\d+$/.test(draft) || next < 1 || next > 1000) { setError('最大并发须为 1–1000 的整数。'); return; }
+    setError(undefined);
+    if (next === value) return;
+    try { await onWrite({ action: 'max-running', profile, project, maxRunning: next }); }
+    catch (failure) { setError(errorText(failure)); }
+  }
+  return <SettingRow label="最大并发" htmlFor={id} help="同时运行的工单上限（1–1000）。" error={error}>
+    <input id={id} className="pf-set-input pf-set-number" inputMode="numeric" value={draft}
+      placeholder={value === undefined ? '未知' : '默认 8'} readOnly={!editable}
+      onChange={event => { setDraft(event.target.value); setError(undefined); }}
+      onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void save(); } }}
+      onBlur={() => { if (!error) setDraft(value === undefined ? '' : String(value)); }} />
+  </SettingRow>;
+}
+
 /**
  * 仓库: the project's task-repo inventory (AIHub projects.repos), cloned into each claimed work item as repos/<name>. A
  * manager adds one (with a description or not), changes an address or a description in place and deletes one after a
@@ -366,9 +383,9 @@ function RepoSection({ data, role, onWrite }: {
   const note = !project.canManage
     ? !issue && (project.myRole ? `你是「${role}」成员，只能查看仓库。` : '你不能管理此项目的仓库。')
     : reposBlock;
-  const help = note ?? '认领工单时用主机自己的 git 凭据克隆这些仓库，克隆到工单目录下的 repos/<仓库名>。';
-  return <SettingsSection title={`仓库（${repos.length}）`} help={help}>
+  return <SettingsSection title={`仓库（${repos.length}）`} help="认领工单时用主机自己的 git 凭据克隆这些仓库，克隆到工单目录下的 repos/<仓库名>。">
     <SettingBlock>
+      {note && <p className="pf-set-value pf-project-note" role="note">{note}</p>}
       <ul className="pf-projects-repos" aria-label="仓库列表">
         {/* Two repos of one name (AIHub checks nothing): the host tells them apart by the address shown, the key by the index. */}
         {repos.map((repo, index) => <RepoRow key={repos.findIndex(row => row.name === repo.name) === index ? repo.name : `${repo.name}#${index}`}

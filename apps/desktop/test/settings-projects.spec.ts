@@ -27,7 +27,7 @@ const member = (page: Page, name: string) => memberList(page).getByRole('listite
 const roleSelect = (page: Page, name: string) => member(page, name).getByRole('combobox', { name: `${name} 的角色`, exact: true });
 const membersSection = (page: Page) => detail(page).getByRole('region', { name: /^成员（\d+）/ });
 const reposSection = (page: Page) => detail(page).getByRole('region', { name: /^仓库（\d+）/ });
-/** A section's one help line (ui.tsx Help): a note under its head. */
+/** A section's 「?」 help button (S1 SettingRow/SettingsSection). */
 const sectionNote = (section: Locator) => section.locator('.pf-set-tip-button').first();
 const repoList = (page: Page) => reposSection(page).getByRole('list', { name: '仓库列表', exact: true });
 const repo = (page: Page, name: string) => repoList(page).getByRole('listitem', { name, exact: true });
@@ -117,7 +117,7 @@ test('a plain member reads the member list only: no role menus, no remove, no ad
   await openProjects(page);
   await projectRow(page, 'workbench').click();
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
-  await expect(sectionNote(membersSection(page))).toHaveAccessibleName('说明：你是「可写」成员，只能查看成员。');
+  await expect(membersSection(page).getByText('你是「可写」成员，只能查看成员。')).toBeVisible();
   await expect(member(page, '王五').locator('.pf-settings-badge')).toHaveText('维护者');
   await expect(member(page, '赵六').locator('.pf-settings-badge')).toHaveText('只读');
   await expect(memberList(page).getByRole('combobox')).toHaveCount(0);
@@ -383,7 +383,7 @@ test('a plain member reads the repos and their descriptions only; a name or addr
     repos: [{ name: 'workbench', url: 'git@git.example.test:team/workbench.git', description: '团队工作台' }] } });
   await projectRow(page, 'workbench').click();
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
-  await expect(sectionNote(reposSection(page))).toHaveAccessibleName('说明：你是「可写」成员，只能查看仓库。');
+  await expect(reposSection(page).getByText('你是「可写」成员，只能查看仓库。')).toBeVisible();
   await expect(repo(page, 'workbench')).toContainText('git@git.example.test:team/workbench.git');
   await expect(repo(page, 'workbench')).toContainText('团队工作台');
   await expect(repoList(page).getByRole('textbox')).toHaveCount(0);
@@ -395,7 +395,7 @@ test('a plain member reads the repos and their descriptions only; a name or addr
     repos: [{ name: 'polyforge', url: 'https://github.com/silgrid/polyforge.git ', description: '主干代码' }] } });
   await projectRow(page, 'polyforge').click();
   await expect(repo(page, 'polyforge')).toContainText('主干代码');
-  await expect(sectionNote(reposSection(page))).toHaveAccessibleName('说明：此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。');
+  await expect(reposSection(page).getByText('此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。')).toBeVisible();
   await reposSection(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('repo-unwritable.png') });
   await expect(repoList(page).getByRole('textbox')).toHaveCount(0);
@@ -456,7 +456,7 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
       description: '一段较长的仓库说明，'.repeat(12) },
   ] } });
   await projectRow(page, 'workbench').click();
-  await expect(sectionNote(reposSection(page))).toHaveAccessibleName('说明：你是「可写」成员，只能查看仓库。');
+  await expect(reposSection(page).getByText('你是「可写」成员，只能查看仓库。')).toBeVisible();
   await expectFits(page, 'read-only repos');
   await reposSection(page).scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('repos-390-readonly.png') });
@@ -547,6 +547,9 @@ test('overview maximum concurrency saves through the project write route', async
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/settings/projects') patches.push(request.postDataJSON());
   });
   const concurrency = detail(page).getByRole('textbox', { name: '最大并发', exact: true });
+  const describedBy = await concurrency.getAttribute('aria-describedby');
+  expect(describedBy).toBeTruthy();
+  await expect(page.locator(`[id="${describedBy}"]`)).toContainText('同时运行的工单上限');
   await expect(concurrency).toHaveValue('4');
   await concurrency.fill('6');
   await concurrency.press('Enter');
@@ -597,7 +600,7 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
   await expect(detail(page).getByRole('region', { name: /^步骤 / })).toHaveCount(1);
   await expect(build.getByRole('switch', { name: '跳过这一步', exact: true })).toBeChecked();
-  await expect(build.getByRole('switch', { name: '人工合并', exact: true })).not.toBeChecked();
+  await expect(build.getByRole('switch', { name: '人工合并', exact: true })).toHaveCount(0);
   await expect(build.getByLabel('mode', { exact: true })).toHaveValue('fast');
   // 管家: a structured rule form (no raw JSON field) writes the settings with expected_rev.
   await projectSettingsTabs(page).getByRole('tab', { name: '管家', exact: true }).click();
@@ -637,8 +640,9 @@ test('project workflows, butler rules and memory edit structured settings; 409 r
   // The reread shows the server's settings: nothing of the refused write was merged.
   const reread = detail(page).getByRole('region', { name: '步骤 work', exact: true });
   await expect(reread.locator('.pf-settings-candidates').getByRole('listitem')).toHaveCount(0);
-  const back = reread.getByRole('button', { name: '改回跟随', exact: true });
-  if (await back.count()) await back.click();
+  await expect(reread.getByText('还没选模型，现在仍跟随主机默认链。')).toBeVisible();
+  await expect(reread.getByRole('button', { name: '改回跟随', exact: true })).toBeVisible();
+  await reread.getByRole('button', { name: '改回跟随', exact: true }).click();
   await expect(reread.locator('[data-follow]')).toHaveText('跟随主机默认链');
   // The conflict left editing enabled: another add succeeds against the reread revision.
   await reread.getByRole('button', { name: '单独设置', exact: true }).click();
@@ -1005,6 +1009,102 @@ test('a stored empty chain says 单独设置，没有模型 and its consequence 
   await expect(build.getByRole('button', { name: '改回跟随', exact: true })).toBeVisible();
 });
 
+test('expanding an empty host default chain on a step adds a model and removing the last one returns to follow with the key deleted', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openEmptyStep(page, { tiers: [{ id: 'default', name: 'default', candidates: [] }] }, {});
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机默认链 · Pi 默认模型');
+  await build.getByRole('button', { name: '单独设置', exact: true }).click();
+  await expect(build.getByText('还没选模型，现在仍跟随主机默认链。')).toBeVisible();
+  await expect(build.getByText(/不会回退/)).toHaveCount(0);
+  await build.getByRole('button', { name: '添加步骤模型', exact: true }).click();
+  const add = build.getByRole('group', { name: '添加步骤模型', exact: true });
+  await add.getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await add.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    models: ['pi:fixture/swift'] } } } } }, expected_rev: 2 });
+  await build.getByRole('button', { name: /^删除 / }).click();
+  await page.getByRole('dialog', { name: '从步骤 build 删除模型？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: {}, expected_rev: 3 });
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机默认链 · Pi 默认模型');
+});
+
+test('expanding an unread host default chain on a step adds a model and removing the last one returns to follow with the key deleted', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openEmptyStep(page, {}, {});
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机默认链');
+  await build.getByRole('button', { name: '单独设置', exact: true }).click();
+  await expect(build.getByText('还没选模型，现在仍跟随主机默认链。')).toBeVisible();
+  await expect(build.getByText(/不会回退/)).toHaveCount(0);
+  await build.getByRole('button', { name: '添加步骤模型', exact: true }).click();
+  const add = build.getByRole('group', { name: '添加步骤模型', exact: true });
+  await add.getByRole('checkbox', { name: /^Fast Model/ }).check();
+  await add.getByRole('checkbox', { name: /^Fast Model/ }).press('Enter');
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { build: {
+    models: ['pi:fixture/swift'] } } } } }, expected_rev: 2 });
+  await build.getByRole('button', { name: /^删除 / }).click();
+  await page.getByRole('dialog', { name: '从步骤 build 删除模型？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: {}, expected_rev: 3 });
+  await expect(build.locator('[data-follow]')).toHaveText('跟随主机默认链');
+});
+
+test('an undeclared stored empty-string param shows 空值 and is deleted in one click', async ({ page }) => {
+  const puts = settingsPuts(page);
+  const build = await openEmptyStep(page, {}, { workflows: { develop: { step: { build: { params: { legacy: '' } } } } } });
+  const legacy = build.getByLabel('legacy', { exact: true });
+  await expect(legacy).toHaveValue('');
+  await expect(legacy).toHaveAttribute('placeholder', '空值');
+  await build.locator('.pf-set-row').filter({ hasText: 'legacy' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: {}, expected_rev: 2 });
+});
+
+test('人工合并 shows only on a merge step or when stored, and turning it off removes the key', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [
+    { id: 'build', run: 'session' }, { id: 'merge', run: 'tool:merge' }, { id: 'review', run: 'session' },
+  ])];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { workflows: { develop: { step: { review: { by: 'human' } } } } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const step = (id: string) => detail(page).getByRole('region', { name: `步骤 ${id}`, exact: true });
+  await expect(step('build').getByRole('switch', { name: '人工合并', exact: true })).toHaveCount(0);
+  await detail(page).getByRole('button', { name: '步骤 merge', exact: true }).click();
+  await expect(step('merge').getByRole('switch', { name: '人工合并', exact: true })).toBeVisible();
+  await detail(page).getByRole('button', { name: '步骤 review', exact: true }).click();
+  const reviewMerge = step('review').getByRole('switch', { name: '人工合并', exact: true });
+  await expect(reviewMerge).toBeChecked();
+  const described = await reviewMerge.getAttribute('aria-describedby');
+  expect(described).toBeTruthy();
+  await expect(page.locator(`[id="${described}"]`)).toContainText('不能同时开');
+  await reviewMerge.click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]!.settings).toEqual({});
+  await expect(step('review').getByRole('switch', { name: '人工合并', exact: true })).toHaveCount(0);
+});
+
+test('on a merge step 跳过这一步 and 人工合并 clear each other when turned on', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'merge', run: 'tool:merge' }])];
+  await openProjects(page, undefined, { workspaces: boundWork, lanes });
+  expect((await seedProject(page, { workflows: { develop: { step: { merge: { by: 'human' } } } } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  const puts = settingsPuts(page);
+  await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
+  const merge = detail(page).getByRole('region', { name: '步骤 merge', exact: true });
+  await merge.getByRole('switch', { name: '跳过这一步', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ settings: { workflows: { develop: { step: { merge: { skip: true } } } } }, expected_rev: 2 });
+  await expect(merge.getByRole('switch', { name: '人工合并', exact: true })).not.toBeChecked();
+  await merge.getByRole('switch', { name: '人工合并', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(2);
+  expect(puts[1]).toEqual({ settings: { workflows: { develop: { step: { merge: { by: 'human' } } } } }, expected_rev: 3 });
+  await expect(merge.getByRole('switch', { name: '跳过这一步', exact: true })).not.toBeChecked();
+});
+
 test('the model row shows only for session steps or steps with stored models, while params show for every step', async ({ page }) => {
   const lanes = [workflowLane('develop', 'factory', [
     { id: 'build', run: 'session' }, { id: 'publish', run: 'tool:publish' },
@@ -1017,7 +1117,7 @@ test('the model row shows only for session steps or steps with stored models, wh
   const step = (id: string) => detail(page).getByRole('region', { name: `步骤 ${id}`, exact: true });
   await expect(step('build').locator('[data-follow]')).toHaveText('跟随主机默认链');
   await expect(step('build').getByLabel('audit', { exact: true })).toHaveAttribute('placeholder', 'on');
-  await expect(step('build').getByText('on', { exact: true })).toBeVisible();
+  await expect(step('build').locator('.pf-set-row').filter({ hasText: 'audit' }).locator('.pf-set-row-label')).toHaveText('audit');
   await detail(page).getByRole('button', { name: '步骤 publish', exact: true }).click();
   await expect(step('publish').getByRole('button', { name: '改回跟随', exact: true })).toBeVisible();
   await expect(step('publish').getByLabel('audit', { exact: true })).toHaveCount(1);
@@ -1041,6 +1141,7 @@ test('step params follow lane declarations: stored undeclared values stay, clear
   const mode = build.getByLabel('mode', { exact: true });
   const legacy = build.getByLabel('legacy', { exact: true });
   await expect(audit).toHaveValue('');
+  await expect(audit).toHaveAttribute('placeholder', '空值');
   await expect(mode).toHaveValue('');
   await expect(mode).toHaveAttribute('placeholder', 'fast');
   await expect(legacy).toHaveValue('x');
@@ -1072,8 +1173,15 @@ test('project and ticket butlers follow the host default chain when their own la
   expect((await seedProject(page, {}, 2)).ok()).toBe(true);
   await pickProject(page, 'polyforge');
   await projectSettingsTabs(page).getByRole('tab', { name: '管家', exact: true }).click();
-  await expect(section(page, '项目管家').locator('[data-follow]')).toHaveText('跟随主机默认链 · Gateway Model · gateway-fixture');
+  const project = section(page, '项目管家');
+  await expect(project.locator('[data-follow]')).toHaveText('跟随主机默认链 · Gateway Model · gateway-fixture');
   await expect(section(page, '票管家').locator('[data-follow]')).toHaveText('跟随主机默认链 · Gateway Model · gateway-fixture');
+  const auto = project.getByRole('switch', { name: '就绪工单自动开跑', exact: true });
+  const described = await auto.getAttribute('aria-describedby');
+  expect(described).toBeTruthy();
+  await expect(page.locator(`[id="${described}"]`)).toContainText('有就绪工单时');
+  await project.getByText('就绪工单自动开跑', { exact: true }).click();
+  await expect(auto).toBeChecked();
 });
 
 test('a picked project is the only selected row; the AIHub row takes over when clicked or folded', async ({ page }, info) => {
@@ -1220,7 +1328,8 @@ test('a plain member reads default workflow and workflow overrides disabled, wit
   await expect(defaultSelect).toBeDisabled();
   const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
   await expect(build.getByRole('switch', { name: '跳过这一步', exact: true })).toBeDisabled();
-  await expect(build.getByText('只读：需要维护者（maintainer）权限才能修改项目设置。')).toBeVisible();
+  await expect(detail(page).locator('.pf-project-readonly')).toHaveCount(1);
+  await expect(detail(page).locator('.pf-project-readonly')).toHaveText('只读：需要维护者（maintainer）权限才能修改项目设置。');
   const unavailable = detail(page).getByRole('list', { name: '本机不可用的设置', exact: true });
   await expect(unavailable.getByRole('listitem')).toHaveCount(1);
   await expect(unavailable.getByRole('listitem', { name: '本机不可用：develop/ghost', exact: true })).toContainText('本机不可用：develop/ghost');
@@ -1241,6 +1350,9 @@ test('the default work order workflow select chooses and clears without touching
   await expectDefaultWorkflowControlFits(page);
   const select = detail(page).getByRole('combobox', { name: '工单执行工作流', exact: true });
   await expect(detail(page).getByRole('button', { name: '说明：没指定工作流的工单用它。', exact: true })).toBeVisible();
+  const described = await select.getAttribute('aria-describedby');
+  expect(described).toBeTruthy();
+  await expect(page.locator(`[id="${described}"]`)).toContainText('没指定工作流的工单用它');
   await expect(select.locator('option')).toHaveText(['默认（内置 develop）', 'develop · 已安装', 'epic · 已安装', 'demo · 本地']);
   await expect(select).toHaveValue('demo');
   await select.selectOption('');
@@ -1313,12 +1425,36 @@ test('the project tabs sit one step below the project facts, with before and aft
   const roleRow = detail(page).locator('.pf-set-row', { hasText: '我的角色' });
   const tabs = projectSettingsTabs(page);
   const [roleBox, tabBox] = await Promise.all([roleRow.boundingBox(), tabs.boundingBox()]);
-  expect(Math.round(tabBox!.y - (roleBox!.y + roleBox!.height))).toBe(16);
+  expect(Math.round(tabBox!.y - (roleBox!.y + roleBox!.height))).toBe(17);
   await settings(page).screenshot({ path: info.outputPath('project-spacing-after.png') });
   await tabs.evaluate(element => element.classList.remove('pf-projects-tabs'));
   const beforeBox = await tabs.boundingBox();
-  expect(Math.round(beforeBox!.y - (roleBox!.y + roleBox!.height))).toBe(0);
+  expect(Math.round(beforeBox!.y - (roleBox!.y + roleBox!.height))).toBe(1);
   await settings(page).screenshot({ path: info.outputPath('project-spacing-before.png') });
+});
+
+test('a plain member sees stored chains read-only: no 改回跟随 or delete buttons, and params read-only', async ({ page }) => {
+  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }], { audit: 'on' })];
+  const boundBench = { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['workbench'] }] }],
+    cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }], candidates: { default: [{ name: 'workbench' }] } };
+  await openProjects(page, undefined, { workspaces: boundBench, lanes });
+  expect((await page.request.post('/__fixture/projects', { data: { profile: 'default', project: 'workbench',
+    settings: { workflows: { develop: { step: { build: { params: { audit: 'off' } } } } },
+      butler: { project: { models: ['pi:fixture/swift'] } } }, settings_rev: 2, max_running: 4 } })).ok()).toBe(true);
+  await projectRow(page, 'workbench').click();
+  await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
+  await expect(detail(page).locator('.pf-project-readonly')).toHaveCount(1);
+  await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '管家', exact: true }).click();
+  const project = section(page, '项目管家');
+  await expect(project.locator('.pf-settings-candidates').getByRole('listitem')).toHaveCount(1);
+  await expect(project.getByRole('button', { name: '改回跟随', exact: true })).toHaveCount(0);
+  await expect(project.getByRole('button', { name: /^删除 / })).toHaveCount(0);
+  await expect(section(page, '票管家').getByRole('button', { name: '单独设置', exact: true })).toHaveCount(0);
+  await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '工作流', exact: true }).click();
+  const build = detail(page).getByRole('region', { name: '步骤 build', exact: true });
+  await expect(build.getByLabel('audit', { exact: true })).toHaveValue('off');
+  await expect(build.getByLabel('audit', { exact: true })).toHaveAttribute('readonly', '');
+  await expect(build.getByRole('button', { name: '单独设置', exact: true })).toHaveCount(0);
 });
 
 test('a plain member reads project settings disabled with a maintainer note; workspace binding jumps to the project page', async ({ page }) => {
@@ -1327,9 +1463,11 @@ test('a plain member reads project settings disabled with a maintainer note; wor
   await expect(detail(page).getByRole('heading', { name: 'workbench', exact: true })).toBeVisible();
   const concurrency = detail(page).getByRole('textbox', { name: '最大并发', exact: true });
   await expect(concurrency).toHaveAttribute('readonly', '');
-  await expect(detail(page).getByText('只读：需要维护者（maintainer）权限才能修改项目设置。').first()).toBeVisible();
+  await expect(detail(page).locator('.pf-project-readonly')).toHaveCount(1);
+  await expect(detail(page).locator('.pf-project-readonly')).toHaveText('只读：需要维护者（maintainer）权限才能修改项目设置。');
   await projectSettingsTabs(page, 'workbench').getByRole('tab', { name: '管家', exact: true }).click();
   await expect(section(page, '项目管家').getByRole('switch', { name: /就绪工单自动开跑/ })).toBeDisabled();
+  await expect(section(page, '项目管家').getByRole('button', { name: '单独设置', exact: true })).toHaveCount(0);
   await expect(section(page, '项目管家').getByRole('button', { name: '添加项目管家模型', exact: true })).toHaveCount(0);
   // 工作空间 › 项目绑定 › 项目设置 › opens this project's page.
   await goToSettings(page, '工作空间');
