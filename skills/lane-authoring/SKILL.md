@@ -42,6 +42,25 @@ description: 在 Polyforge 工作空间新建、复制、修改、校验或恢�
 - `exclusive: true`：同项目同时只跑一张；`branch: "epic/{seq}"` 指定子票分支模板。
 - `fits: {conf_paths: "docs_path"}`：给准备分析的适用范围。
 - `params: {audit: "on"}`：参数默认值都用字符串，派发时供 `PF_PARAM_*` 使用。
+- `done`：完成时必须有的东西，和 `steps` 并列，写法同下面的 `owes`，如
+  `done: [{handoff: verdict}, {evidence: plan-light}]`。票管家执行 `pf run decide --done` 时引擎逐项核对，
+  缺一项就拒绝；不写只查通用三项：没有步骤或工具在跑、收尾已登记、合入的是验证过的提交。
+  - 每一项都要有步骤在 `owes` 里写了它，否则保存和校验时报「没有步骤会产出它」。
+  - `file` 看文件在不在；`handoff` 看那一步最后一次 done 交接有没有这个字段，评审结论 `redo` 不算有；
+    `evidence` 要在最终提交上跑过并通过，同一项检查以最后一次为准。
+  - 只写每条正常路都会产出的东西。`unit-red`、`unit-green` 这类证据跑在中途的提交上，
+    不是最终代码，不要写进 `done`。
+
+顶层和步骤里写错的键会在保存和校验时报错，并列出可用的键。
+
+写了 `done` 就按四条路各走一遍，确认每一项到最后都有，有条件才走的步骤尤其要看：
+
+1. 正常：从第一步走到合入，每一项由哪一步产出。
+2. 返工：退回再来一轮后，产出它的步骤会不会重跑，证据是不是跑在新提交上。
+3. 失败：某一步失败、改走别的路时，还能不能产出。做不到就别写进 `done`，或让那条路也产出。
+4. 空批次：没有东西可做时，结论文件是否照写。
+
+哪条路缺哪一项，告诉用户，由他决定改步骤还是删掉这一项。
 
 可选的步骤字段：
 
@@ -79,6 +98,8 @@ pf step run --label unit-green --unit parser --expect pass -- npm test
 各仓 `heads[repo]` 的 `head` 和 `clean`、实际 `exit`、起止时间、
 日志位置 `artifacts/runs/<n>.log` 和 `sha256`。不要手写证据行。
 预期失败仍要看失败原因，不能把命令找不到当成测试先红。
+写进 `done` 的证据，每项检查带自己的 `--unit`，改对命令后用同一个 `--unit` 重跑，
+以最后一次为准；`plan-*` 只看计划里的命令，按目录和命令对应。
 
 交接用 `pf step handoff --status done --body @handoff.md`；
 做不到用 `fail`，需要决定用 `ask`。文件是非空 Markdown，可在开头用
@@ -112,7 +133,8 @@ verdict: redo
 - `pf run decide <票> --next review --expect build@1 --why "快检通过" --evidence <证据号>`
   是一条决定的形状。用实际步骤和轮次；写清证据和理由，决定会记到工单。
   返工用 `--rework <步骤>`，停票用 `--park --question '<一句话问题>'`（停票与提问是同一操作，工具把这句话作为唯一一条消息发到 owner 信箱），结束用 `--done` 或 `--fail`。
-  `--accept` 让等待管家的票进入 `awaiting: 'acceptance'` 待验收（此时只允许 done、rework、park、fail）；`--rework <步骤> --note '<缺什么>'` 的退回和给管家信箱发说明是同一操作。
+  先用 `pf run wrap` 登记收尾，再 `--done`：引擎核对通用三项和 `done`，没过就逐行列出缺什么，票的状态不变，补齐后再执行一次。
+  `done` 的缺项和「合入的提交没验证过」可以引用 owner 的正式答复放行；还有东西在跑、收尾没登记不能放行。
   `pf msg send --to owner` 只提问，不替代停票；停票等答复用 decide 的 `--park --question` 一步完成。引用放行原话用 `--per-owner <消息号>`。
 - 同步、发布、合入、收尾用 `pf run sync|publish|merge|wrap`，不是让步骤手工代做。
   工具步骤启动前会停掉醒着的步骤，先等在回复的步骤回完；需要时用 `pf run stop`
@@ -129,6 +151,7 @@ format: 1
 lane: develop
 summary: 实现并评审一张开发票，只合入验证过的提交。
 max_rework: 2
+done: [{handoff: verdict}, {file: artifacts/verify/report.md}, {evidence: plan-light}]
 steps:
   - id: build
     run: session
@@ -180,7 +203,7 @@ build → review → sync → verify → publish → merge，由票管家收尾�
 - publish：验证通过后用 pf run publish；若项目跳过合并则直接收尾。
 - merge：再核对 verify 与提交，用 pf run merge；人工模式等人合入再核实。
 - 收尾：不派会话。由票管家写 artifacts/wrap.md 与 artifacts/wrap/wrap.json，
-  用 pf run wrap 登记结果与跟进事项。
+  用 pf run wrap 登记结果与跟进事项，再用 pf run decide --done 完成。
 
 ## 何时问人
 红灯归因不清、验收有歧义、需要放宽检查或人工合入内容不符时，
@@ -238,6 +261,8 @@ pf workflows validate .polyforge/workflows/develop
 
 - `format: 2` → 当前需要 `format: 1`，按版本 1 的字段检查整份头。
 - `review` 的 `back: [draft]` 但没有 draft 步 → 改为已有的 `[build]` 或删掉箭头。
+- `max_reworks: 2` → 没有这个键，改成报错里列出的 `max_rework`。
+- `done: [{evidence: plan-full}]` 但没有步骤欠它 → 在产出它的步骤 `owes` 里写上，或删掉这一项。
 - `brief: steps/missing.md` → 补文件或改回正确相对路径，检查大小写。
 
 格式校验不读正文的含义，不证明顺序合理、返工可达或项目测试通过。
