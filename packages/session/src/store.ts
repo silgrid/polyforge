@@ -47,8 +47,8 @@ export type Session = {
   butler?: ButlerSessionKey;
   workflow?: WorkflowSessionKey;
 };
-/** A project or ticket butler session: its Cell and project, generation, ticket and handbook hash when bound. */
-export type ButlerSessionKey = { cell: string; project: string; generation: number; wi?: string; book?: string };
+/** A ticket butler session: its Cell, project and ticket, its generation, and its handbook hash when bound. */
+export type ButlerSessionKey = { cell: string; project: string; generation: number; wi: string; book?: string };
 export type { WorkflowSessionKey };
 export type SessionKind =
   | { kind: 'butler'; butler: ButlerSessionKey }
@@ -61,9 +61,9 @@ export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
   if (key === undefined) return false;
   const keys = Object.keys(key);
   if (keys.some(name => !['cell', 'project', 'generation', 'wi', 'book'].includes(name))) return false;
-  if (keys.length !== 3 + (key.wi !== undefined ? 1 : 0) + (key.book !== undefined ? 1 : 0)) return false;
+  if (keys.length !== 4 + (key.book !== undefined ? 1 : 0)) return false;
   return isProfile(key.cell) && isProject(key.project) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1 &&
-    (key.wi === undefined || (typeof key.wi === 'string' && workItemId.test(key.wi))) &&
+    typeof key.wi === 'string' && workItemId.test(key.wi) &&
     (key.book === undefined || (typeof key.book === 'string' && handbookHash.test(key.book)));
 };
 /** A workflow session's binding as meta.json keeps it: exactly its workspace root and copy id. */

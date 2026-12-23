@@ -177,7 +177,7 @@ test('a butler session offers none and starts nothing to say so', { timeout: 10_
   const dir = await mkdtemp(join(tmpdir(), 'station-butler-commands-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const store = new SessionStore(join(dir, 'state'));
-  const butler = store.create('pi', dir, undefined, { kind: 'butler', butler: { cell: 'main', project: 'demo', generation: 1 } });
+  const butler = store.create('pi', dir, undefined, { kind: 'butler', butler: { cell: 'main', project: 'demo', wi: 'wi_a', generation: 1 } });
   const host = new SessionHost(store, butler, adapter(), dir);
   assert.deepEqual(await host.commands(() => {}), { commands: [], unavailable: '工作流编辑会话和管家会话不提供扩展命令与技能。' });
   assert.equal(listed, 0);

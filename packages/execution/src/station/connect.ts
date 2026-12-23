@@ -23,6 +23,7 @@ import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import { projectDrivers } from './projects.ts';
 import { localRunFacts, ownerPaused, parkNote } from './card-facts.ts';
+import { refusalReason, ticketStarts } from './starts.ts';
 import { laneSessionPort } from '../workflow/lane-session.ts';
 
 const exec = promisify(execFile);
@@ -228,10 +229,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     };
     let record;
     try { record = await client.getProjectSettings(project); }
-    catch {
+    catch (cause) {
       // The transition keeps a project usable from its pending import until AIHub receives it.
       if (pending) return merge(importedProjectSettings(pending));
-      throw new PfError('DAEMON-414', settingsUnreadable);
+      throw new PfError('DAEMON-414', settingsUnreadable, undefined, { cause });
     }
     if ((record.settings_rev ?? 0) === 0 && pending) return merge(importedProjectSettings(pending));
     return merge(record.settings);
@@ -247,7 +248,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const headers = new Map<string, LaneHeader[]>();
   const mailState: MailState = { machines: [], nonAdmin: false };
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
-  const awaitingButler = new Map<string, { project: string; at: string; slug: string }>();
   // Push and close failures live in memory: after a restart the next retry failure records them again.
   const finishFailures = new Map<string, string>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
@@ -310,8 +310,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return repositories.map(r => r.name).filter(name => !isRepoClone(repoCloneDir(cwd, name))).sort();
   }
   function rejected(id: string, project: string, error: PfError, submittedAt: string) {
-    const reason = error.extra && JSON.parse(error.extra.text)?.reason;
-    const body = { code: error.code, error: error.detail, submitted_at: submittedAt, reason };
+    const body = { code: error.code, error: error.detail, submitted_at: submittedAt, reason: refusalReason(error) };
     const event = { at: new Date().toISOString(), kind: 'submit_rejected', work_item: id, body };
     const dir = join(cfg.dataDir, 'events');
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -341,14 +340,19 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const cwd = workspace(project);
     const missing = missingClones(cwd, repositories);
     await projects.ensure(project, cwd, cwd === checked ? config : await settings(project));
-    awaitingButler.set(id, { project, at, slug: submitted.slug });
+    starts.submit(id, { project, at, slug: submitted.slug });
     station.sources.submitted(hub, submitted.project, id);
     await projects.rowFor(project)?.driver.refresh();
-    const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
-    return { accepted: true, work_item_id: id, state: 'queued',
-      queued_reason: full ? 'waiting for a free execution slot' : 'awaiting project butler',
-      machine_id: machine, capsule_path: join(root, id), missing_repos: missing };
+    return { ...queuedReply(id), missing_repos: missing };
   }
+  const waitingForSlot = (wi: string) => slots.waitingJobs(hub).includes(wi);
+  function queuedReply(id: string) {
+    return { accepted: true, work_item_id: id, state: 'queued',
+      queued_reason: waitingForSlot(id) ? 'waiting for a free execution slot' : starts.reason(id) ?? 'starting on this host',
+      machine_id: machine, capsule_path: join(root, id) };
+  }
+  /** The page's retry of a ticket this host already claimed; undefined: a submit is what starts it. */
+  function retryClaimed(id: string) { return starts.retry(id) ? queuedReply(id) : undefined; }
   function admission(project?: string, continuing = false) {
     const refusal = paused() ?? c.execDisabledRefusal() ?? (continuing ? null : drainRefusal(c.core));
     if (refusal) throw refusal;
@@ -406,35 +410,30 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       }
     }
     station.sources.progress(hub, run.wi, { step: run.step, round: run.round, status: run.status });
+    // A closed ticket can unblock the next one.
+    if (run.status === 'done' || run.status === 'fail') void projects.rowFor(run.lane.project)?.driver.refresh();
   }
   const tools = runTools({ root, hub, guard, sessions, mailbox, snapshot: claims.snapshot, pin: claims.pin,
     log,
     memberFailed: failure => { bus.publish(topics.run(hub, failure.wi), 'member.failed', failure); },
-    bindTicket: (project, wi, binding) => projects.bindTicket(project, wi, binding),
-    resolveTicketProject: async wi => guard.list().find(run => run.wi === wi)?.lane.project ??
-      (await client.getWorkItem(wi).catch(() => undefined))?.project,
-    ticketStartFailed: ({ project, wi, error, code }) => {
-      if (!project) { log(`ticket.start_failed ${wi}: ${error}`); return; }
-      bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error, ...(code && { code }) });
-    },
     workspaceOf: project => { try { return workspace(project); } catch { return undefined; } },
     sessionHarness: id => sessions.store.sessions.get(id)?.harness,
     canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
     async claim(wi, signal) {
-      const submission = awaitingButler.get(wi);
       const claim = await claims.claim(wi, signal).catch(error => {
-        awaitingButler.delete(wi);
+        const submission = starts.submission(wi);
         const refusal = asPfError(error);
-        if (submission && refusal?.code === 'CORE-409') rejected(wi, submission.project, refusal, submission.at);
+        if (submission && refusal?.code === 'CORE-409' && refusalReason(error) !== 'CLAIM_HELD') rejected(wi, submission.project, refusal, submission.at);
         throw error;
       });
+      starts.claimed(wi);
       const missing = missingClones(workspace(claim.project), claim.repos);
       if (missing.length) log(`daemon: claim ${wi}: no local clone under .repo/ for repo(s) ${missing.join(', ')} — the claim clones fresh`);
       return claim;
     },
     progress, async cancel(wi) {
       await client.cancelWorkItem(wi);
-      awaitingButler.delete(wi);
+      starts.cancel(wi);
       // Cancel already revoked the session. The guard's fail decision is local.
       claims.forget(wi);
     },
@@ -458,7 +457,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     },
     attrs: async (wi, patch, previous) => {
       for (const [key, value] of Object.entries(patch)) await client.writeAttrs(wi, { key, value, if: previous });
-    }, followups: client, wrapping: markWrapping,
+    }, followups: client, wrapping: markWrapping, workItem: wi => client.getWorkItem(wi),
     async project(project) {
       const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
       return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
@@ -476,9 +475,15 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     finishFailures.delete(wi);
     await tools.call(principal, '/run/start', { wi }, signal);
   }
-  const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings);
+  const starts = ticketStarts({ root, claims, log, waitingForSlot, ticket: async wi => JSON.parse(String(await client.getWorkItemRaw(wi))),
+    open: (wi, signal) => tools.call({ kind: 'user' }, '/run/start', { wi }, AbortSignal.any([controller.signal, signal])),
+    admission: project => admission(project), stopping: () => controller.signal.aborted,
+    opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
+    changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); } });
+  const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings, { starts,
+    park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   guard.onChange(event => {
-    if (!('removed' in event)) awaitingButler.delete(event.wi);
+    if (!('removed' in event) && !returnedToDraft(event)) starts.drop(event.wi);
     projects.syncTicket(event);
     cleanupEndedTicket(mailbox, hub, event, log);
     station.recheckTicket(hub, event.wi);
@@ -596,15 +601,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }
     for (const wi of pending) {
       if (guard.list().some(run => run.wi === wi)) continue;
-      void tools.call({ kind: 'user' }, '/run/start', { wi }, controller.signal).then(() => {
-        const run = guard.get(wi);
-        const driver = projects.rowFor(run.lane.project, run.wi)?.driver;
-        if (!driver || run.status !== 'active') return;
-        driver.watch(wi);
-        projects.rowFor(run.lane.project)?.driver.watch(wi);
-        // This asynchronous claim may have missed the project's startup snapshot.
-        if (run.awaiting === 'butler') bus.publish(`run/${hub}/${wi}`, 'run.recovered', { wi, seq: run.seq });
-      }).catch(error => log(errorText(error)));
+      const project = claims.projectOf(wi);
+      if (project === undefined) continue;
+      // Without its settings the project has no ticket butler to hand the run to; its program starts the ticket later.
+      const unread = await settings(project).then(() => undefined, errorText);
+      if (unread === undefined) starts.launch({ wi, project });
+      else starts.wait(wi, unread);
     }
     await manual.load();
     await catalogue();
@@ -671,7 +673,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       alignmentTimer = setInterval(() => {
         if (alignmentPending) return;
         alignmentPending = true;
-        void queued(align).catch(error => log(errorText(error))).finally(() => { alignmentPending = false; });
+        void queued(async () => { await align(); await projects.checkStuck(); }).catch(error => log(errorText(error))).finally(() => { alignmentPending = false; });
       }, ALIGNMENT_INTERVAL_MS);
       alignmentTimer.unref?.();
     }
@@ -710,36 +712,29 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       ...manual.list().map(row => ({ work_item_id: row.work_item_id, slug: row.slug, status: row.state === 'held' ? 'running' : row.state }))];
   }
   async function cardFacts(): Promise<LocalCardFacts> {
-    const projects = c.plan().projects();
-    const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: projects[0] ?? '' }).inbox('owner', { unread: true });
+    const mapped = c.plan().projects();
+    const questionRows = await mailbox.for({ kind: 'user' }, { hub, project: mapped[0] ?? '' }).inbox('owner', { unread: true });
     const questions = [...new Set(questionRows.flatMap(m => m.hub === hub && m.project !== undefined && m.ref?.wi ? [m.ref.wi] : []))];
     return {
       runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
         claimed: claims.sessionID(run.wi) !== undefined,
-        projectMapped: projects.includes(run.lane.project),
+        projectMapped: mapped.includes(run.lane.project),
+        butler: projects.rowFor(run.lane.project, run.wi)?.view(),
         ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
       })),
       manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
-      submitted: submittedJobs().map(job => ({ wi: job.work_item_id, project: job.project, slug: job.slug, waiting: job.waiting_for_slot })),
+      submitted: pendingStarts().map(({ at: _at, ...row }) => row),
       questions,
     };
   }
+  /** The tickets this host is to run and has not opened, less those a person holds by hand. */
+  function pendingStarts() {
+    const manually = new Set(manual.list().map(row => row.work_item_id));
+    return starts.list().filter(row => !manually.has(row.wi));
+  }
   function submittedJobs(): cli.SubmittedJob[] {
-    const excluded = new Set(statusJobs().map(row => row.work_item_id));
-    for (const run of guard.list()) if (!returnedToDraft(run)) excluded.add(run.wi);
-    for (const row of manual.list()) excluded.add(row.work_item_id);
-    const ready = new Set<string>();
-    for (const { driver } of projects.rows.values()) for (const wi of driver.snapshot().ready) ready.add(wi);
-    const staged = new Set(claims.pending());
-    const queued = new Set(slots.waitingJobs(hub));
-    const full = slots.snapshot().job >= slots.max('job') || held().length >= slots.hubMax(hub);
-    const out: cli.SubmittedJob[] = [];
-    for (const [wi, entry] of awaitingButler) {
-      if (excluded.has(wi)) continue;
-      if (!ready.has(wi) && !staged.has(wi) && !queued.has(wi)) continue;
-      out.push({ work_item_id: wi, slug: entry.slug, project: entry.project, submitted_at: entry.at, waiting_for_slot: full });
-    }
-    return out;
+    return pendingStarts().flatMap(row => row.at !== undefined && row.slug !== undefined
+      ? [{ work_item_id: row.wi, slug: row.slug, project: row.project, submitted_at: row.at, waiting_for_slot: row.waiting }] : []);
   }
   async function recheck() {
     let released = 0;
@@ -769,11 +764,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       }));
       return directoryExecution(run, hub, workspacePath, ledger, guard.members(run.wi));
     });
-    const butlerRows = [...projects.rows.values(), ...[...projects.tickets.values()].flatMap(tickets => [...tickets.values()])];
+    const butlerRows = [...projects.tickets.values()].flatMap(tickets => [...tickets.values()]);
     const butlers = butlerRows.map(row => {
       const view = row.view();
       return { cell: view.cell, project: view.project, generation: view.generation,
-        ...(view.wi !== undefined && { wi: view.wi }),
+        wi: view.wi,
         ...(view.sessionId && { session: view.sessionId }), state: view.state,
         ...(view.harness && { harness: view.harness }), ...(view.model && { model: view.model }),
         ...(view.cwd && { workspace: view.cwd }) };
@@ -781,13 +776,13 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return { cell: hub, mappings, executions, butlers };
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, submittedJobs, cardFacts, verify,
-    lanes, recover, reconcile, stop, workspace, machine, settings, directory, memberMailbox: memberMail,
+    starts, lanes, recover, reconcile, stop, workspace, machine, settings, directory, memberMailbox: memberMail,
     ownerAnswerRecorded(wi: string) {
       const run = guard.list().find(row => row.wi === wi);
       if (!run) return;
-      projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady(wi);
+      projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady();
     },
-    admission, mayAttach, submit, reclaim, released: checks.released,
+    admission, mayAttach, submit, retryClaimed, reclaim, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
       // The guard owns the lane budget, which can exceed the host timeout.
@@ -813,9 +808,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     pending() {
       const ids = new Set([...slots.waitingJobs(hub), ...claims.pending()]);
       // Only count submitted work still ready here, not tickets taken by another station.
-      if (awaitingButler.size) for (const { driver } of projects.rows.values()) {
-        for (const wi of driver.snapshot().ready) if (awaitingButler.has(wi)) ids.add(wi);
-      }
+      for (const { driver } of projects.rows.values()) for (const wi of driver.claimable()) if (starts.submission(wi)) ids.add(wi);
       return ids.size;
     },
     startQueries() { queries ??= queryLoop(client, machine, root, guard, controller.signal, log); },

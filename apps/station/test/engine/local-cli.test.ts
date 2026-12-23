@@ -31,7 +31,7 @@ test('real station host routes serve the local CLI directory and mailbox without
   const targetSession = await services.sessions.start(owner, { cwd: root, harness: 'pi' });
   const butlerSession = await services.sessions.start(owner, { cwd: root, harness: 'pi',
     profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture-token' } },
-    butler: { cell: 'default', project: 'fixture', generation: 2 } });
+    butler: { cell: 'default', project: 'fixture', wi: 'wi_2', generation: 2 } });
   const ticketButlerSession = await services.sessions.start(owner, { cwd: root, harness: 'pi',
     profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture-ticket-token' } },
     butler: { cell: 'default', project: 'fixture', generation: 1, wi: 'wi_1', book: 'a'.repeat(64) } });
@@ -40,9 +40,9 @@ test('real station host routes serve the local CLI directory and mailbox without
     { wi: 'wi_1', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: stepSession.id, step: 'work', round: 1, seq: 2 },
     { wi: 'wi_2', lane: { project: 'fixture' }, status: 'active', awaiting: 'session', session: targetSession.id, step: 'work', round: 1, seq: 2 },
   ];
-  const fixtureRows = new Map([['fixture', { view: () => ({ sessionId: butlerSession.id }) }]]);
-  const ticketRows = new Map([['wi_1', { view: () => ({ sessionId: ticketButlerSession.id }) }]]);
-  const membersOf = (wi: string) => ({ agents: { work: wi === 'wi_1' ? stepSession.id : targetSession.id }, butler: ticketButlerSession.id, woken: {} });
+  const fixtureRows = new Map([['fixture', {}]]);
+  const ticketRows = new Map([['wi_1', { view: () => ({ sessionId: ticketButlerSession.id }) }], ['wi_2', { view: () => ({ sessionId: butlerSession.id }) }]]);
+  const membersOf = (wi: string) => ({ agents: { work: wi === 'wi_1' ? stepSession.id : targetSession.id }, butler: wi === 'wi_1' ? ticketButlerSession.id : butlerSession.id, woken: {} });
   services.hubs.set('default', {
     machine: 'm-default',
     guard: { list: () => runs,
@@ -58,9 +58,9 @@ test('real station host routes serve the local CLI directory and mailbox without
         members: { agents: { work: stepSession.id }, butler: ticketButlerSession.id, woken: {} } },
       { cell: 'default', project: 'fixture', wi: 'wi_2', status: 'active', step: 'work', round: 1, session: targetSession.id,
         ledger: [{ seq: 1, change: { kind: 'run.opened' } }],
-        members: { agents: { work: targetSession.id }, butler: ticketButlerSession.id, woken: {} } },
+        members: { agents: { work: targetSession.id }, butler: butlerSession.id, woken: {} } },
     ], butlers: [
-      { cell: 'default', project: 'fixture', generation: 2, session: butlerSession.id, state: 'running', harness: 'pi' },
+      { cell: 'default', project: 'fixture', generation: 2, wi: 'wi_2', session: butlerSession.id, state: 'running', harness: 'pi' },
       { cell: 'default', project: 'fixture', generation: 1, wi: 'wi_1', session: ticketButlerSession.id, state: 'running', harness: 'pi' },
     ] }),
   } as never);
@@ -98,7 +98,8 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.ok(listed.some(row => row.address === `agent:${b.id}@localhost`));
   const butlers = await json(['agent', 'list', '--role', 'butler', '--project', 'fixture']) as unknown as
     { address: string; role: string; channel: string; scope: { wi?: string } }[];
-  assert.equal(butlers.filter(row => row.address === `agent:${butlerSession.id}@localhost` && row.channel === 'default').length, 1);
+  assert.equal(butlers.filter(row => row.address === `agent:${butlerSession.id}@localhost` && row.channel === 'wi:default/fixture/wi_2@1').length, 1);
+  assert.equal(butlers.some(row => row.channel === 'default'), false);
   const ticketButler = butlers.find(row => row.address === `agent:${ticketButlerSession.id}@localhost`);
   assert.equal(ticketButler?.role, 'butler');
   assert.equal(ticketButler?.channel, 'wi:default/fixture/wi_1@1');
@@ -163,14 +164,14 @@ test('real station host routes serve the local CLI directory and mailbox without
     body: Buffer.from(JSON.stringify({ to: `agent:${targetSession.id}@localhost`, text: 'stale' })) }, { kind: 'step', claims: staleClaims });
   assert.equal(staleByIdentity.status, 403);
 
-  const butlerToken = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: '', step: '', round: 0, spawnN: 2 });
+  const butlerToken = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: 'wi_2', step: '', round: 0, spawnN: 2 });
   const butlerEnv = { PF_ACTOR: 'butler', PF_BUTLER_TOKEN: butlerToken };
   const butlerSelf = await json(['agent', 'self'], butlerEnv) as unknown as { kind: string; role: string; address: string };
   assert.deepEqual([butlerSelf.kind, butlerSelf.role, butlerSelf.address], ['butler', 'butler', `agent:${butlerSession.id}@localhost`]);
   const butlerHuman = await pf(['msg', 'send', '--to', 'user:owner@localhost', '--text', 'no'], butlerEnv);
   assert.equal(butlerHuman.code, 1);
   assert.match(butlerHuman.stderr, /AUTH-403/);
-  const staleButler = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: '', step: '', round: 0, spawnN: 1 });
+  const staleButler = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: 'wi_2', step: '', round: 0, spawnN: 1 });
   const butlerStale = await pf(['--json', 'agent', 'self'], { PF_ACTOR: 'butler', PF_BUTLER_TOKEN: staleButler });
   assert.equal(butlerStale.code, 1);
   assert.match(butlerStale.stderr, /AUTH-403/);

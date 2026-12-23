@@ -4,7 +4,7 @@ import type {
   ToolArgs, ToolDiff, Workspace, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex,
 } from '../../index.ts';
 import { harnessFacts, type CandidateHarness } from '../../candidate.ts';
-import type { CardGroupValue, CardStatusValue, WorkItemDisplayStatus } from '../../card-status.ts';
+import type { CardGroupValue, CardRetry, CardStatusValue, WorkItemDisplayStatus } from '../../card-status.ts';
 
 export type Harness = CandidateHarness;
 type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
@@ -158,7 +158,7 @@ export type Connection = { key: string; address: string; claude: Availability;
   harnesses?: readonly HarnessInstallation[]; list: SessionList; device?: boolean };
 export type JobRow = {
   wi: string; slug: string; profile: string; status: string; project?: string; goal?: string; currentStep?: string;
-  /** A submitted ticket before its run: `taking` while the butler takes it, `waiting` without a free slot. */
+  /** A submitted ticket before its run: `taking` while the host takes it, `waiting` without a free slot. */
   submitted?: 'taking' | 'waiting';
   /** The in-flight dispatch's `<harness>:<model>[:<effort>]`. */
   model?: string;
@@ -169,7 +169,7 @@ export type JobRow = {
 export type CardRow = {
   key: string; wi?: string; taskId?: string; profile: string; workspace: string; project: string;
   slug?: string; goal?: string; status: CardStatusValue; group: CardGroupValue;
-  reason?: string; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage;
+  reason?: string; retry?: CardRetry; waiting?: 'taking' | 'waiting'; step?: string; model?: string; context?: ContextUsage;
 };
 /** A Cell or project whose card read failed. */
 export type CardFailure = { profile: string; project?: string; reason: string };

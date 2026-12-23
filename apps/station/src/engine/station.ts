@@ -8,7 +8,6 @@ import {
 } from '@polyforge/settings';
 import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/workspace';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, reinstallHub, WorkItemsCreatePath } from '@polyforge/hub/host';
-import { checkButlerReady } from '@polyforge/execution';
 import { errorText, PfError } from '@polyforge/kernel';
 import { CreateWorkItemRequest } from '@polyforge/hub';
 import { ANALYSIS_ROUTES, registerAnalysis, REVIEW_ROUTES, registerReview, ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '@polyforge/execution';
@@ -165,19 +164,14 @@ class Station implements EngineHost {
     try { input = decode(CreateWorkItemRequest, Buffer.from(req.body).toString()); }
     catch { throw new PfError('DAEMON-400', 'Invalid work item create body'); }
     if (actor.kind !== 'butler') {
-      if (input?.source === wistatus.SourceButler || input?.status === wistatus.StatusReady) throw new PfError('DAEMON-403', 'Ready filing requires a project butler');
+      if (input?.source === wistatus.SourceButler || input?.status === wistatus.StatusReady) throw new PfError('DAEMON-403', 'A ticket is filed as a draft and gets ready by its review and submit');
       return;
     }
     const { cell, project } = actor.claims;
     if (!project || input?.project !== project || input.source !== wistatus.SourceButler) throw new PfError('DAEMON-403', 'Expected the butler’s own project and source');
     const connection = this.#connection(this.#registry.resolve(cell));
-    const row = connection.projects.rows.get(project);
-    if (!row) throw new PfError('DAEMON-403', 'Project butler is not active');
-    if (input.status !== wistatus.StatusReady) return;
-    if (actor.claims.wi) throw new PfError('DAEMON-403', 'Ready filing requires a project butler');
-    const lane = input.bundle_name ?? '';
-    await checkButlerReady(connection.client, connection.machine, row.pair.workspace, project, lane, input.idempotency_key ?? '');
-    await row.source.lanes.read(lane);
+    if (!connection.projects.rows.has(project)) throw new PfError('DAEMON-403', 'Expected a mapped project');
+    if (input.status === wistatus.StatusReady) throw new PfError('DAEMON-403', 'A butler files drafts only');
   }
 
   /** A successful proxied write that made a ticket ready rechecks its project (or all mapped projects without one). */

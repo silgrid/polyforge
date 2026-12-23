@@ -2,7 +2,6 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { commit, save, world } from './world.ts';
 import type { GateWorkItem } from '@polyforge/contract/host';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
 
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Project', lane: 'project', steps: [{ id: 'finish', run: 'session', brief: 'step.md' }] };
 test('project operations distinguish active reds, settlement and the latest finished batch', async t => {
@@ -74,23 +73,20 @@ test('owner wrap can publish the final handoff after the done decision', async t
   await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'finish' });
   await tools.call(worker, '/step/handoff', { status: 'done', body: 'Final conclusion' });
   const { step, round } = w.guard.get(wi);
-  await tools.call(owner, '/run/decide', { wi, action: 'done', why: 'owner wrap', expect: { step, round } });
+  await w.guard.apply(wi, { kind: 'decision', action: 'done', why: 'owner wrap' }, { step, round });
   await w.guard.recover();
   const result = await tools.call(owner, '/run/wrap', { wi });
   assert.equal(result.conclusion, 'Final conclusion');
   assert.deepEqual(reports, [{ wrap_report: result }]);
 });
 
-test('wrap recognizes the last done handoff while awaiting acceptance without a wrap file', async t => {
+test('wrap recognizes the last done handoff before the done decision without a wrap file', async t => {
   const reports: unknown[] = [];
   const w = world(t, header, { attrs: async (_, patch) => { reports.push(patch); } });
   await w.start();
   const { tools, wi, owner, worker } = w;
   await tools.call(owner, '/agent/start', { role: 'step', wi, step: 'finish' });
   await tools.call(worker, '/step/handoff', { status: 'done', body: 'Acceptance evidence complete' });
-  const accepted = await tools.call(owner, '/run/decide',
-    { wi, action: 'accept', why: 'delivered', expect: w.guard.get(wi) });
-  assert.equal(accepted.run.awaiting, 'acceptance');
   const result = await tools.call(owner, '/run/wrap', { wi });
   assert.equal(result.summary, 'Acceptance evidence complete');
   assert.equal(result.conclusion, 'Acceptance evidence complete');
@@ -190,19 +186,4 @@ test('wrap reports follow-ups and claims a repeated one for an encoded check', a
   const result = await w.tools.call(w.owner, '/run/wrap', { wi: w.wi });
   assert.deepEqual(result.encode_checks, ['p#3']);
   assert.equal(reports.length, 1);
-});
-
-test('ticket-butler start losing the claim only logs and raises no ticket start failure event', async t => {
-  const failures: unknown[] = [], logs: string[] = [];
-  const w = world(t, header, {
-    resolveTicketProject: () => 'p',
-    ticketStartFailed: input => failures.push(input),
-    log: line => logs.push(line),
-    async claim() { throw new PfError('CORE-409', 'claim is held', new GoRawJSON(JSON.stringify({ reason: 'CLAIM_HELD' }))); },
-  });
-  assert.deepEqual(await w.tools.call(w.owner, '/agent/start', { role: 'ticket-butler', wi: 'W1' }), { state: 'queued' });
-  for (let i = 0; i < 20 && logs.length === 0; i++) await new Promise(resolve => setImmediate(resolve));
-  assert.equal(logs.length, 1);
-  assert.match(logs[0]!, /CORE-409\b.*claim is held/);
-  assert.deepEqual(failures, []);
 });

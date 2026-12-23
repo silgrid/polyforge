@@ -25,12 +25,12 @@ test('a question wins over leave-waiting but a finished run wins over the questi
   assert.deepEqual([state(history(started()), {}, { hasQuestion: true }), state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), {}, { hasQuestion: true })?.status],
     [{ status: 'awaiting_answer', group: 'waiting' }, 'wrapping']);
 });
-test('a manual pause, rework exhaustion, acceptance and executing runs map from the ledger', () => {
+test('a manual pause, rework exhaustion, an old accept and executing runs map from the ledger', () => {
   assert.deepEqual([state(history(started(), ended(), parked('owner 暂停'))),
     state(history(started(), ended(), { kind: 'decision', action: 'rework', target: 'build', why: '测试没过' })),
-    state(history(started(), ended(), { kind: 'decision', action: 'accept', why: '等验收' })), state(history(started()))],
+    state(history(started(), ended(), { kind: 'decision', action: 'accept', why: '送验' })), state(history(started()))],
   [{ status: 'paused', group: 'running' }, { status: 'awaiting_answer', group: 'waiting', reason: '返工次数已用完：测试没过' },
-    { status: 'awaiting_acceptance', group: 'running' }, { status: 'running', group: 'running' }]);
+    { status: 'running', group: 'running' }, { status: 'running', group: 'running' }]);
 });
 test('a resumed run that starts a step again is running, not still parked', () => {
   const h = history(started(), ended(), parked('engine: exit 1'), { kind: 'run.resumed' }, started('sess_2'));
@@ -41,11 +41,21 @@ test('engine, environment and unmapped parks are 出错搁置 with their reason'
     state(history(started(), ended(), parked('step failed')), { projectMapped: false })],
   [{ status: 'parked', group: 'waiting', reason: 'engine: exit 1' }, { status: 'parked', group: 'waiting', reason: 'env: missing token' },
     { status: 'parked', group: 'waiting', reason: '项目 p 在这台机器上没有对应的工作空间' }]);
+  // The host asks its question after this park, so the claim has to stay for the answer.
+  assert.deepEqual(state(history(started(), ended('sess_1', 'exit_other'), parked('stuck: 没有进展'))), { status: 'awaiting_answer', group: 'waiting' });
+});
+test('a ticket butler that is down shows why, whatever its run waits for', () => {
+  const h = history(started());
+  const facts = (butler: { state: string; reason?: string }) => localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, butler });
+  assert.deepEqual(facts({ state: 'no-model', reason: '没有模型' }).butler, { state: 'no-model', reason: '没有模型' });
+  assert.deepEqual(deriveCardStatus({ run: facts({ state: 'stopped', reason: '拉不起来' }) }),
+    { status: 'parked', group: 'waiting', reason: '票管家没起来：拉不起来', retry: 'butler' });
+  for (const state of ['starting', 'restarting', 'running']) assert.equal(deriveCardStatus({ run: facts({ state }) })?.status, 'running');
 });
 test('returned-to-draft and finished old runs make no card, and the last rows fill from host facts', () => {
   assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' }), undefined);
   assert.equal(state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), { claimed: false }), undefined);
-  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: true }),
+  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: {} }),
     deriveCardStatus({ aiStatus: 'needs_owner', hasWorkflow: true }), deriveCardStatus({ aiStatus: 'parked' })],
   [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queued' },
     { status: 'awaiting_analysis', group: 'waiting' }, { status: 'parked', group: 'waiting' }]);

@@ -132,7 +132,7 @@ test('directoryExecution carries the member file and cleanupEndedTicket expires 
   assert.deepEqual(calls, [['demo', 'w'], ['demo', 'w']]);
 });
 
-test('ticketPreface includes the address book only for the ticket butler', async t => {
+test('ticketPreface puts the address book after the handbooks', async t => {
   const root = mkdtempSync(join(tmpdir(), 'exec-preface-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const guard = makeGuard(root);
@@ -142,12 +142,10 @@ test('ticketPreface includes the address book only for the ticket butler', async
   writeFileSync(join(laneDir, 'alpha.md'), '# Review：独立判断\n');
   writeFileSync(join(laneDir, 'beta.md'), 'beta body\n');
   const members = guard.members('w');
-  const preface = ticketPreface({ handbooks: '通用手册', context: 'cli context', ticket: true, guard, root, wi: 'w' });
-  for (const part of ['通用手册', 'cli context', '## 地址簿', canonicalAgentAddress(members.agents.alpha!), canonicalAgentAddress(members.butler)]) {
+  const preface = ticketPreface({ handbooks: '通用手册', guard, root, wi: 'w' });
+  for (const part of ['通用手册\n\n## 地址簿', canonicalAgentAddress(members.agents.alpha!), canonicalAgentAddress(members.butler)]) {
     assert.ok(preface.includes(part), `missing ${part}`);
   }
-  const projectPreface = ticketPreface({ handbooks: '通用手册', context: 'cli context', ticket: false, guard, root });
-  assert.equal(projectPreface, '通用手册\n\ncli context');
 });
 
 test('projectOfMember maps fixed step, ticket butler and woken session ids to their project', async t => {

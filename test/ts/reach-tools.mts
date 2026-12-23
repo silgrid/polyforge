@@ -18,7 +18,7 @@ export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'ma
       ],
     }, {
       project: async () => ({ branch: 'main', items: [], repos: [] }),
-      async attrs(_, patch) { Object.assign(attrs, patch); },
+      async attrs(_, patch) { Object.assign(attrs, patch); }, workItem: async () => ({ attrs }),
       forge: {
         async inspect() { return {}; }, async publish() { return 'pr'; }, async merge({ head }) { return head; },
         async record() {}, async clean() {},
@@ -76,10 +76,10 @@ export async function reachTools(ports: Required<Pick<ScenarioPorts, 'bus' | 'ma
     await run('sync');
     await run('publish');
     await run('merge');
-    await run('decide', '--done', '--why', 'landed', '--expect', `merge@${w.guard.get(w.wi).round}`);
     save(w.dir, 'artifacts/wrap.md', 'done');
     await run('wrap');
     assert.deepEqual(attrs.wrap_report, { summary: 'done', followups: [], encode_checks: [], conclusion: 'done' });
+    await run('decide', '--done', '--why', 'landed', '--expect', `merge@${w.guard.get(w.wi).round}`);
     for (const sub of ['landings', 'known-red', 'release-object']) await cli('run', sub);
     assert.deepEqual([...seen].sort(), tools.paths.toSorted());
     return face;

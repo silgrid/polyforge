@@ -33,24 +33,3 @@ test('the owner sees decisions with evidence and opens the step session by sessi
   await page.getByRole('button', { name: '看会话', exact: true }).click();
   await expect(page.getByRole('region', { name: '步骤记录' })).toContainText('检查结果');
 });
-
-test('the run view names acceptance and an acceptance rejection', async ({ page }) => {
-  await page.setContent('<main></main>');
-  await page.addScriptTag({ content: bundle(`
-    import { RunView } from '@polyforge/ui/execution';
-    const labels = ${labels};
-    const header = { format: 1, lane: 'demo', summary: '演示', steps: [{ id: 'build', run: 'session' }] };
-    const opened = { seq: 1, at: '2026-12-23T10:00:00Z', change: { kind: 'run.opened', lane: { project: 'demo', header }, settings: {} } };
-    root.render(<>
-      <RunView hub="default" project="demo" wi="demo-1" labels={labels} renderStep={() => null}
-        snapshot={{ run: { wi: 'demo-1', step: '', round: 2, status: 'active', awaiting: 'acceptance' }, header,
-          ledger: [opened, { seq: 2, at: '2026-12-23T10:01:00Z', change: { kind: 'decision', action: 'accept', why: '交付完成' } }] }} />
-      <RunView hub="default" project="demo" wi="demo-2" labels={labels} renderStep={() => null}
-        snapshot={{ run: { wi: 'demo-2', step: 'build', round: 3, status: 'active', awaiting: 'butler' }, header,
-          ledger: [opened, { seq: 2, at: '2026-12-23T10:01:00Z', change: { kind: 'decision', action: 'accept', why: '交付完成' } },
-            { seq: 3, at: '2026-12-23T10:02:00Z', change: { kind: 'decision', action: 'rework', target: 'build', why: '缺证据' } }] }} />
-    </>);
-  `) });
-  await expect(page.getByText('待验收', { exact: true })).toBeVisible();
-  await expect(page.getByText('验收不过：缺证据', { exact: true })).toBeVisible();
-});

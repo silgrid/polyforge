@@ -1,6 +1,8 @@
 // Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -19,6 +21,7 @@ import { stubScope } from '../data-routes.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
+import { butlerAddress } from '@polyforge/messaging';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -121,8 +124,8 @@ interface World {
   call(method: string, path: string, id: Identity, body?: string): Promise<{ status: number; headers: Record<string, string>; text: string; json(): any }>;
 }
 
-async function world(start = true, server = 'http://127.0.0.1:9', alphaServer = 'http://127.0.0.1:8'): Promise<World & { remoteBase: string }> {
-  const dir = await mkdtemp(join(tmpdir(), 'pf-routes-'));
+async function world(start = true, server = 'http://127.0.0.1:9', alphaServer = 'http://127.0.0.1:8', kept?: string): Promise<World & { remoteBase: string }> {
+  const dir = kept ?? await mkdtemp(join(tmpdir(), 'pf-routes-'));
   const home = join(dir, 'home');
   const conf = join(dir, 'conf');
   const workspace = join(dir, 'ws');
@@ -132,10 +135,10 @@ async function world(start = true, server = 'http://127.0.0.1:9', alphaServer = 
   await mkdir(conf, { recursive: true });
   await mkdir(workspace, { recursive: true });
   const file = configFile(join(conf, 'config.toml'));
-  for (const [hub, url] of [['default', server], ['alpha', alphaServer]] as const) {
+  if (!kept) for (const [hub, url] of [['default', server], ['alpha', alphaServer]] as const) {
     await file.update({ hub }, { server: url, api_key: `k-${hub}` }, file.read({ hub }));
   }
-  await file.update({ workspace }, { name: 'ws', project: { p: { hub: 'default' } } }, file.read({ workspace }));
+  if (!kept) await file.update({ workspace }, { name: 'ws', project: { p: { hub: 'default' } } }, file.read({ workspace }));
   const env = { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const launch = parseEngineArgs([
     '--socket', join(dir, 'd.sock'), '--data-dir', join(dir, 'data'), '--config', join(conf, 'config.toml'), '--server', server,
@@ -267,6 +270,7 @@ test('cards read real status jobs for running and owner-paused workflow runs', T
   });
   const w = await world(true, hub.url);
   t.after(() => dispose(w));
+  w.services.available = async () => true;
   const c = w.services.hub('default');
   const header = { lane: 'demo', steps: [{ id: 'build', run: 'session' }] };
   const opened = await c.guard.open('wi_running', { project: 'p', slug: 'p#1', header }, {});
@@ -366,104 +370,299 @@ test('ready through the proxy without a project checks every mapped project of t
   assert.deepEqual([...refreshed.values()], [1, 1]);
 });
 
-test('submitted ticket card stays one row through claim and run open, with waiting and stale checks', T, async t => {
-  const tickets: Record<string, any> = {};
-  const make = (id: string, slug: string) => ({ id, slug, seq: 1, project: 'p', project_id: 'p', goal: 'g', content: '', status: 'ready',
-    priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-    bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null });
-  tickets.wi_ticket = make('wi_ticket', 'p#1');
-  tickets.wi_cancel = make('wi_cancel', 'p#2');
-  const hub = await recordingHub(t, ({ uri, body }) => {
+/** An AIHub with ready tickets that this host may claim; `claim` answers the claim door. */
+async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], settings: () => Record<string, unknown> | undefined = () => ({})) {
+  const tickets: Record<string, any> = Object.fromEntries(ids.map((id, index) => [id, { id, slug: `p#${index + 1}`, seq: index + 1, project: 'p', project_id: 'p',
+    goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
+    bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
+  const state = { tickets, claims: [] as string[], blocked: new Set<string>(), repos: [] as { name: string; url: string }[],
+    claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>) };
+  const hub = await recordingHub(t, async ({ uri, body }) => {
     const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
-    if (uri.includes('/ready-queue')) return json({ view: 'items', items: Object.values(tickets).filter(row => row.status === 'ready') });
+    if (uri.includes('/ready-queue')) {
+      await state.queue?.();
+      return json({ view: 'items', items: Object.values(tickets).filter(row => row.status === 'ready' && !state.blocked.has(row.id)) });
+    }
     if (uri.includes('/work-items/summary')) {
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
       const items = Object.values(tickets).filter(row => row.status === status).map(({ content: _c, attrs: _a, ...row }) => row);
       return json({ items, total: items.length, next_cursor: '' });
     }
     if (uri.endsWith('/session-claim') || uri.endsWith('/claim')) {
+      const refusal = state.claim?.();
+      if (refusal) return json({ code: refusal.code, detail: refusal.reason ?? 'refused', extra: { reason: refusal.reason } }, refusal.status);
       const id = Object.keys(tickets).find(wi => uri.includes(wi))!;
-      const req = body.length ? JSON.parse(body.toString()) : {};
+      const req = JSON.parse(body.toString());
+      state.claims.push(req.session_id);
       tickets[id].status = 'running';
-      return json({ claim: { repos: [] }, work_item: { ...tickets[id], lane_pin: req.lane_pin } });
+      return json({ claim: { repos: state.repos }, work_item: { ...tickets[id], lane_pin: req.lane_pin } });
     }
     if (/\/work-items\/wi_/.test(uri)) {
-      const id = Object.keys(tickets).find(wi => uri.includes(wi));
-      return id ? json(tickets[id]) : json({ code: 'CORE-404', detail: 'missing' }, 404);
+      const row = tickets[Object.keys(tickets).find(wi => uri.includes(wi)) ?? ''];
+      return row ? json({ ...row, ...(state.blocked.has(row.id) && { waiting_for: [{ slug: 'p#9' }] }) }) : json({ code: 'CORE-404', detail: 'missing' }, 404);
     }
     if (uri.includes('/work-items')) {
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
       const items = Object.values(tickets).filter(row => !status || row.status === status);
       return json({ items, total: items.length, next_cursor: '' });
     }
-    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
+    if (/^\/api\/v1\/projects\/p$/.test(uri)) {
+      const value = settings();
+      return value ? json({ id: 'p', name: 'p', status: 'active', settings: value, settings_rev: 1 }) : json({ code: 'CORE-503', detail: 'down' }, 503);
+    }
     return json({ items: [], total: 0, next_cursor: '', machines: [] });
   });
-  const w = await world(true, hub.url);
+  return { ...state, state, url: hub.url };
+}
+/** The capsules' own remote repositories, which AIHub serves. */
+function remotes(dir: string, tickets: Record<string, unknown>) {
+  for (const wi of Object.keys(tickets)) execFileSync('git', ['init', '-q', '--bare', '-b', 'main', join(dir, 'remote', `${wi}.git`)]);
+}
+async function ticketWorld(t: Parameters<typeof recordingHub>[0], { url, tickets }: Awaited<ReturnType<typeof ticketHub>>, kept?: string) {
+  const w = await world(true, url, undefined, kept);
+  if (!kept) remotes(w.dir, tickets);
   t.after(() => dispose(w));
+  w.services.available = async () => true;
   const c = w.services.hub('default') as Connection;
   const { ws, items } = await cardItems(t, w);
-  const cards = async () => {
+  const card = async (wi: string) => {
     const res = await items.raw('/api/polyforge/cards');
     assert.equal(res.status, 200, JSON.stringify(res.body));
-    return res.body.cards;
+    const rows = res.body.cards.filter((entry: any) => entry.wi === wi);
+    assert.ok(rows.length <= 1, 'one row a ticket');
+    return rows[0];
   };
-  const card = (wi: string, slug: string, status: string, group: string, extra: Record<string, unknown> = {}) => ({
-    key: `wi:default:${wi}`, wi, profile: 'default', workspace: ws, project: 'p', slug, status, group, ...extra,
-  });
-  assert.equal((await c.submit('wi_ticket')).accepted, true);
-  assert.deepEqual(await cards(), [card('wi_ticket', 'p#1', 'queued', 'queued', { goal: 'g', waiting: 'taking' })]);
-  const slots = w.services.slots, max = slots.max('job');
+  const refresh = () => c.projects.rowFor('p')!.driver.refresh();
+  const opened = (wi: string) => t.waitFor(() => assert.ok(c.guard.list().some(run => run.wi === wi && run.status === 'active'), c.starts.failure(wi) ?? c.starts.reason(wi) ?? 'still starting'), { timeout: 10_000 });
+  return { w, c, ws, items, card, refresh, opened };
+}
+
+test('a submitted ticket is claimed and opened by the host: one card through the wait for a slot, the claim and the run', T, async t => {
+  const hub = await ticketHub(t, ['wi_ticket', 'wi_cancel']);
+  const { w, c, ws, card, refresh, opened } = await ticketWorld(t, hub);
+  const { slots } = w.services, max = slots.max('job');
+  const base = { key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1', goal: 'g' };
   slots.setMax('job', 0);
-  assert.deepEqual(await cards(), [card('wi_ticket', 'p#1', 'queued', 'queued', { goal: 'g', waiting: 'waiting' })]);
+  assert.equal((await c.submit('wi_ticket')).queued_reason, 'waiting for a free execution slot');
+  assert.deepEqual(await card('wi_ticket'), { ...base, status: 'queued', group: 'queued', waiting: 'waiting' });
+  await c.submit('wi_cancel');
+  hub.tickets.wi_cancel.status = 'canceled';
+  await refresh();
+  assert.equal(await card('wi_cancel'), undefined);
   slots.setMax('job', max);
-  assert.equal((await c.claims.claim('wi_ticket')).project, 'p');
-  assert.deepEqual(await cards(), [card('wi_ticket', 'p#1', 'queued', 'queued', { goal: 'g', waiting: 'taking' })]);
-  await c.guard.open('wi_ticket', { project: 'p', slug: 'p#1',
-    header: { lane: 'integrate', steps: [{ id: 'work', run: 'session' }] } }, {});
-  assert.deepEqual(await cards(), [card('wi_ticket', 'p#1', 'running', 'running', { goal: 'g' })]);
-  assert.equal((await c.submit('wi_cancel')).accepted, true);
-  assert.ok((await cards()).some((entry: any) => entry.wi === 'wi_cancel' && entry.waiting === 'taking'));
-  tickets.wi_cancel.status = 'canceled';
-  await c.projects.rowFor('p')!.driver.refresh();
-  assert.deepEqual((await cards()).map((entry: any) => entry.wi), ['wi_ticket']);
+  await opened('wi_ticket');
+  assert.deepEqual(await card('wi_ticket'), { ...base, status: 'running', group: 'running' });
+  assert.deepEqual([new Set(hub.claims).size, c.starts.list(), c.claims.pending()], [1, [], []]);
 });
 
-test('submitted card survives an early cards read and keeps a rejected claim event', T, async t => {
-  let queueCalls = 0, holdAt = 0, held: (() => void) | undefined, release: (() => void) | undefined;
-  const item: Record<string, any> = { id: 'wi_race', slug: 'p#1', seq: 1, project: 'p', project_id: 'p', goal: 'g', content: '', status: 'needs_owner',
-    priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
-    bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null };
-  const hub = await recordingHub(t, async ({ uri }) => {
-    const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
-    if (uri.includes('/ready-queue')) {
-      queueCalls++;
-      if (queueCalls === holdAt) { held?.(); await new Promise<void>(resolve => { release = resolve; }); }
-      return json({ view: 'items', items: item.status === 'ready' ? [item] : [] });
-    }
-    if (uri.endsWith('/session-claim') || uri.endsWith('/claim')) return json({ code: 'CORE-409', detail: 'taken', extra: { reason: 'CLAIM_HELD' } }, 409);
-    if (/\/work-items\/wi_/.test(uri)) return json(item);
-    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
-    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
-    return json({ items: [], total: 0, next_cursor: '', machines: [] });
-  });
-  const w = await world(true, hub.url);
-  t.after(() => dispose(w));
-  const c = w.services.hub('default') as Connection;
-  const { ws, items } = await cardItems(t, w);
-  const cards = async () => (await items.raw('/api/polyforge/cards')).body.cards;
-  item.status = 'ready';
-  holdAt = queueCalls + 2;
-  const blocked = new Promise<void>(resolve => { held = resolve; });
+test('a submission survives a host that stops before its claim and starts once, without another submit', T, async t => {
+  const hub = await ticketHub(t, ['wi_ticket']);
+  const first = await world(true, hub.url);
+  remotes(first.dir, hub.tickets);
+  first.services.slots.setMax('job', 0);
+  await (first.services.hub('default') as Connection).submit('wi_ticket');
+  await first.engine.shutdown('test');
+  assert.deepEqual(hub.claims, []);
+  const { opened } = await ticketWorld(t, hub, first.dir);
+  await opened('wi_ticket');
+  assert.equal(new Set(hub.claims).size, 1);
+});
+
+test('a held claim or an unreachable AIHub keeps the place with its reason; a refusal ends it, and one retry starts it', T, async t => {
+  const hub = await ticketHub(t, ['wi_race']);
+  const { w, c, card, refresh, opened } = await ticketWorld(t, hub);
+  let release = () => {};
+  const read = new Promise<void>(resolve => { hub.state.queue = async () => {
+    if (!c.starts.submission('wi_race')) return;
+    hub.state.queue = undefined;
+    resolve();
+    await new Promise<void>(go => { release = go; });
+  }; });
+  hub.state.claim = () => ({ status: 409, code: 'CORE-409', reason: 'CLAIM_HELD' });
   const submitting = c.submit('wi_race');
-  await blocked;
-  assert.deepEqual(await cards(), []);
-  release?.();
-  assert.equal((await submitting).accepted, true);
-  assert.deepEqual(await cards(), [{ key: 'wi:default:wi_race', wi: 'wi_race', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
-    status: 'queued', group: 'queued', waiting: 'taking' }]);
-  await assert.rejects(c.tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_race' }));
-  assert.match(await readFile(join(c.root, '..', 'events', 'wi_race.jsonl'), 'utf8'), /"kind":"submit_rejected"/);
+  await read;
+  assert.equal((await card('wi_race')).status, 'queued', 'the card is there before the queue answers');
+  release();
+  await submitting;
+  await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CLAIM_HELD/));
+  hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'down' });
+  await refresh();
+  await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CORE-503/));
+  assert.deepEqual([(await card('wi_race')).status, c.starts.submission('wi_race')?.slug], ['queued', 'p#1']);
+  const events = join(c.root, '..', 'events', 'wi_race.jsonl');
+  await assert.rejects(readFile(events), /ENOENT/, 'neither is a rejected submit');
+  hub.state.claim = () => ({ status: 409, code: 'CORE-409', reason: 'DEPENDENCY_BLOCKED' });
+  await refresh();
+  await t.waitFor(async () => assert.equal((await card('wi_race')).status, 'parked'));
+  const failed = await card('wi_race');
+  assert.deepEqual([failed.group, failed.retry], ['waiting', 'submit']);
+  assert.match(failed.reason, /^没跑起来：.*DEPENDENCY_BLOCKED/);
+  assert.match(await readFile(events, 'utf8'), /"kind":"submit_rejected"/);
+  hub.state.claim = undefined;
+  await refresh();
+  assert.deepEqual(hub.claims, [], 'it waits for the retry');
+  assert.equal(w.services.hub('default').retryClaimed!('wi_race'), undefined, 'nothing is claimed here');
+  await c.submit('wi_race');
+  await opened('wi_race');
+  assert.equal(new Set(hub.claims).size, 1);
+});
+
+test('a clone that fails after the claim shows why and opens on a retry without a restart or a second claim; a paused host opens nothing', T, async t => {
+  const hub = await ticketHub(t, ['wi_clone']);
+  const { w, c, card, refresh, opened } = await ticketWorld(t, hub);
+  const remote = join(w.dir, 'app');
+  hub.repos.push({ name: 'app', url: remote });
+  await c.submit('wi_clone');
+  await t.waitFor(async () => assert.equal((await card('wi_clone')).status, 'parked'));
+  const failed = await card('wi_clone');
+  assert.match(failed.reason, /^没跑起来：/);
+  assert.deepEqual([failed.slug, failed.retry, hub.tickets.wi_clone.status], ['p#1', 'submit', 'running']);
+  await refresh();
+  assert.equal((await card('wi_clone')).status, 'parked');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd: remote, stdio: 'pipe' });
+  await mkdir(remote);
+  git('init', '-q', '-b', 'main');
+  git('commit', '-q', '--allow-empty', '-m', 'init');
+  w.services.slots.pause();
+  assert.throws(() => c.retryClaimed('wi_clone'), /Host is paused/);
+  assert.equal((await card('wi_clone')).status, 'parked');
+  w.services.slots.resume();
+  assert.deepEqual(c.retryClaimed('wi_clone'), { accepted: true, work_item_id: 'wi_clone', state: 'queued', queued_reason: 'starting on this host',
+    machine_id: 'm-routes', capsule_path: join(c.root, 'wi_clone') });
+  await opened('wi_clone');
+  assert.equal(new Set(hub.claims).size, 1);
+  assert.equal((await card('wi_clone')).status, 'running');
+  assert.equal(c.retryClaimed('wi_clone'), undefined);
+});
+
+test('a clone cut off by a host stop is made again after the restart, on the same claim', T, async t => {
+  const hub = await ticketHub(t, ['wi_clone']);
+  const first = await world(true, hub.url);
+  remotes(first.dir, hub.tickets);
+  const source = join(first.dir, 'app'), bare = join(first.dir, 'app.git');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd: first.dir, stdio: 'pipe' });
+  git('init', '-q', '-b', 'main', source);
+  git('-C', source, 'commit', '-q', '--allow-empty', '-m', 'init');
+  git('clone', '-q', '--bare', source, bare);
+  git('-C', bare, 'update-server-info');
+  let silent = true;
+  const asked = Promise.withResolvers<void>();
+  const server = http.createServer((req, res) => {
+    if (silent) { asked.resolve(); return; }
+    readFile(join(first.dir, req.url!.split('?')[0]!)).then(bytes => res.end(bytes), () => { res.statusCode = 404; res.end(); });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  hub.repos.push({ name: 'app', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/app.git` });
+  await (first.services.hub('default') as Connection).submit('wi_clone');
+  await asked.promise;
+  await first.engine.shutdown('test');
+  silent = false;
+  const { opened } = await ticketWorld(t, hub, first.dir);
+  await opened('wi_clone');
+  assert.equal(new Set(hub.claims).size, 1);
+});
+
+test('unreadable project settings leave a submitted and a claimed ticket queued with the reason; both open once they read', T, async t => {
+  let settings: Record<string, unknown> | undefined = {};
+  const hub = await ticketHub(t, ['wi_claimed', 'wi_sent'], () => settings);
+  const first = await world(true, hub.url);
+  remotes(first.dir, hub.tickets);
+  const c1 = first.services.hub('default') as Connection;
+  hub.repos.push({ name: 'app', url: join(first.dir, 'app') });
+  await c1.submit('wi_claimed');
+  await t.waitFor(() => assert.ok(c1.starts.failure('wi_claimed')));
+  first.services.slots.setMax('job', 0);
+  await c1.submit('wi_sent');
+  await first.engine.shutdown('test');
+  hub.repos.length = 0;
+  settings = { butler: { project: { models: ['pi:local/small'] } } };
+  const { c, card, opened } = await ticketWorld(t, hub, first.dir);
+  const reasons = async (reason: RegExp) => {
+    await c.reconcile();
+    for (const wi of ['wi_claimed', 'wi_sent']) {
+      const { status, reason: shown } = await card(wi);
+      assert.equal(status, 'queued', wi);
+      assert.match(shown, reason, wi);
+    }
+  };
+  await reasons(/settings\.butler\.project/);
+  settings = undefined;
+  await reasons(/项目设置读不到/);
+  assert.deepEqual(c.guard.list(), []);
+  settings = {};
+  await c.reconcile();
+  await opened('wi_claimed');
+  await opened('wi_sent');
+});
+
+test('a ticket back for a new plan whose claim reply was lost opens again by itself on the same claim', T, async t => {
+  const hub = await ticketHub(t, ['wi_plan']);
+  const { c, refresh, opened } = await ticketWorld(t, hub);
+  await c.submit('wi_plan');
+  await opened('wi_plan');
+  await c.guard.apply('wi_plan', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'collect' }, c.guard.get('wi_plan'));
+  await t.waitFor(() => assert.equal(c.claims.sessionID('wi_plan'), undefined));
+  hub.tickets.wi_plan.status = 'ready';
+  hub.state.claim = () => { hub.tickets.wi_plan.status = 'running'; return { status: 503, code: 'CORE-503', reason: 'lost' }; };
+  await c.submit('wi_plan');
+  await t.waitFor(() => assert.match(c.starts.reason('wi_plan') ?? '', /CORE-503/));
+  const session = c.claims.sessionID('wi_plan');
+  hub.state.claim = undefined;
+  await refresh();
+  await opened('wi_plan');
+  assert.deepEqual([hub.claims.at(-1), c.starts.list()], [session, []]);
+});
+
+test('a workspace disabled while a ticket is in line keeps its place, and it starts once enabled again', T, async t => {
+  const hub = await ticketHub(t, ['wi_line']);
+  const { w, c, ws, opened } = await ticketWorld(t, hub);
+  const { slots } = w.services, max = slots.max('job');
+  const disable = async (disabled: boolean) => {
+    await w.file.update({ workspace: ws }, { disabled }, w.file.read({ workspace: ws }));
+    w.services.disabled = () => disabled;
+    await c.reconcile();
+  };
+  slots.setMax('job', 0);
+  await c.submit('wi_line');
+  await disable(true);
+  slots.setMax('job', max);
+  await t.waitFor(() => assert.match(c.starts.reason('wi_line') ?? '', /not mapped/));
+  assert.deepEqual([c.starts.failure('wi_line'), c.starts.submission('wi_line')?.slug, hub.claims], [undefined, 'p#1', []]);
+  await disable(false);
+  await opened('wi_line');
+});
+
+test('a submission behind a predecessor names it and starts once unblocked; a host paused meanwhile starts nothing', T, async t => {
+  const hub = await ticketHub(t, ['wi_next']);
+  const first = await world(true, hub.url);
+  remotes(first.dir, hub.tickets);
+  first.services.slots.setMax('job', 0);
+  await (first.services.hub('default') as Connection).submit('wi_next');
+  hub.blocked.add('wi_next');
+  await first.engine.shutdown('test');
+  const { w, card, refresh, opened } = await ticketWorld(t, hub, first.dir);
+  assert.equal((await card('wi_next')).reason, '前置票还没完成：p#9');
+  hub.blocked.clear();
+  w.services.slots.pause();
+  await refresh();
+  assert.match((await card('wi_next')).reason, /Host is paused/);
+  assert.deepEqual(hub.claims, []);
+  w.services.slots.resume();
+  await refresh();
+  await opened('wi_next');
+});
+
+test('stored settings that still name the project butler refuse the project by that key; nothing starts until it is gone', T, async t => {
+  let settings: Record<string, unknown> = { butler: { auto_run: true, project: { models: ['pi:local/small'] } } };
+  const hub = await ticketHub(t, ['wi_old'], () => settings);
+  const { c, opened } = await ticketWorld(t, hub);
+  await assert.rejects(c.submit('wi_old'), /项目设置不合法：Invalid project settings: settings\.butler\.project \(allowed: auto_run, file, ticket\)/);
+  await c.reconcile();
+  assert.deepEqual([c.projects.rows.size, hub.claims], [0, []]);
+  settings = { butler: { auto_run: true } };
+  await c.reconcile();
+  await opened('wi_old');
 });
 
 test('returned-to-draft ticket shows one taking card again after resubmission', T, async t => {
@@ -510,6 +709,7 @@ test('cards carry the question, answer and engine park states from real guard an
   });
   const w = await world(true, hub.url);
   t.after(() => dispose(w));
+  w.services.available = async () => true;
   const c = w.services.hub('default') as Connection;
   const header = { lane: 'demo', steps: [{ id: 'build', run: 'session' }] };
   for (const [wi, slug] of [['wi_ask', 'p#10'], ['wi_err', 'p#11']] as const) {
@@ -620,6 +820,41 @@ test('a successful push clears an earlier push failure reason on a completed run
   assert.equal(card.reason, undefined);
 });
 
+test('a run closes only complete: refused with the fixed lines, let through by an owner reply, or closed unchecked by the owner wrap', T, async t => {
+  const attrs: Record<string, unknown> = {};
+  const hub = await recordingHub(t, ({ uri, method }) => {
+    const json = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
+    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
+    if (/\/work-items\/wi_/.test(uri) && method === 'GET') return json({ id: uri.split('/').pop(), slug: 'p#1', project: 'p', attrs });
+    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
+    return json({});
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const c = w.services.hub('default') as Connection;
+  const header = { lane: 'demo', done: [{ file: 'artifacts/report.md' }], steps: [{ id: 'build', run: 'session', owes: [{ file: 'artifacts/report.md' }] }] };
+  for (const wi of ['wi_check', 'wi_owner']) await c.guard.open(wi, { project: 'p', repos: [], header }, {});
+  const done = (more = {}) => w.call('POST', '/run/decide', user(), JSON.stringify({ wi: 'wi_check', action: 'done', why: '完成', expect: { step: '', round: 0 }, ...more }));
+  const refused = await done();
+  assert.equal(refused.status, 409);
+  assert.deepEqual(refused.json(), { code: 'DAEMON-409',
+    detail: '完成检查没过，缺 2 项\n- 缺 file:artifacts/report.md：没有这个文件\n- 缺 wrap_report：还没登记收尾，先执行 pf run wrap' });
+  attrs.wrap_report = { summary: 'ok' };
+  const scope = { hub: 'default', project: 'p' };
+  const ask = await w.services.mailbox.for({ kind: 'butler' }, scope).send(butlerAddress(scope), 'owner', { text: '缺报告，放行吗？', ref: { wi: 'wi_check' } });
+  assert.equal((await done({ perOwner: ask.id })).status, 400);
+  assert.equal((await w.call('POST', '/msg/ack', user(), JSON.stringify({ project: 'p', id: ask.id, reply: '放行' }))).status, 200);
+  assert.equal((await done({ perOwner: `reply:${ask.id}` })).status, 200);
+  const last = (wi: string) => c.guard.ledger(wi).at(-1)!.change;
+  assert.deepEqual(last('wi_check'), { kind: 'decision', action: 'done', why: '完成（所有者放行：file:artifacts/report.md）', perOwner: `reply:${ask.id}` });
+  delete attrs.wrap_report;
+  await mkdir(join(c.root, 'wi_owner', 'artifacts'), { recursive: true });
+  await writeFile(join(c.root, 'wi_owner', 'artifacts', 'wrap.md'), 'closed by hand');
+  const wrapped = await w.call('POST', '/jobs/wi_owner/wrap', user(), '{}');
+  assert.deepEqual([wrapped.status, wrapped.json()], [200, { work_item_id: 'wi_owner', outcome: 'sealed', status: 'done' }]);
+  assert.deepEqual(last('wi_owner'), { kind: 'decision', action: 'done', why: 'owner wrap，未检查' });
+});
+
 test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {
   const defaultHub = await settingsHub(t, { p: {} });
   const alphaHub = await settingsHub(t, { q: { butler: { auto_run: true } } });
@@ -685,7 +920,7 @@ test('host and per-hub ceilings reload from their own sections without an ops wr
   assert.equal((await w.call('GET', '/status', user())).json().auto, false);
 });
 
-test('mapping reload lists the new project butler before any submission and keeps existing drivers', T, async t => {
+test('mapping reload lists the new project before any submission and keeps existing drivers', T, async t => {
   const hub = await settingsHub(t, { p: {}, q: {} });
   const w = await world(true, hub.url);
   t.after(() => dispose(w));
@@ -698,7 +933,7 @@ test('mapping reload lists the new project butler before any submission and keep
     await w.file.update({ workspace }, { project }, w.file.read({ workspace }));
     const r = await w.call('POST', '/config/reload', user());
     assert.equal(r.status, 200, r.text);
-    assert.deepEqual([...projects.rows.values()].map(row => row.view().project).sort(), names);
+    assert.deepEqual([...projects.rows.values()].map(row => row.pair.project).sort(), names);
     assert.equal(projects.rows.get('p'), original);
   };
   await reload(['p', 'q']);
@@ -780,16 +1015,19 @@ test('manual pull and schedules are absent for users and agents; project automat
   }
 });
 
-test('a step token cannot call /agent/start and a project butler only starts ticket butlers', T, async t => {
+test('a step token cannot call /agent/start, and it starts steps only', T, async t => {
   const w = await world();
   t.after(() => dispose(w));
   const denied = await w.call('POST', '/agent/start', agent('step', 'default'), '{}');
   assert.equal(denied.status, 403);
   assert.match(denied.json().detail, /step agent must never drive the daemon/);
-  const projectButler = { kind: 'butler' as const, claims: { kind: 'butler' as const, cell: 'default', project: 'p', wi: '', step: '', round: 0, spawnN: 1 } };
-  const stepRole = await w.call('POST', '/agent/start', projectButler, JSON.stringify({ role: 'step', wi: 'wi_a', step: 'work' }));
-  assert.equal(stepRole.status, 403);
-  assert.match(stepRole.json().detail, /项目管家只能拉起票管家/);
+  const c = w.services.hub('default');
+  await c.guard.open('wi_a', { project: 'p', repos: [], header: { lane: 'demo', steps: [{ id: 'work', run: 'session' }] } } as never, {});
+  for (const id of [user(), butler('p', 'wi_a')]) {
+    const other = await w.call('POST', '/agent/start', id, JSON.stringify({ role: 'ticket-butler', wi: 'wi_a' }));
+    assert.equal(other.status, 400);
+    assert.match(other.json().detail, /Expected --role step/);
+  }
 });
 
 test('a ticket butler files only its project’s draft with the butler source', T, async t => {
@@ -811,12 +1049,11 @@ test('a ticket butler files only its project’s draft with the butler source', 
   assert.equal((await create(ticketButler, { ...draft, status: 'ready', bundle_name: 'integrate' })).status, 403);
   assert.equal((await create(ticketButler, { ...draft, project: 'q' })).status, 403);
   assert.equal((await create(ticketButler, { ...draft, source: 'ai' })).status, 403);
-  assert.equal((await create(butler('p'), draft)).status, 201);
   for (const body of [{ ...draft, source: 'butler' }, { ...draft, status: 'ready' }]) {
     assert.equal((await create(user(), body)).status, 403);
   }
   const posted = hub.seen.filter(r => r.method === 'POST' && r.uri === '/api/v1/work-items').map(r => JSON.parse(r.body.toString()));
-  assert.equal(posted.length, 2);
+  assert.equal(posted.length, 1);
   assert.equal(posted[0].source, 'butler');
   assert.equal(posted[0].status, undefined);
   assert.deepEqual(posted[0].attrs, draft.attrs);

@@ -16,7 +16,7 @@ import { AgentInviteNotice } from '@polyforge/messaging/station';
 import type { RouteRequest } from '@polyforge/contract/host';
 
 const projects = <T = unknown>(rows = new Map<string, T>()) => ({
-  rows, rowFor: (project: string, wi?: string) => wi === undefined ? rows.get(project) : undefined,
+  rows, rowFor: (_project: string, wi: string) => rows.get(wi),
 });
 
 test('station test wiring admits local agent mail and records delivery and status events', async t => {
@@ -395,7 +395,7 @@ test('pending mail for a butler session waits for the connection and project row
   } };
   const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi',
-    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } }, butler: { cell: 'demo', project: 'sample', generation: 1 } });
+    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'fixture' } }, butler: { cell: 'demo', project: 'sample', wi: 'wi_a', generation: 1 } });
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
   const connection = { root: state, machine: 'm-local', guard: { list: () => [] }, projectOf: () => 'sample', projects: projects() } as Record<string, unknown>;
   station.hubs.set('demo', connection as never);
@@ -403,7 +403,7 @@ test('pending mail for a butler session waits for the connection and project row
   const sent = await user.send({ to: `agent:${session.id}@localhost`, text: 'wait for butler' });
   assert.equal(sent.state, 'pending');
   assert.equal(prompts.length, 0);
-  connection.projects = projects(new Map([['sample', { view: () => ({ sessionId: session.id }) }]]));
+  connection.projects = projects(new Map([['wi_a', { view: () => ({ sessionId: session.id }) }]]));
   await station.mailbox.recover();
   for (let i = 0; i < 50 && (await user.status(sent.id)).state !== 'delivered'; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal((await user.status(sent.id)).state, 'delivered');

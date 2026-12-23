@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { configFile, isPlaceholder, normalizeModels, PlaceholderPrefix } from '@polyforge/settings';
-import { projectButlerModels, ticketButlerModels, workspaces } from '../src/index.ts';
+import { ticketButlerModels, workspaces } from '../src/index.ts';
 import { tempDir } from './temporary.ts';
 
 const errText = (fn: () => unknown): string => {
@@ -42,19 +42,12 @@ test('placeholder prefixes are recognized only on valid model names', () => {
   assert.equal(PlaceholderPrefix, 'example-');
 });
 
-test('project and ticket butler chains fall back to host defaults without a project chain', () => {
+test('the ticket butler chain falls back to the host defaults; an empty chain does not', () => {
   const host = ['pi:host/default'];
-  assert.deepEqual(projectButlerModels({ butler: { project: { models: ['pi:butler-project'] } } }, host), ['pi:butler-project']);
-  assert.deepEqual(projectButlerModels({}, host), host);
-  assert.deepEqual(projectButlerModels({ butler: { project: { models: [] } } }, host), []);
-  assert.equal(projectButlerModels({}, undefined), undefined);
   assert.deepEqual(ticketButlerModels({ butler: { ticket: { models: ['pi:butler-ticket'] } } }, host), ['pi:butler-ticket']);
-  assert.deepEqual(ticketButlerModels({ butler: { project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } } }, host), ['pi:butler-ticket']);
-  assert.deepEqual(ticketButlerModels({ butler: { project: { models: ['pi:butler-project'] } } }, host), ['pi:butler-project']);
   assert.deepEqual(ticketButlerModels({}, host), host);
   assert.equal(ticketButlerModels({}, undefined), undefined);
-  assert.deepEqual(ticketButlerModels({ butler: { project: { models: ['pi:butler-project'] }, ticket: { models: [] } } }, host), []);
-  assert.deepEqual(ticketButlerModels({ butler: { project: { models: [] } } }, host), []);
+  assert.deepEqual(ticketButlerModels({ butler: { ticket: { models: [] } } }, host), []);
 });
 
 test('binding writes store only the hub and legacy config project keys are refused', async () => {

@@ -500,7 +500,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     '* /preview/{path...}': proxy,
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
-    ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts() }),
+    ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
+      retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi) }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots, entry => services.directReplies.remember(entry)),
     ...localPages({ directory: services.directory, mailbox: services.mailbox, machines: cell => {

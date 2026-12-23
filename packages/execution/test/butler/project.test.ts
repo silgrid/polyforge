@@ -4,10 +4,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setImmediate } from 'node:timers/promises';
-import { Guard, Slots, projectButler, ticketButler, recordOwnerAnswer, ownerAnswers, type ButlerOptions, type ButlerTurn } from '../../src/index.ts';
+import { AihubTransportError } from '@polyforge/hub';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { Guard, Slots, projectProgram, ticketButler, ticketStarts, recordOwnerAnswer, ownerAnswers, returnedToDraft,
+  type ButlerTurn, type ProgramOptions, type TicketButlerOptions } from '../../src/index.ts';
 
 function row(id: string, heldBy = '', capabilities: string[] = []) {
-  return { item: { id, project: 'toy', bundle_name: 'tiny', priority: 'normal', created_at: '' },
+  return { item: { id, slug: `toy#${id}`, project: 'toy', bundle_name: 'tiny', priority: 'normal', created_at: '' },
     claim: { waitedBy: 0, heldBy, capabilities } };
 }
 
@@ -27,8 +30,8 @@ function setup(t: TestContext) {
   let rows: ReturnType<typeof row>[] = [];
   const reads: string[][] = [];
   const bus = {
-    subscribe: t.mock.fn<ButlerOptions['bus']['subscribe']>(() => () => {}),
-    snapshotOf: t.mock.fn<ButlerOptions['bus']['snapshotOf']>(() => {}),
+    subscribe: t.mock.fn<ProgramOptions['bus']['subscribe']>(() => () => {}),
+    snapshotOf: t.mock.fn<ProgramOptions['bus']['snapshotOf']>(() => {}),
     publish: t.mock.fn((topic: string, kind: string, data: unknown) => ({ topic, kind, data, at: '', epoch: 'test', seq: 1 })),
   };
   function notify(topic: string, kind: string, data: unknown = {}) {
@@ -43,25 +46,42 @@ function setup(t: TestContext) {
     mkdirSync(join(root, wi, 'lane'));
     writeFileSync(join(root, wi, 'lane', 'LANE.md'), `## 硬底线\n${wi} needs xyz`);
   }
-  const options: ButlerOptions = {
-    ...scope, root, machine: 'a', bus, guard,
+  // What AIHub and the claim journal answer; `open` decides how one start ends.
+  const status = new Map<string, string>(), claims = new Map<string, string>();
+  const opened: string[] = [], reminded: string[][] = [], changed: string[] = [];
+  const world = { paused: false, stopping: false, open: async (wi: string, _signal?: AbortSignal): Promise<unknown> => open(wi) };
+  const starts = () => ticketStarts({ root, log() {}, waitingForSlot: () => false, stopping: () => world.stopping,
+    claims: { sessionID: wi => claims.has(wi) ? 'held' : undefined, projectOf: wi => claims.get(wi), pending: () => [...claims.keys()] },
+    open: async (wi, signal) => { opened.push(wi); await world.open(wi, signal); },
+    admission: () => { if (world.paused) throw new PfError('DAEMON-409', 'Host is paused'); },
+    opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
+    ticket: async wi => { reads.push([wi]); return { status: status.get(wi) ?? 'ready' }; },
+    changed: (ticket, error) => { changed.push(`${ticket.wi}: ${error}`); } });
+  const options: ProgramOptions = {
+    ...scope, machine: 'a', bus, guard, starts: starts(),
     queue: { async ready(project, machine) { reads.push([project, machine]); return rows; } },
     capabilities: () => ({ declared: new Set(['gpu']), have: new Set() }),
-    async turn(input) { turns.push(input); }, onError: error => errors.push(error),
+    remind: (item, reason) => { reminded.push([item.id, reason]); }, onError: error => errors.push(error),
   };
+  const ticket: Omit<TicketButlerOptions, 'wi'> = { ...scope, root, bus, guard, async park() {},
+    async turn(input) { turns.push(input); }, onError: error => errors.push(error) };
   async function start() {
-    const butler = projectButler(options);
-    t.after(() => butler.stop());
-    await butler.start();
-    return butler;
+    const program = projectProgram(options);
+    t.after(() => program.stop());
+    await program.start();
+    return program;
   }
+  /** A restart of the host: what only memory held is gone. */
+  function restart() { options.starts = starts(); return options.starts as ReturnType<typeof starts>; }
+  const store = () => options.starts as ReturnType<typeof starts>;
+  const submit = (wi: string) => store().submit(wi, { project: 'toy', slug: `toy#${wi}`, at: new Date().toISOString() });
   async function startTicket(wi: string) {
-    const butler = ticketButler({ ...options, wi, turn: input => options.turn(input) });
+    const butler = ticketButler({ ...ticket, wi, turn: input => ticket.turn(input) });
     t.after(() => butler.stop());
     await butler.start();
     return butler;
   }
-  return { root, bus, guard, notify, open, options, start, startTicket, turns, errors, reads, set: (...list: typeof rows) => { rows = list; } };
+  return { root, bus, guard, notify, open, options, ticket, world, status, claims, opened, reminded, changed, start, restart, store, submit, startTicket, turns, errors, reads, set: (...list: typeof rows) => { rows = list; } };
 }
 
 test('a ticket wake list excludes progress, normal tools, slot churn and heartbeats', async t => {
@@ -98,155 +118,104 @@ test('a wake names a lane file only when it exists', async t => {
   assert.doesNotMatch(x.turns[0].prompt, /# bare — |bare\/lane\/LANE\.md/);
 });
 
-test('busy project work drains as one later event batch and a failed delivery retries without losing events', async t => {
+test('busy ticket work drains as one later event batch and a failed delivery retries without losing events', async t => {
   const x = setup(t);
   const gate = Promise.withResolvers<void>();
-  await x.open('a');
-  await x.open('b');
-  x.options.turn = async input => {
+  await x.guard.open('a', lane, {});
+  await x.guard.apply('a', { kind: 'step.started', session: 'live', step: 'probe' });
+  x.ticket.turn = async input => {
     x.turns.push(input);
     if (x.turns.length === 1) await gate.promise;
     if (x.turns.length === 2) throw new Error('offline');
   };
-  await x.start();
-  const accept = (wi: string) => x.notify(`run/local/${wi}`, 'run.decided', { wi, status: 'active', awaiting: 'acceptance', step: '', round: 1 });
-  accept('a');
+  await x.startTicket('a');
+  const failed = (step: string) => x.notify('run/local/a', 'member.failed', { wi: 'a', step });
+  failed('one');
   await tick(t);
   assert.equal(x.turns.length, 1);
-  accept('b');
-  await tick(t, 10_000);
+  failed('two');
+  await tick(t, 20_000);
   gate.resolve();
   await setImmediate();
-  await tick(t, 10_000);
+  await tick(t, 0);
   assert.equal(x.turns.length, 2);
   await tick(t, 20_000);
   assert.equal(x.turns.length, 3);
-  assert.equal(x.turns[2].events.length, 1);
-  assert.equal(x.turns[2].events[0].kind, 'ticket.accept_requested');
-  assert.equal(x.turns[2].events[0].wi, 'b');
+  assert.deepEqual(x.turns[2].events.map(e => (e.data as { step: string }).step), ['two']);
   assert.equal(x.errors.length, 1);
 });
 
-test('ownership changes, rediscovery, submission, landing and terminal runs refresh without a model poll', async t => {
+test('a ticket held elsewhere waits with the reason and starts once it is free; reads follow landings and the minute, never a model', async t => {
   const x = setup(t);
+  x.submit('a'); x.submit('c');
   x.set(row('a', 'claim_for'), row('b', '', ['gpu']), row('c', '', ['unknown']));
   const b = await x.start();
   assert.deepEqual(x.reads, [['toy', 'a']]);
   await tick(t, 60_000);
   assert.equal(x.reads.length, 2);
-  assert.equal(x.turns.length, 0);
+  assert.deepEqual(x.opened, []);
+  assert.deepEqual(x.store().list().map(({ wi, slug, waiting, reason }) => [wi, slug, waiting, reason]), [['a', 'toy#a', false, 'claim_for'],
+    ['c', 'toy#c', false, 'it needs the capability "unknown", which no repository of the project declares']]);
   x.set(row('a'));
   x.notify('wi/local/toy', 'landings.changed');
-  await tick(t);
-  assert.equal(x.reads.length, 3);
-  assert.equal(x.turns[0].autoStart, false);
-  const sub = x.bus.subscribe.mock.calls.find(c => c.arguments[0].includes('run/local/a'))!;
-  assert.equal(sub.arguments[1]?.epoch, 'test');
-  assert.equal(sub.arguments[1]?.seq, 1);
-  assert.deepEqual(x.turns[0].events.map(e => e.wi), ['a']);
+  await tick(t, 0);
+  assert.deepEqual(x.opened, ['a']);
   await b.refresh();
-  await tick(t);
-  assert.equal(x.turns.length, 1);
-  x.set();
-  await b.refresh();
-  x.set(row('a'));
-  x.notify('wi/local/toy', 'wi.submitted', { wi: 'a' });
-  await tick(t);
-  assert.deepEqual(x.turns[1].events.map(e => e.kind), ['wi.submitted']);
-  await x.open('a');
-  await x.guard.apply('a', { kind: 'decision', action: 'done', why: 'ok' }, x.guard.get('a'));
-  x.set(row('d'));
-  x.notify('run/local/a', 'run.decided', { wi: 'a', status: 'done' });
-  await tick(t);
-  assert.deepEqual(x.turns[2].events.map(e => [e.wi, e.kind]), [['a', 'ticket.finished'], ['d', 'wi.ready']]);
-  assert.equal(x.bus.publish.mock.calls.filter(c => c.arguments[1] === 'wi.ready').length, 3);
-  assert.equal(x.bus.publish.mock.calls.filter(c => c.arguments[0] === 'butler/local/toy').length, 3);
-  assert.doesNotMatch(x.turns[0].prompt, /a\/lane\/LANE.md/);
-  assert.match(x.turns[2].prompt, /# a — .*a\/lane\/LANE.md/);
-  assert.doesNotMatch(x.turns[2].prompt, /d\/lane\/LANE.md/);
+  assert.deepEqual(x.opened, ['a'], 'an open run is not started again');
+  assert.equal(x.turns.length, 0);
   b.stop();
   const end = x.reads.length;
   await tick(t, 120_000);
   assert.equal(x.reads.length, end);
 });
 
-test('submission wakes at once without advancing the ready window', async t => {
-  const x = setup(t);
-  x.set(row('a'));
-  await x.start();
-  x.notify('wi/local/toy', 'wi.submitted', { wi: 'a' });
-  await tick(t, 1);
-  assert.equal(x.turns.length, 1);
-  assert.deepEqual(x.turns[0].events.map(e => [e.wi, e.kind]), [['a', 'wi.submitted']]);
-});
-
-test('submission wakes at once and cancels the ready window, keeping both tickets once', async t => {
+test('a submission starts at once and only that ticket; auto_run starts every claimable one', async t => {
   const x = setup(t);
   x.set(row('a'), row('b'));
+  const b = await x.start();
+  assert.deepEqual(x.opened, []);
+  x.submit('a');
+  await b.refresh();
+  assert.deepEqual(x.opened, ['a']);
+  await tick(t, 60_000);
+  assert.deepEqual(x.opened, ['a']);
+  b.stop();
+  x.options.settings = { auto_run: true };
   await x.start();
-  x.notify('wi/local/toy', 'wi.submitted', { wi: 'a' });
-  await tick(t, 1);
-  assert.equal(x.turns.length, 1);
-  assert.deepEqual(x.turns[0].events.map(e => [e.wi, e.kind]).sort(), [['a', 'wi.submitted'], ['b', 'wi.ready']]);
-  await tick(t, 20_000);
-  assert.equal(x.turns.length, 1);
+  assert.deepEqual(x.opened, ['a', 'b']);
 });
 
-test('submission wakes at once after a busy butler turn without loss or duplicates', async t => {
+test('a start that waits holds back neither another submission nor runs twice', async t => {
   const x = setup(t);
   const gate = Promise.withResolvers<void>();
-  x.options.turn = async input => {
-    x.turns.push(input);
-    if (x.turns.length === 1) await gate.promise;
-  };
-  await x.start();
-  x.notify('wi/local/toy', 'ticket.start_failed', { wi: 'busy', error: 'no-model' });
-  await tick(t, 1);
-  assert.equal(x.turns.length, 1);
-  x.set(row('ticket'));
-  x.notify('wi/local/toy', 'wi.submitted', { wi: 'ticket' });
-  await tick(t, 1);
-  assert.equal(x.turns.length, 1);
+  x.world.open = wi => wi === 'a' ? gate.promise : x.open(wi);
+  x.set(row('a'), row('b'));
+  const b = await x.start();
+  x.submit('a');
+  await b.refresh();
+  x.submit('b');
+  await b.refresh();
+  assert.deepEqual(x.opened, ['a', 'b']);
   gate.resolve();
-  await setImmediate();
-  await setImmediate();
-  assert.equal(x.turns.length, 2);
-  assert.deepEqual(x.turns[1].events.map(e => [e.wi, e.kind]), [['ticket', 'wi.submitted']]);
-  await tick(t, 20_000);
-  assert.equal(x.turns.length, 2);
 });
 
-test('replacement rechecks queued submissions while busy and never promotes other ready work', async t => {
+test('a submission outlives a replaced program and a restart before the claim, and is never opened twice', async t => {
   const x = setup(t);
-  const gate = Promise.withResolvers<void>();
-  x.options.pendingSubmissions = new Set();
-  x.options.turn = async input => {
-    x.turns.push(input);
-    if (x.turns.length === 1) await gate.promise;
-  };
   const first = await x.start();
-  x.notify('wi/local/toy', 'ticket.start_failed', { wi: 'busy', error: 'no-model' });
-  await tick(t, 1);
-  assert.equal(x.turns.length, 1);
-  x.set(row('a'), row('b'));
-  x.notify('wi/local/toy', 'wi.submitted', { wi: 'a' });
-  await tick(t, 1);
-  assert.equal(x.turns.length, 1);
+  x.submit('a');
   first.stop();
-  gate.resolve();
-  await setImmediate();
+  x.restart();
+  x.set(row('a'), row('b'));
   const next = await x.start();
-  await tick(t);
-  assert.deepEqual(x.turns.flatMap((turn, index) => index === 0 ? [] : turn.events.map(e => [e.wi, e.kind])), [
-    ['a', 'wi.submitted'], ['b', 'wi.ready'],
-  ]);
+  assert.deepEqual(x.opened, ['a']);
   next.stop();
+  x.restart();
   await x.start();
-  await tick(t);
-  assert.deepEqual(x.turns[2].events.map(e => e.kind), ['wi.ready', 'wi.ready']);
+  await tick(t, 60_000);
+  assert.deepEqual(x.opened, ['a']);
 });
 
-test('ready discovery revisits only tickets explicitly returned for a new plan', async t => {
+test('a ticket returned for a new plan starts again only when submitted', async t => {
   const x = setup(t);
   for (const wi of ['draft', 'waiting']) {
     await x.open(wi);
@@ -254,34 +223,184 @@ test('ready discovery revisits only tickets explicitly returned for a new plan',
       ...(wi === 'draft' && { target: 'probe' }) }, x.guard.get(wi));
   }
   const b = await x.start();
-  await tick(t);
-  assert.equal(x.turns.length, 0);
   x.set(row('draft'), row('waiting'));
-  x.notify('wi/local/toy', 'wi.submitted', { wi: 'draft' });
-  await tick(t);
-  assert.deepEqual(b.snapshot(), { awaiting: [], ready: ['draft'] });
-  assert.deepEqual(x.turns.flatMap(turn => turn.events.map(e => [e.kind, e.wi])), [['wi.submitted', 'draft']]);
+  x.world.open = async () => {};
+  await b.refresh();
+  assert.deepEqual(x.opened, []);
+  x.submit('draft');
+  await b.refresh();
+  assert.deepEqual(b.claimable(), ['draft']);
+  assert.deepEqual(x.opened, ['draft']);
 });
 
-test('project restart wakes acceptance checks and unclaimed work without handbook or lane text', async t => {
+const refused = (reason: string) => new PfError('CORE-409', reason, new GoRawJSON(JSON.stringify({ reason })));
+
+test('a claim held or an unreachable hub is no failure: the place and the reason stay and the next read tries again', async t => {
   const x = setup(t);
-  for (const wi of ['idle', 'running', 'accept']) await x.open(wi);
+  x.set(row('a'));
+  x.submit('a');
+  for (const error of [refused('CLAIM_HELD'), new AihubTransportError('connect refused'),
+    new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]) {
+    x.world.open = async () => { throw error; };
+    const b = await x.start();
+    await setImmediate();
+    const [waiting] = x.store().list();
+    assert.deepEqual([waiting!.reason, waiting!.failed], [error.message, undefined]);
+    b.stop();
+  }
+  // The claim's answer was lost after the hub took it: the queue lists the ticket no more, the journal still does.
+  x.set();
+  x.claims.set('a', 'toy');
+  x.world.open = x.open;
+  await x.start();
+  assert.deepEqual(x.opened, ['a', 'a', 'a', 'a']);
+  assert.deepEqual(x.store().list(), []);
+  assert.deepEqual(x.changed, []);
+});
+
+test('a start refused before the claim gives up its place, says why and waits for a retry; so does an auto_run one', async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  x.world.open = async () => { throw new Error('lane is not installed'); };
+  x.set(row('a'), row('b'));
+  x.submit('a');
+  const b = await x.start();
+  await tick(t, 60_000);
+  assert.deepEqual(x.opened, ['a', 'b']);
+  assert.deepEqual(x.store().list().map(({ wi, slug, failed }) => [wi, slug, failed]),
+    [['a', 'toy#a', 'lane is not installed'], ['b', 'toy#b', 'lane is not installed']]);
+  assert.equal(x.store().submission('a'), undefined);
+  assert.deepEqual(x.changed, ['a: lane is not installed', 'b: lane is not installed']);
+  x.world.open = x.open;
+  x.submit('a');
+  await b.refresh();
+  assert.deepEqual(x.opened, ['a', 'b', 'a']);
+  assert.deepEqual(x.store().list().map(row => row.wi), ['b']);
+  // Leaving ready and coming back is a new ticket to an auto_run project.
+  x.status.set('b', 'needs_owner');
+  x.set();
+  await b.refresh();
+  x.set(row('b'));
+  await b.refresh();
+  assert.deepEqual(x.opened, ['a', 'b', 'a', 'b']);
+});
+
+test('a start that fails after the claim keeps the claim and opens again on a retry, not by itself', async t => {
+  const x = setup(t);
+  x.set(row('a'));
+  x.submit('a');
+  x.world.open = async wi => { x.claims.set(wi, 'toy'); x.store().claimed(wi); throw new AihubTransportError('memories unavailable'); };
+  const b = await x.start();
+  x.set();
+  await tick(t, 60_000);
+  assert.deepEqual(x.opened, ['a']);
+  assert.deepEqual(x.store().list().map(({ slug, failed }) => [slug, failed]), [['toy#a', 'memories unavailable']]);
+  x.world.paused = true;
+  assert.throws(() => x.store().retry('a'), /Host is paused/);
+  assert.equal(x.store().list()[0]!.failed, 'memories unavailable');
+  x.world.paused = false;
+  x.world.open = x.open;
+  assert.equal(x.store().retry('a'), true);
+  await setImmediate();
+  assert.deepEqual(x.opened, ['a', 'a']);
+  assert.equal(x.store().retry('a'), false, 'an open run is not started again');
+  b.stop();
+});
+
+test('a submission outside the queue goes only when its ticket is no longer ready', async t => {
+  const x = setup(t);
+  for (const wi of ['blocked', 'gone', 'claimed']) x.submit(wi);
+  x.claims.set('claimed', 'toy');
+  x.world.open = () => new Promise(() => {});
+  x.status.set('gone', 'canceled'); x.status.set('claimed', 'running');
+  await x.start();
+  assert.deepEqual(x.store().kept('toy').sort(), ['blocked', 'claimed']);
+  assert.match(x.store().reason('blocked')!, /前置票还没完成/);
+  assert.deepEqual(x.reads, [['toy', 'a'], ['blocked'], ['gone']]);
+});
+
+test('a ticket canceled while its start waits for a slot leaves the line without a failure', async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  const left: string[] = [];
+  x.world.open = (wi, signal) => new Promise((_, reject) => {
+    signal!.addEventListener('abort', () => { left.push(wi); reject(signal!.reason); }, { once: true });
+  });
+  x.set(row('a'), row('b'));
+  x.submit('a');
+  const b = await x.start();
+  for (const wi of ['a', 'b']) x.status.set(wi, 'canceled');
+  x.set();
+  await b.refresh();
+  await setImmediate();
+  assert.deepEqual(left, ['a', 'b']);
+  assert.deepEqual([x.store().list(), x.changed], [[], []]);
+});
+
+test('turning auto_run off takes the unclaimed tickets nobody submitted out of the line', async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  const left: string[] = [];
+  x.world.open = (wi, signal) => new Promise((_, reject) => {
+    signal!.addEventListener('abort', () => { left.push(wi); reject(signal!.reason); }, { once: true });
+  });
+  x.set(row('a'), row('b'), row('c'));
+  x.submit('a');
+  x.claims.set('c', 'toy');
+  (await x.start()).stop();
+  assert.deepEqual(x.opened, ['a', 'b', 'c']);
+  x.options.settings = { auto_run: false };
+  await x.start();
+  await setImmediate();
+  assert.deepEqual([left, x.changed], [['b'], []]);
+  assert.deepEqual(x.store().list().map(entry => entry.wi).sort(), ['a', 'c']);
+});
+
+test('a queue this connection may not read is not an empty one, and neither is one it cannot reach', async t => {
+  const x = setup(t);
+  x.submit('a');
+  x.status.set('a', 'canceled');
+  const ready = x.options.queue.ready;
+  x.options.queue.ready = async () => undefined;
+  const b = await x.start();
+  assert.match(x.store().list()[0]!.reason!, /没有权限/);
+  x.options.queue.ready = async () => { throw new Error('offline'); };
+  await b.refresh();
+  assert.equal(x.store().list()[0]!.reason, 'offline');
+  assert.deepEqual(x.reads, []);
+  x.options.queue.ready = ready;
+  await b.refresh();
+  assert.deepEqual(x.store().list(), []);
+});
+
+test('a paused host starts nothing and says so; it goes on by itself, and a stopping one forgets nothing', async t => {
+  const x = setup(t);
+  x.set(row('a'));
+  x.submit('a');
+  x.world.paused = true;
+  const b = await x.start();
+  assert.deepEqual(x.opened, []);
+  assert.match(x.store().list()[0]!.reason!, /Host is paused/);
+  x.world.paused = false;
+  x.world.open = async () => { x.world.stopping = true; throw new Error('aborted'); };
+  await b.refresh();
+  await setImmediate();
+  assert.deepEqual(x.opened, ['a']);
+  assert.ok(x.store().submission('a'));
+  assert.equal(x.store().failure('a'), undefined);
+});
+
+test('a restart starts unclaimed work, not tickets that have a run', async t => {
+  const x = setup(t);
+  for (const wi of ['idle', 'running', 'old']) await x.open(wi);
+  // A row from an older ledger: nobody accepts any more, so its own butler goes on.
+  await x.guard.apply('old', { kind: 'decision', action: 'accept', why: 'ready' }, x.guard.get('old'));
   await x.guard.apply('running', { kind: 'step.started', step: 'probe', session: 'live' });
-  await x.guard.apply('accept', { kind: 'decision', action: 'accept', why: 'ready' }, x.guard.get('accept'));
-  x.set(row('idle'), row('running'), row('accept'), row('new'));
+  x.set(row('idle'), row('running'), row('old'), row('new'));
   x.options.settings = { auto_run: true };
   const b = await x.start();
-  await tick(t);
-  assert.equal(x.turns[0].autoStart, true);
-  assert.deepEqual(b.snapshot(), { awaiting: ['idle'], ready: ['new'] });
-  assert.deepEqual(x.turns[0].events.map(e => e.kind).sort(), ['ticket.accept_requested', 'wi.ready']);
-  assert.match(x.turns[0].prompt, /# accept — .*accept\/lane\/LANE\.md/);
-  assert.doesNotMatch(x.turns[0].prompt, /# new — |new\/lane\/LANE\.md/);
-  assert.doesNotMatch(x.turns[0].prompt, /idle needs xyz|running|lane\/LANE\.md.*idle|local handbook|factory handbook/);
-  b.stop();
-  await b.start();
-  await tick(t);
-  assert.deepEqual(x.turns[1].events, x.turns[0].events);
+  assert.deepEqual(x.opened, ['new']);
+  assert.deepEqual(b.claimable(), []);
 });
 
 test('a parked ticket does not start its ticket butler on restart unless an owner answer waits', async t => {
@@ -317,15 +436,6 @@ test('a new ticket wake is run.opened and a restarted active ticket wakes run.re
   second.stop();
 });
 
-test('project start failure is a ticket event while CLAIM_HELD surfaces only as a ticket start failure event from the route', async t => {
-  const x = setup(t);
-  await x.open('a');
-  await x.start();
-  x.notify('wi/local/toy', 'ticket.start_failed', { wi: 'a', error: 'no-model', code: 'DAEMON-416' });
-  await tick(t);
-  assert.deepEqual(x.turns[0].events.map(e => [e.kind, e.wi]), [['ticket.start_failed', 'a']]);
-});
-
 test('blocked work is reminded once per uninterrupted wait, preserving the wait across disconnection', async t => {
   const x = setup(t);
   x.set(row('blocked', 'other primary'));
@@ -336,39 +446,25 @@ test('blocked work is reminded once per uninterrupted wait, preserving the wait 
   assert.equal(x.errors.length, 1);
   x.options.queue.ready = read;
   await tick(t, 28 * 60_000);
-  assert.equal(x.turns.length, 0);
+  assert.deepEqual(x.reminded, []);
   await tick(t, 60_000);
-  await tick(t);
-  assert.equal(x.turns[0].events[0].kind, 'wi.held');
+  assert.deepEqual(x.reminded, [['blocked', 'other primary']]);
   await b.refresh();
   await tick(t);
-  assert.equal(x.turns.length, 1);
+  assert.equal(x.reminded.length, 1);
 });
 
-test('the half-hour reminder names auto_run is off and keeps capability reasons for claimable tickets', async t => {
+test('the half-hour reminder says a claimable ticket was not submitted, waits for a slot or failed, and keeps capability reasons', async t => {
   const x = setup(t);
-  x.set(row('idle'), row('gpu', '', ['gpu']));
+  x.set(row('idle'), row('gpu', '', ['gpu']), row('slot'), row('bad'));
+  x.submit('slot'); x.submit('bad');
+  x.world.open = wi => wi === 'bad' ? Promise.reject(new Error('no lane')) : new Promise(() => {});
   const b = await x.start();
   await tick(t, 31 * 60_000);
-  await tick(t);
-  const held = x.turns.flatMap(turn => turn.events).filter(event => event.kind === 'wi.held');
-  assert.deepEqual(held.map(event => [event.wi, (event.data as { reason: string }).reason]).sort(),
-    [['gpu', 'this host lacks the capabilities gpu'], ['idle', 'auto_run is off']]);
+  assert.deepEqual(x.reminded.slice().sort(), [['bad', '没跑起来：no lane'], ['gpu', 'this host lacks the capabilities gpu'],
+    ['idle', '没有提交，项目也没开自动开跑'], ['slot', '还在等空位']]);
   await b.refresh();
-  await tick(t);
-  assert.equal(x.turns.flatMap(turn => turn.events).filter(event => event.kind === 'wi.held').length, 2);
-});
-
-test('the half-hour reminder says a claimable ticket has not started when auto_run is on', async t => {
-  const x = setup(t);
-  x.options.settings = { auto_run: true };
-  x.set(row('idle'));
-  await x.start();
-  await tick(t, 31 * 60_000);
-  await tick(t);
-  const held = x.turns.flatMap(turn => turn.events).filter(event => event.kind === 'wi.held');
-  assert.equal(held.length, 1);
-  assert.equal((held[0]!.data as { reason: string }).reason, 'the ticket has not started yet');
+  assert.equal(x.reminded.length, 4);
 });
 
 test('only the primary files ready at threshold, respecting lane periods and stable count or UTC keys', async t => {
@@ -419,20 +515,20 @@ test('pending owner answers wake once through the recovery event with frozen lan
   assert.equal(x.turns.length, 1);
   recordOwnerAnswer(x.root, 'a', { id: 'ans-2', wi: 'a', project: 'toy', text: 'SECOND_ANSWER',
     at: new Date().toISOString(), frozenLane: { marker: 'FROZEN_LANE' } });
-  b.ownerReady('a');
+  b.ownerReady();
   await tick(t);
   assert.equal(x.turns.length, 2);
   assert.match(x.turns[1].prompt, /SECOND_ANSWER/);
   assert.equal(ownerAnswers(x.root, 'a').every(answer => answer.state === 'consumed'), true);
   recordOwnerAnswer(x.root, 'a', { id: 'ans-3', wi: 'a', project: 'toy', text: 'RETRY_ANSWER',
     at: new Date().toISOString() });
-  const turn = x.options.turn;
-  x.options.turn = async () => { throw new Error('offline'); };
-  b.ownerReady('a');
+  const turn = x.ticket.turn;
+  x.ticket.turn = async () => { throw new Error('offline'); };
+  b.ownerReady();
   await tick(t);
   assert.equal(ownerAnswers(x.root, 'a').find(answer => answer.id === 'ans-3')?.state, 'pending');
-  x.options.turn = turn;
-  b.ownerReady('a');
+  x.ticket.turn = turn;
+  b.ownerReady();
   await tick(t);
   assert.equal(ownerAnswers(x.root, 'a').find(answer => answer.id === 'ans-3')?.state, 'consumed');
   assert.match(x.turns.at(-1)!.prompt, /RETRY_ANSWER/);
@@ -471,8 +567,8 @@ test('ticket butler reports recovered interrupted members once at startup and a 
   t.after(() => rmSync(root, { recursive: true }));
   const turns: ButlerTurn[] = [];
   const bus = {
-    subscribe: t.mock.fn<ButlerOptions['bus']['subscribe']>(() => () => {}),
-    snapshotOf: t.mock.fn<ButlerOptions['bus']['snapshotOf']>(() => {}),
+    subscribe: t.mock.fn<ProgramOptions['bus']['subscribe']>(() => () => {}),
+    snapshotOf: t.mock.fn<ProgramOptions['bus']['snapshotOf']>(() => {}),
     publish: t.mock.fn((topic: string, kind: string, data: unknown) => ({ topic, kind, data, at: '', epoch: 'test', seq: 1 })),
   };
   const lane = { project: 'toy', header: { lane: 'tiny', steps: [
@@ -488,8 +584,7 @@ test('ticket butler reports recovered interrupted members once at startup and a 
   const guard = make();
   await guard.recover();
   assert.equal(guard.interruptedMembers().length, 1);
-  const options: ButlerOptions = { hub: 'local', project: 'toy', root, machine: 'a', bus, guard,
-    queue: { async ready() { return []; } }, capabilities: () => ({ declared: new Set(), have: new Set() }),
+  const options: Omit<TicketButlerOptions, 'wi'> = { hub: 'local', project: 'toy', root, bus, guard, async park() {},
     async turn(input) { turns.push(input); }, onError: error => { throw error; } };
   const butler = ticketButler({ ...options, wi: 'w' });
   t.after(() => butler.stop());
@@ -513,8 +608,8 @@ test('every ticket butler takes only its own interrupted members after recovery'
   t.after(() => rmSync(root, { recursive: true }));
   const got: { wi?: string; kind: string }[] = [];
   const bus = {
-    subscribe: t.mock.fn<ButlerOptions['bus']['subscribe']>(() => () => {}),
-    snapshotOf: t.mock.fn<ButlerOptions['bus']['snapshotOf']>(() => {}),
+    subscribe: t.mock.fn<ProgramOptions['bus']['subscribe']>(() => () => {}),
+    snapshotOf: t.mock.fn<ProgramOptions['bus']['snapshotOf']>(() => {}),
     publish: t.mock.fn((topic: string, kind: string, data: unknown) => ({ topic, kind, data, at: '', epoch: 't', seq: 1 })),
   };
   const lane = { project: 'toy', header: { lane: 'tiny', steps: [
@@ -532,8 +627,7 @@ test('every ticket butler takes only its own interrupted members after recovery'
   const guard = make();
   await guard.recover();
   for (const wi of ['w1', 'w2']) {
-    const butler = ticketButler({ hub: 'local', project: 'toy', root, machine: 'a', bus, guard,
-      queue: { async ready() { return []; } }, capabilities: () => ({ declared: new Set(), have: new Set() }),
+    const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard, async park() {},
       async turn(input) { got.push(...input.events.map(event => ({ ...event, wi: event.wi ?? wi }))); },
       onError: (error: unknown) => { throw error; }, wi });
     t.after(() => butler.stop());
@@ -550,11 +644,11 @@ test('two stalled members in one wake window both reach the ticket butler', asyn
   t.after(() => rmSync(root, { recursive: true }));
   const events: string[] = [];
   const subs: { topic: string; receive: (event: unknown) => void }[] = [];
-  const bus: ButlerOptions['bus'] = {
+  const bus: ProgramOptions['bus'] = {
     subscribe: ((topics: readonly string[], _since: unknown, receive: (event: unknown) => void) => {
       subs.push({ topic: topics[0]!, receive });
       return () => {};
-    }) as ButlerOptions['bus']['subscribe'],
+    }) as ProgramOptions['bus']['subscribe'],
     snapshotOf: () => {},
     publish: () => ({ topic: '', kind: '', data: undefined, at: '', epoch: 't', seq: 1 }),
   };
@@ -564,8 +658,7 @@ test('two stalled members in one wake window both reach the ticket butler', asyn
   const guard = new Guard({ root, hub: 'local', bus, slots: new Slots({ job: 4, task: 2, heavy: 1 }),
     stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
   await guard.open('w1', lane, {});
-  const butler = ticketButler({ hub: 'local', project: 'toy', root, machine: 'a', bus, guard,
-    queue: { async ready() { return []; } }, capabilities: () => ({ declared: new Set(), have: new Set() }),
+  const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard, async park() {},
     async turn(input) { events.push(...input.events.filter(event => event.kind === 'step.model_wait')
       .map(event => (event.data as { step: string }).step)); },
     onError: (error: unknown) => { throw error; }, wi: 'w1' });
@@ -587,11 +680,11 @@ test('one stalled current step reaches the ticket butler once from session and r
   t.after(() => rmSync(root, { recursive: true }));
   let count = 0;
   const subs: { topic: string; receive: (event: unknown) => void }[] = [];
-  const bus: ButlerOptions['bus'] = {
+  const bus: ProgramOptions['bus'] = {
     subscribe: ((topics: readonly string[], _since: unknown, receive: (event: unknown) => void) => {
       subs.push({ topic: topics[0]!, receive });
       return () => {};
-    }) as ButlerOptions['bus']['subscribe'],
+    }) as ProgramOptions['bus']['subscribe'],
     snapshotOf: () => {},
     publish: () => ({ topic: '', kind: '', data: undefined, at: '', epoch: 't', seq: 1 }),
   };
@@ -600,8 +693,7 @@ test('one stalled current step reaches the ticket butler once from session and r
     stepTimeoutMs: 3600_000, async stop() {}, pendingwrites: { async enqueue() {} }, sessionMessages: () => [1] });
   await guard.open('w1', lane, {});
   await guard.apply('w1', { kind: 'step.started', step: 'probe', session: 's1' });
-  const butler = ticketButler({ hub: 'local', project: 'toy', root, machine: 'a', bus, guard,
-    queue: { async ready() { return []; } }, capabilities: () => ({ declared: new Set(), have: new Set() }),
+  const butler = ticketButler({ hub: 'local', project: 'toy', root, bus, guard, async park() {},
     async turn(input) { count += input.events.filter(event => event.kind === 'step.stalled').length; },
     onError: (error: unknown) => { throw error; }, wi: 'w1' });
   t.after(() => butler.stop());

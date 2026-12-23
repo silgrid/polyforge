@@ -360,10 +360,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot }) {
   const runningRow = <RunningStepRow view={view} labels={labels} catalogs={catalogs} renderStep={renderStep} place={placePopover} />;
   const askAlbum = run.awaiting === 'owner' && asks?.length ? <ButlerAskJump asks={asks} onJump={onAskJump} />
     : run.awaiting === 'owner' ? <p className="run-state-text">待你确认</p> : null;
-  const acceptance = run.awaiting === 'acceptance' ? <p className="run-state-text">待验收</p> : null;
-  const rejected = view.rejected ? <p className="run-acceptance-rejected">验收不过：{view.rejected}</p> : null;
-  const attention = askAlbum || acceptance || rejected
-    ? <div className="run-attention" role="region" aria-label="需要人处理">{askAlbum}{acceptance}{rejected}</div> : null;
+  const attention = askAlbum
+    ? <div className="run-attention" role="region" aria-label="需要人处理">{askAlbum}</div> : null;
   return <div ref={root} className="run-view">
     {summary && <p className="run-muted run-executor">{[summary.executor && `执行人 ${summary.executor}`,
       summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}

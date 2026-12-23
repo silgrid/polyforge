@@ -18,7 +18,7 @@ not a request. No new network operation is mounted here. Session refusals are
   `(session/<id>, 'session.row', frame)` and `step.ended` for a step turn end,
   including aborted and interrupted turns. The caller decides whether it got a handoff.
 - `turn(principal, {id,text}, signal?)` waits for the whole turn and rejects on prompt error, abort or exit. `deliver` only admits a prompt or queues a busy delivery.
-- `start` with `butler: {cell,project,generation}` persists the generation, not its launch variables. Resume with a freshly issued interactive `profile.env`. Rotate by stopping the old id and starting a new generation.
+- `start` with `butler: {cell,project,wi,generation}` persists the generation, not its launch variables. Resume with a freshly issued interactive `profile.env`. Rotate by stopping the old id and starting a new generation.
 - Workflow editing sessions are stored sessions of kind `workflow` bound to `{workspace, id}`
   (`id` is the workspace edit copy `wf_<16hex>`). `ensureWorkflowSession(principal,
   {workspace, id, harness})` opens or continues the one host session for a copy with cwd

@@ -5,6 +5,7 @@ summary: 默认开发车道：build ⇄ review → sync → verify → publish �
 max_rework: 2
 params:
   audit: "on"
+done: [{handoff: verdict}, {file: artifacts/verify/report.md}, {evidence: plan-light}]
 steps:
   - id: build
     run: session

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { butlerPf, projectHandbookType, ticketHandbookType } from '../../src/index.ts';
+import { butlerPf, ticketHandbookType } from '../../src/index.ts';
 
-test('each butler role reads and writes only its own project handbook memory', async () => {
+test('the ticket butler reads and writes its own project handbook memory, not the retired project one', async () => {
   const saved = new Map<string, { id: string; project: string; type: string; title: string; content: string; updated_at: string }>();
   let next = 0;
   const hub = {
@@ -29,14 +29,9 @@ test('each butler role reads and writes only its own project handbook memory', a
   const { handbook } = butlerPf(pf as never);
   const pair = { profile: 'default', project: 'polyforge', workspace: '/tmp/work' } as never;
 
-  assert.equal(await handbook.read(pair, 'project'), undefined);
-  assert.equal(await handbook.read(pair, 'ticket'), undefined);
-  await handbook.write(pair, '项目管家的规矩', 'project');
-  await handbook.write(pair, '票管家的规矩', 'ticket');
-  assert.deepEqual([...saved.values()].map(row => [row.type, row.title]), [
-    [projectHandbookType, 'polyforge 项目手册（项目管家）'],
-    [ticketHandbookType, 'polyforge 项目手册（票管家）'],
-  ]);
-  assert.equal((await handbook.read(pair, 'project'))?.text, '项目管家的规矩');
-  assert.equal((await handbook.read(pair, 'ticket'))?.text, '票管家的规矩');
+  await hub.createMemory({ project: 'polyforge', type: 'rule.butler', content: '旧手册' });
+  assert.equal(await handbook.read(pair), undefined);
+  await handbook.write(pair, '票管家的规矩');
+  assert.deepEqual([...saved.values()].slice(1).map(row => [row.type, row.title]), [[ticketHandbookType, 'polyforge 项目手册（票管家）']]);
+  assert.equal((await handbook.read(pair))?.text, '票管家的规矩');
 });

@@ -3,7 +3,7 @@ import { readFile, readdir, rm } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
 import type { LaneCopySummary, LaneCopyView, LaneEntry, LaneFiles, LaneHeader, LaneOpenCopyInput, LanePin, LaneRead, LaneSeedEntry, LaneSeedStatus, LaneVersion, LaneVersionContentView, LaneVersionRecord, LaneVersionView } from '@polyforge/contract';
 import { at, errorText, writeAsync } from '@polyforge/kernel';
-import { formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
+import { authoringErrors, formatLane, laneName, parseHeader, relativeFile, splitLane, validateHeader } from '../model/header.ts';
 import {
   checkCopyId, copyDir, copyMetaExists, draftsRoot, listCopyMetas, newCopyId, parseCopyFiles, readCopyFilesRaw, readCopyMeta,
   removeCopyDir, removeCopyMeta, requireCopyMeta, writeCopyMeta, writeCopyTree, type LaneCopyMeta,
@@ -33,13 +33,10 @@ export type LaneSessionPort = {
   list(): Promise<readonly string[]> | readonly string[];
 };
 
-export const butlerHandbookParts = ['common', 'project', 'ticket'] as const;
+export const butlerHandbookParts = ['common', 'ticket'] as const;
 export type ButlerHandbookPart = (typeof butlerHandbookParts)[number];
-/** Each role gets its own handbook before the shared one; project first so its 「下面的硬规矩」 points to common below. */
-export const butlerHandbookPreface: Readonly<Record<'project' | 'ticket', readonly ButlerHandbookPart[]>> = {
-  project: ['project', 'common'],
-  ticket: ['ticket', 'common'],
-};
+/** The ticket handbook comes first, so its 「下面的硬规矩」 points to the common one below. */
+export const butlerHandbookPreface: readonly ButlerHandbookPart[] = ['ticket', 'common'];
 export function isButlerHandbookPart(value: unknown): value is ButlerHandbookPart {
   return typeof value === 'string' && (butlerHandbookParts as readonly string[]).includes(value);
 }
@@ -740,6 +737,8 @@ export function workflow({ factory, factoryAt, workspace, version, registry, ses
       const files: LaneFiles = { 'LANE.md': md }; for (const { brief } of header.steps) if (brief && raw[brief] !== undefined) files[brief] = raw[brief]!;
       try { validateLaneFiles(name, files); }
       catch (err) { throw new LaneError('lane-invalid', errorText(err), { cause: err }); }
+      const errors = authoringErrors(header);
+      if (errors.length) throw new LaneError('lane-invalid', errors.join('；'));
       const doc = laneManifest ?? emptyLaneManifest();
       const staleKeys = findEntryKeys(doc, id);
       const oldNames = new Set<string>(staleKeys);

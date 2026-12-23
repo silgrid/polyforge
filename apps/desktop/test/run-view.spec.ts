@@ -375,7 +375,6 @@ const pendingAsk = [{ id: 'q473', at: new Date().toISOString(), slug: 'polyforge
 async function preserved(detail: Locator, page: Page, openWorkItem = true) {
   const selected = detail.getByRole('region', { name: '选中步骤' });
   await expect(detail.getByRole('button', { name: '待你确认 · 去管家处回答' })).toBeVisible();
-  await expect(detail.getByText('验收不过：缺证据', { exact: true })).toBeVisible();
   await expect(selected.getByRole('list', { name: '整票决定' })).toContainText('送验');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('缺证据');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('report.txt');
@@ -403,7 +402,7 @@ async function preserved(detail: Locator, page: Page, openWorkItem = true) {
   await expect(detail.getByRole('button', { name: /查看 .* 会话/ })).toHaveCount(0);
 }
 
-test('保留的信息: 运行面板显示待你确认跳转、验收不过原因、整票决定、时间预算与历次会话', async ({ page }) => {
+test('保留的信息: 运行面板显示待你确认跳转、整票决定、时间预算与历次会话', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page, { rows: rowsWith(pendingAsk), runs: { wi_run473: rejectedRun() } });
   await connect(page);

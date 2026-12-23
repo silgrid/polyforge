@@ -10,33 +10,31 @@ import { errorText, PfError } from '@polyforge/kernel';
 import { createHarnesses, piCatalog } from '@polyforge/session';
 import type { SessionLifecycle } from '@polyforge/session/service';
 import type { ProjectSettings } from '@polyforge/settings';
-import { projectButlerModels, ticketButlerModels } from '@polyforge/workspace';
+import { ticketButlerModels } from '@polyforge/workspace';
 import { readPi } from '@polyforge/settings/service';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
-import { candidatePicks, contentFactsOf, projectButler, readyLanes, ticketButler, ticketOpen, type Guard, type Run } from '../index.ts';
+import { candidatePicks, contentFactsOf, projectProgram, readyLanes, ticketButler, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
 import type { StationWiring } from './connect.ts';
+import type { TicketStarts } from './starts.ts';
 import { ticketPreface } from '../addressbook.ts';
 
 // The owner the butler's session turns run as (the app's services keep their own).
 const owner = { kind: 'user' } as const;
 
-export type TicketBinding = { cwd?: string; context?: string; candidate?: string };
-
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
-  root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Promise<Partial<ProjectSettings>>) {
+  root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Promise<Partial<ProjectSettings>>,
+  { starts, park }: { starts: TicketStarts; park: TicketButlerOptions['park'] }) {
   const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
   const machine = c.cfg.machineID;
-  const rows = new Map<string, ReturnType<typeof create>>();
-  const tickets = new Map<string, Map<string, ReturnType<typeof create>>>();
+  const rows = new Map<string, ReturnType<typeof createProgram>>();
+  const tickets = new Map<string, Map<string, ReturnType<typeof createTicket>>>();
   const ticketOwners = new Map<string, string>();
-  const bindings = new Map<string, TicketBinding>();
   let closed = false;
-  const submissions = new Map<string, Set<string>>();
   // A session restart or project settings change doesn't lift a refusal on this hub connection.
   const denied = new Set<string>();
   async function ready(project: string, machine: string) {
-    if (denied.has(project)) return [];
+    if (denied.has(project)) return undefined;
     try {
       return await client.readyItems(project, machine, contentFactsOf);
     } catch (error) {
@@ -44,28 +42,42 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       denied.add(project);
       bus.publish(topics.hub(hub), 'queue_fetch_denied', { project, class: 'authorization' });
       log(`${hub}/${project}: queue_fetch_denied (${error.code})`);
-      return [];
+      return undefined;
     }
   }
   const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
-  const hostModels = () => c.live.getDefaultModels();
-  const projectChain = (config: Partial<ProjectSettings>) => projectButlerModels(config, hostModels());
-  const ticketChain = (config: Partial<ProjectSettings>) => ticketButlerModels(config, hostModels());
-  const driverKey = (cwd: string, config: Partial<ProjectSettings>) =>
-    JSON.stringify([cwd, projectChain(config), config.butler?.auto_run, config.butler?.file]);
-  const bindingKey = (project: string, wi: string) => `${project}\0${wi}`;
+  const driverKey = (cwd: string, config: Partial<ProjectSettings>) => JSON.stringify([cwd, config.butler]);
+  function rowFor(project: string): ReturnType<typeof createProgram> | undefined;
+  function rowFor(project: string, wi: string): ReturnType<typeof createTicket> | undefined;
   function rowFor(project: string, wi?: string) {
     return wi === undefined ? rows.get(project) : tickets.get(project)?.get(wi);
   }
-  function create(project: string, cwd: string, config: Partial<ProjectSettings>, role: { wi?: string } = {},
-    initialBinding: TicketBinding = {}, onRemoved?: () => void) {
-    const wi = role.wi;
-    const ticket = wi !== undefined;
+  function createProgram(project: string, cwd: string, config: Partial<ProjectSettings>) {
+    const abort = new AbortController();
+    const driver = projectProgram({ hub, project, machine, bus, guard, starts, settings: config.butler,
+      queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
+      remind: (item, reason) => {
+        const at = new Date().toISOString();
+        void station.mailbox.ingest({ id: `ready-wait:${hub}:${item.id}:${at}`, from: 'user:owner@localhost', to: 'user:owner@localhost',
+          text: `${item.slug || item.id} 就绪超过 30 分钟还没开跑：${reason}`, at, read: false, status: 'delivered', source: 'system',
+          notice: true, hub, project, ref: { wi: item.id } }).catch(onError);
+      },
+      filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
+        async createReady({ project, lane, goal, idem }) {
+          if (!readyLanes(cwd).includes(lane) || await primary() !== machine) throw new PfError('AUTH-403', 'Cannot file ready');
+          await client.createWorkItemIdempotent({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
+        } }, onError });
+    function onError(error: unknown) { log(`${hub}/${project}: ${errorText(error)}`); }
+    return { pair: { profile: hub, project, workspace: cwd }, source: workflowFor(project), driver, config,
+      autoStart: config.butler?.auto_run === true, key: driverKey(cwd, config),
+      stop() { abort.abort(); driver.stop(); } };
+  }
+  function createTicket(project: string, wi: string, cwd: string, config: Partial<ProjectSettings>, onRemoved: () => void) {
     const scope = { hub, project };
     const pair = { profile: hub, project, workspace: cwd };
-    const matches = (session: { kind?: string; butler?: { cell: string; project: string; wi?: string } }) =>
+    const matches = (session: { kind?: string; butler?: { cell: string; project: string; wi: string } }) =>
       session.kind === 'butler' && session.butler?.cell === hub && session.butler?.project === project &&
-      (session.butler?.wi ?? undefined) === wi;
+      session.butler?.wi === wi;
     const allMatching = () => [...sessions.store.sessions.values()].filter(matches);
     const maxGeneration = () => allMatching().reduce((max, session) => Math.max(max, session.butler!.generation), 0);
     const activeSaved = () => allMatching().filter(session => !session.archived)
@@ -80,13 +92,15 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     let switching: Promise<void> | undefined;
     let pendingHandover: string | undefined;
     let consumingHandover = false;
-    let binding: TicketBinding = { ...initialBinding };
     let pendingRemoval = false, removed = false;
     const source = workflowFor(project);
     const abort = new AbortController();
-    const roleKey = ticket ? 'ticket' as const : 'project' as const;
-    const currentRun = () => wi === undefined ? undefined
-      : guard.list().find(run => run.wi === wi && run.lane.project === project);
+    function become(next: string, why?: string) {
+      state = next;
+      reason = why;
+      bus.publish(topics.butler(hub, project), 'butler.state', { wi, state, ...(reason && { reason }) });
+    }
+    const currentRun = () => guard.list().find(run => run.wi === wi && run.lane.project === project);
     function detach() {
       unwatch?.();
       unwatch = undefined;
@@ -96,7 +110,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return stopped;
     }
     async function select() {
-      const chain = binding.candidate ? [binding.candidate] : ticket ? ticketChain(config) : projectChain(config);
+      const chain = ticketButlerModels(config, c.live.getDefaultModels());
       if (!chain?.length) return await station.available('pi', 'butler') ? { harness: 'pi' as const, requested: undefined } : undefined;
       let catalog: ReturnType<typeof piCatalog> | undefined;
       let agyCatalog: Catalog | null | undefined;
@@ -118,13 +132,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     function failed(error: unknown) {
       if (abort.signal.aborted || retry || state === 'stopped') return;
       detach();
-      reason = errorText(error);
-      if (++failures >= 5) {
-        state = 'stopped';
-        reason = `连续 ${failures} 次没能拉起：${reason}`;
-        return;
-      }
-      state = 'restarting';
+      const why = errorText(error);
+      if (++failures >= 5) { become('stopped', `连续 ${failures} 次没能拉起：${why}`); return; }
+      become('restarting', why);
       retry = setTimeout(() => { retry = undefined; void attach().catch(onError); }, 5000 * 2 ** (failures - 1));
       retry.unref?.();
     }
@@ -142,8 +152,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     async function readBooks() {
       let unread = false;
       const [parts, projectText] = await Promise.all([
-        Promise.all(butlerHandbookPreface[roleKey].map(part => source.handbook.read(part).catch(() => undefined))),
-        station.handbook?.read(pair, roleKey).catch(() => { unread = true; return undefined; }),
+        Promise.all(butlerHandbookPreface.map(part => source.handbook.read(part).catch(() => undefined))),
+        station.handbook?.read(pair).catch(() => { unread = true; return undefined; }),
       ]);
       const handbooks = [...parts, projectText?.text].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
       // A failed read is not a handbook change: without a hash the session keeps the one it has.
@@ -156,35 +166,33 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       const pick = await select();
       abort.signal.throwIfAborted();
       if (!pick) {
-        state = 'no-model';
-        reason = '项目的模型链里没有本机可用的模型';
+        become('no-model', '票管家的模型链里没有本机可用的模型');
         throw new Error(reason);
       }
-      if (state === 'no-model') state = 'starting';
+      if (state === 'no-model') become('starting');
       const { handbooks, book } = await readBooks();
       const previous = id ? sessions.store.sessions.get(id) : undefined;
       const resuming = Boolean(previous && previous.harness === pick.harness &&
         sameModel(previous.requested?.model, pick.requested?.model) && previous.requested?.effort === pick.requested?.effort);
       if (!resuming) id = undefined;
       const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
-      token = tokens.mint({ kind: 'butler', cell: hub, project, wi: wi ?? '', step: '', spawnN: expectedGeneration, round: 0 });
+      token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: expectedGeneration, round: 0 });
       const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
       const lifecycle = lifecycleFor(handbooks, book, resuming && book !== undefined && previous!.butler!.book !== book);
-      const butlerKey = { cell: hub, project, generation: expectedGeneration, ...(wi !== undefined && { wi }), ...(book !== undefined && { book }) };
+      const butlerKey = { cell: hub, project, wi, generation: expectedGeneration, ...(book !== undefined && { book }) };
       const session = resuming ? await sessions.resume(owner, { id: previous!.id, profile, lifecycle }, abort.signal) :
         await sessions.start(owner, { ...pick, cwd, profile, lifecycle, butler: butlerKey }, abort.signal);
       id = session.id;
       generation = session.butler!.generation;
       tokens.bindSession(token, id);
       unwatch = sessions.hosts.get(id)!.watchExit(() => failed(new Error('会话进程退出了')));
-      state = 'running';
-      reason = undefined;
+      become('running');
       if (previous && previous.id !== id) await station.mailbox.migrateSession(scope, previous.id, wi).catch(onError);
       await station.mailbox.migrate(scope, { session: id, generation }, wi).catch(onError);
       return id;
     }
     function onError(error: unknown) {
-      log(`${hub}/${project}: ${errorText(error)}`);
+      log(`${hub}/${project}/${wi}: ${errorText(error)}`);
     }
     function waitUsage(ready: Promise<void>, ms = 2_000): Promise<void> {
       return new Promise(resolve => {
@@ -205,7 +213,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return {
         async prepare() {
           if (pendingHandover) consumingHandover = true;
-          const preface = ticketPreface({ handbooks: current, context: binding.context, ticket, guard, root, ...(wi !== undefined && { wi }) });
+          const preface = ticketPreface({ handbooks: current, guard, root, wi });
           return { ...(preface ? { handbooks: preface } : {}), ...(pendingHandover ? { handover: pendingHandover } : {}) };
         },
         consumed() {
@@ -217,10 +225,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           lastHandoverAt = new Date().toISOString();
         },
         ended(round) {
-          if (ticket) {
-            const run = currentRun();
-            if (pendingRemoval || (run && !ticketOpen(run))) { finishRemove(); return; }
-          }
+          const run = currentRun();
+          if (pendingRemoval || (run && !ticketOpen(run))) { finishRemove(); return; }
           if (round.error || abort.signal.aborted) return;
           const decide = async () => {
             if (abort.signal.aborted) return;
@@ -230,15 +236,15 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
             const usage = sessions.contextUsage(owner, { id: round.id });
             if (usage?.usedTokens && usage.usedTokens >= Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8)) {
               await handover(round.id, captured);
-              if (ticket && currentRun()?.status === 'needs_owner' && !abort.signal.aborted) await detach();
+              if (currentRun()?.status === 'needs_owner' && !abort.signal.aborted) await detach();
               return;
             }
-            if (ticket && currentRun()?.status === 'needs_owner') await detach();
+            if (currentRun()?.status === 'needs_owner') await detach();
           };
           if (!round.usage) {
             const usage = sessions.contextUsage(owner, { id: round.id });
             const handoverDue = Boolean(usage?.usedTokens && usage.usedTokens >= Math.min(station.threshold(), (usage.contextWindow || Infinity) * 0.8));
-            if (!handoverDue && !(ticket && currentRun()?.status === 'needs_owner')) return;
+            if (!handoverDue && currentRun()?.status !== 'needs_owner') return;
             const work = decide();
             switching = work;
             return work.finally(() => { if (switching === work) switching = undefined; });
@@ -276,29 +282,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         if (!abort.signal.aborted && state !== 'no-model' && state !== 'restarting' && state !== 'stopped') failed(error);
       }
     }
-    const pendingSubmissions = submissions.get(project) ?? new Set<string>();
-    submissions.set(project, pendingSubmissions);
-    const driver = ticket ? ticketButler({ ...scope, wi, machine, root, bus, guard, pendingSubmissions, settings: config.butler,
-      queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
-      async turn({ prompt }) {
-        if (switching) await switching;
-        let current = await attach();
-        if (switching) { await switching; current = await attach(); }
-        const runtime = sessions.hosts.get(current);
-        try {
-          await sessions.turn(owner, { id: current, text: prompt, source: 'workflow-system' }, abort.signal);
-          failures = 0;
-        } catch (error) {
-          if (runtime && sessions.hosts.get(current) === runtime) failed(error);
-          throw error;
-        }
-      }, onError }) : projectButler({ ...scope, machine, root, bus, guard, pendingSubmissions, settings: config.butler,
-      queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
-      filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
-        async createReady({ project, lane, goal, idem }) {
-          if (!readyLanes(cwd).includes(lane) || await primary() !== machine) throw new PfError('AUTH-403', 'Cannot file ready');
-          await client.createWorkItemIdempotent({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
-        } },
+    const driver = ticketButler({ ...scope, wi, root, bus, guard, park,
       async turn({ prompt }) {
         if (switching) await switching;
         let current = await attach();
@@ -323,8 +307,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       for (const session of allMatching()) {
         if (!session.archived) sessions.store.update(session, { archived: true });
       }
-      onRemoved?.();
-      if (wi !== undefined) bus.publish(topics.run(hub, wi), 'ticket.removed', { wi });
+      onRemoved();
+      bus.publish(topics.run(hub, wi), 'ticket.removed', { wi });
       if (stopped instanceof Promise) void stopped.catch(onError);
     }
     function requestRemove(force = false) {
@@ -332,25 +316,25 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       if (!force && id && sessions.hosts.get(id)?.status().running) { pendingRemoval = true; return; }
       finishRemove();
     }
-    return { pair, source, driver, config, wi, autoStart: config.butler?.auto_run === true, key: driverKey(cwd, config),
-      setBinding(next: TicketBinding) { binding = { ...binding, ...next }; },
-      attach: () => attach(),
-      async start() { if (ticket) await driver.start(); else await Promise.all([driver.start(), attach().catch(onError)]); },
-      async refresh() {
-        if (state === 'no-model') await attach().catch(onError);
-        await driver.refresh();
+    return { pair, driver, wi, attach: () => attach(), start: () => driver.start(),
+      async checkStuck() {
+        // A butler that is not up shows why on the card instead.
+        const host = id && state === 'running' && !switching ? sessions.hosts.get(id) : undefined;
+        if (guard.slots.snapshot().paused || (host && !host.held && !host.backgroundRunning)) await driver.checkStuck().catch(onError);
       },
       async restart() {
-        clearTimeout(retry); retry = undefined; failures = 0; state = 'starting';
+        // A retry follows the models set since; an open conversation keeps the ones it started with.
+        config = rows.get(project)?.config ?? config;
+        clearTimeout(retry); retry = undefined; failures = 0; become('starting');
         await detach();
-        await attach(); await driver.refresh();
+        await attach();
       },
       stop() { clearTimeout(retry); abort.abort(); driver.stop(); return detach(); },
       remove: (force = false) => requestRemove(force),
       view() {
         const session = id && state !== 'no-model' ? sessions.store.sessions.get(id) : undefined;
         const model = session?.requested?.model;
-        return { cell: hub, project, ...(wi !== undefined && { wi }), state, reason, generation, sessionId: session?.id, cwd, lastHandoverAt,
+        return { cell: hub, project, wi, state, reason, generation, sessionId: session?.id, cwd, lastHandoverAt,
           harness: session?.harness, model: model?.provider ? `${model.provider}/${model.id}` : model?.id };
       } };
   }
@@ -360,11 +344,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     if (existing) return;
     const projectRow = rows.get(project);
     if (!projectRow) return;
-    const map = tickets.get(project) ?? new Map<string, ReturnType<typeof create>>();
+    const map = tickets.get(project) ?? new Map<string, ReturnType<typeof createTicket>>();
     tickets.set(project, map);
-    const binding = bindings.get(bindingKey(project, wi)) ?? {};
-    bindings.delete(bindingKey(project, wi));
-    const row = create(project, binding.cwd ?? projectRow.pair.workspace, projectRow.config, { wi }, binding, () => {
+    const row = createTicket(project, wi, projectRow.pair.workspace, projectRow.config, () => {
       const current = tickets.get(project);
       if (current?.get(wi) === row) {
         current.delete(wi);
@@ -396,29 +378,22 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       removeTicket(project, run.wi);
       return;
     }
-    rows.get(project)?.driver.watch(run.wi);
     ensureTicket(project, run.wi);
-  }
-  function bindTicket(project: string, wi: string, binding: TicketBinding) {
-    bindings.set(bindingKey(project, wi), { ...bindings.get(bindingKey(project, wi)), ...binding });
-    tickets.get(project)?.get(wi)?.setBinding(binding);
   }
   async function ensure(project: string, cwd: string, config: Partial<ProjectSettings>) {
     const existing = rows.get(project);
     if (closed || existing?.pair.workspace === cwd) return;
     if (existing) {
       rows.delete(project);
-      await existing.stop();
-      if (closed || rows.has(project)) return;
+      existing.stop();
     }
-    const row = create(project, cwd, config);
+    const row = createProgram(project, cwd, config);
     rows.set(project, row);
-    await row.start();
+    await row.driver.start();
   }
   async function reconcile() {
     if (closed) return;
     const wanted = new Set(c.executionDisabled() ? [] : c.plan().projects());
-    for (const project of submissions.keys()) if (!wanted.has(project)) submissions.delete(project);
     for (const project of new Set([...wanted, ...rows.keys(), ...tickets.keys()])) {
       if (closed) break;
       const cwd = wanted.has(project) ? c.plan().workspaceFor(project) : '';
@@ -436,14 +411,15 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         if (failure.code === 'DAEMON-414') {
           log(`${hub}/${project}: ${errorText(failure)}`);
           // Only a same-workspace edit can leave frozen runs with this driver.
-          if (old?.pair.workspace === cwd) { await old.refresh(); continue; }
+          if (old?.pair.workspace === cwd) { await old.driver.refresh(); continue; }
+          // No program reads the queue now, so the reason comes from here.
+          for (const wi of [...starts.kept(project), ...starts.claimedOf(project)]) starts.wait(wi, errorText(failure));
         } else if (failure.code !== 'DAEMON-412') throw failure;
       }
-      if (config && old?.key === driverKey(cwd, config)) { await old.refresh(); continue; }
+      if (config && old?.key === driverKey(cwd, config)) { await old.driver.refresh(); continue; }
       if (old) {
         rows.delete(project);
-        await old.stop();
-        if (closed) break;
+        old.stop();
       }
       if (config) await ensure(project, cwd, config);
       else removeTickets(project);
@@ -452,14 +428,17 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   }
   async function stop() {
     closed = true;
-    const stopping = [...rows.values(), ...[...tickets.values()].flatMap(map => [...map.values()])].map(row => row.stop());
+    for (const row of rows.values()) row.stop();
+    const stopping = [...tickets.values()].flatMap(map => [...map.values()]).map(row => row.stop());
     rows.clear();
     tickets.clear();
     ticketOwners.clear();
-    bindings.clear();
     await Promise.all(stopping);
   }
+  async function checkStuck() {
+    for (const row of [...tickets.values()].flatMap(map => [...map.values()])) await row.checkStuck();
+  }
   const autoStart = () => [...rows.values()].some(row => row.autoStart);
-  return { rows, tickets, rowFor, reconcile, ensure, syncTicket, bindTicket,
+  return { rows, tickets, rowFor, reconcile, checkStuck, ensure, syncTicket,
     ticketsOf: (project: string) => [...(tickets.get(project)?.values() ?? [])], stop, autoStart };
 }

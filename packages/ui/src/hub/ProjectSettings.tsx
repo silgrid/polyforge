@@ -431,28 +431,22 @@ function ButlerTab({ state, canManage, catalogs, hostModels, onOpenConnections }
   const settings = state.record?.settings ?? {};
   const butler = settings.butler ?? {};
   const rules = butler.file ?? [];
-  const projectChain = butler.project?.models;
   const ticketChain = butler.ticket?.models;
   const save = (patch: Partial<NonNullable<ProjectSettings['butler']>>) => {
     const next = withoutEmpty({ ...butler, ...patch });
     return state.save({ ...settings, butler: next });
   };
   const hostSource: FollowSource = { label: '主机默认链', ...(hostModels !== undefined ? { models: hostModels } : {}) };
-  const ticketSource: FollowSource = projectChain !== undefined ? { label: '项目管家链', models: projectChain } : hostSource;
   return <PageBody>
-    <SettingsSection title="项目管家">
-      <SettingRow label="就绪工单自动开跑" help="有就绪工单时，管家自动启动它们。">
+    <SettingsSection title="自动开跑">
+      <SettingRow label="就绪工单自动开跑" help="有就绪工单时，主机自动启动它们。">
         <InlineSwitch label="就绪工单自动开跑" layout="bare" checked={Boolean(butler.auto_run)} disabled={!canManage}
           onChange={canManage ? (async checked => { await save({ auto_run: checked || undefined }); }) : undefined} />
       </SettingRow>
-      <FollowChain label="模型" own={projectChain} source={hostSource} catalogs={catalogs} editable={canManage} pending={state.saving}
-        emptyNote="不会回退到主机默认链，管家会直接使用 Pi 默认模型。"
-        addLabel="添加项目管家模型" removeTitle="从项目管家模型链删除模型？"
-        onWrite={next => save({ project: next ? { models: [...next] } : undefined })} onOpenConnections={onOpenConnections} />
     </SettingsSection>
     <SettingsSection title="票管家">
-      <FollowChain label="模型" own={ticketChain} source={ticketSource} catalogs={catalogs} editable={canManage} pending={state.saving}
-        emptyNote="不会回退到项目管家链，票管家会直接使用 Pi 默认模型。"
+      <FollowChain label="模型" own={ticketChain} source={hostSource} catalogs={catalogs} editable={canManage} pending={state.saving}
+        emptyNote="不会回退到主机默认链，票管家会直接使用 Pi 默认模型。"
         addLabel="添加票管家模型" removeTitle="从票管家模型链删除模型？"
         onWrite={next => save({ ticket: next ? { models: [...next] } : undefined })} onOpenConnections={onOpenConnections} />
     </SettingsSection>

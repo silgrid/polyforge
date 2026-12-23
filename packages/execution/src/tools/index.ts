@@ -11,6 +11,7 @@ import { lifecycle, type StartOptions } from './start.ts';
 import { plan } from './plan.ts';
 export { plan, type PlanCommand } from './plan.ts';
 import { check } from './check.ts';
+import { checkDone } from './done.ts';
 export type { Claim, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { join } from 'node:path';
@@ -33,13 +34,11 @@ export type ToolOptions = StartOptions & ProjectServices & {
 type Ticket = { wi: string };
 export type ToolInputs = {
   '/run/start': Ticket;
-  '/agent/start':
-    | (Ticket & { role: 'step'; step: string; resume?: boolean; harness?: CandidateHarness; model?: string; effort?: string; context?: string })
-    | (Ticket & { role: 'ticket-butler'; harness?: CandidateHarness; model?: string; effort?: string; cwd?: string; context?: string; project?: string });
+  '/agent/start': Ticket & { role: 'step'; step: string; resume?: boolean; harness?: CandidateHarness; model?: string; effort?: string; context?: string };
   '/run/show': Ticket;
   '/run/check': Ticket & { step: string };
   '/run/evidence': Ticket & { step?: string; label?: string; head?: string };
-  '/run/decide': Ticket & Omit<Decision, 'kind'> & { expect: Expect; question?: string; note?: string };
+  '/run/decide': Ticket & Omit<Decision, 'kind'> & { expect: Expect; question?: string };
   '/run/stop': Ticket;
   '/run/sync': Ticket & { continue?: boolean };
   '/run/publish': Ticket;
@@ -63,13 +62,39 @@ export function runTools(options: ToolOptions) {
   const dir = (wi: string) => join(root, wi);
   const { command, cleanup } = commands(options);
   const life = lifecycle(options, cleanup);
+  async function decide({ wi, expect, question, ...decision }: ToolInputs['/run/decide']) {
+    if (decision.action === 'park') {
+      delete decision.target;
+      if (isReplanBlock(decision.why)) {
+        if (!decision.why.slice(ReplanReasonPrefix.length).trim()) throw new Error('Replan requires a reason');
+        decision.target = guard.get(wi).lane.header.steps[0].id;
+      }
+    }
+    // A decision without citations speaks for the step it decides on: its latest evidence.
+    if (!decision.evidence?.length) {
+      const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
+      if (latest) decision.evidence = [latest.id];
+    }
+    try {
+      const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
+      // The park and its question are one operation: exactly one owner message per recorded park.
+      if (question !== undefined) {
+        if (!options.mailbox) throw new Error('Mailbox service unavailable');
+        const scope = { hub: options.hub, project: run.lane.project };
+        await options.mailbox.for({ kind: 'butler' }, scope).send(butlerAddress(scope), 'owner', { text: question, ref: { wi } });
+      }
+      return { run, ledgerSeq: run.seq };
+    } finally {
+      if (guard.get(wi).status !== 'active') life.release(wi);
+    }
+  }
   const handlers = {
     ...projectTools(options),
     '/run/start': life.start,
     '/run/sync': gitTool(options, 'sync', life),
     '/run/publish': gitTool(options, 'publish', life),
     '/run/merge': gitTool(options, 'merge', life),
-    '/agent/start': life.agent,
+    '/agent/start': life.step,
     '/run/stop': life.stop,
     '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
     '/step/run': command,
@@ -96,46 +121,11 @@ export function runTools(options: ToolOptions) {
       guard.get(wi);
       return evidence(dir(wi), filter);
     },
-    '/run/decide': async ({ wi, expect, question, note, ...decision }: ToolInputs['/run/decide']) => {
-      if (note !== undefined) {
-        if (decision.action !== 'rework') throw new Error('--note requires --rework');
-        if (typeof note !== 'string' || !note.trim()) throw new Error('Expected note text');
-      }
-      if (decision.action === 'park') {
-        delete decision.target;
-        if (isReplanBlock(decision.why)) {
-          if (!decision.why.slice(ReplanReasonPrefix.length).trim()) throw new Error('Replan requires a reason');
-          decision.target = guard.get(wi).lane.header.steps[0].id;
-        }
-      }
-      // A decision without citations speaks for the step it decides on: its latest evidence.
-      if (!decision.evidence?.length) {
-        const latest = evidence(dir(wi)).findLast(e => e.step === guard.get(wi).step);
-        if (latest) decision.evidence = [latest.id];
-      }
-      try {
-        const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
-        const scope = { hub: options.hub, project: run.lane.project };
-        const box = () => {
-          if (!options.mailbox) throw new Error('Mailbox service unavailable');
-          return options.mailbox.for({ kind: 'butler' }, scope);
-        };
-        // The park and its question are one operation: exactly one owner message per recorded park.
-        if (question !== undefined) {
-          await box().send(butlerAddress(scope), 'owner', { text: question, ref: { wi } });
-        }
-        if (note !== undefined) {
-          if (run.status === 'active') {
-            // The rework and its note are one operation: the note waits at the butler mailbox.
-            await box().send(butlerAddress(scope), butlerAddress(scope), { text: note, ref: { wi } });
-          } else {
-            await box().send(butlerAddress(scope), 'owner', { text: `验收退回超出返工上限：${note}`, ref: { wi } });
-          }
-        }
-        return { run, ledgerSeq: run.seq };
-      } finally {
-        if (guard.get(wi).status !== 'active') life.release(wi);
-      }
+    '/run/decide': async (input: ToolInputs['/run/decide']) => {
+      if (input.action === 'accept') throw new Error('Unknown decision');
+      if (input.action !== 'done') return decide(input);
+      const { why, checks } = await checkDone(options, input);
+      return { ...await decide({ ...input, why }), checks };
     },
     '/step/handoff': async (input: HandoffInput, p: ToolPrincipal) => {
       const run = guard.get(p.wi!);
@@ -164,6 +154,12 @@ export function runTools(options: ToolOptions) {
     if (run.status === 'needs_owner') return run;
     return (await handlers['/run/decide']({ wi, action: 'park', why: 'owner 暂停', expect: run })).run;
   }
+  /** The owner's `pf wrap` closes first and registers after; it is the only close without the completion check. */
+  async function ownerWrap(wi: string) {
+    const run = guard.get(wi);
+    if (run.status !== 'done') await decide({ wi, action: 'done', why: 'owner wrap，未检查', expect: run });
+    await handlers['/run/wrap']({ wi });
+  }
   function resume(wi: string) { return guard.apply(wi, { kind: 'run.resumed' }); }
   async function cancel(wi: string) {
     if (!options.cancel) throw new Error('Cancel service unavailable');
@@ -174,6 +170,6 @@ export function runTools(options: ToolOptions) {
     return (await handlers['/run/decide']({ wi, action: 'fail', why: 'owner 取消', expect: run })).run;
   }
   if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
-  return { call, stepCall: stepServices(options), pause, resume, cancel, ended: life.ended, close: life.close,
+  return { call, stepCall: stepServices(options), pause, resume, cancel, ownerWrap, ended: life.ended, close: life.close,
     takeBrief: life.takeBrief, undelivered: life.undelivered, wake: life.wake, paths: Object.keys(handlers) as Path[] };
 }

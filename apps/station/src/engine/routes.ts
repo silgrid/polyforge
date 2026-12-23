@@ -211,7 +211,11 @@ export const executionRoutes = [
   }),
   jobTicket(socket.postJobsCancel, route, async ({ c }, wi) => {
     if (c.guard.list().some(run => run.wi === wi)) await c.tools.cancel(wi);
-    else await c.client.cancelWorkItem(wi);
+    else {
+      await c.client.cancelWorkItem(wi);
+      c.claims.forget(wi);
+      c.starts.cancel(wi);
+    }
     return c.client.getWorkItem(wi);
   }),
   jobTicket(socket.postJobsPause, route, async ({ c }, wi) => {
@@ -235,9 +239,7 @@ export const executionRoutes = [
       const { slug } = await c.manual.wrap(wi);
       return { work_item_id: wi, slug, outcome: 'session_closed', status: 'done' };
     }
-    const { step, round, status } = c.guard.get(wi);
-    if (status !== 'done') await c.tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'done', why: 'owner wrap', expect: { step, round } });
-    await c.tools.call({ kind: 'user' }, '/run/wrap', { wi });
+    await c.tools.ownerWrap(wi);
     return { work_item_id: wi, outcome: 'sealed', status: 'done' };
   }),
   route(socket.postJobsSessionClaim, async ({ c, req, body }) => {

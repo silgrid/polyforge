@@ -589,18 +589,6 @@ test('去设置模型 opens the workspace bindings tab that holds the butler\'s 
   await expect(detail).toContainText('/fixture/work');
 });
 
-test('a ticket waiting for acceptance sits in 运行中 with its status', async ({ page }) => {
-  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [
-    { key: 'wi:default:wi_acc', wi: 'wi_acc', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
-      slug: 'polyforge#489', goal: '等验收票', status: 'awaiting_acceptance', group: 'running' },
-  ], failures: [] } }));
-  const butler = { rows: [{ cell: 'default', project: 'polyforge', state: 'running', generation: 1, pending: [] }], cards: [], analyses: [] };
-  await openPane(page, butler, 0);
-  const running = pane(page).getByRole('region', { name: '运行中' });
-  await expect(running.locator('.run-group-count')).toHaveText('1 张');
-  await expect(running.getByRole('button', { name: /polyforge#489/ })).toContainText('等管家验收');
-});
-
 test('面板按等你处理、运行中、排队中三组列出卡片和本组张数，空组不显示', async ({ page }) => {
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: [
     { key: 'wi:default:wi_wait', wi: 'wi_wait', profile: 'default', workspace: '/fixture/work', project: 'polyforge',

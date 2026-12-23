@@ -68,13 +68,6 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
   const principal: ToolPrincipal = identity.kind === 'user' ? { kind: 'user' } : { kind: identity.kind,
     wi: identity.claims.wi, session: identity.claims.session };
   if (path.startsWith('/run/') || path === '/agent/start') {
-    if (identity.kind === 'butler' && path === '/agent/start') {
-      if (identity.claims.wi) {
-        if (body.role !== 'step') throw new PfError('AUTH-403', '票管家只能操作本票');
-      } else if (body.role !== 'ticket-butler') {
-        throw new PfError('AUTH-403', '项目管家只能拉起票管家');
-      }
-    }
     let project = body.project;
     if (typeof body.wi === 'string') {
       const run = c.guard.list().find(run => run.wi === body.wi);
@@ -83,22 +76,15 @@ export async function toolCall({ req, c, body }: EngineCall): Promise<unknown> {
       body.wi = run?.wi ?? item!.id;
     }
     if (path === '/run/start' || path === '/agent/start') {
-      const continuing = path === '/agent/start' && body.role === 'step' && c.held().some(run => run.wi === body.wi);
+      const continuing = path === '/agent/start' && c.held().some(run => run.wi === body.wi);
       c.admission(String(project), continuing);
     }
     if (identity.kind === 'butler' && project !== identity.claims.project) throw new PfError('AUTH-403', 'Wrong project');
     if (identity.kind === 'butler' && typeof body.wi === 'string' && body.wi && identity.claims.wi && body.wi !== identity.claims.wi) {
       throw new PfError('AUTH-403', 'Wrong work item');
     }
-    if (path === '/agent/start' && body.role === 'ticket-butler' && typeof project === 'string') body.project = project;
   }
-  const answer = await c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
-  if (path === '/run/start') {
-    const run = c.guard.get(String(body.wi));
-    c.projects.rowFor(run.lane.project, run.wi)?.driver.watch(run.wi);
-    c.projects.rowFor(run.lane.project)?.driver.watch(run.wi);
-  }
-  return answer;
+  return c.tools.call(principal, path, body as ToolInputs[keyof ToolInputs], req.signal);
 }
 
 /** The owner's mail ack: deliver the reply and wake the run that is still waiting on its owner. */

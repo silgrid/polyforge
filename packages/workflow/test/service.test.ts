@@ -155,7 +155,7 @@ test('each handbook part stays editable locally; initialization is idempotent an
   const workspace = await temp(t, 'workspace-');
   const root = await temp(t, 'handbook-');
   await mkdir(join(root, '_butler'), { recursive: true });
-  const parts = ['common', 'project', 'ticket'] as const;
+  const parts = ['common', 'ticket'] as const;
   for (const part of parts) await writeFile(join(root, `_butler/${part}.md`), `factory ${part}`);
   const { handbook } = workflow({ workspace: root, factory: root, version: 1 });
   for (const part of parts) {
@@ -165,8 +165,8 @@ test('each handbook part stays editable locally; initialization is idempotent an
   }
   await handbook.reset('common');
   assert.equal(await handbook.read('common'), 'factory common');
-  assert.equal(await handbook.read('project'), 'custom project');
-  await handbook.reset('project');
+  assert.equal(await handbook.read('ticket'), 'custom ticket');
+  await handbook.reset('ticket');
   await handbook.reset('ticket');
   for (const part of parts) assert.equal(await handbook.read(part), `factory ${part}`);
   await assert.rejects(handbook.read('other' as never), /未知的管家手册部分/);

@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
 import { LANE_FORMAT, type LaneHeader, type LaneStep } from '@polyforge/contract';
-import { validateHeader } from '../index.ts';
+import { authoringErrors, validateHeader } from '../index.ts';
 
 const reference = await readFile(new URL('../../../docs/reference/workflow-contract.md', import.meta.url), 'utf8');
 
 test('the workflow reference documents every format and step key', () => {
   const header: Record<keyof LaneHeader, true> = {
     lane: true, format: true, summary: true, max_rework: true, acceptance: true,
-    exclusive: true, branch: true, fits: true, params: true, steps: true,
+    exclusive: true, branch: true, fits: true, params: true, done: true, steps: true,
   };
   const step: Record<keyof LaneStep, true> = {
     id: true, run: true, brief: true, budget: true, back: true, owes: true, access: true, metric: true, hub: true,
@@ -28,6 +28,7 @@ test('the documented notes lane has a valid header, six instructions and both se
   const md = files.get('LANE.md');
   assert.ok(md);
   const header = validateHeader(md, files.keys(), 'notes');
+  assert.deepEqual(authoringErrors(header), []);
   assert.deepEqual(header.steps.map(s => [s.id, s.run, s.brief]), [
     ['draft', 'session', 'steps/draft.md'], ['check', 'session', 'steps/check.md'],
   ]);

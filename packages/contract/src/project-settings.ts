@@ -23,7 +23,7 @@ export interface WorkflowSettings {
 
 export interface ProjectSettings {
   memory_policy?: { record?: string[]; skip?: string[] };
-  butler?: { auto_run?: boolean; file?: FilingRule[]; project?: { models: string[] }; ticket?: { models: string[] } };
+  butler?: { auto_run?: boolean; file?: FilingRule[]; ticket?: { models: string[] } };
   default_workflow?: string;
   workflows?: Record<string, WorkflowSettings>;
 }
@@ -142,7 +142,6 @@ export function projectSettingsSchema(reason = 'Invalid config.toml'): ConfigSch
     butler: configFields({
       auto_run: bool,
       file: configList(rule),
-      project: configFields<{ models: unknown }>({ models }, ['models'], reason),
       ticket: configFields<{ models: unknown }>({ models }, ['models'], reason),
     }, [], reason),
     default_workflow: string,

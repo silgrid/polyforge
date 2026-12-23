@@ -302,8 +302,7 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
 }
 
 const agentVerb: Verb = {
-  usage: 'pf agent start --role ticket-butler <wi> [--harness H --model M [--effort E]] [--cwd DIR] [--context TEXT|@file]\n' +
-    '       pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
+  usage: 'pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
     '       pf agent self\n' +
     '       pf agent list [--channel <channel>] [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
     '                      [--project <name>] [--cell <name>] [--wi <id>] [--harness <name>] [--model <model>] [--state <state>] [--all]\n' +

@@ -230,3 +230,16 @@ test('claim retries a failed clone without opening a new ledger', async t => {
   await a.start();
   assert.equal(a.guard.get(wi).seq, 1);
 });
+
+test('a start clears a half clone, but never the repositories of a run that was opened', async t => {
+  const { station } = fixture(t);
+  const a = station('a');
+  mkdirSync(join(a.repo, '.git'), { recursive: true });
+  await a.start();
+  const work = join(a.repo, 'work');
+  writeFileSync(work, 'unpublished');
+  // Only the ledger says so: neither the frozen claim nor a recovered guard is there to stop this start.
+  rmSync(join(a.dir, 'claim.json'));
+  await station('a').start().catch(() => {});
+  assert.equal(readFileSync(work, 'utf8'), 'unpublished');
+});

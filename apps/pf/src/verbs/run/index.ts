@@ -76,44 +76,33 @@ export async function toolCommand(argv: string[], call: Call, signal?: AbortSign
     return send({ project: name, from: values.from as string, to: values.to as string });
   }
   if (path === '/agent/start') {
-    const { values, positionals } = parse(args, ['--role', '--harness', '--model', '--effort', '--cwd', '--context'], ['--resume']);
+    const { values, positionals } = parse(args, ['--role', '--harness', '--model', '--effort', '--context'], ['--resume']);
     const role = values.role;
-    if (role !== 'step' && role !== 'ticket-butler') throw new Error('Expected --role ticket-butler|step');
+    if (role !== 'step') throw new Error('Expected --role step');
     const [wi, step] = positionals;
     if (!wi || wi.startsWith('--')) throw new Error('Expected work item');
-    const common = {
+    if (!step || positionals.length !== 2) throw new Error('Expected step name');
+    return send({ role, wi, step,
       ...(values.harness !== undefined && { harness: values.harness }),
       ...(values.model !== undefined && { model: values.model }),
       ...(values.effort !== undefined && { effort: values.effort }),
       ...(values.context !== undefined && { context: body(values.context as string) }),
-    };
-    if (role === 'step') {
-      if (!step || positionals.length !== 2) throw new Error('Expected step name');
-      if (values.cwd !== undefined) throw new Error('Unexpected --cwd');
-      return send({ role, wi, step, ...common, ...(values.resume && { resume: true }) });
-    }
-    if (positionals.length !== 1) throw new Error('Unexpected ticket-butler argument');
-    if (values.resume) throw new Error('Unexpected --resume');
-    return send({ role, wi, ...common, ...(values.cwd !== undefined && { cwd: values.cwd }) });
+      ...(values.resume && { resume: true }) });
   }
   const [wi, ...tail] = args;
   if (!wi || wi.startsWith('--')) throw new Error('Expected work item');
   if (path === '/run/decide') {
-    const { values, positionals, required } = parse(tail, ['--next', '--rework', '--why', '--expect', '--evidence', '--per-owner', '--question', '--note'], ['--done', '--park', '--fail', '--accept']);
+    const { values, positionals, required } = parse(tail, ['--next', '--rework', '--why', '--expect', '--evidence', '--per-owner', '--question'], ['--done', '--park', '--fail']);
     const expect = /^(.*)@(\d+)$/.exec(required('expect'));
     if (!expect) throw new Error('Expected step@round');
-    const actions = (['next', 'rework', 'accept', 'done', 'park', 'fail'] as const).filter(a => values[a]);
+    const actions = (['next', 'rework', 'done', 'park', 'fail'] as const).filter(a => values[a]);
     if (actions.length !== 1 || (positionals.length && !values.evidence)) throw new Error('Expected one decision');
     const [action] = actions;
     if (action === 'park' ? values.question === undefined : values.question !== undefined) {
       throw new Error(action === 'park' ? 'Expected --question' : 'Unexpected --question');
     }
-    if (action === 'rework' ? values.note !== undefined && !String(values.note).trim() : values.note !== undefined) {
-      throw new Error(action === 'rework' ? 'Expected --note text' : 'Unexpected --note');
-    }
     return send({ wi, action, why: required('why'), expect: { step: expect[1], round: Number(expect[2]) },
       ...(action === 'park' && { question: required('question') }),
-      ...(action === 'rework' && values.note !== undefined && { note: values.note }),
       ...(['next', 'rework'].includes(action) && { target: required(action) }),
       ...(values.evidence && { evidence: [...values.evidence as string[], ...positionals] }),
       ...(values['per-owner'] && { perOwner: required('per-owner') }) });
@@ -150,7 +139,7 @@ export const verbs: Record<string, Verb> = {
     usage: `pf run <${toolOps.filter(r => r.path.startsWith('/run/')).map(r => r.path.slice(5)).join('|')}> [wi] [options]\n` +
       '       pf run evidence <wi> [--step ID] [--label LABEL] [--head HEAD]\n' +
       '       pf run check <wi> <step>\n' +
-      '       pf run decide <wi> (--next STEP|--rework STEP [--note TEXT]|--accept|--park --question TEXT|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
+      '       pf run decide <wi> (--next STEP|--rework STEP|--park --question TEXT|--done|--fail) --why TEXT --expect STEP@ROUND [--evidence ID]... [--per-owner ID]\n' +
       '       pf run sync <wi> [--continue] | pf run merge <wi> [--heads JSON]\n' +
       '       pf run landings | release-object [--project NAME] [--from REF] [--to REF]\n' +
       '       pf run known-red [list|open|close] [--project NAME] [--data JSON]',

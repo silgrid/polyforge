@@ -1,4 +1,5 @@
 import type { LocalRunFacts } from '@polyforge/contract';
+import { StuckReasonPrefix } from '../butler/stuck.ts';
 import { returnedToDraft, type Guard, type LedgerEntry, type Run } from '../guard/index.ts';
 /** Whether the operator paused this run by hand (the last decision is a park naming the operator pause). */
 export function ownerPaused(guard: Pick<Guard, 'ledger'>, run: Run): boolean {
@@ -10,6 +11,8 @@ export function parkNote(guard: Pick<Guard, 'ledger'>, run: Run): string | undef
   const entries = guard.ledger(run.wi).filter(e => e.change.kind !== 'run.settings');
   const decision = entries.at(-1)?.change;
   if (decision?.kind !== 'decision' || decision.action !== 'park') return;
+  // It asks its question after the park: the claim stays, so an answer resumes the run.
+  if (decision.why.startsWith(StuckReasonPrefix)) return;
   if (/^(env|question|human-gate|approval|engine): /.test(decision.why)) return `parked:${decision.why}`;
   const end = entries.at(-2)?.change;
   if (end?.kind === 'step.ended' && (end.cause === 'exit_other' || end.cause === 'ended_without_result')) {
@@ -18,7 +21,9 @@ export function parkNote(guard: Pick<Guard, 'ledger'>, run: Run): string | undef
 }
 export const unmappedReason = (project: string) => `项目 ${project} 在这台机器上没有对应的工作空间`;
 /** The card facts of one guard run, read from its ledger record. */
-export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: { claimed: boolean; projectMapped: boolean; finishReason?: string }): LocalRunFacts {
+export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: {
+  claimed: boolean; projectMapped: boolean; finishReason?: string; butler?: { state: string; reason?: string };
+}): LocalRunFacts {
   const own = { ledger: () => [...ledger] };
   const note = parkNote(own, run);
   const parkWhy = note && /^parked:(engine|env): /.test(note) ? note.slice('parked:'.length) : undefined;
@@ -32,5 +37,6 @@ export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options:
     ...(parkWhy ? { parkWhy } : {}), ...(!options.projectMapped ? { unmappedReason: unmappedReason(run.lane.project) } : {}),
     ...(failWhy ? { failWhy } : {}), ...(reworkWhy ? { reworkWhy } : {}),
     ...(options.finishReason ? { finishReason: options.finishReason } : {}), ...(run.step ? { step: run.step } : {}),
+    ...(options.butler ? { butler: { state: options.butler.state, ...(options.butler.reason ? { reason: options.butler.reason } : {}) } } : {}),
   };
 }

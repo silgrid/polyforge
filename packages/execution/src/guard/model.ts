@@ -12,6 +12,7 @@ export interface LaneSnapshot {
 export type Expect = { step: string; round: number };
 export type Decision = {
   kind: 'decision';
+  // `accept` only replays rows of older ledgers; remove it before v0.3.0 is released.
   action: 'next' | 'rework' | 'accept' | 'park' | 'done' | 'fail';
   target?: string;
   why: string;
@@ -38,7 +39,7 @@ export interface Run extends Expect {
   seq: number;
   rework: number;
   status: 'active' | 'needs_owner' | 'done' | 'fail';
-  awaiting: 'butler' | 'session' | 'tool' | 'owner' | 'acceptance' | null;
+  awaiting: 'butler' | 'session' | 'tool' | 'owner' | null;
   session?: string;
   tool?: Tool;
 }
@@ -106,17 +107,12 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
       break;
     }
     case 'decision': {
-      if (run.awaiting === 'acceptance' && !['done', 'rework', 'park', 'fail'].includes(change.action)) {
-        throw new Error('Run is awaiting acceptance');
-      }
-      if (run.awaiting !== 'butler' && run.awaiting !== 'acceptance') throw new Error('Run is busy');
+      if (run.awaiting !== 'butler') throw new Error('Run is busy');
       if (!change.why.trim()) throw new Error('Decision requires a reason');
       // Consume the CAS even when the butler picks the same step again.
       run.round++;
       switch (change.action) {
-        case 'accept':
-          run.awaiting = 'acceptance';
-          break;
+        case 'accept': break;
         case 'next': case 'rework':
           if (!run.lane.header.steps.some(s => s.id === change.target)) throw new Error('Unknown target');
           if (change.action === 'rework') {

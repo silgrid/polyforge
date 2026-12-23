@@ -90,7 +90,7 @@ for (const harness of ['pi', 'claude'] as const) {
   });
 }
 
-const butler = { cell: 'test', project: 'proj', generation: 1 };
+const butler = { cell: 'test', project: 'proj', wi: 'wi_a', generation: 1 };
 const butlerProfile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: 'fixture-butler' } };
 
 test('a separate step binary cannot select the butler adapter or inherit its credentials', { timeout }, async t => {

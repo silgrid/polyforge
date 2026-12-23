@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { parseHeader, validateHeader, workflow } from '../index.ts';
+import { authoringErrors, parseHeader, validateHeader, workflow } from '../index.ts';
 
 const text = `---
 format: 1
@@ -40,6 +40,7 @@ test('header checks format and references, not the path chosen by the author', (
     ['steps:', 'steps: ['], ['align', 'prepare'], ['align', 'A'], ['tool:sync', 'tool:unknown'],
     ['[prepare]', '[missing]'], ['brief: steps/a.md', ''], ['steps/a.md', 'steps/z.md'],
     ['1h5m', '0s'], ['1h5m', '1day'], ['evidence:green', 'note:abc'], ['file: notes.md', 'file: x, evidence: y'],
+    ['steps:', 'done: {file: notes.md}\nsteps:'], ['steps:', 'done: [note:abc]\nsteps:'],
   ] as const) assert.throws(() => validate(text.replace(key, bad)), Error, bad);
 });
 
@@ -95,4 +96,19 @@ test('shipped lanes declare the summary metric on their review and verification 
   const developText = await readFile(new URL('develop/LANE.md', root), 'utf8');
   assert.deepEqual(parseHeader(developText, 'develop').steps.map(s => s.id), ['build', 'review', 'sync', 'verify', 'publish', 'merge']);
   assert.ok(developText.includes('review --resume'));
+});
+
+test('shipped lanes name what a finished run must have, and a step owes each of them', async () => {
+  const root = new URL('../../../workflows/', import.meta.url);
+  const expected = {
+    develop: [{ handoff: 'verdict' }, { file: 'artifacts/verify/report.md' }, { evidence: 'plan-light' }],
+    epic: [{ evidence: 'plan-full' }],
+    integrate: [{ file: 'artifacts/integrate/gate-decision.json' }],
+    release: [{ evidence: 'release' }, { evidence: 'release-verify' }],
+  };
+  for (const [lane, done] of Object.entries(expected)) {
+    const header = parseHeader(await readFile(new URL(`${lane}/LANE.md`, root), 'utf8'), lane);
+    assert.deepEqual(header.done, done, lane);
+    assert.deepEqual(authoringErrors(header), [], lane);
+  }
 });

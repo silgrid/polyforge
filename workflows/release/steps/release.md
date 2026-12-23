@@ -19,6 +19,6 @@
 pf step run --heavy --label release --expect pass -- .polyforge/release.sh [增量] --pins ../../artifacts/release-pins.json
 ```
 
-采用已有版本时用 `pf step run --label release -- <项目的只读核验命令>` 留存采用证据，不为取证重复发布。读取日志，核对 version、commit、notes 和固定提交。非零或中断先查远端事实，报告已存在的标签、镜像或发布页，不清理、不盲重试。认领前阻塞交接 `ask`，认领后失败用 `fail`。
+采用已有版本时用 `pf step run --label release -- <项目的只读核验命令>` 留存采用证据，不为取证重复发布。每项检查带自己的 `--unit`，改对命令后用同一个 `--unit` 重跑；续发和采用已有版本也沿用发版那条的 `--unit`。读取日志，核对 version、commit、notes 和固定提交。非零或中断先查远端事实，报告已存在的标签、镜像或发布页，不清理、不盲重试。认领前阻塞交接 `ask`，认领后失败用 `fail`。
 
 写 `artifacts/release-record.json`：version、commit、default_branch、batch、pins、origin_head_at_release、notes、repo、pre_release_tags_file、resumed。用 `pf step handoff --status done --body @文件` 给出上述路径和证据号。由下一步独立核验，不部署。
