@@ -67,7 +67,7 @@
 .run-view .run-running-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 12px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--green-bg); color: var(--green); font: inherit; text-align: start; }
 .run-view .run-running-row.run-running-tool { background: var(--sub); color: var(--muted); }
-.run-view button.run-running-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; height: auto; min-height: 44px;
+.run-view button.run-running-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; height: auto; min-height: 44px;
   padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--green-bg); color: var(--green); cursor: pointer;
   font: inherit; text-align: start; }
 .run-view button.run-running-row:hover { filter: brightness(.97); background: var(--green-bg); }
@@ -86,7 +86,7 @@
   color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .run-ticket-butler .ticket-butler-head .run-icon-button { margin-inline-start: auto; }
 .run-ticket-butler > .run-running-row { width: calc(100% - 24px); margin: 8px 12px 12px; }
-.run-ticket-butler > .run-error { margin: 8px 16px; }
+.run-ticket-butler > :is(.run-error, .run-muted:not(.run-butler-note)) { margin: 8px 16px; }
 .run-ticket-butler .ticket-butler-state[data-state='running'] { background: var(--green-bg); color: var(--green); }
 .run-ticket-butler .ticket-butler-state:is([data-state='stopped'], [data-state='no-model']) { background: var(--red-bg); color: var(--red); }
 .run-icon-button { display: grid; flex: none; place-items: center; width: 30px; height: 30px; margin-inline-start: auto; padding: 0;

@@ -370,7 +370,7 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot }) {
       summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}
     {attention}
     <StepStrip view={view} labels={labels} selectedId={selected?.id}
-      waitingId={run.awaiting === 'owner' ? view.current ?? selected?.id : undefined} onSelect={id => setManual(id)} />
+      waitingId={run.awaiting === 'owner' ? view.defaultStep : undefined} onSelect={id => setManual(id)} />
     <section className="run-section run-step-detail" aria-label="选中步骤">
       <h4 className="run-sr-only">选中步骤{selected ? ` · ${labels.stepLabel(selected.id)}` : ''}</h4>
       {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={catalogs}

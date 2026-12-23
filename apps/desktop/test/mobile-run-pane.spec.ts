@@ -127,6 +127,7 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   await hostToggle.click();
   const copy = ticket.locator('.session-host-input-body').getByRole('button', { name: '复制', exact: true });
   await expect(copy).toBeVisible();
+  await expect(copy).toHaveCSS('opacity', '1');
   expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-detail.png` });
   else await page.screenshot({ path: info.outputPath('phone-detail.png') });
