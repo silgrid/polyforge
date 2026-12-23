@@ -58,9 +58,9 @@ const actionText: Record<RunDecisionView['action'], string> = {
 export function RunView(props: RunViewProps) {
   const answers = useAnswers(props.asks, props.onAnswered);
   if (!props.snapshot) return <div className="run-view">
-    <TicketAsks answers={answers} labels={props.labels} />
+    <TicketAsks answers={answers} labels={props.labels} alone />
     {props.notStarted ?? (props.takingOver
-      ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中，等空位' : '管家正在接手'}</p>
+      ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
       : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>)}
   </div>;
   return <RunBody {...props} answers={answers} snapshot={props.snapshot} />;
@@ -88,14 +88,14 @@ function useAnswers(asks: readonly ButlerPending[] = [], onAnswered?: () => void
   return { open: asks.filter(item => !answered.some(row => row.item.id === item.id)), answered, give };
 }
 
-function TicketAsks({ answers, labels, waiting = false, onSpeak }: {
-  answers: Answers; labels: WorkLabels; waiting?: boolean; onSpeak?: () => void;
+function TicketAsks({ answers, labels, waiting = false, alone, onSpeak }: {
+  answers: Answers; labels: WorkLabels; waiting?: boolean; alone: boolean; onSpeak?: (question: string) => void;
 }) {
   const { open, answered, give } = answers;
   if (!open.length && !answered.length && !waiting) return null;
   return <div className="run-attention" role="region" aria-label="需要人处理">
     {!open.length && !answered.length && <p className="run-state-text">票停着等你。{onSpeak && '在下面票管家的输入框里写怎么做，它就接着跑。'}</p>}
-    {open.map(item => <ButlerAsk key={item.id} item={item} onSpeak={onSpeak} stepLabel={labels.stepLabel}
+    {open.map(item => <ButlerAsk key={item.id} item={item} alone={alone} onSpeak={onSpeak && (() => onSpeak(item.id))} stepLabel={labels.stepLabel}
       onAnswer={({ id, label }) => give(item.id, id || undefined, { item, label })} />)}
     {answered.map(({ item, label }) => <ButlerAsk key={item.id} item={item} answered={label} stepLabel={labels.stepLabel}
       onAnswer={async () => undefined} />)}
@@ -271,7 +271,9 @@ function RunningStepRow({ view, labels, catalogs, renderStep, place }: {
 
 function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, onAnswer, onComposer }: {
   cell: string; project: string; wi: string; ticketButler?: RunTicketButler; beforeComposer: ReactNode;
-  onAnswer?: (text: string) => Promise<void>; onComposer: (shown: boolean) => void;
+  onAnswer?: (text: string) => Promise<void>;
+  /** Whether the conversation has a composer; undefined while it opens. */
+  onComposer: (shown?: boolean) => void;
 }) {
   const [read, setRead] = useState<{ value?: ButlerTicketRead; error?: string }>();
   const [again, setAgain] = useState(0);
@@ -331,7 +333,8 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, 
     : !read.value ? readError
     : <>{readError}{sessionBody}</>;
   const sessionShown = Boolean(read?.value && target?.sessionId && session && renderSession && !sessionError);
-  const composer = sessionShown && !session!.archived;
+  const opening = !read || (target?.sessionId ? !sessionError : running?.state === 'starting' || running?.state === 'restarting');
+  const composer = sessionShown ? !session!.archived : opening ? undefined : false;
   useEffect(() => onComposer(composer), [composer, onComposer]);
   return <section className="run-ticket-butler" aria-label="票管家">
     <header className="ticket-butler-head">
@@ -405,17 +408,22 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
     box.style.maxHeight = 'none';
   }, []);
   const runningRow = <RunningStepRow view={view} labels={labels} catalogs={catalogs} renderStep={renderStep} place={placePopover} />;
-  const [composer, setComposer] = useState(false);
-  const speak = () => root.current?.querySelector<HTMLTextAreaElement>('.ticket-butler-session textarea')?.focus();
-  // While the ticket waits for its owner, the composer answers it: the newest question, else the stopped run itself.
-  const question = answers.open.reduce<ButlerPending | undefined>((newest, item) => newest && newest.at >= item.at ? newest : item, undefined);
+  const [composer, setComposer] = useState<boolean>();
+  // The question 「我来说」 was pressed on: what is typed answers it for as long as it is open.
+  const [chosen, setChosen] = useState<string>();
+  const speak = (id: string) => {
+    setChosen(id);
+    root.current?.querySelector<HTMLTextAreaElement>('.ticket-butler-session textarea')?.focus();
+  };
+  // While the ticket waits for its owner, the composer answers it: the chosen or newest question, else the stopped run itself.
+  const question = answers.open.find(item => item.id === chosen) ?? answers.open.reduce<ButlerPending | undefined>((newest, item) => newest && newest.at >= item.at ? newest : item, undefined);
   const waiting = run.awaiting === 'owner';
   const onAnswer = question || waiting
     ? (text: string) => answers.give(question?.id ?? wi, text, question && { item: question, label: text }) : undefined;
   return <div ref={root} className="run-view">
     {summary && <p className="run-muted run-executor">{[summary.executor && `执行人 ${summary.executor}`,
       summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}
-    <TicketAsks answers={answers} labels={labels} waiting={waiting} onSpeak={composer ? speak : undefined} />
+    <TicketAsks answers={answers} labels={labels} waiting={waiting} alone={!ticketButler || composer === false} onSpeak={composer ? speak : undefined} />
     <StepStrip view={view} labels={labels} selectedId={selected?.id}
       waitingId={waiting ? view.defaultStep : undefined} onSelect={id => setManual(id)} />
     <section className="run-section run-step-detail" aria-label="选中步骤">
@@ -429,7 +437,7 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
     {ticketButler
       ? <TicketButlerSection cell={hub} project={project} wi={wi} ticketButler={ticketButler} onAnswer={onAnswer} onComposer={setComposer}
         beforeComposer={<>{runningRow}
-          {onAnswer && composer && <p className="run-muted run-answer-note" role="status">在这里发出的话是给这张票的正式答复。</p>}</>} />
+          {onAnswer && composer && <p className="run-muted run-answer-note" role="status">在这里发出的话是正式答复{question && `，答的是「${question.title}」`}。</p>}</>} />
       : runningRow}
   </div>;
 }

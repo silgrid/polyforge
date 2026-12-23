@@ -151,7 +151,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, quoteTeamMessage, updateSessionComposer, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
-    recordFork, forkFrom, continueSession, newSession, switchHarness, configureWorkspace } = state;
+    recordFork, forkFrom, continueSession, newSession, switchHarness } = state;
   // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
   const renderStep = (session: string) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} hostInputLabel="派发说明" />

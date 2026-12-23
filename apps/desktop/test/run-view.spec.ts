@@ -413,7 +413,7 @@ test('保留的信息: 工单页与运行面板共用同一运行视图并保留
   await preserved(detail, page, false);
 });
 
-test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后换成一张正常卡片并可打开工单', async ({ page }) => {
+test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成一张正常卡片并可打开工单', async ({ page }) => {
   type Card = { key: string; wi: string; profile: string; workspace: string; project: string; slug: string;
     status: string; group: string; waiting?: 'taking' | 'waiting'; goal: string; step?: string };
   const submitted = (marker: 'taking' | 'waiting'): Card[] => [{
@@ -433,11 +433,11 @@ test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后
   const card = pane(page).getByRole('button', { name: /^polyforge#477/ });
   const refresh = pane(page).getByRole('button', { name: '刷新运行态' });
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText('管家正在接手');
+  await expect(card).toContainText('正在开跑');
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-cards.png` });
   await card.click();
   let detail = flyout(page);
-  await expect(detail.getByText('管家正在接手', { exact: true })).toBeVisible();
+  await expect(detail.getByText('正在开跑', { exact: true })).toBeVisible();
   await expect(detail.getByRole('alert')).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-flyout.png` });
@@ -460,12 +460,12 @@ test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('运行中');
   await expect(card).toContainText('审查');
-  await expect(card).not.toContainText('管家正在接手');
+  await expect(card).not.toContainText('正在开跑');
   await expect(card).not.toContainText('排队中，等空位');
   await expect(pane(page).getByRole('button', { name: /^polyforge#477/ })).toHaveCount(1);
 });
 
-test('接手中的票在共享运行视图里写管家正在接手或排队中，并可打开工单', async ({ page }) => {
+test('接手中的票在共享运行视图里写正在开跑或排队中，并可打开工单', async ({ page }) => {
   const cards = [
     { key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#474', profile: 'default', workspace: '/fixture/work',
       project: 'polyforge', status: 'queued', group: 'queued', waiting: 'taking', goal: '接手票' },
@@ -479,7 +479,7 @@ test('接手中的票在共享运行视图里写管家正在接手或排队中�
   await openPane(page);
   await pane(page).getByRole('button', { name: /^polyforge#474/ }).click();
   let detail = flyout(page);
-  await expect(detail.getByText('管家正在接手', { exact: true })).toBeVisible();
+  await expect(detail.getByText('正在开跑', { exact: true })).toBeVisible();
   await expect(detail.getByRole('alert')).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await pane(page).getByRole('button', { name: /^polyforge#476/ }).click();

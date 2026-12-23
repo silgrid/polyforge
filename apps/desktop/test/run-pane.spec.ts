@@ -359,7 +359,7 @@ test('面板按等你处理、运行中、排队中三组列出卡片和本组�
   await pane(page).getByRole('button', { name: '刷新运行态', exact: true }).click();
   await expect(pane(page).getByRole('region', { name: '等你处理' })).toHaveCount(0);
   await expect(pane(page).getByRole('region', { name: '运行中' }).locator('.run-group-count')).toHaveText('1 张');
-  await expect(pane(page).getByRole('region', { name: '排队中' }).getByRole('button', { name: /polyforge#476/ })).toContainText('管家正在接手');
+  await expect(pane(page).getByRole('region', { name: '排队中' }).getByRole('button', { name: /polyforge#476/ })).toContainText('正在开跑');
 });
 
 test('顶栏的数字与面板分组一致：红数含没有卡片的提问，蓝数只数运行中', async ({ page }) => {

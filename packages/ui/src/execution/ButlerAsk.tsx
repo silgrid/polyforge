@@ -20,12 +20,12 @@ const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2
 
 /**
  * One question the butler put to the owner (「待你确认」): its options — the recommended one first — a free reply, or
- * 已读; answered questions stay on screen greyed with the owner's words. Without `onSpeak` (no conversation to answer in)
- * a question with options takes written words here too.
+ * 已读; answered questions stay on screen greyed with the owner's words. `alone`: the ticket has no conversation to
+ * answer in, so a question with options takes written words here too.
  */
-export function ButlerAsk({ item, answered, onAnswer, onSpeak, stepLabel }: {
+export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, stepLabel }: {
   item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>;
-  onSpeak?: () => void; stepLabel?: (name: string) => string;
+  onSpeak?: () => void; alone?: boolean; stepLabel?: (name: string) => string;
 }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   const [text, draft] = useState('');
@@ -45,7 +45,7 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, stepLabel }: {
       <div className="butler-ask-options">
         {item.options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
           disabled={state.busy} onClick={() => void submit(option)}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
-        {(!item.options.length || !onSpeak) && <>
+        {(!item.options.length || alone) && <>
           <textarea aria-label="答复" value={text} onChange={e => draft(e.target.value)} />
           <button type="button" className="shell-button" disabled={!text.trim() || state.busy}
             onClick={() => void submit({ id: text.trim(), label: text.trim() })}>答复</button>
