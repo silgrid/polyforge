@@ -149,3 +149,31 @@ test('用户 stays the tab shown from one administered AIHub to another; a refus
   await expect(userRow(page, '李四').first().getByRole('alert')).toContainText('只有 AIHub 管理员能管理用户。');
   await expect(userRow(page, '李四').first().getByRole('group', { name: /的新密钥$/ })).toHaveCount(0);
 });
+
+test('switching 详情 and 用户 keeps the AIHub picked', async ({ page }) => {
+  await signIn(page, [writer, admin]);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '连接');
+  await aihubRow(page, 'team').click();
+  await expect(aihubTab(page, '详情')).toHaveAttribute('aria-selected', 'true');
+  await aihubTab(page, '用户').click();
+  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+  await aihubTab(page, '详情').click();
+  await expect(settings(page).getByRole('heading', { name: /^AIHub team/, level: 2 })).toBeVisible();
+  await expect(aihubRow(page, 'team')).toHaveAttribute('aria-pressed', 'true');
+  await aihubTab(page, '用户').click();
+  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+});
+
+test('two administered AIHubs keep the one picked through its 详情 and 用户 tabs', async ({ page }) => {
+  await signIn(page, [{ ...admin, profile: 'alpha' }, admin]);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '连接');
+  await aihubRow(page, 'team').click();
+  await aihubTab(page, '用户').click();
+  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+  await aihubTab(page, '详情').click();
+  await expect(settings(page).getByRole('heading', { name: /^AIHub team/, level: 2 })).toBeVisible();
+  await aihubTab(page, '用户').click();
+  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+});
