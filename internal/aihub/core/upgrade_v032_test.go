@@ -5,7 +5,7 @@ package core
 // upgrade_v032_test.go — the work-item
 // main states window SQL (deploy/sql, sqlVer032) on a populated
 // pre-window-shaped database: every old status,
-// the unconfirmed-analysis split checked against AnalysisUnconfirmed on a
+// the unconfirmed-analysis split checked against v032Unconfirmed on a
 // corpus of section shapes, the parked seal's move, the source column,
 // the new dependency kinds, updated_at untouched, both executors, the
 // rollback back to the exact rows and a second upgrade to the same ones.
@@ -17,15 +17,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 // v032MarkerCorpus is the unconfirmed-marker split's corpus: section
 // headings, marker spellings and placements the SQL must judge as
-// AnalysisUnconfirmed does.
+// v032Unconfirmed does.
 var v032MarkerCorpus = []string{
 	"## 分析\n<!-- pf:auto-analysis t1 unconfirmed -->\ntext",
 	"## 分析\n\n<!-- pf:auto-analysis t1 unconfirmed -->",
@@ -181,6 +180,29 @@ func v032Attrs(t *testing.T, raw any) map[string]any {
 	return m
 }
 
+var (
+	v032AnalysisHeading = regexp.MustCompile(`(?i)^##\s+(?:analysis\b|分析)`)
+	v032Marker          = regexp.MustCompile(`^<!--\s*pf:auto-analysis\s+\S+\s+unconfirmed\s*-->`)
+)
+
+// v032Unconfirmed is the rule the shipped SQL was written to: content's
+// first analysis section carries an unconfirmed marker line.
+func v032Unconfirmed(content string) bool {
+	inAnalysis := false
+	for _, line := range strings.Split(content, "\n") {
+		text := strings.TrimSpace(line)
+		switch {
+		case !inAnalysis:
+			inAnalysis = v032AnalysisHeading.MatchString(text)
+		case strings.HasPrefix(text, "# ") || strings.HasPrefix(text, "## "):
+			return false
+		case v032Marker.MatchString(text):
+			return true
+		}
+	}
+	return false
+}
+
 // v032Want answers the status and waiting_on the upgrade gives an old row.
 func v032Want(r v032Row) (string, any) {
 	status, _ := r["status"].(string)
@@ -188,7 +210,7 @@ func v032Want(r v032Row) (string, any) {
 	bundle, _ := r["bundle_name"].(string)
 	switch status {
 	case "queued":
-		if api.ContentFactsOf(content).AnalysisUnconfirmed {
+		if v032Unconfirmed(content) {
 			if r["waiting_on"] == nil {
 				return "needs_owner", "owner"
 			}

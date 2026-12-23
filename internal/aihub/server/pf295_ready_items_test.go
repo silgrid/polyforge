@@ -29,7 +29,7 @@ func pf295Keys(m map[string]json.RawMessage) string {
 
 func TestReadyQueueItemsView(t *testing.T) {
 	e := newSrvEnv(t)
-	const marked = "## 验收\n\n- AC1 the queue answers\n\n## 分析\n\n<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->\nthe draft\n"
+	const marked = "## 验收\n\n- AC1 the queue answers\n\n## 分析\n\nthe draft\n"
 	big := strings.Repeat("body ", 4000)
 	analysed := w286CreateWI(t, e, map[string]any{"goal": "analysed", "bundle_name": "develop", "content": marked,
 		"labels": []string{"l1"}, "attrs": map[string]any{"split": map[string]any{"origin": "x"}}})
@@ -140,7 +140,7 @@ func TestReadyQueueItemsView(t *testing.T) {
 		_ = json.Unmarshal(row["content_facts"], &f)
 		byID[id] = f
 	}
-	if byID[analysed] != (api.ContentFacts{Acceptance: true, Analysis: true, AnalysisUnconfirmed: true}) || byID[plain] != (api.ContentFacts{}) {
+	if byID[analysed] != (api.ContentFacts{Acceptance: true, Analysis: true}) || byID[plain] != (api.ContentFacts{}) {
 		t.Fatalf("content_facts by id = %+v", byID)
 	}
 	if len(raw) >= len(big) {
