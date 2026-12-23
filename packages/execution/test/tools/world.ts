@@ -64,7 +64,7 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
       async expireDispatch() {},
       for() {
         return {
-          async send(_from, to, content) { calls.push(`ask ${to} ${content.text} ${JSON.stringify(content.ref)}`); return { id: 'q' }; },
+          async send(_from, to, content) { calls.push(`ask ${to} ${content.text} ${JSON.stringify(content.ref)}`); return { id: 'q', to }; },
           async inbox() { return []; },
           async ack() {},
         };

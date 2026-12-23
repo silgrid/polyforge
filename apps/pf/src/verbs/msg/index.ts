@@ -107,7 +107,7 @@ const msgVerb: Verb = {
             ref: about.value ? { wi: about.value } : undefined,
             options: options.items.length ? options.items.map((label, i) => ({ id: String(i + 1), label })) : undefined,
           } });
-          return finishRead(cli, raw, JSON.parse, m => cli.stdout.write(`sent ${m.id} to ${to.value}\n`));
+          return finishRead(cli, raw, JSON.parse, m => cli.stdout.write(`sent ${m.id} to ${m.to ?? to.value}\n`));
         }
         if (title.value || project.value || options.items.length) throw new Error('msg send: mailbox options need an address');
         if (left.length !== 0 || (to.value === '' && conv.value === '') || text.value === '') throw new Error('msg send: --to (or --conversation) and --text are required');

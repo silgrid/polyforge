@@ -46,7 +46,8 @@ export function deliveryText(message: Message): string {
   return `[local message id=${message.id} from=${String(message.from)}${source}]\n${message.text}\n\nReply with id ${message.id} (pf msg reply ${message.id} --text <text>, or 回信 in the UI).`;
 }
 export interface Mailbox {
-  send(from: LocalAddress, to: Address, content: Content): Promise<{ id: string }>;
+  /** `to`: who really got it; a butler that is not up passes its mail on to the owner. */
+  send(from: LocalAddress, to: Address, content: Content): Promise<{ id: string; to: Address }>;
   inbox(address: LocalAddress, query?: Query): Promise<Message[]>;
   ack(address: LocalAddress, id: string, reply?: string): Promise<void>;
 }

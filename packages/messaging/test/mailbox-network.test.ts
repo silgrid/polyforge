@@ -141,6 +141,7 @@ test('legacy cross-machine mail from the local user is decoded once at the targe
   const east = host('east');
   const west = host('west');
   const sent = await east.local(human).send({ to: 'session:task@west', text: 'hello', scope: project });
+  assert.equal(sent.to, 'session:task@west');
   assert.equal(sent.state, 'delivered');
   const wire = JSON.parse(history[0]!.text);
   assert.equal(wire.from, 'user:owner@localhost@east');

@@ -117,9 +117,9 @@ export const executionRoutes = [
       const { address, box, scope } = formalBox(call, ctx);
       if (ctx.kind === 'butler' && ctx.session && (to === 'butler' || to === butlerAddress(scope))) {
         // From its session: another ticket's butler answers that session, not the address all butlers share.
-        const { id } = await call.services.mailbox.local({ kind: 'butler', address: `session:${ctx.session}`, generation: claims!.spawnN }).send({
+        const { id, to: taker } = await call.services.mailbox.local({ kind: 'butler', address: `session:${ctx.session}`, generation: claims!.spawnN }).send({
           to: butlerAddress(scope), text: content.text, ref: content.ref, scope });
-        return { id };
+        return { id, to: taker };
       }
       return box.send(address, to === 'butler' ? butlerAddress(scope) : to as Address, content);
     }
@@ -149,13 +149,13 @@ export const executionRoutes = [
       const sent = await call.services.mailbox.local({ kind: 'agent', address: ctx.address }).send({
         to: target, text: content.text, ...(content.ref && { ref: content.ref }),
         ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }), cell: call.c.hub });
-      return { id: sent.id };
+      return { id: sent.id, to: sent.to };
     }
     if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
     const sent = await call.services.mailbox.local({ kind: 'user' }).send({
       to: target, text: content.text, ...(content.ref && { ref: content.ref }),
       ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }), cell: call.c.hub });
-    return { id: sent.id };
+    return { id: sent.id, to: sent.to };
   }),
   route(socket.msgInbox, call => {
     const ctx = mail(call);

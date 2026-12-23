@@ -558,7 +558,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
           }
         } else if (principal.kind !== 'user' || from !== 'owner') deny();
         const { id } = await send(scope, from, to, content, undefined, undefined, undefined, undefined, ticket);
-        return { id };
+        return { id, to: store.locate(id)?.address ?? to };
       },
       async inbox(address, query) {
         readable(address);
@@ -646,7 +646,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         const scope = input.scope ?? projectOf(routed.dest.slice('session:'.length)) ?? { hub: '', project: '' };
         const sent = await send(scope, actor.address, input.to as Address, { text: input.text, ...(input.ref && { ref: input.ref }),
           ...(input.options && { options: input.options }) }, id, input.by, at);
-        return { id: sent.id, state: 'delivered', from: actor.address, to: routed.dest as LocalAddress };
+        return { id: sent.id, state: 'delivered', from: actor.address, to: input.to as LocalAddress };
       }
       if (routed && localMachines(input.cell).includes(routed.machine)) input = { ...input, to: routed.dest };
     }

@@ -72,6 +72,16 @@ test('mail routes questions to owner and permits a step to send only to its own 
   assert.deepEqual(JSON.parse(st.seen[3]!.body), { project: 'demo', id: 'mail', reply: 'go' });
 });
 
+test('a letter to butler prints who really got it, or the typed address when the station does not say', async t => {
+  let body = '{"id":"mail","to":"user:owner@localhost"}';
+  const st = await fakeStation(() => ({ body }));
+  t.after(() => st.close());
+  const send = async () => (await runPf(['msg', 'send', '--to', 'butler', '--text', 'x'], { ...step, PF_DAEMON_SOCKET: st.sock })).stdout;
+  assert.equal(await send(), 'sent mail to user:owner@localhost\n');
+  body = '{"id":"mail"}';
+  assert.equal(await send(), 'sent mail to butler\n');
+});
+
 test('host drain and watch use aggregate status; resume and cancel route to the local holder', async t => {
   const st = await fakeStation(r => ({ body: r.url.startsWith('/events') ? '[]' : '{"running":1,"idle":false}' }));
   t.after(() => st.close());
