@@ -41,7 +41,7 @@ import { ERROR_CODES, decode } from '../../../contract/index.ts';
 import { CapsuleJSON, DirRepos, GitignoreContent, Identity } from './layout.ts';
 import { ctxError, environ, exitCode, isDeadline, runGitCtx, wrapError, type GitResult } from './exec.ts';
 import { seams } from './seams.ts';
-import { diagnoseOversize, leaveOutOversize, announceOversize, infoExcludePath } from './oversize.ts';
+import { diagnoseOversize, leaveOutOversize, announceOversize, infoExcludePath, escapeIgnore } from './oversize.ts';
 import { compareNames, missing } from '../repo-files.ts';
 
 /** Receives the durable error events the gitops lanes raise, already bound to the work item. */
@@ -255,23 +255,23 @@ export function isLocalGitlink(err: unknown): boolean {
   return false;
 }
 
-/**
- * checkLocalGitlink scans the staged index for gitlink (mode 160000) entries
- * and refuses them (refuseGitlink). Repos under the capsule's ignored trees
- * never reach the index, so ANY staged gitlink is poison by definition.
- */
-async function checkLocalGitlink(env: readonly string[] | null, dir: string): Promise<Error | null> {
-  const r = await seams.git(env, dir, 'ls-files', '--stage');
-  if (r.err) return r.err;
+/** stagedGitlinks lists the gitlink (mode 160000) paths in the staged index. */
+async function stagedGitlinks(env: readonly string[] | null, dir: string): Promise<{ paths: string[]; err: Error | null }> {
+  const r = await seams.git(env, dir, 'ls-files', '-z', '--stage');
+  if (r.err) return { paths: [], err: r.err };
   const paths: string[] = [];
-  for (const line of r.out.split('\n')) {
+  for (const line of r.out.split('\0')) {
     const i = line.indexOf('\t');
     if (i < 0) continue;
     const f = line.slice(0, i).match(/\P{White_Space}+/gu) ?? [];
     if (f.length > 0 && f[0] === '160000') paths.push(line.slice(i + 1));
   }
-  if (paths.length === 0) return null;
-  return refuseGitlink(env, dir, 'staged gitlink (mode 160000) at ' + paths.join(', '), paths[0]!);
+  return { paths, err: null };
+}
+
+/** inScratch is a capsule-relative path under scratch/ that can be named in a one-line exclude pattern. */
+function inScratch(p: string): boolean {
+  return p.startsWith('scratch/') && !/[\n\r]/.test(p);
 }
 
 /**
@@ -397,19 +397,47 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
     const status = await seams.git(env, o.capsuleDir, 'status', '--porcelain');
     if (status.err) return fail(status.err);
     if (status.out.trim() !== '') {
-      const add = await seams.git(env, o.capsuleDir, 'add', '-A');
-      if (add.err) {
-        // An embedded repository with no commit checked out fails the add
-        // itself — the same poison shape one step earlier.
-        if (add.err.message.includes('does not have a commit checked out')) {
-          const p = uncheckedOutPath(add.err.message);
-          return fail(await refuseGitlink(env, o.capsuleDir, 'embedded git repository without a commit checked out at ' + p, p));
+      // Repository copies under scratch/ are temporary step output: they leave
+      // the index through info/exclude (never deleted) and staging retries.
+      const skipped = new Set<string>();
+      const skipScratch = async (paths: readonly string[]): Promise<void> => {
+        for (const p of paths) skipped.add(p);
+        await appendInfoExclude(o, paths.map((p) => '/' + escapeIgnore(p)));
+        process.stderr.write(`gitops: ${o.workItemID}: skipped embedded git repositories under scratch/: ${paths.join(', ')}\n`);
+      };
+      for (;;) {
+        const add = await seams.git(env, o.capsuleDir, 'add', '-A');
+        if (add.err) {
+          // An embedded repository with no commit checked out fails the add
+          // itself — the same poison shape one step earlier.
+          if (add.err.message.includes('does not have a commit checked out')) {
+            const p = uncheckedOutPath(add.err.message);
+            if (inScratch(p) && !skipped.has(p)) {
+              await skipScratch([p]);
+              continue;
+            }
+            return fail(await refuseGitlink(env, o.capsuleDir, 'embedded git repository without a commit checked out at ' + p, p));
+          }
+          return fail(add.err);
         }
-        return fail(add.err);
+        // LOCAL gitlink precheck (BEFORE the commit is created)
+        const gl = await stagedGitlinks(env, o.capsuleDir);
+        if (gl.err) return fail(gl.err);
+        const scratchPaths = gl.paths.filter((p) => inScratch(p) && !skipped.has(p));
+        const otherPaths = gl.paths.filter((p) => !inScratch(p) || skipped.has(p));
+        if (scratchPaths.length > 0) {
+          await skipScratch(scratchPaths);
+          if (otherPaths.length > 0) {
+            return fail(await refuseGitlink(env, o.capsuleDir, 'staged gitlink (mode 160000) at ' + otherPaths.join(', '), otherPaths[0]!));
+          }
+          await seams.git(env, o.capsuleDir, 'reset', '-q');
+          continue;
+        }
+        if (otherPaths.length > 0) {
+          return fail(await refuseGitlink(env, o.capsuleDir, 'staged gitlink (mode 160000) at ' + otherPaths.join(', '), otherPaths[0]!));
+        }
+        break;
       }
-      // LOCAL gitlink precheck (BEFORE the commit is created)
-      const gl = await checkLocalGitlink(env, o.capsuleDir);
-      if (gl) return fail(gl);
       const commitStart = Date.now();
       const c = await seams.git(env, o.capsuleDir, 'commit', '-m', message);
       timings.commitMs = Date.now() - commitStart;
@@ -1131,6 +1159,11 @@ export const tempFilePattern = '.*.tmp';
  * capsule git-dir's info/exclude (never the tracked .gitignore).
  */
 async function excludeTempFiles(o: Opts): Promise<void> {
+  await appendInfoExclude(o, [tempFilePattern]);
+}
+
+/** appendInfoExclude adds the missing lines to the capsule git-dir's info/exclude. */
+async function appendInfoExclude(o: Opts, lines: readonly string[]): Promise<void> {
   const p = infoExcludePath(o);
   try {
     const st = await fsp.stat(path.dirname(path.dirname(p)));
@@ -1144,12 +1177,12 @@ async function excludeTempFiles(o: Opts): Promise<void> {
   } catch (err) {
     if (!missing(err)) throw err;
   }
-  for (const line of raw.toString('utf8').split('\n')) {
-    if (line.trim() === tempFilePattern) return;
-  }
+  const have = new Set(raw.toString('utf8').split('\n').map((l) => l.trim()));
+  const add = lines.filter((l) => !have.has(l.trim()));
+  if (add.length === 0) return;
   const parts = [raw];
   if (raw.length > 0 && raw[raw.length - 1] !== 0x0a) parts.push(Buffer.from('\n'));
-  parts.push(Buffer.from(tempFilePattern + '\n'));
+  parts.push(Buffer.from(add.join('\n') + '\n'));
   await fsp.mkdir(path.dirname(p), { recursive: true, mode: 0o755 });
   await writeAsync(p, Buffer.concat(parts), 0o644);
 }

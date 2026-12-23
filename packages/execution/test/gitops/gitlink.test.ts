@@ -127,6 +127,42 @@ test('TestCommitPushRefusesUnbornEmbeddedRepo', { timeout: 120_000 }, async (t) 
   if (r2.err || !r2.pushed) assert.fail(`commitPush after cleanup: pushed=${r2.pushed} err=${r2.err?.message}`);
 });
 
+test('TestCommitPushSkipsScratchRepoCopies', { timeout: 120_000 }, async (t) => {
+  setIdentity(t);
+  const { o, bare: barePath } = testOpts(t, 'wi_scratch_repos');
+  const bare = mkBare(barePath, true);
+  await mkCapsule(o);
+  const scratch = path.join(o.capsuleDir, 'scratch', 'sessions', 'review [x]');
+  for (const name of ['empty-a', 'empty [b]']) {
+    const dir = path.join(scratch, name);
+    fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+    const r = run('git', 'init', '-q', '-b', 'main', dir);
+    if (!r.ok) assert.fail(`git init (scratch): ${r.out}`);
+  }
+  mkEmbedded(scratch, 'committed');
+  writeDirty(o, 'clean.txt', 'one\n');
+  const first = await commitPush(null, o, 'observe: v1');
+  if (first.err || !first.pushed) assert.fail(`commitPush over scratch repos: pushed=${first.pushed} err=${first.err?.message}`);
+  assert.equal(bare.pushesSeen().length, 1, 'one push must carry the scratch-free commit');
+  const tree = run('git', '--git-dir', o.gitDir, 'ls-tree', '-r', first.sha);
+  assert.ok(tree.ok && !tree.out.includes('160000') && tree.out.includes('clean.txt'), `commit must hold plain files only:\n${tree.out}`);
+  for (const p of ['empty-a/.git', 'empty [b]/.git', 'committed/.git', 'committed/inner.txt']) {
+    assert.ok(fs.existsSync(path.join(scratch, p)), `scratch repo must stay untouched: ${p}`);
+  }
+
+  // A fresh scratch repo and an outside one in the same commit: only the outside path is refused.
+  const late = path.join(o.capsuleDir, 'scratch', 'sessions', 'late');
+  fs.mkdirSync(late, { recursive: true, mode: 0o755 });
+  const ri = run('git', 'init', '-q', '-b', 'main', late);
+  if (!ri.ok) assert.fail(`git init (late): ${ri.out}`);
+  mkEmbedded(o.capsuleDir, 'outside');
+  writeDirty(o, 'more.txt', 'two\n');
+  const second = await commitPush(null, o, 'observe: v2');
+  assert.ok(second.err !== null && !second.pushed && isLocalGitlink(second.err), `outside repo must be refused: ${second.err?.message}`);
+  assert.ok(second.err!.message.includes('outside') && !second.err!.message.includes('late'), `refusal must name only the outside path: ${second.err!.message}`);
+  assert.ok(fs.existsSync(path.join(late, '.git')), 'the excluded scratch repo must stay untouched');
+});
+
 test('TestIsLocalGitlinkRejectsLookalikes', { timeout: 10_000 }, () => {
   // A server-side pre-receive gitlink rejection arrives as an ordinary push
   // error (code GIT-500, detail quoting the hook's stderr) — it must NOT
