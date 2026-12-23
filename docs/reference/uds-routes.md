@@ -154,8 +154,7 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `POST /jobs/{wi}/session-note` | user |
 | `POST /jobs/{wi}/overrides` | user |
 | `POST /task/cancel/{id}` | user |
-| `POST /analysis/enqueue` | user, butler |
-| `POST /analysis/redo` | user |
+| `POST /ticket/review` | user |
 | `GET /lane-analysis` | user |
 | `POST /lane-analysis` | user |
 | `GET /lane-analysis/{id}` | user |
@@ -171,8 +170,6 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `POST /step/call` | step |
 | `GET /task/memories/search` | task |
 | `GET /task/memories/{id}` | task |
-| `GET /task/work-items` | task |
-| `POST /task/analysis-write` | task |
 | `POST /run/start` | user, butler |
 | `POST /agent/start` | user, butler |
 | `POST /run/show` | user, butler |

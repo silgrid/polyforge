@@ -1,4 +1,4 @@
-// carries: apps/pf/src/verbs/queue/*, apps/pf/src/shared/lanes.ts, apps/station/src/engine/watch.ts
+// carries: apps/pf/src/verbs/queue/*, apps/station/src/engine/watch.ts
 // carries: test/session_dispatch_test.go, test/fakepi/project.go, test/pf465_installed_lanes_test.go
 package test
 

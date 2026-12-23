@@ -25,7 +25,7 @@ function recorder(status: number, body: string): { transport: HubTransport; got:
   };
 }
 
-const MARKED = '## 验收\n\n- AC1 x\n\n## 分析\n\n<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->\nthe draft\n';
+const ANALYZED = '## 验收\n\n- AC1 x\n\n## 分析\n\nthe draft\n';
 const row = (id: string, extra: Record<string, unknown>) => ({
   id, slug: 'alpha#' + id.slice(-1), seq: 1, project_id: 'prj_1', project: 'alpha', goal: 'g', parent_id: null, status: 'queued',
   priority: 'high', milestone: null, labels: null, reporter: 'usr_1', assignee: null, waiting_on: null, bundle_name: 'develop',
@@ -37,7 +37,7 @@ test('readyItems: GET ready-queue?view=items, rows with AIHub\'s content_facts',
   const body = JSON.stringify({
     project: 'alpha', view: 'items',
     items: [
-      row('wi_1', { content: null, attrs: null, content_facts: { acceptance: true, analysis: true, analysis_unconfirmed: true } }),
+      row('wi_1', { content: null, attrs: null, content_facts: { acceptance: true, analysis: true, analysis_unconfirmed: false } }),
       row('wi_2', { content: null, attrs: null, content_facts: { acceptance: false, analysis: false, analysis_unconfirmed: false } }),
     ],
   });
@@ -51,7 +51,7 @@ test('readyItems: GET ready-queue?view=items, rows with AIHub\'s content_facts',
     ['wi_2', 'develop', 'h1', 'high', '2026-12-06T00:00:01Z', 'alpha'],
   ]);
   assert.deepEqual(got.map((x) => x.facts), [
-    { acceptance: true, analysis: true, analysis_unconfirmed: true },
+    { acceptance: true, analysis: true, analysis_unconfirmed: false },
     { acceptance: false, analysis: false, analysis_unconfirmed: false },
   ]);
 });
@@ -60,8 +60,8 @@ test('readyItems: an AIHub that ignores view= (no echo) answers full rows; the f
   // The answer: three segments, full rows, no view echo
   const body = JSON.stringify({
     project: 'alpha',
-    items: [row('wi_1', { content: MARKED, attrs: { split: { origin: 'x' } } }), row('wi_2', { content: null, attrs: null })],
-    running: [row('wi_3', { status: 'running', content: MARKED, attrs: null })],
+    items: [row('wi_1', { content: ANALYZED, attrs: { split: { origin: 'x' } } }), row('wi_2', { content: null, attrs: null })],
+    running: [row('wi_3', { status: 'running', content: ANALYZED, attrs: null })],
     paused: [],
   });
   const c = new AihubClient('http://hub.invalid', 'k', { transport: recorder(200, body).transport });
@@ -70,10 +70,10 @@ test('readyItems: an AIHub that ignores view= (no echo) answers full rows; the f
     documents.push(content);
     return contentFactsOf(content);
   });
-  assert.deepEqual(documents, [MARKED, '']);
+  assert.deepEqual(documents, [ANALYZED, '']);
   assert.deepEqual(got.map((x) => x.item.id), ['wi_1', 'wi_2'], 'the executable segment only');
   assert.deepEqual(got.map((x) => x.facts), [
-    { acceptance: true, analysis: true, analysis_unconfirmed: true },
+    { acceptance: true, analysis: true, analysis_unconfirmed: false },
     { acceptance: false, analysis: false, analysis_unconfirmed: false },
   ]);
 });

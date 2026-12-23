@@ -5,7 +5,8 @@
 // project its reference names before the first Cell-scoped request and asks
 // for the OpContext where Go first asks for a client.
 
-import { api, cli as clic, decode, parseOrdered, wistatus } from '@polyforge/contract/host';
+import { socket as routes } from '@polyforge/contract';
+import { api, cli as clic, decode, parseOrdered, wistatus, type TicketReviewReply, type TicketReviewRequest } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -14,10 +15,10 @@ import { diagnosticString } from '@polyforge/kernel';
 import type { RawJSON } from '@polyforge/execution';
 import { finishRead } from '../../render/index.ts';
 import {
-  cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList,
+  cutoffMilestone, fileAnalysisConfirm, fileComment, fileDepAdd, fileDepList,
   fileDepRm, fileEdit, fileShow, reasonErr,
 } from '@polyforge/workitem';
-import { runCreate, scheduleAnalysisNotice } from './create.ts';
+import { runCreate, readyExempt } from './create.ts';
 import { runNote } from './note.ts';
 import { releaseUsage, runRelease } from './release.ts';
 import { followupUsage, runFollowup } from './followup.ts';
@@ -35,39 +36,27 @@ export const fileUsage =
   'pf file dep add <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep rm <blocking> <blocked> [--kind KIND]\n' +
   'pf file dep list <id>\n' +
-  'pf file analysis confirm <id> [--bundle LANE] [--approve]\n' +
-  'pf file analysis answer <id> --content TEXT [--bundle LANE] [--approve]\n' +
-  'pf file analysis redo <id>\n' +
+  'pf file review <id> --content TEXT | --skip WORDS\n' +
+  'pf file analysis confirm <id> [--approve]\n' +
   'pf file note list [<id>] [--project P] [--milestone M] [--state S]\n' +
   followupUsage + '\n' +
   releaseUsage + '\n\n' +
-  "A finished analysis is decided by the station: the ticket waits on a\n" +
-  'person (needs_owner) for confirmation, with its questions in a comment.\n' +
-  '`pf file analysis confirm <id>` accepts every recommendation (written into\n' +
-  '`## 已定`) and makes the ticket ready; `pf file analysis answer <id>`\n' +
-  'records the answers in `## 已定`, sends the ticket back to draft and runs\n' +
-  'an update round. An AI-started ticket needs --approve (a maintainer\'s,\n' +
-  'only when the owner has said so). A ticket filed with --suggest-lane\n' +
-  "is bound to the analysis's suggested lane on confirm (--bundle names\n" +
-  'another).\n\n' +
-  '`pf file analysis redo <id>` re-schedules a draft, needs_owner, ready or parked\n' +
-  "execution ticket's pre-submit analysis for an analysis in the old format,\n" +
-  'written against a stale base, or after a materially changed scope. The\n' +
-  "old analysis (旧分析) is kept verbatim in the ticket's `## 历次分析` section; the\n" +
-  'new draft is decided again when it finishes. A\n' +
-  'claimed, running or terminal ticket, or one with a local execution job,\n' +
-  'a running analysis task or a pending analysis request, is refused.\n' +
-  'Across the machines sharing one AIHub a ticket has at most one analysis\n' +
-  'round: a redo or a create-time analysis registers it before anything is\n' +
-  "queued or written, and a ticket another machine's round holds is refused\n" +
-  'naming that machine and round. A round whose machine stops renewing it\n' +
-  'lapses after 5 minutes, and its late writes are refused with the ticket\n' +
-  'unchanged. Upgrade the AIHub before the machines.\n\n' +
+  'review hands in the plan review of a draft, needs_owner or unclaimed\n' +
+  'ready ticket: --content the conclusion, with one line 结论：通过,\n' +
+  '结论：改后通过 or 结论：退回; --skip the owner\'s words for no review. The\n' +
+  'host checks the ticket first and names everything missing; nothing is\n' +
+  'written then. 通过 and --skip put the ticket before its owner\n' +
+  '(needs_owner) and bind the project\'s default workflow when it names\n' +
+  'none; the other two send it back to draft.\n\n' +
+  '`pf submit <id>` confirms a ticket waiting on its owner and runs it;\n' +
+  '`pf file analysis confirm <id>` only makes it ready, to run later. Both\n' +
+  'write the edges its `## 分析` names (依赖：after #N). An AI-started ticket\n' +
+  'needs --approve (a maintainer\'s, only when the owner has said so).\n\n' +
   'Dependencies are edges inside one project, `blocks` by default: the\n' +
   'blocked work item is not claimed until every blocker is DONE. A blocker\n' +
   'must be an execution ticket (bundle bound). A failed or canceled\n' +
   'blocker sends a ready ticket to needs_owner, with a comment naming the\n' +
-  'ways on (remove the edge, cancel, or answer). --kind names the\n' +
+  'ways on (remove the edge, cancel, or change the plan). --kind names the\n' +
   'other kinds, which hold nothing back: fixes ("B fixes the red A\n' +
   'brought in"), follows_up ("B follows up A"), supersedes, related.\n' +
   '--after and --relation are atomic: a bad entry creates nothing.\n\n' +
@@ -110,46 +99,42 @@ function renderDetail(cli: CliContext, raw: RawJSON): void {
   });
 }
 
-/** `pf file analysis confirm|answer|redo <id>`. */
-async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
-  const action = args[0] ?? '';
-  const f = subFlags(cli, 'file analysis ' + action);
-  const approve = action === 'redo' ? null : f.bool('approve', false, "a maintainer's approval of an AI-started ticket (only when the owner has said so)");
+/** `pf file review <id> --content C | --skip WORDS`: the plan review handed to the host, which checks and writes it. */
+async function runReview(cli: CliContext, args: string[]): Promise<void> {
+  const f = subFlags(cli, 'file review');
   const content = new OptString();
-  if (action === 'answer') f.var(content, 'content', "the answers; '-' reads stdin, '@file' reads a file");
-  const lane = new OptString();
-  if (action !== 'redo') f.var(lane, 'bundle', "bind this lane in the same write (default for confirm: the analysis's suggestion when the ticket has none)");
-  const rest = args.length === 0 ? [] : parseCommandArgs(f, args.slice(1));
-  if (args.length === 0 || rest.length !== 1) {
-    throw new Error("file analysis: expected `confirm <id>`, `answer <id> --content …` or `redo <id>` — accept the analysis as it stands, answer its questions, or re-schedule a stale one (see `pf help file`)");
-  }
+  const skip = new OptString();
+  f.var(content, 'content', "the review's conclusion, with one line 结论：通过｜改后通过｜退回; '-' reads stdin, '@file' reads a file");
+  f.var(skip, 'skip', "the owner's words for running it without a review (only when the owner has said so)");
+  const rest = parseCommandArgs(f, args);
+  if (rest.length !== 1) throw new Error('file review: expected exactly one work item id');
+  if (content.isSet === skip.isSet) throw new Error("file review: give one of --content (the review's conclusion) and --skip (the owner's words for no review)");
   const ref = rest[0]!;
   cli.bindRef(ref);
-  switch (action) {
-    case 'confirm': {
-      const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
-      finishRead(cli, raw, source => decode(clic.WIView, source), (v) => {
-        cli.stdout.write(`已确认分析（按建议放行；推荐已写进 \`## 已定\`）：${displayName(v.slug, v.id)}\n`);
-      });
-      return;
-    }
-    case 'answer': {
-      if (!content.isSet) throw new Error('file analysis answer: --content is required (text, @file or -)');
-      const answer = await readValueOrStdin(cli, content.val);
-      const r = await fileAnalysisAnswer(await cli.opContext(), { ref, answer, approve: approve?.value === true, ...(lane.isSet ? { bundle: lane.val } : {}) });
-      if (r.state === 'scheduled') cli.stdout.write(`已记下回答，票回到草稿；更新分析已安排：${r.taskID}\n`);
-      else cli.stdout.write(`已记下回答，票回到草稿；更新分析已排队（daemon 会在有空位时派出）\n`);
-      return;
-    }
-    case 'redo': {
-      const r = await fileAnalysisRedo(await cli.opContext(), { ref });
-      if (r.state === 'scheduled') cli.stdout.write(`已重新安排分析：${r.taskID}（旧分析已归档到 \`## 历次分析\`；分析结束后等你确认）\n`);
-      else cli.stdout.write(`分析重排已排队（${r.requestID}；daemon 会在有空位时自动派出）\n`);
-      return;
-    }
-    default:
-      throw new Error(`file analysis: unknown action ${diagnosticString(action)} — expected \`confirm <id>\`, \`answer <id>\` or \`redo <id>\` (see \`pf help file\`)`);
-  }
+  const said = content.isSet ? { content: readValueOrStdin(cli, content.val) } : { skip: skip.val };
+  const ctx = await cli.opContext();
+  const body: TicketReviewRequest = { work_item_id: ref, ...said, ...(skip.isSet ? { by: ctx.identity.user } : {}) };
+  const raw = await ctx.station(routes.postTicketReview, { body });
+  finishRead(cli, raw, source => JSON.parse(source) as TicketReviewReply, ({ slug, status, verdict, bound_bundle }) => {
+    if (bound_bundle) cli.stdout.write(`${slug} 已绑定项目的默认工作流 ${bound_bundle}\n`);
+    cli.stdout.write(status === wistatus.StatusNeedsOwner
+      ? `${slug} ${verdict === 'waived' ? '免审查' : '审查通过'}，等你确认；用户说可以跑之后：pf submit ${slug}\n`
+      : `${slug} 审查没过（${verdict === 'revise' ? '改后通过' : '退回'}），是草稿；改完再运行 pf file review ${slug}\n`);
+  });
+}
+
+/** `pf file analysis confirm <id>`. */
+async function runAnalysis(cli: CliContext, args: string[]): Promise<void> {
+  const f = subFlags(cli, 'file analysis confirm');
+  const approve = f.bool('approve', false, "a maintainer's approval of an AI-started ticket (only when the owner has said so)");
+  const rest = args[0] === 'confirm' ? parseCommandArgs(f, args.slice(1)) : [];
+  if (rest.length !== 1) throw new Error("file analysis: expected `confirm <id>` — make the ticket ready without submitting it (see `pf help file`)");
+  const ref = rest[0]!;
+  cli.bindRef(ref);
+  const raw = await fileAnalysisConfirm(await cli.opContext(), { ref, approve: approve.value === true });
+  finishRead(cli, raw, source => decode(clic.WIView, source), (v) => {
+    cli.stdout.write(`已确认，转为就绪，没有提交：${displayName(v.slug, v.id)}\n`);
+  });
 }
 
 /** `pf file dep add|rm <blocking> <blocked> [--kind K]`, `pf file dep list <id>`: "A blocks B" = `dep add A B`. */
@@ -272,14 +257,13 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
     throw cli.json ? err : reasonErr(err);
   }
   renderDetail(cli, raw);
-  // a lane bound to a draft starts its preparation, as a create on it does
   const bound = typeof body.bundle_name === 'string' ? body.bundle_name : '';
   const edited = bound !== '' || body.goal !== undefined || body.content !== undefined ? decodeLoose(source => decode(api.WorkItem, source), raw) : null;
   if ((body.goal !== undefined || body.content !== undefined) && (edited?.status === wistatus.StatusRunning || edited?.status === wistatus.StatusPaused)) {
-    cli.stderr.write(`file edit: ${displayName(edited.slug ?? '', edited.id ?? id)} is ${edited.status}: a changed goal or acceptance sends it back to draft at its next step boundary (its branch stays, its analysis is redone)\n`);
+    cli.stderr.write(`file edit: ${displayName(edited.slug ?? '', edited.id ?? id)} is ${edited.status}: a changed goal or acceptance sends it back to draft at its next step boundary (its branch stays; its plan is reviewed again before it runs)\n`);
   }
   if (bound !== '' && edited?.status === wistatus.StatusDraft) {
-    await scheduleAnalysisNotice(cli, ctx, { project: edited.project ?? '', goal: edited.goal ?? '', bundle_name: bound }, edited.id ?? '', edited.status, 'file edit');
+    await readyExempt(cli, ctx, { id: edited.id ?? '', status: edited.status, project: edited.project ?? '', bundle: bound }, 'file edit');
   }
 }
 
@@ -332,12 +316,12 @@ async function runShow(cli: CliContext, args: string[]): Promise<void> {
   });
 }
 
-/** The `pf file` verb: create, edit, comment, show, dep, analysis (the verb's own set has no flags: the tail goes to the action). */
+/** The `pf file` verb: create, edit, comment, show, dep, review, analysis (the verb's own set has no flags: the tail goes to the action). */
 export const fileVerb: Verb = {
   usage: fileUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('file: expected create|edit|comment|show|dep (see `pf help file`)');
+    if (args.length === 0) throw new Error('file: expected create|edit|comment|show|dep|review (see `pf help file`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'create':
@@ -350,6 +334,8 @@ export const fileVerb: Verb = {
         return runShow(cli, rest);
       case 'dep':
         return runDep(cli, rest);
+      case 'review':
+        return runReview(cli, rest);
       case 'analysis':
         return runAnalysis(cli, rest);
       case 'followup':

@@ -1,10 +1,8 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/hub';
 import { api, ERROR_CODES, parseOrdered, wistatus } from '@polyforge/contract/host';
-import { analysisAnswer, answerStrings } from '@polyforge/contract/host';
-import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
-import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/contract/host';
-import { afterDependenciesOf, trimSpace } from '@polyforge/contract/host';
-import { socket } from '@polyforge/contract';
+import { answerStrings } from '@polyforge/contract/host';
+import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
+import { afterDependenciesOf, releasePlanOf } from '@polyforge/contract/host';
 import type { Op, WorkContext } from '../context.ts';
 
 type RawJSON = Buffer;
@@ -117,13 +115,20 @@ export const fileCreate: Op<FileCreateInput, RawJSON> = async (ctx, { req, after
 };
 
 /**
- * A draft on a lane that needs no preparation (the lane declares `acceptance: none`) moves to ready; a lane that needs
- * one leaves the move to the station's decision over the analysis. A ticket out of draft is left as it is.
+ * A draft just bound to a lane that requires no acceptance has no plan to review: it moves to ready. On any other lane
+ * it waits for its review. Answers why the move failed ('' = moved, or nothing to move); the ticket stays draft then.
  */
-export const fileToReady: Op<{ ref: string; status?: string }, void> = async (ctx, { ref, status }) => {
-  const from = status ?? (await ctx.hub.getWorkItem(ref)).status ?? '';
-  if (from !== wistatus.StatusDraft) return;
-  await ctx.hub.transitionWorkItem(ref, { from: wistatus.StatusDraft, to: wistatus.StatusReady, note: 'the lane needs no preparation' });
+export const fileReadyExempt: Op<{ ref: string; status?: string; requiresAcceptance: () => Promise<boolean> }, string> = async (ctx, { ref, status, requiresAcceptance }) => {
+  if (await requiresAcceptance()) return '';
+  try {
+    const from = status ?? (await ctx.hub.getWorkItem(ref)).status ?? '';
+    if (from === wistatus.StatusDraft) {
+      await ctx.hub.transitionWorkItem(ref, { from, to: wistatus.StatusReady, note: 'the lane needs no preparation' });
+    }
+    return '';
+  } catch (err) {
+    return errorText(err);
+  }
 };
 
 /** fileShow's input: deps = also read the dependency view (the human face shows it; --json does not); events = AIHub's event history in attrs.events. */
@@ -154,7 +159,7 @@ export interface FileEditInput {
 
 /**
  * PATCHes one work item's whitelisted fields; the refusal is AIHub's as it is (the CLI's human face adds the reason).
- * A lane bound to a draft is prepared like a fresh one: the CLI asks for its analysis or its move to ready after.
+ * A lane bound to a draft is a fresh one's: the CLI runs fileReadyExempt after.
  */
 export const fileEdit: Op<FileEditInput, RawJSON> = async (ctx, { ref, body, afterCutoff }) => {
   if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff) {
@@ -192,230 +197,60 @@ export const fileDepRm: Op<FileDepEdge, RawJSON> = async (ctx, { blocking, block
 /** One work item's two-sided dependency view. */
 export const fileDepList: Op<{ ref: string }, RawJSON> = async (ctx, { ref }) => raw(await ctx.hub.dependenciesRaw(ref));
 
-/** The fields of a ticket the preparation verbs read. */
-interface PrepFields {
-  id: string;
-  slug: string;
-  project: string;
-  bundle: string;
-  /** the ticket was filed for the analysis to suggest its lane */
-  suggest: boolean;
-  status: string;
-  content: string;
-  updated_at: string;
-  source: string;
-  /** a person must approve it before it runs */
-  approval: boolean;
-}
-
-async function prepFields(hub: AihubClient, ref: string): Promise<PrepFields> {
-  const wi = await hub.getWorkItem(ref);
-  return { id: wi.id ?? '', slug: wi.slug ?? '', project: wi.project ?? '', bundle: wi.bundle_name ?? '', suggest: (wi.attrs as Record<string, unknown> | null | undefined)?.[SuggestLaneAttr] === SuggestLaneValue, status: wi.status ?? '', content: wi.content ?? '', updated_at: wi.updated_at ?? '', source: wi.source ?? '',
-    approval: wistatus.approvalNeeded(wi.source ?? '', wi.attrs as Record<string, unknown> | null | undefined) };
-}
-
-/** The refusal of a person's decision on an AI-started ticket without the maintainer's approval flag. */
-function approvalRefusal(verb: string, wi: PrepFields): Error {
-  return new Error(`file analysis ${verb} ${displayName(wi.slug, wi.id)}: this ticket was started by an AI (source ${wi.source}) and needs a maintainer's approval — ` +
-    `add --approve only when the owner has said so, or approve it on the work item page`);
+/** Why a person's decision on an AI-started ticket is refused without the maintainer's approval flag; '' when it needs none. */
+export function approvalMissing(wi: api.WorkItem, approve: boolean): string {
+  const source = wi.source ?? '';
+  if (approve || !wistatus.approvalNeeded(source, wi.attrs as Record<string, unknown> | null | undefined)) return '';
+  return `this ticket was started by an AI (source ${source}) and needs a maintainer's approval — ` +
+    'add --approve only when the owner has said so, or approve it on the work item page';
 }
 
 /**
- * A person's decision the AIHub refused, in words the person acts on: only the reporter, a maintainer or an admin
- * moves a ticket on from waiting on a person (CORE-403), and a ticket another write moved first (STATUS_CHANGED) is
- * read again. The code stays; any other error as it is.
+ * Moves a ticket in preparation to ready: first the blocks edges item 4's 依赖 line names, then the move, fenced by the
+ * ticket as it was read. A refused edge throws before the move; the edges already written stay, and running it again
+ * writes them again to no effect.
  */
-function decisionRefusal(verb: string, wi: PrepFields, err: unknown): unknown {
-  const ae = asPfError(err);
-  if (ae === null) return err;
-  const name = displayName(wi.slug, wi.id);
-  if (ae.code === ERROR_CODES.ErrCoreForbidden) {
-    return new PfError(ae.code, `file analysis ${verb} ${name}: only its reporter, a project maintainer or an admin may decide a ticket waiting on a person — nothing was written (${ae.detail})`, ae.extra);
-  }
-  if (ae.code === ERROR_CODES.ErrCoreConflict && errorReason(ae) === 'STATUS_CHANGED') {
-    return new PfError(ae.code, `file analysis ${verb} ${name}: the ticket moved on meanwhile — nothing was written; read it again (pf file show ${name}): ${ae.detail}`, ae.extra);
-  }
-  return err;
-}
-
-/** The person a decided line names: the caller's user id, else "owner". */
-function who(ctx: { identity: { user: string } }): string {
-  return ctx.identity.user !== '' ? ctx.identity.user : 'owner';
-}
-
-/**
- * Accepts a ticket's analysis: strips the unconfirmed marker, writes each question's recommendation into `## 已定`
- * and writes the blocks edges item 4's 依赖 line names. Returns the new content (unchanged when there was nothing to
- * accept). A refused edge throws before any caller writes the ticket.
- */
-export async function acceptAnalysis(
-  hub: Pick<AihubClient, 'addDependency'>,
-  wi: { id: string; slug: string; project: string; content: string },
-  stamp: string,
-  who: string,
-): Promise<string> {
-  const { content: stripped } = confirmAnalysisSection(wi.content);
-  const decided = recommendationsAsDecided(parsePrepReport(wi.content), stamp, who);
-  const content = appendDecided(stripped, decided);
-  for (const blocking of afterDependenciesOf(wi.content, wi.project)) {
+export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'patchWorkItem'>, wi: api.WorkItem, approve: boolean, note?: string): Promise<RawJSON> {
+  for (const blocking of afterDependenciesOf(wi.content ?? '', wi.project ?? '')) {
     try {
       await hub.addDependency(blocking, wi.id, 'blocks');
     } catch (err) {
-      const why = `accept analysis ${displayName(wi.slug, wi.id)}: the analysis's 依赖 line names ${blocking}, and the edge ${blocking} blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and run the same command again: `;
+      const why = `${displayName(wi.slug, wi.id)}: the analysis's 依赖 line names ${blocking}, and the edge ${blocking} blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and run the same command again: `;
       const ae = asPfError(err);
       throw ae !== null ? new PfError(ae.code, why + ae.detail, ae.extra) : new WrappedError(why, err);
     }
   }
-  return content;
+  const transition = { from: wi.status, to: wistatus.StatusReady, ...(note ? { note } : {}), ...(approve ? { approve: true } : {}) };
+  return raw(await hub.patchWorkItem(wi.id, { expected_updated_at: wi.updated_at, transition }));
 }
 
 /**
- * `pf file analysis confirm`: the person accepts the analysis as it stands — the
- * unconfirmed marker goes, each question's recommendation is written into `## 已定`,
- * and a ticket waiting on its answers moves needs_owner → ready in the same write
- * (fenced by the content CAS). An AI-started ticket needs approve (a maintainer's).
- * A draft is refused: its analysis is still being written, or no decision has
- * followed it yet, and a half-written analysis must not be accepted. No marker is
- * a local refusal; nothing is written either way.
+ * `pf file analysis confirm`: the person confirms a ticket waiting on them, which moves needs_owner → ready and is not
+ * submitted. A draft is refused: no review has passed it yet. Nothing is written on a refusal, save the edges before a
+ * refused one.
  */
-export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean; bundle?: string }, RawJSON> = async (ctx, { ref, approve, bundle }) => {
-  const wi = await prepFields(ctx.hub, ref);
-  if (wi.status === wistatus.StatusDraft) {
-    const name = displayName(wi.slug, wi.id);
-    throw new Error(`file analysis confirm ${name}: the ticket is draft — its analysis is still running or not decided yet, so there is nothing finished to confirm; ` +
-      `confirm once it waits on you (needs_owner). An analysis that stopped says why in a comment; run \`pf file analysis redo ${name}\` for a new one`);
-  }
-  const { changed } = confirmAnalysisSection(wi.content);
-  // a ticket waiting on a person is confirmed whatever wrote its analysis (a session's report, a waiver, the cascade)
-  if (!changed && wi.status !== wistatus.StatusNeedsOwner) {
-    throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: no unconfirmed auto-analysis marker on the ticket — nothing to confirm (\`pf file show ${ref}\` to read the section)`);
-  }
-  if (wi.approval && approve !== true) throw approvalRefusal('confirm', wi);
-  // the lane: the one named, else (a ticket filed without one) the analysis's suggestion — bound in the same write
-  const lane = bundle !== undefined && bundle !== '' ? bundle : wi.bundle === '' && wi.suggest ? parsePrepReport(wi.content).lane : '';
-  if (wi.bundle === '' && wi.suggest && lane === '') throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: the ticket has no lane and its analysis suggests none — name one with --bundle`);
-  const content = await acceptAnalysis(ctx.hub, wi, ctx.now().toISOString().slice(0, 10), who(ctx));
-  const body: Record<string, unknown> = { content, expected_updated_at: wi.updated_at };
-  if (lane !== '' && lane !== wi.bundle) body['bundle_name'] = lane;
-  if (wi.status === wistatus.StatusNeedsOwner) body['transition'] = { from: wistatus.StatusNeedsOwner, to: wistatus.StatusReady, ...(approve === true ? { approve: true } : {}) };
-  try {
-    return raw(await ctx.hub.patchWorkItem(wi.id, body));
-  } catch (err) {
-    throw decisionRefusal('confirm', wi, err);
-  }
-};
-
-/** What an answer came to: the update round's state at the station (scheduled, queued) and its task. */
-export interface FileAnalysisAnswerResult {
-  display: string;
-  state: string;
-  taskID: string;
-}
-
-/**
- * `pf file analysis answer`: the person's answers go into `## 已定` (dated, named), the
- * ticket moves needs_owner → draft in the same write, and the routed Cell's station runs
- * an update round over the analysis (POST /analysis/redo, mode update). A ticket not
- * waiting on answers is refused before anything is written.
- */
-export const fileAnalysisAnswer: Op<{ ref: string; answer: string; approve?: boolean; bundle?: string }, FileAnalysisAnswerResult> = async (ctx, { ref, answer, approve, bundle }) => {
-  const wi = await prepFields(ctx.hub, ref);
-  const display = displayName(wi.slug, wi.id);
-  if (trimSpace(answer) === '') throw new Error(`file analysis answer ${display}: --content is required (text, @file or -)`);
-  if (wi.status !== wistatus.StatusNeedsOwner) throw new Error(`file analysis answer ${display}: the ticket is ${wi.status}, not waiting on answers (needs_owner)`);
-  const stamp = ctx.now().toISOString().slice(0, 10);
-  const lines = trimSpace(answer).split('\n').map((l) => (l.startsWith('- ') ? l : '- ' + l));
-  lines[0] = lines[0]!.replace(/^- /, `- 回答（${stamp}，${who(ctx)}）：`);
-  try {
-    await ctx.hub.patchWorkItem(wi.id, {
-      content: appendDecided(wi.content, lines.join('\n')),
-      expected_updated_at: wi.updated_at,
-      ...(bundle !== undefined && bundle !== '' && bundle !== wi.bundle ? { bundle_name: bundle } : {}),
-      transition: { from: wistatus.StatusNeedsOwner, to: wistatus.StatusDraft, ...(approve === true ? { approve: true } : {}) },
-    });
-  } catch (err) {
-    throw decisionRefusal('answer', wi, err);
-  }
-  let out: Buffer;
-  try {
-    out = await ctx.station(socket.postAnalysisRedo, { body: { work_item_id: wi.id, project: wi.project, mode: 'update' } });
-  } catch (err) {
-    throw new WrappedError(`file analysis answer ${display}: the answers are recorded and the ticket is back in draft, but the update round was not scheduled (run \`pf file analysis redo ${display}\`): `, err);
-  }
-  const res = analysisAnswer(text(out), 'redo');
-  return { display, state: res.state ?? '', taskID: res.task_id ?? '' };
-};
-
-interface RedoAnswer {
-  state?: string;
-  task_id?: string;
-  request_id?: string;
-  detail?: string;
-}
-
-/** What a redo request came to: scheduled (taskID) or queued (requestID); display names the ticket. */
-export interface FileAnalysisRedoResult {
-  display: string;
-  state: 'scheduled' | 'queued';
-  taskID: string;
-  requestID: string;
-}
-
-/**
- * `pf file analysis redo`: asks the routed Cell's station to re-schedule a
- * queued or blocked ticket's pre-submit analysis (POST /analysis/redo); the
- * station owns the eligibility checks, the archive and the scheduling. A
- * refusal (the station's detail, or its typed error) is thrown naming the
- * ticket.
- */
-export const fileAnalysisRedo: Op<{ ref: string }, FileAnalysisRedoResult> = async (ctx, { ref }) => {
+export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON> = async (ctx, { ref, approve }) => {
   const wi = await ctx.hub.getWorkItem(ref);
-  const display = displayName(wi.slug, wi.id);
-  let out: Buffer;
+  const name = displayName(wi.slug, wi.id);
+  if (wi.status !== wistatus.StatusNeedsOwner) {
+    throw new Error(`file analysis confirm ${name}: the ticket is ${wi.status}, not waiting on a person (needs_owner)` +
+      (wi.status === wistatus.StatusDraft ? ` — review its plan first: ${reviewCommand(name)}` : ''));
+  }
+  const missing = approvalMissing(wi, approve === true);
+  if (missing !== '') throw new Error(`file analysis confirm ${name}: ${missing}`);
   try {
-    out = await ctx.station(socket.postAnalysisRedo, { body: { work_item_id: wi.id ?? '', project: wi.project ?? '' } });
+    return await moveToReady(ctx.hub, wi, approve === true);
   } catch (err) {
-    throw new WrappedError(`file analysis redo ${display}: `, err);
+    const ae = asPfError(err);
+    if (ae?.code === ERROR_CODES.ErrCoreForbidden) {
+      throw new PfError(ae.code, `file analysis confirm ${name}: only its reporter, a project maintainer or an admin may decide a ticket waiting on a person — the ticket was not moved (${ae.detail})`, ae.extra);
+    }
+    if (ae?.code === ERROR_CODES.ErrCoreConflict && ['STATUS_CHANGED', 'CONTENT_STALE'].includes(errorReason(ae))) {
+      throw new PfError(ae.code, `file analysis confirm ${name}: the ticket changed meanwhile — it was not moved; read it again (pf file show ${name}): ${ae.detail}`, ae.extra);
+    }
+    throw err;
   }
-  let res: RedoAnswer;
-  try {
-    res = analysisAnswer(text(out), 'redo');
-  } catch (e) {
-    throw new WrappedError(`file analysis redo ${display}: the daemon's answer is unreadable: `, e);
-  }
-  if (res.state === 'scheduled' || res.state === 'queued') return { display, state: res.state, taskID: res.task_id ?? '', requestID: res.request_id ?? '' };
-  const detail = trimSpace(res.detail ?? '');
-  throw new Error(`file analysis redo ${display}: ${detail === '' ? 'the daemon refused the request' : detail}`);
 };
 
-/**
- * What scheduling a fresh ticket's analysis came to: scheduled, queued, not_needed, decided (the body carried its
- * analysis; outcome needs_owner or plan_review), or failed with the reason.
- */
-export interface AnalysisEnqueueResult {
-  state: string;
-  taskID: string;
-  detail: string;
-  outcome?: string;
-}
-
-/**
- * The analysis request `pf file create` makes for a fresh execution ticket
- * whose lane requires acceptance and whose body carries no analysis
- * (POST /analysis/enqueue on the routed Cell). Never throws:
- * an unreachable or refusing station is state "failed" with its reason.
- */
-export const analysisEnqueue: Op<{ wiID: string; project: string }, AnalysisEnqueueResult> = async (ctx, { wiID, project }) => {
-  let out: Buffer;
-  try {
-    out = await ctx.station(socket.postAnalysisEnqueue, { body: { work_item_id: wiID, project } });
-  } catch (err) {
-    return { state: 'failed', taskID: '', detail: errorText(err) };
-  }
-  try {
-    const res = analysisAnswer(text(out), 'enqueue');
-    return { state: res.state ?? '', taskID: res.task_id ?? '', detail: res.detail ?? '', ...(res.outcome ? { outcome: res.outcome } : {}) };
-  } catch (e) {
-    return { state: 'failed', taskID: '', detail: "the daemon's answer is unreadable: " + (e as Error).message };
-  }
-};
+/** The command that hands a ticket's plan review in. */
+export const reviewCommand = (name: string): string => `pf file review ${name} --content @<conclusion>`;

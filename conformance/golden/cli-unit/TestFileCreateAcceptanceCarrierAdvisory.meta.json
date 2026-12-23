@@ -1,7 +1,7 @@
 {
-  "commit": "2bacc261a6732ad8f09e91223287452bbef9507a",
-  "describe": "v0.3.0-rc.2-444-g2bacc261a",
-  "pf_under_test": "this tree's pf",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestFileCreateAcceptanceCarrierAdvisory,TestStepsWriteRefusesAStaleKey,TestW286ListingRefusalNamesTheSubcommands,TestW433ConfigSetJudgesTheWorkspaceLaneSet,TestW36ConfigWritesTheByLeaf,TestW521ConfigSetSkip,TestWorkflowsUsageGlobalJSONBeforeVerb,TestW78ConfigSetStepParam",
-  "recorded_at": "2026-12-08T15:51:04.696Z"
+  "commit": "3b85a03f90ad4b5acd433eff597393f4d610edab",
+  "describe": "v0.3.0-dev.20261221.3-388-g3b85a03f9",
+  "pf_under_test": "polyforge#635 A2: retired analysis routes",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --drop <file> --only TestDispatchAndActorBoundaries,TestFileCreateAcceptanceCarrierJSONOutputUnchanged,TestFileCreateAcceptanceCarrierAdvisory,TestHelpRegistryListsTheExtensionsTopic,TestPF233FileAnalysisRedo,TestPF233FileAnalysisRedoRefusal,TestStepTaskRecallNoWriterFilter,TestSubmitAdoptRefusedInATask,TestTaskModeRoutesMemoryToTheTaskFaceAndRefusesTheRest,TestUsageErrors,TestVerbFileCreateRequestShape,TestVerbRememberNewFlagsStayRefusedToAgents,TestW17AcceptanceCarrierAdvisoryOnTheNamedCell,TestW516FileCreateCarrierHintFollowsTheLaneAcceptance,TestW72FileCreateAnalysisNoticeJSON,TestW72FileCreateAnalysisNoticeOnDaemonDown,TestW460SubmitAcceptanceCheck,TestW72FileCreateEnqueuesAnalysis,TestW72AnalysisWriteAllowedOnlyInAnalysisTask,TestW72FileCreateSkipsAnalysisWhenExempt",
+  "recorded_at": "2026-12-23T18:39:26.798Z"
 }

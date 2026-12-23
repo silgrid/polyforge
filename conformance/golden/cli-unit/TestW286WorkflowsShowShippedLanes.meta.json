@@ -1,7 +1,7 @@
 {
-  "commit": "24e64be8d13e76551c09f1ce7e2093ce46ef7063",
-  "describe": "v0.3.0-dev.20261221.3-153-g24e64be8d",
-  "pf_under_test": "this tree's pf",
+  "commit": "8659cb5b6c8b508691d9a1ee3b9ac249210a8878",
+  "describe": "v0.3.0-dev.20261221.3-390-g8659cb5b6",
+  "pf_under_test": "polyforge#635 A2: develop lane text of the base",
   "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-22T20:18:25.298Z"
+  "recorded_at": "2026-12-23T18:43:44.720Z"
 }
