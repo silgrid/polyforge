@@ -46,6 +46,10 @@ interface Row {
 
 const text = (raw: Uint8Array): unknown => JSON.parse(Buffer.from(raw).toString('utf8'));
 
+// An environment's deploy and health commands are each bounded at 1440 minutes by their declaration; the request
+// allows both plus a 15-minute margin, since the engine answers when both ended.
+const DeployTimeoutMs = (2 * 1440 + 15) * 60_000;
+
 function lastLine(l: Last | null): string {
   if (l === null) return 'never deployed on this host';
   return `last ${l.result} ${l.commit.slice(0, 12)} at ${l.ended_at || l.started_at}${l.detail ? ': ' + l.detail : ''}`;
@@ -93,8 +97,8 @@ export async function opsEnvs(cli: CliContext, args: string[]): Promise<void> {
   const project = flags.project!;
   cli.bindProject(project);
   if (flags.wi) cli.bindRef(flags.wi);
-  const engine = await cli.engine();
   const action = pos[0] ?? 'list';
+  const engine = action === 'deploy' ? await cli.engine(DeployTimeoutMs) : await cli.engine();
   const only = (what: string, ...names: string[]): void => {
     for (const n of names) if (flags[n] !== '') throw new Error(`ops envs ${what}: takes no --${n}`);
   };
