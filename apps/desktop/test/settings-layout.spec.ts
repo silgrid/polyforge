@@ -320,7 +320,7 @@ test('「⋯ → 重新初始化」 on a workspace opens its 维护 tab', async 
   await expect(settings(page).getByRole('button', { name: '重新初始化', exact: true })).toBeInViewport();
 });
 
-test('S5b pages fit at 390 wide without sideways scroll or overlapping row parts', async ({ page }) => {
+test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways scroll or overlapping row parts', async ({ page }) => {
   test.setTimeout(120_000);
   await signIn(page, {
     harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' }, antigravity: { state: 'ready', version: '1.6.1' } },
