@@ -228,9 +228,7 @@ test('connected empty workstation keeps the desktop shell and starts a general c
 
 test('without an AIHub · 项目 linked, the 运行态 panel shows a neutral empty state that leads to Settings → AIHub', async ({ page }) => {
   // The host's answer when no workspace links an AIHub · 项目 (work-items.ts).
-  const none = { pairs: [], unavailable: '工作空间未配置 AIHub · 项目。', unconfigured: true };
-  await page.route(/\/api\/polyforge\/cards$/, route => route.fulfill({ json: { pfPresent: null, cards: null, ...none } }));
-  await page.route(/\/api\/polyforge\/tasks$/, route => route.fulfill({ json: { tasks: [], ...none } }));
+  await page.route(/\/api\/polyforge\/cards$/, route => route.fulfill({ json: { cards: null, unconfigured: true, failures: [] } }));
   await connect(page);
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   if (!(await jobs.isVisible())) await page.getByRole('button', { name: '运行态', exact: true }).click();

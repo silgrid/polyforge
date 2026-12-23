@@ -145,11 +145,12 @@ test('run panes refresh from the shared topic source', async ({ page }) => {
       {seq:2,at:'2026-12-23T10:01:00Z',change:{kind:'decision',action:'next',target:'build',why:'decision '+rev}}]});
     root.render(<TopicContext.Provider value={subscribe}>
       <LiveRun hub="demo" wi="w" project="lib" labels={labels} read={read} renderStep={() => null}/>
-      <ProjectFeed hub="demo" project="lib" read={async () => {document.querySelector('#updated').textContent=String(rev)}}/>
+      <ProjectFeed hub="demo" project="lib" refreshButler={() => {document.querySelector('#updated').textContent=String(rev)}}/>
       <span id="updated"/>
-      <button onClick={()=>{rev++;listeners.get('run/demo/w')();listeners.get('wi/demo/lib')();}}>刷新</button>
+      <button onClick={()=>{rev++;listeners.get('run/demo/w')();listeners.get('butler/demo/lib')();}}>刷新</button>
     </TopicContext.Provider>);
   `) }); await expect(page.getByText('decision 0')).toBeVisible();
-  await expect(page.getByRole('img', { name: '主路径与返工' })).toBeVisible(); await page.getByRole('button', { name: '刷新' }).click();
+  await expect(page.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^build/ })).toBeVisible();
+  await page.getByRole('button', { name: '刷新' }).click();
   await expect(page.getByText('decision 1')).toBeVisible(); await expect(page.locator('#updated')).toHaveText('1');
 });

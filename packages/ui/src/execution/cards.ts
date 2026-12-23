@@ -102,7 +102,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
   return {
     rows: reply?.cards ?? undefined,
     loading,
-    error: callError ?? (reply?.cards === null ? reply.error ?? '无法读取运行工单。' : reply?.error),
+    error: callError ?? (reply?.cards === null && !reply.unconfigured ? reply.error ?? '无法读取运行工单。' : reply?.error),
     failures: reply?.failures ?? [],
     unconfigured: reply?.unconfigured,
     reload: refresh,

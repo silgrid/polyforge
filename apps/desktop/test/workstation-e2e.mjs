@@ -1143,7 +1143,7 @@ async function run() {
 
     await harnessTab('安装与登录').click();
     await claudeSettings.click();
-    await check(claudeSettings).toHaveAttribute('aria-pressed', 'true');
+    await check(claudeSettings).toHaveAttribute('aria-current', 'page');
     await check(savedPiConnection).toHaveCount(0);
     await check(nativeLogin.getByText('未登录', { exact: true })).toBeVisible();
     await nativeLogin.getByRole('button', { name: '开始登录', exact: true }).click();

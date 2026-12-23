@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import { hubNamePattern } from '@polyforge/contract';
 import type { WorkspaceIndex } from '@polyforge/contract';
@@ -54,10 +54,15 @@ export function SettingsPolyforge({ props, tab, target, navigate, workspacesTab,
   const [cell, selectCell] = useState(target.cell);
   const [project, selectProject] = useState(target.project);
   const [workspace, selectWorkspace] = useState(target.workspace);
-  // A desktop menu row changes the selected object in place, without remounting this page.
-  useEffect(() => { if ('cell' in target) selectCell(target.cell); }, [target.cell]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if ('project' in target) selectProject(target.project); }, [target.project]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { if ('workspace' in target) selectWorkspace(target.workspace); }, [target.workspace]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A desktop menu row changes the selected object in place, without remounting this page. Apply it in the same render:
+  // an effect would leave the page on the previous object until after paint, so a fast click/check could hit its control.
+  const [menuTarget, setMenuTarget] = useState(target);
+  if (menuTarget.cell !== target.cell || menuTarget.project !== target.project || menuTarget.workspace !== target.workspace) {
+    setMenuTarget(target);
+    if ('cell' in target && menuTarget.cell !== target.cell) selectCell(target.cell);
+    if ('project' in target && menuTarget.project !== target.project) selectProject(target.project);
+    if ('workspace' in target && menuTarget.workspace !== target.workspace) selectWorkspace(target.workspace);
+  }
   // A desktop shows 连接, 项目 and 用户 as one page, the tabs of the AIHub picked; a phone as three pages.
   const phone = usePhone();
   const merged = !phone && tab !== 'workspaces';

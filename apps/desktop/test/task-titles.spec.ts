@@ -6,14 +6,15 @@ const tasks = [
   { id: 'task_0000000000000043', goal: '车道分析 develop' },
   { id: 'task_0000000000000044', goal: '分析 wi_old' },
   { id: 'task_0000000000000045', goal: '任务 task_0000000000000045' },
-].map(task => ({ ...task, project: 'polyforge', status: 'running', profile: 'default' }));
+].map(({ id, goal }) => ({ id, key: `task:default:${id}`, taskId: id, goal, project: 'polyforge', workspace: '/fixture/work',
+  status: 'running', group: 'running', profile: 'default' }));
 
 for (const width of [1440, 390]) test.describe(`task titles at ${width}px`, () => {
   test.use({ viewport: { width, height: 800 }, isMobile: width === 390, hasTouch: width === 390 });
   test.describe.configure({ timeout: 60_000 });
   test('the running task cards and flyout use the titles projected by the host', async ({ page }) => {
     expect((await page.request.post('/__fixture/reset', { data: { butler: { rows: [], cards: [], analyses: [] } } })).ok()).toBe(true);
-    await page.route(url => url.pathname === '/api/polyforge/tasks', route => route.fulfill({ json: { tasks, pairs: [] } }));
+    await page.route(url => url.pathname === '/api/polyforge/cards', route => route.fulfill({ json: { cards: tasks, failures: [] } }));
     await page.goto('/');
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
     await page.getByLabel('主机密钥').fill('fixture-secret');
