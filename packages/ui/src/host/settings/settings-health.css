@@ -9,7 +9,7 @@
 .pf-settings-health-fold > summary { cursor: pointer; }
 .pf-settings-health-fold > ul { margin-top: 8px; }
 .pf-settings-health-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.pf-settings-health-row { display: grid; gap: 4px; min-width: 0; }
+.pf-settings-health-row { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; }
 .pf-settings-health-row p { margin: 0; overflow-wrap: anywhere; }
 .pf-settings-health-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 .pf-settings-health-action { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: auto; }

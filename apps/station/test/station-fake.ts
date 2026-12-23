@@ -147,8 +147,9 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
   const configDir = join(configHome, 'polyforge');
   mkdirSync(configDir, { recursive: true });
   mkdirSync(join(root, 'data'), { recursive: true });
-  const env = { HOME: home, XDG_CONFIG_HOME: configHome, POLYFORGE_DATA_DIR: join(root, 'data'),
-    PF_DAEMON_SOCKET: join(root, 'no-socket', 'station.sock'), PATH: process.env.PATH ?? '/usr/bin:/bin' };
+  const env = { HOME: home, XDG_CONFIG_HOME: configHome, POLYFORGE_CONFIG_DIR: configDir,
+    POLYFORGE_DATA_DIR: join(root, 'data'), PF_DAEMON_SOCKET: join(root, 'no-socket', 'station.sock'),
+    PATH: process.env.PATH ?? '/usr/bin:/bin' };
   const seen: string[] = [];
   const unanswered: string[] = [];
   const hubAnswers: { method: string; path: RegExp; answer: FakeHandler | FakeReply }[] = [];

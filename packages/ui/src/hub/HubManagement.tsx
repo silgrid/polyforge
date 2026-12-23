@@ -3,6 +3,7 @@ import { errorText } from '@polyforge/contract';
 import { listKeys, listMachines, revokeKey, setPrimary } from './users-client.ts';
 import { Button, Empty, useSettingsAction } from '../kit/settings/ui.tsx';
 import { ErrorDetail } from '../kit/ui/index.ts';
+import { Advanced, SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 
 function useList<T>(profile: string, read: (profile: string, signal: AbortSignal) => Promise<T>) {
   const [data, setData] = useState<T>();
@@ -27,9 +28,9 @@ function useList<T>(profile: string, read: (profile: string, signal: AbortSignal
 function KeyList({ profile, onChange }: { profile: string; onChange: () => void }) {
   const { data, action, reload, status } = useList(profile, listKeys);
   const [confirm, select] = useState<string>();
-  return <>{status}{!data?.length && data && <Empty>暂无密钥</Empty>}
-    {data?.map(key => <div key={key.id} className="pf-settings-harness-line">
-      <span className="pf-settings-grow"><code>{key.id}</code><small>{key.user_id} · {key.project_id || '全部项目'}</small></span>
+  return <>{status && <SettingBlock>{status}</SettingBlock>}{!data?.length && data && <SettingBlock><Empty>暂无密钥</Empty></SettingBlock>}
+    {data?.map(key => <SettingRow key={key.id} label={<span><code className="pf-set-mono">{key.id}</code>{' '}
+      <span className="pf-set-value">{key.user_id} · {key.project_id || '全部项目'}</span></span>}>
       {key.revoked_at ? '已吊销' : confirm === key.id ? <>
         <Button disabled={action.pending} onClick={() => select(undefined)}>取消</Button>
         <Button disabled={action.pending} onClick={() => void action.run(async () => {
@@ -39,29 +40,27 @@ function KeyList({ profile, onChange }: { profile: string; onChange: () => void 
           onChange();
         })}>确认吊销</Button>
       </> : <Button aria-label={`吊销 ${key.id}`} disabled={action.pending} onClick={() => select(key.id)}>吊销</Button>}
-    </div>)}
+    </SettingRow>)}
   </>;
 }
 
 function MachinesList({ profile }: { profile: string }) {
   const { data, action, reload, status } = useList(profile, listMachines);
   const label = (id: string) => data?.current?.id === id ? `${id}（本机 · ${data.current.hostname}）` : id;
-  return <>{status}{data && <>
-    <p>当前主主机：{data.primary_machine_id ? label(data.primary_machine_id) : '未设置'}</p>
-    {!data.machines.length && <Empty>暂无主机</Empty>}
-    {data.machines.map(machine => <div key={machine.id} className="pf-settings-harness-line">
-      <span className="pf-settings-grow">{label(machine.id)}{machine.stale && '（离线）'}</span>
+  return <>{status && <SettingBlock>{status}</SettingBlock>}{data && <>
+    <SettingRow label="当前主主机"><span className="pf-set-value">{data.primary_machine_id ? label(data.primary_machine_id) : '未设置'}</span></SettingRow>
+    {!data.machines.length && <SettingBlock><Empty>暂无主机</Empty></SettingBlock>}
+    {data.machines.map(machine => <SettingRow key={machine.id} label={<span>{label(machine.id)}{machine.stale && '（离线）'}</span>}>
       {data.primary_machine_id !== machine.id && <Button aria-label={`将 ${machine.id} 设为主主机`} disabled={action.pending}
         onClick={() => void action.run(async () => { await setPrimary(profile, machine.id); reload(); })}>设为主主机</Button>}
-    </div>)}
+    </SettingRow>)}
   </>}</>;
 }
 
 export function HubManagement({ profile, onKeysChanged }: { profile: string; onKeysChanged?: () => void }) {
   const [open, setOpen] = useState(false);
-  return <details onToggle={event => setOpen(event.currentTarget.open)}>
-    <summary>{onKeysChanged ? 'API 密钥' : '主主机'}</summary>
+  return <Advanced title={onKeysChanged ? 'API 密钥' : '主主机'} open={open} onOpenChange={setOpen}>
     {open && (onKeysChanged ? <KeyList key={profile} profile={profile} onChange={onKeysChanged} />
       : <MachinesList key={profile} profile={profile} />)}
-  </details>;
+  </Advanced>;
 }

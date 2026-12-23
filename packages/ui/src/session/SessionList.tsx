@@ -17,7 +17,7 @@ export function SessionList({ state }: { state: ReturnType<typeof useSessionPane
   const { transport, session, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
-    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, savePosition, followReply, runtimeModel,
+    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, savePosition, followReply, runtimeModel, hostInputLabel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, measureDistance,
     jumpToLatest, messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn } = state;
@@ -97,7 +97,8 @@ export function SessionList({ state }: { state: ReturnType<typeof useSessionPane
         <ol>{turns.map(({ message, index }, turn) => {
           const key = messageKey(message, index);
           const targetId = `${turnPrefix}-${key}`;
-          const preview = excerpt(sentAttachments(message.text).text, 72);
+          const preview = hostInputLabel && message.role === 'user' && message.requestId === undefined
+            ? hostInputLabel : excerpt(sentAttachments(message.text).text, 72);
           const label = `第 ${turn + 1} 轮${preview ? `：${preview}` : ''}`;
           return <li key={key}><button type="button" aria-label={label} title={label} aria-controls={targetId}
             aria-current={turnTarget === key ? 'location' : undefined} onClick={() => jumpToTurn(key, targetId)} /></li>;

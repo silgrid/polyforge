@@ -53,6 +53,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
   const cards = useCards(transport, connectionKey, open, [{ profile: 'public', project: 'polyforge' }, { profile: 'lab', project: 'sandbox' }]);
   const models = useDispatchModels('fixture');
   const renderStep = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />;
+  const renderButlerPast = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="管家会话记录" showLocation={false} />;
   const ticketButler = {
     transport, connectionKey: connection.key,
     renderSession: (session: ContractSession, { beforeComposer }: { beforeComposer: React.ReactNode }) => <SessionPanel transport={transport}
@@ -73,7 +74,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
           catalogs={models?.catalogs} useSettings={target => useJobRunSettings(target, models)} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
           cards={cards} butlers={butlers} renderButler={session => <p>{session.title}</p>}
-          renderStep={renderStep}
+          renderStep={renderStep} renderButlerPast={renderButlerPast}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
           closeIcon={<Icon name="back" />} />
       </div>

@@ -61,8 +61,8 @@ In Settings › Workspaces register the directory and map the AIHub and
 projects you work in. Without a mapping the station still serves the reads but
 cannot run a ticket there. A mapping added later applies without a restart.
 One host can serve several AIHubs. Use `pf --profile <name> …` to address
-one explicitly. Project models, steps, memory policy and butler filing live
-on the AIHub project page (Settings › AIHub › 项目). Business calls such as
+one explicitly. Step, project-butler and ticket-butler model chains, memory policy
+and butler filing live on the AIHub project page (Settings › AIHub › 项目). Business calls such as
 `pf queue --project <project>` go through the station. Check the connection
 with `pf doctor`.
 
@@ -135,18 +135,20 @@ The order the system actually runs:
    tracking ticket, use `pf wrap <id> --note "<why>"`.
 
 **Cleanup tickets.** When delivered tickets leave 10 or more unclaimed items
-in the project's follow-up ledger, the project butler files one cleanup
-ticket (attr `followup_cleanup=yes`) that collects them and stops for your
-confirmation like any ticket. The analysis suggests its workflow, so the page's
-button reads 「绑定工作流并放行」 (tick 「同意立项」 when asked, since the butler
-filed it); `pf file analysis confirm <id> --approve` does the same, and
-`pf submit <id>` then starts it. Cancel it with `pf cancel <id>`: the items listed in its
-body no longer count toward the threshold, and a later cleanup ticket can
-still collect them. While a cleanup ticket waits for confirmation, new
-unclaimed items join it instead of filing another only when they again
-reach 10. To change the threshold
-(default 10) or turn cleanup off, edit the project handbook for the project
-butler — the 「项目手册 · 项目管家」 tab — and write the number or say no
+in the project's follow-up ledger, the ticket butler files one cleanup ticket
+(attr `followup_cleanup=yes`) during the ticket's wrap, after `pf run wrap`
+and before `--accept`. It claims the unclaimed items and leaves the ticket as
+a draft with no workflow and no automatic analysis. When you want to handle it,
+fill it in, bind a workflow (`pf file edit <id> --bundle <lane>`), and confirm
+it when it waits on you: binding a workflow starts its preparation (an
+analysis on a lane that needs one), and `pf file analysis confirm <id> --approve`
+(the butler filed it) makes it ready; `pf submit <id>` then starts it.
+Cancel it with `pf cancel <id>`: the items listed in its body no longer
+count toward the threshold, and a later cleanup ticket can still collect them.
+While a cleanup ticket waits in draft or for confirmation, new unclaimed items
+join it instead of filing another only when they again reach 10. To change the
+threshold (default 10) or turn cleanup off, edit the project handbook for the
+ticket butler — the 「项目手册 · 票管家」 tab — and write the number or say no
 cleanup; it is handbook text, not a setting.
 
 ## A worked example on the develop lane

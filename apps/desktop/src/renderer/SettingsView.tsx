@@ -376,6 +376,11 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
   const baseId = useId();
   const firstHub = menuData.hubs[0]?.cell;
   const disabled = menuData.workspaces.filter(item => item.disabled);
+  // The workspace its page shows: the selected one, else the first enabled, the first or the unregistered mappings.
+  const selectedWorkspace = menuData.workspaces.some(item => item.path === target.workspace) ? target.workspace
+    : target.workspace === 'unregistered' && menuData.unregistered > 0 ? 'unregistered'
+    : (menuData.workspaces.find(item => !item.disabled) ?? menuData.workspaces[0])?.path
+      ?? (menuData.unregistered > 0 ? 'unregistered' : undefined);
   const fold = (title: string, children: ReactNode) => <NavGroup key={title} title={title}>{children}</NavGroup>;
   return <>
     <button type="button" className="pf-settings-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
@@ -436,9 +441,15 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
       {fold('工作空间', <>
         {menuData.workspaces.filter(item => !item.disabled).map(item =>
           <button key={item.path} type="button" data-settings-page="workspaces"
-            aria-current={activePage === 'workspaces' && target.workspace === item.path ? 'page' : undefined}
+            aria-current={activePage === 'workspaces' && selectedWorkspace === item.path ? 'page' : undefined}
             onClick={() => pick('workspaces', { workspace: item.path })}>{item.name}</button>)}
-        {menuData.canAddWorkspace && <button type="button" className="pf-menu-add" onClick={() => onAddWorkspace?.()}>添加工作空间</button>}
+        {menuData.canAddWorkspace
+          ? <button type="button" className="pf-menu-add" data-settings-page="workspaces"
+              aria-current={!at.menu && activePage === 'workspaces' && !selectedWorkspace ? 'page' : undefined}
+              onClick={() => onAddWorkspace?.()}>添加工作空间</button>
+          : !selectedWorkspace && <button type="button" data-settings-page="workspaces"
+              aria-current={!at.menu && activePage === 'workspaces' ? 'page' : undefined}
+              onClick={() => pick('workspaces')}>工作空间</button>}
         {(disabled.length > 0 || menuData.unregistered > 0) && <>
           <button type="button" className="pf-menu-fold" aria-expanded={workspacesOpen} onClick={() => setWorkspacesOpen(!workspacesOpen)}>
             <Icon name="chevron" />已停用与未登记
@@ -446,10 +457,10 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
           {workspacesOpen && <>
             {disabled.map(item =>
               <button key={item.path} type="button" className="pf-menu-child" data-settings-page="workspaces"
-                aria-current={activePage === 'workspaces' && target.workspace === item.path ? 'page' : undefined}
+                aria-current={activePage === 'workspaces' && selectedWorkspace === item.path ? 'page' : undefined}
                 onClick={() => pick('workspaces', { workspace: item.path })}>{item.name}</button>)}
             {menuData.unregistered > 0 && <button type="button" className="pf-menu-child" data-settings-page="workspaces"
-              aria-current={activePage === 'workspaces' && target.workspace === 'unregistered' ? 'page' : undefined}
+              aria-current={activePage === 'workspaces' && selectedWorkspace === 'unregistered' ? 'page' : undefined}
               onClick={() => pick('workspaces', { workspace: 'unregistered' })}>未登记的映射<small>{menuData.unregistered}</small></button>}
           </>}
         </>}

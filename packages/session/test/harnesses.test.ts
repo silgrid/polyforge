@@ -10,6 +10,7 @@ import { configFile } from '@polyforge/settings';
 import { registeredWorkspacePaths } from '@polyforge/workspace';
 import { createHarnesses } from '../src/harnesses.ts';
 import { createAntigravityAdapter } from '../src/harness/antigravity.ts';
+import { pathWithout } from '../../../test/ts/path.mts';
 
 const piPackage = '@earendil-works/pi-coding-agent';
 const checkFailed = (label: string, minimum: string, host = 'registry.npmmirror.com') =>
@@ -39,7 +40,7 @@ const noLookup: typeof fetch = async () => assert.fail('a harness the workstatio
 const ownerBin = await mkdtemp(join(tmpdir(), 'station-harness-node-'));
 await symlink(process.execPath, join(ownerBin, 'node'));
 await writeFile(join(ownerBin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-process.env.PATH = `${ownerBin}:${process.env.PATH ?? ''}`;
+process.env.PATH = pathWithout('agy', `${ownerBin}:${process.env.PATH ?? ''}`);
 process.once('exit', () => rmSync(ownerBin, { recursive: true, force: true }));
 
 function restoreEnv(keys: string[]) {
@@ -367,7 +368,7 @@ test('a failure\'s detail keeps the last 40 lines with credentials and private p
 test('an unknown harness id resolves to no executable instead of borrowing another harness', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'harness-unknown-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
-  const harnesses = createHarnesses({ workspace: dir });
+  const harnesses = createHarnesses({ workspace: dir }, undefined, undefined, join(dir, 'home'));
   t.after(() => harnesses.close());
   assert.equal(harnesses.executable('antigravity' as never), undefined);
 });

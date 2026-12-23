@@ -3,7 +3,7 @@ import { ConfigSections } from '../src/renderer/pages/ConfigSections.tsx';
 import { createRoot } from 'react-dom/client';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
-import { LaneGraph } from '@polyforge/ui';
+import { LaneGraph, stepUsesSession } from '@polyforge/ui';
 import type { SettingsPlace, SettingsViewProps } from '@polyforge/ui/settings';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import '../src/renderer/style.css';
@@ -23,13 +23,15 @@ function Fixture() {
   const [workspaces, setWorkspaces] = useState<SettingsViewProps['workspaces']>();
   useEffect(() => { fetch('/api/workspaces').then(response => response.ok ? response.json() : undefined)
     .then(setWorkspaces, () => undefined); }, []);
-  return <ConfigSections.Provider value={place.section === 'config' ? { hubs: { team: {
-    snapshot: { value: { server: 'https://team.example.test' }, cas: 'fixture-team' },
-    update: async (...args) => record(JSON.stringify(['team', ...args])),
-  } } } : {}}>
+  return <ConfigSections.Provider value={{ host: { snapshot: { value: { socket: '/tmp/pf-fixture.sock' }, cas: 'fixture-host' } },
+    ...(place.section === 'config' ? { hubs: { team: {
+      snapshot: { value: { server: 'https://team.example.test' }, cas: 'fixture-team' },
+      update: async (...args) => record(JSON.stringify(['team', ...args])),
+    } } } : {}) }}>
     {place.section === 'config' && <output>{saved}</output>}
     <SettingsView {...settings} usersAccess={usersAccess} workspaces={workspaces} open={open} place={place} onClose={() => setOpen(false)}
       renderLaneGraph={props => <LaneGraph {...props} />}
+      stepUsesSession={stepUsesSession}
       onSignOut={() => setOpen(false)}
       workstation={{ id: 'fixture', name: 'Fixture', address: location.origin, connected: true }} />
     {!open && <p role="status">设置已关闭</p>}

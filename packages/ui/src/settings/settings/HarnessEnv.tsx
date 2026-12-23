@@ -7,7 +7,8 @@ import { HostError, hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { ConfirmDialog } from '../../kit/ui/index.ts';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from '../../kit/settings/inline.tsx';
-import { Button, Help, LearnMore, ReadState, Section, StatusBadge } from '../../kit/settings/ui.tsx';
+import { Button, Empty, ReadState, StatusBadge } from '../../kit/settings/ui.tsx';
+import { SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
 
@@ -59,12 +60,14 @@ const valueProblem = (value: string) => value.includes('\0') || new TextEncoder(
 function NewValue() {
   const { draft } = useInlineGroup<{ name: string; value: string }>();
   return secretLikeName(draft.name.trim())
-    ? <GroupSecret name="value" configured={false} label="值" layout="row" trim={false} validate={valueProblem} placeholder="值" />
-    : <GroupField name="value" label="值" layout="row" mono trim={false} validate={valueProblem} placeholder="值" />;
+    ? <GroupSecret name="value" configured={false} label="值" layout="stack" trim={false} validate={valueProblem} placeholder="值" />
+    : <GroupField name="value" label="值" layout="stack" mono trim={false} validate={valueProblem} placeholder="值" />;
 }
 
 const managedLabel: Record<Managed, string> = { gateway: '由「授权状态」的网关管理',
   signin: '认证变量，在「授权状态」管理', reserved: 'polyforge 自用，不能修改' };
+const envHelp = '名字含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的当作密钥，值默认遮住，点「显示」才读出。PATH、HOME、PF_* 等由 polyforge 设置，不能在这里改。';
+const claudeFileHelp = 'Claude Code 的变量写在 ~/.claude/settings.json 的 env 里。';
 
 /**
  * A Harness's 环境变量 tab: one read each time it shows (a desktop's; a phone reads nothing), then the list with its
@@ -82,8 +85,15 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   // Another Harness's list shows, or the tab is left: what was revealed hides again and leaves the page.
   useEffect(() => { setShown({}); setRevealError(''); }, [harness, active]);
   const label = harnessLabel(harness);
-  if (harness === 'antigravity') return <Section id="env" title="环境变量" scope="host"><Help>Antigravity 暂不支持在主机环境变量中配置。</Help></Section>;
-  if (phone) return <Section id="env" title="环境变量" scope="host"><Help>环境变量请在电脑上编辑。</Help></Section>;
+  const help = harness === 'claude'
+    ? `对新会话和新步骤生效；运行中的会话要重开。${claudeFileHelp}${envHelp}`
+    : `在终端里直接运行 pi 不带这些变量；对新会话和新步骤生效，运行中的会话要重开。${envHelp}`;
+  if (harness === 'antigravity') return <SettingsSection id="env" title="环境变量">
+    <SettingBlock><p className="pf-settings-muted" role="note">Antigravity 暂不支持在主机环境变量中配置。</p></SettingBlock>
+  </SettingsSection>;
+  if (phone) return <SettingsSection id="env" title="环境变量">
+    <SettingBlock><p className="pf-settings-muted" role="note">环境变量请在电脑上编辑。</p></SettingBlock>
+  </SettingsSection>;
 
   const side = load?.snapshot?.[harness];
   const editable = Boolean(side && !side.error && !disabled);
@@ -123,58 +133,52 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   const names = new Set(side?.rows.map(row => row.name));
   const full = (side?.rows.length ?? 0) >= maxEntries;
 
-  return <Section id="env" title="环境变量" scope="host" className="pf-settings-harness-env">
-    <Help>{harness === 'claude'
-      ? '对新会话和新步骤生效；运行中的会话要重开。'
-      : '在终端里直接运行 pi 不带这些变量；对新会话和新步骤生效，运行中的会话要重开。'}</Help>
-    <p className="pf-settings-muted" role="note">这些值对 {label} 的所有会话和步骤可见，包括密钥。</p>
-    {!load ? <ReadState loading what="环境变量" />
-      : load.unsupported ? <Help>此主机版本没有环境变量设置，请先升级主机。</Help> : <>
-        <ReadState error={load.error && '无法读取环境变量。'} detail={load.error} onRetry={retry} />
-        {side?.error && <div className="pf-settings-env-broken">
+  return <SettingsSection id="env" title="环境变量" className="pf-settings-harness-env" help={help}>
+    <SettingBlock><p className="pf-settings-muted" role="note">这些值对 {label} 的所有会话和步骤可见，包括密钥。</p></SettingBlock>
+    {!load ? <SettingBlock><ReadState loading what="环境变量" /></SettingBlock>
+      : load.unsupported ? <SettingBlock><Empty>此主机版本没有环境变量设置，请先升级主机。</Empty></SettingBlock> : <>
+        {load.error && <SettingBlock><ReadState error="无法读取环境变量。" detail={load.error} onRetry={retry} /></SettingBlock>}
+        {side?.error && <SettingBlock><div className="pf-settings-env-broken">
           <p className="pf-settings-error" role="alert">{harness === 'claude' ? '无法读取 ~/.claude/settings.json' : '无法读取主机保存的 Pi 环境变量'}：{side.error}
             此页不会改动这个文件，请先修好它。</p>
           <Button size="small" onClick={retry}>重新读取</Button>
-        </div>}
+        </div></SettingBlock>}
         {side && !side.error && (side.rows.length ? <ul className="pf-settings-env-list" aria-label={`${label} 环境变量`}>
-          {side.rows.map(row => <li key={row.name} className="pf-settings-card pf-settings-env-row" data-env={row.name}>
-            {row.managed ? <div className="pf-settings-env-managed">
-              <code>{row.name}</code><StatusBadge label={managedLabel[row.managed]} />
+          {side.rows.map(row => <li key={row.name} className="pf-settings-env-row" data-env={row.name}>
+            {row.managed ? <SettingRow label={<code>{row.name}</code>}>
+              <StatusBadge label={managedLabel[row.managed]} />
               {row.managed === 'reserved' && editable && <Button size="small" aria-label={`删除 ${row.name}`}
                 onClick={() => { setRemoveError(''); setRemoving(row.name); }}>删除</Button>}
-            </div> : row.value !== undefined ? <>
-              <InlineField value={row.value} label={row.name} mono trim={false} validate={valueProblem}
+            </SettingRow> : row.value !== undefined ? <SettingRow label={<code>{row.name}</code>}>
+              <InlineField layout="bare" value={row.value} label={row.name} mono trim={false} validate={valueProblem}
                 onSave={editable ? value => write('set', row.name, value) : undefined} />
-              {editable && <div className="pf-settings-env-actions">
-                <Button size="small" aria-label={`删除 ${row.name}`}
-                  onClick={() => { setRemoveError(''); setRemoving(row.name); }}>删除</Button>
-              </div>}
-            </> : <>
-              <InlineSecret configured label={row.name} trim={false} validate={valueProblem} placeholder="••••••••"
-                description={Object.hasOwn(shown, row.name) ? <code className="pf-settings-env-value">{shown[row.name]}</code> : undefined}
-                onSave={editable ? value => write('set', row.name, value) : undefined} />
-              <div className="pf-settings-env-actions">
+              {editable && <Button size="small" aria-label={`删除 ${row.name}`}
+                onClick={() => { setRemoveError(''); setRemoving(row.name); }}>删除</Button>}
+            </SettingRow> : <>
+              <SettingRow label={<code>{row.name}</code>}>
+                <InlineSecret layout="bare" configured label={row.name} trim={false} validate={valueProblem} placeholder="••••••••"
+                  onSave={editable ? value => write('set', row.name, value) : undefined} />
                 <Button size="small" aria-label={`${Object.hasOwn(shown, row.name) ? '隐藏' : '显示'} ${row.name}`}
                   aria-pressed={Object.hasOwn(shown, row.name)} disabled={disabled} onClick={() => void toggle(row.name)}>
                   {Object.hasOwn(shown, row.name) ? '隐藏' : '显示'}</Button>
                 {editable && <Button size="small" aria-label={`删除 ${row.name}`}
                   onClick={() => { setRemoveError(''); setRemoving(row.name); }}>删除</Button>}
-              </div>
+              </SettingRow>
+              {Object.hasOwn(shown, row.name) && <SettingBlock><code className="pf-settings-env-value">{shown[row.name]}</code></SettingBlock>}
             </>}
           </li>)}
-        </ul> : <Help>还没有环境变量。</Help>)}
-        {revealError && <p className="pf-settings-error" role="alert">{revealError}</p>}
-        {editable && (full ? <Help>每个 Harness 最多 {maxEntries} 个环境变量。</Help>
-          : <InlineAdd<{ name: string; value: string }> label="添加变量" groupLabel="新环境变量" values={{ name: '', value: '' }}
+        </ul> : <SettingBlock><Empty>还没有环境变量。</Empty></SettingBlock>)}
+        {revealError && <SettingBlock><p className="pf-settings-error" role="alert">{revealError}</p></SettingBlock>}
+        {editable && (full ? <SettingBlock><p className="pf-settings-muted" role="note">每个 Harness 最多 {maxEntries} 个环境变量。</p></SettingBlock>
+          : <SettingBlock><InlineAdd<{ name: string; value: string }> label="添加变量" groupLabel="新环境变量" values={{ name: '', value: '' }}
             validate={draft => names.has(draft.name.trim()) ? `已有 ${draft.name.trim()}，请直接修改它的值。` : undefined}
             onSave={draft => write('set', draft.name.trim(), draft.value)}>
-            <GroupField name="name" label="变量名" layout="row" mono maxLength={128} validate={nameProblem} placeholder="例如 HTTPS_PROXY" />
+            <GroupField name="name" label="变量名" layout="stack" mono maxLength={128} validate={nameProblem} placeholder="例如 HTTPS_PROXY" />
             <NewValue />
-          </InlineAdd>)}
-        <LearnMore>Claude Code 的变量写在 ~/.claude/settings.json 的 env 里。名字含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的当作密钥，值默认遮住，点「显示」才读出。PATH、HOME、PF_* 等由 polyforge 设置，不能在这里改。</LearnMore>
+          </InlineAdd></SettingBlock>)}
       </>}
     {removing && <ConfirmDialog title={`删除 ${removing}？`} danger busy={busy} confirmLabel="删除"
       message={<>删除后，新开的 {label} 会话和步骤不再带这个变量。{removeError && <span className="pf-settings-error" role="alert">{removeError}</span>}</>}
       onConfirm={() => void remove(removing)} onCancel={() => setRemoving(undefined)} />}
-  </Section>;
+  </SettingsSection>;
 }

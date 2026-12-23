@@ -9,6 +9,9 @@ set -uo pipefail
 : "${GATE_OUT:?}" "${GATE_ITEMS:?}"
 # this run's own heavy lock: the release's would queue the gate behind any release on the machine
 export RELEASE_HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-$GATE_OUT/heavy.lock}
+# the gate runs verify beside the other gate lanes: allow 1.5x the CPUs of load before falling back to serial (the
+# release verify keeps its own default); an externally set limit wins
+export VERIFY_PARALLEL_MAX_LOAD=${VERIFY_PARALLEL_MAX_LOAD:-$(( $(nproc) * 3 / 2 ))}
 # shellcheck source=../../release/lib/env-settings.sh
 . tools/release/lib/env-settings.sh
 # shellcheck source=../../release/lib/common.sh

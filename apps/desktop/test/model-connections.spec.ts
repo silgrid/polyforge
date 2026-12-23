@@ -435,7 +435,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     const nav = dialog.getByRole('navigation', { name: '设置分类' });
     await goToSettings(page, '使用偏好');
     const steps = dialog.getByRole('region', { name: '入门', exact: true });
-    await expect(steps.locator('.pf-settings-row-label')).toHaveText(['1. 连接主机 已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
+    await expect(steps.locator('.pf-set-row-label > :first-child')).toHaveText(['1. 连接主机 已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
     await expect(steps.getByRole('button', { name: '新建会话' })).toBeDisabled();
     await steps.getByRole('button', { name: '管理连接' }).click();
     await expect(page.getByRole('dialog', { name: '首次使用' })).toHaveCount(0);
@@ -593,7 +593,7 @@ test('a delete the host refuses while its confirmation is open: the reason stays
     await expect(confirm.getByRole('alert')).toHaveText(refusal);
     await expect(confirm.getByRole('button', { name: '去默认值 ›' })).toHaveCount(0);
     // Not on the card under the confirmation.
-    await expect(card.locator(':scope > [role="alert"]')).toHaveCount(0);
+    await expect(card.locator(':scope > .pf-set-block [role="alert"]')).toHaveCount(0);
     // Harness › 默认值 holds the host default chain.
     await confirm.getByRole('button', { name: '去主机默认回退链 ›', exact: true }).click();
     await expect(confirm).toHaveCount(0);

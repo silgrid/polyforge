@@ -1,18 +1,22 @@
-/* 设置 › Harness › 环境变量 (HarnessEnv.tsx): one card per variable, its masked value in place and its two actions; AGENTS.md (HarnessInstructions.tsx) reuses its action row. */
+/* 设置 › Harness › 环境变量 (HarnessEnv.tsx): one row per variable, its masked value in place and its two actions; AGENTS.md (HarnessInstructions.tsx) reuses its action row. */
 .pf-settings-env-list {
   display: grid;
-  gap: 8px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
+  border-block: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+
+.pf-settings-env-list > li + li {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 
 .pf-settings-env-row {
   display: grid;
-  gap: 6px;
+  gap: 0;
 }
 
-.pf-settings-env-managed,
 .pf-settings-env-actions,
 .pf-settings-env-broken {
   display: flex;

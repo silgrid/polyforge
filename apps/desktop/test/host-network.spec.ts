@@ -78,7 +78,9 @@ test('Settings → 主机: a remote host\'s 网络, 直连 applied at once @host
   const network = settings(page).getByRole('region', { name: settingsCopy.network, exact: true });
   const direct = network.getByRole('switch', { name: settingsCopy.proxy });
   await expect(direct).not.toBeChecked();
-  await expect(network.getByText(settingsCopy.proxyHint)).toBeVisible();
+  await network.getByRole('button', { name: `说明：${settingsCopy.proxyHint}`, exact: true }).click();
+  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText(settingsCopy.proxyHint);
+  await network.getByRole('button', { name: `说明：${settingsCopy.proxyHint}`, exact: true }).click();
   await info.attach('host-network', { body: await network.screenshot(), contentType: 'image/png' });
   // 直连 on: one update with the mode alone, no sign-in; refused, the switch goes back with the reason.
   await setResults(page, { update: [{ ok: false, code: 'invalid', field: 'origin', message: WORKSTATION_COPY.err.network }] });

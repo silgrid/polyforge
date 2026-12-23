@@ -148,13 +148,15 @@ type Props = {
   renderButler: (session: Session, row: ButlerRow) => ReactNode;
   /** A Step session's record view, rendered by the app's record-mode SessionPanel. */
   renderStep: (session: string) => ReactNode;
+  /** A past project butler session: the host's input is not folded in project butler sessions. */
+  renderButlerPast: (session: string) => ReactNode;
 };
 
 /**
  * 「运行态」: the project tabs sit above the three card groups and the selected butler's conversation.
  */
 export function RunPane({ connectionKey, transport, open, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, useSettings, ticketButler,
-  closeIcon, onOpenAIHubSettings, onOpenModelSettings, labels, lanes, renderButler, renderStep }: Props) {
+  closeIcon, onOpenAIHubSettings, onOpenModelSettings, labels, lanes, renderButler, renderStep, renderButlerPast }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
@@ -361,7 +363,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
                   {pastSession ? <>
                     <p className="run-muted butler-past-note"><span>第 {pastSession.generation} 个会话 · 只读</span>{' '}
                       <button type="button" className="run-link" onClick={() => setPast(undefined)}>回到当前会话</button></p>
-                    {renderStep(pastSession.sessionId)}
+                    {renderButlerPast(pastSession.sessionId)}
                   </> : active.sessionId && connectionKey ? <ButlerChat key={`${rowKey(active)}:${active.sessionId}`} transport={transport}
                     connectionKey={connectionKey} row={active} render={renderButler} />
                     : <p className="run-muted run-butler-note">{active.state === 'no-model' ? '没有可用模型，管家没有启动。请在 设置 › Harness › 安装与登录 连接模型后点「重启」。'

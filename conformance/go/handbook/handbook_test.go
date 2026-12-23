@@ -20,7 +20,7 @@ type handbookSpec struct {
 // butlerHandbooks are the shipped butler handbooks and their level-2 headings, in order.
 var butlerHandbooks = []handbookSpec{
 	{file: "common.md", name: "butler-common", sections: []string{
-		"必须交给人的", "「待你确认」的写法", "交接文档", "工具出问题时", "硬规矩",
+		"必须交给人的", "查资料只取需要的部分", "「待你确认」的写法", "交接文档", "工具出问题时", "硬规矩",
 	}},
 	{file: "project.md", name: "butler-project", sections: []string{
 		"你是谁", "只管运行期",
@@ -166,9 +166,6 @@ func TestButlerHandbookFormat(t *testing.T) {
 				"pf file followup list --project <项目> --state unclaimed",
 				"followup_cleanup=yes",
 				"满 10 条",
-				"最近一张清理票",
-				"claims_followups",
-				"收进来的条目",
 				"不替用户确认",
 				"用户取消了就不再为这些条目建票")
 		case "ticket.md":
@@ -179,6 +176,24 @@ func TestButlerHandbookFormat(t *testing.T) {
 				"member.failed", "转正", "--resume")
 			mustMention(t, path, butlerSection(t, path, bodies, "每次醒来"), "每次醒来",
 				"LANE.md 全文", "按当前车道正文", "不重复之前的决定")
+			mustMention(t, path, butlerSection(t, path, bodies, "收尾"), "收尾",
+				"pf file followup list --project <项目> --state unclaimed",
+				"pf queue --project <项目> --attr followup_cleanup=yes --limit 1",
+				"最近一张清理票",
+				"满 10 条",
+				"收进来的条目",
+				"claims_followups",
+				"attrs",
+				"followup_cleanup",
+				"不带 `bundle_name`",
+				"不加 `--suggest-lane`",
+				"未核实",
+				"不逐条读代码核实",
+				"不分单元",
+				"不写验收",
+				"重查一次台账并再试一次",
+				"不替用户确认",
+				"用户取消了就不再为这些条目建票")
 		}
 	}
 	entries, err := os.ReadDir(handbookDir)

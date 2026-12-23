@@ -154,7 +154,10 @@ test('a missing-machine refusal brings one heartbeat forward without waiting out
   let ok = 0;
   let hold: PromiseWithResolvers<void> | undefined;
   tc.hub.heartbeatAnswer = async () => {
-    if (fail !== null) throw fail;
+    if (fail !== null) {
+      setHeartbeatEvery(tc.core, 5_000);
+      throw fail;
+    }
     if (hold) await hold.promise;
     ok++;
     return { registered: true, machine_id: 'm-test', operator_id: 'usr_1' };
@@ -167,8 +170,6 @@ test('a missing-machine refusal brings one heartbeat forward without waiting out
   });
   await waitFor('the first heartbeat', 3_000, () => ok >= 1);
   fail = new Error('aihub down');
-  await sleep(20);
-  setHeartbeatEvery(tc.core, 5_000);
   const failed = () => tc.rt.logs.filter((l) => l.startsWith('daemon: heartbeat failed'));
   await waitFor('a failed beat enters the backoff', 4_000, () => failed().length >= 1);
   const attempts = tc.hub.beats.length;

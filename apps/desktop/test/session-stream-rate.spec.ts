@@ -79,8 +79,12 @@ test('a streaming reply shows its tokens and rate beside the model, keeps its ra
   await expect(tps(page)).toHaveText(shown(100, 4.2));
   await expect(tps(page)).toHaveAttribute('data-tier', 'fair');
   await expect(tps(page)).toHaveAttribute('title', '估算速率：一般（15–30 Token/秒）');
+  // One more token before the clock goes on: page-stream.ts reopens a stream quiet for idleTimeoutMs, and the reopened
+  // one starts the head over while the clock is held.
+  await delta(page.request, 'seed-pi', 'x'.repeat(4));
+  await expect(rate(page)).toContainText('103');
   await page.clock.runFor(3_000);
-  await expect(tps(page)).toHaveText(shown(100, 7.2));
+  await expect(tps(page)).toHaveText(shown(101, 7.2));
   await expect(tps(page)).toHaveAttribute('data-tier', 'slow');
   await expect(tps(page)).toHaveAttribute('title', '估算速率：慢（<15 Token/秒）');
 
@@ -89,11 +93,11 @@ test('a streaming reply shows its tokens and rate beside the model, keeps its ra
   await page.getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
   await expect(rate(page)).toHaveCount(0);
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
-  await expect(streamingRow(page)).toContainText('x'.repeat(400));
-  await expect(rate(page)).toContainText('102');
+  await expect(streamingRow(page)).toContainText('x'.repeat(404));
+  await expect(rate(page)).toContainText('103');
   const back = await page.evaluate(() => Date.now());
   await page.clock.runFor(300);
-  await expect(tps(page)).toHaveText(shown(100, (back + 300 - (at + 300)) / 1000));
+  await expect(tps(page)).toHaveText(shown(101, (back + 300 - (at + 300)) / 1000));
 
   // The reply ends: its answer takes the streaming row's place, and the head keeps only the harness.
   await release(page.request, 'seed-pi');

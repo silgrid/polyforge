@@ -29,7 +29,7 @@ async function control(page: Page, path: string, data: Record<string, unknown> =
   expect(response.ok(), `${path}: ${await response.text()}`).toBe(true);
   return response.json() as Promise<Record<string, unknown>>;
 }
-const hostLog = async (page: Page) => (await (await page.request.get(`${base}/__conn/log`)).json()) as { method: string; url: string }[];
+const hostLog = async (page: Page) => (await (await page.request.get(`${base}/__conn/log`)).json()) as { method: string; url: string; session?: string }[];
 
 async function open(page: Page, name: string) {
   // A row reads its name, then when and with which Harness (「刚刚 · pi」).
@@ -48,7 +48,7 @@ const shown = (tokens: number, seconds: number) => `${(tokens / seconds).toFixed
 test('switched away and back while a reply streams, the page shows it whole and its rate goes on', async ({ page }) => {
   test.setTimeout(90_000);
   const { id } = await control(page, 'session', { name: '重放甲' }) as { id: string };
-  await control(page, 'session', { name: '重放乙' });
+  const { id: other } = await control(page, 'session', { name: '重放乙' }) as { id: string };
   await page.clock.install();
   await page.goto(`${base}/app/`);
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -81,7 +81,8 @@ test('switched away and back while a reply streams, the page shows it whole and 
   await expect(rate(pane)).toContainText('112');
   // The idle session took no watch: the one since is this session's new one.
   const watches = (await hostLog(page)).slice(before).filter(row => row.method === 'POST' && row.url.endsWith('/watch'));
-  expect(watches).toHaveLength(1);
+  expect(watches.filter(row => row.session === id)).toHaveLength(1);
+  expect(watches.filter(row => row.session === other)).toHaveLength(0);
   // The rate goes on from the reply's first tick: 110 tokens since then, not since the page came back.
   const back = await page.evaluate(() => Date.now());
   await page.clock.runFor(300);
@@ -122,7 +123,7 @@ test('a pull past the history\'s top while a reply streams watches again and kee
   await page.waitForTimeout(350);
   await page.mouse.wheel(0, -120);
   await expect.poll(async () => (await hostLog(page)).slice(before)
-    .filter(row => row.method === 'POST' && row.url.endsWith('/watch')).length).toBe(1);
+    .filter(row => row.method === 'POST' && row.url.endsWith('/watch') && row.session === id).length).toBe(1);
   await expect(pane.locator('.session-thread > .shell-pull')).not.toHaveAttribute('data-refreshing');
   await control(page, 'emit', { id, text: '乙段' });
   await expect(streamingRow(pane)).toHaveText('甲段乙段');

@@ -15,6 +15,8 @@ export type SessionPopoverProps = {
   maxWidth?: number;
   /** Tallest the popover grows above the trigger; 360 by default. */
   maxHeight?: number;
+  /** Places the popover itself instead of above the trigger; the caller sets its position and size. */
+  place?: (box: HTMLElement) => void;
   /** Rendered only while open; close closes it, focusToggle puts focus back on the trigger. */
   children: (api: { close: () => void; focusToggle: () => void }) => ReactNode;
   /** Takes the focus the trigger or popover held when both unmount. */
@@ -23,7 +25,7 @@ export type SessionPopoverProps = {
 
 /** A trigger and its top-layer popover over the button, bounded by the session pane and the screen. */
 export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover',
-  maxWidth = 420, maxHeight = 360, children, onGone }: SessionPopoverProps) {
+  maxWidth = 420, maxHeight = 360, place: placeCustom, children, onGone }: SessionPopoverProps) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -43,6 +45,7 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
     const pane = anchor.closest('.session-view');
     // In the top layer, out of the dock's scrolling: over the button, as wide as the pane allows, inside the screen.
     const place = () => {
+      if (placeCustom) { placeCustom(box); return; }
       const bounds = pane?.getBoundingClientRect() ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
       const button = anchor.getBoundingClientRect();
       const left = Math.max(0, bounds.left) + 8;
@@ -66,7 +69,7 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
       window.removeEventListener('resize', place);
       if (box.matches(':popover-open')) box.hidePopover();
     };
-  }, [open, maxWidth, maxHeight]);
+  }, [open, maxWidth, maxHeight, placeCustom]);
   const close = () => setOpen(false);
   const focusToggle = () => toggle.current?.focus();
   // Esc closes this layer while it is open: it must not reach an enclosing flyout. A closed trigger lets Esc

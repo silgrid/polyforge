@@ -63,6 +63,8 @@ test('workspaces register an existing host path and only deregister its real pat
   const go = add.getByRole('button', { name: '转到', exact: true });
   const currentFix = add.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) })
     .getByRole('button', { name: '固定', exact: true });
+  // The initial directory read fills the path bar when it arrives; wait for its rows before typing a path.
+  await expect(currentFix).toBeVisible();
   // A browser navigates by the path bar instead of the Mac app's old SFTP folder browser.
   await expect(add.getByRole('button', { name: '浏览主机文件夹…' })).toHaveCount(0);
   await input.fill('relative/dir');
@@ -93,6 +95,7 @@ test('workspaces register an existing host path and only deregister its real pat
   await expect(group(page, path)).toHaveCount(0);
   await expect(workspaceList(page).getByRole('button', { name: /未登记的映射/ })).toHaveCount(0);
   await workspaceList(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await expect(currentFix).toBeVisible();
   await input.fill(path);
   await go.click();
   await expect(input).toHaveValue(path);
@@ -125,7 +128,13 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   await enabled.uncheck();
   await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
   // Its page says the project bindings stay.
-  await expect(detail(page).getByText('已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。')).toBeVisible();
+  const disabledHelp = detail(page).getByRole('button', { name: '说明：已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。', exact: true });
+  const helpId = await disabledHelp.getAttribute('aria-controls');
+  expect(helpId).toBeTruthy();
+  expect((await enabled.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId);
+  await disabledHelp.click();
+  await expect(detail(page).getByText('已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
   await expect(workspaceList(page).getByRole('button', { name: /^beta/ })).toBeVisible();
   await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toHaveCount(0);

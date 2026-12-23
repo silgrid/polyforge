@@ -1,18 +1,13 @@
 /* 设置 → Polyforge → 项目 (SettingsProjects.tsx): the AIHub groups in a 240px list, the members and repos on the right. */
 .pf-settings-tabs.pf-projects-tabs { margin-top: 16px; }
-.pf-project-workflows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
-.pf-project-workflows > * { min-width: 0; }
-.pf-projects-workflow-picker { display: grid; gap: 4px; min-width: 0; }
-.pf-projects-workflow-picker label { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-projects-workflow-select { width: min(360px, 100%); min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--text); font: inherit; }
 .pf-projects-workflow-missing { margin: 0; }
-.pf-project-workflows > .wf-graph-scroll { min-width: 0; background: var(--sub); border-color: var(--line); }
-.pf-project-workflows > .wf-graph-scroll svg { color: var(--text); }
+.pf-project-graph > .wf-graph-scroll { min-width: 0; background: var(--sub); border-color: var(--line); }
+.pf-project-graph > .wf-graph-scroll svg { color: var(--text); }
 .pf-projects-unavailable { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .pf-projects-unavailable-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
-.pf-projects-unavailable-row .pf-settings-jump { margin-inline-start: 4px; }
 @media (min-width: 851px) {
   .pf-settings-split.pf-projects-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); }
 }
@@ -22,6 +17,7 @@
 .pf-projects-group .pf-settings-list-row[data-status='deactivated'] { color: var(--muted); }
 .pf-projects-group .pf-inline-add { margin-top: 6px; }
 .pf-projects-create-block { margin-top: 4px; }
+.pf-projects-hub { margin-bottom: 26px; }
 .pf-settings .pf-projects-issue { margin-block: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .pf-projects-members { margin: 0; padding: 0; list-style: none; }
 .pf-projects-workflows { margin: 0; padding: 0; list-style: none; }

@@ -31,8 +31,8 @@ func TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 	}})
 	t.Cleanup(func() { killOrphans(wi); killOrphans(other) })
 	d := newSessionDaemon(t, inst)
+	// The first submission flushes the startup wake, which starts the other ready ticket too: a second submit would race it.
 	capA := submitSessionPlan(t, d, wi)
-	d.pf(t, "submit", other)
 	waitRecoveryStep(t, capA, "review", 90*time.Second)
 	waitRecoveryStep(t, filepath.Join(filepath.Dir(capA), other), "fix", 90*time.Second)
 	repo := filepath.Join(capA, "repos", "demo-src")

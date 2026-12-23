@@ -11,12 +11,10 @@ import type { SettingsScope } from './terms.ts';
 /*
  * 设置's shared parts (layout rules: settings-inventory §1.3).
  *
- * A page: PageHead (19/500, the object's name and its status badge), then Sections (15/600, 24px above and a rule), each
- * a run of Rows: 「label | control」, the controls' left edges on one line, no lines between rows; a row's help sits under
- * it across the whole row (12px, grey, one line), anything longer folds into LearnMore. A page's own read shows once,
- * atop it (ReadState); its destructive actions sit in the DangerZone at its end. Boxes are of two kinds only: a card
- * (.pf-settings-card: one object of a list) and a panel (.pf-settings-panel: a flow in progress). Errors are the one
- * class .pf-settings-error, under the row that caused them.
+ * A page: PageHead (19/500, the object's name and its status badge), then Sections (15/600, 24px above and a rule);
+ * rows and cards come from layout.tsx (SettingRow / SettingsSection / SettingsCard). A page's own read shows once, atop
+ * it (ReadState); its destructive actions sit in the DangerZone at its end. A panel (.pf-settings-panel) holds a flow in
+ * progress. Errors are the one class .pf-settings-error, under the row that caused them.
  *
  * Buttons (inventory §3.2):
  * 1. At most one primary a screen, for the one step this page is for; closing 设置 is ×/Esc, never a primary.
@@ -195,31 +193,6 @@ export function Section({ title, scope, actions, id, className, children }: {
     <SectionHead id={titleId} title={title} scope={scope} actions={actions} />
     {children}
   </section>;
-}
-
-/**
- * The one kind of row: its label on the left (one column wide on every row), its control on the right, the controls'
- * left edges in line; `help` under the row across its width. `htmlFor` ties the label to a control that has no label
- * of its own. A row's write error goes under its control (the control's own, or `error`).
- */
-export function Row({ label, help, htmlFor, error, children, className }: {
-  label: ReactNode; help?: ReactNode; htmlFor?: string; error?: string; children?: ReactNode; className?: string;
-}) {
-  return <div className={className ? `pf-settings-row ${className}` : 'pf-settings-row'}>
-    {htmlFor ? <label className="pf-settings-row-label" htmlFor={htmlFor}>{label}</label> : <span className="pf-settings-row-label">{label}</span>}
-    <span className="pf-settings-row-control">{children}{error && <span className="pf-settings-error" role="alert">{error}</span>}</span>
-    {help && <Help>{help}</Help>}
-  </div>;
-}
-
-/** A row's or a section's help: 12px grey, one line (≤40 字); longer goes into LearnMore. */
-export function Help({ children }: { children: ReactNode }) {
-  return <small className="pf-settings-help">{children}</small>;
-}
-
-/** 「了解更多」: commands, paths, versions and internal names a help line leaves out, folded until asked for. */
-export function LearnMore({ children, summary = '了解更多' }: { children: ReactNode; summary?: string }) {
-  return <details className="pf-settings-learn-more"><summary>{summary}</summary><div>{children}</div></details>;
 }
 
 /**

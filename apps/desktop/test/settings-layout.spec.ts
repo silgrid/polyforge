@@ -187,33 +187,30 @@ test('each column scrolls on its own: the content scrolls while the menu stays p
   expect((await box(nav(page))).x).toBe(navBox.x);
 });
 
-test('dev.29\'s rows: the label and its help on the left, the control at the right end, a line between rows; a fact is a grey line', async ({ page }) => {
+test('card rows: the label on the left with its help behind 「?」, the control at the right edge, a line between rows', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
   await goToSettings(page, '使用偏好');
-  const row = settings(page).locator('.pf-settings-row', { hasText: '显示已过滤的会话' });
-  const [label, help, control, whole] = await Promise.all([row.locator('.pf-inline-label'), row.locator('.pf-settings-help'),
-    row.locator('.pf-inline-control'), row].map(box));
-  expect(help.y).toBeGreaterThanOrEqual(label.y + label.height - 1);
-  expect(help.x).toBeLessThanOrEqual(label.x + 1);
-  // The switch ends at the row's right edge, beside the label and its help.
-  expect(Math.abs(control.x + control.width - (whole.x + whole.width))).toBeLessThanOrEqual(1);
-  expect(control.y).toBeLessThan(help.y + help.height);
+  const row = settings(page).locator('.pf-set-row', { hasText: '显示已过滤的会话' });
+  const [label, control, tip] = await Promise.all([row.locator('.pf-set-row-label'), row.locator('.pf-set-row-control'),
+    row.getByRole('button', { name: '说明：仍列出被隐藏规则命中的会话。', exact: true })].map(box));
+  expect(label.x).toBeLessThan(control.x);
+  // The switch ends at the row's content right edge.
+  const contentRight = await row.evaluate(node => { const box = node.getBoundingClientRect(); const style = getComputedStyle(node);
+    return box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth); });
+  expect(Math.abs(control.x + control.width - contentRight)).toBeLessThanOrEqual(1);
   await expect(row).toHaveCSS('border-top-width', '1px');
-  // A section's title is the body's size at the UI's medium weight (dev.29); the place it writes is the page's, said
-  // beside the page's title (UI-COPY A22).
+  expect(tip.x).toBeGreaterThanOrEqual(label.x);
+  // A section's title sits above its card; the place it writes is the page's, said beside the page's title (UI-COPY A22).
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toHaveCSS('font-size', '13px');
-  await expect(sectionTitle).toHaveCSS('font-weight', '500');
-  await expect(sectionTitle.locator('xpath=..')).not.toContainText('此主机');
   await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
-  // A fact (a row with no control): a 12px grey label, its value beside it, 28px a line.
+  // A fact row (no input): the value sits at the card's right edge like a control.
   await goToSettings(page, '此主机');
-  const fact = settings(page).locator('.pf-settings-row', { has: page.locator('.pf-settings-row-label', { hasText: /^名称$/ }) });
-  await expect(fact.locator('.pf-settings-row-label')).toHaveCSS('font-size', '12px');
-  expect(Math.round((await box(fact)).height)).toBeLessThanOrEqual(28);
-  await expect(fact).toHaveCSS('border-top-width', '0px');
+  const fact = settings(page).locator('.pf-set-row', { has: page.locator('.pf-set-row-label', { hasText: /^地址$/ }) });
+  await expect(fact.locator('.pf-set-row-control')).toContainText(/127\.0\.0\.1:/);
+  expect(Math.round((await box(fact)).height)).toBeGreaterThanOrEqual(44);
 });
 
 test('Harness menu rows select Pi or Claude Code in place; the page keeps its tabs and selection', async ({ page }) => {
@@ -298,8 +295,8 @@ test('a workspace shows in three tabs: 基本信息, 项目绑定 and 维护; it
   await expect(tabs.getByRole('tab')).toHaveText(['基本信息', '项目绑定', '维护']);
   const basics = detail.getByRole('region', { name: '基本信息', exact: true });
   await expect(basics.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
-  expect((await detail.getByRole('heading', { name: '基本信息', level: 3 }).boundingBox())!.width).toBeLessThanOrEqual(1);
-  expect((await basics.locator('.pf-settings-section-head').boundingBox())!.height).toBeLessThanOrEqual(1);
+  await expect(detail.getByRole('heading', { name: '基本信息', level: 3 })).toBeVisible();
+  await expect(basics.locator('.pf-set-group-head')).toBeVisible();
   await expect(detail.getByRole('heading', { name: '项目绑定', level: 3 })).toBeHidden();
   await expect(settings(page).getByRole('navigation', { name: '工作空间列表', exact: true })).toHaveCount(0);
   await expect(nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: 'work', exact: true }))
@@ -321,4 +318,80 @@ test('「⋯ → 重新初始化」 on a workspace opens its 维护 tab', async 
   await expect(settings(page).getByRole('tablist', { name: 'work 设置', exact: true }).getByRole('tab', { name: '维护' }))
     .toHaveAttribute('aria-selected', 'true');
   await expect(settings(page).getByRole('button', { name: '重新初始化', exact: true })).toBeInViewport();
+});
+
+test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways scroll or overlapping row parts', async ({ page }) => {
+  test.setTimeout(120_000);
+  await signIn(page, {
+    harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' }, antigravity: { state: 'ready', version: '1.6.1' } },
+    settings: { cells: [{ id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
+      limit: 0, effectiveLimit: 8, workspaces: [] }, cell('team', 'https://team.example.test/')], canAddCells: true, canWriteCells: true },
+    aihub: { view: { state: 'running' } },
+    projects: hubs('usr_root'),
+    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' },
+      { profile: 'team', state: 'serving', configHash: 'sha-t' }], candidates: { default: [{ name: 'alpha' }], team: [{ name: 'gamma' }] },
+      list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['alpha'] }, { profile: 'team', projects: ['gamma'] }] }],
+      unregistered: [{ path: '/fixture/legacy', profile: 'default', projects: ['docs'] }] },
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  const drawer = page.getByRole('button', { name: '会话导航', exact: true });
+  if (await drawer.isVisible()) await drawer.click();
+  await open(page);
+  const check = async (label: string) => {
+    const fit = await settings(page).evaluate(dialog => {
+      const content = dialog.querySelector<HTMLElement>('.pf-settings-content')!;
+      const bounds = content.getBoundingClientRect();
+      const all = [...content.querySelectorAll<HTMLElement>('*')];
+      const rows = [...content.querySelectorAll<HTMLElement>('.pf-set-row')].filter(row => row.checkVisibility());
+      const overlap = rows.flatMap(row => {
+        const l = row.querySelector<HTMLElement>('.pf-set-row-label')?.getBoundingClientRect();
+        const c = row.querySelector<HTMLElement>('.pf-set-row-control')?.getBoundingClientRect();
+        if (!l || !c) return [];
+        const hit = l.right > c.left + 1 && l.left < c.right - 1 && l.bottom > c.top + 1 && l.top < c.bottom - 1;
+        return hit ? [(row.textContent ?? '').trim().slice(0, 30)] : [];
+      });
+      return { dialog: dialog.scrollWidth - dialog.clientWidth, content: content.scrollWidth - content.clientWidth,
+        sticking: all.filter(el => { const r = el.getBoundingClientRect(); return r.width > 1 && (r.right > bounds.right + 1 || r.left < bounds.left - 1); })
+          .map(el => `${el.tagName.toLowerCase()}.${el.className}`), overlap };
+    });
+    expect(fit, label).toEqual({ dialog: 0, content: 0, sticking: [], overlap: [] });
+  };
+  const openMenu = async () => {
+    const menu = nav(page);
+    const toggle = menu.locator('.pf-settings-menu-toggle');
+    if (await toggle.isVisible() && await menu.getAttribute('data-open') !== 'true') await toggle.click();
+  };
+  await goToSettings(page, '连接');
+  await expect(settings(page).getByRole('heading', { name: /^内置 AIHub/, level: 2 })).toBeVisible();
+  await check('连接 builtin');
+  await openMenu();
+  await nav(page).locator('.pf-menu-aihub-row').filter({ hasText: 'team' }).click();
+  await expect(settings(page).getByRole('heading', { name: /^AIHub team/, level: 2 })).toBeVisible();
+  await check('连接 team');
+  await aihubTab(page, '用户').click();
+  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toBeVisible();
+  await check('用户');
+  await openMenu();
+  await nav(page).locator('.pf-menu-add[data-settings-page="cells"]').click();
+  await expect(settings(page).getByRole('group', { name: '添加 AIHub', exact: true })).toBeVisible();
+  await check('添加 AIHub');
+  await page.keyboard.press('Escape');
+  await goToSettings(page, 'Harness');
+  for (const tab of ['安装与登录', '模型', '默认值'] as const) {
+    await settings(page).getByRole('tab', { name: tab, exact: true }).click();
+    await check(`Harness ${tab}`);
+  }
+  await goToSettings(page, '工作空间');
+  await expect(settings(page).getByRole('region', { name: '工作空间详情', exact: true })).toBeVisible();
+  await check('工作空间 基本信息');
+  await settings(page).getByRole('tab', { name: '项目绑定', exact: true }).click();
+  await check('工作空间 项目绑定');
+  await settings(page).getByRole('tab', { name: '维护', exact: true }).click();
+  await check('工作空间 维护');
+  await openMenu();
+  await nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: /^已停用与未登记/ }).click();
+  await openMenu();
+  await nav(page).getByRole('button', { name: /^未登记的映射/ }).click();
+  await expect(settings(page).getByRole('region', { name: '/fixture/legacy', exact: true })).toBeVisible();
+  await check('工作空间 未登记');
 });

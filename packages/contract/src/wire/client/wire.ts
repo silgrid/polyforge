@@ -89,7 +89,7 @@ export function message(value: unknown): Message | null {
   const { timestamp, model, provider, entryId, requestId } = source;
   return {
     role: source.role, text, ...(images.length ? { images } : {}), ...(epochMs(timestamp) ? { timestamp } : {}),
-    ...(rowId(entryId) ? { entryId } : {}), ...(source.role === 'user' && rowId(requestId) ? { requestId } : {}),
+    ...(rowId(entryId) ? { entryId } : {}), ...(source.role === 'user' && validRequestId(requestId) ? { requestId } : {}),
     ...(thinking ? { thinking } : {}), ...(thought?.ms ? { thinkingMs: thought.ms } : {}),
     // The model that wrote a reply, as the workstation keeps it per message.
     ...(source.role === 'assistant' && modelName(model) ? { model } : {}),

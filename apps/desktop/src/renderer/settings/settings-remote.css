@@ -2,8 +2,7 @@
    so light and dark follow the root's data-theme. */
 .pf-settings-remote { min-width: 0; }
 .pf-settings-remote p { margin: 0; }
-.pf-settings-remote-advanced > summary { cursor: pointer; font-weight: var(--pf-ui-medium, 500); padding-block: 6px; }
-.pf-settings-remote-advanced .pf-settings-devices-cert .pf-settings-row-control { text-align: start; }
+.pf-settings-remote-advanced .pf-settings-devices-cert .pf-set-row-control { text-align: start; }
 .pf-settings-remote a.desktop-button { display: inline-flex; align-items: center; text-decoration: none; }
 .pf-settings-remote a.desktop-button[data-kind='primary'] { color: var(--surface); }
 

@@ -36,8 +36,12 @@ function fakePageStream() {
     }
     if (/^\/api\/stream\/tool-page-\d+\/(?:watch|close)$/.test(path)) {
       if (path.endsWith('/watch')) {
-        channel = JSON.parse(String(init?.body)).channel;
+        // The page's topic watches share this stream: the emitted events stay on the session watch's channel.
+        const opened = JSON.parse(String(init?.body));
+        const session = opened.session ? opened.channel : channel;
+        channel = opened.channel;
         window.testToolStream.emit([{ type: 'connected', sessionId: 'seed-pi', isStreaming: true }]);
+        channel = session;
       }
       return Promise.resolve(Response.json({ ok: true }));
     }
@@ -73,8 +77,12 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   const olderKey = '00000000-0000-4000-8000-000000000004';
   let tail: [string, Frame][] = [];
   let older: [string, Frame][] = [];
-  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => {
+  // The settled turn folds as soon as the history read after it arrives: held until the unfolded card is checked.
+  let showHistory = () => {};
+  const historyShown = new Promise<void>(resolve => { showHistory = resolve; });
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, async route => {
     if (!tail.length) return route.fallback();
+    await historyShown;
     const before = new URL(route.request().url()).searchParams.get('before');
     const rows = before === tail[0][0] ? older : tail;
     return route.fulfill({ json: { sessionId: 'seed-pi', before, context: {
@@ -151,6 +159,7 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   running = false;
   await emit({ type: 'agent_settled' }, { type: 'prompt_done' });
   await expect(write).toHaveAttribute('data-state', 'unknown');
+  showHistory();
   await expect(page.getByText('空闲', { exact: true })).toBeVisible();
   // The older page loads by itself once its sentinel is in reach; the history refreshes by a pull past the top. The
   // turn folds on its answer; the calls the host never recorded (no toolKey: search, check) go once their turn has

@@ -13,6 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { createClaudeAdapter, createPiAdapter, createHarnesses } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
+import { pathWithout } from '../../../../test/ts/path.mts';
 import { presets } from './adapters.ts';
 
 const origin = 'http://127.0.0.1:30143';
@@ -68,7 +69,7 @@ function fakeRegistry(answer: (name: string, origin: string) => { latest: string
 const ownerBin = await mkdtemp(join(tmpdir(), 'station-harness-node-'));
 await symlink(process.execPath, join(ownerBin, 'node'));
 await writeFile(join(ownerBin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-process.env.PATH = `${ownerBin}:${process.env.PATH ?? ''}`;
+process.env.PATH = pathWithout('agy', `${ownerBin}:${process.env.PATH ?? ''}`);
 process.once('exit', () => rmSync(ownerBin, { recursive: true, force: true }));
 
 function restoreEnv(keys: string[]) {
