@@ -240,8 +240,8 @@ export class Workstation {
     if (action === 'connect') return this.connect(input);
     const state = this.active;
     if (!state || input.key !== state.key) throw this.switched();
-    if (action === 'jobs' || action === 'runningJobs' || action === 'tasks') {
-      const result = action === 'jobs' ? await state.api.jobs() : action === 'tasks' ? await state.api.tasks() : await state.api.runningJobs();
+    if (action === 'jobs') {
+      const result = await state.api.jobs();
       if (this.active !== state) throw this.switched();
       return result;
     }

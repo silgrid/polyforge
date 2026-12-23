@@ -128,10 +128,9 @@ test('a read whose time ran out reaches the page as no answer (unavailable), as 
 test('the side panel\'s lists that got no answer say nothing of their own: the failure is the connection bar\'s', { timeout: 10_000 }, async () => {
   const api = new PageTransport('https://station.test', true, (async () => { throw new TypeError('fetch failed'); }) as typeof globalThis.fetch);
   assert.ok(await failure(api.jobs()) instanceof HostUnavailable);
-  assert.ok(await failure(api.tasks()) instanceof HostUnavailable);
   // The host's own refusal is still the list's reason.
   const refusing = new PageTransport('https://station.test', true, (async () => Response.json({ error: 'pf 不可用' }, { status: 500 })) as typeof globalThis.fetch);
-  assert.deepEqual(await refusing.jobs(), { jobs: null, reason: '无法读取工单列表，请检查连接。' });
+  assert.deepEqual(await refusing.jobs(), { cards: null, error: '无法读取工单列表，请检查连接。', failures: [] });
   api.close();
   refusing.close();
 });

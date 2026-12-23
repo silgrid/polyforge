@@ -150,12 +150,10 @@ test('randomUuid makes distinct RFC 4122 v4 ids without crypto.randomUUID (absen
   assert.equal(typeof crypto.randomUUID, 'function');
 });
 
-test('a lost login on the jobs, the tasks, the running count or a dispatch change is the login\'s error, not a read or write failure', async () => {
+test('a lost login on the cards or a dispatch change is the login\'s error, not a read or write failure', async () => {
   const api = new PageTransport('https://work.example', false, async () => Response.json({}, { status: 401 }));
   const expired = { status: 401, message: '主机认证失败或已过期，请重新连接。' };
   await assert.rejects(api.jobs(), expired);
-  await assert.rejects(api.tasks(), expired);
-  await assert.rejects(api.runningJobs(), expired);
   await assert.rejects(api.jobOverride('wi_A1', 'lab', 'merge', { action: 'skip' }), expired);
 });
 

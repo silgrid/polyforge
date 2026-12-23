@@ -113,7 +113,6 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     'GET /api/polyforge/tasks': read('tasks'),
     'GET /api/polyforge/tasks/{id}': read('tasks'),
     'GET /api/polyforge/cards': read('cards'),
-    'GET /api/polyforge/running': read('running'),
     'GET /api/polyforge/watch': read('watch'),
     'GET /api/polyforge/run': read('run'),
     'POST /api/polyforge/prep': write('prep', 112 * 1024),

@@ -14,29 +14,37 @@ const catalogs = {
 test.describe.configure({ timeout: 60_000 });
 
 test('所有卡片宽度都是 180：手机卡片一样宽且不超出容器', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: { butler: true, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
+  const butler = { rows: [{ cell: 'default', project: 'polyforge', state: 'running', generation: 1, pending: [] }], analyses: [] };
+  expect((await request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   const cards = [
-    { job: { wi: 'wi_take', slug: 'polyforge#474', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'taking' }, goal: '接手票' },
-    { job: { wi: 'wi_wait', slug: 'polyforge#476', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'waiting' }, goal: '等空位票' },
-    { job: { wi: 'wi_run', slug: 'polyforge#473', profile: 'default', project: 'polyforge', status: 'running' }, goal: '运行票', currentStep: 'review' },
+    { key: 'wi:default:wi_take', wi: 'wi_take', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
+      slug: 'polyforge#474', status: 'queued', group: 'queued', waiting: 'taking', goal: '接手票' },
+    { key: 'wi:default:wi_wait', wi: 'wi_wait', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
+      slug: 'polyforge#476', status: 'queued', group: 'queued', waiting: 'waiting', goal: '等空位票' },
+    { key: 'wi:default:wi_run', wi: 'wi_run', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
+      slug: 'polyforge#473', status: 'running', group: 'running', step: 'review', goal: '运行票' },
   ];
-  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { pfPresent: true, cards } }));
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
-  await tool(page).click();
-  const region = pane(page).getByRole('region', { name: '正在运行' });
-  await expect(region.getByRole('button', { name: /^polyforge#474/ })).toContainText('管家正在接手');
-  await expect(region.getByRole('button', { name: /^polyforge#476/ })).toContainText('排队中，等空位');
-  await expect(region.getByRole('button', { name: /^polyforge#473/ })).toContainText('运行中');
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
+  if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
+  const region = pane(page).getByRole('region', { name: '运行卡片' });
+  await expect(region.getByRole('region', { name: '等你处理' })).toHaveCount(0);
+  const queued = region.getByRole('region', { name: '排队中' });
+  await expect(queued.getByRole('button', { name: /^polyforge#474/ })).toContainText('管家正在接手');
+  await expect(queued.getByRole('button', { name: /^polyforge#476/ })).toContainText('排队中，等空位');
+  const running = region.getByRole('region', { name: '运行中' });
+  await expect(running.getByRole('button', { name: /^polyforge#473/ })).toContainText('运行中');
   const all = region.locator('.run-card');
-  await expect(all).toHaveCount(4);
+  await expect(all).toHaveCount(3);
   const widths = await all.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
   for (const width of widths) expect(width).toBeCloseTo(180, 1);
   expect(new Set(widths.map(width => Math.round(width))).size).toBe(1);
-  const strip = (await region.locator('.run-strip').boundingBox())!;
+  const strip = (await running.locator('.run-strip').boundingBox())!;
   for (const width of widths) expect(width).toBeLessThanOrEqual(strip.width + 0.5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   const { width } = page.viewportSize()!;
@@ -49,7 +57,7 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('4');
   await tool(page).click();
   const { width, height } = page.viewportSize()!;
   const box = (await pane(page).boundingBox())!;
@@ -64,15 +72,16 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   }
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-pane.png` });
 
-  const cards = pane(page).getByRole('region', { name: '正在运行' });
-  const job = cards.getByRole('button', { name: /^polyforge#473/ });
+  const cards = pane(page).getByRole('region', { name: '运行卡片' });
+  const running = pane(page).getByRole('region', { name: '运行中' });
+  const job = running.getByRole('button', { name: /^polyforge#473/ });
   await expect.soft(cards.getByRole('combobox', { name: '按项目筛选' })).toHaveCount(0, { timeout: 1500 });
-  await expect.soft(cards.getByRole('button', { name: /^分析 polyforge#480/ }).locator('.work-status'))
+  await expect.soft(pane(page).getByRole('button', { name: /^分析 polyforge#480/ }).locator('.work-status'))
     .toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
   const title = job.locator('.run-card-title');
   await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');
   expect.soft(await title.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
-  const strip = cards.locator('.run-strip');
+  const strip = running.locator('.run-strip');
   expect((await job.boundingBox())!.width).toBeLessThanOrEqual((await strip.boundingBox())!.width);
   const tabs = cards.getByRole('tablist', { name: '项目管家' });
   await expect(tabs).toBeVisible({ timeout: 1500 });
@@ -130,9 +139,10 @@ test('a run awaiting the owner jumps to the butler card and keeps the answer the
       ] },
     ],
     cards: [
-      { job: { wi: 'wi_run88', slug: 'sandbox#88', profile: 'default', project: 'sandbox', status: 'running' },
-        goal: '登录页修复', currentStep: 'verification' },
+      { key: 'wi:default:wi_run88', wi: 'wi_run88', profile: 'default', workspace: '/fixture/work', project: 'sandbox',
+        slug: 'sandbox#88', status: 'running', group: 'running', goal: '登录页修复', step: 'verification' },
     ],
+    analyses: [],
     runs: {
       wi_run88: { hub: 'default', project: 'sandbox',
         run: { wi: 'wi_run88', step: 'verification', round: 1, session: 'step-review', status: 'needs_owner', awaiting: 'owner',

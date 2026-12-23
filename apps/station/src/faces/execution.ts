@@ -20,10 +20,6 @@ export function executionPages(services: StationServices, factory: string, regis
     return { hub, project };
   }
   const pages: PageBindings = {
-    'GET /api/polyforge/runs': call => {
-      const { hub, project } = scope(call);
-      json(call.res, 200, { runs: hub.guard.list().filter(run => run.lane.project === project) });
-    },
     'GET /api/polyforge/runs/{wi}': call => {
       const { hub, project } = scope(call);
       // A work item this host holds no run of answers with the guard's own sentence: the page's

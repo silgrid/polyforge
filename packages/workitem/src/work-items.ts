@@ -35,7 +35,7 @@ export interface WorkSource extends WorkReads {
 }
 
 export type WorkInput = { verify: Verify } & (
-  | { kind: 'work-items' | 'tasks' | 'cards' | 'running' | 'watch' | 'run' | 'override' | 'transcript'; query: URLSearchParams; id?: string }
+  | { kind: 'work-items' | 'tasks' | 'cards' | 'watch' | 'run' | 'override' | 'transcript'; query: URLSearchParams; id?: string }
   | { kind: 'work-items' | 'override' | 'prep'; body: Data }
 );
 
@@ -121,8 +121,6 @@ const transcriptMaxLimit = 1000;
 const transcriptMaxSelector = 2 ** 31;
 const transcriptMaxAfter = 2n ** 62n;
 const transcriptFieldCap = 256 * 1024;
-// The jobs a person follows: the running ones.
-const activeJobStatuses = new Set(['running', 'in_progress']);
 const workOutOfScope = '工单所属项目不属于此工作空间。';
 const workMissing = '未找到此工单。';
 const workUnavailable = '无法读取工单。';
@@ -899,16 +897,6 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
   type ActiveJobs = Awaited<ReturnType<typeof activeJobs>>;
 
-  /** How many jobs in scope run: one ops status per Cell. */
-  async function running(cells: Cell[], verify: Verify) {
-    const daemons = await mapLimited(cells, pairConcurrency, cell => daemonJobs(cell, verify));
-    const report = failureReport(daemons.flatMap(daemon => daemon.failure ? [daemon.failure] : []), jobsUnavailable);
-    const failed = cells.filter((_, index) => !daemons[index].jobs);
-    if (failed.length === cells.length) return { running: null, error: jobsUnavailable, ...report };
-    return { running: daemons.reduce((sum, daemon) => sum + (daemon.jobs?.filter(job => activeJobStatuses.has(job.status)).length ?? 0), 0),
-      ...(failed.length ? { error: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}), ...report };
-  }
-
   async function localFacts(cell: Cell): Promise<{ facts: LocalCardFacts; error?: string }> {
     try { return { facts: await source.localCards?.(at(cell)) ?? emptyLocalCardFacts() }; }
     catch (error) {
@@ -1382,7 +1370,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         if (pairs) return { cards: null, unconfigured: true, failures: [] };
         return { cards: null, error: scopeUnavailable, failures: [] };
       }
-      const empty = kind === 'running' ? { running: null } : { [kind === 'tasks' ? 'tasks' : 'items']: [] };
+      const empty = { [kind === 'tasks' ? 'tasks' : 'items']: [] };
       // `unconfigured`: the scope was read and no workspace links an AIHub · 项目 yet, an empty state rather than a failure.
       return { ...empty, pairs: pairs ?? [], unavailable: pairs ? noPairs : scopeUnavailable, ...(pairs ? { unconfigured: true } : {}) };
     }
@@ -1394,8 +1382,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       verify();
       return body;
     }
-    const body = kind === 'running' ? await running(cells, verify)
-      : kind === 'tasks' ? await tasks(cells, verify) : await listing(selected, view, cursor, verify);
+    const body = kind === 'tasks' ? await tasks(cells, verify) : await listing(selected, view, cursor, verify);
     verify();
     return { ...body, pairs };
   }

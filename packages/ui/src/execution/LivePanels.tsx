@@ -7,12 +7,11 @@ import { RunView, type RunSnapshot, type RunViewProps } from './RunView.tsx';
 export type RunProps = RunViewProps;
 type Snapshot = RunSnapshot;
 
-export function ProjectFeed({ hub, project, read, refreshButler }: {
+export function ProjectFeed({ hub, project, refreshButler }: {
   refreshButler?: () => void;
-  hub: string; project: string; read: (signal: AbortSignal) => Promise<void>;
+  hub: string; project: string;
 }) {
-  useTopic(topics.wi(hub, project), read);
-  useTopic(refreshButler ? topics.butler(hub, project) : undefined, () => refreshButler?.());
+  useTopic(topics.butler(hub, project), () => refreshButler?.());
   return null;
 }
 
@@ -42,6 +41,3 @@ export function useInboxRefresh(enabled: boolean, read: (signal: AbortSignal) =>
   useTopic(enabled ? topics.mailbox('owner') : undefined, read, deps);
 }
 
-export function useRunningJobs(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, revision: number) {
-  useTopic(enabled ? topics.host : undefined, read, [revision]);
-}

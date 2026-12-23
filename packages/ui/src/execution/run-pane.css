@@ -7,11 +7,12 @@
 
 .run-cards { flex: none; padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
 .run-cards-head { display: flex; align-items: center; gap: 8px; }
-.run-cards-count { display: flex; flex: none; align-items: baseline; gap: 6px; white-space: nowrap; }
-.run-accepting-count { color: var(--amber); }
 .run-project-controls { display: flex; align-items: center; min-width: 0; gap: 4px; margin-inline-start: auto; }
 .run-butler-tabs { display: flex; min-width: 0; gap: 4px; overflow-x: auto; }
 .run-cards-empty { padding: 8px 0 2px; }
+.run-group + .run-group { margin-top: 8px; }
+.run-group-head { display: flex; align-items: baseline; gap: 6px; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.run-group-count { color: var(--muted); font-weight: normal; }
 .run-strip { display: flex; gap: 8px; margin: 0; padding: 8px 2px 4px; list-style: none; overflow-x: auto; scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain; }
 .run-strip > li { flex: 0 0 auto; width: min(180px, 100%); min-width: 0; max-width: min(180px, 100%); scroll-snap-align: start; }
@@ -27,8 +28,8 @@
 .run-card-meta small { color: var(--muted); }
 .run-card .work-status { max-width: none; white-space: nowrap; }
 .run-card-tag { flex: none; padding: 0 6px; border-radius: 6px; color: var(--muted); background: var(--sub); white-space: nowrap; }
-.run-card[data-kind='analysis'] .run-card-tag { color: var(--amber); background: var(--amber-bg); }
-.run-card[data-kind='analysis'] { border-style: dashed; }
+.run-card-reason { flex: 1 1 0; }
+.run-card[data-kind='ask'] .run-card-tag, .run-card[data-kind='butler'] .run-card-tag { color: var(--amber); background: var(--amber-bg); }
 .run-analysis { max-height: 320px; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
 .run-analysis-fold > summary { cursor: pointer; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .run-analysis-fold[open] > summary { margin-bottom: 4px; }
@@ -70,6 +71,7 @@
 .run-flyout:focus { outline: none; }
 .run-flyout-head { display: flex; align-items: center; gap: 8px; }
 .run-flyout-head h3 { flex: 1; min-width: 0; margin: 0; overflow: hidden; font-size: calc(15px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.run-flyout-reason { margin: 4px 0 0; overflow-wrap: anywhere; }
 .run-flyout-close { flex: none; }
 .run-kv { display: grid; grid-template-columns: 76px 1fr; gap: 2px 8px; margin: 8px 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .run-kv dt { color: var(--muted); }

@@ -36,7 +36,6 @@ export const pageWorkspaces = {
 export const pageJobs = {
   cards: op('http', 'GET /api/polyforge/cards', login),
   tasks: op('http', 'GET /api/polyforge/tasks', login),
-  running: op('http', 'GET /api/polyforge/running', login),
   watch: op('http', 'GET /api/polyforge/watch', login),
   readDispatch: op('http', 'GET /api/polyforge/override', login),
   writeDispatch: op('http', 'POST /api/polyforge/override', login),
@@ -196,8 +195,6 @@ export const httpOps = [
   pageJobs.tasks,
   op('http', 'GET /api/polyforge/tasks/{id}', login),
   pageJobs.cards,
-  pageJobs.running,
-  op('http', 'GET /api/polyforge/runs', login),
   op('http', 'GET /api/polyforge/runs/{wi}', login),
   pageJobs.watch,
   op('http', 'GET /api/polyforge/run', login),

@@ -112,16 +112,6 @@ export async function readTicketButler(cell: string, project: string, wi: string
   const row = view.rows.find(item => item.cell === cell && item.project === project);
   return { ...(row?.ticket && { running: row.ticket }), ...(row?.ended?.find(item => item.wi === wi) && { ended: row.ended.find(item => item.wi === wi) }) };
 }
-/** How many active tickets of the mapped projects wait for the project butler's acceptance. */
-export async function readAwaitingAcceptance(rows: readonly ButlerRow[], signal?: AbortSignal): Promise<number> {
-  const counts = await Promise.all(rows.filter(row => !row.wi).map(async row => {
-    const data = await hostJson(`/api/polyforge/runs?${new URLSearchParams({ hub: row.cell, project: row.project })}`, { signal }) as {
-      runs?: { status?: string; awaiting?: string }[];
-    };
-    return Array.isArray(data.runs) ? data.runs.filter(run => run.status === 'active' && run.awaiting === 'acceptance').length : 0;
-  }));
-  return counts.reduce((sum, count) => sum + count, 0);
-}
 export const answerButler = (id: string, reply?: string) => client(sceneRequest)(ownerInbox.ack, { body: { id, reply } });
 
 export async function saveHandoverThreshold(handoverThreshold: number): Promise<number> {
@@ -147,6 +137,3 @@ export async function readRunSummary(wi: string, profile: string, signal: AbortS
   return run as RunSummary;
 }
 
-/** The 运行态 button's count: one for each pending question, and one for each butler that is not running. */
-export const butlerAttention = (rows: readonly ButlerRow[]) =>
-  rows.reduce((sum, row) => sum + row.pending.length + (row.state === 'stopped' || row.state === 'no-model' ? 1 : 0), 0);

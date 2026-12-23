@@ -1,12 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { errorText } from '@polyforge/contract';
-import type { JobRow, TaskRow } from '@polyforge/contract';
-import type { WorkRow } from '@polyforge/contract';
-import { taskElapsed, workRow } from '@polyforge/contract';
-import { HostError, hostJson } from '@polyforge/ui/kit/browser';
+import { errorText, taskElapsed, workRow } from '@polyforge/contract';
+import type { CardRow, TaskRow, WorkRow } from '@polyforge/contract';
+import { HostError, hostJson, dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
-import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import { PrepDecision } from './PrepReady.tsx';
@@ -17,49 +14,79 @@ import type { ButlerPending } from './butler-client.ts';
 import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
 import type { AskJump, WorkLabels } from './ButlerAsk.tsx';
 
-/** `analysis`: a work item whose analysis waits for the owner (needs_owner), read through one workspace that maps it. */
-export type RunCard = { kind: 'job'; row: JobRow } | { kind: 'task'; row: TaskRow } | { kind: 'analysis'; row: WorkRow; workspace: string };
-export const cardKey = (card: RunCard) => card.kind === 'job' ? `job:${card.row.profile}:${card.row.wi}` : `${card.kind}:${card.row.profile}:${card.row.id}`;
-export const cardRef = (card: RunCard) => card.kind === 'job' ? card.row.slug : card.kind === 'analysis' ? card.row.slug ?? card.row.id : card.row.id;
+/** A ticket card (an analysis is a ticket in `awaiting_analysis`) or a running background task. */
+export type RunCard = { kind: 'ticket'; row: CardRow } | { kind: 'task'; row: CardRow };
+export const cardKey = (card: RunCard) => card.row.key;
+export const cardRef = (card: RunCard) => card.kind === 'task' ? card.row.taskId ?? card.row.key
+  : card.row.slug ?? card.row.wi ?? card.row.key;
+const isAnalysis = (card: RunCard) => card.kind === 'ticket' && card.row.status === 'awaiting_analysis';
 
 function JobDetail({ row, phone, catalogs, onOpenWorkItem, renderStep, labels, asks, onAskJump, useSettings, ticketButler }: {
-  row: JobRow; phone: boolean; catalogs?: SettingsHarnessCatalogs; onOpenWorkItem?: (wi: string) => void;
+  row: CardRow; phone: boolean; catalogs?: SettingsHarnessCatalogs; onOpenWorkItem?: (wi: string) => void;
   renderStep: (session: string) => ReactNode;
   labels: WorkLabels; asks?: readonly ButlerPending[]; onAskJump?: (target: AskJump) => void;
   useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
 }) {
-  const project = row.project ?? row.slug.replace(/#\d+$/, '');
+  const project = row.project;
   const runs = useMemo(() => runClient(project), [project]);
   const read = useMemo(() => async (hub: string, wi: string, signal: AbortSignal) => {
     try {
       return await runs.read(hub, wi, signal);
     } catch (error) {
-      if (row.submitted && error instanceof HostError && error.message.startsWith('Run not open')) return undefined;
+      if (error instanceof HostError && error.message.startsWith('Run not open')) return undefined;
       throw error;
     }
-  }, [runs, row.submitted]);
-  return <LiveRun hub={row.profile} wi={row.wi} project={project} read={read} renderStep={renderStep} labels={labels} catalogs={catalogs}
+  }, [runs]);
+  return <LiveRun hub={row.profile} wi={row.wi ?? ''} project={project} read={read} renderStep={renderStep} labels={labels} catalogs={catalogs}
     phone={phone} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler}
-    takingOver={row.submitted} onOpenWorkItem={onOpenWorkItem ? () => onOpenWorkItem(row.wi) : undefined} />;
+    takingOver={row.waiting} onOpenWorkItem={onOpenWorkItem && row.wi ? () => onOpenWorkItem(row.wi!) : undefined}
+    absent={row.status === 'analyzing' ? '正在分析，还没有开始运行。' : undefined} />;
 }
 
 function TaskDetail({ row, catalogs, onOpenTask, labels }: {
-  row: TaskRow; catalogs?: SettingsHarnessCatalogs; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels;
+  row: CardRow; catalogs?: SettingsHarnessCatalogs; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels;
 }) {
-  const elapsed = taskElapsed(row);
+  const taskId = row.taskId ?? row.key;
+  const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    const path = `/api/polyforge/tasks/${encodeURIComponent(taskId)}?${new URLSearchParams({ profile: row.profile })}`;
+    void (async () => {
+      try {
+        const data = await hostJson(path, { signal: controller.signal });
+        if (data.error !== undefined) throw new Error('无法读取任务详情。');
+        const value = workRow(data.task, true);
+        if (!controller.signal.aborted) setRead({ value });
+      } catch (error) {
+        if (!controller.signal.aborted) setRead({ error: errorText(error) });
+      }
+    })();
+    return () => controller.abort();
+  }, [taskId, row.profile]);
+  const detail = read?.value;
+  const model = detail?.model ?? row.model;
+  const elapsed = detail ? taskElapsed(detail) : undefined;
+  const report = detail?.content || detail?.summary;
   return <>
     <dl className="run-kv">
-      <dt>任务</dt><dd>{row.id}</dd>
+      <dt>任务</dt><dd>{taskId}</dd>
       <dt>项目</dt><dd>{row.project}</dd>
       <dt>AIHub</dt><dd>{row.profile}</dd>
-      {row.model && <><dt>模型</dt><dd title={row.model}>{labels.candidateLabel(row.model, catalogs)}</dd></>}
-      {row.startedAt && <><dt>开始时间</dt><dd>{dateMinute(row.startedAt)}</dd></>}
+      {model && <><dt>模型</dt><dd title={model}>{labels.candidateLabel(model, catalogs)}</dd></>}
+      {detail?.startedAt && <><dt>开始时间</dt><dd>{dateMinute(detail.startedAt)}</dd></>}
       {elapsed !== undefined && <><dt>已运行</dt><dd>{formatDuration(elapsed)}</dd></>}
     </dl>
     <section className="run-section" aria-label="报告摘要"><h4>报告摘要</h4>
-      {row.summary ? <pre className="run-log" tabIndex={0}>{row.summary}</pre> : <p className="run-muted">暂无报告输出</p>}</section>
-    {onOpenTask && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenTask(row)}>在任务页查看</button></div>}
+      {!read ? <p className="run-muted" role="status">正在读取任务详情…</p>
+        : read.error ? <p className="run-error" role="alert">无法读取任务详情：{read.error}</p>
+        : report ? <pre className="run-log" tabIndex={0}>{report}</pre> : <p className="run-muted">暂无报告输出</p>}</section>
+    {onOpenTask && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenTask({
+      id: taskId, profile: row.profile, project: row.project, status: detail?.status ?? row.status, goal: detail?.goal ?? row.goal ?? '',
+      ...(model ? { model } : {}), ...(detail?.summary ? { summary: detail.summary } : {}),
+      ...(detail?.startedAt ? { startedAt: detail.startedAt } : {}), ...(detail?.endedAt ? { endedAt: detail.endedAt } : {}),
+      ...(detail?.wallMs ? { wallMs: detail.wallMs } : {}),
+    })}>在任务页查看</button></div>}
   </>;
 }
 
@@ -73,26 +100,27 @@ export function analysisSection(content: string | undefined): string | undefined
 }
 
 /** A work item whose analysis waits for the owner: the conclusion and the existing preparation decision (放行 or 回答). */
-function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem, lanes }: {
-  row: WorkRow; workspace: string; onDecided: () => void; onOpenWorkItem?: (wi: string) => void; lanes?: PrepLanes;
+function AnalysisDetail({ card, onDecided, onOpenWorkItem, lanes }: {
+  card: CardRow; onDecided: () => void; onOpenWorkItem?: (wi: string) => void; lanes?: PrepLanes;
 }) {
   const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
+  const wi = card.wi ?? card.key;
   useEffect(() => {
     const controller = new AbortController();
-    const path = `/api/polyforge/work-items/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, workspace })}`;
+    const path = `/api/polyforge/work-items/${encodeURIComponent(wi)}?${new URLSearchParams({ profile: card.profile, workspace: card.workspace })}`;
     void hostJson(path, { signal: controller.signal }).then(
       data => { if (!controller.signal.aborted) setRead({ value: workRow(data.item, false) }); },
       error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
     return () => controller.abort();
-  }, [row.id, row.profile, workspace]);
+  }, [wi, card.profile, card.workspace]);
   const item = read?.value;
   const conclusion = analysisSection(item?.content);
   return <>
-    <p className="run-muted">{[row.project, '分析已完成，等你确认'].join(' · ')}</p>
+    <p className="run-muted">{[item?.project ?? card.project, '分析已完成，等你确认'].join(' · ')}</p>
     {!read ? <p className="run-muted" role="status">正在读取分析…</p>
       : !item ? <p className="run-error" role="alert">无法读取分析：{read.error}</p>
       : <>
-        <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true} onDecided={onDecided}
+        <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={card.workspace} aiStarted={item.approval === true} onDecided={onDecided}
           suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={lanes}
           brief={item.brief} title={item.goal || item.slug || item.id} />
         <details className="run-section run-analysis-fold">
@@ -100,7 +128,7 @@ function AnalysisDetail({ row, workspace, onDecided, onOpenWorkItem, lanes }: {
           {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
         </details>
       </>}
-    {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(row.id)}>打开工单</button></div>}
+    {onOpenWorkItem && <div className="run-actions"><button type="button" className="shell-button" onClick={() => onOpenWorkItem(wi)}>打开工单</button></div>}
   </>;
 }
 
@@ -127,7 +155,8 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
   renderStep: (session: string) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const job = card.kind === 'job';
+  const analysis = isAnalysis(card);
+  const wide = card.kind === 'ticket' && !analysis;
   const [place, setPlace] = useState<CSSProperties>();
   useLayoutEffect(() => {
     const place = () => {
@@ -138,7 +167,7 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
         return;
       }
       const beside = Math.max(0, window.innerWidth - rect.left + 12);
-      if (!job) {
+      if (!wide) {
         setPlace({ right: beside });
         return;
       }
@@ -151,12 +180,14 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
     if (anchor.current) resize.observe(anchor.current);
     window.addEventListener('resize', place);
     return () => { resize.disconnect(); window.removeEventListener('resize', place); };
-  }, [anchor, phone, job]);
+  }, [anchor, phone, wide]);
   // Focus moves in when a card opens, not when a refresh brings the same card again.
   const key = cardKey(card);
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
-  const title = card.kind === 'task' ? card.row.goal.split('\n')[0] || card.row.id : `${cardRef(card)}${card.row.goal ? ` ${card.row.goal}` : ''}`;
-  return <div ref={box} className="run-flyout" role="dialog" aria-label={`${card.kind === 'analysis' ? '分析详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
+  const title = card.kind === 'task'
+    ? (card.row.goal ?? '').split('\n')[0] || card.row.taskId || ''
+    : `${cardRef(card)}${card.row.goal ? ` ${card.row.goal}` : ''}`;
+  return <div ref={box} className="run-flyout" role="dialog" aria-label={`${analysis ? '分析详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
     data-phone={phone || undefined} style={place}
     onKeyDown={event => { if (event.key === 'Escape' && !(event.target instanceof Element && event.target.closest('dialog'))) { event.stopPropagation(); onClose(); } }}>
     <header className="run-flyout-head">
@@ -164,9 +195,10 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
       {labels.workStatus({ value: card.row.status })}
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕ 关闭</button>
     </header>
-    {card.kind === 'job' ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} onOpenWorkItem={onOpenWorkItem} renderStep={renderStep}
+    {card.row.reason && <p className="run-muted run-flyout-reason">{card.row.reason}</p>}
+    {card.kind === 'ticket' && !analysis ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} onOpenWorkItem={onOpenWorkItem} renderStep={renderStep}
       labels={labels} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler} />
-      : card.kind === 'analysis' ? <AnalysisDetail key={cardKey(card)} row={card.row} workspace={card.workspace} lanes={lanes} onOpenWorkItem={onOpenWorkItem}
+      : analysis ? <AnalysisDetail key={key} card={card.row} lanes={lanes} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />}
   </div>;

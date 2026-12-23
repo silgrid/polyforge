@@ -79,44 +79,6 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
   return { cards, ...(error ? { error } : {}), failures };
 }
 
-/**
- * `GET /api/polyforge/tasks` without a workspace: the tasks of every registered workspace's Cells. A row that does not
- * name its Cell, or names a duplicate id, is hidden; `unavailable` names the Cells that could not be read.
- */
-export function taskList(data: Record<string, unknown>): Output<'tasks'> {
-  if (data.unconfigured === true) return { tasks: [], unconfigured: true };
-  const failure = [data.unavailable, data.error].find((value): value is string => words(value, 2_000));
-  const cause = failure && listFailure(data);
-  if (!Array.isArray(data.tasks)) return { tasks: null, reason: failure ?? '无法读取任务列表。', ...(cause ? { failure: cause } : {}) };
-  const rows = new Map<string, TaskRow | null>();
-  let ignored = false;
-  for (const value of data.tasks) {
-    const { id, profile, project, status, goal, summary, model, startedAt, endedAt, wallMs, analysisOf } = record(value);
-    if (!line(id, 128) || !validProfile(profile) || !line(project, 128) || !line(status, 64) || typeof goal !== 'string') {
-      ignored = true;
-      continue;
-    }
-    const key = `${profile}/${id}`;
-    if (rows.has(key)) {
-      rows.set(key, null);
-      ignored = true;
-      continue;
-    }
-    rows.set(key, { id, profile, project, status, goal: goal.slice(0, 16_000),
-      ...(words(summary, 4096) ? { summary } : {}),
-      ...(line(model) ? { model } : {}),
-      ...(isoTime(startedAt) ? { startedAt } : {}),
-      ...(isoTime(endedAt) ? { endedAt } : {}),
-      ...(typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? { wallMs } : {}),
-      ...(validWorkItem(analysisOf) ? { analysisOf } : {}),
-    });
-  }
-  const tasks = [...rows.values()].filter(row => row !== null);
-  const notes = [failure, ignored ? '部分任务的 AIHub 或编号无法确认，已隐藏。' : undefined].filter(Boolean);
-  if (!notes.length) return { tasks };
-  return { tasks: tasks.length ? tasks : null, reason: notes.join(' '), ...(cause ? { failure: cause } : {}) };
-}
-
 /** pf's states of a task that still runs (internal/polyforge/task/task.go: running; in_progress from older hosts). */
 export const runningTask = (status: string) => status === 'running' || status === 'in_progress';
 
@@ -280,12 +242,6 @@ export function workListing(data: Record<string, unknown>, task: boolean, cursor
   if (cursor && unavailable !== undefined && !rows.length) throw new Error(failure?.reason ?? (unavailable || '无法读取更多工单。'));
   return { rows, ...(typeof nextCursor === 'string' ? { next: nextCursor } : {}), ...(unavailable !== undefined ? { unavailable } : {}),
     ...(failure ? { failure } : {}) };
-}
-
-/** `GET /api/polyforge/running`: a count, or null when the workstation reports it cannot read its jobs. */
-export function runningCount(data: Record<string, unknown>): number | null {
-  const { running } = data;
-  return isCount(running) ? running : null;
 }
 
 export function jobDetail(data: Record<string, unknown>, wi: string, profile: string): JobDetail | null {
