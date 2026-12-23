@@ -28,8 +28,7 @@ func pf431Report(item1 string) string {
 
 func TestAnalysisWritesTheReportedFacts(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
-	setFixtureProject(t, d, taskModels(w286AnalysisModel))
+	d := newV1Daemon(t, inst, optHostChain(w286AnalysisModel))
 	plan := func(report string) {
 		t.Helper()
 		raw, err := json.Marshal(map[string]any{"analysis_write": []string{report}, "report": "analysis written"})

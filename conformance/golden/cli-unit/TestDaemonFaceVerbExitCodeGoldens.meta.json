@@ -1,7 +1,7 @@
 {
-  "commit": "290441aa76b0a4fe865510fd1dc5a1ef4fcc8322",
-  "describe": "290441a",
-  "pf_under_test": "unified configuration and retained CLI at 290441aa7",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestAihubServerVerbHelpOnlyExitGoldens,TestConnectionOverridesAreRefused,TestDaemonFaceVerbExitCodeGoldens,TestDaemonUnreachableExits1,TestFileCreateAcceptanceCarrierDaemonUnreachable,TestFileCreateInferenceNestedWorkspacesAskForFlag,TestFileCreateInferenceOutsideKeepsRequiredFlagError,TestHelpExtensionsIndexesTheExtendingSubsections,TestHelpRegistryListsTheExtensionsTopic,TestOverrideTierCLI,TestRetiredWatchFacesAreGone,TestUsageErrors,TestVerbFileCreateProjectContract,TestVerbRecallRememberMappingValidated,TestW17DefaultOnlyProjectRefusedOnTheRoutedCell,TestW17NamedCellRequiredFlagErrorNamesItsFile,TestW17UnknownNamedCellRefusedBeforeTheWire,TestW18QueueEmptyMappingNamesTheRoutedFile,TestW18WorkflowsListsTheRoutedCellsMapping,TestW286BoundCellKeepsTheMappingRule,TestW286UnboundCellPlacesAnyNamedProject,TestW291SharedCwdRoutesByProject,TestW350UnreadableIndexFailsBusinessClosed,TestW78OverrideParamFlags,TestW79ParamsVerbView,TestWrapNoBundleClosesAtHub",
-  "recorded_at": "2026-12-13T17:02:37.323Z"
+  "commit": "1e889d9ec5b4d06cf489d62054d25bfbbc7297f7",
+  "describe": "v0.3.0-dev.20261221.3-220-g1e889d9ec",
+  "pf_under_test": "polyforge#558: submit --models precedence help",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens",
+  "recorded_at": "2026-12-23T12:25:52.932Z"
 }

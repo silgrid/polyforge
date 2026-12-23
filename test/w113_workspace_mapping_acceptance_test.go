@@ -1621,7 +1621,7 @@ func TestDoctorHealthyMachine(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config.toml")
 	d := w113NewDaemon(t, inst, w113DOptConfig(cfgPath))
 	models := []string{fixtureHostChain[0]}
-	fixtureProjectSettings(t, inst, "e2e", map[string]any{"models": models, "memory_policy": map[string]any{"record": []string{"r"}}})
+	fixtureProjectSettings(t, inst, "e2e", map[string]any{"memory_policy": map[string]any{"record": []string{"r"}}})
 	project := map[string]any{"hub": "default"}
 	fixtureConfig(t, cfgPath, map[string]any{"socket": d.sock, "default_models": models},
 		map[string]map[string]any{"default": fixtureHub(inst.url, inst.adminKey)},

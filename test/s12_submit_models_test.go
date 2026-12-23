@@ -13,9 +13,10 @@ import (
 func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
-	project := stepModels("fix", "pi:fixture/s12-yaml-code")
-	project["models"] = []string{"pi:fixture/s12-yaml-def"}
-	setFixtureProject(t, d, project)
+	setFixtureProject(t, d, w079Steps(map[string]any{
+		"fix":    w079Models("pi:fixture/s12-yaml-code"),
+		"review": w079Models("pi:fixture/s12-yaml-def"),
+	}))
 
 	wi := w113NewWI(t, inst, "e2e", "s12 manual models",
 		[]map[string]any{

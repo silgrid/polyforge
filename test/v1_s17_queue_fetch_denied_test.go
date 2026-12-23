@@ -97,7 +97,6 @@ func TestAutoPullKeyRevokedQueueFetchDenied(t *testing.T) {
 	refresh := func(model string) {
 		fixtureProjectSettings(t, inst, v1Project, map[string]any{
 			"butler": map[string]any{"auto_run": true},
-			"task":   map[string]any{"models": []string{model}},
 		})
 		w3Update(t, cfg, "host", map[string]any{"default_models": []string{model}})
 		if code, body := w348UDS(t, d.sock, "POST", "/config/reload", nil, ""); code != 200 {
