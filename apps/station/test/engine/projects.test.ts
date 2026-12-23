@@ -848,40 +848,42 @@ test('a failed reclaim keeps no ticket butler and a discarded ticket reopens wit
   assert.notEqual(projects.rowFor('demo', 'wi_h')!.view().sessionId, old);
 });
 
-test('a handbook change resumes the old session and hands over to a new generation; a session without book starts cold', async t => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { row, station, prompts, children, root, cwd } = await setup(t, ['pi:local/small'], false, { auto_run: false },
-    { reply: text => text.includes('请简要记录') ? 'BOOK_SUMMARY' : undefined });
-  const oldId = row.view().sessionId!;
-  assert.ok(oldId && children.length === 1);
-  const migrateSession = t.mock.method(station.mailbox, 'migrateSession');
+test('a handbook change keeps the session, runs no model turn at attach, and sends the new handbook once with the next input', async t => {
+  const { row, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const id = row.view().sessionId!;
+  const book = () => station.sessions.store.sessions.get(id)?.butler?.book;
+  const admit = async (text: string) => {
+    const result = station.sessions.admit({ id, text, source: 'agent' });
+    assert.equal(result instanceof Promise, false);
+    if (result instanceof Promise || result.outcome !== 'accepted') return assert.fail('admit not accepted');
+    await result.turn.submitted;
+    await result.turn.done;
+  };
+  await admit('before change');
+  assert.doesNotMatch(prompts[0]!, /手册已更新/);
+  const oldBook = book();
   writeFileSync(join(root, '_butler', 'project.md'), '项目管家手册 新版');
+  // Two restarts before any input: the change is still announced.
+  for (let i = 0; i < 2; i++) {
+    await row.restart();
+    assert.equal(row.view().sessionId, id);
+    assert.equal(row.view().generation, 1);
+    assert.equal(prompts.length, 1);
+    assert.equal(book(), oldBook);
+  }
+  await admit('after change');
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1]!, /^手册已更新：以下面这份为准，前文里的旧手册作废。\n\n/);
+  assert.equal(prompts[1]!.split('项目管家手册 新版').length - 1, 1);
+  assert.match(prompts[1]!, /after change$/);
+  assert.match(book() ?? '', /^[0-9a-f]{64}$/);
+  assert.notEqual(book(), oldBook);
   await row.restart();
-  assert.equal(migrateSession.mock.calls.some(call => call.arguments[1] === oldId), true);
-  assert.equal(row.view().generation, 2);
-  const nextId = row.view().sessionId!;
-  assert.notEqual(nextId, oldId);
-  assert.equal(prompts.length, 1);
-  assert.match(prompts[0]!, /请简要记录本轮交接/);
-  const admitted = station.sessions.admit({ id: nextId, text: 'after book change', source: 'agent' });
-  assert.equal(admitted instanceof Promise, false);
-  if (admitted instanceof Promise || admitted.outcome !== 'accepted') return;
-  await admitted.turn.submitted;
-  await admitted.turn.done;
-  await t.waitFor(() => assert.equal(prompts.length, 2));
-  assert.match(prompts[1]!, /BOOK_SUMMARY/);
-  assert.match(prompts[1]!, /项目管家手册 新版/);
-  assert.equal(prompts[1]!.includes('项目管家手册\n'), false);
-  assert.ok(row.view().lastHandoverAt);
-  // An upgraded session without a handbook hash starts a fresh generation without a handover turn.
-  const session = station.sessions.store.sessions.get(nextId)!;
-  delete session.butler!.book;
-  const before = prompts.length;
-  await row.restart();
-  assert.equal(row.view().generation, 3);
-  assert.notEqual(row.view().sessionId, nextId);
-  assert.equal(prompts.length, before);
-  assert.match(station.sessions.store.sessions.get(row.view().sessionId!)?.butler?.book ?? '', /^[0-9a-f]{64}$/);
+  await admit('unchanged');
+  assert.equal(row.view().sessionId, id);
+  assert.match(prompts[2]!, /项目管家手册 新版/);
+  assert.doesNotMatch(prompts[2]!, /手册已更新/);
 });
 
 test('running-ticket mail stays out of the project migrate and resolves to the ticket butler once it is up', async t => {

@@ -280,13 +280,13 @@ test('手册: both project books and this host\'s three copies are edited; each 
   await expect(projectText).toHaveValue(/发版前先过集成批次/);
   await projectText.fill('# polyforge 项目手册\n门禁红先看是否偶发。');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(dialog.getByRole('status')).toHaveText('已保存，下次管家进程拉起时生效（经交接换代）');
+  await expect(dialog.getByRole('status')).toHaveText('已保存，下次管家进程拉起时生效');
   await dialog.getByRole('radio', { name: '项目手册 · 票管家' }).check();
   const ticketText = dialog.getByRole('textbox', { name: '项目手册 · 票管家' });
   await expect(ticketText).toHaveValue(/清理台账前先确认/);
   await ticketText.fill('# polyforge 票管家项目手册\n清理前先列编号。');
   await dialog.getByRole('button', { name: '保存', exact: true }).click();
-  await expect(dialog.getByRole('status')).toHaveText('已保存，下次管家进程拉起时生效（经交接换代）');
+  await expect(dialog.getByRole('status')).toHaveText('已保存，下次管家进程拉起时生效');
   for (const [label, factoryText] of [
     ['通用手册', '# 通用手册\n需要人裁决的事一律问人。'],
     ['项目管家手册', '# 项目管家手册\n按车道照看项目。'],

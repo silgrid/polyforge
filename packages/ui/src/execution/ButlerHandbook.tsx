@@ -50,7 +50,7 @@ export function ButlerHandbook({ cell, project, onClose }: { cell: string; proje
     footer={<>
       {!isProjectBook(part) && <Button disabled={!value?.[part].modified || state.busy} onClick={restore}>恢复出厂</Button>}
       <Button kind="primary" disabled={!changed || state.busy}
-        onClick={() => void act(() => saveHandbook(cell, project, part, text), '已保存，下次管家进程拉起时生效（经交接换代）')}>保存</Button>
+        onClick={() => void act(() => saveHandbook(cell, project, part, text), '已保存，下次管家进程拉起时生效')}>保存</Button>
     </>}>
     <div className="butler-handbook-parts" role="radiogroup" aria-label="手册部分">
       {parts.map(item => <label key={item}>

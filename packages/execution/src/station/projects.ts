@@ -160,18 +160,13 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       if (state === 'no-model') state = 'starting';
       const { handbooks, book } = await readBooks();
       const previous = id ? sessions.store.sessions.get(id) : undefined;
-      let resuming = Boolean(previous && previous.harness === pick.harness &&
+      const resuming = Boolean(previous && previous.harness === pick.harness &&
         sameModel(previous.requested?.model, pick.requested?.model) && previous.requested?.effort === pick.requested?.effort);
-      let bookChanged = false;
-      if (previous && resuming) {
-        if (!previous.butler?.book) resuming = false;
-        else if (previous.butler.book !== book) bookChanged = true;
-      }
       if (!resuming) id = undefined;
       const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
       token = tokens.mint({ kind: 'butler', cell: hub, project, wi: wi ?? '', step: '', spawnN: expectedGeneration, round: 0 });
       const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
-      const lifecycle = lifecycleFor(handbooks, book);
+      const lifecycle = lifecycleFor(handbooks, book, resuming && previous!.butler!.book !== book);
       const butlerKey = { cell: hub, project, generation: expectedGeneration, ...(wi !== undefined && { wi }), book };
       const session = resuming ? await sessions.resume(owner, { id: previous!.id, profile, lifecycle }, abort.signal) :
         await sessions.start(owner, { ...pick, cwd, profile, lifecycle, butler: butlerKey }, abort.signal);
@@ -181,29 +176,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       unwatch = sessions.hosts.get(id)!.watchExit(() => failed(new Error('会话进程退出了')));
       state = 'running';
       reason = undefined;
-      if (bookChanged) {
-        const oldId = id;
-        let summary: string | undefined;
-        try { summary = await summaryOf(oldId, generation); }
-        catch (error) { if (!abort.signal.aborted) log(`${hub}/${project}: 手册换代交接：${errorText(error)}`); }
-        pendingHandover = summary;
-        consumingHandover = false;
-        await detach();
-        abort.signal.throwIfAborted();
-        id = undefined;
-        const nextGeneration = Math.max(generation, maxGeneration()) + 1;
-        token = tokens.mint({ kind: 'butler', cell: hub, project, wi: wi ?? '', step: '', spawnN: nextGeneration, round: 0 });
-        const nextProfile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
-        const nextLifecycle = lifecycleFor(handbooks, book);
-        const nextKey = { cell: hub, project, generation: nextGeneration, ...(wi !== undefined && { wi }), book };
-        const next = await sessions.start(owner, { ...pick, cwd, profile: nextProfile, lifecycle: nextLifecycle, butler: nextKey }, abort.signal);
-        id = next.id;
-        generation = next.butler!.generation;
-        tokens.bindSession(token, id);
-        unwatch = sessions.hosts.get(id)!.watchExit(() => failed(new Error('会话进程退出了')));
-        state = 'running';
-        reason = undefined;
-      }
       if (previous && previous.id !== id) await station.mailbox.migrateSession(scope, previous.id, wi).catch(onError);
       await station.mailbox.migrate(scope, { session: id, generation }, wi).catch(onError);
       return id;
@@ -225,14 +197,17 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         ready.then(finish, finish);
       });
     }
-    function lifecycleFor(handbooks: string, _book: string): SessionLifecycle {
+    function lifecycleFor(handbooks: string, book: string, changed: boolean): SessionLifecycle {
+      const current = changed && handbooks ? `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbooks}` : handbooks;
       return {
         async prepare() {
           if (pendingHandover) consumingHandover = true;
-          const preface = ticketPreface({ handbooks, context: binding.context, ticket, guard, root, ...(wi !== undefined && { wi }) });
+          const preface = ticketPreface({ handbooks: current, context: binding.context, ticket, guard, root, ...(wi !== undefined && { wi }) });
           return { ...(preface ? { handbooks: preface } : {}), ...(pendingHandover ? { handover: pendingHandover } : {}) };
         },
         consumed() {
+          const session = changed && id ? sessions.store.sessions.get(id) : undefined;
+          if (session) sessions.store.update(session, { butler: { ...session.butler!, book } });
           if (!consumingHandover) return;
           consumingHandover = false;
           pendingHandover = undefined;
