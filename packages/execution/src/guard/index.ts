@@ -356,8 +356,7 @@ export class Guard {
     }
     const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
     this.#emit(wi, kind, { wi, seq: run.seq, status: run.status, step: run.step, round: run.round,
-      ...('cause' in change && { cause: change.cause }),
-      ...(change.kind === 'decision' && { awaiting: run.awaiting }) });
+      ...('cause' in change && { cause: change.cause }) });
     point('afterEvent');
     if (change.kind === 'step.started') this.#clearWoken(wi, [change.step]);
     else if (change.kind === 'run.resumed' && change.settings !== undefined) this.#clearWoken(wi);

@@ -50,7 +50,7 @@ function myRoleText(row: ProjectRow, cell: ProjectsHub | undefined) {
 }
 
 /** A project's line in a list: my role and its member count. */
-export const projectMeta = (row: ProjectRow, cell: ProjectsHub | undefined) => `${myRoleText(row, cell)} · ${row.memberCount} 名成员`;
+const projectMeta = (row: ProjectRow, cell: ProjectsHub | undefined) => `${myRoleText(row, cell)} · ${row.memberCount} 名成员`;
 
 /** Every AIHub's projects I can see (GET /api/settings/projects). */
 export type ProjectList = { list: Read<ProjectsList>; loadList: (quiet?: boolean) => Promise<void> };
