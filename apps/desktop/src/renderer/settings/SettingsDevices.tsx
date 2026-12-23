@@ -156,9 +156,10 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
   // An opening at 添加手机 (openSettings focus 'pair', 对外访问's pointer) lands on it; read, a host that cannot pair on
   // the page itself, which says why.
   const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={loading} onClick={() => void read()}>刷新</Button>;
+  const showHelp = connected && !phone;
   const add = !phone && canPair && list && <Button size="small" kind="primary" icon={<Icon name="plus" />} data-settings-target="pair"
     disabled={pending === 'pair' || full} onClick={() => void pair()}>{pending === 'pair' ? '正在生成…' : '添加手机'}</Button>;
-  const help = <HelpTip label="添加手机说明">
+  const help = <HelpTip label="两种方式说明">
     <p>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</p>
     <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
       <li>Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。</li>
@@ -170,9 +171,9 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
   </HelpTip>;
   return <div ref={ref} id="settings-devices" className="pf-settings-devices" tabIndex={-1}
     data-settings-section="devices" data-settings-target={!phone && !canPair && !loading ? 'pair' : undefined}>
-    <SettingsSection title="手机" actions={<>{help}{add}{refresh}</>}>
-    {!connected ? <Empty>未连接主机</Empty> : <>
-      {addressQr}
+    <SettingsSection title="手机" actions={<>{showHelp && help}{add}{refresh}</>}>
+    {!connected ? <SettingBlock><Empty>未连接主机</Empty></SettingBlock> : <>
+      {addressQr && <SettingBlock>{addressQr}</SettingBlock>}
       {phone ? <SettingBlock><p className="pf-settings-note" role="note">添加手机请在电脑上操作；这里可以移除已添加的手机。</p></SettingBlock> : <>
         {full && canPair && <SettingBlock><p className="pf-settings-note" role="note">已满 {list!.max} 台，请先移除不用的手机。</p></SettingBlock>}
         {list && !list.canPair && <SettingBlock><p className="pf-settings-note" role="note">只有用主机密钥登录的页面能添加手机。</p></SettingBlock>}
@@ -180,7 +181,7 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
           <a className="desktop-button" data-kind="secondary" data-size="small" href={androidApp.downloadUrl} target="_blank" rel="noreferrer noopener">
             <Icon name="download" />下载安卓 App</a>
         </div></SettingBlock>
-        {shown && <div className="pf-settings-panel pf-settings-devices-pair" role="group" aria-label="配对二维码">
+        {shown && <SettingBlock><div className="pf-settings-panel pf-settings-devices-pair" role="group" aria-label="配对二维码">
           <div className="pf-settings-devices-scan">
             <div className="pf-settings-devices-code" data-expired={expired || undefined}>
               <QrCode className="pf-settings-devices-qr" value={shown.url} label="手机配对二维码" />
@@ -206,15 +207,17 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
           {shown.cleartext && <div className="pf-settings-devices-warning" role="note">{cleartextWarning}<HelpTip label="明文说明">{cleartextMore}</HelpTip></div>}
           {loopbackOrigin(shown.origin) && <p className="pf-settings-devices-warning" role="note">
             此地址手机打不开：请从局域网地址或主机的 ts.net 地址打开此页。</p>}
-        </div>}
-        {added && <p className="pf-settings-muted" role="status">{added}</p>}
+        </div></SettingBlock>}
+        {added && <SettingBlock><p className="pf-settings-muted" role="status">{added}</p></SettingBlock>}
       </>}
-      <h4 className="pf-settings-subhead">已添加的手机</h4>
-      {!list ? (readError?.status === 404 ? <SettingBlock><p className="pf-settings-note" role="note">此主机版本过旧，不支持添加手机。请先更新主机。</p></SettingBlock>
-        : <ReadState loading={loading} error={readError?.message ?? '无法读取手机列表。'} what="手机列表" onRetry={() => void read()} />)
-        : <DeviceRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
+      <SettingBlock>
+        <h4 className="pf-settings-subhead">已添加的手机</h4>
+        {!list ? (readError?.status === 404 ? <p className="pf-settings-note" role="note">此主机版本过旧，不支持添加手机。请先更新主机。</p>
+          : <ReadState loading={loading} error={readError?.message ?? '无法读取手机列表。'} what="手机列表" onRetry={() => void read()} />)
+          : <DeviceRows list={list} pending={pending === 'remove'} onRemove={removing.ask} />}
+      </SettingBlock>
     </>}
-    {failure && <ErrorDetail className="pf-settings-error">{failure.message}</ErrorDetail>}
+    {failure && <SettingBlock><ErrorDetail className="pf-settings-error">{failure.message}</ErrorDetail></SettingBlock>}
     <ConfirmActionDialog action={removing} title={`移除「${removing.subject?.name ?? ''}」？`} confirmLabel="移除" onConfirm={remove}
       points={['该设备立即退出登录，再连需重新扫码。',
         ...removing.subject?.current ? [phone ? SETTINGS_TERMS.phoneCutOff : '这是此设备：移除后此页也会退出。'] : []]} />

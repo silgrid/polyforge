@@ -12,7 +12,7 @@ import { changeGitHub, githubDeviceUrl, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from '@polyforge/ui/kit/components';
 import type { InlinePhase } from '@polyforge/ui/kit/components';
-import { Button, DownloadBar, Empty, HelpTip, Icon, installStepText, PageBody, ReadState, ScopeTag, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, DownloadBar, Empty, HelpTip, Icon, installStepText, PageBody, ReadState, ScopeTag, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-github.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -184,11 +184,11 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
   return <PageBody><div className="pf-settings-github" role="region" aria-label="GitHub 授权">
     {!status && <SettingsSection id="account" title="GitHub 账号"
       actions={<><ScopeTag scope="account" /><HelpTip label="账号说明">{accountHelp}</HelpTip></>}>
-      {connected ? <ReadState loading={reading || !readError} error={readError} what="GitHub 状态" onRetry={() => void load(true)} />
-        : <Empty>未连接主机</Empty>}
+      <SettingBlock>{connected ? <ReadState loading={reading || !readError} error={readError} what="GitHub 状态" onRetry={() => void load(true)} />
+        : <Empty>未连接主机</Empty>}</SettingBlock>
     </SettingsSection>}
-    {status && readError && <ErrorDetail className="pf-settings-error">{readError}</ErrorDetail>}
-    {status?.issue && <p className="pf-settings-error" role="note">{status.issue}</p>}
+    {status && readError && <SettingBlock><ErrorDetail className="pf-settings-error">{readError}</ErrorDetail></SettingBlock>}
+    {status?.issue && <SettingBlock><p className="pf-settings-error" role="note">{status.issue}</p></SettingBlock>}
 
     {status && <>
       <SettingsSection id="account" title="GitHub 账号" actions={<><ScopeTag scope="account" />{refresh}</>}>
@@ -202,7 +202,7 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
           {!loggingIn && login && <Button size="small" disabled={blocked} onClick={() => { setFailure(undefined); open({ localOnly: false }); }}>
             退出 GitHub</Button>}
         </SettingRow>
-        {!account && gh?.state !== 'ready' && !running && <SettingRow label="登录前"><span className="pf-set-value">登录时会先安装 gh。</span></SettingRow>}
+        {!account && gh?.state !== 'ready' && !running && <SettingBlock><p className="pf-settings-muted">登录时会先安装 gh。</p></SettingBlock>}
         {account?.state === 'signed-in' && <>
           <SettingRow label="权限范围">{account.scopes.length ? <span className="pf-settings-github-scopes">
             {account.scopes.map(scope => <code key={scope}>{scope}</code>)}</span> : '（无）'}</SettingRow>
@@ -215,7 +215,7 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
         </>}
         </div>
 
-        {loggingIn && job.step === 'authorize' && job.code && <div className="pf-settings-panel pf-settings-github-device" role="group" aria-label="GitHub 设备码登录">
+        {loggingIn && job.step === 'authorize' && job.code && <SettingBlock><div className="pf-settings-panel pf-settings-github-device" role="group" aria-label="GitHub 设备码登录">
           <p>在 GitHub 页面输入这个一次性验证码，并授权 GitHub CLI：</p>
           <div className="pf-settings-github-code-line">
             <output className="pf-settings-github-code" aria-label="一次性验证码">{job.code}</output>
@@ -229,37 +229,39 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
             在 GitHub 授权后本页自动更新{job.expiresInMs !== undefined && `，验证码还剩 ${countdown(job.expiresInMs - since)}`}。{copied && ` ${copied}`}
           </p>
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消登录</Button></div>
-        </div>}
-        {loggingIn && job.step !== 'authorize' && <div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="GitHub 登录进度">
+        </div></SettingBlock>}
+        {loggingIn && job.step !== 'authorize' && <SettingBlock><div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="GitHub 登录进度">
           <p role="status">{job.step === 'configure' ? '已授权，正在配置 git 推送…' : '正在启动 gh 登录…'} · 已用 {formatDuration(job.elapsedMs + since)}</p>
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消登录</Button></div>
-        </div>}
-        {job?.kind === 'login' && job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
-        {job?.kind === 'login' && job.state === 'cancelled' && <p className="pf-settings-muted" role="status">{job.error ?? '已取消登录。'}</p>}
-        {job?.state === 'done' && job.kind === 'login' && account?.state === 'signed-in' && <p className="pf-settings-muted" role="status">
-          已登录 GitHub{account.git ? '，git 推送已配置' : ''}。</p>}
+        </div></SettingBlock>}
+        {job?.kind === 'login' && job.state === 'failed' && job.error && <SettingBlock><ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail></SettingBlock>}
+        {job?.kind === 'login' && job.state === 'cancelled' && <SettingBlock><p className="pf-settings-muted" role="status">{job.error ?? '已取消登录。'}</p></SettingBlock>}
+        {job?.state === 'done' && job.kind === 'login' && account?.state === 'signed-in' && <SettingBlock><p className="pf-settings-muted" role="status">
+          已登录 GitHub{account.git ? '，git 推送已配置' : ''}。</p></SettingBlock>}
       </SettingsSection>
 
       {/* gh is a desktop's: a phone sees whether it works in 健康检查. */}
       {!phone && <SettingsSection id="gh" title="gh 命令行">
-        <div role="group" aria-label="gh 命令行"><SettingRow label="gh" help={gh?.state === 'ready' ? `gh ${gh.version} · ${status.location}` : gh?.state === 'outdated' ? `gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`
-          : gh?.state === 'broken' ? gh.error : `用到时从 GitHub 官方下载到 ${status.location}，并核对校验和。`}>
+        <div role="group" aria-label="gh 命令行"><SettingRow label="gh" error={gh?.state === 'broken' ? gh.error : undefined}
+          help={gh?.state === 'ready' ? `gh ${gh.version} · ${status.location}`
+            : `用到时从 GitHub 官方下载到 ${status.location}，并核对校验和。`}>
           <span role="status"><StatusBadge label={ghBadge[0]} tone={ghBadge[1]} /></span>
+          {gh?.state === 'outdated' && <span className="pf-set-value">{`gh ${gh.version} 低于所需的 ${gh.minimum}，请更新。`}</span>}
           {gh?.state !== 'ready' && !installing && <Button size="small" icon={<Icon name="download" />} disabled={blocked}
             onClick={() => void run({ action: 'install' })}>{gh?.state === 'missing' ? '安装 gh' : '更新 gh'}</Button>}
         </SettingRow></div>
-        {installing && <div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="gh 安装进度">
+        {installing && <SettingBlock><div className="pf-settings-panel pf-settings-github-progress" role="group" aria-label="gh 安装进度">
           <p role="status">{installText(job)} · 已用 {formatDuration(job.elapsedMs + since)}</p>
           {job.step === 'download' && <DownloadBar download={job.download} />}
           {job.kind === 'login' && <small className="pf-settings-muted">装好后接着登录 GitHub。</small>}
           <div className="pf-settings-actions"><Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' })}>取消</Button></div>
-        </div>}
-        {job?.kind === 'install' && job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>}
-        {job?.kind === 'install' && job.state === 'cancelled' && <p className="pf-settings-muted" role="status">{job.error ?? '已取消安装。'}</p>}
+        </div></SettingBlock>}
+        {job?.kind === 'install' && job.state === 'failed' && job.error && <SettingBlock><ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail></SettingBlock>}
+        {job?.kind === 'install' && job.state === 'cancelled' && <SettingBlock><p className="pf-settings-muted" role="status">{job.error ?? '已取消安装。'}</p></SettingBlock>}
       </SettingsSection>}
     </>}
-    {pollError && <p className="pf-settings-error" role="status">无法读取进度，正在重试。</p>}
-    {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.message}</ErrorDetail>}
+    {pollError && <SettingBlock><p className="pf-settings-error" role="status">无法读取进度，正在重试。</p></SettingBlock>}
+    {failure && <SettingBlock><ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.message}</ErrorDetail></SettingBlock>}
     {confirming && <ConfirmDialog title={`退出 GitHub 账号 ${login ?? ''}？`} danger busy={pending === 'logout'}
       confirmLabel={confirming.localOnly ? '仅在此主机退出' : '退出 GitHub'} onCancel={close}
       onConfirm={() => void logout(confirming.localOnly)}

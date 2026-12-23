@@ -1,7 +1,7 @@
 import { memoryText } from '@polyforge/ui/kit/state';
 import { InlineField } from '@polyforge/ui/kit/components';
 import type { SettingsCapacityKey, SettingsViewProps } from '@polyforge/ui/settings';
-import { ReadState, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { ReadState, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 
 const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer: boolean }> = {
   max_tasks: { label: '任务', hint: '整台主机合计。', integer: true },
@@ -17,8 +17,8 @@ const fields: Record<SettingsCapacityKey, { label: string; hint: string; integer
 export function HostCapacity({ props }: { props: SettingsViewProps }) {
   const { capacity, onSetHostCapacity } = props;
   return <SettingsSection title="同时运行的上限" id="capacity">
-    {!capacity ? props.settingsLoading ? <ReadState loading what="运行容量" />
-      : <p className="pf-settings-note" role="note">{props.issues?.capacity ?? '主机未报告运行容量。'}</p> : <>
+    {!capacity ? <SettingBlock>{props.settingsLoading ? <ReadState loading what="同时运行的上限" />
+      : <p className="pf-settings-note" role="note">{props.issues?.capacity ?? '主机未报告同时运行的上限。'}</p>}</SettingBlock> : <>
       <SettingRow label="默认值依据"><span className="pf-set-value">{`本机 ${capacity.cpus} 核、${memoryText(capacity.memoryMiB)}`}</span></SettingRow>
       {capacity.rows.map(row => {
         const field = fields[row.key];
@@ -33,7 +33,7 @@ export function HostCapacity({ props }: { props: SettingsViewProps }) {
             validate={value => capacityProblem(field.integer, value)} />
         </SettingRow>;
       })}
-      {!onSetHostCapacity && <p className="pf-settings-note" role="note">当前无法修改运行容量。</p>}
+      {!onSetHostCapacity && <SettingBlock><p className="pf-settings-note" role="note">当前无法修改同时运行的上限。</p></SettingBlock>}
     </>}
   </SettingsSection>;
 }

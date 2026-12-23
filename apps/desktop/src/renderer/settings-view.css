@@ -206,13 +206,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-theme-swatch i:nth-child(2) { width: 75%; margin-inline-start: auto; background: var(--swatch-accent); }
 /* 终端面板's 主题 (SettingsInterface.tsx TerminalThemeOptions): each palette a small screen in its own colours (--pf-tt-*),
    its name under it, as many to a row as fit; the chosen one framed in blue as 主题's swatches. */
-.pf-terminal-themes.pf-settings-row { align-items: start; }
-.pf-terminal-themes.pf-settings-row > legend { padding-top: 6px; }
-/* On a desktop's dev.29 row the label stays on the left and the ten previews fill the rest of the row at its right, the
-   line about 跟随界面 under them. */
-.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
-.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row > .pf-terminal-theme-options { grid-area: 1 / 2; justify-self: stretch; }
-.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row > .pf-inline-description { grid-area: 2 / 2; }
 .pf-terminal-theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 12px; padding: 2px 0; }
 .pf-terminal-theme-options label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .pf-terminal-theme-options input:checked ~ span:last-child { color: var(--blue); }
@@ -462,9 +455,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-inline-cell { width: 100%; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
 .pf-settings[data-phone] .pf-inline-segments { display: flex; }
-/* 终端面板's 主题 is wide: its previews under the label across the row, two or three to a row. */
-.pf-settings[data-phone] .pf-terminal-themes.pf-settings-row { grid-template-columns: minmax(0, 1fr); }
-.pf-settings[data-phone] .pf-terminal-themes.pf-settings-row > .pf-terminal-theme-options { justify-self: stretch; justify-content: normal; text-align: start; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: inherit; }
 .pf-settings[data-phone] .pf-settings-info { grid-template-columns: minmax(0, auto) minmax(0, auto); column-gap: 12px; }
 .pf-settings[data-phone] .pf-settings-info dd { justify-self: end; text-align: end; }
@@ -574,6 +564,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-block + .pf-set-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
+.pf-settings .pf-inline-group:has(> .pf-set-row) { gap: 0; padding: 0; }
+.pf-settings:not([data-phone]) .pf-set-row + .pf-inline-group:has(> .pf-set-row) > .pf-set-row:first-child,
+.pf-settings:not([data-phone]) .pf-inline-group:has(> .pf-set-row) + .pf-set-row {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
 .pf-settings .pf-set-row-label { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
 .pf-settings .pf-set-row-label > label,
 .pf-settings .pf-set-row-label > span { min-width: 0; }
@@ -616,6 +611,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-row-control .pf-inline-select { width: 260px; max-width: 100%; }
 .pf-settings[data-phone] .pf-set-row-control .pf-inline-input,
 .pf-settings[data-phone] .pf-set-row-control .pf-inline-select { width: 180px; }
+.pf-settings .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 84px; text-align: right; }
+.pf-settings[data-phone] .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 96px; }
+.pf-settings .pf-terminal-themes-block { display: grid; gap: 8px; }
 .pf-settings .pf-set-row-control .pf-set-select {
   max-width: 100%;
   min-height: calc(30px * var(--pf-ui-scale, 1));

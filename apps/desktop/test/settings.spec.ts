@@ -261,7 +261,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   const preferences = settingsEntry(page, '使用偏好');
   await preferences.click();
   // The send key is the desktop's: on a phone Enter always breaks the line (owner 2026-12-05).
-  const sendKey = settings(page).getByRole('group', { name: /^发送快捷键/ });
+  const sendKey = settings(page).locator('.pf-set-row', { hasText: '发送快捷键' });
   await sendKey.getByRole('button', { name: '说明：手机上回车总是换行，用发送按钮发送。', exact: true }).click();
   await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('手机上回车总是换行，用发送按钮发送。');
   await sendKey.getByRole('button', { name: '说明：手机上回车总是换行，用发送按钮发送。', exact: true }).click();
@@ -1516,6 +1516,10 @@ test('adds a Cell in place: each field is checked, a refusal keeps the draft bes
 test('shows disconnected, denied and unavailable settings with a usable read retry', async ({ page }, info) => {
   await page.goto(origin);
   await openSettings(page);
+  await goToSettings(page, '使用偏好');
+  const steps = settings(page).getByRole('region', { name: '入门', exact: true });
+  await expect(steps.getByText('连接主机后才能新建会话。')).toBeVisible();
+  await expect(steps.getByRole('button', { name: '新建会话', exact: true })).toBeDisabled();
   await goToSettings(page, '连接');
   const dialog = settings(page);
   const add = dialog.getByRole('button', { name: '添加 AIHub', exact: true });

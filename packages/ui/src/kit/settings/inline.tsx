@@ -563,22 +563,32 @@ export function InlineRange({ value, min, max, step, reset, onChange, id: ownId,
   </InstantShell>;
 }
 
-/** Radio buttons that apply on change. */
-export function InlineRadio({ label, value, options, onChange, disabled, description, className }: {
+/** Radio buttons that apply on change; `layout='bare'` keeps its name as aria-label and its status beside the options. */
+export function InlineRadio({ label, value, options, onChange, disabled, description, className, layout = 'row' }: {
   label: string; value?: string; options: readonly SettingsChoice[]; onChange?: (value: string) => Work; disabled?: boolean;
-  description?: ReactNode; className?: string;
+  description?: ReactNode; className?: string; layout?: 'row' | 'bare';
 }) {
   const instant = useInstant(value, onChange && ((next?: string) => onChange(next ?? '')));
   const name = useId();
+  const segments = <div className="pf-inline-segments">
+    {options.map(option => <label key={option.value} data-checked={option.value === instant.value || undefined}>
+      <input type="radio" name={name} value={option.value} checked={option.value === instant.value}
+        onChange={() => instant.change(option.value)} />
+      <span>{option.label}</span>
+    </label>)}
+  </div>;
+  if (layout === 'bare') return <fieldset className={className ? `pf-inline-choice ${className}` : 'pf-inline-choice'}
+    aria-label={label} disabled={disabled || !instant.enabled}>
+    <span className="pf-inline-control pf-inline-instant">
+      {segments}
+      <InlineStatus phase={instant.phase} />
+    </span>
+    {description && <small className="pf-inline-description">{description}</small>}
+    <InlineError message={instant.error} />
+  </fieldset>;
   return <fieldset className={className ? `pf-inline-choice ${className}` : 'pf-inline-choice'} disabled={disabled || !instant.enabled}>
     <legend>{label}<InlineStatus phase={instant.phase} /></legend>
-    <div className="pf-inline-segments">
-      {options.map(option => <label key={option.value} data-checked={option.value === instant.value || undefined}>
-        <input type="radio" name={name} value={option.value} checked={option.value === instant.value}
-          onChange={() => instant.change(option.value)} />
-        <span>{option.label}</span>
-      </label>)}
-    </div>
+    {segments}
     {description && <small className="pf-inline-description">{description}</small>}
     <InlineError message={instant.error} />
   </fieldset>;

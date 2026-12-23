@@ -34,11 +34,6 @@ export function ConfigProvider({ settings, children }: {
   return <ConfigSections.Provider value={value}>{children}</ConfigSections.Provider>;
 }
 
-export function HostSection() {
-  const { host } = useContext(ConfigSections);
-  return host && <HostEditor {...host} />;
-}
-
 /** 此主机's rarely changed host settings, folded; opened at capacity (a health fix) opens it. */
 export function HostAdvanced({ defaultOpen }: { defaultOpen?: boolean }) {
   const { host } = useContext(ConfigSections);

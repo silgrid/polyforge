@@ -193,11 +193,13 @@ test('card rows: the label on the left with its help behind 「?」, the control
   await open(page);
   await goToSettings(page, '使用偏好');
   const row = settings(page).locator('.pf-set-row', { hasText: '显示已过滤的会话' });
-  const [label, control, whole, tip] = await Promise.all([row.locator('.pf-set-row-label'), row.locator('.pf-set-row-control'), row,
+  const [label, control, tip] = await Promise.all([row.locator('.pf-set-row-label'), row.locator('.pf-set-row-control'),
     row.getByRole('button', { name: '说明：仍列出被隐藏规则命中的会话。', exact: true })].map(box));
   expect(label.x).toBeLessThan(control.x);
-  // The switch ends at the row's right edge.
-  expect(Math.abs(control.x + control.width - (whole.x + whole.width))).toBeLessThanOrEqual(1);
+  // The switch ends at the row's content right edge.
+  const contentRight = await row.evaluate(node => { const box = node.getBoundingClientRect(); const style = getComputedStyle(node);
+    return box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth); });
+  expect(Math.abs(control.x + control.width - contentRight)).toBeLessThanOrEqual(1);
   await expect(row).toHaveCSS('border-top-width', '1px');
   expect(tip.x).toBeGreaterThanOrEqual(label.x);
   // A section's title sits above its card; the place it writes is the page's, said beside the page's title (UI-COPY A22).
