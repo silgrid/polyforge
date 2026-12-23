@@ -101,6 +101,7 @@ export function ModelControls({ options, disabled, harness, harnessId, harnessCh
     const resize = new ResizeObserver(place);
     if (host) resize.observe(host);
     resize.observe(anchor);
+    resize.observe(popup);
     window.addEventListener('resize', place);
     window.addEventListener('scroll', place, true);
     return () => {

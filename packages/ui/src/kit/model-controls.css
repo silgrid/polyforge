@@ -1,4 +1,4 @@
-.session-chip {
+:where(.session-option-anchor) > .session-chip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -12,6 +12,12 @@
   color: var(--dim);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   transition: background .12s, color .12s;
+}
+
+.session-picker-group {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
 }
 
 .session-picker-group .session-option-anchor {

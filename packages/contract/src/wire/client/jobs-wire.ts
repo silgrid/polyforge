@@ -60,26 +60,37 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
   let ignored = false;
   for (const value of data.cards) {
     const card = record(value);
-    const { wi, slug, profile, project, status } = record(card.job);
+    const { wi, slug, profile, project, status, submitted: marker } = record(card.job);
     // A row without its Cell cannot be answered or opened: it is hidden, never guessed.
     if (!validWorkItem(wi) || !validProfile(profile) || !line(slug, 512) || !line(status, 64)) {
       ignored = true;
       continue;
     }
     const key = `${profile}/${wi}`;
-    if (rows.has(key)) {
-      rows.set(key, null);
-      ignored = true;
-      continue;
-    }
+    const submitted = marker === 'taking' || marker === 'waiting' ? marker : undefined;
     const context = contextUsage(card.context);
-    rows.set(key, { wi, slug, profile, status,
+    const row: JobRow = { wi, slug, profile, status,
+      ...(submitted ? { submitted } : {}),
       ...(line(project, 128) ? { project } : {}),
       ...(words(card.goal, 16_000) ? { goal: card.goal } : {}),
       ...(line(card.currentStep) ? { currentStep: card.currentStep } : {}),
       ...(line(card.model) ? { model: card.model } : {}),
       ...(context ? { context } : {}),
-    });
+    };
+    if (!rows.has(key)) {
+      rows.set(key, row);
+      continue;
+    }
+    const existing = rows.get(key);
+    if (existing === null || existing === undefined) continue;
+    const existingSubmitted = existing.submitted !== undefined;
+    const rowSubmitted = submitted !== undefined;
+    if (rowSubmitted && !existingSubmitted) continue;
+    if (!rowSubmitted && existingSubmitted) rows.set(key, row);
+    else {
+      rows.set(key, null);
+      ignored = true;
+    }
   }
   const jobs = [...rows.values()].filter(row => row !== null);
   const notes = [failure, ignored ? '部分工单的 AIHub 或编号无法确认，已隐藏。' : undefined].filter(Boolean);
