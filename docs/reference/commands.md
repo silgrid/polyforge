@@ -281,11 +281,12 @@ section and review the plan. One that already ran is past this check.
 `pf submit` is the owner's confirmation, run only when the owner has said so: a
 `needs_owner` ticket that passes gets its `after #N` dependency edges, moves to
 `ready` and is claimed. Refused before the move, the ticket is unchanged, save
-edges already written (a rerun writes them to no effect); refused after it (a blocker is not done, the engine is not running), it is
-`ready` and the same command tries again. A `needs_owner`
-ticket that needs approval (source `ai`, or the butler's) is refused without `--approve`, and `--approve` from
-anyone but a maintainer or an admin is refused too. The page's 「确认并开跑」 is
-the same operation.
+edges already written (a rerun writes them to no effect); refused after it (a
+blocker is not done, the engine is not running), it is `ready` and the same
+command tries again. A `needs_owner` ticket that needs approval (source `ai`,
+or the butler's) is refused without `--approve`, and `--approve` from anyone
+but a maintainer or an admin is refused too. The page's 「确认并开跑」 is the same
+operation.
 
 `pf queue` marks a ticket in preparation whose lane requires acceptance, and
 the butler leaves it unclaimed: `ready (需要交互：缺验收)` (no acceptance

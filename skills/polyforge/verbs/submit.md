@@ -79,7 +79,8 @@ or cancel it. New development work is filed on `develop` (`verbs/file.md`).
 
 An ordinary `pf submit` binds nothing: a ticket in preparation (`draft`,
 `needs_owner` or `ready`) that names no workflow is refused, and `pf file
-review` (below) binds the project's default one. `--session` and `--adopt-capsule` have their own sections.
+review` (below) binds the project's default one. `--session` and
+`--adopt-capsule` have their own sections.
 
 ## Before submitting: the acceptance check
 
