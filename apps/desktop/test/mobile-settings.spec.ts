@@ -310,6 +310,7 @@ test.describe('in the page, a phone browser', () => {
     await level(page, 'Git 与 GitHub', '设置 › 主机', '返回设置列表');
     const identity = settings(page).locator('[data-settings-section="identity"]');
     await expect(identity.getByRole('group', { name: '默认身份', exact: true }).getByLabel('邮箱')).toHaveValue('owner@example.com');
+    expect(await identity.locator('.pf-set-block .pf-set-row').first().evaluate(element => getComputedStyle(element).paddingInlineStart)).toBe('0px');
     await expect(identity).toContainText('按远程地址的身份和手工配置请在电脑上查看、修改。');
     await expect(identity.getByRole('list', { name: '按远程地址的规则' })).toHaveCount(0);
     await expect(identity.getByRole('list', { name: '手工配置' })).toHaveCount(0);

@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
-import { Button, Empty, HelpTip, PageBody, PageHead, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
+import { Button, Empty, PageBody, PageHead, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
 import '../feedback/feedback.css';
 
 /**
@@ -19,7 +19,7 @@ export function SettingsFeedback({ connected }: { connected: boolean }) {
   if (!connected) return <PageBody>{head}<Empty>连接主机后可以反馈问题。</Empty></PageBody>;
   return <PageBody>
     {head}
-    <SettingsSection title="反馈问题" actions={<HelpTip label="反馈说明">提交前可逐项删掉不想附带的内容；内容会公开。</HelpTip>}>
+    <SettingsSection title="反馈问题" help="提交前可逐项删掉不想附带的内容；内容会公开。">
       {feedback && <SettingBlock><Button kind="primary" size="small" onClick={() => feedback({})}>反馈问题</Button></SettingBlock>}
     </SettingsSection>
     <SettingsSection title="我的反馈">

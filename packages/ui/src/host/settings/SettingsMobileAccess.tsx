@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { encode } from 'uqr';
 import { usePoll } from '@polyforge/ui/kit/browser';
-import { Button, ErrorDetail, HelpTip, InlineField, InlineSwitch, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, ErrorDetail, InlineField, InlineSwitch, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 
 /*
@@ -67,7 +67,7 @@ function CertQr({ value, label, className }: { value: string; label: string; cla
 
 /** The iPhone install steps with the certificate's download QR code; the page has its host's own certificate. */
 export function IphoneCertInstall({ url }: { url: string }) {
-  return <SettingsSection title="在 iPhone 上安装证书" actions={<HelpTip label="安装证书说明">此主机的 HTTPS 证书是自签的：iPhone 要先安装并信任它，Safari 才能打开。</HelpTip>}>
+  return <SettingsSection title="在 iPhone 上安装证书" help="此主机的 HTTPS 证书是自签的：iPhone 要先安装并信任它，Safari 才能打开。">
     <SettingBlock><div className="pf-settings-devices-scan" role="group" aria-label="证书下载">
       <div className="pf-settings-devices-code"><CertQr className="pf-settings-devices-qr" value={url} label="证书下载地址二维码" /></div>
       <div className="pf-settings-devices-scan-text">
@@ -126,7 +126,7 @@ export function SettingsMobileAccess() {
   return <>
     {certUrl && <IphoneCertInstall url={certUrl} />}
     {bridge && local && state && view && <SettingsSection title="手机的网络（内置 Tailscale 节点）"
-      actions={<HelpTip label="手机网络说明">手机经主机的 ts.net 地址访问本主机：先在此登录内置 Tailscale 节点，再在下方「添加手机」生成配对二维码，手机登录同一 Tailscale 后扫码。</HelpTip>}>
+      help="手机经主机的 ts.net 地址访问本主机：先在此登录内置 Tailscale 节点，再在下方「添加手机」生成配对二维码，手机登录同一 Tailscale 后扫码。">
       <SettingRow label="允许手机连接" help="关闭后手机连不上此主机。">
         <InlineSwitch label="允许手机连接" layout="bare" checked={state.enabled} onChange={on => run(() => bridge.setEnabled(on))} />
       </SettingRow>
