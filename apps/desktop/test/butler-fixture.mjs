@@ -104,6 +104,12 @@ export function createButler(options, sessions) {
         context: [user('开场：读项目手册，接手这张票。'), assistant('票管家正在推进。')], running: false, lastMessageAt: now, counted: 0,
         seenAt: now, archived: false, ...(usage[row.ticket.sessionId] ? { contextUsage: usage[row.ticket.sessionId], usageStats: { model: 'fixture' } } : {}) });
     }
+    for (const item of row.sessions ?? []) {
+      if (sessions.has(item.sessionId)) continue;
+      sessions.set(item.sessionId, { id: item.sessionId, kind: 'butler', harness: item.harness ?? 'pi', cwd: '/fixture/work',
+        context: [assistant(`第 ${item.generation} 个会话的记录`)], running: false, lastMessageAt: now, counted: 0,
+        seenAt: now, archived: true });
+    }
   }
   const view = ({ messages, ...row }) => ({ cwd: '/fixture/work', ...row });
   const send = (response, value, status = 200) => {

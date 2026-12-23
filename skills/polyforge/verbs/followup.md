@@ -134,9 +134,13 @@ dismissing happen only on the owner's naming. A ledger row is not a
 ticket: a row records what a delivery left behind; a ticket queues work,
 and only the owner decides that a follow-up becomes work.
 
-The one exception is the project butler: when enough items are unclaimed it
-files a single cleanup ticket (attr `followup_cleanup=yes`) that claims them and
-waits for the owner's confirmation. Present its rows as claimed by it.
+The one exception is the ticket butler: when it closes a ticket (`pf run wrap`,
+before `--accept`) and enough items are unclaimed (10 by default), it files a
+single cleanup ticket (attr `followup_cleanup=yes`) that claims them. The ticket
+stays a draft with no lane and no automatic analysis; the owner or a session
+fills it in and binds a lane when they want to handle it. Present its rows as
+claimed by it. The project butler only checks the ledger once per acceptance and
+asks the ticket butler to file a missing cleanup ticket; it files none itself.
 
 A sweep ticket an earlier host filed (its source `schedule:followup-sweep`)
 claims the items it names like any other ticket: present a row claimed by
