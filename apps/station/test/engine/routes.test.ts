@@ -815,7 +815,7 @@ test('a ticket butler files only its project’s draft with the butler source', 
   assert.equal((await create(ticketButler, { ...draft, project: 'q' })).status, 403);
   assert.equal((await create(ticketButler, { ...draft, source: 'ai' })).status, 403);
   assert.equal((await create(butler('p'), draft)).status, 201);
-  for (const body of [{ ...draft, source: 'ai' }, { ...draft, status: 'ready' }]) {
+  for (const body of [{ ...draft, source: 'butler' }, { ...draft, status: 'ready' }]) {
     assert.equal((await create(user(), body)).status, 403);
   }
   const posted = hub.seen.filter(r => r.method === 'POST' && r.uri === '/api/v1/work-items').map(r => JSON.parse(r.body.toString()));
