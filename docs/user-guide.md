@@ -127,13 +127,19 @@ The order the system actually runs:
    ticket butler, as soon as a slot is free; a restart of the host in between
    loses nothing. On claim the lane and project settings are frozen for the run.
    A ticket that cannot start yet shows why on its card. 「没跑起来」 with a reason
-   means the start failed: fix the cause and press 「重试」 on the card. A ticket
+   means the start failed: fix the cause, open the card and press 「重试」. A ticket
    ready for 30 minutes without a claim also leaves one local message for you.
-3. **Answer.** `pf answer <id> --text "<your words>"` delivers your reply to
-   the active step or the ticket butler. A request for owner-review is a decision
-   for you, not permission to waive every subsequent failure.
-4. **Watch.** Use `pf watch <id> --once` for a snapshot. Read the decisions
-   on the ticket; evidence IDs link a decision to the commands and logs.
+3. **Answer.** The 「运行态」 panel shows the running tickets as cards and, under
+   them, the ticket butler's conversation of the one you choose; it opens on the
+   first ticket that waits for you. Pick an option of the question there, or type
+   your answer. On the command line, `pf answer <id> --text "<your words>"`
+   delivers your reply to the active step or the ticket butler. A request for
+   owner-review is a decision for you, not permission to waive every subsequent
+   failure.
+4. **Watch.** In the same panel, choose a step to read its session and to change
+   the model of its next run; decisions and times are on the work item page. Or
+   use `pf watch <id> --once` for a snapshot. Read the decisions on the ticket;
+   evidence IDs link a decision to the commands and logs.
 5. **Delivery.** The butler checks handoffs and records the result. Delivery
    lanes can open and merge a PR. `pf wrap` is a separate human close
    action, not a way to approve a red check. To close a bundle-less

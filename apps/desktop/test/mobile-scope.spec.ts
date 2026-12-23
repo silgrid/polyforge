@@ -60,14 +60,13 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
 });
 
-test('a running work item\'s detail on a phone shows its step settings without changing them @phone-390-only', async ({ page }) => {
+test('a running work item on a phone opens its conversation and its steps @phone-390-only', async ({ page }) => {
   await tool(page, '运行态').click();
-  await page.locator('#workstation-panels').getByRole('button', { name: /polyforge#999/ }).click();
-  const detail = page.getByRole('dialog', { name: '运行详情 polyforge#999' });
-  await expect(detail).toBeVisible({ timeout: 10_000 });
-  await expect(detail.getByRole('region', { name: '步骤设置' })).toBeVisible();
-  await expect(detail.getByRole('button', { name: '＋回退模型' })).toHaveCount(0);
-  await expect(detail.locator('button[data-picker]:enabled')).toHaveCount(0);
+  const panel = page.locator('#workstation-panels');
+  await panel.getByRole('button', { name: /polyforge#999/ }).click();
+  await expect(panel.getByRole('region', { name: '票管家对话' })).toBeVisible({ timeout: 10_000 });
+  await panel.getByRole('group', { name: '步骤', exact: true }).getByRole('button').first().click();
+  await expect(page.locator('dialog.step-flyout').getByRole('region', { name: '步骤设置' })).toBeVisible();
 });
 
 test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under 「⋯」; no ops view, no filters, no 「去设置 ›」', async ({ page }) => {

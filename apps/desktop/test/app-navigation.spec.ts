@@ -611,7 +611,7 @@ test('Esc that ends an input method composition in a panel text box keeps the pa
   await signIn(page);
   // The ticket butler's composer beside the panel.
   await jobsPanel(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const reply = jobsPanel(page).locator('.ticket-butler-session').getByRole('textbox', { name: '消息' });
+  const reply = jobsPanel(page).getByRole('region', { name: '票管家对话' }).getByRole('textbox', { name: '消息' });
   await reply.fill('选第二个方案');
   // Chromium reports isComposing; some input methods only send keyCode 229.
   for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
@@ -621,9 +621,12 @@ test('Esc that ends an input method composition in a panel text box keeps the pa
     await expect(topJobs(page)).toHaveAttribute('aria-expanded', 'true');
   }
   await expect(reply).toHaveValue('选第二个方案');
-  // The run detail closes first, then the panel.
+  // The step's flyout closes first, then the panel.
+  await jobsPanel(page).getByRole('button', { name: /^审查，/ }).click();
+  const step = page.locator('dialog.step-flyout');
+  await expect(step).toBeVisible();
   await reply.press('Escape');
-  await expect(reply).toHaveCount(0);
+  await expect(step).toHaveCount(0);
   await expect(jobsPanel(page)).toBeVisible();
   await jobsPanel(page).getByRole('button', { name: /^polyforge#473/ }).press('Escape');
   await expect(jobsPanel(page)).toBeHidden();

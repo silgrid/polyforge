@@ -291,9 +291,10 @@ test('cards read real status jobs for running and owner-paused workflow runs', T
   const { ws, items: served } = await cardItems(t, w);
   const cards = await served.raw('/api/polyforge/cards');
   assert.equal(cards.status, 200, JSON.stringify(cards.body));
+  // No harness is installed here: the butler of a running ticket stays on its way up.
   assert.deepEqual(cards.body, { cards: [
     { key: 'wi:default:wi_running', wi: 'wi_running', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
-      status: 'running', group: 'running', step: 'build' },
+      status: 'butler_starting', group: 'running', step: 'build' },
     { key: 'wi:default:wi_owner', wi: 'wi_owner', profile: 'default', workspace: ws, project: 'p', slug: 'p#2',
       status: 'paused', group: 'running', step: 'build' },
     { key: 'wi:default:wi_question', wi: 'wi_question', profile: 'default', workspace: ws, project: 'p', slug: 'p#3',
@@ -451,7 +452,7 @@ test('a submitted ticket is claimed and opened by the host: one card through the
   assert.equal(await card('wi_cancel'), undefined);
   slots.setMax('job', max);
   await opened('wi_ticket');
-  assert.deepEqual(await card('wi_ticket'), { ...base, status: 'running', group: 'running' });
+  assert.deepEqual(await card('wi_ticket'), { ...base, status: 'butler_starting', group: 'running' });
   assert.deepEqual([new Set(hub.claims).size, c.starts.list(), c.claims.pending()], [1, [], []]);
 });
 
@@ -531,7 +532,7 @@ test('a clone that fails after the claim shows why and opens on a retry without 
     machine_id: 'm-routes', capsule_path: join(c.root, 'wi_clone') });
   await opened('wi_clone');
   assert.equal(new Set(hub.claims).size, 1);
-  assert.equal((await card('wi_clone')).status, 'running');
+  assert.equal((await card('wi_clone')).status, 'butler_starting');
   assert.equal(c.retryClaimed('wi_clone'), undefined);
 });
 
@@ -697,7 +698,7 @@ test('returned-to-draft ticket shows one taking card again after resubmission', 
   await writeFile(join(c.root, '.claims', 'wi_ticket'), JSON.stringify({ session: 'sess_ticket' }));
   await c.guard.reclaim('wi_ticket', async () => ({}));
   assert.deepEqual(await cards(), [{ key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
-    status: 'running', group: 'running', step: 'work' }]);
+    status: 'butler_starting', group: 'running', step: 'work' }]);
 });
 
 test('cards carry the question, answer and engine park states from real guard and mailbox state', T, async t => {
@@ -732,7 +733,7 @@ test('cards carry the question, answer and engine park states from real guard an
   await owner.ack('owner', question.id, '确认');
   await c.tools.resume('wi_ask');
   const resumed = await card('wi_ask');
-  assert.deepEqual([resumed.status, resumed.group], ['running', 'running']);
+  assert.deepEqual([resumed.status, resumed.group], ['butler_starting', 'running']);
 });
 
 test('cards keep 收尾中 with push and close failure reasons until the ticket closes', T, async t => {

@@ -1,5 +1,5 @@
 // carries: packages/ui/src/execution/**, packages/ui/src/session/SessionPopover.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/test/butler-fixture.mjs
-// The shared run view at 390 wide: the flyout fills the screen, the running-step row and close button are touch-size,
+// The work page's run view at 390 wide: its step settings are read only, the running-step row is touch-size,
 // and the step popover stays inside the screen without horizontal overflow.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -9,10 +9,9 @@ const catalogs = {
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
 const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
-const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
 test.describe.configure({ timeout: 90_000 });
 
-test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像素，步骤浮框不出屏 @phone-390-only', async ({ page }) => {
+test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设置只读，步骤浮框不出屏 @phone-390-only', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: {
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] }],
       cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] },
@@ -23,20 +22,15 @@ test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像
   await page.getByLabel('主机密钥').fill('fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(tool(page)).toBeVisible({ timeout: 15_000 });
-  await tool(page).click();
-  await expect(pane(page)).toBeVisible();
+  const row = { id: 'wi_run473', slug: 'polyforge#473', project: 'polyforge', profile: 'default', status: 'running', goal: '车道改到本地', bundle_name: 'develop', updatedAt: new Date().toISOString() };
+  await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')
+    ? { pairs: [{ profile: 'default', project: 'polyforge' }], items: [row] } : { item: { ...row, content: '# 工单' } } }));
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await page.getByRole('button', { name: '工单入口', exact: true }).click();
+  await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#473/ }).click();
   const { width, height } = page.viewportSize()!;
-  const panel = (await pane(page).boundingBox())!;
-  expect(panel.x).toBeLessThanOrEqual(1);
-  expect(panel.width).toBeGreaterThanOrEqual(width - 1);
-  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const detail = page.getByRole('dialog', { name: '运行详情 polyforge#473' });
-  await expect(detail).toBeVisible();
-  const full = (await detail.boundingBox())!;
-  expect(full.x).toBeLessThanOrEqual(0);
-  expect(full.width).toBeGreaterThanOrEqual(width - 1);
-  expect(Math.abs(full.y - panel.y)).toBeLessThanOrEqual(1);
-  expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
+  const detail = page.getByRole('region', { name: '执行步骤', exact: true });
+  await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
   // The next-model summary shrinks its value cell with an ellipsis; the arrow never leaves the card.
@@ -58,13 +52,26 @@ test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像
   expect(await value.evaluate(el => getComputedStyle(el).minWidth)).toBe('0px');
   expect(await value.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
 
-  const close = detail.getByRole('button', { name: '关闭运行详情' });
-  expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  // Shown without changing them.
+  const review = detail.locator('[data-step="review"]');
+  await summary.click();
+  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
+  await expect(review).toContainText('思考 高');
+  await expect(review).toContainText('另有 1 个备用');
+  await expect(review.getByLabel('备用模型')).toContainText('GLM 5.3 · zai · 思考 中');
+  await expect(review).toContainText('Opus 5.5 · Claude Code · 思考 高');
+  const skip = review.getByRole('checkbox', { name: '跳过 审查' });
+  await expect(skip).toBeDisabled();
+  await expect(skip).toHaveAttribute('title', '此步骤不可跳过');
   const ticket = detail.getByRole('region', { name: '票管家', exact: true });
-  const openWork = detail.getByRole('button', { name: '打开工单', exact: true });
-  const [butlerBox, openBox] = await Promise.all([ticket.boundingBox(), openWork.boundingBox()]);
-  expect(openBox!.y).toBeGreaterThanOrEqual(butlerBox!.y + butlerBox!.height - 1);
-  expect(openBox!.height).toBeGreaterThanOrEqual(44);
+  const hostToggle = ticket.getByRole('button', { name: '系统通知', exact: true });
+  await hostToggle.scrollIntoViewIfNeeded();
+  expect((await hostToggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await hostToggle.click();
+  const copy = ticket.locator('.session-host-input-body').getByRole('button', { name: '复制', exact: true });
+  await expect(copy).toBeVisible();
+  await expect(copy).toHaveCSS('opacity', '1');
+  expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const running = detail.getByRole('button', { name: /正在运行的步骤/ });
   await running.scrollIntoViewIfNeeded();
   expect((await running.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -84,7 +91,4 @@ test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像
   await expect(popover).toBeHidden();
   await expect(detail).toBeVisible();
   await expect(running).toBeFocused();
-  await close.click();
-  await expect(detail).toHaveCount(0);
-  await expect(pane(page)).toBeVisible();
 });

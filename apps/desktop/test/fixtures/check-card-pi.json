@@ -1,0 +1,11 @@
+{
+  "about": "polyforge#638: a refused completion as the host writes a Pi session: bash puts its exit code last, after an empty line.",
+  "rows": [
+    ["00000638-0003-4000-8000-000000000001", { "role": "user", "content": [{ "type": "text", "text": "验证已交接。" }], "timestamp": 1796616000000 }],
+    ["00000638-0003-4000-8000-000000000002", { "role": "assistant", "content": [{ "type": "text", "text": "验证通过，我来结束这张票。" }], "timestamp": 1796616010000 }],
+    ["00000638-0003-4000-8000-000000000003", { "type": "tool", "toolKey": "00000638-0004-4000-8000-000000000003", "toolName": "bash", "ended": true, "isError": true,
+      "args": { "command": "pf run decide wi_712 --done --expect verify@1 --why 验收全过" },
+      "output": "pf: DAEMON-409: 完成检查没过，缺 1 项\n- 缺 wrap_report：还没登记收尾，先执行 pf run wrap\n- 有 handoff:verdict\n- 有 file:artifacts/verify/report.md\n- 有 evidence:plan-light\n\n\nCommand exited with code 1" }],
+    ["00000638-0003-4000-8000-000000000004", { "role": "assistant", "content": [{ "type": "text", "text": "还差收尾，我先登记。" }], "timestamp": 1796616020000 }]
+  ]
+}

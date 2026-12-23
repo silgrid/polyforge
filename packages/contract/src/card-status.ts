@@ -1,12 +1,15 @@
 export type CardGroupValue = 'waiting' | 'running' | 'queued';
-export type CardStatusValue = 'awaiting_answer' | 'awaiting_analysis' | 'parked' | 'running' | 'wrapping' | 'paused' | 'queued';
+export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_analysis' | 'parked' | 'running' | 'butler_starting'
+  | 'wrapping' | 'paused' | 'queued';
 export type WorkItemDisplayStatus = CardStatusValue | 'draft' | 'awaiting_release' | 'ready' | 'done' | 'canceled' | 'failed';
 export const cardGroups = [
   { value: 'waiting', label: '等你处理' }, { value: 'running', label: '运行中' }, { value: 'queued', label: '排队中' },
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
 export const cardStatuses = [
-  { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'awaiting_analysis', label: '等你确认', group: 'waiting' },
+  { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'stuck', label: '停票等你', group: 'waiting' },
+  { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'awaiting_analysis', label: '等你确认', group: 'waiting' },
   { value: 'parked', label: '出错搁置', group: 'waiting' }, { value: 'running', label: '运行中', group: 'running' },
+  { value: 'butler_starting', label: '票管家启动中', group: 'running' },
   { value: 'wrapping', label: '收尾中', group: 'running' }, { value: 'paused', label: '已暂停', group: 'running' },
   { value: 'queued', label: '排队中', group: 'queued' },
 ] as const satisfies readonly { value: CardStatusValue; label: string; group: CardGroupValue }[];
@@ -18,6 +21,8 @@ export const workItemDisplayStatuses = [
 /** The AIHub statuses each display filter reads before the host filters the page by display status. */
 export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly string[]>> = {
   awaiting_answer: ['running', 'paused', 'wrapping'], paused: ['running', 'paused', 'wrapping'],
+  stuck: ['running', 'paused', 'parked', 'wrapping'], butler_down: ['running', 'paused', 'wrapping'],
+  butler_starting: ['running', 'paused', 'wrapping'],
   running: ['running', 'wrapping'], awaiting_analysis: ['needs_owner'], awaiting_release: ['needs_owner'],
   queued: ['ready'], ready: ['ready'], parked: ['parked', 'ready', 'running', 'paused'], wrapping: ['wrapping'], draft: ['draft'],
   done: ['done'], canceled: ['canceled'], failed: ['failed'],
@@ -28,6 +33,8 @@ export type LocalRunFacts = {
   status: 'active' | 'needs_owner' | 'done' | 'fail';
   awaiting: 'butler' | 'session' | 'tool' | 'owner' | null;
   returnedToDraft: boolean; claimed: boolean; ownerPaused: boolean;
+  /** The host parked the run after its butler twice made no progress. */
+  stuck?: boolean;
   parkWhy?: string; unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string;
   /** The ticket butler's process state on this host, with why it is down. */
   butler?: { state: string; reason?: string };
@@ -59,6 +66,8 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
       const reason = run.status === 'fail' ? (run.finishReason ?? run.failWhy ?? '运行失败') : run.finishReason;
       return { status: 'wrapping', group: 'running', ...(reason ? { reason } : {}) };
     }
+    // Before the question: the host asks its own after this park.
+    if (run.stuck) return { status: 'stuck', group: 'waiting' };
     if (facts.hasQuestion) return { status: 'awaiting_answer', group: 'waiting' };
     if (run.ownerPaused) return { status: 'paused', group: 'running' };
     const park = run.parkWhy && /^(engine|env): /.test(run.parkWhy) ? run.parkWhy : undefined;
@@ -70,7 +79,10 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
       return { status: 'awaiting_answer', group: 'waiting', ...(run.reworkWhy ? { reason: `返工次数已用完：${run.reworkWhy}` } : {}) };
     }
     if (run.status === 'active' && (run.butler?.state === 'stopped' || run.butler?.state === 'no-model')) {
-      return { status: 'parked', group: 'waiting', reason: `票管家没起来：${run.butler.reason ?? run.butler.state}`, retry: 'butler' };
+      return { status: 'butler_down', group: 'waiting', reason: run.butler.reason ?? run.butler.state, retry: 'butler' };
+    }
+    if (run.status === 'active' && (run.butler?.state === 'starting' || run.butler?.state === 'restarting')) {
+      return { status: 'butler_starting', group: 'running' };
     }
     if (run.status === 'active') return { status: 'running', group: 'running' };
   }

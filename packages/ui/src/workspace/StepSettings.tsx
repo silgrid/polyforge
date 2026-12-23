@@ -179,7 +179,7 @@ export function StepSettings({ client, models, read, step, readOnly, stepLabel, 
   client: StepClient; models?: StepModels;
   read: StepSettingsRead;
   step?: string;
-  /** A phone shows the settings without changing them, as the jobs panel's next-dispatch settings were. */
+  /** Shown without changing them: the 工单 page on a phone. */
   readOnly: boolean;
   /** A step's one label (ui/workitem's stepLabel), injected: ui-workspace cannot depend on ui-workitem. */
   stepLabel: (name: string) => string;

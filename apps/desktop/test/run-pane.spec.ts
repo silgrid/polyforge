@@ -1,12 +1,12 @@
-// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/kit/model-controls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
-// 运行态 on a desktop: the top bar's count of what waits for the owner, the running cards, the run detail beside the
-// panel (lane graph, step settings, rounds, the step agent, the log) and a filter per project. The fake host answers the butler and run routes (test/butler-fixture.mjs).
+// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunCards.tsx, packages/ui/src/execution/TicketConversation.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/useSessionPane.tsx, apps/desktop/test/run-world.ts, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/kit/model-controls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
+// 运行态 on a desktop: the top bar's count of what waits for the owner, the cards of the running tickets, which one's
+// conversation stands under them, a filter per project, and the detail of a card that has not run. The fake host answers
+// the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
+import { broadcast, cardOf, composer, conversation, longHistory, openPane as openWorld, pane, shot as themes, stepCell, stepFlyout, thread, tool, world } from './run-world.ts';
+import type { Ticket } from './run-world.ts';
 
-const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
-const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
-const flyout = (page: Page) => page.getByRole('dialog', { name: /^运行详情/ });
 const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] },
     { id: 'deepseek-flash', name: 'DeepSeek Flash', provider: 'deepseek', efforts: ['off'] }],
@@ -76,15 +76,15 @@ test('所有卡片宽度都是 180：桌面所有卡片一样宽且内容不溢�
   await shot(page, info, 'desktop-cards-180');
 });
 
-test('the running cards and a filter per project; the panel holds no butler of its own', async ({ page }, info) => {
+test('the running cards and a filter per project; the conversation under them stays', async ({ page }, info) => {
   await openPane(page);
   const cards = pane(page).getByRole('region', { name: '运行卡片' });
   const running = pane(page).getByRole('region', { name: '运行中' });
   const waiting = pane(page).getByRole('region', { name: '等你处理' });
   await expect(running.getByRole('button', { name: /^polyforge#473/ })).toBeVisible();
   await expect(running.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
-  await expect(waiting.locator('.run-group-count')).toHaveText('3 张');
-  await expect(running.locator('.run-group-count')).toHaveText('2 张');
+  await expect(waiting.getByRole('heading')).toHaveText('等你处理（3）');
+  await expect(running.getByRole('heading')).toHaveText('运行中（2）');
   await expect(cards.getByRole('region', { name: '排队中' })).toHaveCount(0);
   // The title badge is all three groups' rows, not only the ticket/task cards.
   await expect(pane(page).getByRole('tab', { name: /^运行态/ }).locator('.side-tab-count')).toHaveText('5');
@@ -98,129 +98,26 @@ test('the running cards and a filter per project; the panel holds no butler of i
 
   const tabs = cards.getByRole('group', { name: '按项目筛选' });
   await expect(tabs).toBeVisible({ timeout: 1500 });
-  const [head, projects] = await Promise.all([cards.locator('.run-cards-head').boundingBox(), tabs.boundingBox()]);
-  expect(projects!.x).toBeGreaterThan(head!.x + head!.width / 2);
-  expect(projects!.y).toBeLessThan((await cards.locator('.run-strip').first().boundingBox())!.y);
-  await expect(tabs.getByRole('button')).toHaveText(['polyforge3', 'sandbox']);
-  // Under the cards: no butler's status line, past sessions, model link or conversation.
-  await expect(pane(page).getByText(/管家运行中|没有可用模型|第 \d+ 个会话/)).toHaveCount(0);
-  await expect(pane(page).getByRole('button', { name: /去设置模型|历次会话|^手册$|^重启$/ })).toHaveCount(0);
-  await expect(pane(page).getByRole('textbox')).toHaveCount(0);
+  expect((await tabs.boundingBox())!.y).toBeLessThan((await cards.locator('.run-strip').first().boundingBox())!.y);
+  await expect(tabs.getByRole('button')).toHaveText(['全部 5', 'polyforge 4', 'sandbox 1']);
 
   // A project tab only filters the cards.
-  const all = cards.getByRole('button', { name: '全部卡片' });
+  const all = tabs.getByRole('button', { name: /^全部/ });
   await expect(all).toHaveAttribute('aria-pressed', 'true');
   await tabs.getByRole('button', { name: /^sandbox/ }).click();
   await expect(cards.getByRole('button', { name: /polyforge#/ })).toHaveCount(0);
+  await expect(conversation(page).getByRole('heading', { name: '管家底层接口' })).toBeVisible();
   await expect(cards.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
   await expect(all).toHaveAttribute('aria-pressed', 'false');
   await all.click();
   await expect(cards.getByRole('button', { name: /^polyforge#473/ })).toBeVisible();
 });
 
-test('a card opens the run detail on the panel\'s left: the lane graph, counts, step settings, rounds, the agent and the log', async ({ page }, info) => {
-  await openPane(page, { cards: [{ key: 'wi:default:wi_run473', wi: 'wi_run473', profile: 'default', workspace: '/fixture/work',
-    project: 'polyforge', slug: 'polyforge#473', status: 'running', group: 'running', goal: '车道改到本地',
-    step: 'verification', model: 'claude:claude-opus-5-5:high' }] });
-  const card = pane(page).getByRole('button', { name: /^polyforge#473/ });
-  await card.click();
-  await expect(card).toHaveAttribute('aria-pressed', 'true');
-  const detail = flyout(page);
-  await expect(detail).toBeVisible();
-  // Beside the panel, not over it.
-  const [box, side] = await Promise.all([detail.boundingBox(), pane(page).boundingBox()]);
-  expect.soft(box!.width).toBe(812);
-  expect(box!.x + box!.width).toBeLessThanOrEqual(side!.x);
-  await expect(detail.getByRole('list', { name: '决定台账' })).toContainText('3 个阻断问题');
-  await expect(detail.getByRole('list', { name: '决定台账' })).toContainText('review.md');
-  await expect(detail).toContainText('执行人 你 · 本机');
-  const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
-  await expect(steps).not.toContainText('review → build');
-  await expect(steps).toContainText('审查');
-  await steps.getByRole('tab', { name: /^构建/ }).click();
-  await expect(detail).toContainText('第 2 轮');
-  await steps.getByRole('tab', { name: /^验证/ }).click();
-
-  const settings = detail.getByRole('region', { name: '步骤设置' });
-  await expect(settings.getByRole('table')).toHaveCount(0);
-  await expect(settings.locator('[data-step]')).toHaveCount(1);
-  const verification = settings.locator('[data-step="verification"]');
-  await expect(verification).not.toHaveAttribute('aria-current', 'step');
-  await expect(verification).toContainText('GLM 5.3 · zai · 思考 中');
-  await expect(verification).toContainText('主机默认链');
-  await verification.locator('summary', { hasText: '下次模型' }).click();
-  await expect(verification.getByRole('button', { name: '选择 Harness' })).toHaveText('Pi');
-  await expect(verification.getByRole('button', { name: '选择模型' })).toHaveText('GLM 5.3');
-  await expect(verification.getByRole('button', { name: '选择 Effort' })).toHaveText('Effort 中');
-
-  // Harness → 模型 → Effort: a step's choice is saved with pf override at once.
-  await verification.getByRole('button', { name: '选择 Harness' }).click();
-  await page.getByRole('option', { name: 'Claude Code' }).click();
-  await verification.getByRole('button', { name: '选择模型' }).click();
-  await page.getByRole('option', { name: /Opus 5\.5/ }).click();
-  await expect(verification.getByRole('status')).toHaveText('已保存，下一次派发起生效');
-  await verification.getByRole('button', { name: '选择 Effort' }).click();
-  await page.getByRole('option', { name: '高' }).click();
-  await verification.getByRole('button', { name: '添加模型' }).click();
-  await shot(page, info, 'desktop-step-add');
-  await page.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
-  await page.keyboard.press('Enter');
-  await expect(verification).toContainText('回退 1');
-  await verification.getByRole('checkbox', { name: '跳过 验证' }).check();
-  const saved = (await writes(page)).filter(write => write.wi === 'wi_run473');
-  expect(saved.map(({ step, action, models }) => ({ step, action, models }))).toEqual([
-    { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5' }] },
-    { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }] },
-    { step: 'verification', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5', effort: 'high' }, { harness: 'pi', model: 'zai/glm-5.3' }] },
-    { step: 'verification', action: 'skip', models: undefined },
-  ]);
-  await verification.getByRole('button', { name: /^删除 GLM 5\.3/ }).click();
-  const confirm = page.getByRole('dialog', { name: '删除模型？' });
-  await expect(confirm).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(confirm).toHaveCount(0);
-  await expect(detail).toBeVisible();
-
-  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
-  const popover = page.locator('.run-step-popover:visible');
-  const record = popover.getByRole('region', { name: '步骤记录' });
-  // The record view is read-only: no composer, model or permission controls for a Step session.
-  await expect(record.getByLabel('消息', { exact: true })).toHaveCount(0);
-  await expect(record.getByRole('button', { name: /会话权限|选择模型|选择 Harness|发送/ })).toHaveCount(0);
-  await expect(record.locator('.session-state')).toHaveText('只读');
-  // While the Step runs, rows from its watch appear live; older rows page in as the panel's top comes near.
-  expect((await page.request.post('/__fixture/emit', { data: { id: 'step-review',
-    event: { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '新的步骤行' }] } } } })).ok()).toBe(true);
-  await expect(record.locator('.session-message')).toHaveText([/上一页的检查记录/, /正在写 syncFactory 的测试。/, /新的步骤行/]);
-  await shot(page, info, 'desktop-detail');
-  await page.keyboard.press('Escape');
-  await expect(popover).toBeHidden();
-
-
-  await detail.getByRole('button', { name: '关闭运行详情' }).click();
-  await expect(flyout(page)).toHaveCount(0);
-  await card.click();
-  await expect(flyout(page)).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(flyout(page)).toHaveCount(0);
-  await card.click();
-  await card.click();
-  await expect(flyout(page)).toHaveCount(0);
-
-  await page.setViewportSize({ width: 650, height: 980 });
-  await expect(pane(page)).toBeHidden();
-  await tool(page).click();
-  await card.click();
-  await expect(detail).toBeVisible();
-  const narrow = (await detail.boundingBox())!;
-  expect(narrow.x).toBeGreaterThanOrEqual(12);
-  expect(narrow.x + narrow.width).toBeLessThanOrEqual(650 - 12);
-});
-
 test('step model and effort menus keep a row of height and stay in the viewport', async ({ page }) => {
   await openPane(page);
-  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const review = flyout(page).getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
+  await cardOf(page, 'polyforge#473').click();
+  await stepCell(page, '审查').click();
+  const review = stepFlyout(page).getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
   await review.locator('summary', { hasText: '下次模型' }).click();
   const group = review.locator('.session-picker-group');
   await expect(group).toHaveCSS('display', 'flex');
@@ -250,16 +147,16 @@ test('a step model menu opened while the catalog loads moves to the roomier side
   }));
   await page.setViewportSize({ width: 1440, height: 500 });
   await openPane(page, true, 3, { pi: [], claude: models });
-  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
-  const detail = flyout(page);
-  const review = detail.getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
+  await cardOf(page, 'polyforge#473').click();
+  await stepCell(page, '审查').click();
+  const review = stepFlyout(page).getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
   await expect(review).toBeVisible();
   await review.locator('summary', { hasText: '下次模型' }).click();
-  await page.locator('.run-flyout').evaluate(element => {
-    element.style.height = '140px';
-    element.style.maxHeight = '140px';
+  await page.locator('.step-flyout-set').evaluate(element => {
+    element.closest('dialog')!.style.top = '0px';
+    (element as HTMLElement).style.maxHeight = '110px';
     const row = element.querySelector('[data-step="review"]')!;
-    element.scrollTop = row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - 35;
+    element.scrollTop = row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop + 5;
   });
   const picker = review.getByRole('button', { name: '选择模型' });
   const chip = (await picker.boundingBox())!;
@@ -282,7 +179,6 @@ test('a step model menu opened while the catalog loads moves to the roomier side
 test('a ticket waiting for its confirmation is a card like any other; its detail shows the brief, the review and the folded analysis, and one click submits it', async ({ page }, info) => {
   await openPane(page);
   const card = pane(page).getByRole('button', { name: /^polyforge#480/ });
-  await expect(card.locator('.run-card-tag')).toHaveText('工单');
   await expect(card).toContainText('删掉旧的任务页');
   await expect(card.locator('.run-card-brief')).toHaveCount(0);
   await expect(card).toContainText('等你确认');
@@ -342,9 +238,9 @@ test('面板按等你处理、运行中、排队中三组列出卡片和本组�
   const waiting = pane(page).getByRole('region', { name: '等你处理' });
   const running = pane(page).getByRole('region', { name: '运行中' });
   const queued = pane(page).getByRole('region', { name: '排队中' });
-  await expect(waiting.locator('.run-group-count')).toHaveText('1 张');
-  await expect(running.locator('.run-group-count')).toHaveText('1 张');
-  await expect(queued.locator('.run-group-count')).toHaveText('1 张');
+  await expect(waiting.getByRole('heading')).toHaveText('等你处理（1）');
+  await expect(running.getByRole('heading')).toHaveText('运行中（1）');
+  await expect(queued.getByRole('heading')).toHaveText('排队中（1）');
   await expect(waiting.getByRole('button', { name: /polyforge#475/ })).toContainText('等你回答');
   await expect(running.getByRole('button', { name: /polyforge#473/ })).toContainText('运行中');
   await expect(queued.getByRole('button', { name: /polyforge#476/ })).toContainText('排队中，等空位');
@@ -358,7 +254,7 @@ test('面板按等你处理、运行中、排队中三组列出卡片和本组�
   ], failures: [] } }));
   await pane(page).getByRole('button', { name: '刷新运行态', exact: true }).click();
   await expect(pane(page).getByRole('region', { name: '等你处理' })).toHaveCount(0);
-  await expect(pane(page).getByRole('region', { name: '运行中' }).locator('.run-group-count')).toHaveText('1 张');
+  await expect(pane(page).getByRole('region', { name: '运行中' }).getByRole('heading')).toHaveText('运行中（1）');
   await expect(pane(page).getByRole('region', { name: '排队中' }).getByRole('button', { name: /polyforge#476/ })).toContainText('正在开跑');
 });
 
@@ -382,7 +278,7 @@ test('顶栏的数字与面板分组一致：红数含没有卡片的提问，�
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('2');
   await expect(tool(page)).toHaveAccessibleDescription('1 个工单进行中，2 件待你处理');
   const waiting = pane(page).getByRole('region', { name: '等你处理' });
-  await expect(waiting.locator('.run-group-count')).toHaveText('2 张');
+  await expect(waiting.getByRole('heading')).toHaveText('等你处理（2）');
   await expect(waiting.locator('.run-card')).toHaveCount(2);
   await expect(waiting.getByText('这张票的问题')).toHaveCount(0);
   await expect(waiting.getByText('退回草稿的票的提问')).toBeVisible();
@@ -445,8 +341,151 @@ test('没有本机运行记录的出错搁置卡说明情况并可打开工单',
   await page.route('**/api/polyforge/runs/wi_far9?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_far9' } }));
   const butler = { rows: [{ cell: 'default', project: 'polyforge', pending: [] }], cards: [], analyses: [] };
   await openPane(page, butler, 1);
-  await pane(page).getByRole('button', { name: /polyforge#491/ }).click();
-  const detail = flyout(page);
+  const detail = conversation(page);
   await expect(detail.getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+});
+
+const alpha: Ticket = { wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' };
+const beta: Ticket = { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' };
+const gamma: Ticket = { wi: 'wi_c', slug: 'docs#700', goal: '安装说明分页', waiting: true };
+
+test('打了一半的字、光标、输入法和读到的位置：「等你处理」一组出现再消失都不变；停在最底下的继续停在最底下', async ({ page }) => {
+  await longHistory(page, 'butler-wi_a');
+  const state = world(alpha, beta, gamma);
+  let cards = state.cards.slice(0, 2);
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
+  await openWorld(page, state);
+  const waiting = pane(page).getByRole('region', { name: '等你处理' });
+  const show = async (count: number) => {
+    cards = state.cards.slice(0, count);
+    await broadcast(page);
+    await expect(waiting).toHaveCount(count - 2);
+  };
+  await cardOf(page, 'polyforge#500').click();
+  await composer(page).fill('打了一半');
+  const row = thread(page).getByText('第 21 条记录', { exact: true });
+  await row.evaluate(node => node.scrollIntoView({ block: 'center' }));
+  await composer(page).evaluate((box: HTMLTextAreaElement) => { box.focus(); box.setSelectionRange(2, 2); box.dataset.same = 'yes'; });
+  const top = async () => Math.round((await row.boundingBox())!.y);
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  const read = await top();
+  const kept = async (text: string, caret: number) => {
+    await expect(composer(page)).toBeFocused();
+    await expect(composer(page)).toHaveValue(text);
+    expect(await composer(page).evaluate((box: HTMLTextAreaElement) => [box.selectionStart, box.selectionEnd, box.dataset.same])).toEqual([caret, caret, 'yes']);
+    expect(Math.abs(await top() - read)).toBeLessThanOrEqual(1);
+  };
+  await kept('打了一半', 2);
+  await show(3);
+  await kept('打了一半', 2);
+  await show(2);
+  await kept('打了一半', 2);
+  // An input method at work: the group comes and goes under its unfinished word.
+  const input = await page.context().newCDPSession(page);
+  await input.send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 });
+  await composer(page).evaluate(box => box.addEventListener('compositionend', () => { (box as HTMLElement).dataset.ended = 'yes'; }));
+  await show(3);
+  await show(2);
+  await kept('打了ni一半', 4);
+  expect(await composer(page).evaluate(box => (box as HTMLElement).dataset.ended)).toBeUndefined();
+  await input.send('Input.insertText', { text: '你' });
+  await expect(composer(page)).toHaveValue('打了你一半');
+  // At the very end the last message stays the last one in sight.
+  await thread(page).evaluate(box => { box.scrollTop = box.scrollHeight; });
+  const left = () => thread(page).evaluate(box => Math.round(box.scrollHeight - box.scrollTop - box.clientHeight));
+  for (const count of [3, 2]) { await show(count); await expect.poll(left).toBeLessThanOrEqual(1); }
+});
+
+test('换到别的票再回来、关掉面板再打开：没发出的字还在，选中的票不变', async ({ page }) => {
+  await openWorld(page, world(alpha, beta));
+  await composer(page).fill('先别合并');
+  await cardOf(page, 'sandbox#600').click();
+  await expect(conversation(page).getByRole('heading', { name: '备份提醒' })).toBeVisible();
+  await expect(composer(page)).toHaveValue('');
+  await cardOf(page, 'polyforge#500').click();
+  await expect(composer(page)).toHaveValue('先别合并');
+  await cardOf(page, 'sandbox#600').click();
+  await composer(page).fill('那张');
+  await stepCell(page, '构建').click();
+  await expect(stepFlyout(page)).toBeVisible();
+  await tool(page).click();
+  await expect(pane(page)).toBeHidden();
+  await tool(page).click();
+  await expect(composer(page)).toHaveValue('那张');
+  await expect(stepFlyout(page)).toHaveCount(0);
+});
+
+test('默认选「等你处理」第一张在跑过的票，没有就选「运行中」第一张；没有票时写一句，没有按钮；空的一组连标题都没有', async ({ page }) => {
+  const confirm = { ...world({ wi: 'wi_z', slug: 'polyforge#1' }).cards[0]!, status: 'awaiting_analysis', group: 'waiting' };
+  await openWorld(page, { ...world(alpha, gamma), cards: [confirm, ...world(alpha, gamma).cards] });
+  await expect(conversation(page).getByRole('heading', { name: '安装说明分页' })).toBeVisible();
+  await expect(cardOf(page, 'docs#700')).toHaveAttribute('aria-pressed', 'true');
+  await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'false');
+  await openWorld(page, world(alpha, beta));
+  await expect(conversation(page).getByRole('heading', { name: '登录页修复' })).toBeVisible();
+  await expect(pane(page).getByText('等你处理')).toHaveCount(0);
+  await openWorld(page, { ...world(alpha), cards: [] });
+  const body = pane(page).getByRole('tabpanel');
+  await expect(body).toHaveText('现在没有在跑的票');
+  await expect(body.getByRole('button')).toHaveCount(0);
+  await themes(page, 'RUN_SHOTS', 'desktop-empty');
+});
+
+test('选过之后来了新卡片不跳；这张票没读到时还留着；它结束了才按默认重选；左右键在一排里移动', async ({ page }) => {
+  const state = world(alpha, beta, gamma);
+  let reply: { cards: unknown[]; failures: unknown[] } = { cards: state.cards.slice(0, 2), failures: [] };
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: reply }));
+  await openWorld(page, state);
+  const heading = (name: string) => conversation(page).getByRole('heading', { name });
+  await cardOf(page, 'sandbox#600').click();
+  await expect(heading('备份提醒')).toBeVisible();
+  reply = { cards: state.cards, failures: [] };
+  await broadcast(page);
+  await expect(cardOf(page, 'docs#700')).toBeVisible();
+  await expect(heading('备份提醒')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(cardOf(page, 'polyforge#500')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(cardOf(page, 'sandbox#600')).toBeFocused();
+  await expect(heading('备份提醒')).toBeVisible();
+  // The host could not read its project: that is no end.
+  await composer(page).fill('打了一半');
+  reply = { cards: [state.cards[0], state.cards[2]], failures: [{ profile: 'default', project: 'sandbox', reason: '读不到' }] };
+  await broadcast(page);
+  await expect(cardOf(page, 'sandbox#600')).toHaveCount(0);
+  await expect(composer(page)).toBeFocused();
+  await expect(composer(page)).toHaveValue('打了一半');
+  reply = { cards: [state.cards[0], state.cards[2]], failures: [] };
+  await broadcast(page);
+  await expect(heading('安装说明分页')).toBeVisible();
+  // A project without a card says so; the conversation is another project's and stays.
+  await pane(page).getByRole('button', { name: /^sandbox/ }).click();
+  await expect(pane(page).getByText('sandbox 没有在跑的票')).toBeVisible();
+  await expect(heading('安装说明分页')).toBeVisible();
+});
+
+test('从工单页按票号打开面板：直接选中那张票', async ({ page }) => {
+  const row = { id: 'wi_a', slug: 'polyforge#500', project: 'polyforge', profile: 'default', status: 'running', goal: '登录页修复', bundle_name: 'develop', updatedAt: '2026-12-23T10:00:00Z' };
+  await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')
+    ? { pairs: [{ profile: 'default', project: 'polyforge' }], items: [row] } : { item: { ...row, content: '# 登录页修复' } } }));
+  await openWorld(page, world(alpha, gamma));
+  await expect(conversation(page).getByRole('heading', { name: '安装说明分页' })).toBeVisible();
+  await tool(page).click();
+  await page.getByRole('button', { name: '工单入口', exact: true }).click();
+  await page.getByRole('region', { name: '工单列表', exact: true }).getByRole('button', { name: /#500/ }).click();
+  await page.getByRole('button', { name: '打开运行工单' }).click();
+  await expect(conversation(page).getByRole('heading', { name: '登录页修复' })).toBeVisible();
+  await expect(cardOf(page, 'polyforge#500')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('窄窗口：步骤浮框盖住一部分面板但不出界', async ({ page }) => {
+  await openWorld(page, world(alpha));
+  await page.setViewportSize({ width: 720, height: 900 });
+  if (!await pane(page).isVisible()) await tool(page).click();
+  await stepCell(page, '构建').click();
+  const box = (await stepFlyout(page).boundingBox())!;
+  expect(box.x).toBeGreaterThanOrEqual(12);
+  expect(box.width).toBeGreaterThanOrEqual(300);
+  expect(box.x + box.width).toBeLessThanOrEqual(720 - 12);
 });

@@ -5,23 +5,25 @@ import { useTopic } from '../kit/index.ts';
 import { RunView, type RunSnapshot, type RunViewProps } from './RunView.tsx';
 
 export type RunProps = RunViewProps;
-type Snapshot = RunSnapshot;
+type ReadRun = (hub: string, wi: string, signal: AbortSignal) => Promise<RunSnapshot | undefined>;
 
-export function LiveRun({ hub, wi, read, ...view }: Omit<RunViewProps, 'snapshot' | 'hub' | 'wi'> & {
-  hub: string; wi: string;
-  read: (hub: string, wi: string, signal: AbortSignal) => Promise<Snapshot | undefined>;
-}) {
-  const [state, setState] = useState<{ snapshot?: Snapshot }>();
+/** A ticket's run on this host, read again when it changes; a failed re-read keeps what was read, with the reason. */
+export function useRun(hub: string, wi: string, read: ReadRun): { known: boolean; snapshot?: RunSnapshot; error: string } {
+  const [state, setState] = useState<{ wi: string; snapshot?: RunSnapshot }>();
   const [error, report] = useState('');
-  const [known, setKnown] = useState(false);
   useTopic(topics.run(hub, wi), async signal => {
     try {
       const snapshot = await read(hub, wi, signal);
-      if (!signal.aborted) { setState(snapshot ? { snapshot } : undefined); setKnown(true); report(''); }
+      if (!signal.aborted) { setState({ wi, snapshot }); report(''); }
     } catch (reason) { if (!signal.aborted) report(errorText(reason)); }
   });
-  const snapshot = state?.snapshot;
-  if (!known || (snapshot && snapshot.run.wi !== wi)) return error ? <p role="alert">{error}</p> : <p role="status">正在读取运行详情…</p>;
+  const known = state?.wi === wi;
+  return { known, snapshot: known ? state.snapshot : undefined, error };
+}
+
+export function LiveRun({ hub, wi, read, ...view }: Omit<RunViewProps, 'snapshot' | 'hub' | 'wi'> & { hub: string; wi: string; read: ReadRun }) {
+  const { known, snapshot, error } = useRun(hub, wi, read);
+  if (!known) return error ? <p role="alert">{error}</p> : <p role="status">正在读取运行详情…</p>;
   // A failed re-read keeps the view, with what is typed in it, under the reason.
   return <>
     {error && <p role="alert">{error}</p>}

@@ -1,12 +1,12 @@
 export { LiveRun, useInboxRefresh, type RunProps } from './LivePanels.tsx';
-export { RunView, type RunSnapshot, type RunSettings, type RunSettingsHook, type RunSettingsTarget, type RunTicketButler, type RunViewProps } from './RunView.tsx';
+export { RunView, type RunSnapshot, type RunSettings, type RunSettingsHook, type RunSettingsTarget, type RunTicketButler, type ButlerSessionSlots, type RunViewProps } from './RunView.tsx';
 export * from './run-steps.ts';
 export { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 export { RunPane, useButlers, type ButlerRead, type RunPaneFocus } from './RunPane.tsx';
 export { useCards, groupRunCards, type CardsRead, type CardGroups, type WaitingLine, type CardProject } from './cards.ts';
-export { RunFlyout, cardKey, cardRef, type RunCard } from './RunFlyout.tsx';
 export { PrepDecision, ReleaseDecision } from './PrepReady.tsx';
 export { ButlerHandbook } from './ButlerHandbook.tsx';
 export { SettingsButler } from './SettingsButler.tsx';
-export { runClient } from './run-client.ts';
+export { StepFlyout, type StepFlyoutProps } from './StepFlyout.tsx';
+export { readRun } from './run-client.ts';
 export * from './butler-client.ts';

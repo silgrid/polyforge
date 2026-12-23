@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionContextMeter.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css, packages/ui/src/execution/StepFlyout.tsx, packages/ui/src/execution/step-flyout.css, packages/ui/src/execution/step-tool.ts
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
@@ -128,6 +128,29 @@ test('beforeComposer renders between the history and the composer, in record mod
   await page.goto(`${origin}/?session=step-1&record=1`);
   await expect(region.getByText('步骤会话')).toBeVisible();
   await expect(region.locator('.fixture-slot')).toHaveCount(0);
+});
+
+test('transcriptEnd scrolls with the messages after the last one: a reader at the bottom follows it, one higher up stays', async ({ page }) => {
+  const rows = Array.from({ length: 24 }, (_, n) => ({ role: n % 2 ? 'assistant' : 'user', content: [{ type: 'text', text: `第 ${n} 条\n第二行` }] }));
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: rows, entryIds: rows.map((_, n) => `row-${n}`), oldestEntryId: 'row-0', hasMore: false } } }));
+  await page.goto(origin);
+  const thread = panel(page).getByRole('region', { name: '会话历史' });
+  await expect(thread.getByText('第 23 条')).toBeInViewport();
+  const slot = thread.locator('.fixture-end');
+  await expect(slot).toHaveCount(0);
+  const toggle = page.getByRole('button', { name: '切换末尾插槽' });
+  await toggle.click();
+  await expect(slot).toBeInViewport({ ratio: 1 });
+  expect((await slot.boundingBox())!.y).toBeGreaterThan((await thread.getByText('第 23 条').boundingBox())!.y);
+  await toggle.click();
+  await expect(slot).toHaveCount(0);
+  await thread.evaluate(el => { el.scrollTop = 200; });
+  const reading = await thread.evaluate(el => el.scrollTop);
+  await toggle.click();
+  await expect(slot).toHaveCount(1);
+  expect(await thread.evaluate(el => el.scrollTop)).toBe(reading);
+  await expect(slot).not.toBeInViewport();
 });
 
 test('the background popover closes on Esc from its trigger without reaching the enclosing page', async ({ page, request }) => {
@@ -332,4 +355,132 @@ test('record mode hides sub-agent detail and worktree interactions', async ({ pa
   await expect(worktree).toBeVisible();
   await expect(worktree.getByRole('button', { name: '移除 worktree' })).toHaveCount(0);
   expect((await trace()).filter(entry => /\/worktree$/.test(entry.pathname ?? ''))).toEqual([]);
+});
+
+const step = (page: Page, name: string) => page.getByRole('complementary', { name: '面板' }).getByRole('button', { name, exact: true });
+const flyout = (page: Page) => page.getByRole('dialog');
+const facts = (page: Page) => flyout(page).locator('.step-flyout-facts > span').first();
+async function openFlyoutPage(page: Page, query = '') {
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { sessions: ['step-build-1', 'step-build-2', 'step-verify-1']
+    .map(id => ({ id, name: `会话 ${id}`, kind: 'step', harness: 'pi' })) } })).ok()).toBe(true);
+  await page.route(/\/api\/sessions\/step-[a-z]+-\d(?:\/context)?\?/, route => {
+    const id = /step-[a-z]+-\d/.exec(route.request().url())![0];
+    const messages = [{ role: 'user', content: [{ type: 'text', text: '按票里的方案做。' }] },
+      { type: 'tool', toolKey: '00000638-0005-4000-8000-000000000001', toolName: 'bash', ended: true, isError: false, args: { command: 'npm run test:unit' }, output: 'ok' },
+      { role: 'assistant', content: [{ type: 'text', text: `会话 ${id}：测试按预期失败，开始改实现。` }] }];
+    return route.fulfill({ json: { sessionId: id, context: { messages, entryIds: ['a', 'b', 'c'], oldestEntryId: 'a', hasMore: false } } });
+  });
+  await page.goto(`${origin}/?flyout=1${query}`);
+}
+
+test('步骤浮框：一步的事实、下次模型和会话；Esc 和 ✕ 关掉并把焦点还给那一格；换一步换内容', async ({ page }) => {
+  await openFlyoutPage(page, '&waiting=verify');
+  await step(page, '构建').click();
+  await expect(flyout(page)).toHaveAccessibleName('构建 · 第 1 轮');
+  await expect(flyout(page).locator('header')).toContainText('只读');
+  await expect(facts(page)).toHaveText('完成 · 用时 18 分钟 · 最多 180 分钟 · 00:02 开始');
+  await expect(flyout(page).getByText(/^实际模型/)).toContainText('Opus 5.5');
+  await expect(flyout(page).getByRole('group', { name: '看哪一轮' })).toHaveCount(0);
+  await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
+  await expect(flyout(page).getByText(/决定台账|整票决定|历次会话/)).toHaveCount(0);
+  await expect(flyout(page).getByRole('button', { name: '关闭步骤浮框' })).toBeFocused();
+  // Beside the panel, which stays usable: another step shows in the same flyout.
+  const [box, side] = [(await flyout(page).boundingBox())!, (await page.getByRole('complementary', { name: '面板' }).boundingBox())!];
+  expect(Math.round(side.x - box.x - box.width)).toBe(12);
+  expect(Math.round(box.width)).toBe(580);
+  await step(page, '验证').click();
+  await expect(flyout(page)).toHaveAccessibleName('验证 · 第 1 轮');
+  await expect(facts(page)).toHaveText('停下等你 · 用时 22 分钟 · 最多 150 分钟 · 00:23 开始');
+  await flyout(page).getByRole('button', { name: '关闭步骤浮框' }).click();
+  await expect(flyout(page)).toHaveCount(0);
+  await expect(step(page, '验证')).toBeFocused();
+  await step(page, '构建').click();
+  await page.keyboard.press('Escape');
+  await expect(flyout(page)).toHaveCount(0);
+  await expect(step(page, '构建')).toBeFocused();
+});
+
+test('步骤浮框：退回过的步骤能换看第几轮，还没重跑的一轮没有会话', async ({ page }) => {
+  await openFlyoutPage(page, '&back=1');
+  await step(page, '构建').click();
+  await expect(flyout(page)).toHaveAccessibleName('构建 · 第 2 轮');
+  await expect(facts(page)).toHaveText('运行中 · 用时 12 分钟 · 最多 180 分钟 · 00:47 开始');
+  const rounds = flyout(page).getByRole('group', { name: '看哪一轮' });
+  await expect(rounds.getByRole('button', { name: '第 2 轮' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(flyout(page).getByText('会话 step-build-2')).toBeVisible();
+  await rounds.getByRole('button', { name: '第 1 轮' }).click();
+  await expect(flyout(page)).toHaveAccessibleName('构建 · 第 1 轮');
+  await expect(facts(page)).toHaveText('已结束');
+  await expect(flyout(page).getByText(/^实际模型/)).toContainText('Opus 5.5');
+  await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
+  await expect(flyout(page).getByText('会话 step-build-2')).toHaveCount(0);
+  // Verified before the rework: its next round has not started, the one before can be read.
+  await step(page, '验证').click();
+  await expect(flyout(page)).toHaveAccessibleName('验证 · 第 2 轮');
+  await expect(facts(page)).toHaveText('还没开始 · 最多 150 分钟');
+  await expect(flyout(page).getByText('这一轮还没开始，没有会话。')).toBeVisible();
+  await rounds.getByRole('button', { name: '第 1 轮' }).click();
+  await expect(flyout(page).getByText('会话 step-verify-1')).toBeVisible();
+  // Never started: no round in the title and none to choose.
+  await step(page, '审查').click();
+  await expect(flyout(page)).toHaveAccessibleName('审查');
+  await expect(flyout(page).getByText('这一步还没开始，没有会话。')).toBeVisible();
+  await expect(rounds).toHaveCount(0);
+});
+
+test('步骤浮框：下次模型能改；程序执行的步骤写结果，没有模型', async ({ page }) => {
+  await openFlyoutPage(page);
+  await step(page, '构建').click();
+  await flyout(page).locator('summary', { hasText: '下次模型' }).click();
+  await expect(flyout(page).getByText('改了从下一次派发起生效')).toBeVisible();
+  // Esc in a menu of the settings closes that menu alone.
+  await flyout(page).locator('.step-flyout-set .session-chip').first().click();
+  await expect(flyout(page).getByRole('listbox')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(flyout(page).getByRole('listbox')).toHaveCount(0);
+  await expect(flyout(page)).toBeVisible();
+  await flyout(page).getByRole('checkbox', { name: '跳过 构建' }).click();
+  await expect(page.getByLabel('已保存')).toHaveText('build:skip');
+  await step(page, '同步').click();
+  await expect(flyout(page)).toHaveAccessibleName('同步 · 第 1 轮');
+  await expect(flyout(page).getByText('不用模型，由程序执行')).toBeVisible();
+  await expect(flyout(page).getByText(/^实际模型/)).toHaveCount(0);
+  await expect(flyout(page).getByRole('region', { name: '同步的结果' })).toContainText('polyforge 已是最新，没有冲突。 8c07d5e');
+  await expect(flyout(page).locator('summary')).toHaveCount(0);
+  await step(page, '发布 PR').click();
+  await expect(facts(page)).toHaveText('已跳过 · 未设上限');
+  await expect(flyout(page).getByText('这一步跳过了，没有结果。')).toBeVisible();
+});
+
+test('步骤浮框在手机上占满屏，后面的页面点不到，按钮高 44 px', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await openFlyoutPage(page, '&back=1');
+  await step(page, '构建').click();
+  await expect(flyout(page).getByText('会话 step-build-2')).toBeVisible();
+  expect(await flyout(page).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 800 });
+  expect(await flyout(page).evaluate(el => el.matches(':modal'))).toBe(true);
+  await flyout(page).locator('summary', { hasText: '下次模型' }).click();
+  const sizes = await flyout(page).locator('header button, .step-flyout-facts button, summary, .step-flyout-set button').evaluateAll(list =>
+    list.filter(el => el.checkVisibility()).map(el => [el.textContent, el.getBoundingClientRect().height] as const));
+  expect(sizes.length).toBeGreaterThan(5);
+  expect(sizes.filter(([, height]) => height < 43.5)).toEqual([]);
+  await page.keyboard.press('Escape');
+  await expect(flyout(page)).toHaveCount(0);
+  await expect(step(page, '构建')).toBeFocused();
+});
+
+test('步骤浮框截图', async ({ page }) => {
+  test.skip(!process.env.CHECK_SHOTS, 'only with CHECK_SHOTS=<dir>');
+  for (const theme of ['mist', 'light', 'dark']) for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 800 });
+    await openFlyoutPage(page, `&back=1&theme=${theme}`);
+    await step(page, '构建').click();
+    await expect(flyout(page).getByText('会话 step-build-2')).toBeVisible();
+    await page.screenshot({ path: `${process.env.CHECK_SHOTS}/step-flyout-${width}-${theme}.png` });
+    await flyout(page).locator('summary', { hasText: '下次模型' }).click();
+    await page.screenshot({ path: `${process.env.CHECK_SHOTS}/step-flyout-settings-${width}-${theme}.png` });
+    await openFlyoutPage(page, `&theme=${theme}`);
+    await step(page, '同步').click();
+    await page.screenshot({ path: `${process.env.CHECK_SHOTS}/step-flyout-program-${width}-${theme}.png` });
+  }
 });
