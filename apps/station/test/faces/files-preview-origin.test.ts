@@ -208,25 +208,26 @@ test('the preview origin\'s login is its host origin\'s cookie; refusals are pag
 });
 
 test('preview origin error pages link back to the host origin', T, async t => {
-  const { port, cookie, at, workspace } = await station(t);
-  const page = '/preview/5173/';
-  const anonymous = await send(port, 'GET', page, { host: previewHost });
+  const { port, at, workspace } = await station(t);
+  const anonymous = await send(port, 'GET', '/preview/5173/', { host: previewHost });
   assert.equal(anonymous.status, 401);
   assert.match(anonymous.text, new RegExp(`href="${primary}/app/"`));
   assert.doesNotMatch(anonymous.text, /href="\/app\/"/);
-  const dev = await upstream(t, join(workspace, 'demo', 'app'));
   const closedPort = await freePort();
   const closed = await at(`/preview/${closedPort}/`);
   assert.equal(closed.status, 404);
   assert.match(closed.text, new RegExp(`href="${primary}/app/"`));
   assert.doesNotMatch(closed.text, /href="\/app\/"/);
-  // A logged-in preview-origin request keeps the host origin on the 404 of an open port too.
-  const idle = await at(`/preview/${dev}/`, { 'sec-fetch-site': 'same-origin' });
-  assert.equal(idle.status, 200);
-  const unknown = await at('/preview/5174/');
-  assert.equal(unknown.status, 404);
-  assert.match(unknown.text, new RegExp(`href="${primary}/app/"`));
-  assert.equal((await send(port, 'GET', page, { host: previewHost, cookie })).status, 200);
+  const broken = createServer(socket => socket.destroy());
+  broken.listen(0, '127.0.0.1');
+  await once(broken, 'listening');
+  t.after(() => new Promise<void>(resolve => broken.close(() => resolve())));
+  const brokenPort = (broken.address() as AddressInfo).port;
+  await listener(brokenPort, workspace, ['broken']);
+  const unreachable = await at(`/preview/${brokenPort}/`);
+  assert.equal(unreachable.status, 502);
+  assert.match(unreachable.text, new RegExp(`href="${primary}/app/"`));
+  assert.doesNotMatch(unreachable.text, /href="\/app\/"/);
 });
 
 test('framing: only a dev page the frame page holds (same origin) loses the dev server\'s refusal, and may sit under the host page alone', T, async t => {
