@@ -271,21 +271,15 @@
 .work-create-chat-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .work-create-chat-choices > p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
-/* 待人回答: the answer box spans the callout; the two actions sit on one row. */
+/* 等你确认: what the ticket is about, its review, then the actions on one row. */
 .work-row-brief, .work-prep-brief { display: grid; gap: 2px; overflow-wrap: anywhere; }
 .work-row-brief { margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .work-row-brief b { font-weight: var(--pf-ui-medium, 500); color: inherit; }
 .work-prep-decision { display: grid; gap: 8px; }
-.work-prep-decision textarea { width: 100%; box-sizing: border-box; font: inherit; resize: vertical; }
+.work-prep-review { display: grid; gap: 4px; min-width: 0; }
+.work-prep-review-text { max-height: 320px; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
 .work-prep-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.work-prep-accept { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.work-prep-actions > :is(.work-prep-ready-error, .work-prep-ready-original) { order: 1; flex-basis: 100%; }
+.work-prep-actions > :is(.work-prep-ready-error, .work-prep-ready-original, .work-create-chat-note, .work-create-chat-choices) { order: 1; flex-basis: 100%; }
 .work-prep-ready-original { margin: 4px 0 0; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.work-prep-approve { display: flex; align-items: center; gap: 6px; }
-.work-prep-lane { display: flex; align-items: center; gap: 8px; }
-.work-prep-lane select { min-width: 12em; }
-/* 问人清单: each question with the trigger it names. */
-.work-prep-asks { margin: 0; padding-left: 1.4em; display: grid; gap: 4px; }
-.work-prep-trigger { margin-right: 6px; color: var(--amber); }
 .work-flag { color: var(--amber); background: var(--amber-bg); }
 .work-blocker-parked strong { margin-right: 6px; }

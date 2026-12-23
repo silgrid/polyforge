@@ -3,18 +3,17 @@ import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
 import type { CardRow, TaskRow, WorkRow } from '@polyforge/contract';
 import { HostError, hostJson, dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
-import { SafeSessionMarkdown } from '@polyforge/ui/kit/components';
+import { SafeSessionMarkdown, toast } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import { PrepDecision } from './PrepReady.tsx';
-import type { PrepLanes } from './PrepReady.tsx';
 import { runClient } from './run-client.ts';
 import { LiveRun } from './LivePanels.tsx';
 import type { ButlerPending } from './butler-client.ts';
 import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
 import type { AskJump, WorkLabels } from './ButlerAsk.tsx';
 
-/** A ticket card (an analysis is a ticket in `awaiting_analysis`) or a running background task. */
+/** A ticket card (one in `awaiting_analysis` waits for its confirmation) or a running background task. */
 export type RunCard = { kind: 'ticket'; row: CardRow } | { kind: 'task'; row: CardRow };
 export const cardKey = (card: RunCard) => card.row.key;
 export const cardRef = (card: RunCard) => card.kind === 'task' ? card.row.taskId ?? card.row.key
@@ -40,8 +39,7 @@ function JobDetail({ row, phone, catalogs, renderStep, labels, asks, onAskJump, 
   }, [runs]);
   return <LiveRun hub={row.profile} wi={row.wi ?? ''} project={project} read={read} renderStep={renderStep} labels={labels} catalogs={catalogs}
     phone={phone} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler}
-    takingOver={row.waiting}
-    absent={row.status === 'analyzing' ? '正在分析，还没有开始运行。' : undefined} />;
+    takingOver={row.waiting} />;
 }
 
 function TaskDetail({ row, catalogs, onOpenTask, labels }: {
@@ -99,9 +97,9 @@ export function analysisSection(content: string | undefined): string | undefined
   return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim() || undefined;
 }
 
-/** A work item whose analysis waits for the owner: the conclusion and the existing preparation decision (放行 or 回答). */
-function AnalysisDetail({ card, onDecided, onOpenWorkItem, lanes }: {
-  card: CardRow; onDecided: () => void; onOpenWorkItem?: (wi: string) => void; lanes?: PrepLanes;
+/** A work item waiting for its confirmation: the decision, then its analysis folded. */
+function AnalysisDetail({ card, onDecided, onOpenWorkItem }: {
+  card: CardRow; onDecided: () => void; onOpenWorkItem?: (wi: string) => void;
 }) {
   const [read, setRead] = useState<{ value?: WorkRow; error?: string }>();
   const wi = card.wi ?? card.key;
@@ -115,14 +113,17 @@ function AnalysisDetail({ card, onDecided, onOpenWorkItem, lanes }: {
   }, [wi, card.profile, card.workspace]);
   const item = read?.value;
   const conclusion = analysisSection(item?.content);
+  const cardLine = card.slug ?? wi;
   return <>
-    <p className="run-muted">{[item?.project ?? card.project, '分析已完成，等你确认'].join(' · ')}</p>
-    {!read ? <p className="run-muted" role="status">正在读取分析…</p>
-      : !item ? <p className="run-error" role="alert">无法读取分析：{read.error}</p>
+    <p className="run-muted">{[item?.project ?? card.project, '等你确认'].join(' · ')}</p>
+    {!read ? <p className="run-muted" role="status">正在读取工单…</p>
+      : !item ? <p className="run-error" role="alert">无法读取工单：{read.error}</p>
       : <>
-        <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={card.workspace} aiStarted={item.approval === true} onDecided={onDecided}
-          suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={lanes}
-          brief={item.brief} title={item.goal || item.slug || item.id} />
+        <PrepDecision item={item} workspace={card.workspace} onDecided={({ state, reason }) => {
+          // A ready ticket has no card, so this detail closes with it: the toast keeps the reason.
+          if (state === 'after_ready') toast(`${cardLine} 已就绪，还没跑起来：${reason}。可到工单页点「开跑」重试。`, { tone: 'error', durationMs: 12_000 });
+          if (state === 'after_ready' || state === 'accepted') onDecided();
+        }} />
         <details className="run-section run-analysis-fold">
           <summary>分析结论</summary>
           {conclusion ? <div className="run-analysis"><SafeSessionMarkdown text={conclusion} /></div> : <p className="run-muted">正文里没有「分析」一节。</p>}
@@ -136,9 +137,9 @@ function AnalysisDetail({ card, onDecided, onOpenWorkItem, lanes }: {
  * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
  * Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAskJump, useSettings, ticketButler, renderStep, lanes }: {
+export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAskJump, useSettings, ticketButler, renderStep }: {
   card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
-  /** An analysis card was decided: the cards are read again. */
+  /** A waiting card was decided: the cards are read again. */
   onDecided: () => void;
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
   /** The work-item display vocabulary, injected by the shell; see WorkLabels. */
@@ -149,8 +150,6 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
   /** The per-step dispatch settings hook (ui/workspace's StepSettings), injected: see JobDetail. */
   useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
-  /** The lanes a person may bind to an analysed work item filed without one: see PrepDecision. */
-  lanes?: PrepLanes;
   /** Renders a Step session by id in the app's record-mode SessionPanel: see RunView. */
   renderStep: (session: string) => ReactNode;
 }) {
@@ -191,7 +190,7 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
   const canOpenWorkItem = ticket && Boolean(onOpenWorkItem && card.row.wi);
   const openWorkItem = () => { if (onOpenWorkItem && card.row.wi) onOpenWorkItem(card.row.wi); };
   const fill = ticket && Boolean(ticketButler);
-  return <div ref={box} className="run-flyout" role="dialog" aria-label={`${analysis ? '分析详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
+  return <div ref={box} className="run-flyout" role="dialog" aria-label={`${analysis ? '确认详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
     data-phone={phone || undefined} data-fill={fill || undefined} style={place}
     onKeyDown={event => { if (event.key === 'Escape' && !(event.target instanceof Element && event.target.closest('dialog'))) { event.stopPropagation(); onClose(); } }}>
     <header className="run-flyout-head">
@@ -208,7 +207,7 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
     {card.row.reason && <p className="run-muted run-flyout-reason">{card.row.reason}</p>}
     {ticket ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} renderStep={renderStep}
       labels={labels} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler} />
-      : analysis ? <AnalysisDetail key={key} card={card.row} lanes={lanes} onOpenWorkItem={onOpenWorkItem}
+      : analysis ? <AnalysisDetail key={key} card={card.row} onOpenWorkItem={onOpenWorkItem}
         onDecided={() => { onDecided(); onClose(); }} />
       : <TaskDetail row={card.row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />}
     {canOpenWorkItem && phone && <div className="run-actions run-flyout-actions">

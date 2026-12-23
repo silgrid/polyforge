@@ -44,13 +44,13 @@ export function butlerDefaults() {
         { id: 'merge', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:deepseek/deepseek-flash:off'], source: 'project' },
       ] },
     },
-    // Work items whose analysis waits for the owner (needs_owner), listed through the workspace that maps them.
+    // Work items waiting for their confirmation (needs_owner), listed through the workspace that maps them.
     analyses: [
       { id: 'wi_ana480', slug: 'polyforge#480', project: 'polyforge', profile: 'default', status: 'needs_owner', bundle_name: 'develop',
         goal: '删掉旧的任务页', source: 'human',
         brief: { what: '删掉旧的任务页', why: '任务页并入了运行态', after: '界面只剩一套入口' },
         content: '# 删掉旧的任务页\n\n## 分析\n\n- 改 3 个文件，只动页面。\n- 建议：任务页的分析卡片挪进运行态。\n\n## 验收\n\n- 页面里没有旧入口。',
-        prepAsks: [{ trigger: '改变产品行为', text: '旧入口直接删，不留跳转？推荐：直接删。' }] },
+        review: { verdict: 'pass', text: '结论：通过\n\n审查方式：子代理\n\n- 旧入口直接删，不留跳转。' } },
     ],
     handbook: { memory: { text: '# polyforge 项目手册\n发版前先过集成批次。', updatedAt: minutes(-120) },
       ticketMemory: { text: '# polyforge 票管家项目手册\n清理台账前先确认。', updatedAt: minutes(-90) },
@@ -119,7 +119,7 @@ export function createButler(options, sessions) {
   };
   function route(response, method, pathname, searchParams, input) {
     if (pathname === '/api/polyforge/cards' && method === 'GET') {
-      const analysisCards = (state.analyses ?? []).filter(row => row.status === 'needs_owner' && !row.version && (row.bundle_name || row.suggestLane))
+      const analysisCards = (state.analyses ?? []).filter(row => row.status === 'needs_owner' && !row.version && row.bundle_name)
         .map(row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
           ...(row.slug ? { slug: row.slug } : {}), ...(row.goal ? { goal: row.goal } : {}), status: 'awaiting_analysis', group: 'waiting' }));
       const seen = new Set(state.cards.map(card => card.key));
@@ -167,7 +167,7 @@ export function createButler(options, sessions) {
       return send(response, { ok: true, result: { changed: true, posture: dispatch.posture, published: true, step } });
     }
     if (pathname === '/api/polyforge/work-items' && method === 'GET' && searchParams.get('status') === 'needs_owner') {
-      return send(response, { pairs: [], items: state.analyses.filter(row => row.status === 'needs_owner').map(({ content, prepAsks, ...row }) => row) });
+      return send(response, { pairs: [], items: state.analyses.filter(row => row.status === 'needs_owner').map(({ content, ...row }) => row) });
     }
     const analysis = /^\/api\/polyforge\/work-items\/([^/]+)$/.exec(pathname)?.[1];
     const analyzed = analysis && state.analyses.find(row => row.id === decodeURIComponent(analysis));
@@ -175,9 +175,10 @@ export function createButler(options, sessions) {
     if (pathname === '/api/polyforge/prep' && method === 'POST') {
       writes.push({ prep: input });
       const row = state.analyses.find(item => item.id === input?.wi);
-      if (!row) return send(response, { ok: false, outcome: 'refused', error: '工单不在等人回答。' }, 409);
-      row.status = input.action === 'confirm' ? 'ready' : 'draft';
-      return send(response, { ok: true, action: input.action });
+      if (!row) return send(response, { ok: false, outcome: 'refused', stage: 'before_ready', error: '工单不在等你确认。' }, 409);
+      row.status = 'ready';
+      if (state.prepRefusal) return send(response, { ok: false, outcome: 'refused', stage: 'after_ready', error: state.prepRefusal }, 409);
+      return send(response, { ok: true, action: input.action, state: 'claimed' });
     }
     if (!pathname.startsWith('/api/butler')) return false;
     if (state.refuse) return send(response, { error: state.refuse }, 503);

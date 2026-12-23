@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ComponentProps } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PageTransport } from '@polyforge/ui/kit/requests';
 import { RunPane, useButlers, useCards } from '@polyforge/ui/execution';
@@ -8,7 +8,7 @@ import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
 import { SessionPanel } from '@polyforge/ui/session/pane';
 import { PrepDecision, ReleaseDecision } from '@polyforge/ui/execution';
 import { availableLanes, projectSettings } from '../src/renderer/lanes.ts';
-import type { Connection, Session as ContractSession, WorkRow } from '@polyforge/contract';
+import type { Connection, Session as ContractSession } from '@polyforge/contract';
 import { useDispatchModels, useJobRunSettings, WorkExecution } from '../src/renderer/pages/work-execution.tsx';
 import { ToastHost } from '@polyforge/ui/kit/components';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
@@ -36,14 +36,11 @@ const scoped = new URLSearchParams(location.search).get('scope') ?? '/workspace/
 const scope = { workspace: scoped === 'none' ? undefined : scoped };
 
 // The 运行态 pane on its own, connected through the browser transport, with the work page's focus wired the way App does.
-// The decisions App injects into the work page: ui/execution's parts over this host's lanes.
-const decide = (item: WorkRow, workspace: string | undefined, onDecided: () => void) => item.version
-  ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} />
-  : item.bundle || item.suggestLane
-    ? <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true}
-      onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes}
-      brief={item.brief} title={item.goal || item.slug || item.id} />
-    : undefined;
+// The decisions App injects into the work page: ui/execution's parts.
+const decide: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
+  ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
+  : item.status === 'needs_owner'
+    ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} /> : undefined;
 
 function PaneFixture({ transport, connection }: { transport: ReturnType<typeof workstationTransport>; connection: Connection }) {
   const connectionKey = connection.key;
@@ -86,6 +83,10 @@ function Fixture() {
   const query = new URLSearchParams(location.search);
   const [view, setView] = useState(query.get('view') === 'memory' ? 'memory' : 'work');
   const [opened, setOpened] = useState('');
+  // The shell's workspace signal, moved by the test as a change on the host would: the page reads its scope and list again.
+  const [revision, setRevision] = useState(0);
+  // The session 「在会话里建」 or 「在会话里聊」 asked for, the way App's newSession gets it.
+  const [session, setSession] = useState('');
   // What a 「反馈」 of the page asked the dialog for, the way App's FeedbackProvider is asked.
   const [feedback, setFeedback] = useState('');
   return <FeedbackContext.Provider value={seed => setFeedback(JSON.stringify(seed))}>
@@ -100,17 +101,20 @@ function Fixture() {
         {/* The shell's session list: a session row is how the sidebar leaves these pages (no 「返回会话」, owner 2026-12-02). */}
         <button className="shell-button" type="button" aria-current={view === 'session' ? 'page' : undefined}
           onClick={() => setView('session')}>当前会话</button>
+        <button className="shell-visually-hidden" type="button" onClick={() => setRevision(value => value + 1)}>主机有变化</button>
       </nav>
     </div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center">
       {view === 'work' && <WorkItemsView onOpenRunning={setOpened} blocked={query.get('blocked') ?? undefined} scope={scope}
-        connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} decide={decide} lanes={availableLanes} projectSettings={projectSettings} />}
+        connectionAction={{ label: '设置 Polyforge', run: () => setOpened('settings') }} decide={decide} lanes={availableLanes} projectSettings={projectSettings}
+        workspaceRevision={revision} onFileInSession={(cwd, draft) => setSession(JSON.stringify([cwd, draft]))} />}
       {view === 'memory' && <MemoryView icon={Icon} target="当前会话" scope={scope} sessionWorkspace={scope.workspace}
         onToggleReference={() => undefined} />}
       {view === 'session' && <h1>会话</h1>}
     </div></div>
     <output className="shell-visually-hidden" aria-label="打开的运行工单">{opened}</output>
+    <output className="shell-visually-hidden" aria-label="新会话">{session}</output>
     <output className="shell-visually-hidden" aria-label="反馈">{feedback}</output>
     <ToastHost />
   </div></FeedbackContext.Provider>;
