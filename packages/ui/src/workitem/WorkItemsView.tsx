@@ -512,7 +512,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const phone = usePhone();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
-  /** The opened work item's row: a list read again, or one that no longer lists it, leaves the detail open. */
+  /** The opened work item's row, kept so the detail stays open when a new list read omits it. */
   const [linked, setLinked] = useState<WorkRow>();
   const [creating, setCreating] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
