@@ -33,6 +33,7 @@ const missing: [name: string, problem: RegExp, over: Partial<Ticket>][] = [
   ['验收的命令', /AC1 没有写命令和预期/, { content: body({ acceptance: '- AC1 能跑 (expect: 退出码 0)' }) }],
   ['验收的预期', /AC1 没有写命令和预期/, { content: body({ acceptance: '- AC1 能跑 (proof: `npm test`)' }) }],
   ['改动范围', /没有「### 1. 改动范围」/, { content: body().replace('### 1. 改动范围', '### 改动') }],
+  ['估算', /缺「估算：/, { content: body({ scope: without('估算') }) }],
   ['涉及路径', /缺「涉及路径：/, { content: body({ scope: without('涉及路径') }) }],
   ['组件', /缺「组件：/, { content: body({ scope: without('组件') }) }],
   ['底层', /缺「底层：/, { content: body({ scope: without('底层') }) }],
