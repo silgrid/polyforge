@@ -96,7 +96,8 @@ after(() => {
 
 /** One workspace a whose fixture-cell maps polyforge, unless pairs names the scope; b is a second registered workspace. */
 async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a: string, b: string) => Pair[]; unreadable?: boolean;
-  listTimeoutMs?: number; jobsShareMs?: number; facts?: LocalCardFacts | ((profile: string) => LocalCardFacts) } = {}) {
+  listTimeoutMs?: number; jobsShareMs?: number; facts?: LocalCardFacts | ((profile: string) => LocalCardFacts);
+  retryClaimed?: (profile: string, wi: string) => unknown } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-work-items-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -111,7 +112,7 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const pf: Pf = options.missing ? offlinePf() : station.pf;
   // every read its own unless a test shares the Cells' ops status
-  const served = await serveItems(t, pf, root, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0,
+  const served = await serveItems(t, pf, root, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0, retryClaimed: options.retryClaimed,
     localCards: profile => typeof options.facts === 'function' ? options.facts(profile) : options.facts ?? emptyLocalCardFacts() });
   /** Every request as it started (its Cell, the pf verb that made it, a pid) and as it ended. */
   const lines = async (): Promise<Record<string, any>[]> => station.log;
@@ -1500,6 +1501,26 @@ test('submit confirms and submits in one call: the ticket ready, an approval on 
   assert.match(claim!, /POST \/jobs\/wi_[^/]+\/claim/);
   await f.replies({ 'file show': { json: { ...waiting, status: 'ready' } }, claim: { json: { accepted: true, state: 'claimed' } } });
   assert.deepEqual((await submit()).body, { ok: true, action: 'submit', state: 'claimed' }, 'the same click on a ready ticket only claims');
+});
+
+test('a submit of a ticket this host already claimed opens its run again: no check, no move and no second claim', async t => {
+  let held = true;
+  const asked: string[][] = [];
+  const f = await fixture(t, { retryClaimed: (profile, id) => {
+    asked.push([profile, id]);
+    return held ? { accepted: true, state: 'queued', queued_reason: 'starting on this host' } : undefined;
+  } });
+  await initializeWorkspace(builtinLanes, f.a);
+  const send = (action: string) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action } });
+  await f.replies({ 'file show': { json: { ...waiting, status: 'running' } }, claim: { json: { accepted: true, state: 'claimed' } } });
+  assert.deepEqual((await send('submit')).body, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' });
+  assert.deepEqual([asked, written(f)], [[['fixture-cell', wi]], []]);
+  await send('confirm');
+  assert.equal(asked.length, 1, 'only a submit opens a run');
+  held = false;
+  await f.replies({ 'file show': { json: { ...waiting, status: 'ready' } }, claim: { json: { accepted: true, state: 'claimed' } } });
+  assert.deepEqual((await send('submit')).body, { ok: true, action: 'submit', state: 'claimed' });
+  assert.equal(written(f).length, 1);
 });
 
 test('a refused submit says whether the ticket was ready by then; an answer that never came is unknown', async t => {
