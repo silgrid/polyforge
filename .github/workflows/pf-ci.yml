@@ -4,18 +4,15 @@
 # key and posts it on the commit (tools/gate/post.sh: a commit comment and
 # the pf-gate status). This workflow only checks that result.
 #
-# gate-verify: on every push to main and every pull request, the commit's
-# newest signed gate result (tools/gate/ci-verify.mjs) must verify with the
-# pinned key (tools/gate/release-public.pem), be that commit's, hold every
-# group tools/gate/groups.tsv lists and have every item 0; none, a changed
-# one, another commit's or one with a failure is red. The gate host posts
-# after the push, so the job waits for it (GATE_WAIT seconds); post.sh
-# re-runs a job that gave up before a late result arrived. A pull
-# request's commit is its head, and the verifier, the key and the group
-# list come from its base commit: a pull request cannot loosen the check
-# it is judged by. The job id is the check-run name the branch rules
-# require: keep it stable (internal/contracttest/gate_ci_coverage_contract_test.go
-# pins the job).
+# gate-verify: on every push to main, the commit's newest signed gate
+# result (tools/gate/ci-verify.mjs) must verify with the pinned key
+# (tools/gate/release-public.pem), be that commit's, hold every group
+# tools/gate/groups.tsv lists and have every item 0; none, a changed one,
+# another commit's or one with a failure is red. The gate host posts after
+# the push, so the job waits for it (GATE_WAIT seconds); post.sh re-runs a
+# job that gave up before a late result arrived. The job id is the
+# check-run name post.sh re-runs: keep it stable
+# (internal/contracttest/gate_ci_coverage_contract_test.go pins the job).
 #
 # ticket-ref is .github/workflows/pf-ticket-ref.yml's.
 name: pf CI
@@ -23,15 +20,13 @@ name: pf CI
 on:
   push:
     branches: [main]
-  # Every pull request (the event with no filter).
-  pull_request: {}
 
 permissions:
   contents: read
 
 concurrency:
-  group: pf-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: pf-ci-${{ github.sha }}
+  cancel-in-progress: false
 
 jobs:
   gate-verify:
@@ -40,13 +35,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
       - name: The commit's signed local gate result
         env:
-          GATE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          GATE_SHA: ${{ github.sha }}
           GATE_TOKEN: ${{ github.token }}
           GATE_WAIT: "900"
         run: printf '%s' "$GATE_TOKEN" | node tools/gate/ci-verify.mjs --repo "$GITHUB_REPOSITORY" --commit "$GATE_SHA" --wait "$GATE_WAIT"

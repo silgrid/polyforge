@@ -9,7 +9,7 @@ package test
 //     that runs it now (in groups.tsv, its command or the tools/gate/lib
 //     script it runs holding the row's needle) or states why it is gone;
 //   - .github/workflows/pf-ci.yml: one job, gate-verify, which runs the
-//     signed-result check and no test;
+//     signed-result check and no test, only on pushes to main;
 //   - .polyforge/verify-scope.conf: the full tier's commands
 //     and its fragments-composed check are what the gate runs.
 //
@@ -19,8 +19,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // gateItems: groups.tsv's items, "G.name" → command.
@@ -124,10 +127,50 @@ func TestGateCIRunsOnlyTheResultCheck(t *testing.T) {
 		}
 	}
 	if strings.Join(jobs, ",") != "gate-verify" {
-		t.Errorf("pf-ci.yml's jobs are %q; want only gate-verify (the check-run name the branch rules require)", jobs)
+		t.Errorf("pf-ci.yml's jobs are %q; want only gate-verify", jobs)
 	}
 	if !strings.Contains(string(raw), "node tools/gate/ci-verify.mjs") {
 		t.Errorf("gate-verify must run tools/gate/ci-verify.mjs")
+	}
+}
+
+func TestGateCIRunsOnlyOnPushToMain(t *testing.T) {
+	root := v1Root(t)
+	raw, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "pf-ci.yml"))
+	if err != nil {
+		t.Fatalf("pf-ci.yml: %v", err)
+	}
+	var wf struct {
+		On map[string]struct {
+			Branches       []string `yaml:"branches"`
+			BranchesIgnore []string `yaml:"branches-ignore"`
+			Paths          []string `yaml:"paths"`
+			PathsIgnore    []string `yaml:"paths-ignore"`
+		} `yaml:"on"`
+	}
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatalf("parse pf-ci.yml: %v", err)
+	}
+	var triggers []string
+	for name := range wf.On {
+		triggers = append(triggers, name)
+	}
+	slices.Sort(triggers)
+	if !slices.Equal(triggers, []string{"push"}) {
+		t.Errorf("pf-ci.yml's triggers are %v; want only push to main", triggers)
+	}
+	push, ok := wf.On["push"]
+	if !ok {
+		t.Fatalf("pf-ci.yml has no push trigger")
+	}
+	if !slices.Equal(push.Branches, []string{"main"}) {
+		t.Errorf("pf-ci.yml's push branches are %v; want only main", push.Branches)
+	}
+	if len(push.BranchesIgnore)+len(push.Paths)+len(push.PathsIgnore) > 0 {
+		t.Errorf("pf-ci.yml's push trigger filters branches or paths: branches-ignore=%v paths=%v paths-ignore=%v", push.BranchesIgnore, push.Paths, push.PathsIgnore)
+	}
+	if strings.Contains(string(raw), "pull_request") {
+		t.Errorf("pf-ci.yml carries pull_request-only configuration")
 	}
 }
 

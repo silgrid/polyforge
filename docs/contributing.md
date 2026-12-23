@@ -315,32 +315,33 @@ command heavy. Each such command, not the whole session, occupies a slot.
   with the gate item that runs it now, or why it is gone
   (`internal/contracttest/gate_ci_coverage_contract_test.go` keeps it so).
 - **CI.** Two GitHub workflows, neither of which runs a test.
-  `.github/workflows/pf-ci.yml`'s one job, `gate-verify`, on every push to
-  `main` and every pull request, waits for the commit's signed gate
-  result and is red unless it verifies with the pinned key
-  (`tools/gate/release-public.pem`), is that commit's, holds every group
-  and has every item 0 (a pull request's verifier comes from its base
-  commit). `.github/workflows/pf-ticket-ref.yml` runs one job,
-  `ticket-ref`, on every pull request's opening, title edit, push and
+  `.github/workflows/pf-ci.yml`'s one job, `gate-verify`, runs on every
+  push to `main`, waits for the commit's signed gate result and is red
+  unless it verifies with the pinned key (`tools/gate/release-public.pem`),
+  is that commit's, holds every group and has every item 0. It does not
+  run on pull requests. `.github/workflows/pf-ticket-ref.yml` runs one
+  job, `ticket-ref`, on every pull request's opening, title edit, push and
   reopening (the section below). Neither releases anything:
   `.polyforge/release.sh` is the only release entry.
 - **The default branch's rules.** `main` cannot be deleted or force-pushed,
   takes changes through pull requests only, merges them as merge commits
-  (squash and rebase are off), and requires the `ticket-ref` and
-  `gate-verify` checks; the organization's admins (the maintainers) may
-  bypass the rules, as a fast-forward of `main` to an already gated
-  commit does. A maintainer's direct push still names a work item in its
-  subject, in a form `.polyforge/landings.conf` reads (`polyforge#<n>`, or
-  a session lane's `(#<n> LANE-TAG)`), so the landing is attributed.
+  (squash and rebase are off), and requires the `ticket-ref` check; the
+  organization's admins (the maintainers) may bypass the rules, as a
+  fast-forward of `main` to an already gated commit does. A maintainer's
+  direct push still names a work item in its subject, in a form
+  `.polyforge/landings.conf` reads (`polyforge#<n>`, or a session lane's
+  `(#<n> LANE-TAG)`), so the landing is attributed.
 - **A contributed pull request.** An outside contributor's pull request
-  gets no green check from CI by itself. A maintainer reviews it, makes
-  the merge commit locally (`git merge --no-ff` of its head onto `main`),
-  runs `tools/gate/gate.sh` on that merge commit, pushes it to `main` and
-  posts the result (`tools/gate/post.sh <commit>`); GitHub marks the pull
-  request merged when its head is on `main`. GitHub's merge button is not
-  used: the merge commit it makes was never gated. A maintainer who wants
-  the pull request's own check green gates its head the same way and
-  posts the result on it.
+  gets no `gate-verify` run; the local gate's result for a commit is its
+  `pf-gate` status (a commit comment and a status, posted by
+  `tools/gate/post.sh`). A maintainer reviews the pull request, makes the
+  merge commit locally (`git merge --no-ff` of its head onto `main`), runs
+  `tools/gate/gate.sh` on that merge commit, pushes it to `main` and posts
+  the result (`tools/gate/post.sh <commit>`); GitHub marks the pull request
+  merged when its head is on `main`. GitHub's merge button is not used:
+  the merge commit it makes was never gated. A maintainer can gate the
+  pull request's head the same way and post the result on it; its
+  `pf-gate` status is on that commit.
 
 ### Carries — declaring what an e2e suite covers
 

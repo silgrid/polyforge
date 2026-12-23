@@ -1,6 +1,6 @@
 # 本地门禁（tools/gate）
 
-仓库唯一的完整验证。只在维护者控制的门禁主机上跑（就是发版主机：要发布配置、发布依赖和签名私钥）；GitHub CI 不跑测试，只核对这里签出的结果（`.github/workflows/pf-ci.yml` 的 `gate-verify`）。
+仓库唯一的完整验证。只在维护者控制的门禁主机上跑（就是发版主机：要发布配置、发布依赖和签名私钥）；GitHub CI 不跑测试，只在推送 `main` 时核对这里签出的结果（`.github/workflows/pf-ci.yml` 的 `gate-verify`）。
 
 ```
 tools/gate/gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
@@ -53,7 +53,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 ## 贴到 GitHub 与 CI
 
 - `post.sh COMMIT`（门禁主机，用 gh 已存的登录）：先用钉住的公钥核对结果，确认 GitHub 已有这个提交（没有就停：先推送），再贴一条提交评论（结果原文在 ```` ```text ```` 块里）和 status `pf-gate`（success/failure，目标是那条评论），最后把这个提交失败的 `gate-verify` 重跑一次。
-- CI 的 `gate-verify`（`ci-verify.mjs`）：读这个提交的评论，取最新一条能验过签、属于这个提交的结果；全 0 且组齐全才绿。推送时结果还没贴，所以它每 10 秒问一次，最多等 `GATE_WAIT` 秒（900），等不到就红；结果晚到时 `post.sh` 会重跑它。PR 用 base 提交里的核对程序、公钥和组表。
+- CI 的 `gate-verify`（`ci-verify.mjs`）：只在推送 `main` 时跑，读这个提交的评论，取最新一条能验过签、属于这个提交的结果；全 0 且组齐全才绿。推送时结果还没贴，所以它每 10 秒问一次，最多等 `GATE_WAIT` 秒（900），等不到就红；结果晚到时 `post.sh` 会重跑它。
 - `ci-coverage.tsv`：CI 原来跑的每一项检查，现在由门禁的哪一项跑，或者为什么不要了（`internal/contracttest/gate_ci_coverage_contract_test.go` 钉住）。
 
 ## 发版与批次
