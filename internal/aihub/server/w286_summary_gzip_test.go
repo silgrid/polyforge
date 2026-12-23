@@ -81,7 +81,7 @@ func w286Gunzip(t *testing.T, raw []byte) []byte {
 // or comments — and content_facts matching the content.
 func TestSummaryListRows(t *testing.T) {
 	e := newSrvEnv(t)
-	const marked = "## 验收\n\n- AC1 the list answers\n\n## 分析\n\n<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->\nthe draft\n"
+	const marked = "## 验收\n\n- AC1 the list answers\n\n## 分析\n\nthe draft\n"
 	blocker := w286CreateWI(t, e, map[string]any{"goal": "blocker", "bundle_name": "develop", "content": strings.Repeat("body ", 400)})
 	analysed := w286CreateWI(t, e, map[string]any{"goal": "analysed", "bundle_name": "develop", "content": marked,
 		"labels": []string{"l1"}, "attrs": map[string]any{"split": map[string]any{"origin": "x"}}})
@@ -127,6 +127,10 @@ func TestSummaryListRows(t *testing.T) {
 		if strings.Join(keys, ",") != strings.Join(want, ",") {
 			t.Fatalf("row %s keys = %v, want %v (+waiting_for when it waits)", id, keys, want)
 		}
+		var facts map[string]bool
+		if err := json.Unmarshal(row["content_facts"], &facts); err != nil || len(facts) != 2 {
+			t.Fatalf("row %s content_facts = %s, want acceptance and analysis only (%v)", id, row["content_facts"], err)
+		}
 	}
 
 	var rows struct {
@@ -144,7 +148,7 @@ func TestSummaryListRows(t *testing.T) {
 		a.ProjectName != "alpha" || !strings.HasPrefix(a.Slug, "alpha#") || a.UpdatedAt == "" {
 		t.Fatalf("analysed row: %+v", a)
 	}
-	if a.ContentFacts != (api.ContentFacts{Acceptance: true, Analysis: true, AnalysisUnconfirmed: true}) {
+	if a.ContentFacts != (api.ContentFacts{Acceptance: true, Analysis: true}) {
 		t.Fatalf("analysed content_facts = %+v", a.ContentFacts)
 	}
 	if len(a.WaitingFor) != 1 || a.WaitingFor[0].Slug != byID[blocker].Slug || a.WaitingFor[0].Status != api.StatusReady {

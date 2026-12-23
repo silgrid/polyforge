@@ -447,11 +447,6 @@
           "name": "analysis",
           "go": "Analysis",
           "type": "bool"
-        },
-        {
-          "name": "analysis_unconfirmed",
-          "go": "AnalysisUnconfirmed",
-          "type": "bool"
         }
       ]
     },

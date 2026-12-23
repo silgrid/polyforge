@@ -6,7 +6,7 @@ from a host. A newcomer who wants the shipped product starts at
 [getting started](getting-started.md) (the Mac app and its hosts) instead.
 
 What runs from a source checkout is the Go AIHub. Everything else runs on a
-host: the station runs the project butler, guard, tools and step sessions.
+host: the station claims tickets and runs the ticket butlers, guard, tools and step sessions.
 Every AIHub business command (`pf file`, `pf queue`, …) goes through that
 station to a Cell's connection, so this walkthrough runs those commands in
 a host's terminal. The terms it uses (work item, project, host, workspace,

@@ -30,7 +30,7 @@ type layoutField struct {
 var layoutChecked = []any{
 	WorkItem{}, SessionClaimRequest{}, Project{}, ProjectPatchRequest{}, ProjectSettingsRequest{}, Me{},
 	LanePin{},
-	WorkItemSummary{}, ResumeParkedRequest{}, TransitionRequest{}, WrapRequest{},
+	WorkItemSummary{}, ContentFacts{}, ResumeParkedRequest{}, TransitionRequest{}, WrapRequest{},
 	Alert{}, AlertsList{}, AlertOpen{}, AlertClear{}, AlertChange{}, AlertSettings{},
 	RunNote{}, RunNoteTicket{}, RunNotesList{}, RunNoteAdd{}, RunNoteMark{},
 	Followup{}, FollowupSource{}, FollowupAdd{}, FollowupAddResult{}, FollowupsList{}, FollowupClaim{}, FollowupDismiss{},

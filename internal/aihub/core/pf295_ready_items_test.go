@@ -118,7 +118,7 @@ func TestItemsOnlyIsTheFullQueuesItems(t *testing.T) {
 					marked = row.ContentFacts
 				}
 			}
-			if !marked.Acceptance || !marked.Analysis || marked.AnalysisUnconfirmed {
+			if !marked.Acceptance || !marked.Analysis {
 				t.Fatalf("the analysed ticket's facts = %+v", marked)
 			}
 			// slimming copies the rows: its input keeps the bodies

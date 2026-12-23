@@ -18,7 +18,7 @@ const options = (root: string, hub: LaneClaimOptions['hub']): LaneClaimOptions =
   lanes: () => ({
     read: async () => ({ header, pin }), snapshot: async () => ({ header, pin }), frozen: async () => ({ header, pin }),
   }),
-  contentFactsOf: text => ({ acceptance: hasAcceptance(text), analysis: hasAnalysis(text), analysis_unconfirmed: false }),
+  contentFactsOf: text => ({ acceptance: hasAcceptance(text), analysis: hasAnalysis(text) }),
 });
 
 test('only an absent lane refuses submit and claim as missing, without taking the ticket', async t => {

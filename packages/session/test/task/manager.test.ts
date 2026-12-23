@@ -39,7 +39,7 @@ test('TestManagerCompleted', opts, async (t) => {
   const done = await waitState(m, tk.id, StateCompleted);
   assert.equal(done.report, 'all good');
   assert.equal(done.tokens_consumed, 7);
-  await eventually(() => terms.length === 1, 'OnTerminal once');
+  await eventually(() => terms.length === 1, 'one terminal record');
 });
 
 test('TestManagerDropsFinishedTasksFromMemory', opts, async (t) => {
@@ -50,7 +50,7 @@ test('TestManagerDropsFinishedTasksFromMemory', opts, async (t) => {
     await waitState(m, tk.id, StateCompleted);
     ids.push(tk.id);
   }
-  await eventually(() => terms.length === 4, 'four terminal notices');
+  await eventually(() => terms.length === 4, 'four terminal records');
   for (const id of ids) assert.equal((await m.show(id)).state, StateCompleted);
   assert.equal((await m.list()).length, ids.length);
   // the store is the only home of a finished task: with its file gone, show cannot find it
@@ -170,7 +170,7 @@ test('TestManagerRecoverMarksInterrupted', opts, async (t) => {
   const got = await m.show(running.id);
   assert.equal(got.state, StateInterrupted);
   assert.equal(got.error, 'the daemon restarted while the task ran');
-  assert.equal(terms.length, 1);
+  assert.equal(terms.filter((tk) => tk.id === running.id).length, 1);
   assert.equal((await m.show('task_00000000000000ab')).state, StateCompleted);
 });
 
@@ -328,31 +328,7 @@ test('TestW74SummarizeCarriesLiveBound', opts, async (t) => {
   assert.equal((await m.summarize()).limit, DefaultLimit);
 });
 
-test('TestW72PromptRebuiltPerCandidate', opts, async (t) => {
-  const prompts: string[] = [];
-  let calls = 0;
-  let reads = 0;
-  const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
-    calls++;
-    prompts.push(spec.prompt);
-    return calls === 1 ? { tokens: 1, err: new StuckError('harness_silent', 'the first candidate went silent') } : { report: 'continued', tokens: 1 };
-  }), ['pi:a/one', 'pi:b/two'], {
-    promptFor: async (tk) => {
-      reads++;
-      assert.equal(tk.spec.analysis_of, 'wi_72analysis');
-      return `# 分析任务（第 ${reads} 次重读）\n已写进 ## 分析 的部分：草稿 v${reads}`;
-    },
-  });
-  const tk = await m.spawn({ project: 'p', prompt: 'the filed prompt', analysis_of: 'wi_72analysis' });
-  const done = await waitState(m, tk.id, StateCompleted);
-  assert.equal(done.spec.analysis_of, 'wi_72analysis');
-  assert.equal(calls, 2);
-  assert.equal(reads, 2);
-  assert.ok(prompts[0]!.includes('草稿 v1') && prompts[1]!.includes('草稿 v2'));
-  assert.ok(!prompts[0]!.includes('the filed prompt') && !prompts[1]!.includes('the filed prompt'));
-});
-
-test('TestW72PromptWithoutHookUnchanged', opts, async (t) => {
+test('a task runs its filed prompt behind the prohibited actions', opts, async (t) => {
   const got: string[] = [];
   const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
     got.push(spec.prompt);
@@ -379,7 +355,7 @@ test('TestW72ManagerRotatesCandidateOnStuck', opts, async (t) => {
   // the token claims: the attempt ordinal is the spawn number, the served work item is "" for an ordinary task
   assert.deepEqual(specs.map((s) => [s.attempt, s.workItem, s.taskID]), [[1, '', done.id], [2, '', done.id]]);
   assert.equal(done.tokens_consumed, 8);
-  await eventually(() => terms.length === 1, 'one terminal notice');
+  await eventually(() => terms.length === 1, 'one terminal record');
 });
 
 test('a stuck last candidate fails the task naming the cause (Go lastErr)', opts, async (t) => {
@@ -486,18 +462,14 @@ test('TestW121TaskScratchDirs', opts, async (t) => {
   assert.equal(done.spec.prompt, 'the filed prompt');
 });
 
-test('TestW121TaskScratchPromptForPath', opts, async (t) => {
-  const ws = await tempDir(t);
+test('a run is told the work item its task serves', opts, async (t) => {
   const specs: RunSpec[] = [];
   const { m } = await newTestManager(t, fakeRunner((_s, spec) => {
     specs.push(spec);
     return { report: 'done', tokens: 1 };
-  }), ['pi:a/one'], { workDir: async () => ws, promptFor: async () => '# 分析任务\nthe re-read answer' });
+  }), ['pi:a/one']);
   const tk = await m.spawn({ project: 'p', prompt: 'the filed prompt', analysis_of: 'wi_121' });
   await waitState(m, tk.id, StateCompleted);
-  const p = specs[0]!.prompt;
-  assert.ok(p.startsWith('# 分析任务\nthe re-read answer'));
-  assert.ok(p.endsWith(scratchSection(join(ws, ScratchDir, ScratchTasksDir, tk.id), specs[0]!.scratchRawDir)));
   assert.equal(specs[0]!.workItem, 'wi_121');
 });
 
@@ -523,12 +495,14 @@ test('close() refuses every later spawn, interrupts the running ones and waits f
   const { m } = await newTestManager(t, fakeRunner(async (signal) => {
     await aborted(signal);
     return { report: 'so far' };
-  }), ['pi:a/b'], {
-    onTerminal: async () => {
-      await sleep(20); // the analysis comment and re-queue take time; close() must wait for them
-      terminalWrites++;
-    },
-  });
+  }), ['pi:a/b']);
+  const save = m.cfg.store.save;
+  m.cfg.store.save = async (tk: Task) => {
+    if (tk.state === StateRunning) return save(tk);
+    await sleep(20); // a slow disk: close() must wait for the write
+    await save(tk);
+    terminalWrites++;
+  };
   const tk = await m.spawn({ project: 'p', prompt: 'hi' });
   const closing = m.close();
   await assert.rejects(m.spawn({ project: 'p', prompt: 'late' }), ErrClosed);
@@ -555,6 +529,10 @@ test('close() racing spawn 100 times — no task after close, no write after it 
     const store = new Store(data);
     const save = store.save.bind(store);
     store.save = async (tk: Task) => {
+      if (tk.state !== StateRunning) {
+        await sleep(i % 3);
+        terminals++;
+      }
       if (closed) writesAfterClose++;
       return save(tk);
     };
@@ -574,11 +552,6 @@ test('close() racing spawn 100 times — no task after close, no write after it 
         admits++;
       },
       done: () => void doneCalls++,
-      onTerminal: async () => {
-        await sleep(i % 3);
-        if (closed) writesAfterClose++;
-        terminals++;
-      },
       slots: (() => {
         const s = new Slots();
         s.setMax(1000);
@@ -599,7 +572,7 @@ test('close() racing spawn 100 times — no task after close, no write after it 
     const started = settled.slice(0, 3).filter((r) => r.status === 'fulfilled').map((r) => (r as PromiseFulfilledResult<Task>).value);
     startedTotal += started.length;
     refusedEarly += 3 - started.length;
-    // every started task is terminal on disk and was reported before close() resolved; every admission came back
+    // every started task is terminal on disk and was written before close() resolved; every admission came back
     assert.equal(terminals, started.length, `run ${i}`);
     assert.equal(doneCalls, admits, `run ${i}`);
     for (const tk of started) assert.ok((await store.load(tk.id))!.state !== StateRunning, `run ${i}: ${tk.id}`);

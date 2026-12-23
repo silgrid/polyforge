@@ -147,8 +147,8 @@ func cascadeComment(slug string, dead []deadBlocker) string {
 		}
 		what[i] = b.slug + "（" + word + "）"
 	}
-	return "前置票 " + strings.Join(what, "、") + " 不会再完成，本票转为待人回答。三个出口：解除依赖继续（pf file dep rm <前置> " + slug +
-		"，再 pf file analysis confirm " + slug + "）；一起取消（pf cancel " + slug + "）；改方案（pf file analysis answer " + slug + " --content …）。"
+	return "前置票 " + strings.Join(what, "、") + " 不会再完成，本票转为等你确认。三个出口：解除依赖继续（pf file dep rm <前置> " + slug +
+		"，再 pf file analysis confirm " + slug + "）；一起取消（pf cancel " + slug + "）；改方案（改好正文，再 pf file review " + slug + " --content @<审查结论>）。"
 }
 
 type finishedChild struct {

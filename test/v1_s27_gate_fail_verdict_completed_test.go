@@ -107,7 +107,7 @@ func newWIWithBundle(t *testing.T, inst *v1Install, goal, bundle string, actions
 // its lane (confirmRelease).
 func newConfirmedRelease(t *testing.T, inst *v1Install, goal string, actions []map[string]any) string {
 	t.Helper()
-	raw := confirmRelease(t, inst.client, aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal})
+	raw := confirmRelease(t, inst.client, aihubclient.CreateWorkItemRequest{Project: v1Project, Goal: goal, Content: strPtr("## 分析\n\n- fixture\n")})
 	var wi struct {
 		ID string `json:"id"`
 	}

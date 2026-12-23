@@ -37,8 +37,8 @@ test('readyItems: GET ready-queue?view=items, rows with AIHub\'s content_facts',
   const body = JSON.stringify({
     project: 'alpha', view: 'items',
     items: [
-      row('wi_1', { content: null, attrs: null, content_facts: { acceptance: true, analysis: true, analysis_unconfirmed: false } }),
-      row('wi_2', { content: null, attrs: null, content_facts: { acceptance: false, analysis: false, analysis_unconfirmed: false } }),
+      row('wi_1', { content: null, attrs: null, content_facts: { acceptance: true, analysis: true } }),
+      row('wi_2', { content: null, attrs: null, content_facts: { acceptance: false, analysis: false } }),
     ],
   });
   const r = recorder(200, body);
@@ -51,8 +51,8 @@ test('readyItems: GET ready-queue?view=items, rows with AIHub\'s content_facts',
     ['wi_2', 'develop', 'h1', 'high', '2026-12-06T00:00:01Z', 'alpha'],
   ]);
   assert.deepEqual(got.map((x) => x.facts), [
-    { acceptance: true, analysis: true, analysis_unconfirmed: false },
-    { acceptance: false, analysis: false, analysis_unconfirmed: false },
+    { acceptance: true, analysis: true },
+    { acceptance: false, analysis: false },
   ]);
 });
 
@@ -73,8 +73,8 @@ test('readyItems: an AIHub that ignores view= (no echo) answers full rows; the f
   assert.deepEqual(documents, [ANALYZED, '']);
   assert.deepEqual(got.map((x) => x.item.id), ['wi_1', 'wi_2'], 'the executable segment only');
   assert.deepEqual(got.map((x) => x.facts), [
-    { acceptance: true, analysis: true, analysis_unconfirmed: false },
-    { acceptance: false, analysis: false, analysis_unconfirmed: false },
+    { acceptance: true, analysis: true },
+    { acceptance: false, analysis: false },
   ]);
 });
 
@@ -86,7 +86,7 @@ test('readyItems: a refusal is the typed error queue() raises', { timeout: 10_00
 });
 
 test('readyItems: the analysis facts ride the row; a row without them has none', { timeout: 10_000 }, async () => {
-  const facts = { acceptance: true, analysis: true, analysis_unconfirmed: false };
+  const facts = { acceptance: true, analysis: true };
   const body = JSON.stringify({
     project: 'alpha', view: 'items',
     items: [
@@ -100,7 +100,7 @@ test('readyItems: the analysis facts ride the row; a row without them has none',
 });
 
 test('readyItems: held_by rides the claim facts; a row nothing holds answers \'\'', { timeout: 10_000 }, async () => {
-  const facts = { acceptance: true, analysis: true, analysis_unconfirmed: false };
+  const facts = { acceptance: true, analysis: true };
   const body = JSON.stringify({
     project: 'alpha', view: 'items',
     items: [

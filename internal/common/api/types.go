@@ -109,9 +109,8 @@ type WaitingBlocker struct {
 
 // ContentFacts lets queue readers check acceptance and analysis without the full body.
 type ContentFacts struct {
-	Acceptance          bool `json:"acceptance"`
-	Analysis            bool `json:"analysis"`
-	AnalysisUnconfirmed bool `json:"analysis_unconfirmed"`
+	Acceptance bool `json:"acceptance"`
+	Analysis   bool `json:"analysis"`
 }
 
 // DisplayName answers the human-facing name of a work item: its slug

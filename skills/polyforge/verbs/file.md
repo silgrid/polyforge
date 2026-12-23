@@ -56,12 +56,11 @@ A new work item starts `draft`. Filed on a lane that needs no acceptance
 is reviewed (`pf file review`, below) — filing or binding a lane asks the
 station for nothing. A work item filed here is stamped `source: ai` (the page's own creates
 are `human`), or `butler` when pf runs as the butler (`PF_ACTOR=butler`);
-one a workflow step files is `ai` (`pf queue --source`). Only the butler
-files a work item `ready` straight away: `--ready --idem <key> --bundle
-<lane>`, on a lane the project's `.polyforge/butler.conf` lists
-(`ready_lanes=`; nothing declared, nothing is filed ready), from the user's primary
-host; `--ready` and `--idem` are refused to anyone else. A person approves
-the butler's other work items as an AI's (`pf file analysis confirm
+one a workflow step files is `ai` (`pf queue --source`). Nobody files a work
+item `ready` by hand, a ticket butler included (`DAEMON-403`); only the host does,
+for a filing rule of the project's settings, on a lane the project's
+`.polyforge/butler.conf` lists (`ready_lanes=`). A person approves
+a butler's other work items as an AI's (`pf file analysis confirm
 --approve`), save a fix a step filed for what it found.
 
 `--repo NAME` declares the repos this work item works in: a name of one

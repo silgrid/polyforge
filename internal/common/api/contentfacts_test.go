@@ -49,7 +49,7 @@ func TestAnalysisSectionPresence(t *testing.T) {
 		{"## 分析\n", false},
 		{"## 分析\n\n   \n\n## 其他\n\nx\n", false},
 		{"## 背景\n\nan idea\n\n## 分析\n\n- 改动范围：internal/x\n", true},
-		{"## 分析\n\n免分析（2026-11-14，owner 明确跳过）\n", true},
+		{"## 分析\n\n免审查（2026-11-14，owner 明确跳过）\n", true},
 		{"## Analysis\n\nscope: one module\n", true},
 		{"## analysis notes\n\nscope\n", true},
 		{"## 分析（提交前）\n\n- scope\n", true},
@@ -62,25 +62,6 @@ func TestAnalysisSectionPresence(t *testing.T) {
 	} {
 		if got := ContentFactsOf(c.doc).Analysis; got != c.want {
 			t.Errorf("%q: analysis = %v, want %v", c.doc, got, c.want)
-		}
-	}
-}
-
-func TestUnconfirmedMarkerBelongsToFirstAnalysisSection(t *testing.T) {
-	const marker = "<!-- pf:auto-analysis task_0123456789abcdef unconfirmed -->"
-	for _, c := range []struct {
-		doc  string
-		want bool
-	}{
-		{"## 分析\n" + marker + "\n### 1. 改动范围\n- internal/x\n## Acceptance\n- x", true},
-		{"## 分析\n### 1. 改动范围\n- internal/x\n## Acceptance\n- x", false},
-		{"## 分析\n\nsome text\n\n## 背景\n\n" + marker, false},
-		{"## 分析\n\n免分析（2026-11-16，owner）\n", false},
-		{"## 背景\n\nx\n", false},
-		{"## Analysis\n\n# Next\n## 分析\n" + marker, false},
-	} {
-		if got := ContentFactsOf(c.doc).AnalysisUnconfirmed; got != c.want {
-			t.Errorf("%q: unconfirmed = %v, want %v", c.doc, got, c.want)
 		}
 	}
 }

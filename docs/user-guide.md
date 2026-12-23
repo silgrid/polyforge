@@ -61,7 +61,7 @@ In Settings › Workspaces register the directory and map the AIHub and
 projects you work in. Without a mapping the station still serves the reads but
 cannot run a ticket there. A mapping added later applies without a restart.
 One host can serve several AIHubs. Use `pf --profile <name> …` to address
-one explicitly. Step, project-butler and ticket-butler model chains, memory policy
+one explicitly. Step and ticket-butler model chains, automatic starts, memory policy
 and butler filing live on the AIHub project page (Settings › AIHub › 项目). Business calls such as
 `pf queue --project <project>` go through the station. Check the connection
 with `pf doctor`.
@@ -88,7 +88,7 @@ relays the result, and asks rather than guesses when the intent is ambiguous.
 
 The Work items panel shows status, steps and questions. `pf watch --host`
 summarizes this host. `pf watch <id> --once` shows the selected item. A
-step can ask for help; the project butler sends you the question with its
+step can ask for help; the ticket butler sends you the question with its
 recommendation and evidence. Answer with your own words. When you delegate
 the reply to an agent, have it relay those words, not invent permission.
 
@@ -123,10 +123,14 @@ The order the system actually runs:
    without `--bundle` it is a plain tracking ticket that never runs. Check the
    queue first (`pf queue --project <project>`) and file `--after <existing>`
    when the new one clearly waits on a running ticket.
-2. **Submit.** `pf submit <id>` asks this host's project butler to start.
-   On claim the lane and project settings are frozen for the run.
+2. **Submit.** `pf submit <id>` has this host claim the ticket and start its
+   ticket butler, as soon as a slot is free; a restart of the host in between
+   loses nothing. On claim the lane and project settings are frozen for the run.
+   A ticket that cannot start yet shows why on its card. 「没跑起来」 with a reason
+   means the start failed: fix the cause and press 「重试」 on the card. A ticket
+   ready for 30 minutes without a claim also leaves one local message for you.
 3. **Answer.** `pf answer <id> --text "<your words>"` delivers your reply to
-   the active step or the butler. A request for owner-review is a decision
+   the active step or the ticket butler. A request for owner-review is a decision
    for you, not permission to waive every subsequent failure.
 4. **Watch.** Use `pf watch <id> --once` for a snapshot. Read the decisions
    on the ticket; evidence IDs link a decision to the commands and logs.
@@ -138,7 +142,7 @@ The order the system actually runs:
 **Cleanup tickets.** When delivered tickets leave 10 or more unclaimed items
 in the project's follow-up ledger, the ticket butler files one cleanup ticket
 (attr `followup_cleanup=yes`) during the ticket's wrap, after `pf run wrap`
-and before `--accept`. It claims the unclaimed items and leaves the ticket as
+and before `--done`. It claims the unclaimed items and leaves the ticket as
 a draft with no workflow. When you want to handle it, talk it through in a
 session: the session fills it in and has the plan reviewed (a passed review
 binds the project's default workflow), and `pf submit <id> --approve` (the
@@ -148,8 +152,8 @@ count toward the threshold, and a later cleanup ticket can still collect them.
 While a cleanup ticket waits in draft or for confirmation, new unclaimed items
 join it instead of filing another only when they again reach 10. To change the
 threshold (default 10) or turn cleanup off, edit the project handbook for the
-ticket butler — the 「项目手册 · 票管家」 tab — and write the number or say no
-cleanup; it is handbook text, not a setting.
+ticket butler (Settings › AIHub › 项目 › 管家 › 「手册」, the 「项目手册 · 票管家」 tab)
+and write the number or say no cleanup; it is handbook text, not a setting.
 
 ## A worked example on the develop lane
 
@@ -214,9 +218,11 @@ The butler follows the frozen develop lane:
   skipped the result is `published`, not a landing. Answering a question
   does not change the merge policy frozen when the item was claimed.
   The ticket butler then closes the run itself, without a closing session:
-  it writes the wrap report and follow-ups, runs `pf run wrap`, and asks
-  the project butler for acceptance. The project butler does not run
-  `pf run wrap` again.
+  it writes the wrap report and follow-ups, runs `pf run wrap` and decides
+  `--done`. The engine first checks what a finished run must have: for this
+  lane an accepting review verdict, the verification report and passing
+  verification on the final code. When something is missing it says so and the
+  butler supplies it; only your own words can waive a missing item.
 
 For a custom flow see [authoring a bundle](bundles.md).
 
@@ -249,6 +255,8 @@ The human moves, when a run is not simply going:
 
 - **Pause and resume**: `pf pause <id>` stops the active session and parks
   the item. `pf resume <id>` wakes the butler again.
+- **Stuck**: a ticket whose butler stopped without moving it on is woken once,
+  then parked with a question to you. Say what to do and it goes on.
 - **Parked**: inspect what blocked the item and the evidence. Correct any environmental
   problem and use `pf answer <id> --text "<words>"` to reply. Repeated
   session failures or exhausted rework can require your intervention.

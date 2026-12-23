@@ -116,6 +116,7 @@ func fileLaneWork(t *testing.T, d *v1Daemon, goal, lane string, actions []map[st
 	if w.LanePin != nil {
 		t.Fatalf("a filed work item carries no pin before its claim: %+v", w.LanePin)
 	}
+	awaitOwner(t, d.inst, wi.ID)
 	return wi.ID
 }
 
@@ -242,7 +243,7 @@ func TestNewHostInstallsAndRunsTheFactoryLanes(t *testing.T) {
 	develop := showInstalled(t, d, "develop")
 	run := func(goal, lane string, pin api.LanePin) string {
 		wi := fileLaneWork(t, d, goal, lane, envelopeVehicle())
-		d.pf(t, "submit", wi)
+		d.pf(t, "submit", wi, "--approve")
 		inst.waitWIStatus(t, wi, "done", 180*time.Second)
 		checkLaneRun(t, d, wi, pin, "fix", "review")
 		return wi
@@ -382,7 +383,7 @@ func TestKill9FactorySyncMidway(t *testing.T) {
 	}
 	wi := fileLaneWork(t, d, "a work item after the interrupted upgrade", vehicleLane, envelopeVehicle())
 	dir := filepath.Join(laneCapsule(d, wi), "lane")
-	d.pf(t, "submit", wi)
+	d.pf(t, "submit", wi, "--approve")
 	waitUntil(t, 90*time.Second, "claim briefs to reach the capsule", func() bool {
 		_, err := os.Stat(filepath.Join(dir, "review.md"))
 		return err == nil

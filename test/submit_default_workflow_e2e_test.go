@@ -1,11 +1,11 @@
-// carries: apps/pf/src/verbs/exec/verbs_daemon.ts, packages/workitem/src/verbs/submit/ops.ts, packages/execution/src/station/laneclaim.ts
+// carries: packages/execution/src/review/*, apps/pf/src/verbs/file/*, packages/workitem/src/verbs/submit/ops.ts, packages/execution/src/station/laneclaim.ts
 
 package test
 
-// submit_default_workflow_e2e_test.go: an unbound work item in preparation
-// takes its workflow at an ordinary `pf submit` — the ticket's own workflow
-// first, the project's default_workflow next, then the built-in develop —
-// and is then actually claimed on that lane.
+// submit_default_workflow_e2e_test.go: a passed plan review binds an
+// unbound ticket's workflow — the ticket's own workflow first, the
+// project's default_workflow next, then the built-in develop — and the
+// submit after it is claimed on that lane.
 
 import (
 	"encoding/json"
@@ -19,7 +19,7 @@ import (
 func submitDefaultUnbound(t *testing.T, inst *v1Install, goal string) string {
 	t.Helper()
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: goal, Content: strPtr(v1AcceptanceContent),
+		Project: v1Project, Goal: goal, Content: strPtr(reviewableContent("1 个（core）")),
 	})
 	if err != nil {
 		t.Fatalf("create unbound work item: %v", err)
@@ -37,7 +37,7 @@ func submitDefaultUnbound(t *testing.T, inst *v1Install, goal string) string {
 	return wi.ID
 }
 
-func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
+func TestReviewBindsTheDefaultWorkflowAndClaims(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
 	d.start()
@@ -46,12 +46,11 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	// Ticket names the workflow: it wins over the project's binding.
 	setFixtureProject(t, d, map[string]any{"default_workflow": "develop"})
 	raw, err := inst.client.CreateWorkItem(aihubclient.CreateWorkItemRequest{
-		Project: v1Project, Goal: "ticket names vehicle", Content: strPtr(v1AcceptanceContent), BundleName: strPtr(vehicleLane),
+		Project: v1Project, Goal: "ticket names vehicle", Content: strPtr(reviewableContent("1 个（core）")), BundleName: strPtr(vehicleLane),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw = handOver(t, inst.client, raw)
 	var named struct {
 		ID string `json:"id"`
 	}
@@ -62,6 +61,7 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	t.Cleanup(func() { killOrphans(named.ID) })
 	inst.setPlan(t, named.ID, envelopeVehicle())
 	prepareSessionPlan(t, inst, named.ID)
+	dPf(t, d, 0, "file", "review", named.ID, "--content", reviewPassed)
 	dPf(t, d, 0, "submit", named.ID)
 	inst.waitWIStatus(t, named.ID, "done", 180*time.Second)
 	checkLaneRun(t, d, named.ID, vehiclePin, "fix", "review")
@@ -71,6 +71,7 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	bound := submitDefaultUnbound(t, inst, "project binds vehicle")
 	inst.setPlan(t, bound, envelopeVehicle())
 	prepareSessionPlan(t, inst, bound)
+	dPf(t, d, 0, "file", "review", bound, "--content", reviewPassed)
 	dPf(t, d, 0, "submit", bound)
 	inst.waitWIStatus(t, bound, "done", 180*time.Second)
 	item, err := inst.client.GetWorkItem(bound)
@@ -86,6 +87,7 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 		{"do": "envelope", "id": "build", "outcome": "completed", "ms": 60000},
 	})
 	prepareSessionPlan(t, inst, fallback)
+	dPf(t, d, 0, "file", "review", fallback, "--content", reviewPassed)
 	dPf(t, d, 0, "submit", fallback)
 	waitUntil(t, 90*time.Second, "develop claim of "+fallback, func() bool {
 		return inst.wiStatus(t, fallback) == "running" && pf468Claimer(t, inst, fallback) == d.machineID
@@ -98,7 +100,7 @@ func TestSubmitResolvesDefaultWorkflowAndClaims(t *testing.T) {
 	// A project binding this host does not have refuses and leaves the ticket untouched.
 	setFixtureProject(t, d, map[string]any{"default_workflow": "ghost"})
 	untouched := submitDefaultUnbound(t, inst, "unknown project workflow")
-	code, stdout, stderr := pfAs(t, d, "submit", untouched)
+	code, stdout, stderr := pfAs(t, d, "file", "review", untouched, "--content", reviewPassed)
 	if code == 0 || !strings.Contains(stderr, "ghost") {
 		t.Fatalf("unavailable project workflow: exit %d stdout %q stderr %q", code, stdout, stderr)
 	}

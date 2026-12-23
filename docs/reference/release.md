@@ -4,7 +4,7 @@ How a release is cut, what the build and test surface is, and where each
 authority lives. The [concepts page](../concepts.md) defines the terms
 (bundle, lane, gate); the unattended-mode policy that releases never
 merge unattended is there too. Where this page says "the daemon", it means
-the station, not a second process. The project butler coordinates the
+the station, not a second process. The release ticket's butler coordinates the
 release sessions; repository procedures own the release and deployment.
 
 ## Polyforge release version order

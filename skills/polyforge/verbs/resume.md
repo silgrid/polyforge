@@ -1,6 +1,6 @@
 # resume — continue work or reopen host admissions
 
-Use `pf resume <id>` to return a paused work item to its project butler.
+Use `pf resume <id>` to return a paused work item to its ticket butler.
 Use `pf answer <id> --text "…"` to relay instructions or a decision instead.
 Confirm the item and show its new state with `pf watch <id> --once`.
 

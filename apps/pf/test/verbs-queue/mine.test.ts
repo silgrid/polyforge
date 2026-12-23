@@ -15,7 +15,7 @@ const route = (s: Seen): string => `${s.method} ${s.path}`;
 const row = (slug: string, project: string, status: string) =>
   `{"id":"wi_${slug.replace('#', '_')}","slug":"${slug}","seq":1,"project":"${project}","goal":"goal of ${slug}","status":"${status}","priority":"normal","parent_id":null,` +
   `"reporter":"usr_lin","assignee":null,"bundle_name":"develop","created_at":"t","updated_at":"t","closed_at":null,` +
-  `"content_facts":{"acceptance":true,"analysis":true,"analysis_unconfirmed":false}}`;
+  `"content_facts":{"acceptance":true,"analysis":true}}`;
 const pageOf = (mine: string | null, project = 'polyforge') =>
   `{"items":[${row(`${project}#3`, project, 'ready')}],"total":1,"next_cursor":""${mine === null ? '' : `,"mine":"${mine}"`}}`;
 const refusal = (mine: string) =>

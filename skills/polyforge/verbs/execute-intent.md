@@ -4,8 +4,8 @@ An execution intent: the owner directs code work on a project repo — change
 it, upgrade a library, fix a bug, add a capability. The session agent never
 performs that work. Its whole action is routing it into the polyforge
 lifecycle: an execution ticket (`pf file create --bundle <lane>`) → `pf
-submit` → the station claims it and clones the repos into its capsule.
-The ticket butler directs the lane's steps; you observe (`pf watch`) and answer its parks
+submit` → the station claims it, clones the repos into its capsule and starts
+its ticket butler, which directs the lane's steps; you observe (`pf watch`) and answer its parks
 with the owner's own words.
 
 ## Triggers

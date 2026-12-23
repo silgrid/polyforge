@@ -69,7 +69,7 @@ services. Domain packages do not mount HTTP routes or import applications.
 | `files` | Workspace files, uploads and preview access. |
 | `session` | Harness driver, profiles, transcripts, task agents and session lifecycle. |
 | `messaging` | Agent mailbox, owner answers, team conversations and cross-machine delivery. |
-| `execution` | Plan review checks, lane analysis, project butler, guard, step services and run tools. |
+| `execution` | Plan review checks, lane analysis, project program, ticket butler, guard, step services and run tools. |
 | `host` | Health and resource probes, doctor, installation and release checks. |
 
 Cross-cutting packages: `kernel` supplies atomic writes and common utilities;
@@ -205,7 +205,7 @@ same opening: workflow-system before user before Agent, arrival order within
 one source. Cancellation, approvals and explicit user interjections remain
 immediate control operations and are not queued. A round's waiter is
 separate from a Step's supervision events; restoration of an ordinary
-session shares one runtime start across concurrent callers. A project
+session shares one runtime start across concurrent callers. A ticket
 butler's threshold check and generation switch run from the session lifecycle
 end callback after any normal round, not from one driver turn: the round's
 waiter is released while ordinary admission is paused, and the summary and
@@ -281,10 +281,13 @@ pending input, actively retries pending ordinary mail on station rebuild, and
 never revives an archived session, disabled workspace or closed dispatch. A
 missing logical butler stays pending instead of being marked delivered. Mail
 to a logical butler address resolves to a ticket butler while its ticket run is
-open (and stays waiting until that butler is up); senders that are themselves
-ticket butlers resolve to the project butler, project migration skips open-ticket
-mail, and pending mail in a replaced ticket butler session is re-resolved by
-ticket state and ticket ownership. New
+open (and stays waiting until that butler is up); any other mail a session
+sends there, a ticket butler's own included, goes to the local human inbox,
+while a person writing to a ticket that is not running is refused. When a ticket
+ends, its undelivered mail fails back to the sender and its open questions are
+marked read; mail to an ended ticket butler's fixed address answers that the
+ticket has ended. Pending mail in a replaced ticket butler session is
+re-resolved by ticket state and ticket ownership. New
 remote agent addresses are refused rather than posted to the legacy project
 group; an explicit connected local Machine ID delivers locally while a legacy
 `session:<id>@<machine>` keeps the old cross-machine route. `packages/messaging/src/directory.ts` lists and resolves local
@@ -292,9 +295,8 @@ members: the default channel holds recoverable ordinary sessions (not
 archived, disabled or deleted workspaces, Step history, butler history or
 non-session agents), ticket channels are keyed by Cell, project, work item
 and the Guard ledger's opened or reclaim anchor, and Step members carry
-`step+round+session` while project and ticket butlers carry their bound
-generation keyed by Cell, project and ticket (`wi`): a ticket channel names its
-ticket butler while the project butler stays in the default channel. Project
+`step+round+session` while ticket butlers carry their bound generation keyed by
+Cell, project and ticket (`wi`), each named by its ticket channel. Project
 membership is the intersection of the workspace mapping and active project
 specializations, so a Step query sees an ordinary session in its workspace and
 project even when that session has no execution row, while Step history and
@@ -340,8 +342,8 @@ another domain or a same-named session.
 ## Station mailbox switch
 
 Station owns one `createMailbox` instance with banked admission: ordinary stopped
-sessions resume through the interactive profile, a butler attaches through its bound
-project driver, and a ticket member is reached through its fixed address: a letter from
+sessions resume through the interactive profile, a butler attaches through its
+ticket row, and a ticket member is reached through its fixed address: a letter from
 the same ticket wakes a sleeping Step, any other waits for its next session, and a formal
 owner answer enters only the current, active, non-handed-off dispatch. Deferred pending mail waits on the session service's
 `onAvailable`; no caller pre-reads busy. A Step holds ordinary mail until its brief is
@@ -359,7 +361,7 @@ binds its execution root and guard before startup recovery, so an old Step close
 write the record before the business connection is registered; an unbound target Cell
 keeps the answer pending without falling back to the Station root, and the record
 write must succeed before the mailbox message becomes failed. A failed write leaves it
-pending for retry. The project Driver reads pending answers on its recovery event,
+pending for retry. The ticket's Driver reads pending answers on its recovery event,
 includes answer text and frozen lane in one wake, and consumes each record only after
 the butler turn succeeds; failed writes and failed turns stay pending for retry and
 restart. A consumed answer ID stays idempotent: migration skips it without re-notify
@@ -390,18 +392,26 @@ before acknowledging the source.
 
 1. **Assemble.** The station shares one event bus, session service, mailbox
    and pool of job, task and heavy-command slots. It builds a guard and run
-   tools per hub, restores that hub's runs, then activates project butlers.
+   tools per hub, restores that hub's runs, then starts one program per project.
    A project name alone does not identify a connection.
-2. **Wake.** `pf submit` notifies the local station. A project butler wakes
-   for ready work, ticket acceptance/finish and filing rules; a ticket butler
-   wakes for its ticket's steps, messages, recovery and formal answers. Each
-   rereads state; an event is not a command to repeat an action. Clients resume
-   by topic and epoch/sequence or take a snapshot when history no longer suffices.
-3. **Claim.** `pf run start` (or `pf agent start --role ticket-butler`) binds
-   a work item to a capsule, its repos, frozen settings and a lane snapshot;
-   the guard hook keeps exactly one ticket butler row for every open ticket.
-   The hub retains `lane_pin` for recovery. There is no workflow state machine
-   hidden in the loader.
+2. **Submit.** `pf submit` writes the submission to `capsules/.submitted/<wi>`
+   before it answers, so a host that stops before the claim starts the ticket
+   when it comes back. The project's program (`station/projects.ts`,
+   `station/starts.ts`) rereads the ready queue at once, then every minute and
+   after changes to the project's tickets; it opens each submitted ticket this
+   host may claim, and every claimable one when `butler.auto_run` is on. A ticket held
+   elsewhere, a paused host or an unreachable AIHub keeps its place with the
+   reason on its card; a refused claim or a failed start shows 「没跑起来」 and
+   waits for a retry. The program also files the scheduled tickets and reminds
+   the owner after 30 minutes; it holds no session and no model.
+3. **Claim.** `/run/start` binds a work item to a capsule, its repos, frozen
+   settings and a lane snapshot; the guard hook keeps exactly one ticket butler
+   row for every open ticket, so the butler starts with the run. It wakes for
+   its ticket's steps, messages, recovery and formal answers and rereads state;
+   an event is not a command to repeat an action. Clients resume by topic and
+   epoch/sequence or take a snapshot when history no longer suffices. The hub
+   retains `lane_pin` for recovery. There is no workflow state machine hidden in
+   the loader.
 4. **Act.** The ticket butler reads `LANE.md` and calls a tool or opens a step
    session. Every session step and the ticket butler have fixed member addresses
    from the ticket's opening, listed in the address book in each step brief and
@@ -417,8 +427,10 @@ before acknowledging the source.
    model replaces it, `--resume` continues its previous session and a never-started
    step opens new. Only that dispatched step can hand off. The ticket butler
    checks evidence against current heads and records each decision; on completion
-   it writes the close-out and runs `pf run wrap`, asks for acceptance, and the
-   project butler closes or returns the ticket. A tool step (sync, publish, merge)
+   it writes the close-out, runs `pf run wrap` and decides `--done`. The engine
+   (`tools/done.ts`) checks the run first — nothing running, `wrap_report`,
+   verified merged commits, the lane's `done` entries — and refuses without
+   writing anything when an item is missing. A tool step (sync, publish, merge)
    stops all awake members before running and queues mail until it finishes;
    `pf run stop` stops every awake member for that moment only, while later mail
    still wakes them (queued letters may wake them immediately), so pausing or
@@ -433,7 +445,10 @@ before acknowledging the source.
    interrupted member. Undelivered member letters stay pending and are
    redelivered after the station connects, waking their recipient when needed
    (text already in the session history is not delivered again). The butler
-   checks what completed before continuing. Queued hub writes retry on
+   checks what completed before continuing. When a butler's turn ends with the
+   ticket still waiting on it and nothing under way, the minute check wakes it
+   once with `run.stuck`; without progress after that it parks the ticket with
+   one question to the owner. Queued hub writes retry on
    reconnection; a pending write is not permission to rerun a merge.
 
 ## AIHub and delivery
