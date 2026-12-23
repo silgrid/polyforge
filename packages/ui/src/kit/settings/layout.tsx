@@ -48,6 +48,8 @@ export function SettingsSection({ title, help, actions, id, className, children 
  * A 「?」 trigger and its explanation. A click toggles the explanation, the pointer hovering shows it, and the open
  * state is held here rather than by `:focus`. The trigger sits outside the control's `<label>`, so the control's
  * readable name stays its label; `controlId` links the explanation to the control with aria-describedby.
+ * The explanation is a top-layer popover, placed above the trigger when it fits and below otherwise, and kept inside
+ * `.pf-settings-content` so the scrolling content cannot clip it or let it pass the screen edges.
  */
 export function HelpTip({ children, controlId, label, className }: {
   children: ReactNode;
@@ -60,7 +62,9 @@ export function HelpTip({ children, controlId, label, className }: {
   const [open, setOpen] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const root = useRef<HTMLSpanElement>(null);
+  const trigger = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
   const visible = open || (hovered && !dismissed);
   const text = typeof children === 'string' ? children : undefined;
   const name = label ?? (text === undefined ? '说明' : `说明：${text}`);
@@ -79,19 +83,19 @@ export function HelpTip({ children, controlId, label, className }: {
   });
 
   useEffect(() => {
-    if (!open) return;
+    if (!visible) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
-      if (hovered) setDismissed(true);
+      setDismissed(true);
     };
     const onDown = (event: PointerEvent) => {
-      if (root.current && event.target instanceof Node && !root.current.contains(event.target)) {
-        setOpen(false);
-        setDismissed(false);
-      }
+      if (!(event.target instanceof Node)) return;
+      if (trigger.current?.contains(event.target) || popup.current?.contains(event.target)) return;
+      setOpen(false);
+      setDismissed(true);
     };
     document.addEventListener('keydown', onKey, true);
     document.addEventListener('pointerdown', onDown, true);
@@ -99,26 +103,94 @@ export function HelpTip({ children, controlId, label, className }: {
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onDown, true);
     };
-  }, [open, hovered]);
+  }, [visible]);
+
+  useLayoutEffect(() => {
+    const box = popup.current;
+    const anchor = button.current;
+    if (!box || !anchor) return;
+    if (!visible) {
+      if (box.matches(':popover-open')) box.hidePopover();
+      return;
+    }
+    if (!box.matches(':popover-open')) box.showPopover();
+    const place = () => {
+      const content = anchor.closest('.pf-settings-content') ?? anchor.closest('.pf-settings');
+      const bounds = content?.getBoundingClientRect();
+      const rect = bounds
+        ? { left: Math.max(0, bounds.left), top: Math.max(0, bounds.top), right: Math.min(window.innerWidth, bounds.right), bottom: Math.min(window.innerHeight, bounds.bottom) }
+        : { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
+      const margin = 8;
+      box.style.maxWidth = `${Math.max(0, Math.min(240, rect.right - rect.left - 2 * margin))}px`;
+      box.style.maxHeight = `${Math.max(40, rect.bottom - rect.top - 2 * margin)}px`;
+      box.style.left = '0px';
+      box.style.top = '0px';
+      const measured = box.getBoundingClientRect();
+      const at = anchor.getBoundingClientRect();
+      const gap = 6;
+      const above = at.top - rect.top - margin - gap;
+      const below = rect.bottom - at.bottom - margin - gap;
+      let top: number;
+      if (measured.height <= above) {
+        top = at.top - gap - measured.height;
+      } else if (measured.height <= below) {
+        top = at.bottom + gap;
+      } else if (above >= below) {
+        box.style.maxHeight = `${Math.max(40, above)}px`;
+        top = at.top - gap - box.getBoundingClientRect().height;
+      } else {
+        box.style.maxHeight = `${Math.max(40, below)}px`;
+        top = at.bottom + gap;
+      }
+      const height = box.getBoundingClientRect().height;
+      top = Math.max(rect.top + margin, Math.min(top, rect.bottom - margin - height));
+      const width = box.getBoundingClientRect().width;
+      const left = Math.max(rect.left + margin, Math.min(at.left - 12, rect.right - margin - width));
+      box.style.left = `${Math.round(left)}px`;
+      box.style.top = `${Math.round(top)}px`;
+    };
+    place();
+    const resize = new ResizeObserver(place);
+    resize.observe(anchor);
+    resize.observe(box);
+    const content = anchor.closest('.pf-settings-content');
+    if (content) resize.observe(content);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
+      if (box.matches(':popover-open')) box.hidePopover();
+    };
+  }, [visible]);
 
   function toggle() {
     if (open) {
       setOpen(false);
-      if (hovered) setDismissed(true);
+      setDismissed(true);
     } else {
       setOpen(true);
       setDismissed(false);
     }
   }
 
-  return <span ref={root} className={className ? `pf-set-tip ${className}` : 'pf-set-tip'}
-    data-open={open || undefined} data-visible={visible || undefined}
-    onMouseEnter={() => { setHovered(true); setDismissed(false); }}
-    onMouseLeave={() => { setHovered(false); setDismissed(false); }}>
-    <button type="button" className="pf-set-tip-button" aria-label={name} aria-expanded={visible} aria-controls={id}
-      onClick={toggle}><span className="pf-set-tip-mark" aria-hidden="true">?</span></button>
-    <span id={id} role="tooltip" className="pf-set-tip-bubble">{children}</span>
-  </span>;
+  return <>
+    <span ref={trigger} className={className ? `pf-set-tip ${className}` : 'pf-set-tip'}
+      data-open={open || undefined} data-visible={visible || undefined}
+      onMouseEnter={() => { setHovered(true); setDismissed(false); }}
+      onMouseLeave={() => { setHovered(false); setDismissed(false); }}>
+      <button ref={button} type="button" className="pf-set-tip-button" aria-label={name} aria-expanded={visible}
+        aria-controls={id} onClick={toggle}><span className="pf-set-tip-mark" aria-hidden="true">?</span></button>
+    </span>
+    <div ref={popup} id={id} role="tooltip" className="pf-set-tip-bubble" popover="manual"
+      onToggle={event => {
+        if (event.currentTarget === event.target && event.newState === 'closed') {
+          setOpen(false);
+          setDismissed(true);
+        }
+      }}>{children}</div>
+  </>;
 }
 
 /** One row: its label on the left, its control at the right edge, an optional error under the control. */

@@ -76,6 +76,45 @@ test('cards keep labels and control edges aligned, without horizontal scroll at 
   }
 });
 
+test('long help in a section title and the first row stays inside the visible content box at 1280 and 390', async ({ page }) => {
+  const long = '这是一段比较长的说明，用来确认设置页卡片标题和第一行的说明浮层不会被滚动区域裁掉，也不会从屏幕左右伸出去。';
+  const titleHelp = `${long}（标题）`;
+  const rowHelp = `${long}（第一行）`;
+  const view = `
+    <PageBody>
+      <SettingsSection title="同时运行的上限" help="${titleHelp}">
+        <SettingRow label="这是一个十个字左右的名称" htmlFor="first-row" help="${rowHelp}">
+          <input id="first-row" className="pf-set-input" />
+        </SettingRow>
+        <SettingRow label="任务" htmlFor="second-row"><input id="second-row" className="pf-set-input pf-set-number" /></SettingRow>
+      </SettingsSection>
+    </PageBody>`;
+  for (const width of [1280, 390]) {
+    await mount(page, `shell(${view})`, { width, phone: width === 390 });
+    for (const name of [`说明：${titleHelp}`, `说明：${rowHelp}`]) {
+      const trigger = page.getByRole('button', { name, exact: true });
+      await trigger.click();
+      const tip = page.locator('[role="tooltip"]:visible');
+      await expect(tip).toBeVisible();
+      const visible = await page.evaluate(() => {
+        const content = document.querySelector('.pf-settings-content')!.getBoundingClientRect();
+        return {
+          left: Math.max(0, content.left), top: Math.max(0, content.top),
+          right: Math.min(window.innerWidth, content.right), bottom: Math.min(window.innerHeight, content.bottom),
+        };
+      });
+      const at = await box(tip);
+      expect(at.x, `${width} ${name} left`).toBeGreaterThanOrEqual(visible.left - 1);
+      expect(at.y, `${width} ${name} top`).toBeGreaterThanOrEqual(visible.top - 1);
+      expect(at.x + at.width, `${width} ${name} right`).toBeLessThanOrEqual(visible.right + 1);
+      expect(at.y + at.height, `${width} ${name} bottom`).toBeLessThanOrEqual(visible.bottom + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+      await trigger.click();
+      await expect(tip).toBeHidden();
+    }
+  }
+});
+
 test('? opens on hover and toggles by state, without changing the control name; Esc closes only the help', async ({ page }) => {
   await mount(page, `shell(<PageBody>
     <SettingsSection title="连接">

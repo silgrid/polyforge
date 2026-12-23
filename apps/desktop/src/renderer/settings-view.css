@@ -685,14 +685,14 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-tip-button:hover .pf-set-tip-mark,
 .pf-settings .pf-set-tip[data-open] .pf-set-tip-mark { border-color: var(--muted); color: var(--text); }
 .pf-settings .pf-set-tip-bubble {
-  display: none;
-  position: absolute;
-  z-index: 20;
-  left: -12px;
-  bottom: calc(100% + 6px);
+  position: fixed;
+  inset: auto;
+  z-index: 30;
   width: max-content;
-  max-width: min(240px, 70vw);
+  max-width: min(240px, calc(100vw - 16px));
+  margin: 0;
   padding: 6px 10px;
+  border: 0;
   border-radius: 6px;
   background: var(--text);
   color: var(--surface);
@@ -701,8 +701,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   line-height: 1.45;
   text-align: left;
   white-space: normal;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-.pf-settings .pf-set-tip[data-visible] .pf-set-tip-bubble { display: block; }
 
 /* 高级: a card whose summary opens the rows inside; the changed count sits beside the title. */
 .pf-settings .pf-set-advanced > summary {
