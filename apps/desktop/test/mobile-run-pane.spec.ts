@@ -178,3 +178,31 @@ test('a run awaiting the owner jumps to the butler card and keeps the answer the
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
 });
+
+test('phone: 项目管家历次会话下拉打开旧会话只读，回到当前会话草稿还在', async ({ page, request }) => {
+  const startedAt = Date.now();
+  const sessions = [
+    { generation: 2, sessionId: 'butler-polyforge', startedAt: new Date(startedAt - 90 * 60_000).toISOString(), harness: 'claude', model: 'claude-opus-5-5' },
+    { generation: 1, sessionId: 'butler-polyforge-1', startedAt: new Date(startedAt - 180 * 60_000).toISOString(), harness: 'claude', model: 'claude-opus-5-5' },
+  ];
+  const butlerData = { rows: [{ cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-polyforge',
+    harness: 'claude', model: 'claude-opus-5-5', generation: 2, messages: ['当前管家会话'], sessions, pending: [] }], cards: [], analyses: [] };
+  expect((await request.post('/__fixture/reset', { data: { butler: butlerData, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await tool(page).click();
+  const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
+  const picker = butler.getByRole('button', { name: /^历次会话：第 2 个会话$/ });
+  await expect(picker).toBeVisible();
+  await butler.locator('.butler-session textarea').fill('手机上没发出的字');
+  await picker.click();
+  await butler.getByRole('menu', { name: '历次会话' }).getByRole('menuitemradio').filter({ hasText: '第 1 个会话' }).click();
+  await expect(butler.getByText('第 1 个会话 · 只读', { exact: true })).toBeVisible();
+  await expect(butler.locator('.butler-session textarea')).toHaveCount(0);
+  await expect(butler.getByText('第 1 个会话的记录')).toBeVisible();
+  await butler.getByRole('button', { name: '回到当前会话' }).click();
+  await expect(butler.locator('.butler-session textarea')).toHaveValue('手机上没发出的字');
+});

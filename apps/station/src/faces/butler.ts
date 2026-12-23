@@ -7,6 +7,20 @@ import { owner, type StationServices } from '../services.ts';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
+export function projectButlerSessions(store: StationServices['sessions']['store'], cell: string, project: string, current?: string) {
+  const rows: { generation: number; sessionId: string; harness: string; startedAt: string; model?: string }[] = [];
+  for (const session of store.sessions.values()) {
+    const key = session.butler;
+    if (session.kind !== 'butler' || !key || key.cell !== cell || key.project !== project || key.wi !== undefined) continue;
+    if (session.id !== current && !session.firstMessage) continue;
+    const model = session.requested?.model;
+    rows.push({ generation: key.generation, sessionId: session.id, harness: session.harness,
+      startedAt: new Date(session.createdAt).toISOString(),
+      ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }) });
+  }
+  return rows.sort((a, b) => b.generation - a.generation || Date.parse(b.startedAt) - Date.parse(a.startedAt));
+}
+
 export function butlerPages(services: StationServices, state: string): PageBindings {
   const file = join(state, 'butler', 'settings.json');
   services.threshold = () => {
@@ -49,6 +63,7 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     const item = driver.view();
     const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
     return { ...withUsage(item),
+      sessions: projectButlerSessions(services.sessions.store, item.cell, item.project, item.sessionId),
       ended: endedRows(item.cell, item.project, wanted),
       ...(wanted !== undefined && { ticket: ticketView(item.cell, item.project, wanted) }),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
