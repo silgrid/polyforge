@@ -126,8 +126,10 @@ The order the system actually runs:
 2. **Submit.** `pf submit <id>` has this host claim the ticket and start its
    ticket butler, as soon as a slot is free; a restart of the host in between
    loses nothing. On claim the lane and project settings are frozen for the run.
-   A ticket that cannot start yet shows why on its card. 「没跑起来」 with a reason
-   means the start failed: fix the cause, open the card and press 「重试」. A ticket
+   The 「队列」 tab of the 「运行态」 panel lists every ticket that has not started:
+   talk a draft through with 「开聊」, confirm a reviewed one with 「确认并开跑」. A
+   ticket that cannot start yet shows why on its card there. 「没跑起来」 with a
+   reason means the start failed: fix the cause and press 「重试」. A ticket
    ready for 30 minutes without a claim also leaves one local message for you.
 3. **Answer.** The 「运行态」 panel shows the running tickets as cards and, under
    them, the ticket butler's conversation of the one you choose; it opens on the
@@ -195,8 +197,8 @@ it is done, and 「等你确认」; 「改后通过」 or 「退回」 leaves it
 work item page shows what to change. For a small ticket you can say 「不用审」:
 the session records it with `pf file review demo#7 --skip '<your words>'`.
 
-When you say 「可以跑」, or click 「确认并开跑」 on the work item page, the ticket is
-confirmed and submitted in one go. A ticket an AI started also needs a
+When you say 「可以跑」, or click 「确认并开跑」 in the 「队列」 tab or on the work
+item page, the ticket is confirmed and submitted in one go. A ticket an AI started also needs a
 maintainer's approval: the click is one, on the command line add `--approve`.
 `pf file analysis confirm demo#7` confirms now and leaves the run for later.
 

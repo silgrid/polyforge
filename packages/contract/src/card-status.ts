@@ -1,10 +1,9 @@
-export type CardGroupValue = 'waiting' | 'running' | 'queued' | 'queue';
+export type CardGroupValue = 'waiting' | 'running' | 'queue';
 export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_analysis' | 'parked' | 'running' | 'butler_starting'
   | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
 export type WorkItemDisplayStatus = CardStatusValue | 'awaiting_release' | 'done' | 'canceled' | 'failed';
 export const cardGroups = [
-  { value: 'waiting', label: '等你处理' }, { value: 'running', label: '运行中' }, { value: 'queued', label: '排队中' },
-  { value: 'queue', label: '队列' },
+  { value: 'waiting', label: '卡住了，等你' }, { value: 'running', label: '运行中' }, { value: 'queue', label: '队列' },
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
 export const cardStatuses = [
   { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'stuck', label: '停票等你', group: 'waiting' },

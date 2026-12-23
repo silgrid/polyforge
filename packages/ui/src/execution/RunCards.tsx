@@ -8,9 +8,8 @@ const isTask = (row: CardRow) => row.wi === undefined;
 export const cardRef = (row: CardRow) => isTask(row) ? row.taskId ?? row.key : row.slug ?? row.wi!;
 export const cardTitle = (row: CardRow) => isTask(row)
   ? (row.goal ?? '').split('\n').map(line => line.trim()).find(Boolean) ?? '' : row.goal ?? '';
-/** A ticket that has run on this host has its butler's conversation; one that has not, and a task, open their detail. */
-export const hasConversation = (row: CardRow) =>
-  !isTask(row) && (row.group === 'waiting' || row.group === 'running') && row.status !== 'awaiting_analysis' && row.retry !== 'submit';
+/** A ticket that has run on this host has its butler's conversation; one that has not, and a task, have none. */
+export const hasConversation = (row: CardRow) => !isTask(row) && row.group !== 'queue';
 
 /** ← and → move between the buttons of one row. */
 export function moveInRow(event: ReactKeyboardEvent<HTMLElement>) {
@@ -42,19 +41,18 @@ export function CardGroup({ value, label, lines, labels, pressed, expanded, onOp
         </button></li>;
       const { row } = line;
       const ref = isTask(row) ? '任务' : cardRef(row), title = cardTitle(row);
-      const status = row.waiting === 'waiting' ? '排队中，等空位' : row.waiting === 'taking' ? '正在开跑' : undefined;
       const tail = row.reason ?? (row.step && labels.stepLabel(row.step));
       const talks = hasConversation(row);
       return <li key={line.key}>
         <button type="button" className="run-card" data-card={line.key}
           aria-label={[`${isTask(row) ? `任务 ${cardRef(row)}` : ref} ${title}`.trim(),
-            status ?? cardStatuses.find(item => item.value === row.status)?.label, tail].filter(Boolean).join('，')}
+            cardStatuses.find(item => item.value === row.status)?.label, tail].filter(Boolean).join('，')}
           {...(talks ? pressed === undefined ? {} : { 'aria-pressed': line.key === pressed } : { 'aria-haspopup': 'dialog', 'aria-expanded': line.key === expanded })}
           onClick={() => onOpen(line)}>
           <b title={ref}>{ref}</b>
           <span className="run-card-title" title={title}>{title}</span>
           <span className="run-card-meta">
-            {status ? <span className="work-status" data-status={row.status}>{status}</span> : labels.workStatus({ value: row.status })}
+            {labels.workStatus({ value: row.status })}
             {tail && <small title={tail}>{tail}</small>}
           </span>
         </button></li>;

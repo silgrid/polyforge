@@ -48,8 +48,6 @@ export type RunViewProps = {
   useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
   takingOver?: 'taking' | 'waiting';
-  /** Shown in place of the run of a ticket that did not start: its 「重试」. */
-  notStarted?: ReactNode;
 };
 
 const stateText: Record<RunStepView['state'], string> = {
@@ -79,9 +77,9 @@ export function RunView(props: RunViewProps) {
   const answers = useAnswers(props);
   if (!props.snapshot) return <div className="run-view">
     <TicketAsks answers={answers} labels={props.labels} alone />
-    {props.notStarted ?? (props.takingOver
+    {props.takingOver
       ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中，等空位' : '正在开跑'}</p>
-      : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>)}
+      : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>}
   </div>;
   return <RunBody {...props} answers={answers} snapshot={props.snapshot} />;
 }

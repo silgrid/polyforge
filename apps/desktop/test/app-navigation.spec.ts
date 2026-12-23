@@ -1327,16 +1327,14 @@ async function shot(page: Page, name: string) {
   await page.screenshot({ path: `${process.env.TICKET_CHAT_SHOTS}/${name}-${page.viewportSize()!.width}.png` });
 }
 
-/** Calls the panel's `onChat` the way a card's 「开聊」 does: no card shows that button yet. */
-async function startChat(page: Page, target: Partial<typeof ticket> = {}) {
-  await page.locator('aside[aria-label="运行态"]').evaluate((node, value) => {
-    type Fiber = { memoizedProps?: { onChat?: (ticket: unknown) => void }; return?: Fiber };
-    const key = Object.keys(node).find(name => name.startsWith('__reactFiber$'))!;
-    let fiber: Fiber | undefined = (node as unknown as Record<string, Fiber>)[key];
-    while (fiber && !fiber.memoizedProps?.onChat) fiber = fiber.return;
-    if (!fiber) throw new Error('the panel has no onChat');
-    fiber.memoizedProps!.onChat!(value);
-  }, { ...ticket, ...target });
+const draftOf = (over: Partial<typeof ticket> = {}) => ({ ...ticket, key: `wi:default:${over.wi ?? ticket.wi}`, goal: '队列页签', status: 'draft', group: 'queue', ...over });
+/** One draft of each project the cases talk about. */
+const drafts = [draftOf(), ...['tools', 'fresh', 'gone'].map(project => draftOf({ wi: `wi_${project}`, slug: `${project}#1`, project }))];
+/** 「开聊」 on the ticket's card in 「队列」, wherever the page is. */
+async function startChat(page: Page, slug = ticket.slug) {
+  if (await topJobs(page).getAttribute('aria-expanded') !== 'true') await topJobs(page).click();
+  await jobsPanel(page).getByRole('tab', { name: /^队列/ }).click();
+  await jobsPanel(page).getByRole('button', { name: `开聊 ${slug}`, exact: true }).click();
   await expect(chatDialog(page)).toBeVisible();
 }
 
@@ -1349,7 +1347,7 @@ const chatHost = (more = {}) => ({
   sessions: [{ id: 'site', name: '站点会话', cwd: '/fixture/site' }, { id: 'other', name: '别的项目', cwd: '/fixture/other' },
     { id: 'archived', name: '归档的会话', cwd: '/fixture/work' }, { id: 'old', name: '停用的会话', cwd: '/fixture/old' },
     { id: 'outside', name: '目录外的会话', cwd: '/somewhere' }],
-  archived: ['archived'], ...more,
+  archived: ['archived'], butler: { cards: drafts, analyses: [], rows: [] }, ...more,
 });
 
 /** Answers the sessions' options, keeping what was picked; `refuse` turns a pick down. Lists every command sent. */
@@ -1390,13 +1388,13 @@ test('a ticket\'s talk offers only its project\'s main sessions, and says why th
   await page.keyboard.press('Escape');
   await expect(chatDialog(page)).toHaveCount(0);
   // The other project of the shared workspace lists the same sessions; none of `site`.
-  await startChat(page, { slug: 'tools#1', project: 'tools' });
+  await startChat(page, 'tools#1');
   expect((await titles.allTextContents()).sort()).toEqual(['Claude 历史', 'Pi 历史', '未知会话']);
   await page.keyboard.press('Escape');
-  await startChat(page, { slug: 'fresh#1', project: 'fresh' });
+  await startChat(page, 'fresh#1');
   await expect(chatDialog(page).getByText('项目 fresh 的工作空间里还没有会话，可以新建一个。')).toBeVisible();
   await page.keyboard.press('Escape');
-  await startChat(page, { slug: 'gone#1', project: 'gone' });
+  await startChat(page, 'gone#1');
   await expect(chatDialog(page).getByText('项目 gone 还没有绑定到这台主机在用的工作空间，所以没有它的会话。')).toBeVisible();
 });
 
@@ -1447,10 +1445,11 @@ test('a new talk starts in the card\'s workspace on the first usable candidate o
 });
 
 test('a refused model keeps a new talk\'s session and its words; a ticket of an unbound workspace offers the project\'s own', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: chatHost(chain) })).ok()).toBe(true);
+  expect((await request.post('/__fixture/reset', { data: chatHost({ ...chain,
+    butler: { cards: [draftOf({ workspace: '/fixture/gone' })], analyses: [], rows: [] } }) })).ok()).toBe(true);
   const sent = await recordCommands(page, '主机的模型目录未报告此模型。');
   await signIn(page);
-  await startChat(page, { workspace: '/fixture/gone' });
+  await startChat(page);
   await chatDialog(page).getByRole('button', { name: '新建会话', exact: true }).click();
   const choices = chatDialog(page).getByRole('group', { name: '选择在哪个工作空间开会话' });
   await expect(choices.getByRole('button')).toHaveText(['work', 'site']);

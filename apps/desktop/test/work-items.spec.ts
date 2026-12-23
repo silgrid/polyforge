@@ -1093,13 +1093,15 @@ test('等你确认的工单显示三句说明和审查结论，没有回答框�
   await expect(row.locator('.work-status')).toHaveText('运行中');
 });
 
-test('提交后在排队时写明在等什么', async ({ page }) => {
-  await mock(page, { prep: 'human', queuedReason: '本机已有 3 张票在跑' });
-  await openTicket(page);
-  await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
-  await expect(page.getByText('polyforge#291 已提交，在排队：本机已有 3 张票在跑')).toBeVisible();
-  await expect(detail(page).locator('.work-status').first()).toHaveText('排队中');
-});
+for (const [queuedReason, words] of [['本机已有 3 张票在跑', '本机已有 3 张票在跑'], ['starting on this host', '正在开跑'], ['waiting for a free execution slot', '等空位']] as const) {
+  test(`提交后在排队时写明在等什么（${queuedReason}）`, async ({ page }) => {
+    await mock(page, { prep: 'human', queuedReason });
+    await openTicket(page);
+    await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
+    await expect(page.getByText(`polyforge#291 已提交，在排队：${words}`, { exact: true })).toBeVisible();
+    await expect(detail(page).locator('.work-status').first()).toHaveText('排队中');
+  });
+}
 
 for (const prep of ['ai', 'butler'] as const) {
   test(`需要同意立项的票（${prep}）写明点了就是同意，提交时带上同意，不另勾选`, async ({ page }) => {
@@ -1827,8 +1829,8 @@ async function pickStatuses(page: Page, labels: string[]) {
   }
   await page.keyboard.press('Escape');
 }
-const statusNames = ['等你回答', '停票等你', '票管家没起来', '等你确认', '出错搁置', '运行中', '票管家启动中', '收尾中', '已暂停', '排队中',
-  '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
+const statusNames = ['等你回答', '停票等你', '票管家没起来', '等你确认', '出错搁置', '运行中', '票管家启动中', '收尾中', '已暂停', '没跑起来',
+  '排队中', '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
 /** Picks a preset of the status dropdown (全部, 进行中) and closes it with Esc. */
 async function pickPreset(page: Page, name: '全部' | '进行中') {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
@@ -1899,7 +1901,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/, /#284/]);
   // Without 草稿: the other unfinished statuses in one list.
   await group.getByRole('checkbox', { name: '草稿', exact: true }).uncheck();
-  await expect(button).toHaveText('12 项');
+  await expect(button).toHaveText('13 项');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/]);
   await pickStatuses(page, ['运行中']);
   await expect(button).toHaveText('运行中');
@@ -1928,7 +1930,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).toBeFocused();
   await page.keyboard.press('Space');
   await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).not.toBeChecked();
-  await expect(button).toHaveText('15 项');
+  await expect(button).toHaveText('16 项');
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
   // A press outside closes it too.
@@ -1938,11 +1940,11 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group).toHaveCount(0);
   const statuses = pageReads(requests).map(line => new URL(line.slice(4), 'http://x').searchParams.get('status'));
   // One read per distinct list.
-  const rest = ['awaiting_answer', 'stuck', 'butler_down', 'awaiting_analysis', 'parked', 'running', 'butler_starting', 'wrapping', 'paused', 'queued',
+  const rest = ['awaiting_answer', 'stuck', 'butler_down', 'awaiting_analysis', 'parked', 'running', 'butler_starting', 'wrapping', 'paused', 'start_failed', 'queued',
     'ready', 'awaiting_release'];
   // The unticked ones leave from the front, 运行中 last.
   expect(statuses).toEqual(['all', 'active', ...[0, 1, 2, 3, 4, 5].map(from => rest.slice(from).join(',')),
-    ...[7, 8, 9, 10, 11].map(from => ['running', ...rest.slice(from)].join(',')), 'running', 'running,done', 'done', 'all',
+    ...[7, 8, 9, 10, 11, 12].map(from => ['running', ...rest.slice(from)].join(',')), 'running', 'running,done', 'done', 'all',
     [...rest.slice(1), 'draft', 'done', 'canceled', 'failed'].join(',')]);
 });
 

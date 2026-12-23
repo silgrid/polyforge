@@ -1,0 +1,94 @@
+import { useRef, useState, type ReactNode } from 'react';
+import { queueSections, type CardRow, type CardsTruncated } from '@polyforge/contract';
+import { Button } from '@polyforge/ui/kit/components';
+import type { WorkLabels } from './ButlerAsk.tsx';
+import type { OpenTicketChat } from './cards.ts';
+import { submitCard } from './PrepReady.tsx';
+import { cardRef, cardTitle } from './RunCards.tsx';
+import './queue-tab.css';
+
+const priorities = { urgent: '紧急', high: '高', low: '低' };
+const verdicts = { pass: '审查通过', revise: '审查：改后通过', reject: '审查：退回', waived: '免审查' };
+type Sent = { busy?: true; error?: string };
+
+/** Why a submitted ticket has not started and the tickets it waits for, as far as `error` does not say so already. */
+function lineNotes({ reason, waiting, waitingFor = [] }: CardRow, error = ''): string[] {
+  const why = reason ? !error.includes(reason) && reason : waiting === 'taking' ? '正在开跑' : waiting === 'waiting' && '等空位';
+  const blockers = waitingFor.filter(slug => !`${reason} ${error}`.includes(slug));
+  return [...(why ? [why] : []), ...(blockers.length ? [`等 ${blockers.join('、')} 完成`] : [])];
+}
+
+/**
+ * 「队列」: the tickets that have not started, section by section in the host's order. A draft is talked through, a
+ * reviewed ticket confirmed, a ready or failed one submitted, all from its card; the rest of the card opens the ticket.
+ */
+export function QueueTab({ rows, truncated, filtered, labels, expanded, reload, onOpen, onChat }: {
+  rows: readonly CardRow[]; truncated: readonly CardsTruncated[];
+  /** The rows are one project's. */
+  filtered: boolean;
+  labels: WorkLabels;
+  /** The card whose detail is open beside the panel. */
+  expanded?: string;
+  reload: () => Promise<void>; onOpen: (row: CardRow) => void; onChat?: OpenTicketChat;
+}) {
+  // By card, so a refusal stays readable when it moved the ticket to another section.
+  const [sent, setSent] = useState<Record<string, Sent | undefined>>({});
+  const busy = useRef(new Set<string>());
+  async function submit(row: CardRow) {
+    const { key } = row, tell = (value?: Sent) => setSent(current => ({ ...current, [key]: value }));
+    if (busy.current.has(key)) return;
+    busy.current.add(key);
+    tell({ busy: true });
+    const error = await submitCard(row);
+    // An accepted one stays busy until the read that shows it in the line.
+    if (!error) await reload();
+    busy.current.delete(key);
+    tell(error ? { error } : undefined);
+    if (error) void reload();
+  }
+  function card(row: CardRow, index: number) {
+    const { key, wi, slug, status, brief, noWorkflow } = row;
+    const ref = cardRef(row), title = cardTitle(row), state = sent[key];
+    const confirm = status === 'awaiting_analysis', draft = status === 'draft', queued = status === 'queued';
+    const talk = onChat && wi && slug && (draft || confirm) && <Button size="small" aria-label={`${draft ? '开聊' : '再聊聊'} ${ref}`}
+      onClick={() => onChat({ wi, slug, profile: row.profile, project: row.project, workspace: row.workspace })}>{draft ? '开聊' : '再聊聊'}</Button>;
+    const [label, doing] = confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
+    // Focus stays on the button while it runs: it is not disabled.
+    const run = !draft && !queued && !noWorkflow && <Button kind={confirm ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
+      aria-disabled={state?.busy} onClick={() => void submit(row)}>{state?.busy ? doing : label}</Button>;
+    const priority = priorities[row.priority as keyof typeof priorities];
+    const error = queued ? undefined : state?.error;
+    return <li key={key} className="queue-card" data-status={status}>
+      <div className="queue-card-head">
+        {draft && <span className="queue-card-no" aria-hidden="true">{index + 1}</span>}
+        <b title={ref}>{ref}</b>
+        {!draft && !confirm && labels.workStatus({ value: status })}
+        {confirm && row.verdict && <span className="queue-tag" data-tone="ok">{verdicts[row.verdict]}</span>}
+        {priority && <span className="queue-tag" data-tone={row.priority === 'low' ? undefined : 'high'}>优先级 {priority}</span>}
+        {row.butlerMade && <span className="queue-tag">自动建</span>}
+        {!confirm && (run || talk)}
+      </div>
+      <button type="button" className="queue-card-open" data-card={key} title={title} aria-label={`${ref} ${title}`.trim()}
+        {...(queued && { 'aria-haspopup': 'dialog', 'aria-expanded': key === expanded })} onClick={() => onOpen(row)}>
+        <span className="run-card-title">{title || ref}</span></button>
+      {brief && <dl>{([['做什么', brief.what], ['为什么', brief.why], ['做完后', brief.after]] as const).map(([name, words]) =>
+        <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>}
+      {!draft && !confirm && lineNotes(row, error).map(note => <p key={note}>{note}</p>)}
+      {noWorkflow && !draft && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
+      {confirm && row.approval && !noWorkflow && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
+      {confirm && (talk || run) && <div className="queue-card-acts">{talk}{run}</div>}
+      {error && <p className="run-error" role="alert">{error}</p>}
+    </li>;
+  }
+  return <>{queueSections.map(({ value, label, statuses }) => {
+    const own = (status: CardRow['status']) => (statuses as readonly CardRow['status'][]).includes(status);
+    const list = rows.filter(row => own(row.status));
+    const cut = truncated.filter(item => own(item.status));
+    return list.length > 0 && <section key={value} className="queue-section" aria-label={label}>
+      <h3 className="run-group-head">{label}（{list.length}）</h3>
+      {cut.map((item): ReactNode => <p key={`${item.profile}/${item.project}`} className="queue-cut">
+        {filtered ? '' : `${item.project} `}{item.status === 'ready' ? '就绪的' : ''}只列了最新 200 张，其余在工单页</p>)}
+      <ul className="queue-cards">{list.map(card)}</ul>
+    </section>;
+  })}</>;
+}

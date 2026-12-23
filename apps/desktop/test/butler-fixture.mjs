@@ -104,6 +104,10 @@ export function createButler(options, sessions) {
     const run = state.runs?.[card?.wi ?? ref]?.run;
     if (run?.awaiting === 'owner') Object.assign(run, { status: 'active', awaiting: 'butler' });
   }
+  /** A ticket to confirm; one refused after it turned ready is ready. */
+  const analysisCard = row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
+    slug: row.slug, goal: row.goal, status: row.status === 'ready' ? 'ready' : 'awaiting_analysis', group: 'queue',
+    ...(row.status === 'ready' ? {} : { brief: row.brief, verdict: row.review?.verdict }) });
   const send = (response, value, status = 200) => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(value));
@@ -111,11 +115,9 @@ export function createButler(options, sessions) {
   };
   function route(response, method, pathname, searchParams, input) {
     if (pathname === '/api/polyforge/cards' && method === 'GET') {
-      const analysisCards = (state.analyses ?? []).filter(row => row.status === 'needs_owner' && !row.version && row.bundle_name)
-        .map(row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
-          ...(row.slug ? { slug: row.slug } : {}), ...(row.goal ? { goal: row.goal } : {}), status: 'awaiting_analysis', group: 'waiting' }));
       const seen = new Set(state.cards.map(card => card.key));
-      return send(response, { cards: [...state.cards, ...analysisCards.filter(card => !seen.has(card.key))], failures: [] });
+      return send(response, { cards: [...state.cards, ...(state.analyses ?? []).filter(row => !row.version).map(analysisCard)
+        .filter(card => !seen.has(card.key))], failures: [] });
     }
     if (pathname === '/api/polyforge/run' && method === 'GET') {
       return send(response, { run: { wi: searchParams.get('wi'), executor: '你', local: true,
@@ -168,15 +170,13 @@ export function createButler(options, sessions) {
     if (analyzed && method === 'GET') return send(response, { item: analyzed });
     if (pathname === '/api/polyforge/prep' && method === 'POST') {
       writes.push({ prep: input });
-      const failed = state.cards.find(card => card.wi === input?.wi && card.retry === 'submit');
-      if (failed) {
-        Object.assign(failed, { status: 'queued', group: 'queued', waiting: 'taking', retry: undefined, reason: undefined });
-        return send(response, { ok: true, action: 'submit', state: 'claimed' });
-      }
       const row = state.analyses.find(item => item.id === input?.wi);
-      if (!row) return send(response, { ok: false, outcome: 'refused', stage: 'before_ready', error: '工单不在等你确认。' }, 409);
-      row.status = 'ready';
+      let card = state.cards.find(item => item.wi === input?.wi && item.group === 'queue');
+      if (!row && !card) return send(response, { ok: false, outcome: 'refused', stage: 'before_ready', error: '工单不在等你确认。' }, 409);
+      if (row) row.status = 'ready';
       if (state.prepRefusal) return send(response, { ok: false, outcome: 'refused', stage: 'after_ready', error: state.prepRefusal }, 409);
+      if (!card) state.cards.push(card = analysisCard(row));
+      Object.assign(card, { status: 'queued', waiting: 'taking', retry: undefined, reason: undefined, brief: undefined, verdict: undefined });
       return send(response, { ok: true, action: input.action, state: 'claimed' });
     }
     if (!pathname.startsWith('/api/butler')) return false;

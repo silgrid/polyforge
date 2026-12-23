@@ -1,5 +1,6 @@
 .run-pane { font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.run-panel { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.run-panel, .run-tab { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.run-tab[hidden] { display: none; }
 .run-muted { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .run-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .run-link { padding: 0 2px; border: 0; background: none; color: var(--blue); cursor: pointer; font: inherit; }
@@ -14,7 +15,8 @@
 .run-project-tab[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); }
 .run-project-tab small { color: var(--muted); }
 .run-empty { margin: 0; padding: 16px 12px; color: var(--muted); text-align: center; }
-.run-empty:has(strong) { padding-block: 56px; color: inherit; }
+.run-empty:has(strong) { display: grid; justify-items: center; gap: 8px; padding-block: 56px; color: inherit; }
+.run-empty > p { margin: 0 0 6px; color: var(--muted); }
 .run-ended { margin: 0 0 10px; padding: 8px 12px; border-radius: 8px; background: var(--sub); }
 .run-group + .run-group { margin-top: 8px; }
 .run-group-head { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -32,9 +34,6 @@
 .run-card-meta small { min-width: 0; overflow: hidden; color: var(--muted); text-overflow: ellipsis; white-space: nowrap; }
 .run-card .work-status { max-width: none; white-space: nowrap; }
 .run-retry { display: grid; justify-items: start; gap: 4px; }
-.run-analysis { max-height: 320px; overflow: auto; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
-.run-analysis-fold > summary { cursor: pointer; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
-.run-analysis-fold[open] > summary { margin-bottom: 4px; }
 
 .run-butler-note { padding: 14px 12px; }
 .butler-ask { padding: 8px 10px; border: 1.5px solid var(--amber); border-radius: 10px; background: var(--amber-bg); }
@@ -80,6 +79,8 @@
 .butler-handbook-parts { display: flex; gap: 16px; margin-bottom: 6px; }
 .butler-handbook-text { width: 100%; min-height: 280px; font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); resize: vertical; }
 /* A phone: the cards in a grid, then the conversation over the whole panel; touch targets are 44 px. */
+/* 44 px of tab between its own line above and the header's below. */
+.run-pane[data-phone] > .side-tabs-head { height: 47px; }
 .run-pane[data-inside] > .side-tabs-head { display: none; }
 .run-pane[data-phone] .run-cards { flex: 1; max-height: none; }
 .run-pane[data-phone] .run-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); margin: 0; padding: 8px 0; overflow: visible; }

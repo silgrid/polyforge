@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { errorText, submitRefusal } from '@polyforge/contract';
-import type { PrepAction, SubmitReply, SubmitStage, TicketBrief, TicketReview, WorkRow } from '@polyforge/contract';
+import type { CardRow, PrepAction, SubmitReply, SubmitStage, TicketBrief, TicketReview, WorkRow } from '@polyforge/contract';
 import { HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
 
@@ -36,11 +36,21 @@ function submitFailure(error: unknown): Failure {
   return writeRefused(error) ? prepFailure(error) : { error: `没有收到结果，可能已经开跑：${errorText(error)}。可以再点一次，不会重复开跑。` };
 }
 
-/** Submits a ticket again (「重试」 on a card that did not start); fails with why it still does not run. */
-export async function submitAgain(target: PrepTarget): Promise<void> {
-  try { await prepRequest(target, 'submit'); } catch (error) {
-    const { error: message, detail } = submitFailure(error);
-    throw new Error(detail ?? message);
+/** The host's two fixed reasons for a wait; any other shows as it comes. */
+const queuedWords: Record<string, string> = { 'starting on this host': '正在开跑', 'waiting for a free execution slot': '等空位' };
+
+/** Submits a ticket and says in a toast that it runs or queues; `approve`: a maintainer agrees to what an AI filed. */
+async function sendSubmit(target: PrepTarget, name: string, approve?: boolean) {
+  const { state, queuedReason } = await prepRequest(target, 'submit', approve) as SubmitReply;
+  toast(state === 'claimed' ? `${name} 已开跑` : `${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
+}
+
+/** The submit of a card in the 队列 tab; answers why the ticket does not run, or nothing. */
+export async function submitCard({ wi, slug, profile, workspace, approval }: CardRow): Promise<string | undefined> {
+  try { await sendSubmit({ wi: wi!, profile, workspace }, slug ?? wi!, approval); } catch (error) {
+    const { stage, error: message, detail } = submitFailure(error);
+    if (stage) return `${stage === 'before_ready' ? '没有开跑' : '没有跑起来'}：${detail}`;
+    return detail ? `${message}（${detail}）` : message;
   }
 }
 
@@ -102,9 +112,6 @@ function predecessorComment(item: WorkRow): string | undefined {
   if (at >= 0 && !comments.slice(at + 1).some(({ body }) => body.includes('等你确认'))) return comments[at].body;
 }
 
-/** What came of a submit; `reason`: why it did not run. */
-export type SubmitOutcome = { state: 'accepted' | SubmitStage | 'unknown'; reason?: string };
-
 /**
  * What a ticket on its way to running asks of a person: a draft to be talked through, a reviewed ticket to be
  * confirmed (one click confirms and submits, a maintainer's approval included), a ready one nobody took to be run.
@@ -112,7 +119,7 @@ export type SubmitOutcome = { state: 'accepted' | SubmitStage | 'unknown'; reaso
  * page's 「在会话里聊」. onDecided follows every answer, so the page reads the ticket again.
  */
 export function PrepDecision({ item, workspace, chat, onDecided }: {
-  item: WorkRow; workspace?: string; chat?: ReactNode; onDecided: (outcome: SubmitOutcome) => void;
+  item: WorkRow; workspace?: string; chat?: ReactNode; onDecided: () => void;
 }) {
   const closed = useClosed();
   // `answered`: the ticket as shown when the answer came; the same object until the page has read it again.
@@ -133,16 +140,15 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   async function submit() {
     setState({ sending: true });
     try {
-      const { state, queuedReason } = await prepRequest({ wi: item.id, profile: item.profile, workspace }, 'submit', item.approval) as SubmitReply;
-      toast(state === 'claimed' ? `${name} 已开跑` : `${name} 已提交，在排队${queuedReason ? `：${queuedReason}` : ''}`);
+      await sendSubmit({ wi: item.id, profile: item.profile, workspace }, name, item.approval);
       setState({ accepted: true, answered: shown.current });
-      if (!closed.current) onDecided({ state: 'accepted' });
+      if (!closed.current) onDecided();
     } catch (error) {
       const failure = submitFailure(error);
       // The page moved to another ticket meanwhile: the reason has no other place to show.
       if (closed.current) return toast(`${name}：${failure.error}${failure.detail ? `（${failure.detail}）` : ''}`, { tone: 'error' });
       setState({ ...failure, answered: shown.current });
-      onDecided({ state: failure.stage ?? 'unknown', reason: failure.detail ?? failure.error });
+      onDecided();
     }
   }
   const accepted = state.accepted && !reread;

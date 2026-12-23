@@ -415,7 +415,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const cards = useCards(transport, connection?.key, panelOpen && panel === 'jobs', cardProjects, jobsRevision);
   const grouped = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
   const runningJobs = grouped.running.length;
-  const attention = connection ? grouped.waiting.length : 0;
+  const attention = connection ? grouped.waiting.length + grouped.queueAsks : 0;
 
   const listed = connection?.list.sessions ?? [];
   const sessionsById = new Map(listed.map(row => [row.id, row]));

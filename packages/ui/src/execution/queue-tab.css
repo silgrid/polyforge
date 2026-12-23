@@ -1,0 +1,30 @@
+/* 「队列」: one column of cards, each a button over the whole card with its own buttons on top. */
+.queue-section + .queue-section { margin-top: 14px; }
+.queue-cut { margin: 4px 0 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.queue-cards { display: grid; gap: 8px; margin: 0; padding: 6px 0 0; list-style: none; }
+.queue-card { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; padding: 10px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--surface); }
+.queue-card:hover { background: var(--hover); }
+.queue-card[data-status='awaiting_analysis'], .queue-card:has(> [aria-expanded='true']) { border-color: var(--blue); }
+.queue-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.queue-card-head > b { overflow: hidden; font: var(--pf-ui-medium, 500) calc(12.5px * var(--pf-ui-scale, 1)) / 1.5 var(--pf-font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.queue-card-head > .desktop-button { margin-inline-start: auto; }
+.queue-card-no { min-width: 18px; color: var(--muted); }
+.queue-tag { flex: none; padding: 0 7px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.queue-tag[data-tone='high'] { background: var(--amber-bg); color: var(--amber); }
+.queue-tag[data-tone='ok'] { background: var(--blue-bg); color: var(--blue); }
+.queue-card-open { padding: 0; border: 0; background: none; color: inherit; text-align: start; cursor: pointer; font: inherit; }
+.queue-card-open::after { position: absolute; inset: 0; border-radius: 10px; content: ''; }
+.queue-card-open:focus-visible { outline: none; }
+.queue-card-open:focus-visible::after { outline: 2px solid var(--blue); outline-offset: 1px; }
+.queue-card[data-status='awaiting_analysis'] > .queue-card-open { font-weight: var(--pf-ui-bold, 700); }
+.queue-card .desktop-button { position: relative; z-index: 1; }
+.queue-card .desktop-button[aria-disabled] { cursor: default; opacity: .6; }
+.queue-card p { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
+.queue-card p.run-error { color: var(--red); }
+.queue-card dl { display: grid; gap: 2px; margin: 2px 0; }
+.queue-card dl > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
+.queue-card dt { color: var(--muted); }
+.queue-card dd { margin: 0; overflow-wrap: anywhere; }
+.queue-card-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.run-pane[data-phone] .queue-card .desktop-button { min-height: 44px; padding-inline: 16px; }

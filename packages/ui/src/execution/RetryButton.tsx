@@ -3,7 +3,7 @@ import { errorText } from '@polyforge/contract';
 import { Button } from '@polyforge/ui/kit/components';
 
 /**
- * 「重试」 of a ticket that did not start or whose butler is down: focus stays on it while it runs, a refusal shows beside
+ * 「重试」 of a ticket whose butler is down: focus stays on it while it runs, a refusal shows beside
  * it. It stays busy until `onDone` has read what came of it, so a second press sends nothing again.
  */
 export function RetryButton({ name, run, onDone }: { name: string; run: () => Promise<unknown>; onDone?: () => unknown }) {
