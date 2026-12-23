@@ -566,3 +566,175 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* A hand-written confirm message (对外访问, GitHub): its lines and a failure that stays in it. */
 .pf-settings-confirm { display: grid; gap: 8px; }
 .pf-settings-confirm p { margin: 0; }
+
+/* The card layout of the settings pages (kit/settings/layout.tsx): one centered column, each section a title over a
+   card, rows with the label left and control at the right edge, a state-led 「?」 with its explanation, and a folded
+   高级 card. Every color comes from the client's tokens, so light, dark and 雾青 follow the root's data-theme. */
+.pf-settings .pf-set-page {
+  width: 100%;
+  max-width: 660px;
+  margin-inline: auto;
+  font-size: calc(14px * var(--pf-ui-scale, 1));
+  line-height: 1.45;
+}
+.pf-settings .pf-set-group { margin: 0 0 26px; }
+.pf-settings .pf-set-group:last-child { margin-bottom: 0; }
+.pf-settings .pf-set-group-head { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 0 0 8px 2px; }
+.pf-settings .pf-set-group-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  font-size: calc(13px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 600);
+  line-height: 1.35;
+}
+.pf-settings .pf-set-group-actions { display: flex; align-items: center; gap: 8px; margin-inline-start: auto; }
+.pf-settings .pf-set-card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
+.pf-settings .pf-set-row + .pf-set-row,
+.pf-settings .pf-set-row + .pf-set-block,
+.pf-settings .pf-set-block + .pf-set-row {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.pf-settings .pf-set-row-label { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.pf-settings .pf-set-row-label > label,
+.pf-settings .pf-set-row-label > span { min-width: 0; }
+.pf-settings .pf-set-row-control {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: 60%;
+  text-align: end;
+}
+.pf-settings .pf-set-row-control > :is(input, select, textarea) { max-width: 100%; }
+.pf-settings .pf-set-row-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--red);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  text-align: end;
+}
+.pf-settings .pf-set-block { padding: 12px 16px; }
+.pf-settings .pf-set-value { color: var(--muted); overflow-wrap: anywhere; }
+.pf-settings .pf-set-mono { font-family: var(--pf-font-mono); font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
+.pf-settings .pf-set-input {
+  width: 260px;
+  max-width: 100%;
+  min-height: calc(30px * var(--pf-ui-scale, 1));
+  height: calc(30px * var(--pf-ui-scale, 1));
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+.pf-settings .pf-set-input::placeholder { color: var(--muted); }
+.pf-settings .pf-set-number { width: 84px; text-align: right; }
+.pf-settings .pf-set-row-control .pf-set-select {
+  max-width: 100%;
+  min-height: calc(30px * var(--pf-ui-scale, 1));
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: none;
+  color: var(--text);
+}
+.pf-settings .pf-set-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--blue);
+  font: inherit;
+}
+.pf-settings .pf-set-link:hover:not(:disabled) { background: none; color: var(--blue-hover); }
+
+/* 「?」: the button carries the click and hover state; its mark is the small circle. */
+.pf-settings .pf-set-tip { position: relative; display: inline-flex; align-items: center; flex: none; }
+.pf-settings .pf-set-tip-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.pf-settings .pf-set-tip-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: none;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: 400;
+  line-height: 1;
+}
+.pf-settings .pf-set-tip-button:hover { background: none; }
+.pf-settings .pf-set-tip-button:hover .pf-set-tip-mark,
+.pf-settings .pf-set-tip[data-open] .pf-set-tip-mark { border-color: var(--muted); color: var(--text); }
+.pf-settings .pf-set-tip-bubble {
+  display: none;
+  position: absolute;
+  z-index: 20;
+  left: -12px;
+  bottom: calc(100% + 6px);
+  width: max-content;
+  max-width: min(240px, 70vw);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--surface);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  font-weight: 400;
+  line-height: 1.45;
+  text-align: left;
+  white-space: normal;
+}
+.pf-settings .pf-set-tip[data-visible] .pf-set-tip-bubble { display: block; }
+
+/* 高级: a card whose summary opens the rows inside; the changed count sits beside the title. */
+.pf-settings .pf-set-advanced > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+  padding: 0 16px;
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+}
+.pf-settings .pf-set-advanced > summary::-webkit-details-marker { display: none; }
+.pf-settings .pf-set-advanced > summary::after {
+  content: '›';
+  margin-left: auto;
+  color: var(--muted);
+  font-size: calc(18px * var(--pf-ui-scale, 1));
+  line-height: 1;
+  transition: transform .12s;
+}
+.pf-settings .pf-set-advanced[open] > summary {
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.pf-settings .pf-set-advanced[open] > summary::after { transform: rotate(90deg); }
+.pf-settings .pf-set-advanced-title { font-weight: var(--pf-ui-medium, 600); }
+.pf-settings .pf-set-advanced-changed { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+
+.pf-settings[data-phone] .pf-set-page { max-width: none; }
+.pf-settings[data-phone] .pf-set-row { gap: 10px; min-height: 48px; padding: 2px 12px; }
+.pf-settings[data-phone] .pf-set-block { padding: 12px; }
+.pf-settings[data-phone] .pf-set-row-control { gap: 6px; }
+.pf-settings[data-phone] .pf-set-input { width: 180px; }
+.pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; }
+.pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }

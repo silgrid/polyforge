@@ -1,0 +1,211 @@
+// carries: packages/ui/src/kit/settings/layout.tsx, apps/desktop/src/renderer/settings-view.css
+import { expect, test } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { buildSync } from 'esbuild';
+
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const style = read('../../../apps/desktop/src/renderer/style.css');
+const settingsStyle = read('../../../apps/desktop/src/renderer/settings-view.css');
+
+const bundle = (code: string) => buildSync({
+  write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
+  stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
+    import { createRoot } from 'react-dom/client';
+    import { Advanced, HelpTip, PageBody, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '../src/kit/settings/layout.tsx';
+    const root = createRoot(document.querySelector('#app'));
+    ${code}` },
+}).outputFiles[0].text;
+
+async function mount(
+  page: import('@playwright/test').Page,
+  code: string,
+  options: { theme?: 'light' | 'dark' | 'mist'; phone?: boolean; width?: number } = {},
+) {
+  const { theme = 'light', phone = false, width = 1280 } = options;
+  await page.setViewportSize({ width, height: 800 });
+  await page.setContent('<div id="app"></div>');
+  await page.addStyleTag({ content: style });
+  await page.addStyleTag({ content: settingsStyle });
+  await page.addScriptTag({ content: bundle(`
+    const shell = children => <dialog open className="pf-settings" data-theme="${theme}"
+      ${phone ? 'data-phone="true"' : ''} aria-label="设置">
+      <div className="pf-settings-content">{children}</div>
+    </dialog>;
+    root.render(${code});
+  `) });
+}
+
+const box = async (locator: import('@playwright/test').Locator) => {
+  const found = await locator.boundingBox();
+  expect(found, String(locator)).not.toBeNull();
+  return found!;
+};
+
+test('cards keep labels and control edges aligned, without horizontal scroll at 1280 and 390', async ({ page }) => {
+  const content = `
+    <PageBody>
+      <SettingsSection title="同时运行的上限" help="灰色数字是按本机核数与内存算出的默认值">
+        <SettingRow label="工单" htmlFor="jobs"><input id="jobs" className="pf-set-input pf-set-number" placeholder="23" /></SettingRow>
+        <SettingRow label="任务" htmlFor="tasks"><input id="tasks" className="pf-set-input pf-set-number" placeholder="2" /></SettingRow>
+        <SettingRow label="重任务" htmlFor="heavy" help="全量测试、浏览器测试、镜像构建">
+          <input id="heavy" className="pf-set-input pf-set-number" placeholder="2" />
+        </SettingRow>
+        <SettingBlock><span className="pf-set-value">本机 32 核、58.8 GiB</span></SettingBlock>
+      </SettingsSection>
+      <SettingsSection title="名称">
+        <SettingRow label="名称" htmlFor="name"><input id="name" className="pf-set-input" placeholder="默认" /></SettingRow>
+        <SettingRow label="模式" htmlFor="mode">
+          <select id="mode" className="pf-set-select"><option>默认</option><option>高</option></select>
+        </SettingRow>
+        <SettingRow label="类型"><span className="pf-set-value pf-set-mono">display</span></SettingRow>
+      </SettingsSection>
+    </PageBody>`;
+  for (const width of [1280, 390]) {
+    await mount(page, `shell(${content})`, { width, phone: width === 390 });
+    const card = page.locator('.pf-set-card').first();
+    const labels = await card.locator('.pf-set-row-label > label').evaluateAll(els => els.map(el => el.getBoundingClientRect().left));
+    expect(labels.length).toBe(3);
+    expect(Math.max(...labels) - Math.min(...labels)).toBeLessThanOrEqual(1);
+    const inputs = await card.locator('.pf-set-row-control input').evaluateAll(els => els.map(el => el.getBoundingClientRect().right));
+    expect(inputs.length).toBe(3);
+    expect(Math.max(...inputs) - Math.min(...inputs)).toBeLessThanOrEqual(1);
+    const scroll = await page.locator('.pf-settings-content').evaluate(el => el.scrollWidth - el.clientWidth);
+    expect(scroll).toBeLessThanOrEqual(1);
+    const docScroll = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+    expect(docScroll).toBeLessThanOrEqual(1);
+  }
+});
+
+test('? opens on hover and toggles by state, without changing the control name; Esc closes only the help', async ({ page }) => {
+  await mount(page, `shell(<PageBody>
+    <SettingsSection title="连接">
+      <SettingRow label="主机名称" htmlFor="host-name" help="这是主机名称的说明。">
+        <input id="host-name" className="pf-set-input" />
+      </SettingRow>
+    </SettingsSection>
+  </PageBody>)`);
+  await page.evaluate(() => {
+    (window as Window & { __escaped?: boolean }).__escaped = false;
+    document.querySelector('.pf-settings')!.addEventListener('keydown', event => {
+      if (event instanceof KeyboardEvent && event.key === 'Escape') (window as Window & { __escaped?: boolean }).__escaped = true;
+    });
+  });
+  const input = page.getByLabel('主机名称', { exact: true });
+  await expect(input).toBeVisible();
+  const trigger = page.getByRole('button', { name: '说明：这是主机名称的说明。', exact: true });
+  const tooltip = page.locator('[role="tooltip"]');
+  await expect(tooltip).toBeHidden();
+  const describedBy = await input.getAttribute('aria-describedby');
+  expect(describedBy).toBeTruthy();
+  expect(await tooltip.getAttribute('id')).toBeTruthy();
+
+  // Focus alone does not show it; keyboard activation does.
+  await trigger.focus();
+  await expect(tooltip).toBeHidden();
+  await trigger.press('Enter');
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveText('这是主机名称的说明。');
+  expect(await trigger.getAttribute('aria-expanded')).toBe('true');
+  expect(await page.evaluate(() => Boolean((window as Window & { __escaped?: boolean }).__escaped))).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(tooltip).toBeHidden();
+  expect(await page.evaluate(() => Boolean((window as Window & { __escaped?: boolean }).__escaped))).toBe(false);
+  await expect(page.getByRole('dialog', { name: '设置' })).toBeVisible();
+  await trigger.press('Escape');
+  expect(await page.evaluate(() => Boolean((window as Window & { __escaped?: boolean }).__escaped))).toBe(true);
+  await page.evaluate(() => { (window as Window & { __escaped?: boolean }).__escaped = false; });
+
+  // Hover shows it; clicking toggles it even while the pointer stays on the trigger.
+  await trigger.hover();
+  await expect(tooltip).toBeVisible();
+  await page.mouse.move(0, 0);
+  await expect(tooltip).toBeHidden();
+  await trigger.click();
+  await expect(tooltip).toBeVisible();
+  await trigger.click();
+  await expect(tooltip).toBeHidden();
+  await page.mouse.move(0, 0);
+  await trigger.click();
+  await expect(tooltip).toBeVisible();
+  await trigger.click();
+  await expect(tooltip).toBeHidden();
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
+  test('? has a 44px tap target and opens and closes on tap', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 800 });
+    await mount(page, `shell(<PageBody>
+      <SettingsSection title="侧栏">
+        <SettingRow label="只显示最近" htmlFor="recent" help="填 0 不限">
+          <input id="recent" className="pf-set-input pf-set-number" />
+        </SettingRow>
+      </SettingsSection>
+    </PageBody>)`, { width: 390, phone: true });
+    const trigger = page.getByRole('button', { name: '说明：填 0 不限', exact: true });
+    const target = await box(trigger);
+    expect(target.width).toBeGreaterThanOrEqual(44);
+    expect(target.height).toBeGreaterThanOrEqual(44);
+    const tooltip = page.locator('[role="tooltip"]');
+    await expect(tooltip).toBeHidden();
+    await trigger.tap();
+    await expect(tooltip).toBeVisible();
+    await trigger.tap();
+    await expect(tooltip).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  });
+});
+
+test('advanced folds by default, opens and closes, and states how many settings changed', async ({ page }) => {
+  await mount(page, `shell(<PageBody>
+    <Advanced changed={2}>
+      <SettingRow label="套接字" htmlFor="socket"><input id="socket" className="pf-set-input" /></SettingRow>
+      <SettingRow label="命令路径" htmlFor="command"><input id="command" className="pf-set-input" /></SettingRow>
+    </Advanced>
+    <Advanced defaultOpen>
+      <SettingRow label="慢模型 P90" htmlFor="p90"><input id="p90" className="pf-set-input" /></SettingRow>
+    </Advanced>
+  </PageBody>)`);
+  const first = page.locator('details.pf-set-advanced').first();
+  const summary = first.locator('summary');
+  await expect(summary).toContainText('高级');
+  await expect(summary).toContainText('已改 2 项');
+  await expect(first).not.toHaveAttribute('open', '');
+  await expect(page.getByLabel('套接字')).toBeHidden();
+  await summary.click();
+  await expect(first).toHaveAttribute('open', '');
+  await expect(page.getByLabel('套接字')).toBeVisible();
+  await expect(first.locator('summary')).toHaveAttribute('aria-expanded', 'true');
+  await summary.press('Enter');
+  await expect(first).not.toHaveAttribute('open', '');
+  await expect(page.getByLabel('套接字')).toBeHidden();
+  const second = page.locator('details.pf-set-advanced').nth(1);
+  await expect(second).toHaveAttribute('open', '');
+  await expect(page.getByLabel('慢模型 P90')).toBeVisible();
+});
+
+test('cards and help bubbles follow the light, dark and mist theme tokens', async ({ page }) => {
+  const expected = {
+    light: { surface: 'rgb(255, 255, 255)', text: 'rgb(36, 36, 40)', line: 'rgb(221, 221, 223)' },
+    dark: { surface: 'rgb(26, 26, 28)', text: 'rgb(232, 232, 235)', line: 'rgb(59, 59, 64)' },
+    mist: { surface: 'rgb(244, 248, 247)', text: 'rgb(32, 46, 43)', line: 'rgb(175, 196, 186)' },
+  } as const;
+  for (const theme of ['light', 'dark', 'mist'] as const) {
+    await mount(page, `shell(<PageBody>
+      <SettingsSection title="外观">
+        <SettingRow label="主题" htmlFor="theme" help="跟随系统时随系统切换">
+          <input id="theme" className="pf-set-input" />
+        </SettingRow>
+      </SettingsSection>
+    </PageBody>)`, { theme });
+    const card = page.locator('.pf-set-card');
+    await expect(card).toHaveCSS('background-color', expected[theme].surface);
+    await expect(card).toHaveCSS('border-color', expected[theme].line);
+    const trigger = page.locator('.pf-set-tip-button');
+    await trigger.click();
+    const bubble = page.locator('[role="tooltip"]');
+    await expect(bubble).toBeVisible();
+    await expect(bubble).toHaveCSS('background-color', expected[theme].text);
+    await expect(bubble).toHaveCSS('color', expected[theme].surface);
+  }
+});
