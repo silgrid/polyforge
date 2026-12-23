@@ -7,9 +7,9 @@
 #   network   those two, outside the network namespace
 #   list D    the names of test/suites/D/ (one empty file per test) against the release entry, in six parallel lanes,
 #             each its own workspace, logs and durations cache; the split is balanced by the durations kept across
-#             gates in $GATE_RECORDS/e2e-durations (a dev or list run seeds its cache from it; list never writes it),
-#             the names it does not know dealt evenly; a pass must have run every listed name (a deleted name matches
-#             nothing and drops out silently)
+#             gates in $GATE_RECORDS/e2e-durations, read directly (replaced as a whole by mv; list never copies or
+#             writes it), the names it does not know dealt evenly; a pass must have run every listed name (a deleted
+#             name matches nothing and drops out silently)
 # The release entry is the workstation service from source with its in-process engine, a direct argv (the harness
 # knows the engine process by its last element, src.ts); station-env.mjs gives each station process a free port.
 set -uo pipefail
@@ -19,7 +19,7 @@ mode=${1:-}
 env=(XDG_CACHE_HOME="$GATE_OUT/cache" PF_UNDER_TEST="$GATE_BIN/pf" FAKEPI_BIN="$GATE_BIN/fakepi" AIHUB_UNDER_TEST="$GATE_BIN/aihub" GOWORK=off)
 durations=$GATE_RECORDS/e2e-durations
 cache=$GATE_OUT/cache/polyforge/e2e-durations
-# Seed this run's harness cache from the durations kept across gates, if any.
+# Seed the dev harness cache from the durations kept across gates, if any.
 load_durations() {
   [[ -f $durations ]] || return 0
   mkdir -p "$(dirname "$cache")"
@@ -44,13 +44,12 @@ case $mode in
     exit "$rc" ;;
   network) exec env "${env[@]}" E2E_JOBS=2 E2E_LOGS="$GATE_OUT/e2e-network.d" E2E_RUN="$net" sh test/e2e-parallel.sh ;;
   list)
-    load_durations
     dir=test/suites/${2:?usage: e2e.sh list <suite dir>}
     names=$(find "$dir" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
     want=$(grep -c . <<< "$names")
     (( want > 0 )) || { echo "e2e.sh: $dir lists no tests"; exit 1; }
     lanes=6; (( want < lanes )) && lanes=$want
-    known=$cache
+    known=$durations
     durs=(); [[ -f $known ]] && durs=("$known")
     suite=${2%.d}
     shards=$GATE_OUT/e2e-$suite.shards

@@ -22,6 +22,7 @@ const harness = [
   'if [ -f "$cache" ]; then cp "$cache" "$(dirname "$E2E_LOGS")/observed"; else : > "$(dirname "$E2E_LOGS")/observed"; fi',
   'mkdir -p "$(dirname "$cache")"',
   "printf 'TestA 10\\nTestB 2\\n' > \"$cache\"",
+  'exit "${FAKE_E2E_RC:-0}"',
 ].join('\n') + '\n';
 
 function fixture(t, suite) {
@@ -34,12 +35,12 @@ function fixture(t, suite) {
   return root;
 }
 
-function run(root, mode, out, suite) {
+function run(root, mode, out, suite, extra = {}) {
   const args = mode === 'list' ? ['list', suite] : [mode];
   return spawnSync('bash', [e2e, ...args], {
     cwd: root, encoding: 'utf8',
     env: { ...process.env, NODE_TEST_CONTEXT: undefined, GATE_BIN: join(root, 'bin'), GATE_NODE: process.execPath,
-      GATE_OUT: out, GATE_RECORDS: join(root, 'records') },
+      GATE_OUT: out, GATE_RECORDS: join(root, 'records'), ...extra },
   });
 }
 
@@ -64,12 +65,25 @@ test('a dev run carries the durations it measured to the next run', (t) => {
   assert.equal(readFileSync(durable, 'utf8'), 'TestA 10\nTestB 2\n');
 });
 
-test('list splits the slowest names into different lanes from the kept durations and leaves them alone', (t) => {
+test('a failing dev run keeps its exit code and still writes back the measured durations', (t) => {
+  const root = fixture(t, false);
+  const durable = join(root, 'records', 'e2e-durations');
+  const out = join(root, 'out');
+  const r = run(root, 'dev', out, undefined, { FAKE_E2E_RC: '7' });
+  assert.equal(r.status, 7, r.stderr + r.stdout);
+  assert.equal(readFileSync(join(out, 'observed'), 'utf8'), '');
+  assert.equal(readFileSync(durable, 'utf8'), 'TestA 10\nTestB 2\n');
+});
+
+test('list splits the slowest names into different lanes from the kept durations and writes neither file', (t) => {
   const root = fixture(t, true);
   const durable = join(root, 'records', 'e2e-durations');
   const durations = names.map((n) => `${n} ${n === 'TestA' ? 100 : n === 'TestG' ? 90 : 1}`).join('\n') + '\n';
   writeFileSync(durable, durations);
   const out = join(root, 'out');
+  const cache = join(out, 'cache', 'polyforge', 'e2e-durations');
+  mkdirSync(join(out, 'cache', 'polyforge'), { recursive: true });
+  writeFileSync(cache, 'untouched\n');
   const r = run(root, 'list', out, 'kill9.d');
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const split = lanes(out);
@@ -77,7 +91,7 @@ test('list splits the slowest names into different lanes from the kept durations
   assert.deepEqual(split.flat().sort(), [...names].sort());
   const laneOf = (name) => split.findIndex((lane) => lane.includes(name));
   assert.notEqual(laneOf('TestA'), laneOf('TestG'));
-  assert.equal(readFileSync(join(out, 'cache', 'polyforge', 'e2e-durations'), 'utf8'), durations);
+  assert.equal(readFileSync(cache, 'utf8'), 'untouched\n');
   assert.equal(readFileSync(durable, 'utf8'), durations);
 });
 
