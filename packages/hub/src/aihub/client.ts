@@ -248,6 +248,11 @@ function typedError(status: number, data: Buffer): AihubError {
   return new AihubError(`HTTP-${status}`, `HTTP ${status}: ${Array.from(responseText(data)).slice(0, 200).join('')}`);
 }
 
+/** AIHub's refusal when a signed request names a machine absent from its store (for example a restored snapshot). */
+function machineNotRegistered(detail: string): boolean {
+  return /^machine \S+ is not registered$/.test(detail);
+}
+
 /**
  * escapeWorkItemRef: one work-item reference (an id or a "<project>#<seq>"
  * slug) as a single path segment; a pre-encoded spelling is decoded once
@@ -398,6 +403,19 @@ export class AihubClient {
     this.machineKey = key;
   }
 
+  /** Called when AIHub answers AUTH-401 that this machine is not registered, so the owner sends a heartbeat now. */
+  onMachineNotRegistered?: () => void;
+
+  #noteMissingMachine(error: AihubError): void {
+    if (error.code === 'AUTH-401' && machineNotRegistered(error.detail)) this.onMachineNotRegistered?.();
+  }
+
+  #fail(status: number, data: Buffer): AihubError {
+    const error = typedError(status, data);
+    this.#noteMissingMachine(error);
+    return error;
+  }
+
   // ---- the transport ------------------------------------------------------
 
   /** stamp: the credential (when held) and the extra headers. */
@@ -531,7 +549,7 @@ export class AihubClient {
       hset(h, 'Content-Type', 'application/json');
     }
     const ans = await this.#roundTrip(method, path, raw, h, opts?.signal);
-    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans.status, ans.body);
     return ans.body;
   }
 
@@ -570,13 +588,14 @@ export class AihubClient {
       this.#signHeaders(h, method, pathQuery, raw ?? Buffer.alloc(0));
     }
     const ans = await this.#roundTrip(method, pathQuery, raw, h, opts?.signal);
+    if (ans.status === 401) this.#noteMissingMachine(typedError(ans.status, ans.body));
     return { status: ans.status, contentType: hget(ans.headers, 'content-type'), body: ans.body };
   }
 
   /** The machine face's signed request: the credential plus the four X-PF-* headers. */
   async #signed(method: string, path: string, body: unknown): Promise<Buffer> {
     const ans = await this.#signedAnswer(method, path, body);
-    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans.status, ans.body);
     return ans.body;
   }
 
@@ -693,7 +712,7 @@ export class AihubClient {
       hset(h, 'Content-Type', 'application/json');
       ans = await this.#roundTrip('POST', '/api/v1/work-items', Buffer.from(marshal(CreateWorkItemRequest, req)), h);
     }
-    if (ans.status < 200 || ans.status >= 300) throw typedError(ans.status, ans.body);
+    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans.status, ans.body);
     const workItem = decodeAs(api.WorkItem, ans.body);
     const echo = hget(ans.headers, 'x-pf-idempotency');
     if (echo !== 'created' && echo !== 'replayed') {

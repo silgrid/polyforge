@@ -7,7 +7,7 @@ import { DefaultProfile, normalizeServer } from '@polyforge/settings';
 import { LiveState } from '../config/liveconfig.ts';
 import {
   HubCore, HostCapabilities, ExecDisabledNoWorkspace, executionDisabled, heartbeatLoop, initialFace, loadOrCreateMachineKey,
-  maybeSwitchConnection, readChosenRole, setMachineKey, type HubPorts,
+  maybeSwitchConnection, readChosenRole, requestReRegister, setMachineKey, type HubPorts,
 } from '../cells/index.ts';
 import type { HubConfig } from './cellconfig.ts';
 
@@ -96,6 +96,7 @@ export class HubEngine implements Hub {
         },
       },
     });
+    this.hub.onMachineNotRegistered = () => requestReRegister(this.core);
   }
 
   hostLive(): LiveState {

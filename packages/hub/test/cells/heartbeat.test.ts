@@ -4,7 +4,7 @@
 // with a short cadence, and an AbortSignal stands in for Shutdown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay, noteHeartbeat } from '../../src/cells/index.ts';
+import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay, noteHeartbeat, requestReRegister } from '../../src/cells/index.ts';
 import { tempDir, testHubContext } from './harness.ts';
 import { setHeartbeatEvery, waitFor } from './helpers-b.ts';
 
@@ -145,4 +145,46 @@ test('Go TestCappedBackoffNonPowerOfTwoCap: the clamp is exact for a cap that is
   [1, 2, 4, 8, 10, 10, 10].forEach((want, streak) => {
     assert.equal(cappedBackoff(1_000, streak, 10), want * 1_000, `cappedBackoff(1s, ${streak}, 10)`);
   });
+});
+
+test('a missing-machine refusal brings one heartbeat forward without waiting out the failure backoff', T, async (t) => {
+  const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-test' });
+  setHeartbeatEvery(tc.core, 300);
+  let fail: Error | null = null;
+  let ok = 0;
+  let hold: PromiseWithResolvers<void> | undefined;
+  tc.hub.heartbeatAnswer = async () => {
+    if (fail !== null) throw fail;
+    if (hold) await hold.promise;
+    ok++;
+    return { registered: true, machine_id: 'm-test', operator_id: 'usr_1' };
+  };
+  const ac = new AbortController();
+  const loop = heartbeatLoop(tc.core, ac.signal);
+  t.after(async () => {
+    ac.abort();
+    await loop;
+  });
+  await waitFor('the first heartbeat', 3_000, () => ok >= 1);
+  fail = new Error('aihub down');
+  const failed = () => tc.rt.logs.filter((l) => l.startsWith('daemon: heartbeat failed'));
+  await waitFor('a failed beat enters the backoff', 3_000, () => failed().length >= 1);
+  const attempts = tc.hub.beats.length;
+  fail = null;
+  hold = Promise.withResolvers<void>();
+  const askedAt = Date.now();
+  requestReRegister(tc.core);
+  await waitFor('the immediate beat starts', 1_000, () => tc.hub.beats.length === attempts + 1);
+  assert.ok(Date.now() - askedAt < 250, 'the re-register beat did not wait out the 600 ms backoff');
+  requestReRegister(tc.core);
+  requestReRegister(tc.core);
+  await sleep(50);
+  assert.equal(tc.hub.beats.length, attempts + 1, 'only one immediate beat while it is in flight');
+  hold.resolve();
+  hold = undefined;
+  await waitFor('the immediate beat succeeds', 1_000, () => ok >= 2);
+  assert.equal(heartbeatSnapshot(tc.core).last, 'ok');
+  const after = tc.hub.beats.length;
+  await sleep(80);
+  assert.equal(tc.hub.beats.length, after, 'the next beat waits for the base cadence');
 });

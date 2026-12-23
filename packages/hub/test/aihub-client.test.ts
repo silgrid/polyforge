@@ -416,3 +416,27 @@ test('aihub client: project settings read and write carry settings and revision'
     { method: 'PUT', uri: '/api/v1/projects/p1/settings', body: '{"settings":{},"expected_rev":0}' },
   ]);
 });
+
+test('an AUTH-401 for an unregistered machine asks for a heartbeat; other refusals do not', async () => {
+  let status = 401;
+  let body = '{"code":"AUTH-401","detail":"machine m-1 is not registered"}';
+  const client = new AihubClient('http://hub.invalid', 'k', { transport: { async send() {
+    return { status, headers: {}, body: Buffer.from(body) };
+  } } });
+  let asked = 0;
+  client.onMachineNotRegistered = () => { asked++; };
+  await assert.rejects(client.getWorkItem('p#1'), { code: 'AUTH-401', detail: 'machine m-1 is not registered' });
+  assert.equal(asked, 1);
+  body = '{"code":"AUTH-401","detail":"machine m-1 has no bound public key"}';
+  await assert.rejects(client.getWorkItem('p#1'), { code: 'AUTH-401' });
+  assert.equal(asked, 1, 'another 401 does not ask');
+  status = 403;
+  body = '{"code":"AUTH-403","detail":"machine m-1 is not registered"}';
+  await assert.rejects(client.getWorkItem('p#1'), { code: 'AUTH-403' });
+  assert.equal(asked, 1, 'only AUTH-401 asks');
+  status = 401;
+  body = '{"code":"AUTH-401","detail":"machine m-1 is not registered"}';
+  const answer = await client.forward('GET', '/api/v1/projects', null, 'application/json');
+  assert.equal(answer.status, 401);
+  assert.equal(asked, 2, 'a forwarded refusal asks too');
+});

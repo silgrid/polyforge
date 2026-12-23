@@ -33,46 +33,86 @@ export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise
   let delay = 0; // the first heartbeat goes at once: registration must not wait one cadence
   let failStreak = 0;
   let lastBeat = Number.NEGATIVE_INFINITY;
-  for (;;) {
-    try {
-      await waitBeat(core, delay, failStreak === 0 ? lastBeat : null, signal);
-    } catch {
-      return;
-    }
-    if (signal.aborted) return;
-    lastBeat = Date.now();
-    try {
-      await sendHeartbeat(core);
-      if (failStreak > 0) core.ports.log(`daemon: heartbeat recovered after ${failStreak} failures`);
-      failStreak = 0;
-      delay = core.heartbeatEveryMs;
-    } catch (err) {
+  let rebeat = false;
+  let beating = false;
+  let wake: (() => void) | undefined;
+  core.rebeat = () => {
+    if (signal.aborted || beating || rebeat) return;
+    rebeat = true;
+    wake?.();
+  };
+  try {
+    for (;;) {
+      if (!rebeat) {
+        try {
+          await waitBeat(core, delay, failStreak === 0 ? lastBeat : null, signal, () => rebeat, stop => { wake = stop; });
+        } catch {
+          return;
+        }
+      }
       if (signal.aborted) return;
-      noteHeartbeat(core, '', err);
-      failStreak++;
-      delay = nextHeartbeatDelay(core.heartbeatEveryMs, failStreak);
-      core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errorText(err)}; retry in ${waitDuration(delay)}`);
+      rebeat = false;
+      beating = true;
+      lastBeat = Date.now();
+      try {
+        await sendHeartbeat(core);
+        if (failStreak > 0) core.ports.log(`daemon: heartbeat recovered after ${failStreak} failures`);
+        failStreak = 0;
+        delay = core.heartbeatEveryMs;
+      } catch (err) {
+        if (signal.aborted) return;
+        noteHeartbeat(core, '', err);
+        failStreak++;
+        delay = nextHeartbeatDelay(core.heartbeatEveryMs, failStreak);
+        core.ports.log(`daemon: heartbeat failed (${failStreak} consecutive): ${errorText(err)}; retry in ${waitDuration(delay)}`);
+      } finally {
+        beating = false;
+      }
     }
+  } finally {
+    core.rebeat = undefined;
   }
 }
 
+/** Asks the running heartbeat loop for one immediate beat (coalesced while one is in flight); nothing when it is stopped. */
+export function requestReRegister(core: HubCore): void {
+  core.rebeat?.();
+}
+
 /**
- * Waits for the next beat: delayMs from now, or earlier when the live summary's key changed (the file header).
- * lastBeat null = no early beat (a failure backoff runs); rejects when signal aborts.
+ * Waits for the next beat: delayMs from now, or earlier when the live summary's key changed (the file header),
+ * or when the loop is asked to re-register. lastBeat null = no early beat (a failure backoff runs); rejects when
+ * signal aborts.
  */
-async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null, signal: AbortSignal): Promise<void> {
+async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null, signal: AbortSignal,
+  rebeat: () => boolean, setWake: (wake: (() => void) | undefined) => void): Promise<void> {
   const due = Date.now() + delayMs;
   let seen: number | null = null; // when the change was first seen
   for (;;) {
+    if (rebeat()) return;
     let wake = due;
     if (lastBeat !== null && core.hb.telemetry >= 1) {
       const t = core.liveTiming;
       if (seen === null && (await liveChanged(core))) seen = Date.now();
+      if (rebeat()) return;
       wake = seen === null ? Math.min(due, Date.now() + t.watchEveryMs) : Math.min(due, Math.max(seen + t.debounceMs, lastBeat + t.debounceMs));
     }
     const left = wake - Date.now();
     if (left <= 0 && (wake === due || seen !== null)) return;
-    await sleep(Math.max(left, 0), undefined, { signal });
+    const pause = new AbortController();
+    const stop = () => pause.abort();
+    signal.addEventListener('abort', stop, { once: true });
+    setWake(stop);
+    try {
+      await sleep(Math.max(left, 0), undefined, { signal: pause.signal });
+    } catch {
+      if (signal.aborted) throw new Error('heartbeat stopped');
+    } finally {
+      signal.removeEventListener('abort', stop);
+      setWake(undefined);
+    }
+    if (signal.aborted) throw new Error('heartbeat stopped');
+    if (rebeat()) return;
     if (Date.now() >= due) return;
   }
 }

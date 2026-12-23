@@ -220,6 +220,8 @@ export class HubCore {
   keyCheck: KeyCheckMemo | null = null;
   /** Go d.hb */
   readonly hb: HeartbeatState = { last: '', operator: '', degraded: '', identity: '', telemetry: 0, liveKey: null };
+  /** Asks the running heartbeat loop for one immediate beat outside the failure backoff (unset when it stops). */
+  rebeat?: () => void;
   /** the live summary's early-beat timing (ARCH-TELEMETRY §2.2: 5 s; the key read every 2 s) */
   liveTiming: LiveTiming = { debounceMs: 5_000, watchEveryMs: 2_000 };
   /** Go d.face */
