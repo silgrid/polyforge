@@ -18,7 +18,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 组（groups.tsv）
 
-`groups.tsv` 是组和项的唯一定义（格式见它的文件头）；`gate.sh` 按表的顺序跑，命令都在仓库根执行，可用 `GATE_NODE`（真实的 node 路径）、`GATE_BIN`（prep 构建的 pf、aihub、fakepi）、`GATE_OUT`（本次的日志与临时目录）、`GATE_BASE`、`GATE_REPO`。
+`groups.tsv` 是组和项的唯一定义（格式见它的文件头）；`gate.sh` 先校验队列/分路计划覆盖每个组和项恰好一次（`queue` 行声明前置，`lane` 行声明并行的一路），再按 `queue` 行串行跑完全部前置，然后并行跑各 `lane`（一路内的成员按列出顺序串行）。每项把退出码写到自己的结果文件，主进程按表的项顺序合并成 `codes.tsv`，组行按表组顺序每组写一次，记录和签名的行数、顺序与按顺序跑时相同。命令都在仓库根执行，可用 `GATE_NODE`（真实的 node 路径）、`GATE_BIN`（prep 构建的 pf、aihub、fakepi）、`GATE_OUT`（本次的日志与临时目录）、`GATE_BASE`、`GATE_REPO`。
 
 | 组 | 跑什么 | 复用 |
 |---|---|---|
@@ -41,7 +41,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - `packages/contract/test/reach.test.ts` 在 `G6.reach` 与 `G8.unit-contract` 运行；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 仍独立覆盖正式入口，`G3.kill9` 不由单测代替。
 - Playwright 在同一次 verify 内按领域拆为项目，共用 workers 和各自的夹具槽。单跑某领域：`npm run test:browser -- --project='*-ui-session'`。不传项目过滤即全跑，verify 的 `test-browser` 仍按整套记结果。
 - `SC.replay` 运行 `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性，降级为手动参考（owner 12-14：真模型场景回放不再作发版门禁）：只在 `gate.sh --groups SC` 手动跑，缺入口或非零退出都只进日志，不拦发版。
-- 并行：组按顺序跑，组内按项顺序跑；`gate_run_item` 是一项的唯一入口。
+- 并行：`queue` 行串行先跑（`before` 声明 prep、Q、G0、AU、G1），之后各 `lane` 同时跑：G2、G3→G6→G5、G8.verify→G8.typecheck-all→G8.unit-packages、G8.release-selftest；一路失败其他路照常跑完，最后按表顺序合并并列出全部失败项；中断时按进程树逐路结束子进程，不向自己的进程组发信号；`gate_run_item` 是一项的唯一入口，只在 `--groups` 选中的组上跑（prep 总是先跑），未选中的组/项不写结果与记录。
 
 ## 记录与签名结果
 
