@@ -68,7 +68,7 @@ test('a 401 that does not say the host did nothing, the login request itself, an
 test('a renewal that fails leaves the request with the renewal\'s reason as its lost login', async () => {
   const host = expiringHost(() => Response.json({}));
   const api = new PageTransport(origin, 'browser', host.fetchImpl, async () => { throw new Error('办公室 拒绝了密钥，请更新密钥。'); });
-  await assert.rejects(api.tasks(), { status: 401, message: '办公室 拒绝了密钥，请更新密钥。' });
+  await assert.rejects(api.jobs(), { status: 401, message: '办公室 拒绝了密钥，请更新密钥。' });
   assert.deepEqual(host.served, []);
 });
 

@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText, runningTask, taskElapsed, workListing } from '@polyforge/contract';
-import type { JobRow, ListFailure, Session, TaskRow, Transport, WorkRow } from '@polyforge/contract';
-import { useAfterOutage, connectionLost, hostJson, formatDuration, usePhone, usePoll, call } from '@polyforge/ui/kit/browser';
+import { cardGroups, errorText } from '@polyforge/contract';
+import type { CardRow, Session, Transport } from '@polyforge/contract';
+import { usePhone, call } from '@polyforge/ui/kit/browser';
 import { ListNote, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
 import type { PrepLanes } from './PrepReady.tsx';
 import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
-import { LiveRun, ProjectFeed, useInboxRefresh, useRunningJobs } from './LivePanels.tsx';
-import { answerButler, butlerAttention, butlerStateLabels, kilo, readAwaitingAcceptance, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerView } from './butler-client.ts';
+import { ProjectFeed, useInboxRefresh } from './LivePanels.tsx';
+import { answerButler, butlerAttention, butlerStateLabels, kilo, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerView } from './butler-client.ts';
 import { ButlerAsk, clockTime, type AskJump, type WorkLabels } from './ButlerAsk.tsx';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
+import { groupRunCards, type CardsRead, type WaitingLine } from './cards.ts';
 import './jobs-pane.css';
 import './run-pane.css';
 
@@ -40,67 +41,14 @@ export const butlerCount = (read: ButlerRead) => read.view ? butlerAttention(rea
 
 const stateLabels = butlerStateLabels;
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
-const title = (card: RunCard) => card.kind === 'task' ? card.row.goal.split('\n').map(line => line.trim()).find(Boolean) ?? card.row.id : card.row.goal ?? '';
-const ref = (card: RunCard) => card.kind === 'task' ? '任务' : (card.kind === 'job' ? card.row.slug : card.row.slug ?? card.row.id).replace(/^.*(#\d+)$/, '$1');
-const projectOf = (card: RunCard) => card.kind === 'job' ? card.row.project ?? card.row.slug.replace(/#\d+$/, '') : card.row.project;
-const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.id}` : card.kind === 'analysis' ? `分析 ${cardRef(card)}` : card.row.slug;
-
-/** The running work items and tasks this host reads while the panel shows. */
-function useCards(transport: Transport, connectionKey: string | undefined, open: boolean, revision: number) {
-  const [jobs, setJobs] = useState<{ rows?: JobRow[]; error?: string; reason?: string; failure?: ListFailure; unconfigured?: boolean }>();
-  const [tasks, setTasks] = useState<TaskRow[]>([]);
-  const busy = Boolean(jobs?.rows?.length || tasks.length);
-  // A read that got no answer leaves what the panel shows; it reads again once the connection is back.
-  const outage = useAfterOutage();
-  const read = async (signal: AbortSignal) => {
-    if (!connectionKey || !open) return;
-    const [jobRead, taskRead] = await Promise.allSettled([call(transport, 'jobs', { key: connectionKey }), call(transport, 'tasks', { key: connectionKey })]);
-    if (signal.aborted) return;
-    if (jobRead.status === 'fulfilled') {
-      const result = jobRead.value;
-      setJobs(result.jobs === null ? { error: result.reason || '无法读取工单列表。', failure: result.failure }
-        : { rows: result.jobs, reason: result.reason, failure: result.failure, unconfigured: result.unconfigured });
-    } else if (connectionLost(jobRead.reason)) outage.lost();
-    else setJobs({ error: errorText(jobRead.reason) });
-    if (taskRead.status === 'fulfilled') setTasks((taskRead.value.tasks ?? []).filter(row => runningTask(row.status)));
-  };
-  useRunningJobs(!!connectionKey && open, read, revision + outage.again);
-  // Tasks without a topic need a timer. The topic hook already refreshes when the page becomes visible.
-  useEffect(() => {
-    if (!open || !connectionKey || !busy) return;
-    const controller = new AbortController();
-    const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') void read(controller.signal);
-    }, 15_000);
-    return () => { clearInterval(timer); controller.abort(); };
-  }, [transport, connectionKey, open, revision, busy]);
-  const cards = useMemo<RunCard[]>(() => [...(jobs?.rows ?? []).map(row => ({ kind: 'job' as const, row })),
-    ...tasks.map(row => ({ kind: 'task' as const, row }))], [jobs?.rows, tasks]);
-  return { cards, loading: !jobs, error: jobs?.error, reason: jobs?.reason, failure: jobs?.failure, unconfigured: jobs?.unconfigured };
-}
-
-/**
- * The work items whose analysis waits for the owner (needs_owner with a lane or a lane to pick, not a version ticket —
- * the ones the preparation decision answers), read through each registered workspace when the panel opens or refreshes.
- */
-function useAnalyses(workspaces: readonly string[], open: boolean, revision: number) {
-  const [rows, setRows] = useState<{ row: WorkRow; workspace: string }[]>([]);
-  usePoll(async signal => {
-    if (!open || !workspaces.length) return;
-    const found = new Map<string, { row: WorkRow; workspace: string }>();
-    for (const workspace of workspaces) {
-      try {
-        const data = await hostJson(`/api/polyforge/work-items?${new URLSearchParams({ workspace, status: 'needs_owner' })}`, { signal });
-        for (const row of workListing(data, false).rows) {
-          if (row.status === 'needs_owner' && !row.version && (row.bundle || row.suggestLane)) found.set(`${row.profile}/${row.id}`, { row, workspace });
-        }
-      } catch { /* a workspace that cannot be read adds no card; the work page says why */ }
-      if (signal.aborted) return;
-    }
-    setRows([...found.values()]);
-  }, undefined, [workspaces.join('\n'), open, revision]);
-  return rows;
-}
+const title = (card: RunCard) => card.kind === 'task'
+  ? (card.row.goal ?? '').split('\n').map(line => line.trim()).find(Boolean) ?? card.row.taskId ?? ''
+  : card.row.goal ?? '';
+const ref = (card: RunCard) => card.kind === 'task' ? '任务' : (card.row.slug ?? card.row.wi ?? card.row.key).replace(/^.*(#\d+)$/, '$1');
+const projectOf = (card: RunCard) => card.row.project;
+const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.taskId ?? card.row.key}`
+  : card.row.status === 'awaiting_analysis' ? `分析 ${cardRef(card)}` : card.row.slug ?? card.row.wi ?? card.row.key;
+const runCard = (row: CardRow): RunCard => row.taskId !== undefined && row.wi === undefined ? { kind: 'task', row } : { kind: 'ticket', row };
 
 function ButlerStatus({ row, labels, catalogs, onRestart, onHandbook, onOpenModelSettings }: {
   row: ButlerRow; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs; onRestart: () => Promise<void>; onHandbook: () => void;
@@ -148,11 +96,13 @@ type Props = {
   open: boolean;
   onClose: () => void;
   butlers: ButlerRead;
+  /** The top bar's and panel's shared card read (useDesktop reads it once). */
+  cards: CardsRead;
   /** Open this work item's card once the cards are read, or switch to and focus a butler's ask card. */
   focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
   onOpenWorkItem?: (wi: string) => void;
-  onOpenTask?: (task: TaskRow) => void;
+  onOpenTask?: (task: { id: string; profile: string; project: string; status: string; goal: string }) => void;
   /** The host's connected-model catalogs, which name a job's model in the flyout's detail. */
   catalogs?: SettingsHarnessCatalogs;
   /** The per-step dispatch settings hook of a job's detail (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
@@ -160,11 +110,8 @@ type Props = {
   /** The ticket butler's session renderer and connection, injected by the shell. */
   ticketButler?: RunTicketButler;
   closeIcon: ReactNode;
-  workspaceRevision?: number;
   onOpenAIHubSettings?: () => void;
   onOpenModelSettings?: (cwd: string) => void;
-  /** The registered workspaces: their work items whose analysis waits for the owner show as 分析 cards. */
-  workspaces?: readonly string[];
   /** The work-item display vocabulary (ui/workitem's labels), injected by the shell: see WorkLabels. */
   labels: WorkLabels;
   /** The lanes a person may bind from an analysis card, injected by the shell. */
@@ -176,18 +123,15 @@ type Props = {
 };
 
 /**
- * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
+ * 「运行态」: the project tabs sit above the three card groups and the selected butler's conversation.
  */
-export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, useSettings, ticketButler,
-  closeIcon, workspaceRevision = 0, onOpenAIHubSettings, onOpenModelSettings, workspaces = [], labels, lanes, renderButler, renderStep }: Props) {
+export function RunPane({ connectionKey, transport, open, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, useSettings, ticketButler,
+  closeIcon, onOpenAIHubSettings, onOpenModelSettings, labels, lanes, renderButler, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
-  const [revision, setRevision] = useState(0);
-  const { cards: running, loading, error, reason, failure, unconfigured } = useCards(transport, connectionKey, open, revision + workspaceRevision);
-  const analyses = useAnalyses(workspaces, open, revision + workspaceRevision);
-  const cards = useMemo<RunCard[]>(() => [...running, ...analyses.map(({ row, workspace }) => ({ kind: 'analysis' as const, row, workspace }))],
-    [running, analyses]);
+  const allCards = useMemo<RunCard[]>(() => (cards.rows ?? []).map(runCard), [cards.rows]);
+  const groups = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
   const [project, setProject] = useState('');
   const [selected, setSelected] = useState<string>();
   const [tab, setTab] = useState<string>();
@@ -196,17 +140,16 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   const [answered, setAnswered] = useState<readonly { row: string; item: ButlerPending; label: string }[]>([]);
   const [askFocus, setAskFocus] = useState<{ row: string; askId: string; serial: number }>();
   const consumed = useRef<Props['focusRequest']>(undefined);
-  const shown = project ? cards.filter(card => `${card.row.profile}/${projectOf(card)}` === project) : cards;
-  const card = cards.find(item => cardKey(item) === selected);
+  const matchesProject = (profile: string, name: string) => !project || `${profile}/${name}` === project;
+  const shownWaiting = groups.waiting.filter(line => matchesProject(line.kind === 'card' ? line.row.profile : line.row.cell, line.row.project));
+  const shownRunning = groups.running.filter(row => matchesProject(row.profile, row.project));
+  const shownQueued = groups.queued.filter(row => matchesProject(row.profile, row.project));
+  const shownCount = shownWaiting.length + shownRunning.length + shownQueued.length;
+  const card = allCards.find(item => cardKey(item) === selected);
   const rows = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
   const ambiguous = (row: ButlerRow) => rows.filter(item => item.project === row.project).length > 1;
   const active = rows.find(row => rowKey(row) === tab) ?? rows[0];
   const unsettled = !rows.length || rows.some(row => row.state === 'starting' || row.state === 'restarting' || (row.state === 'running' && !row.sessionId));
-  const [accepting, setAccepting] = useState(0);
-  usePoll(async signal => {
-    if (!open || !connectionKey || !rows.length) { setAccepting(0); return; }
-    try { setAccepting(await readAwaitingAcceptance(rows, signal)); } catch { /* keep the last count */ }
-  }, open ? 15_000 : undefined, [open, connectionKey, rows.map(rowKey).join(','), revision]);
   // The host sends no butler row state, so an open panel reads again while visible: faster until every row settles.
   useEffect(() => {
     if (!open || !connectionKey) return;
@@ -227,10 +170,10 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   useEffect(() => {
     if (!open || !focusRequest || focusRequest === consumed.current) return;
     if ('wi' in focusRequest) {
-      if (loading) return;
+      if (cards.loading) return;
       consumed.current = focusRequest;
       onFocusDone?.();
-      const found = cards.find(item => item.kind === 'job' && item.row.wi === focusRequest.wi);
+      const found = allCards.find(item => item.kind === 'ticket' && item.row.wi === focusRequest.wi);
       if (found) setSelected(cardKey(found));
       return;
     }
@@ -238,36 +181,89 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
     consumed.current = focusRequest;
     onFocusDone?.();
     if (rows.some(row => rowKey(row) === rowKey(focusRequest))) focusAsk(focusRequest);
-  }, [open, focusRequest, loading, cards, butlers.view]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, focusRequest, cards.loading, allCards, butlers.view]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!askFocus) return;
     if (!rows.some(row => rowKey(row) === askFocus.row)) { setAskFocus(undefined); return; }
     if (!active || rowKey(active) !== askFocus.row) return;
-    const card = Array.from(pane.current?.querySelectorAll<HTMLElement>('[data-ask-id]') ?? [])
+    const target = Array.from(pane.current?.querySelectorAll<HTMLElement>('[data-ask-id]') ?? [])
       .find(node => node.dataset.askId === askFocus.askId);
-    if (!card) { setAskFocus(undefined); return; }
-    card.scrollIntoView({ block: 'center' });
-    card.focus({ preventScroll: true });
+    if (!target) { setAskFocus(undefined); return; }
+    target.scrollIntoView({ block: 'center' });
+    target.focus({ preventScroll: true });
     setAskFocus(undefined);
   }, [askFocus, active, rows, butlers.view]);
 
   const speak = () => pane.current?.querySelector<HTMLTextAreaElement>('.butler-session textarea')?.focus();
 
+  function cardUnder(row: CardRow, withHeading = true) {
+    const item = runCard(row);
+    const key = cardKey(item);
+    const waitingText = row.waiting === 'waiting' ? '排队中，等空位' : row.waiting === 'taking' ? '管家正在接手' : undefined;
+    const step = row.step ? labels.stepLabel(row.step) : undefined;
+    return <li key={key}><button type="button" className="run-card" aria-pressed={key === selected} data-parked={row.status === 'parked' || undefined}
+      aria-label={`${cardLabel(item)} ${title(item)}`.trim()} data-kind={item.kind} data-group={row.group}
+      onClick={() => setSelected(key === selected ? undefined : key)}>
+      <span className="run-card-head">
+        {withHeading && item.kind !== 'task' && <b title={ref(item)}>{ref(item)}</b>}
+        <small className="run-card-tag">{item.kind === 'task' ? '任务' : row.status === 'awaiting_analysis' ? '分析' : '工单'}</small>
+      </span>
+      <span className="run-card-title">{title(item)}</span>
+      <span className="run-card-meta">
+        {waitingText ? <span className="work-status" data-status={row.status}>{waitingText}</span> : labels.workStatus({ value: row.status })}
+        {step && <small title={step}>{step}</small>}
+        {row.reason && <small className="run-card-reason" title={row.reason}>{row.reason}</small>}
+      </span>
+    </button></li>;
+  }
+
+  function waitingRow(line: WaitingLine) {
+    if (line.kind === 'card') return cardUnder(line.row);
+    if (line.kind === 'ask') {
+      const row = line.row, ask = line.item;
+      return <li key={line.key}><button type="button" className="run-card" data-kind="ask" data-group="waiting"
+        aria-label={`管家提问 ${ask.title}`}
+        onClick={() => focusAsk({ cell: row.cell, project: row.project, askId: ask.id })}>
+        <span className="run-card-head"><b title={row.project}>{row.project}</b><small className="run-card-tag">提问</small></span>
+        <span className="run-card-title">{ask.title}</span>
+        <span className="run-card-meta"><span className="work-status" data-status="awaiting_answer">管家提问</span>
+          {row.cell !== row.project && <small title={row.cell}>{row.cell}</small>}</span>
+      </button></li>;
+    }
+    const row = line.row;
+    const reason = row.state === 'no-model' ? row.reason : row.reason;
+    return <li key={line.key}><button type="button" className="run-card" data-kind="butler" data-group="waiting"
+      aria-label={`${stateLabels[row.state]} ${row.project}`}
+      onClick={() => { setTab(rowKey(row)); setProject(rowKey(row)); setSelected(undefined); }}>
+      <span className="run-card-head"><b title={row.project}>{row.project}</b><small className="run-card-tag">管家</small></span>
+      <span className="run-card-title">{stateLabels[row.state]}</span>
+      <span className="run-card-meta"><span className="work-status" data-status="parked">{stateLabels[row.state]}</span>
+        {reason && <small className="run-card-reason" title={reason}>{reason}</small>}</span>
+    </button></li>;
+  }
+
+  const failuresText = cards.failures.map(failure => {
+    const head = `${failure.profile}${failure.project ? `·${failure.project}` : ''}`;
+    return failure.reason.startsWith(`${head}：`) ? failure.reason : `${head}：${failure.reason}`;
+  }).join('；');
+  const groupRows = [
+    { value: 'waiting' as const, items: shownWaiting, render: waitingRow },
+    { value: 'running' as const, items: shownRunning.map(row => ({ kind: 'card' as const, key: row.key, row }) as WaitingLine), render: waitingRow },
+    { value: 'queued' as const, items: shownQueued.map(row => ({ kind: 'card' as const, key: row.key, row }) as WaitingLine), render: waitingRow },
+  ];
   return <aside ref={pane} className="shell-sidepanel jobs-pane run-pane" aria-label="运行态" hidden={!open} data-phone={phone || undefined}>
     <SidePanelTabs label="运行态" panelId={panelId} active="run" onSelect={() => undefined}
-      tabs={[{ id: 'run', label: '运行态', badge: <span className="side-tab-count">{cards.length}</span> }]}
+      tabs={[{ id: 'run', label: '运行态', badge: <span className="side-tab-count">{allCards.length}</span> }]}
       closeIcon={closeIcon} collapseLabel="关闭运行态" onCollapse={onClose}
       actions={<button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新运行态" title="刷新运行态"
-        disabled={!connectionKey} onClick={() => { setRevision(value => value + 1); butlers.reload(); }}>
+        disabled={!connectionKey} onClick={() => { cards.reload(); butlers.reload(); }}>
         <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
           strokeLinejoin="round"><path d="M13.5 6a5.7 5.7 0 1 0 .1 3.8M13.5 2.5V6H10" /></svg></button>} />
     <div id={panelId} className="run-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, 0)}>
       {!connectionKey ? <p className="jobs-note">未连接主机</p> : <>
-        <section className="run-cards" aria-label="正在运行">
+        <section className="run-cards" aria-label="运行卡片">
           <div className="run-cards-head">
-            <span className="run-cards-count"><b>正在运行</b>{!loading && !error && <span className="run-muted">{shown.length} 张</span>}
-              {accepting > 0 && <span className="run-accepting-count">{accepting} 张票等验收</span>}</span>
             {(rows.length > 0 || project) && <div className="run-project-controls">
               <button type="button" className="run-butler-tab" aria-pressed={!project} onClick={() => setProject('')}>全部卡片</button>
               {rows.length > 0 && <div className="run-butler-tabs" role="tablist" aria-label="项目管家">
@@ -286,38 +282,24 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
               </div>}
             </div>}
           </div>
-          {loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
-            : error ? <ListNote className="jobs-note" kind="error" failure={failure}>{error}</ListNote>
-            : unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
+          {cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
+            : cards.error ? <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>
+            : cards.unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
             <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。</p>
             {onOpenAIHubSettings && <button type="button" className="shell-button jobs-link jobs-note-action" onClick={onOpenAIHubSettings}>打开 设置 → AIHub</button>}</div>
-            : <>{reason && <ListNote className="jobs-note" kind="loading" failure={failure}>{reason}</ListNote>}
-            {shown.length === 0 ? <p className="run-muted run-cards-empty">暂无运行中的工单</p>
-            : <ul className="run-strip">{shown.map(item => {
-              const key = cardKey(item);
-              const parked = item.row.status === 'parked' || item.row.status === 'blocked';
-              const step = item.kind === 'job' && item.row.currentStep ? labels.stepLabel(item.row.currentStep) : undefined;
-              const elapsed = item.kind === 'task' ? taskElapsed(item.row) : undefined;
-              const submitted = item.kind === 'job' && item.row.submitted
-                ? item.row.submitted === 'waiting' ? '排队中，等空位' : '管家正在接手' : undefined;
-              return <li key={key}><button type="button" className="run-card" aria-pressed={key === selected} data-parked={parked || undefined}
-                aria-label={`${cardLabel(item)} ${title(item)}`.trim()} data-kind={item.kind}
-                onClick={() => setSelected(key === selected ? undefined : key)}>
-                <span className="run-card-head">
-                  {item.kind !== 'task' && <b title={ref(item)}>{ref(item)}</b>}
-                  <small className="run-card-tag">{item.kind === 'analysis' ? '分析' : item.kind === 'task' ? '任务' : '工单'}</small>
-                </span>
-                <span className="run-card-title">{title(item)}</span>
-                <span className="run-card-meta">
-                  {submitted ? <span className="work-status" data-status="ready">{submitted}</span> : labels.workStatus({ value: item.row.status })}
-                  {step && <small title={step}>{step}</small>}
-                  {elapsed !== undefined && <small>{formatDuration(elapsed)}</small>}
-                </span>
-              </button></li>;
-            })}</ul>}</>}
+            : null}
+          {failuresText && <ListNote className="jobs-note" kind="loading">{failuresText}</ListNote>}
+          {!cards.loading && !cards.error && !cards.unconfigured && shownCount === 0
+            ? <p className="run-muted run-cards-empty">暂无运行中的工单</p>
+            : <>{groupRows.filter(group => group.items.length > 0).map(group => {
+              const label = cardGroups.find(item => item.value === group.value)!.label;
+              return <section key={group.value} className="run-group" data-group={group.value} aria-label={label}>
+                <h3 className="run-group-head">{label}<span className="run-group-count">{group.items.length} 张</span></h3>
+                <ul className="run-strip">{group.items.map(group.render)}</ul>
+              </section>;
+            })}</>}
         </section>
-        {rows.map(row => <ProjectFeed key={rowKey(row)} hub={row.cell} project={row.project}
-          read={async () => { setRevision(n => n + 1); }} refreshButler={butlers.reload} />)}
+        {rows.map(row => <ProjectFeed key={rowKey(row)} hub={row.cell} project={row.project} refreshButler={butlers.reload} />)}
         <section className="run-butlers" aria-label="管家">
           {butlers.error && !butlers.view ? <p className="run-error" role="alert">无法读取管家：{butlers.error}</p>
             : !butlers.view ? <p className="run-muted run-butler-note" role="status">正在读取管家…</p>
@@ -336,6 +318,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                       await answerButler(item.id, option.id || undefined);
                       setAnswered(current => [...current, { row: rowKey(active), item, label: option.label }]);
                       butlers.replace({ ...active, pending: active.pending.filter(other => other.id !== item.id) });
+                      cards.reload();
                     }} />)}
                   {answered.filter(entry => entry.row === rowKey(active)).map(entry => <ButlerAsk key={`done:${entry.item.id}`} item={entry.item}
                     answered={entry.label} onSpeak={speak} stepLabel={labels.stepLabel} onAnswer={async () => undefined} />)}
@@ -352,9 +335,9 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
       </>}
     </div>
     {open && card && <RunFlyout card={card} anchor={pane} phone={phone} catalogs={catalogs} useSettings={useSettings} ticketButler={ticketButler} renderStep={renderStep} lanes={lanes} onClose={() => setSelected(undefined)}
-      onDecided={() => setRevision(value => value + 1)}
+      onDecided={cards.reload}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels}
-      asks={card.kind === 'job' ? runAsks(butlers.view?.rows, card.row.profile, projectOf(card), [card.row.wi, card.row.slug]) : undefined}
+      asks={card.kind === 'ticket' ? runAsks(butlers.view?.rows, card.row.profile, projectOf(card), [card.row.wi, card.row.slug]) : undefined}
       onAskJump={focusAsk} />}
     {handbook && <ButlerHandbook cell={handbook.cell} project={handbook.project} onClose={() => setHandbook(undefined)} />}
   </aside>;

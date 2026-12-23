@@ -274,12 +274,8 @@ type Operations = {
   connect: [Config, Connection];
   disconnect: [null, void];
   list: [{ key: string }, SessionList];
-  /** `GET /api/polyforge/cards`: the panel's cards and counts from one host read. */
+  /** `GET /api/polyforge/cards`: the panel's and the top bar's cards from one host read. */
   jobs: [{ key: string }, CardsReply];
-  /** How many of the jobs `jobs` lists are running or waiting for an answer; null when the workstation cannot tell. */
-  runningJobs: [{ key: string }, number | null];
-  /** Every task of the workspaces the host has registered; null with a reason when none could be read. */
-  tasks: [{ key: string }, { tasks: TaskRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
   jobDetail: [{ key: string; wi: string; profile: string }, JobDetail | null];
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];

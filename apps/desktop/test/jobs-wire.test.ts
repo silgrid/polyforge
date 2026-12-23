@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
-  runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
+  runningTask, taskElapsed, workflowSteps, workListing, workRow,
 } from '@polyforge/contract';
 import type { JobDispatchChange } from '@polyforge/contract';
 import { isCandidateParts } from '@polyforge/contract';
@@ -13,15 +13,16 @@ import { Workstation } from '@polyforge/ui/session/connection';
 const wi = 'wi_A1';
 const askedAt = '2026-11-10T10:00:00.000001Z';
 const at = '2026-11-10T10:00:01.000000123Z';
-const card = (profile?: string, status = 'running') => ({
-  job: { wi, slug: 'work', profile, status }, goal: '目标', currentStep: 'build', progress: { available: false, entries: [] },
+const card = (profile = 'lab', over: Record<string, unknown> = {}) => ({
+  key: `wi:${profile}:${wi}`, wi, profile, workspace: '/tmp/work', project: 'polyforge', slug: 'work',
+  goal: '目标', status: 'running', group: 'running', step: 'build', ...over,
 });
 const snapshot = {
   wi, slug: 'work', workflowStatus: 'running', currentStep: 'build',
   steps: [{ name: 'build', status: 'in_progress', startedAt: askedAt }, { name: 'test', status: 'pending' }],
 };
 const opts = { address: 'https://work.example', auth: 'cookie' as const, password: 'mock' };
-const cardResponse = () => Response.json({ pfPresent: true, cards: [card('lab')] });
+const cardResponse = () => Response.json({ cards: [card('lab')], failures: [] });
 const detailResponse = () => Response.json({ status: snapshot });
 
 function mockStation() {
@@ -29,7 +30,6 @@ function mockStation() {
   const mock = {
     calls,
     cards: (): Response | Promise<Response> => cardResponse(),
-    running: (): Response | Promise<Response> => Response.json({ running: 2 }),
     detail: (): Response | Promise<Response> => detailResponse(),
     override: (_url: URL, _init: RequestInit): Response | Promise<Response> => Response.json({}, { status: 404 }),
   };
@@ -46,7 +46,6 @@ function mockStation() {
     calls.push({ url, init });
     switch (url.pathname) {
       case '/api/polyforge/cards': return mock.cards();
-      case '/api/polyforge/running': return mock.running();
       case '/api/polyforge/watch': return mock.detail();
       case '/api/polyforge/override': return mock.override(url, init);
       default: throw new Error('Unexpected mock path');
@@ -66,59 +65,48 @@ function kind(reply: Awaited<ReturnType<Workstation['call']>>) {
   return reply.value.kind;
 }
 
-test('cards projects explicit Cells and distinguishes empty, unavailable and ambiguous rows', async t => {
+test('cards project explicit Cells and distinguish empty, partial failure and unreadable replies', async t => {
   const { ws, connect, mock } = mockStation();
   t.after(() => ws.close());
   const key = await connect();
-  mock.cards = () => Response.json({ pfPresent: true, cards: [card('default'), card('lab')] });
-  assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { jobs: ['default', 'lab'].map(profile => ({
-    ...card(profile).job, goal: '目标', currentStep: 'build',
-  })) } });
-  mock.cards = () => Response.json({ pfPresent: true, cards: [] });
-  assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { jobs: [] } });
-  const failures = [
-    [() => Response.json({ pfPresent: false, cards: null }), /未安装/],
-    [() => Response.json({ pfPresent: true, cards: null, error: '无法读取运行工单。' }), /无法读取运行工单/],
-    [() => Response.json({ pfPresent: false, cards: null, unavailable: '无法读取运行工单。' }), /无法读取运行工单/],
-    [() => Response.json({ pfPresent: true, cards: [], error: '无法读取 lab 的运行工单。' }), /lab/],
-    [() => Response.json({ pfPresent: true, cards: {} }), /^无法读取工单列表。$/],
-    [() => Response.json({ error: 'gateway' }, { status: 503 }), /请检查连接/],
-    [() => Response.json({ pfPresent: true, cards: [card()] }), /AIHub/],
-    [() => Response.json({ pfPresent: true, cards: [card('lab'), card('lab')] }), /AIHub/],
-  ] as const;
-  for (const [response, reason] of failures) {
+  mock.cards = () => Response.json({ cards: [card('default'), card('lab')], failures: [] });
+  assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { cards: [card('default'), card('lab')], failures: [] } });
+  mock.cards = () => Response.json({ cards: [], failures: [] });
+  assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { cards: [], failures: [] } });
+  mock.cards = () => Response.json({ cards: null, unconfigured: true, failures: [] });
+  assert.deepEqual(await ws.call('jobs', { key }), { ok: true, value: { cards: null, unconfigured: true, failures: [] } });
+  // One Cell unreadable: the others' cards stay, the failure is named.
+  mock.cards = () => Response.json({ cards: [card('default', { project: 'polyforge' })],
+    failures: [{ profile: 'lab', project: 'sandbox', reason: 'pf 读不到 lab' }] });
+  const partial = await ws.call('jobs', { key });
+  assert.ok(partial.ok && partial.value && typeof partial.value === 'object' && 'cards' in partial.value);
+  assert.deepEqual(partial.value.cards?.map(row => [row.profile, row.project]), [['default', 'polyforge']]);
+  assert.deepEqual(partial.value.failures, [{ profile: 'lab', project: 'sandbox', reason: 'pf 读不到 lab' }]);
+  // All unreadable: cards null with the host's error and reasons.
+  mock.cards = () => Response.json({ cards: null, error: '无法读取运行工单。', failures: [{ profile: 'lab', reason: 'pf 没答' }] });
+  const failed = await ws.call('jobs', { key });
+  assert.ok(failed.ok && failed.value && typeof failed.value === 'object' && 'cards' in failed.value);
+  assert.equal(failed.value.cards, null);
+  assert.equal(failed.value.error, '无法读取运行工单。');
+  assert.deepEqual(failed.value.failures, [{ profile: 'lab', reason: 'pf 没答' }]);
+  for (const [response, error] of [
+    [() => Response.json({ cards: {} }), '无法读取工单列表。'],
+    [() => Response.json({ error: 'gateway' }, { status: 503 }), '无法读取工单列表，请检查连接。'],
+  ] as const) {
     mock.cards = response;
     const reply = await ws.call('jobs', { key });
-    assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'jobs' in reply.value);
-    assert.equal(reply.value.jobs, null);
-    assert.match(reply.value.reason ?? '', reason);
+    assert.ok(reply.ok && reply.value && typeof reply.value === 'object' && 'cards' in reply.value);
+    assert.equal(reply.value.cards, null);
+    assert.equal(reply.value.error, error);
+    assert.deepEqual(reply.value.failures, []);
   }
-  mock.cards = () => Response.json({ pfPresent: true, cards: [card(), card('lab')] });
-  const partial = await ws.call('jobs', { key });
-  assert.ok(partial.ok && partial.value && typeof partial.value === 'object' && 'jobs' in partial.value);
-  assert.deepEqual(partial.value.jobs?.map(row => row.profile), ['lab']);
-  assert.match(partial.value.reason ?? '', /AIHub/);
-  // One Cell unreadable: the others' rows stay, the failure is named.
-  mock.cards = () => Response.json({ pfPresent: true, pairs: [], error: '无法读取 lab 的运行工单。',
-    cards: [{ ...card('default'), job: { ...card('default').job, project: 'polyforge' } }] });
-  const some = await ws.call('jobs', { key });
-  assert.ok(some.ok && some.value && typeof some.value === 'object' && 'jobs' in some.value);
-  assert.deepEqual(some.value.jobs?.map(row => [row.profile, row.project]), [['default', 'polyforge']]);
-  assert.equal(some.value.reason, '无法读取 lab 的运行工单。');
-});
-
-test('the running count is one light read; an unreadable count is null, never a guess', async t => {
-  const { ws, connect, calls, mock } = mockStation();
-  t.after(() => ws.close());
-  const key = await connect();
-  assert.deepEqual(await ws.call('runningJobs', { key }), { ok: true, value: 2 });
-  assert.deepEqual(calls.map(({ url, init }) => [init.method, url.pathname + url.search]), [['GET', '/api/polyforge/running']]);
-  for (const response of [() => Response.json({ running: null, error: '无法读取运行工单。' }), () => Response.json({ running: -1 }),
-    () => Response.json({ running: 1.5 }), () => new Response('not found', { status: 404 })]) {
-    mock.running = response;
-    assert.deepEqual(await ws.call('runningJobs', { key }), { ok: true, value: null });
-  }
-  assert.equal((await ws.call('runningJobs', { key: 'stale' })).ok, false);
+  // A malformed card is dropped, never guessed; an unreadable display fact is dropped while the card stays.
+  mock.cards = () => Response.json({ cards: [card('lab', { key: '' }), card('lab', { status: 'nope' }), card('lab', { group: 'nope' }),
+    card('lab', { waiting: 'later', model: 7, context: { usedTokens: -1 } })], failures: [] });
+  const filtered = await ws.call('jobs', { key });
+  assert.ok(filtered.ok && filtered.value && typeof filtered.value === 'object' && 'cards' in filtered.value);
+  assert.deepEqual(filtered.value.cards, [card('lab')]);
+  assert.equal((await ws.call('jobs', { key: 'stale' })).ok, false);
 });
 
 test('detail pins the Cell and projects the real watch shape', async t => {
@@ -137,14 +125,12 @@ test('detail pins the Cell and projects the real watch shape', async t => {
 test('cards and watch carry the running step, in-flight model and context usage', () => {
   // A step's context use in the session's shape (@polyforge/contract ContextUsage).
   const context = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
-  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), model: 'pi:gpt-6.1-sol:high',
-    context: { ...context, asOf: 'ignored' } }] }).jobs, [
-    { wi, slug: 'work', profile: 'lab', status: 'running', goal: '目标', currentStep: 'build',
-      model: 'pi:gpt-6.1-sol:high', context },
+  assert.deepEqual(jobList({ cards: [{ ...card('lab'), model: 'pi:gpt-6.1-sol:high',
+    context: { ...context, asOf: 'ignored' } }], failures: [] }).cards, [
+    { ...card('lab'), model: 'pi:gpt-6.1-sol:high', context },
   ]);
   // Unreadable display facts are dropped; the card stays.
-  assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), model: 7, context: { usedTokens: -1 } }] }).jobs,
-    [{ wi, slug: 'work', profile: 'lab', status: 'running', goal: '目标', currentStep: 'build' }]);
+  assert.deepEqual(jobList({ cards: [{ ...card('lab'), model: 7, context: { usedTokens: -1 } }], failures: [] }).cards, [card('lab')]);
   const detail = jobDetail({ status: { ...snapshot, context, updatedAt: '2026-11-10T10:00:02Z',
     declared_steps: [{ id: 'build', skippable: false }, { id: 'test' }, { id: 'merge', skippable: true }, { id: 7 }],
     events: [{ at, kind: 'step_started', step: 'build' }, { at: 'later', kind: 'x' }] } }, wi, 'lab');
@@ -156,19 +142,15 @@ test('cards and watch carry the running step, in-flight model and context usage'
   assert.deepEqual(workflowSteps(detail), [{ name: 'build', status: 'in_progress' }, { name: 'test', status: 'pending' }, { name: 'merge', status: 'pending' }]);
 });
 
-test('cards keep the submitted marker and let a running row replace its submitted copy', () => {
-  const cardWith = (job: Record<string, unknown>) => ({ job: { wi, slug: 'work', profile: 'lab', status: 'running', ...job }, goal: '目标' });
-  assert.deepEqual(jobList({ pfPresent: true, cards: [cardWith({ status: 'ready', submitted: 'taking' })] }).jobs,
-    [{ wi, slug: 'work', profile: 'lab', status: 'ready', submitted: 'taking', goal: '目标' }]);
-  assert.deepEqual(jobList({ pfPresent: true, cards: [cardWith({ status: 'ready', submitted: 'waiting' })] }).jobs,
-    [{ wi, slug: 'work', profile: 'lab', status: 'ready', submitted: 'waiting', goal: '目标' }]);
-  assert.deepEqual(jobList({ pfPresent: true, cards: [cardWith({ submitted: 'later' })] }).jobs,
-    [{ wi, slug: 'work', profile: 'lab', status: 'running', goal: '目标' }]);
-  for (const cards of [[cardWith({ status: 'ready', submitted: 'taking' }), cardWith({})],
-    [cardWith({}), cardWith({ status: 'ready', submitted: 'taking' })]]) {
-    assert.deepEqual(jobList({ pfPresent: true, cards }).jobs,
-      [{ wi, slug: 'work', profile: 'lab', status: 'running', goal: '目标' }]);
+test('cards keep the queued waiting marker and drop an unknown one', () => {
+  for (const waiting of ['taking', 'waiting'] as const) {
+    assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queued', waiting }], failures: [] }).cards,
+      [{ ...card('lab'), status: 'queued', group: 'queued', waiting }]);
   }
+  assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queued', waiting: 'later' }], failures: [] }).cards,
+    [{ ...card('lab'), status: 'queued', group: 'queued' }]);
+  assert.deepEqual(jobList({ cards: [{ ...card('lab'), reason: '引擎出错' }], failures: [] }).cards,
+    [{ ...card('lab'), reason: '引擎出错' }]);
 });
 
 test('candidates parse the way pf does: a trailing word of the harness effort set is the effort', () => {
@@ -283,50 +265,22 @@ test('transcript pages keep the pf timeline, skip unreadable entries and name wh
   assert.equal(jobTranscript({ transcript: null, unavailable: '' }, 'wi_A1'), null);
 });
 
-test('the side panel task list keeps rows that name their Cell, hides the rest and reports unread Cells', () => {
-  const task = { id: 'task_01', profile: 'public', project: 'polyforge', status: 'running', goal: '核对范围',
-    summary: '进行中', model: 'claude:claude-opus-5-5:high', startedAt: '2026-12-01T09:00:00Z', wallMs: 1_500 };
-  assert.deepEqual(taskList({ tasks: [task], pairs: [] }), { tasks: [task] });
-  assert.deepEqual(taskList({ tasks: [{ ...task, startedAt: 'yesterday', wallMs: -1, summary: '' }] }), {
-    tasks: [{ id: 'task_01', profile: 'public', project: 'polyforge', status: 'running', goal: '核对范围', model: 'claude:claude-opus-5-5:high' }],
-  });
-  // Without a Cell, or twice the same id in one Cell, a row is hidden and the reason says so.
-  assert.deepEqual(taskList({ tasks: [{ ...task, profile: 'Bad Cell' }, task, task, { ...task, id: 'task_02' }] }), {
-    tasks: [{ ...task, id: 'task_02' }], reason: '部分任务的 AIHub 或编号无法确认，已隐藏。',
-  });
-  assert.deepEqual(taskList({ tasks: [task], unavailable: '无法读取 lab 的任务。' }), { tasks: [task], reason: '无法读取 lab 的任务。' });
-  assert.deepEqual(taskList({ tasks: [], unavailable: '无法读取任务。' }), { tasks: null, reason: '无法读取任务。' });
-  assert.deepEqual(taskList({ error: 'boom' }), { tasks: null, reason: 'boom' });
-  assert.deepEqual(taskList({}), { tasks: null, reason: '无法读取任务列表。' });
-});
-
 test('no AIHub · 项目 linked is an empty list, not a failure; an unreadable scope still is one', () => {
-  const unconfigured = { pairs: [], unavailable: '工作空间未配置 AIHub · 项目。', unconfigured: true };
-  assert.deepEqual(jobList({ pfPresent: null, cards: null, ...unconfigured }), { jobs: [], unconfigured: true });
-  assert.deepEqual(taskList({ tasks: [], ...unconfigured }), { tasks: [], unconfigured: true });
-  const unreadable = { pairs: [], unavailable: '无法读取工作空间的 AIHub 配置。' };
-  assert.deepEqual(jobList({ pfPresent: null, cards: null, ...unreadable }), { jobs: null, reason: unreadable.unavailable });
-  assert.deepEqual(taskList({ tasks: [], ...unreadable }), { tasks: null, reason: unreadable.unavailable });
-  // Only the host's flag counts: a lookalike value is the failure it says.
-  assert.deepEqual(jobList({ pfPresent: null, cards: null, ...unconfigured, unconfigured: 'yes' }), { jobs: null, reason: unconfigured.unavailable });
+  assert.deepEqual(jobList({ cards: null, unconfigured: true, failures: [] }), { cards: null, unconfigured: true, failures: [] });
+  assert.deepEqual(jobList({ cards: null, error: '无法读取工作空间的 AIHub 配置。', failures: [] }),
+    { cards: null, error: '无法读取工作空间的 AIHub 配置。', failures: [] });
+  // A lookalike flag is not the host's flag.
+  assert.deepEqual(jobList({ cards: null, unconfigured: 'yes', failures: [] }), { cards: null, error: '无法读取工单列表。', failures: [] });
 });
 
-test('a list the host could not read carries the host\'s reason and detail to copy; a malformed one is dropped', () => {
-  const failure = { reason: 'public：pf 返回 DAEMON-503：context deadline exceeded。',
-    detail: 'public\n步骤：读取运行状态\n命令：pf --profile public --json ops status\n退出码：1\n--- pf 输出末尾 ---\ntoken=***' };
-  assert.deepEqual(jobList({ pfPresent: true, cards: null, error: '无法读取运行工单。', ...failure }),
-    { jobs: null, reason: '无法读取运行工单。', failure });
-  assert.deepEqual(jobList({ pfPresent: false, cards: null, unavailable: '无法读取运行工单。', reason: 'public：pf 无法启动（未安装或不可执行）。' }),
-    { jobs: null, reason: '无法读取运行工单。', failure: { reason: 'public：pf 无法启动（未安装或不可执行）。' } });
-  const task = { id: 'task_01', profile: 'public', project: 'polyforge', status: 'running', goal: '核对范围' };
-  assert.deepEqual(taskList({ tasks: [task], unavailable: '无法读取 lab 的任务。', ...failure }),
-    { tasks: [task], reason: '无法读取 lab 的任务。', failure });
-  assert.deepEqual(taskList({ tasks: [], unavailable: '无法读取任务。', ...failure }), { tasks: null, reason: '无法读取任务。', failure });
-  // A reason without the failure it explains, a reason over several lines, a detail that is no text.
-  assert.deepEqual(jobList({ pfPresent: true, cards: [], ...failure }), { jobs: [] });
-  assert.deepEqual(taskList({ tasks: [], unavailable: '无法读取任务。', reason: '两\n行', detail: 'x' }), { tasks: null, reason: '无法读取任务。' });
-  assert.deepEqual(listFailure({ reason: failure.reason, detail: 42 }), { reason: failure.reason });
-  assert.equal(listFailure({ detail: failure.detail }), undefined);
+test('list failures carry reasons; a malformed failure row is dropped', () => {
+  const failure = { profile: 'public', project: 'polyforge', reason: 'public·polyforge：pf 返回 DAEMON-503：context deadline exceeded。' };
+  assert.deepEqual(jobList({ cards: [], failures: [failure, { profile: '', reason: 'x' }, { profile: 'lab' }, { profile: 'lab', reason: '两\n行' }] }),
+    { cards: [], failures: [failure] });
+  assert.deepEqual(jobList({ cards: null, error: '无法读取运行工单。', failures: [failure] }),
+    { cards: null, error: '无法读取运行工单。', failures: [failure] });
+  assert.deepEqual(listFailure({ reason: 'pf 读不到', detail: 42 }), { reason: 'pf 读不到' });
+  assert.equal(listFailure({ detail: '没有原因' }), undefined);
 });
 
 test('the 工单 page\'s rows: a work item keeps its lane as bundle, a task its times; a row that does not name itself is refused', { timeout: 10_000 }, () => {

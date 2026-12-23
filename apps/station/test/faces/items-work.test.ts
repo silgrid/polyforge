@@ -280,7 +280,7 @@ test('lists merge every scoped pair through its own Cell and workspace, rows car
     `/cards?workspace=${encodeURIComponent(f.b)}&project=web`]) {
     assert.equal((await f.raw(prefix + path)).status, 403, path);
   }
-  assert.deepEqual(await f.raw(`${prefix}/running?workspace=/elsewhere`), { status: 404, body: { error: unregistered } });
+  assert.deepEqual(await f.raw(`${prefix}/cards?workspace=/elsewhere`), { status: 404, body: { error: unregistered } });
   assert.equal((await f.fullCalls()).length, count);
 });
 
@@ -328,7 +328,7 @@ test('tasks read one task list per Cell and keep the tasks of its projects in sc
     { profile: 'fixture-cell', argv: ['task', 'list'] }, { profile: 'other-cell', argv: ['task', 'list'] }]));
 });
 
-test('cards and running read one ops status per Cell and keep its jobs in scope', async t => {
+test('cards read one ops status per Cell and keep its jobs in scope', async t => {
   const facts: LocalCardFacts = { ...emptyLocalCardFacts(), runs: [
     { wi, project: 'polyforge', slug: row.slug, status: 'active', awaiting: 'session', returnedToDraft: false, claimed: true,
       ownerPaused: false, step: 'build' },
@@ -352,15 +352,7 @@ test('cards and running read one ops status per Cell and keep its jobs in scope'
     ...cardQueue('web', false).map(call => ['fixture-cell', ...call]),
     ...cardQueue('docs', true).map(call => ['other-cell', ...call]),
   ]));
-  const before = argv.length;
-  assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 2, pairs: f.pairs });
-  assert.deepEqual(unordered((await f.fullCalls()).slice(before).map(call => [call.profile, ...call.argv])),
-    unordered([['fixture-cell', 'ops', 'status'], ['other-cell', 'ops', 'status']]));
   await f.replies({ ...multiReplies, 'other-cell/ops status': { exit: 1, stderr: 'daemon down' } });
-  const { detail, ...counted } = (await f.raw(`${prefix}/running`)).body;
-  assert.deepEqual(counted, { running: 1, pairs: f.pairs, error: '无法读取 other-cell 的运行工单。',
-    reason: 'other-cell：pf 返回 DAEMON-500：daemon down。' });
-  assert.match(detail, /^other-cell\n步骤：读取运行状态\n调用：进程内调用 ops status（AIHub other-cell，目录 .+）\n/);
   const partial = (await f.raw(`${prefix}/cards`)).body;
   assert.equal(partial.cards.length, 1);
   assert.equal(partial.error, undefined);
@@ -1088,71 +1080,32 @@ test('a create that both asks for a lane suggestion and names a lane is refused 
   assert.ok(!f.station.seen.some(line => line.includes('/aihub/api/v1/work-items') || line.includes('POST /analysis/enqueue')), f.station.seen.join('\n'));
 });
 
-test('a Cell\'s ops status read in flight is shared; a request after it settled reads anew, so a job claimed meanwhile shows', async t => {
-  const f = await fixture(t, { jobsShareMs: 5000 });
-  const opsCalls = async () => (await f.calls()).filter(([verb]) => verb === 'ops').length;
-  const job = { work_item_id: wi, slug: row.slug, status: 'running' };
+test('a Cell\'s ops status read in flight is shared by the cards build; a failure is never shared', async t => {
+  const facts: LocalCardFacts = { ...emptyLocalCardFacts(), runs: [
+    { wi, project: 'polyforge', slug: row.slug, status: 'active', awaiting: 'session', returnedToDraft: false, claimed: true,
+      ownerPaused: false, step: 'build' },
+  ] };
+  const f = await fixture(t, { jobsShareMs: 5000, facts });
   await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
-  assert.equal((await f.raw(`${prefix}/running`)).body.running, null);
-  // a failure is never shared: the next request reads again
+  assert.equal((await f.raw(`${prefix}/cards`)).body.cards, null);
+  assert.equal((await f.calls()).filter(([verb]) => verb === 'ops').length, 1);
+  // A request after the failed read settled reads again.
   await f.replies({ 'ops status': { json: { queue: {}, jobs: [] } } });
-  assert.equal((await f.raw(`${prefix}/running`)).body.running, 0);
-  assert.equal(await opsCalls(), 2);
-  // a job claimed right after a read settled: the next request — the jobs panel opening — reads anew and lists it
-  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job] } } });
-  assert.equal((await f.raw(`${prefix}/running`)).body.running, 1);
-  assert.equal(await opsCalls(), 3);
-  // requests that arrive while a read runs share it
-  await f.replies({ 'ops status': { delay: 300, json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_second' }] } } });
-  const [one, two] = await Promise.all([f.raw(`${prefix}/running`), delay(100).then(() => f.raw(`${prefix}/running`))]);
-  assert.deepEqual([one.body.running, two.body.running], [2, 2]);
-  assert.equal(await opsCalls(), 4);
-});
-
-test('a Cell\'s ops status read in flight longer than its window is not shared', async t => {
-  const f = await fixture(t, { jobsShareMs: 100 });
-  await f.replies({ 'ops status': { delay: 400, json: { queue: {}, jobs: [] } } });
-  const [one, two] = await Promise.all([f.raw(`${prefix}/running`), delay(200).then(() => f.raw(`${prefix}/running`))]);
-  assert.deepEqual([one.body.running, two.body.running], [0, 0]);
+  assert.equal((await f.raw(`${prefix}/cards`)).body.cards.length, 1);
   assert.equal((await f.calls()).filter(([verb]) => verb === 'ops').length, 2);
 });
 
-test('a request that shares a Cell\'s ops status read gets its answer when the request that started the read ends first', async t => {
-  const f = await fixture(t, { jobsShareMs: 5000 });
-  await f.replies({ 'ops status': { json: { queue: {}, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] } } });
-  // Every service-wide pf slot busy for about 1 s.
-  const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1000)));
-  const client = new AbortController();
-  const first = f.raw(`${prefix}/running`, { signal: client.signal });
-  await delay(100);
-  const second = f.raw(`${prefix}/running`);
-  await delay(100);
-  client.abort();
-  await assert.rejects(first, { name: 'AbortError' });
-  assert.deepEqual((await second).body, { running: 1, pairs: f.pairs });
-  await Promise.all(busy);
-  // the first request's read never ran; the second read once
-  assert.deepEqual(await f.calls(), [['ops', 'status']]);
-});
-
-test('the running count reads ops status alone and counts the jobs that run', async t => {
-  const f = await fixture(t);
-  const job = { work_item_id: wi, slug: row.slug, status: 'running' };
-  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_running', status: 'in_progress' },
-    { ...job, work_item_id: 'wi_paused', status: 'paused' }, { ...job, work_item_id: 'wi_other', profile: 'other' },
-    { ...job, work_item_id: 'wi_foreign', slug: 'polyforge-other#286' }] } } });
-  assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 2, pairs: f.pairs });
-  assert.deepEqual(await f.calls(), [['ops', 'status']]);
-  await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
-  const { detail, ...unread } = (await f.raw(`${prefix}/running`)).body;
-  assert.deepEqual(unread, { running: null, pairs: f.pairs, error: '无法读取运行工单。', reason: 'fixture-cell：pf 返回 DAEMON-500：daemon down。' });
-  assert.match(detail, /\n错误码：DAEMON-500\n信息：daemon down$/);
-  assert.equal((await f.raw(`${prefix}/running?command=ops`)).status, 400);
-  assert.equal((await f.raw(`${prefix}/running`, { method: 'POST', body: {} })).status, 405);
-  const empty = await fixture(t, { pairs: () => [] });
-  assert.deepEqual((await empty.raw(`${prefix}/running`)).body, { running: null, pairs: [], unavailable: noPairs, unconfigured: true });
-  const missing = await fixture(t, { missing: true });
-  assert.equal((await missing.raw(`${prefix}/running`)).body.running, null);
+test('a Cell\'s ops status read in flight longer than its window is not shared', async t => {
+  const facts: LocalCardFacts = { ...emptyLocalCardFacts(), runs: [
+    { wi, project: 'polyforge', slug: row.slug, status: 'active', awaiting: 'session', returnedToDraft: false, claimed: true,
+      ownerPaused: false, step: 'build' },
+  ] };
+  const f = await fixture(t, { jobsShareMs: 100, facts });
+  await f.replies({ 'ops status': { delay: 400, json: { queue: {}, jobs: [] } } });
+  const [one, two] = await Promise.all([f.raw(`${prefix}/cards`), delay(200).then(() => f.raw(`${prefix}/cards`))]);
+  assert.equal(one.body.cards.length, 1);
+  assert.equal(two.body.cards.length, 1);
+  assert.equal((await f.calls()).filter(([verb]) => verb === 'ops').length, 2);
 });
 
 test('a multi-line pf refusal reaches the owner as one line', async t => {
@@ -1305,7 +1258,7 @@ test('each view reads its statuses\' summary lists: active the unfinished ones, 
   const count = (await f.calls()).length;
   for (const path of ['/work-items?status=wrapped', '/work-items?status=', '/work-items?status=all&status=all', '/work-items?status=needs_owner',
     '/work-items?status=running,running', '/work-items?status=running,', '/work-items?status=active,wrapped', '/work-items?status=all,queued',
-    '/tasks?status=all', '/cards?status=active', '/running?status=active', `/work-items/${wi}?profile=fixture-cell&status=all`,
+    '/tasks?status=all', '/cards?status=active', `/work-items/${wi}?profile=fixture-cell&status=all`,
     '/tasks?cursor=abc', `/work-items/${wi}?profile=fixture-cell&cursor=abc`]) {
     const res = await f.raw(prefix + path);
     assert.equal(res.status, 400, path);

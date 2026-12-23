@@ -10,7 +10,7 @@ import { isCandidateHarness } from '../../candidate.ts';
 import type { InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex } from '../../index.ts';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused } from '../../index.ts';
 import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../index.ts';
-import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '../../index.ts';
+import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal } from '../../index.ts';
 import { backgroundOutput, backgroundTranscript, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '../../index.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '../../index.ts';
 import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '../../index.ts';
@@ -277,26 +277,6 @@ export class PageClient {
       // No answer is the connection bar's to say; the pane reads again once the connection is back.
       if (expired(error) || noAnswer(error)) throw error;
       return { cards: null, error: '无法读取工单列表，请检查连接。', failures: [] };
-    }
-  }
-
-  /** The side panel's running tasks: `pf task list` of every registered workspace's Cells (no workspace parameter). */
-  async tasks(): Promise<Output<'tasks'>> {
-    try {
-      return taskList(await this.json(pageJobs.tasks, { timeoutMs: listReadTimeout }));
-    } catch (error) {
-      if (expired(error) || noAnswer(error)) throw error;
-      return { tasks: null, reason: '无法读取任务列表，请检查连接。' };
-    }
-  }
-
-  /** The top bar's count: one `pf ops status` on the workstation, no per-job watch. */
-  async runningJobs(): Promise<number | null> {
-    try {
-      return runningCount(await this.json(pageJobs.running));
-    } catch (error) {
-      if (expired(error)) throw error;
-      return null;
     }
   }
 

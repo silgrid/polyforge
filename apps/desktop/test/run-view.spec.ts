@@ -419,18 +419,19 @@ test('保留的信息: 工单页与运行面板共用同一运行视图并保留
 });
 
 test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后换成一张正常卡片并可打开工单', async ({ page }) => {
-  type Card = { job: Record<string, unknown>; goal: string; currentStep?: string };
+  type Card = { key: string; wi: string; profile: string; workspace: string; project: string; slug: string;
+    status: string; group: string; waiting?: 'taking' | 'waiting'; goal: string; step?: string };
   const submitted = (marker: 'taking' | 'waiting'): Card[] => [{
-    job: { wi: 'wi_take', slug: 'polyforge#477', profile: 'default', project: 'polyforge', status: 'ready', submitted: marker },
-    goal: '接手票',
+    key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#477', profile: 'default', workspace: '/fixture/work',
+    project: 'polyforge', status: 'queued', group: 'queued', waiting: marker, goal: '接手票',
   }];
-  const running: Card = { job: { wi: 'wi_take', slug: 'polyforge#477', profile: 'default', project: 'polyforge', status: 'running' },
-    goal: '接手票', currentStep: 'review' };
+  const running: Card = { key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#477', profile: 'default',
+    workspace: '/fixture/work', project: 'polyforge', status: 'running', group: 'running', goal: '接手票', step: 'review' };
   let cards: Card[] = submitted('taking');
   await routeWorkItem(page, { id: 'wi_take', slug: 'polyforge#477', project: 'polyforge', profile: 'default', status: 'ready',
     goal: '接手票', bundle_name: 'develop', currentStep: 'review', updatedAt: new Date().toISOString() });
   await resetHost(page, { rows: rowsWith(), cards: [], analyses: [] });
-  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { pfPresent: true, cards } }));
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards, failures: [] } }));
   await page.route('**/api/polyforge/runs/wi_take?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_take' } }));
   await connect(page);
   await openPane(page);
@@ -459,7 +460,7 @@ test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-waiting-flyout.png` });
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
-  cards = [...submitted('taking'), running];
+  cards = [running];
   await refresh.click();
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('运行中');
@@ -471,10 +472,12 @@ test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后
 
 test('接手中的票在共享运行视图里写管家正在接手或排队中，并可打开工单', async ({ page }) => {
   const cards = [
-    { job: { wi: 'wi_take', slug: 'polyforge#474', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'taking' }, goal: '接手票' },
-    { job: { wi: 'wi_wait', slug: 'polyforge#476', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'waiting' }, goal: '等空位票' },
+    { key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#474', profile: 'default', workspace: '/fixture/work',
+      project: 'polyforge', status: 'queued', group: 'queued', waiting: 'taking', goal: '接手票' },
+    { key: 'wi:default:wi_wait', wi: 'wi_wait', slug: 'polyforge#476', profile: 'default', workspace: '/fixture/work',
+      project: 'polyforge', status: 'queued', group: 'queued', waiting: 'waiting', goal: '等空位票' },
   ];
-  await resetHost(page, { rows: rowsWith(), cards });
+  await resetHost(page, { rows: rowsWith(), cards, analyses: [] });
   await page.route('**/api/polyforge/runs/wi_take?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_take' } }));
   await page.route('**/api/polyforge/runs/wi_wait?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_wait' } }));
   await connect(page);
@@ -614,4 +617,30 @@ test('步骤设置随正在运行或当前步骤变化重读', async ({ page }) 
   await expect(row).toHaveAttribute('aria-current', 'step');
   await expect(row.getByRole('checkbox')).toBeDisabled({ timeout: 4000 });
   expect(overrideReads).toBeLessThanOrEqual(2);
+});
+
+test('票结束后收起已打开详情的票管家输入框：run 主题的 ticket.removed 事件触发重读，详情保持打开', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page, true, { sessions: [{ id: 'ticket-archive', harness: 'claude', name: '票管家已归档。', cwd: '/fixture/work' }] });
+  let ended = false;
+  await page.route(/\/api\/butler\?.*wi=wi_run473/, route => route.fulfill({ json: ended
+    ? bodyRow(undefined, [{ wi: 'wi_run473', sessionId: 'ticket-archive', harness: 'claude', cwd: '/fixture/work' }])
+    : bodyRow(ticket()) }));
+  await connect(page);
+  const detail = await openFlyout(page);
+  const butler = ticketButler(page);
+  await expect(butler.getByLabel('消息', { exact: true })).toBeVisible();
+  ended = true;
+  const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+  let sent = 0;
+  for (const pageStream of streams) for (const [name, channel] of Object.entries(pageStream)) {
+    if (!channel.topics?.includes('run/default/wi_run473')) continue;
+    sent++;
+    expect((await page.request.post('/__fixture/broadcast', { data: { channel: name,
+      event: { epoch: 'e', seq: 900 + sent, topic: 'run/default/wi_run473', kind: 'ticket.removed', data: { wi: 'wi_run473' } } } })).ok()).toBe(true);
+  }
+  expect(sent).toBeGreaterThan(0);
+  await expect(butler).toContainText('已归档');
+  await expect(butler.getByLabel('消息', { exact: true })).toHaveCount(0);
+  await expect(detail).toBeVisible();
 });

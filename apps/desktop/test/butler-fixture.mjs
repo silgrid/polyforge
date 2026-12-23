@@ -27,12 +27,13 @@ export function butlerDefaults() {
       { cell: 'default', project: 'sandbox', state: 'no-model', reason: '项目的模型链里没有可用的模型', generation: 0, pending: [] },
     ],
     cards: [
-      { job: { wi: 'wi_run473', slug: 'polyforge#473', profile: 'default', project: 'polyforge', status: 'running' },
-        goal: '车道改到本地，保留独立工作树、验收记录与回退说明；下次恢复时能从同一个执行步骤继续，并保留原来的配置和测试证据。若发现新的阻断问题，仍要提供独立复现与验证。', currentStep: 'review', model: 'claude:claude-opus-5-5:high' },
-      { job: { wi: 'wi_run475', slug: 'polyforge#475', profile: 'default', project: 'polyforge', status: 'parked' },
-        goal: '管家底层接口', currentStep: 'build' },
-      { job: { wi: 'wi_run88', slug: 'sandbox#88', profile: 'default', project: 'sandbox', status: 'running' },
-        goal: '登录页修复', currentStep: 'verification' },
+      { key: 'wi:default:wi_run473', wi: 'wi_run473', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
+        slug: 'polyforge#473', status: 'running', group: 'running', step: 'review', model: 'claude:claude-opus-5-5:high',
+        goal: '车道改到本地，保留独立工作树、验收记录与回退说明；下次恢复时能从同一个执行步骤继续，并保留原来的配置和测试证据。若发现新的阻断问题，仍要提供独立复现与验证。' },
+      { key: 'wi:default:wi_run475', wi: 'wi_run475', profile: 'default', workspace: '/fixture/work', project: 'polyforge',
+        slug: 'polyforge#475', status: 'awaiting_answer', group: 'waiting', step: 'build', goal: '管家底层接口' },
+      { key: 'wi:default:wi_run88', wi: 'wi_run88', profile: 'default', workspace: '/fixture/work', project: 'sandbox',
+        slug: 'sandbox#88', status: 'running', group: 'running', step: 'verification', goal: '登录页修复' },
     ],
     dispatch: {
       wi_run473: { wi: 'wi_run473', posture: 'running', steps: [
@@ -112,7 +113,11 @@ export function createButler(options, sessions) {
   };
   function route(response, method, pathname, searchParams, input) {
     if (pathname === '/api/polyforge/cards' && method === 'GET') {
-      return send(response, { pfPresent: true, cards: state.cards });
+      const analysisCards = (state.analyses ?? []).filter(row => row.status === 'needs_owner' && !row.version && (row.bundle_name || row.suggestLane))
+        .map(row => ({ key: `wi:${row.profile}:${row.id}`, wi: row.id, profile: row.profile, workspace: '/fixture/work', project: row.project,
+          ...(row.slug ? { slug: row.slug } : {}), ...(row.goal ? { goal: row.goal } : {}), status: 'awaiting_analysis', group: 'waiting' }));
+      const seen = new Set(state.cards.map(card => card.key));
+      return send(response, { cards: [...state.cards, ...analysisCards.filter(card => !seen.has(card.key))], failures: [] });
     }
     if (pathname === '/api/polyforge/run' && method === 'GET') {
       return send(response, { run: { wi: searchParams.get('wi'), executor: '你', local: true,
@@ -125,13 +130,11 @@ export function createButler(options, sessions) {
       const question = messages.find(m => m.id === input.id);
       if (!question) return send(response, {error:'unknown question'}, 404);
       question.read = true;
+      const slug = question.ref?.wi;
+      const card = slug && state.cards.find(item => item.slug === slug || item.wi === slug);
+      if (card && card.group === 'waiting') { card.status = 'running'; card.group = 'running'; delete card.reason; }
       writes.push({action:'ack', ...input});
       return send(response, {ok:true});
-    }
-    if (pathname === '/api/polyforge/runs' && method === 'GET') {
-      const count = Number(state.accepting?.[searchParams.get('project')] ?? 0);
-      return send(response, { runs: Array.from({ length: count }, (_, index) => ({
-        wi: `wi_wait_${index}`, status: 'active', awaiting: 'acceptance', lane: { project: searchParams.get('project') } })) });
     }
     if (pathname.startsWith('/api/polyforge/runs/') && method === 'GET') {
       const wi = decodeURIComponent(pathname.slice('/api/polyforge/runs/'.length));

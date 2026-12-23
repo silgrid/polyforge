@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PageTransport } from '@polyforge/ui/kit/requests';
-import { RunPane, useButlers } from '@polyforge/ui/execution';
+import { RunPane, useButlers, useCards } from '@polyforge/ui/execution';
 import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
@@ -50,6 +50,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
   const [focus, setFocus] = useState<WorkItemFocus>();
   const [open, setOpen] = useState(true);
   const butlers = useButlers(true);
+  const cards = useCards(transport, connectionKey, open, [{ profile: 'public', project: 'polyforge' }, { profile: 'lab', project: 'sandbox' }]);
   const models = useDispatchModels('fixture');
   const renderStep = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />;
   const ticketButler = {
@@ -71,7 +72,7 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
         <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)}
           catalogs={models?.catalogs} useSettings={target => useJobRunSettings(target, models)} ticketButler={ticketButler}
           labels={{ stepLabel, workStatus: WorkStatus, candidateLabel }}
-          butlers={butlers} renderButler={session => <p>{session.title}</p>}
+          cards={cards} butlers={butlers} renderButler={session => <p>{session.title}</p>}
           renderStep={renderStep}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
           closeIcon={<Icon name="back" />} />

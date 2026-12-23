@@ -1210,7 +1210,11 @@ export function createFixture({ tls, assets } = {}) {
         if (pathname === '/api/inbox' && method === 'GET') return json(response, []);
         if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000 });
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
-          return json(response, { pfPresent: true, cards: job ? [{ job, goal: '验证桌面工单栏', currentStep: 'build' }] : [] });
+          const project = job?.slug?.replace(/#\d+$/, '') ?? 'polyforge';
+          return json(response, { cards: job ? [{
+            key: `wi:${job.profile}:${job.wi}`, wi: job.wi, profile: job.profile, workspace: '/fixture/work', project,
+            slug: job.slug, goal: '验证桌面工单栏', status: 'running', group: 'running', step: 'build',
+          }] : [], failures: [] });
         }
         if (job && pathname === `/api/polyforge/runs/${job.wi}` && method === 'GET') {
           const header = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session', budget: '60m' }] };
@@ -1220,9 +1224,6 @@ export function createFixture({ tls, assets } = {}) {
             { seq: 1, at, change: { kind: 'run.opened', lane: { project: 'polyforge', header }, settings: {} } },
             { seq: 2, at, change: { kind: 'step.started', session: 'step-fixture', step: 'build', model: 'pi:zai/glm-5.3:medium' } },
           ] });
-        }
-        if (pathname === '/api/polyforge/running' && method === 'GET') {
-          return json(response, { running: job?.status === 'running' ? 1 : 0 });
         }
         if (pathname === '/api/polyforge/watch' && method === 'GET') {
           if (searchParams.get('wi') !== job?.wi || searchParams.get('profile') !== job?.profile) return json(response, { status: null });

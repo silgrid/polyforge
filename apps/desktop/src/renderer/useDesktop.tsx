@@ -11,7 +11,7 @@ import { clientApp, nativeSetupSsh, remoteInstallBridge, useClientWorkstations }
 import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 import { phoneHosts } from './app-hosts.ts';
 import { call } from '@polyforge/ui/kit/browser';
-import { butlerCount, useButlers, type RunPaneFocus } from '@polyforge/ui/execution';
+import { groupRunCards, useButlers, useCards, type RunPaneFocus } from '@polyforge/ui/execution';
 import type { WorkItemFocus } from '@polyforge/ui/workitem';
 import { emptyComposer } from '@polyforge/ui/session/pane';
 import type { ComposerState } from '@polyforge/ui/session/pane';
@@ -27,7 +27,6 @@ import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } 
 import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
 import { initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from '@polyforge/ui/session/model';
-import { useRunningJobs } from '@polyforge/ui/execution';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -176,7 +175,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [workspacesExpanded, setWorkspacesExpanded] = useState(true);
   const [railFoldChosen, setRailFoldChosen] = useState(storedRailFold);
   const restoredView = useRef<string>(undefined);
-  const [runningJobs, setRunningJobs] = useState<number>();
   const [jobsRevision, setJobsRevision] = useState(0);
   const [keptFiles, setKeptFiles] = useState<string>();
   // 「在文件浏览器里打开」's last request for the files panel (open-in-files.ts), until the panel applied it.
@@ -261,7 +259,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setWorkspacesExpanded(true);
     workspaces.reset();
     restoredView.current = undefined;
-    setRunningJobs(undefined);
     setShowArchived(false);
   }, [clientStore]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -364,14 +361,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     }
   }, [layout, connection?.key]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const readRunning = async (signal: AbortSignal) => {
-    const key = connection?.key;
-    if (!key) return;
-    const count = await call(transport, 'runningJobs', { key }).catch(() => undefined);
-    if (!signal.aborted) setRunningJobs(count ?? undefined);
-  };
-  useRunningJobs(!!connection, readRunning, jobsRevision);
-
   useEffect(() => {
     if (viewport > 760) setMobileNav(false);
   }, [viewport]);
@@ -395,7 +384,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const panelOpen = panel !== 'closed';
   // The butlers' questions and stopped butlers count on the 运行态 button; the panel's tabs show the same read.
   const butlers = useButlers(Boolean(connection));
-  const attention = connection ? butlerCount(butlers) : 0;
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);
   // Folding is a desktop's, where the rail sits beside the page; a phone's drawer and a narrow window's are never folded.
@@ -415,7 +403,19 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const removedWorkspaceLabel = '已注销';
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
-  const runWorkspaces = useMemo(() => registered.filter(item => !item.disabled).map(item => item.path), [registered]);
+  const cardProjects = useMemo(() => {
+    const seen = new Map<string, { profile: string; project: string }>();
+    for (const workspace of registered) for (const binding of workspace.bindings) for (const project of binding.projects) {
+      const key = `${binding.profile}\n${project}`;
+      if (!seen.has(key)) seen.set(key, { profile: binding.profile, project });
+    }
+    return [...seen.values()];
+  }, [registered]);
+  // One read feeds the 运行态 button and the panel; it is shared by both and refreshed by events and a timer.
+  const cards = useCards(transport, connection?.key, panelOpen && panel === 'jobs', cardProjects, jobsRevision);
+  const grouped = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
+  const runningJobs = grouped.running.length;
+  const attention = connection ? grouped.waiting.length : 0;
 
   const listed = connection?.list.sessions ?? [];
   const sessionsById = new Map(listed.map(row => [row.id, row]));
@@ -532,7 +532,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
   const teamUnreadLabel = !dataBlocked && teamUnread ? `${teamUnread} 条未读` : undefined;
-  const runningJobsLabel = [runningJobs ? `${runningJobs} 个工单进行中` : '', attention ? `${attention} 件待你处理` : '']
+  const runningJobsLabel = [runningJobs > 0 ? `${runningJobs} 个工单进行中` : '', attention > 0 ? `${attention} 件待你处理` : '']
     .filter(Boolean).join('，') || undefined;
   const filesVisible = panelOpen && panel === 'files';
   const filesWorkspace = session && fileWorkspace?.sessionId === session.id ? fileWorkspace : undefined;
@@ -1025,7 +1025,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
-    attention, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, runWorkspaces, placed, panes,
+    attention, cards, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, placed, panes,
     groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, sessionWorkspace, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,
     openInFiles, quoteTarget, referenceTarget, openWorkItem, sessionRefs, openTask, pickable, quoteTeamMessage,
