@@ -7,11 +7,16 @@ import { SettingsFeedback, SettingsHealth } from '@polyforge/ui/host';
 import { SettingsGitPage } from './SettingsGitIdentity.tsx';
 import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
 import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
-import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
-import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge, writeProject } from '@polyforge/ui/hub';
+import { harnessSummary, harnesses, installationState, SettingsModels } from '@polyforge/ui/settings/models';
+import { builtinRowId, cellsNotices, cellsRead, cellsSummary, SettingsPolyforge, useProjectList, writeProject } from '@polyforge/ui/hub';
+import type { ProjectList } from '@polyforge/ui/hub';
+export { useProjectList };
+import { harnessLabel } from '@polyforge/contract';
+import type { Harness } from '@polyforge/contract';
 import { WorkspacesTab } from '@polyforge/ui/workspace';
 import { SettingsRemoteAccess } from './SettingsRemote.tsx';
 import { adminCells } from '@polyforge/ui/hub';
+import { builtinName } from '@polyforge/ui/kit/browser';
 import { SettingsWorkstations } from './SettingsWorkstations.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { SettingsButler } from '@polyforge/ui/execution';
@@ -22,13 +27,12 @@ import type { SettingsScope } from '@polyforge/ui/kit/components';
 import type { IconName, PageNotice } from '@polyforge/ui/kit/components';
 
 /*
- * 设置's navigation: groups of pages, the one table the desktop dialog and the phone's two-level frame
- * both draw. A phone lists the groups: a group with a title is a titled list (界面, 主机, AIHub), one without a list of
- * pages that stand alone (Harness; 工作空间). A desktop's layout (desktopRows):
- * a narrow first column of categories, one line each — 界面 and 主机 (each its pages a second list beside the page),
- * Harness (its 子代理 a tab), AIHub (连接, 项目 and 用户 as the tabs of one page) and 工作空间; the same names a phone's
- * list and every 「设置 › …」 path use. A page lane adds its page as a row of its group here and nowhere else. On a phone a row says its page's `summary` at its right, and a page that lists objects
- * shows one a level deeper (dev.31 PHONESET): `detail` says which places name an object.
+ * 设置's navigation: groups of pages, the one table the phone's two-level frame and the desktop menu derive from.
+ * A phone lists the groups: a group with a title is a titled list (界面, 主机, AIHub), one without a list of pages that
+ * stand alone (Harness; 工作空间). A desktop's two-column menu is built by desktopMenu() from these groups plus the
+ * Harness, AIHub, project and workspace data; the same names a phone's list and every 「设置 › …」 path use. A page lane
+ * adds its page as a row of its group here and nowhere else. On a phone a row says its page's `summary` at its right,
+ * and a page that lists objects shows one a level deeper (dev.31 PHONESET): `detail` says which places name an object.
  */
 
 /** What a page's render gets. */
@@ -42,6 +46,14 @@ export type SettingsPageContext = {
   target: SettingsTarget;
   /** Goes to another page, at `target` there. */
   navigate: (page: SettingsPage, target?: SettingsTarget) => void;
+  /** The project list read once by the settings shell, shared by the menu and the pages. */
+  projects: ProjectList;
+  /** A desktop menu view without a page of its own (adding an AIHub). */
+  menu?: string;
+  /** Leaves that menu view. */
+  setMenu?: (menu?: string) => void;
+  /** A desktop menu selection in place, with no remount. */
+  select: (page: SettingsPage, target?: SettingsTarget, menu?: string) => void;
 };
 
 /*
@@ -54,11 +66,11 @@ const polyforgeExtras = {
     <AihubVersionSection server={server} admin={admin} />,
   butler: ({ cell }: { cell: string }) => <SettingsButler cell={cell} />,
   hubSection: ({ profile, writable }: { profile: string; writable: boolean }) => <HubSection profile={profile} writable={writable} />,
-  workspacesTab: ({ props, selected, onSelect, navigate, section }: {
+  workspacesTab: ({ props, selected, onSelect, navigate, section, projects }: {
     props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void;
-    navigate: (page: SettingsPage, target?: SettingsTarget) => void; section?: string;
+    navigate: (page: SettingsPage, target?: SettingsTarget) => void; section?: string; projects: ProjectList;
   }) => <WorkspacesTab props={props} selected={selected} onSelect={onSelect} navigate={navigate} section={section}
-    createProject={(profile, name) => writeProject({ action: 'create', profile, name })} />,
+    createProject={async (profile, name) => { const result = await writeProject({ action: 'create', profile, name }); await projects.loadList(true); return result; }} />,
 };
 
 export type SettingsNavPage = {
@@ -100,14 +112,7 @@ export type SettingsNavPage = {
   scope?: SettingsScope;
 };
 
-/**
- * A desktop's first-level row a group is: `list` shows its pages as a second list beside
- * the page (界面, 主机), `tabs` as the tabs of one page (AIHub, SettingsPolyforge). A group without one lists each of its
- * pages as a row of its own. A phone ignores it. A page added to a group lands in its row's list or tabs by itself.
- */
-export type SettingsCategory = { id: string; label: string; icon: IconName; kind: 'list' | 'tabs' };
-
-export type SettingsNavGroup = { id: string; title?: string; category?: SettingsCategory; pages: readonly SettingsNavPage[] };
+export type SettingsNavGroup = { id: string; title?: string; pages: readonly SettingsNavPage[] };
 
 
 
@@ -116,13 +121,13 @@ const connected = (props: SettingsViewProps) => Boolean(props.workstation?.conne
 const engine = (props: SettingsViewProps) => [props.issues?.engine ? { id: 'engine', tone: 'error' as const, content: props.issues.engine } : undefined];
 
 export const settingsNav: readonly SettingsNavGroup[] = [
-  { id: 'interface', title: '界面', category: { id: 'interface', label: '界面', icon: 'moon', kind: 'list' }, pages: [
+  { id: 'interface', title: '界面', pages: [
     { id: 'appearance', label: '外观', icon: 'moon', scope: 'host', summary: appearanceSummary, render: ({ props }) => <AppearancePage props={props} /> },
     { id: 'preferences', label: '使用偏好', icon: 'settings', desktopOnly: true, scope: 'host', render: ({ props, navigate }) =>
       <PreferencesPage props={props} navigate={navigate} updateChannel={<SettingsUpdateChannel />} /> },
     { id: 'terminal', label: '终端', icon: 'terminal', scope: 'host', summary: terminalSummary, render: ({ props }) => <TerminalPage props={props} /> },
   ] },
-  { id: 'host', title: '主机', category: { id: 'host', label: '主机', icon: 'computer', kind: 'list' }, pages: [
+  { id: 'host', title: '主机', pages: [
     // 此主机; `target.host` naming another of the Mac app's hosts shows that host's page here (the host menu's 「管理…」).
     { id: 'workstation', label: '此主机', icon: 'computer', scope: 'host', read: props => props.polyforgeSettingsRead, summary: props => props.workstation?.name,
       render: ({ props, target, navigate }) => <SettingsWorkstations props={props} target={target} navigate={navigate} /> },
@@ -159,19 +164,19 @@ export const settingsNav: readonly SettingsNavGroup[] = [
         agyPanel={(onAuthenticated, shown, revision) => <AgyLogin active={active && shown} hidden={!shown} revision={revision}
           enabled={Boolean(props.agyLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
   ] },
-  { id: 'aihub', title: 'AIHub', category: { id: 'aihub', label: 'AIHub', icon: 'grid', kind: 'tabs' }, pages: [
+  { id: 'aihub', title: 'AIHub', pages: [
     { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', scope: 'host', read: cellsRead, notices: cellsNotices, summary: cellsSummary,
       detail: target => Boolean(target.cell),
-      render: ({ props, target, navigate }) => <SettingsPolyforge {...polyforgeExtras} props={props} tab="cells" target={target} navigate={navigate} /> },
+      render: ({ props, target, navigate, projects, menu, setMenu, select }) => <SettingsPolyforge {...polyforgeExtras} props={props} projects={projects} menu={menu} setMenu={setMenu} selectPage={select} tab="cells" target={target} navigate={navigate} /> },
     { id: 'projects', label: '项目', icon: 'person', mount: 'aihub', desktopOnly: true, notices: engine,
-      render: ({ props, target, navigate }) => <SettingsPolyforge {...polyforgeExtras} props={props} tab="projects" target={target} navigate={navigate} /> },
+      render: ({ props, target, navigate, projects, select }) => <SettingsPolyforge {...polyforgeExtras} props={props} projects={projects} selectPage={select} tab="projects" target={target} navigate={navigate} /> },
     // An AIHub admin's page only (owner W:859): listed once the host's key reads admin on some AIHub.
     { id: 'users', label: '用户', icon: 'key', mount: 'aihub', desktopOnly: true, notices: engine, shown: props => adminCells(props).length > 0,
-      render: ({ props, target, navigate }) => <SettingsPolyforge {...polyforgeExtras} props={props} tab="users" target={target} navigate={navigate} /> },
+      render: ({ props, target, navigate, projects, select }) => <SettingsPolyforge {...polyforgeExtras} props={props} projects={projects} selectPage={select} tab="users" target={target} navigate={navigate} /> },
   ] },
   { id: 'workspaces', pages: [
     { id: 'workspaces', label: '工作空间', icon: 'folder', mount: 'aihub', desktopOnly: true, scope: 'host', notices: engine,
-      render: ({ props, target, navigate }) => <SettingsPolyforge {...polyforgeExtras} props={props} tab="workspaces" target={target} navigate={navigate} /> },
+      render: ({ props, target, navigate, projects, select }) => <SettingsPolyforge {...polyforgeExtras} props={props} projects={projects} selectPage={select} tab="workspaces" target={target} navigate={navigate} /> },
   ] },
   { id: 'help', pages: [
     // 帮助与反馈: a report to the maintainers and 「我的反馈」, the user's GitHub issues (SettingsFeedback.tsx); a phone has it too.
@@ -179,29 +184,73 @@ export const settingsNav: readonly SettingsNavGroup[] = [
   ] },
 ];
 
-/** A desktop's first-level row: a category's pages, or a page standing alone (its own label and icon). */
-export type SettingsNavRow = { id: string; label: string; icon: IconName; kind: 'list' | 'tabs' | 'page'; pages: readonly SettingsNavPage[] };
-
-/** The listed groups as a desktop's first level (a narrow column of one-line categories). */
-export function desktopRows(groups: readonly SettingsNavGroup[]): SettingsNavRow[] {
-  const rows: SettingsNavRow[] = [];
-  for (const group of groups) {
-    const { category } = group;
-    if (!category) {
-      rows.push(...group.pages.map(page => ({ id: page.id, label: page.label, icon: page.icon, kind: 'page' as const, pages: [page] })));
-      continue;
-    }
-    const row = rows.find(item => item.id === category.id);
-    if (row) row.pages = [...row.pages, ...group.pages];
-    else rows.push({ ...category, pages: group.pages });
-  }
-  return rows;
-}
-
 /** The groups and pages listed for these props; on a phone none of a desktop's pages. */
 export function visibleNav(props: SettingsViewProps, phone = onPhone()): SettingsNavGroup[] {
   return settingsNav.map(group => ({ ...group, pages: group.pages.filter(page => !(phone && page.desktopOnly) && (page.shown?.(props) ?? true)) }))
     .filter(group => group.pages.length);
+}
+
+export type DesktopMenuHub = {
+  /** The menu row's key: the Cell id, or builtinRowId for the built-in AIHub. */
+  cell: string;
+  label: string;
+  builtin?: boolean;
+  /** Status not healthy: the row carries a dot. */
+  dot?: boolean;
+  /** An AIHub the host's key administers. */
+  admin?: boolean;
+  projects: readonly { name: string; status?: string; cell: string }[];
+};
+
+export type DesktopMenuData = {
+  pages: readonly { id: string; title: string; pages: readonly SettingsNavPage[] }[];
+  harnesses: readonly { id: Harness; name: string; note?: string }[];
+  hubs: readonly DesktopMenuHub[];
+  projects: readonly { cell: string; name: string }[];
+  workspaces: readonly { path: string; name: string; disabled: boolean }[];
+  unregistered: number;
+  canAddWorkspace: boolean;
+  canAddCell: boolean;
+};
+
+/** The desktop menu's rows, derived from settingsNav and the settings the shell already read. */
+export function desktopMenu(props: SettingsViewProps, groups: readonly SettingsNavGroup[], projects: ProjectList): DesktopMenuData {
+  const projectCells = projects.list.data?.cells ?? [];
+  const listed = props.cells?.filter(cell => !(cell.id === 'default' && cell.identity) && cell.identity !== 'placeholder') ?? [];
+  const builtinShown = props.cells?.some(cell => cell.id === 'default' && cell.identity === 'builtin');
+  const builtinState = props.workspaces?.cells.find(cell => cell.profile === 'default')?.builtin;
+  const admin = adminCells(props);
+  const hubProjects = (profile: string, cell: string) => {
+    const found = projectCells.find(item => item.profile === profile);
+    return (found?.projects ?? []).map(row => ({ name: row.name, status: row.status, cell }));
+  };
+  const hubs: DesktopMenuHub[] = [
+    ...(builtinShown ? [{ cell: builtinRowId, label: builtinName, builtin: true,
+      dot: Boolean(builtinState && builtinState !== 'running'), admin: admin.some(item => item.profile === 'default'),
+      projects: hubProjects('default', builtinRowId) }] : []),
+    ...listed.map(cell => ({ cell: cell.id, label: cell.name ?? cell.id,
+      dot: Boolean(cell.state && cell.state !== 'serving'), admin: admin.some(item => item.profile === cell.id),
+      projects: hubProjects(cell.id, cell.id) })),
+  ];
+  const spaces = props.workspaces?.workspaces ?? [];
+  const pages = ['interface', 'host', 'help'].flatMap(id => {
+    const group = groups.find(item => item.id === id);
+    return group ? [{ id, title: group.title ?? (id === 'help' ? '其他' : id), pages: group.pages }] : [];
+  });
+  return {
+    pages,
+    harnesses: harnesses.map(id => {
+      const { state, updating } = installationState(props.harnessSetup, id);
+      return { id, name: harnessLabel(id), note: updating ? '更新中…' : state === 'missing' ? '未安装' : undefined };
+    }),
+    hubs,
+    projects: hubs.flatMap(hub => hub.projects.map(row => ({ cell: hub.cell, name: row.name }))),
+    workspaces: spaces.map(item => ({ path: item.path, name: item.name, disabled: Boolean(item.disabled) })),
+    unregistered: props.workspaces?.unregistered.length ?? 0,
+    canAddWorkspace: Boolean(props.onAddWorkspace),
+    canAddCell: Boolean(props.onAddCell) && Boolean(props.workstation?.connected) && props.canAddCells === true &&
+      !props.polyforgeSettingsRead?.loading && !props.polyforgeSettingsRead?.error,
+  };
 }
 
 /** The navigation's page `id`, listed or not. */

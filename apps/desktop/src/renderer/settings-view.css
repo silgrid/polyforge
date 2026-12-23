@@ -69,7 +69,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* Hover greys only unselected rows; a selected row keeps its blue (settings-overlay.css list-row). */
 .pf-settings .pf-settings-list-row:not(:disabled, [aria-pressed='true']):hover { background: var(--hover); }
 .pf-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-.pf-settings-layout { display: grid; grid-template-columns: 154px minmax(0, 1fr); min-height: 0; }
+.pf-settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; }
 .pf-settings-categories {
   display: grid;
   align-content: start;
@@ -95,7 +95,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-settings-categories [aria-current], .pf-settings .pf-settings-list-row[aria-pressed='true'] {
   background: var(--blue-bg); color: var(--blue);
 }
-.pf-settings-content { overflow: auto; padding: 14px 20px 18px; scrollbar-gutter: stable; overscroll-behavior: contain; }
+.pf-settings-content { overflow: auto; padding: 14px 20px 18px; scrollbar-gutter: stable; overscroll-behavior: contain; background: var(--canvas); }
 .pf-settings-muted, .pf-settings-empty, .pf-settings small, .pf-settings-page-head p { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-settings-empty { padding: 6px 0; }
 .pf-settings-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -340,39 +340,15 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-tabs [role='tab']:not([aria-selected='true']):hover { color: var(--text); }
 .pf-settings-tabs [aria-selected='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
 .pf-settings-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
-/* 界面 and 主机 (SettingsView, dev.29's layout): their pages listed on the left, the icons grey. */
-.pf-settings-general > .pf-settings-split > nav { user-select: none; }
-.pf-settings-general > .pf-settings-split > nav .pf-settings-icon { color: var(--muted); }
-/* Each column scrolls on its own (as 工单 and 记忆): on a page that lists objects beside one (界面, 主机,
-   Harness, AIHub, 工作空间 …) the title stays, the list and the details each scroll; the navigation scrolls alone too. */
-.pf-settings:not([data-phone]) .pf-settings-content:has(> .pf-settings-general, > .pf-settings-page:not([hidden]) > .pf-settings-split) {
-  display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0;
-}
-.pf-settings:not([data-phone]) .pf-settings-content > :is(.pf-settings-notices, .pf-settings-page-head) { flex: none; }
-.pf-settings:not([data-phone]) .pf-settings-content:has(> .pf-settings-general, > .pf-settings-page:not([hidden]) > .pf-settings-split) >
-  :is(.pf-settings-general, .pf-settings-page:not([hidden])) { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; }
-.pf-settings:not([data-phone]) :is(.pf-settings-general, .pf-settings-page) > .pf-settings-split { flex: 1 1 auto; min-height: 0; }
-.pf-settings:not([data-phone]) :is(.pf-settings-general, .pf-settings-page) > .pf-settings-split > * {
-  min-height: 0; overflow: auto; overscroll-behavior: contain; padding-bottom: 18px; scrollbar-gutter: stable;
-}
-@media (min-width: 851px) {
-  .pf-settings-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 0; }
-  .pf-settings-split > :first-child { padding-inline-end: 16px; }
-  .pf-settings-split > :last-child { padding-inline-start: 16px; border-inline-start: 1px solid var(--line); }
-}
 @media (max-width: 700px) {
   .pf-settings { width: calc(100% - 12px); height: calc(100dvh - max(12px, env(safe-area-inset-top) + var(--pf-safe-bottom))); }
   .pf-settings-layout { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
   /* A narrow window lists every page in rows of three (a phone has its own two-level frame). */
-  .pf-settings-categories { grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 4px 6px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
-  .pf-settings-nav-group { display: contents; }
-  .pf-settings-nav-title { display: none; }
-  .pf-settings-categories button { min-height: 36px; gap: 5px; padding-inline: 6px; }
+  .pf-settings:not([data-phone]) .pf-settings-categories { display: block; padding: 4px 6px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .pf-settings[data-phone] .pf-settings-categories { grid-template-columns: none; }
   .pf-settings-head { padding: 4px 10px; }
   .pf-settings-content { padding: 10px 12px 14px; }
   .pf-settings { --pf-settings-label: 40%; }
-  .pf-settings-general > .pf-settings-split > nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
-  .pf-settings-general > .pf-settings-split > nav .pf-settings-list-row + .pf-settings-list-row { margin-top: 0; }
 }
 @media (max-width: 440px) {
   .pf-settings-default-fields .pf-settings-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; }
@@ -739,3 +715,30 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-set-input { width: 180px; }
 .pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
+
+/* The desktop's two-column menu (SettingsView DesktopMenu): groups of rows from settingsNav plus Harness, AIHub, projects and workspaces. */
+.pf-settings:not([data-phone]) .pf-settings-page { width: 100%; max-width: 660px; margin-inline: auto; }
+.pf-settings:not([data-phone]) .pf-settings-menu-toggle { display: none; }
+.pf-settings:not([data-phone]) .pf-settings-menu-body { display: grid; align-content: start; gap: 2px; }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-note { margin-inline-start: auto; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-add { color: var(--muted); }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-fold { gap: 4px; }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-fold .pf-settings-icon { width: 12px; height: 12px; transform: rotate(-90deg); }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-fold[aria-expanded='true'] .pf-settings-icon { transform: none; }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-child { padding-inline-start: 26px; }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-child small { margin-inline-start: auto; color: var(--muted); }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-dot { display: inline-block; width: 6px; height: 6px; margin-inline-start: 6px; border-radius: 50%; background: var(--red); vertical-align: 1px; }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-aihub-tree-projects { margin-inline-start: 12px; }
+.pf-settings:not([data-phone]) .pf-settings-categories .pf-aihub-tree-projects .pf-settings-list-row { min-height: 30px; padding: 4px 8px 4px 20px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings .pf-recent-days .pf-inline-input { width: 84px; text-align: right; }
+.pf-settings[data-phone] .pf-recent-days .pf-set-row-control { flex-wrap: nowrap; max-width: none; }
+.pf-settings[data-phone] .pf-recent-days .pf-inline-input { width: 96px; }
+.pf-settings:not([data-phone]) .pf-settings-harness-detail-only { display: block; }
+
+@media (max-width: 700px) {
+  .pf-settings:not([data-phone]) .pf-settings-menu-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
+  .pf-settings:not([data-phone]) .pf-settings-menu-toggle .pf-settings-icon { transform: rotate(-90deg); }
+  .pf-settings:not([data-phone]) .pf-settings-categories[data-open] .pf-settings-menu-toggle .pf-settings-icon { transform: none; }
+  .pf-settings:not([data-phone]) .pf-settings-menu-body { display: none; }
+  .pf-settings:not([data-phone]) .pf-settings-categories[data-open] .pf-settings-menu-body { display: grid; gap: 2px; margin-top: 6px; }
+}

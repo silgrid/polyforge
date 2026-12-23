@@ -7,7 +7,7 @@ import { screens } from './screens.ts';
 const harnessChip = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
 const harnessOption = (page: Page, name: 'pi' | 'Claude Code') => page.getByRole('option', { name: new RegExp(`^${name}`) });
 const harnessPanel = (page: Page) => page.getByRole('region', { name: 'Harness 设置', exact: true });
-const harnessButton = (page: Page, name: string) => harnessPanel(page).getByRole('navigation', { name: 'Harness 列表', exact: true })
+const harnessButton = (page: Page, name: string) => page.getByRole('dialog', { name: '设置', exact: true }).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true })
   .getByRole('button', { name, exact: true });
 const installation = (page: Page, harness: 'pi' | 'claude') => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true })
   .and(page.locator(`[data-harness="${harness}"]`)).getByRole('region', { name: '安装状态', exact: true });
@@ -45,7 +45,7 @@ async function openNewSession(page: Page) {
 
 async function openHarnessSettings(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
 }
 
 async function finish(page: Page, harness: 'pi' | 'claude', error?: string, version?: string, detail?: string) {
@@ -86,7 +86,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
   const pi = installation(page, 'pi');
   const claude = installation(page, 'claude');
-  await expect(harnessButton(page, 'Pi')).toHaveAttribute('aria-pressed', 'true');
+  await expect(harnessButton(page, 'Pi')).toHaveAttribute('aria-current', 'page');
   await expect(pi.getByRole('button', { name: '初始化 Pi' })).toBeVisible();
   await expect(claude).toHaveCount(0);
   expect(await harnessCalls(page, 'POST')).toHaveLength(0);
@@ -128,7 +128,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   const shown = Number(/\d+/.exec(await pi.locator('.pf-settings-elapsed').innerText())![0]);
   await expect.poll(async () => Number(/\d+/.exec(await pi.locator('.pf-settings-elapsed').innerText())![0])).toBeGreaterThan(shown);
   await harnessButton(page, 'Claude Code').click();
-  await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-pressed', 'true');
+  await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-current', 'page');
   await expect(pi).toHaveCount(0);
   await expect(claude.getByRole('status')).toHaveText('未安装');
   await expect(claude.getByRole('button', { name: '初始化 Claude Code' })).toBeEnabled();

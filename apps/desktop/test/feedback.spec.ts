@@ -190,8 +190,8 @@ test('a secret-shaped item is refused with its place named; an error card offers
   test.setTimeout(60_000);
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: 'Pi', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
   await settings(page).getByRole('region', { name: 'Harness 详情', exact: true }).getByRole('tab', { name: 'AGENTS.md', exact: true }).click();
   const card = settings(page).locator('.desktop-error').filter({ hasText: '无法读取 AGENTS.md。' });
   await expect(card).toBeVisible();

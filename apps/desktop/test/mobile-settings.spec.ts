@@ -84,7 +84,7 @@ test.describe('in the page, a phone browser', () => {
     await page.setViewportSize({ width: 1000, height });
     await expect(settings(page)).not.toHaveAttribute('data-phone');
     await expect(head(page).getByRole('button', { name: '关闭设置', exact: true })).toBeVisible();
-    await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '帮助与反馈']);
+    await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '其他']);
     await page.setViewportSize({ width, height });
     await expect(settings(page)).toHaveAttribute('data-phone', 'true');
     await level(page, '设置', undefined, '关闭设置');
@@ -170,6 +170,21 @@ test.describe('in the page, a phone browser', () => {
     expect(await lines.getByRole('textbox').evaluate(field => getComputedStyle(field).fontSize)).toBe('16px');
     await fitsWidth(page);
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  });
+
+  test('只显示最近 N 天 keeps its unit and input on one line', async ({ page }) => {
+    const reads: string[] = [];
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/projects') reads.push(request.method()); });
+    await signIn(page);
+    await open(page);
+    await go(page, '使用偏好');
+    expect(reads).toEqual([]);
+    const row = settings(page).locator('.pf-recent-days');
+    const [field, unit] = await Promise.all([box(row.getByRole('textbox', { name: '只显示最近 N 天', exact: true })), box(row.locator('.pf-set-value'))]);
+    expect(field.y).toBeLessThanOrEqual(unit.y);
+    expect(field.y + field.height).toBeGreaterThanOrEqual(unit.y + unit.height);
+    expect(unit.x).toBeGreaterThanOrEqual(field.x + field.width);
+    await fitsWidth(page);
   });
 
   test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px @phone-390-only', async ({ page }) => {

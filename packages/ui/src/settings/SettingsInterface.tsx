@@ -13,7 +13,7 @@ import type { TerminalThemeChoice } from '@polyforge/ui/kit/state';
 import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
 import type { Theme } from '@polyforge/ui/kit/theme';
 import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from '@polyforge/ui/kit/components';
-import { Button, choices, Icon, PageHead, Row, Section, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, choices, Icon, PageHead, Row, Section, SettingRow, StatusBadge } from '@polyforge/ui/kit/components';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
 // opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
@@ -32,9 +32,11 @@ function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter
       onSave={onChange && (value => onChange({ hideRules: hideRules(value.split('\n')) }))} />
     <InlineSwitch label="显示已过滤的会话" description="仍列出被隐藏规则命中的会话。" checked={filter.showFiltered}
       onChange={onChange && (showFiltered => onChange({ showFiltered }))} />
-    <InlineField label="只显示最近 N 天" description="按最近活动算，0 为不限；已打开的会话总会显示。"
-      value={String(filter.recentDays)} inputMode="numeric" validate={daysProblem}
-      onSave={onChange && (value => onChange({ recentDays: Number(value) }))} />
+    <SettingRow className="pf-recent-days" label="只显示最近 N 天" help="按最近活动算，0 为不限；已打开的会话总会显示。">
+      <InlineField label="只显示最近 N 天" layout="bare" value={String(filter.recentDays)} inputMode="numeric" validate={daysProblem}
+        onSave={onChange && (value => onChange({ recentDays: Number(value) }))} />
+      <span className="pf-set-value">天</span>
+    </SettingRow>
   </>;
 }
 const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '平铺']]);
