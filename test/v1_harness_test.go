@@ -637,7 +637,7 @@ const vehicleLane = "vehicle"
 // analysis section, so the daemon's auto-pull claims it (it skips a
 // ticket listing no criterion or carrying no analysis)
 // and `pf queue` shows it without the needs-interaction marks.
-const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs — carried by build\n\n## 分析\n\n- fixture：免分析（2026-11-14）\n"
+const v1AcceptanceContent = "## Acceptance\n\n- AC1 the scenario's ticket runs — carried by build\n\n## 分析\n\n- fixture\n"
 
 // newWI files one execution ticket (bundle vehicleLane, no human session
 // required) and scripts its agent with the given plan actions.
@@ -695,6 +695,18 @@ func handOver(t *testing.T, c *aihubclient.Client, raw json.RawMessage) json.Raw
 		t.Fatalf("hand over %s to ready: %v", wi.ID, err)
 	}
 	return moved
+}
+
+// awaitOwner moves a draft to needs_owner, where a passed plan review leaves
+// it and `pf submit` takes it from; a work item past draft is left as it is.
+func awaitOwner(t *testing.T, inst *v1Install, wi string) {
+	t.Helper()
+	if inst.wiStatus(t, wi) != "draft" {
+		return
+	}
+	if _, err := inst.client.TransitionWorkItem(wi, api.TransitionRequest{From: "draft", To: "needs_owner"}); err != nil {
+		t.Fatalf("move %s to needs_owner: %v", wi, err)
+	}
 }
 
 // confirmRelease files req on the release lane the one way AIHub binds it:

@@ -73,13 +73,13 @@ func fixHandoffs(t *testing.T, dir string) []parkHandoff {
 func TestParkResumeAndCancel(t *testing.T) {
 	inst := newV1Install(t)
 	const envWhy = "the build cache volume is full; free it, then pf answer"
-	resumed := sessionDraft(t, inst, "an environment park resumed", []map[string]any{
+	resumed := unsubmittedWI(t, inst, "an environment park resumed", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "ask", "blocker": map[string]any{"reason": "env: " + envWhy}},
 		{"do": "envelope", "id": "fix", "outcome": "completed"},
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	})
 	const question = "the ticket names two log formats; which one is the record?"
-	cancelled := sessionDraft(t, inst, "a question park cancelled", []map[string]any{
+	cancelled := unsubmittedWI(t, inst, "a question park cancelled", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "ask", "blocker": map[string]any{"reason": "question: " + question}},
 	})
 	t.Cleanup(func() { killOrphans(resumed); killOrphans(cancelled) })

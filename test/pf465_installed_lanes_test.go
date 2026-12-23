@@ -116,6 +116,7 @@ func fileLaneWork(t *testing.T, d *v1Daemon, goal, lane string, actions []map[st
 	if w.LanePin != nil {
 		t.Fatalf("a filed work item carries no pin before its claim: %+v", w.LanePin)
 	}
+	awaitOwner(t, d.inst, wi.ID)
 	return wi.ID
 }
 

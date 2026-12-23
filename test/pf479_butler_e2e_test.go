@@ -785,9 +785,9 @@ func TestButlerSourceSparesOnlyBatchAndFixes(t *testing.T) {
 	}
 	change := created(t, "--bundle", "develop", "--goal", "pf479: a change the butler proposes", "--content", v1AcceptanceContent)
 	changeID := fmt.Sprint(change["id"])
-	// its analysis hands it to a person
 	waitOwner := func(wi string) {
 		t.Helper()
+		awaitOwner(t, inst, wi)
 		waitUntil(t, 60*time.Second, wi+" to wait on a person", func() bool { return read(t, wi)["status"] == "needs_owner" })
 		if got := read(t, wi); got["source"] != "butler" {
 			t.Fatalf("%s: source %v, want butler", wi, got["source"])

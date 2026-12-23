@@ -87,6 +87,7 @@ func TestRunningEditGoesBackToDraft(t *testing.T) {
 	pf348AssertRewound(t, capDir)
 
 	// the next claim runs the lane from its first step
+	awaitOwner(t, inst, wi)
 	d.pf(t, "submit", wi)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	var steps []string

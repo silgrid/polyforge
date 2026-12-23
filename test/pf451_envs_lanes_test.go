@@ -60,6 +60,7 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}, nil)
 	prepareSessionPlan(t, inst, wi)
+	awaitOwner(t, inst, wi)
 	inst.trackWI(wi)
 	runNotesDump(t, d, wi)
 	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
