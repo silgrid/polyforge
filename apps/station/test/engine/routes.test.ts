@@ -653,7 +653,7 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   await opened('wi_next');
 });
 
-test('stored settings that still name the project butler refuse the project by that key; nothing starts until it is gone', T, async t => {
+test('stored settings that still hold butler.project refuse the project by that key; nothing starts until it is gone', T, async t => {
   let settings: Record<string, unknown> = { butler: { auto_run: true, project: { models: ['pi:local/small'] } } };
   const hub = await ticketHub(t, ['wi_old'], () => settings);
   const { c, opened } = await ticketWorld(t, hub);
@@ -848,11 +848,19 @@ test('a run closes only complete: refused with the fixed lines, let through by a
   const last = (wi: string) => c.guard.ledger(wi).at(-1)!.change;
   assert.deepEqual(last('wi_check'), { kind: 'decision', action: 'done', why: '完成（所有者放行：file:artifacts/report.md）', perOwner: `reply:${ask.id}` });
   delete attrs.wrap_report;
+  const human = w.services.mailbox.local({ kind: 'user' }), box = butlerAddress(scope);
+  const waiting = await human.send({ to: box, text: '还在吗？', ref: { wi: 'wi_owner' } });
+  assert.deepEqual([waiting.to, waiting.state], [box, 'pending'], 'its butler is not up');
+  const open = () => w.services.mailbox.questions(scope, 'wi_owner');
+  await w.services.mailbox.for({ kind: 'butler' }, scope).send(box, 'owner', { text: '接着做吗？', ref: { wi: 'wi_owner' } });
+  assert.equal((await open()).length, 1);
   await mkdir(join(c.root, 'wi_owner', 'artifacts'), { recursive: true });
   await writeFile(join(c.root, 'wi_owner', 'artifacts', 'wrap.md'), 'closed by hand');
   const wrapped = await w.call('POST', '/jobs/wi_owner/wrap', user(), '{}');
   assert.deepEqual([wrapped.status, wrapped.json()], [200, { work_item_id: 'wi_owner', outcome: 'sealed', status: 'done' }]);
   assert.deepEqual(last('wi_owner'), { kind: 'decision', action: 'done', why: 'owner wrap，未检查' });
+  await t.waitFor(async () => assert.deepEqual([(await human.status(waiting.id)).reason, await open()], ['ticket-ended', []]));
+  assert.ok((await human.inbox()).some(message => message.id === `failure:${waiting.id}`));
 });
 
 test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {

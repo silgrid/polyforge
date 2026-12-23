@@ -186,7 +186,7 @@ async function world(t: TestContext, options: {
   await writeFile(join(laneDir, 'alpha.md'), '# Alpha：写实现\n');
   await writeFile(join(laneDir, 'beta.md'), '# Beta：独立检查\n');
   await writeFile(join(laneDir, 'gamma.md'), '# Gamma：补充验证\n');
-  await guard.open('wi1', { project: 'demo', repos: [], header: { lane: 'alpha-lane', steps: [...(options.steps ?? laneSteps)] } as never } as never,
+  await guard.open('wi1', { project: 'demo', slug: 'demo#1', repos: [], header: { lane: 'alpha-lane', steps: [...(options.steps ?? laneSteps)] } as never } as never,
     { step: Object.fromEntries(Object.entries(stepModels).map(([step, model]) => [step, { models: [model] }])) } as never);
   t.after(async () => {
     for (const gate of startGates.values()) gate.resolve();
@@ -912,6 +912,36 @@ test('step identity, local self, cell send and bound mailbox use the fixed membe
   assert.ok(doc.id);
   assert.equal((await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.from, `session:${fixed}`);
   await until(async () => (await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.status === 'delivered', 'route mail delivered');
+});
+
+test('a letter to butler sent through the station follows the ticket it names, and an ended ticket has no butler to write to', async t => {
+  const w = await world(t);
+  const { station, butler } = w;
+  const session = await station.sessions.start(owner, { cwd: w.root, harness: 'pi' });
+  const human = 'user:owner@localhost';
+  const handle = executionRoutes.find(row => row.method === 'POST' && row.path === socket.msgSend.path)!
+    .handler({ services: station, connection: () => station.hub('demo') } as never);
+  const send = async (identity: object, headers: Record<string, string>, wi?: string) => {
+    const res = await handle({ params: {}, rawQuery: '', identity, headers, hub: { profile: 'demo' }, signal: new AbortController().signal,
+      body: Buffer.from(JSON.stringify({ to: 'butler', text: 'q', project: 'demo', ...(wi && { ref: { wi } }) })) } as never);
+    const { id } = JSON.parse(Buffer.from(res.body).toString());
+    return (await station.mailbox.message({ hub: 'demo', project: 'demo' }, id))!;
+  };
+  const person = { kind: 'user', profile: 'demo' }, marker = { 'x-pf-station-session': session.id };
+  const own = { kind: 'butler', claims: { kind: 'butler', cell: 'demo', project: 'demo', wi: 'wi1', step: '', round: 0, session: butler.id, spawnN: 1 } };
+  assert.equal((await send(person, {}, 'demo#1')).to, `session:${butler.id}`, 'a slug names the ticket too');
+  assert.equal((await send(person, marker, 'wi1')).to, `session:${butler.id}`);
+  assert.equal((await send(person, marker)).to, human);
+  const report = await send(own, {});
+  assert.deepEqual([report.from, report.to, report.workItem], [`session:${butler.id}`, human, 'wi1']);
+  await assert.rejects(send(person, {}, 'wi_ended'), { detail: '这张票没在跑，请在会话里问' });
+
+  const to = `agent:${w.guard.members('wi1').butler}@localhost`;
+  await w.guard.apply('wi1', { kind: 'decision', action: 'fail', why: 'over' }, w.guard.get('wi1'));
+  for (const ctx of [stationLocalContext(station, person as never, {}), stationLocalContext(station, person as never, marker)]) {
+    await assert.rejects(localAction(station, ctx, 'send', { body: { to, text: 'too late' } }), { code: 'CORE-409', detail: '票已结束' });
+  }
+  assert.equal((await send(person, marker, 'wi1')).to, human);
 });
 
 test('a finished wake rechecks a waiting current step even when the wake leaves no letter or reply', async t => {

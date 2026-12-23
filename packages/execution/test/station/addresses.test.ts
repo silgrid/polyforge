@@ -72,6 +72,8 @@ test('member mailbox port maps fixed step and butler addresses to current, woken
   assert.equal(port.resolve!(`session:${fixedA}`), undefined);
   assert.deepEqual(port.resolve!(`session:${fixedC}`), { kind: 'step', wi: 'w', session: undefined });
   assert.deepEqual(port.resolve!(`session:${fixedB}`), { kind: 'step', wi: 'w', session: `session:${sesB2}` });
+  run = { ...run, status: 'done' };
+  assert.deepEqual(port.resolve!(`session:${fixedButler}`), { kind: 'butler', wi: 'w' }, 'an ended ticket has no butler to reach');
 });
 
 test('directory members carry every agent, ticket butler and woken session from the member file', async t => {

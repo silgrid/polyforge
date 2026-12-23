@@ -212,7 +212,7 @@ test('production pull requests merge only in the round repository and find an in
   } });
   await forge.publish(input);
   assert.equal((await forge.inspect(input)).head, head);
-  const commit = await forge.merge(input);
+  const { commit } = await forge.merge(input);
   assert.equal((await forge.inspect(input)).merged, commit);
   assert.equal(git('-C', repo, 'rev-parse', 'main^2'), head);
   await forge.clean(input);

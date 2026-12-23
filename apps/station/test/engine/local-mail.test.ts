@@ -246,7 +246,7 @@ test('cancelling a slow start fails ordinary mail once without prompting and rec
   assert.equal(prompts, 0);
 });
 
-test('station local mail keeps a missing logical butler pending, targets an explicit local Machine and refuses an archived restart', async t => {
+test('station local mail keeps a letter for a running ticket until its butler is up, targets an explicit local Machine and refuses an archived restart', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-recover-'));
   const prompts: string[] = [];
   const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
@@ -265,7 +265,9 @@ test('station local mail keeps a missing logical butler pending, targets an expl
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
   const user = station.mailbox.local({ kind: 'user' });
-  assert.equal((await user.send({ to: 'butler:local/missing', text: 'later' })).state, 'pending');
+  station.hubs.set('local', { machine: 'm-local', projects: projects(), guard: { list: () => [{ wi: 'wi_a', status: 'active', lane: { project: 'missing' } }] } } as never);
+  const waiting = await user.send({ to: 'butler:local/missing', text: 'later', ref: { wi: 'wi_a' } });
+  assert.deepEqual([waiting.to, waiting.state], ['butler:local/missing', 'pending']);
   station.hubs.set('local', { machine: 'm-local', guard: { list: () => [] } } as never);
   const sent = await user.send({ to: `session:${session.id}@m-local`, text: 'local machine' });
   assert.equal((await user.status(sent.id)).state, 'delivered');

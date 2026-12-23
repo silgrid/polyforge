@@ -76,7 +76,7 @@ test('fixed step addresses stay unchanged across rework and a resumed round whil
 function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
   const state = mkdtempSync(join(tmpdir(), 'mail-fixed-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
-  const current: { alpha?: string; beta?: string; butler?: string } = { alpha: sesA, butler: butlerSes };
+  const current: { alpha?: string; beta?: string; butler?: string; ended?: boolean } = { alpha: sesA, butler: butlerSes };
   const calls: { address: string; id: string }[] = [];
   const echoes: string[] = [];
   let admit: () => MailAdmitResult = () => ({ outcome: 'accepted' });
@@ -88,7 +88,7 @@ function fixture(t: TestContext, extra: Partial<MailboxPorts> = {}) {
       if (address === `session:${fixedA}`) return { kind: 'step', wi: 'wi_1', ...(current.alpha ? { session: `session:${current.alpha}` as const } : {}) };
       if (address === `session:${fixedB}`) return { kind: 'step', wi: 'wi_1', ...(current.beta ? { session: `session:${current.beta}` as const } : {}) };
       if (address === `session:${fixedButler}`) {
-        return { kind: 'butler', wi: 'wi_1', target: current.butler ? `session:${current.butler}` as const : `butler:red/demo` as const };
+        return { kind: 'butler', wi: 'wi_1', target: current.ended ? undefined : current.butler ? `session:${current.butler}` as const : `butler:red/demo` as const };
       }
       return undefined;
     },
@@ -281,11 +281,11 @@ test('butler and owner ordinary mail to a step is not round-bound, while butler 
 });
 
 test('mail to a fixed ticket butler uses its ticket as workItem when no session is bound', async t => {
-  const f = fixture(t, { resolveButler: (_scope, opts) => opts?.wi === 'wi_1' ? undefined : `session:${projectSes}` });
+  const f = fixture(t, { resolveButler: (_scope, wi) => wi === 'wi_1' ? undefined : `session:${projectSes}` });
   delete f.current.butler;
   const owner = f.service.local(user);
   const sent = await owner.send({ to: addressOf(fixedButler), text: 'to ticket butler', scope });
-  assert.equal(sent.to, 'butler:red/demo', 'not the project butler session');
+  assert.equal(sent.to, 'butler:red/demo');
   assert.equal((await f.service.message(scope, sent.id))?.workItem, 'wi_1');
   const step = f.service.local({ kind: 'step', address: addressOf(fixedA) });
   const fromStep = await step.send({ to: addressOf(fixedButler), text: 'from ticket alpha', workItem: 'wi_2', scope });
@@ -303,27 +303,41 @@ test('bind send keeps step and butler project boundaries and butler machine look
   await assert.rejects(g.service.for({ kind: 'butler' }, scope).send('butler:red/demo', 'session:zzz@mac2', { text: 'x' }), { code: 'CORE-404' });
 });
 
-test('ticket end clears only mail addressed to its members, not project or logical butler mail', async t => {
+test('ticket end fails what its members and its butler never got, and reads the questions nobody answered', async t => {
   const f = fixture(t);
   f.admit = () => ({ outcome: 'accepted', queued: true });
   const sender = f.service.local({ kind: 'butler', address: addressOf(fixedButler), generation: 1 });
   const toProject = await sender.send({ to: `session:${projectSes}`, text: 'ticket finished', workItem: 'wi_1', scope });
   const owner = f.service.local(user);
   const toLogical = await owner.send({ to: 'butler:red/demo', text: 'late', ref: { wi: 'wi_1' }, scope });
+  const toOther = await owner.send({ to: 'butler:red/demo', text: 'other ticket', ref: { wi: 'wi_2' }, scope });
+  const read = await owner.send({ to: 'butler:red/demo', text: 'already read', ref: { wi: 'wi_1' }, scope });
+  const butlerBox = f.service.for({ kind: 'butler', wi: 'wi_1' }, scope);
+  await butlerBox.ack('butler:red/demo', read.id);
+  for (const wi of ['wi_1', 'wi_2']) await butlerBox.send('butler:red/demo', 'owner', { text: 'which?', ref: { wi } });
   const alpha = f.service.local({ kind: 'step', address: addressOf(fixedA) });
   const toMember = await alpha.send({ to: addressOf(fixedB), text: 'to beta', workItem: 'wi_1' });
   await f.service.expireTicket(scope, 'wi_1');
   assert.equal((await sender.status(toProject.id)).state, 'pending');
-  assert.equal((await owner.status(toLogical.id)).state, 'pending');
+  assert.deepEqual([(await owner.status(toLogical.id)).state, (await owner.status(toLogical.id)).reason], ['failed', 'ticket-ended']);
+  assert.deepEqual((await owner.inbox()).filter(message => message.notice).map(message => message.id), [`failure:${toLogical.id}`]);
+  assert.equal((await owner.status(toOther.id)).state, 'pending');
+  assert.deepEqual((await f.service.for(user, scope).inbox('owner', { unread: true })).map(message => message.ref?.wi), ['wi_2']);
   assert.equal((await alpha.status(toMember.id)).state, 'failed');
 
-  const g = fixture(t, { ticketButlerSession: id => id === butlerSes });
+  const g = fixture(t, { butlerTicket: id => id === butlerSes ? 'wi_1' : undefined });
   g.admit = () => ({ outcome: 'accepted', queued: true });
   const ownerG = g.service.local(user);
   const toTicketButler = await ownerG.send({ to: addressOf(fixedButler), text: 'to ticket butler', workItem: 'wi_1', scope });
   assert.equal(toTicketButler.to, `session:${butlerSes}`);
+  const unnamed = await ownerG.send({ to: `session:${butlerSes}`, text: 'no ticket named' });
+  g.current.ended = true;
   await g.service.expireTicket(scope, 'wi_1');
+  assert.equal((await ownerG.status(unnamed.id)).state, 'failed');
   assert.equal((await ownerG.status(toTicketButler.id)).state, 'failed');
+  const count = (await ownerG.inbox()).length;
+  await assert.rejects(ownerG.send({ to: addressOf(fixedButler), text: 'too late' }), { code: 'CORE-409', detail: '票已结束' });
+  assert.equal((await ownerG.inbox()).length, count);
 });
 
 test('resume delivers pending mail without changing the stored message', async t => {
@@ -365,7 +379,7 @@ test('bind step send uses the fixed address as sender', async t => {
   const f = fixture(t);
   f.admit = () => ({ outcome: 'accepted' });
   const box = f.service.for({ kind: 'step', session: sesA }, scope);
-  const sent = await box.send(`session:${sesA}`, 'butler:red/demo', { text: 'ask' });
+  const sent = await box.send(`session:${sesA}`, 'butler:red/demo', { text: 'ask', ref: { wi: 'wi_1' } });
   const stored = (await f.service.for({ kind: 'butler' }, scope).inbox('butler:red/demo')).find(message => message.id === sent.id);
   assert.equal(stored?.from, `session:${fixedA}`);
 });

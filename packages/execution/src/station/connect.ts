@@ -22,6 +22,7 @@ import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import { projectDrivers } from './projects.ts';
+import { openParkDoor } from '../verbs/answer.ts';
 import { localRunFacts, ownerPaused, parkNote } from './card-facts.ts';
 import { refusalReason, ticketStarts } from './starts.ts';
 import { laneSessionPort } from '../workflow/lane-session.ts';
@@ -119,6 +120,7 @@ export function memberMailboxPort(options: {
         return { kind: 'step' as const, wi: run.wi, session: session ? `session:${session}` as LocalAddress : undefined };
       }
       if (members.butler === id) {
+        if (run.status === 'done' || run.status === 'fail') return { kind: 'butler' as const, wi: run.wi };
         const session = options.butlerSession(run.wi, run.lane.project);
         return { kind: 'butler' as const, wi: run.wi,
           target: session ? `session:${session}` as LocalAddress : options.logicalButler(run.lane.project) };
@@ -475,6 +477,32 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     finishFailures.delete(wi);
     await tools.call(principal, '/run/start', { wi }, signal);
   }
+  /** What must be opened before the owner's words can wake a run: its released claim (`parked`), or the owner's own pause (`paused`). */
+  function parkOf(run: Run): 'parked' | 'paused' | undefined {
+    if (run.awaiting === 'owner' && !claims.sessionID(run.wi)) return 'parked';
+    return ownerPaused(guard, run) ? 'paused' : undefined;
+  }
+  /** The owner's formal words to a run, with a question or without: they get a message id, and a run that waits for its owner goes on. */
+  async function answer(run: Run, text: string, by: string | undefined, principal: ToolPrincipal, signal: AbortSignal) {
+    const park = parkOf(run);
+    if (park === 'parked') await reclaim(run.wi, principal, signal);
+    else if (park && !await mayAttach(run.wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    const ack = await mailbox.answer({ hub, project: run.lane.project }, run, text, by);
+    if (run.status === 'needs_owner' && park !== 'parked') await tools.resume(run.wi);
+    return ack;
+  }
+  /** The page's answer to a run that waits without a question; undefined: no such run here. */
+  async function answerWaiting(wi: string, text: string) {
+    const run = guard.list().find(row => row.wi === wi);
+    if (!run) return;
+    if (!text.trim()) throw new PfError('CORE-400', 'Invalid message text.');
+    if (run.awaiting !== 'owner') throw new PfError('DAEMON-409', '这张票没在等你，没有发出');
+    admission(run.lane.project);
+    const park = parkOf(run);
+    // A retry finds the door its first try opened.
+    if (park === 'paused' || (park && (await client.getWorkItem(wi)).status === 'parked')) await openParkDoor({ hub: client }, wi, park, false);
+    return answer(run, text, undefined, { kind: 'user' }, controller.signal);
+  }
   const starts = ticketStarts({ root, claims, log, waitingForSlot, ticket: async wi => JSON.parse(String(await client.getWorkItemRaw(wi))),
     open: (wi, signal) => tools.call({ kind: 'user' }, '/run/start', { wi }, AbortSignal.any([controller.signal, signal])),
     admission: project => admission(project), stopping: () => controller.signal.aborted,
@@ -782,7 +810,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       if (!run) return;
       projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady();
     },
-    admission, mayAttach, submit, retryClaimed, reclaim, released: checks.released,
+    admission, mayAttach, submit, retryClaimed, parkOf, answer, answerWaiting, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
       // The guard owns the lane budget, which can exceed the host timeout.

@@ -64,6 +64,11 @@ export function executionPages(services: StationServices, factory: string, regis
       const scope = { hub: pair.profile, project: pair.project };
       if (await services.mailbox.message(scope, id)) return ownerReply(services, scope, id, text);
     }
+    // A run that waits for its owner without a question is answered by its work item id.
+    if (text !== undefined) for (const connection of services.hubs.values()) {
+      const answered = await connection.answerWaiting?.(id, text);
+      if (answered) return answered;
+    }
     throw new HttpError(404, 'Message not found');
   });
   function name(value: unknown) {
