@@ -1,0 +1,48 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { deriveCardStatus } from '@polyforge/contract';
+import { localRunFacts, project, type Change, type LedgerEntry, type Run } from '../../src/index.ts';
+const lane = { project: 'p', slug: 'p#1', header: { lane: 'demo', max_rework: 0, steps: [{ id: 'build', run: 'session' }] } };
+function history(...changes: Change[]): { run: Run; ledger: LedgerEntry[] } {
+  const ledger: LedgerEntry[] = [{ seq: 1, at: '2026-01-01T00:00:00Z', change: { kind: 'run.opened', lane, settings: {} } }];
+  let run = project('wi_1', undefined, ledger[0]);
+  changes.forEach((change, index) => { const entry = { seq: index + 2, at: '2026-01-01T00:00:01Z', change }; run = project('wi_1', run, entry); ledger.push(entry); });
+  return { run: run!, ledger };
+}
+function state(h: { run: Run; ledger: LedgerEntry[] }, options: { claimed?: boolean; projectMapped?: boolean; finishReason?: string } = {}, extra: Parameters<typeof deriveCardStatus>[0] = {}) {
+  const facts = localRunFacts(h.run, h.ledger, { claimed: options.claimed ?? true, projectMapped: options.projectMapped ?? true, ...(options.finishReason ? { finishReason: options.finishReason } : {}) });
+  return deriveCardStatus({ aiStatus: 'running', run: facts, ...extra });}
+const parked = (why: string): Change => ({ kind: 'decision', action: 'park', why }), started = (session = 'sess_1'): Change => ({ kind: 'step.started', step: 'build', session }),
+  ended = (session = 'sess_1', cause = 'done'): Change => ({ kind: 'step.ended', session, cause });
+test('wrapping on a finished run whose claim remains, with push and close failure reasons', () => {
+  const done = history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' });
+  assert.deepEqual([state(done, { finishReason: '推送失败：remote rejected' }), state(done, { finishReason: '关票失败：AIHub down' }),
+    state(history(started(), ended(), { kind: 'decision', action: 'fail', why: '测试挂了' }))],
+  [{ status: 'wrapping', group: 'running', reason: '推送失败：remote rejected' }, { status: 'wrapping', group: 'running', reason: '关票失败：AIHub down' },
+    { status: 'wrapping', group: 'running', reason: '测试挂了' }]);
+});
+test('a question wins over leave-waiting but a finished run wins over the question', () => {
+  assert.deepEqual([state(history(started()), {}, { hasQuestion: true }), state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), {}, { hasQuestion: true })?.status],
+    [{ status: 'awaiting_answer', group: 'waiting' }, 'wrapping']);
+});
+test('a manual pause, rework exhaustion, acceptance and executing runs map from the ledger', () => {
+  assert.deepEqual([state(history(started(), ended(), parked('owner 暂停'))),
+    state(history(started(), ended(), { kind: 'decision', action: 'rework', target: 'build', why: '返工次数用尽' })),
+    state(history(started(), ended(), { kind: 'decision', action: 'accept', why: '等验收' })), state(history(started()))],
+  [{ status: 'paused', group: 'running' }, { status: 'awaiting_answer', group: 'waiting', reason: '返工次数用尽' },
+    { status: 'awaiting_acceptance', group: 'running' }, { status: 'running', group: 'running' }]);
+});
+test('engine, environment and unmapped parks are 出错搁置 with their reason', () => {
+  assert.deepEqual([state(history(started(), ended(), parked('engine: exit 1'))), state(history(started(), ended(), parked('env: missing token'))),
+    state(history(started(), ended(), parked('step failed')), { projectMapped: false })],
+  [{ status: 'parked', group: 'waiting', reason: 'engine: exit 1' }, { status: 'parked', group: 'waiting', reason: 'env: missing token' },
+    { status: 'parked', group: 'waiting', reason: 'Project p is not mapped on this machine' }]);
+});
+test('returned-to-draft and finished old runs make no card, and the last rows fill from host facts', () => {
+  assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' }), undefined);
+  assert.equal(state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), { claimed: false }), undefined);
+  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: true }), deriveCardStatus({ analysisRunning: true }),
+    deriveCardStatus({ aiStatus: 'needs_owner', hasWorkflow: true }), deriveCardStatus({ aiStatus: 'parked' })],
+  [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queued' }, { status: 'analyzing', group: 'running' },
+    { status: 'awaiting_analysis', group: 'waiting' }, { status: 'parked', group: 'waiting' }]);
+});

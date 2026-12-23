@@ -20,6 +20,7 @@ export type { Bridge } from './bridge.ts';
 export * from './session-tools.ts';
 export * from './versions.ts';
 export * from './wi-status.ts';
+export * from './card-status.ts';
 export * from './workflow-session.ts';
 export * from './workspaces.ts';
 export * from './wire/client/contract.ts';

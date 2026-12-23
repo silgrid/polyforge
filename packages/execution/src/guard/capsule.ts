@@ -12,6 +12,8 @@ export interface CapsuleOptions {
   sessionID(wi: string): string | undefined;
   history(id: string): unknown[];
   log(line: string): void;
+  /** A push failure the caller keeps in memory for the card's reason. */
+  onPushFailed?(wi: string, reason: string): void;
 }
 
 const syncMs = 5000;
@@ -98,6 +100,7 @@ export class Capsule {
       const kind = local ? 'push_poisoned_local' : 'push_failed';
       this.#retryMs = local ? Math.min(300_000, 2 * this.#retryMs) : syncMs;
       opts.eventSink?.(kind, { wi, seq });
+      this.#options.onPushFailed?.(wi, errorText(err));
       this.#options.log(`${wi} ${kind}: ${errorText(err)}`);
       return { pushed: false, retryMs: this.#retryMs };
     }

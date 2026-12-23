@@ -1,7 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
-  type ContextUsage, type Service } from '@polyforge/contract';
+  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemStatus, displayStatusReads, workItemDisplayStatuses,
+  type CardStatusFacts, type ContextUsage, type LocalCardFacts, type Service, type WorkItemDisplayStatus } from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type WorkspaceScope } from '@polyforge/workspace';
@@ -19,6 +20,8 @@ type CliContext = { needsAnalysis(project: string, bundle: string): Promise<bool
 type CreateInput = { project: string; goal: string; bundle?: string; content: string; suggest?: boolean };
 type PrepInput = { wi: string; action: 'confirm' | 'answer'; text?: string; approve?: boolean; bundle?: string };
 export interface WorkSource extends WorkReads {
+  /** One Cell's local runs, manual claims, submitted tickets, questions and running analyses. */
+  localCards?(at: ReadAt): Promise<LocalCardFacts> | LocalCardFacts;
   tasks(at: ReadAt): Promise<unknown>;
   task(at: ReadAt, id: string): Promise<unknown>;
   notes(at: ReadAt, ref: string): Promise<unknown>;
@@ -60,20 +63,31 @@ const jobsShare = 5_000;
 const unfinished = wistatus.Statuses.filter(s => !wistatus.isTerminal(s));
 const finished = wistatus.Statuses.filter(s => wistatus.isTerminal(s));
 /**
- * The `status` of a work-item list: `active` (the default: every unfinished status), `all`, or one or more AIHub
- * statuses, comma-separated, each once (the client's status filter, e.g. `running,done`).
+ * The `status` of a work-item list: `active` (the default: every unfinished display status), `all`, or one or more
+ * display statuses, comma-separated, each once.
  */
 type QueueView = string;
-const namedViews: Readonly<Record<string, readonly string[]>> = { active: unfinished, all: [''] };
 const aihubStatuses: readonly string[] = [...unfinished, ...finished];
+const displayStatusValues = workItemDisplayStatuses.map(status => status.value as WorkItemDisplayStatus);
+const displayStatusSet = new Set<string>(displayStatusValues);
+const terminalDisplayStatuses = new Set<WorkItemDisplayStatus>(['done', 'canceled', 'failed']);
+const activeDisplayStatuses = displayStatusValues.filter(status => !terminalDisplayStatuses.has(status));
+/** The display statuses a view selects; undefined for an invalid view. `all` selects every display status. */
+function viewDisplays(view: string): readonly WorkItemDisplayStatus[] | undefined {
+  if (view === 'active') return activeDisplayStatuses;
+  if (view === 'all') return displayStatusValues;
+  const statuses = view.split(',');
+  return statuses.every(status => displayStatusSet.has(status)) && new Set(statuses).size === statuses.length
+    ? statuses as WorkItemDisplayStatus[] : undefined;
+}
 /**
  * The AIHub statuses a view reads, one paged `pf queue` list each (the summary list, or the full list for
- * `needs_owner`), merged into one order (pagedList); `''` is every status. Undefined: no view.
+ * `needs_owner`), merged into one order (pagedList); `''` is every status.
  */
-function viewStatuses(view: string): readonly string[] | undefined {
-  if (Object.hasOwn(namedViews, view)) return namedViews[view];
-  const statuses = view.split(',');
-  return statuses.every(status => aihubStatuses.includes(status)) && new Set(statuses).size === statuses.length ? statuses : undefined;
+function viewReads(view: string, displays: readonly WorkItemDisplayStatus[]): { statuses: readonly string[]; all: boolean } {
+  if (view === 'all') return { statuses: [''], all: true };
+  const wanted = new Set(displays.flatMap(status => displayStatusReads[status]));
+  return { statuses: aihubStatuses.filter(status => wanted.has(status)), all: false };
 }
 /**
  * One page of a work-item list: at most this many rows, the latest by creation first (`pf queue --limit`, the AIHub's
@@ -344,7 +358,8 @@ function decodeCursor(value: string, view: QueueView, pairs: readonly Scoped[]):
   try {
     doc = record(JSON.parse(inflateRawSync(Buffer.from(value, 'base64url'), { maxOutputLength: 1 << 20 }).toString('utf8')));
   } catch { throw refused(400, cursorRefused); }
-  const statuses = viewStatuses(view) ?? [];
+  const displays = viewDisplays(view) ?? [];
+  const statuses = viewReads(view, displays).statuses;
   if (doc?.v !== 1 || doc.view !== view || !Array.isArray(doc.lists) || !doc.lists.length ||
       doc.lists.length > pairs.length * statuses.length) throw refused(400, cursorRefused);
   const seen = new Set<string>();
@@ -380,7 +395,7 @@ function taskRow(value: unknown, cell: Cell) {
     ? Math.round(row.wall_consumed_ns / 1e6) : undefined;
   return { id: row.id, project, profile: cell.profile, status, goal, ...(summary ? { summary } : {}),
     ...(model ? { model } : {}), ...(startedAt ? { startedAt } : {}), ...(endedAt ? { endedAt } : {}),
-    ...(wall ? { wallMs: wall } : {}) };
+    ...(wall ? { wallMs: wall } : {}), ...(matches(analysisOf, workItemId) ? { analysisOf } : {}) };
 }
 
 function projectRows<T extends { id: string }>(values: unknown[], project: (value: unknown) => T | undefined): T[] {
@@ -894,41 +909,149 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       ...(failed.length ? { error: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}), ...report };
   }
 
-  async function cards(cells: Cell[], verify: Verify) {
-    const actives = await mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify));
-    const report = failureReport(actives.flatMap(active => active.failure ? [active.failure] : []), jobsUnavailable);
-    const failed = cells.filter((_, index) => !actives[index].jobs);
-    if (failed.length === cells.length) return { pfPresent: true, cards: null, error: jobsUnavailable, ...report };
-    // Goals come from the unfinished summary lists of the pairs that have jobs only (a running job's work item is
-    // unfinished): the first `wideLimit` of each status. Cards need no brief, so `needs_owner` stays on summaries too.
-    const wanted = distinctPairs(cells.flatMap((cell, index) => [...new Set([
-      ...(actives[index].jobs ?? []).map(job => job.project),
-      ...(actives[index].submitted ?? []).map(job => job.project),
-    ])].map(project => ({ workspace: cell.cwd, profile: cell.profile, project }))));
-    const pages = await mapLimited(wanted, pairConcurrency, pair => Promise.all(unfinished.map(status =>
-      summaryPage(pair, status, wideLimit, '', verify, false))));
-    verify();
-    const listed = new Map(pages.flat().flatMap(page => page.rows ?? []).map(item => [`${item.profile}\n${item.id}`, item]));
-    return { pfPresent: true, cards: cells.flatMap((cell, index) => {
-      const jobs = actives[index].jobs ?? [];
-      const running = new Set(jobs.map(job => job.id));
-      const submitted = (actives[index].submitted ?? []).filter(job => !running.has(job.id));
-      return [
-        ...jobs.map(({ id, slug, project, status, model, context, currentStep }) => {
-          const item = listed.get(`${cell.profile}\n${id}`);
-          return { job: { wi: id, slug, status, profile: cell.profile, project },
-            ...(item?.slug === slug && item.goal ? { goal: item.goal } : {}),
-            ...(currentStep ? { currentStep } : {}),
-            ...(model ? { model } : {}), ...(context ? { context } : {}) };
-        }),
-        ...submitted.map(({ id, slug, project, waiting }) => {
-          const item = listed.get(`${cell.profile}\n${id}`);
-          return { job: { wi: id, slug, status: 'ready', profile: cell.profile, project, submitted: waiting ? 'waiting' : 'taking' },
-            ...(item?.slug === slug && item.goal ? { goal: item.goal } : {}) };
-        }),
-      ];
-    }),
-    ...(failed.length ? { error: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}), ...report };
+  async function localFacts(cell: Cell): Promise<LocalCardFacts> {
+    try { return await source.localCards?.(at(cell)) ?? emptyLocalCardFacts(); }
+    catch { return emptyLocalCardFacts(); }
+  }
+
+  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; suggestLane?: boolean },
+    facts: LocalCardFacts, analysisRunning = false): CardStatusFacts {
+    const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
+    const run = facts.runs.find(same), manual = facts.manual.find(same);
+    const submitted = facts.submitted.some(same);
+    const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
+      ownerPaused: run.ownerPaused, ...(run.parkWhy ? { parkWhy: run.parkWhy } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
+      ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
+      ...(run.finishReason ? { finishReason: run.finishReason } : {}) };
+    return {
+      aiStatus: item.status, versionTicket: Boolean(item.version), hasWorkflow: Boolean(item.bundle_name || item.suggestLane),
+      analysisRunning: analysisRunning || facts.analysisRunning.includes(item.id), submitted, hasQuestion: facts.questions.includes(item.id),
+      ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
+      ...(runFacts ? { run: runFacts } : {}),
+    };
+  }
+
+  function failureReason(failure: ReadFailure) {
+    if (!failure.refusal) return `pf 的输出缺少${failure.shape}`;
+    if (failure.refusal.timedOut) return `pf 未在 ${failure.timeout / 1000} 秒内返回`;
+    return failure.refusal.code ? `pf 返回 ${failure.refusal.code}：${failure.refusal.detail}` : failure.refusal.detail || failure.step;
+  }
+
+  async function cards(selected: Pair[], verify: Verify) {
+    const cells = cellsOf(selected);
+    const pairs = distinctPairs(selected);
+    const workspaceOf = new Map([...selected].reverse().map(pair => [`${pair.profile}\n${pair.project}`, pair.workspace]));
+    const [factsList, actives, taskLists] = await Promise.all([
+      mapLimited(cells, pairConcurrency, cell => localFacts(cell)),
+      mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify)),
+      mapLimited(cells, pairConcurrency, async cell => {
+        const result = await source.tasks(at(cell, listTimeoutMs));
+        verify();
+        const raw = decoded(result)?.tasks;
+        return Array.isArray(raw) ? { rows: projectRows(raw, value => taskRow(value, cell)) }
+          : { failure: readFailure(cell.profile, '读取任务列表', 'task list', cell, listTimeoutMs, result, '任务列表（tasks）') };
+      }),
+    ]);
+    const failures = new Map<string, { profile: string; project?: string; reason: string }>();
+    const allFailures: ReadFailure[] = [];
+    const addFailure = (profile: string, project: string | undefined, failure: ReadFailure) => {
+      allFailures.push(failure);
+      const key = `${profile}\n${project ?? ''}`, reason = failureReason(failure), existing = failures.get(key);
+      if (existing) { if (!existing.reason.includes(reason)) existing.reason = `${existing.reason}；${reason}`; }
+      else failures.set(key, { profile, ...(project ? { project } : {}), reason });
+    };
+    const failedCells = new Set<number>();
+    actives.forEach((active, index) => { if (!active.jobs && active.failure) { failedCells.add(index); addFailure(cells[index].profile, undefined, active.failure); } });
+    taskLists.forEach((list, index) => { if (list.failure) addFailure(cells[index].profile, undefined, list.failure); });
+    if (cells.length && failedCells.size === cells.length) {
+      if (allFailures.length) failureReport(allFailures, jobsUnavailable);
+      return { cards: null, error: jobsUnavailable, failures: [...failures.values()] };
+    }
+    const rowByKey = new Map<string, WorkRow>();
+    const pairPages = await mapLimited(pairs, pairConcurrency, async pair => {
+      const read = [await summaryPage(pair, wistatus.StatusNeedsOwner, wideLimit, '', verify),
+        await summaryPage(pair, wistatus.StatusParked, wideLimit, '', verify, false)];
+      const hasLocal = factsList.some(facts => facts.runs.some(run => run.project === pair.project)
+        || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project))
+        || taskLists.some(list => (list.rows ?? []).some(task => task.project === pair.project && task.analysisOf));
+      if (hasLocal) for (const status of ['draft', 'ready', 'running', 'paused', 'wrapping']) read.push(await summaryPage(pair, status, wideLimit, '', verify, false));
+      return { pair, read };
+    });
+    for (const { pair, read } of pairPages) {
+      for (const page of read) {
+        if (page.failure) { addFailure(pair.profile, pair.project, page.failure); continue; }
+        for (const item of page.rows) if (!rowByKey.has(`${item.profile}\n${item.id}`)) rowByKey.set(`${item.profile}\n${item.id}`, item);
+      }
+    }
+    type CardTask = NonNullable<ReturnType<typeof taskRow>>;
+    const taskRowsByCell: CardTask[][] = taskLists.map(list => (list.rows ?? []).filter((row): row is CardTask => row !== undefined));
+    const analysisOfCell = new Map<string, CardTask>();
+    taskRowsByCell.forEach(rows => { for (const task of rows) if (task.analysisOf && (task.status === 'running' || task.status === 'in_progress')) analysisOfCell.set(`${task.profile}\n${task.analysisOf}`, task); });
+    const out: Data[] = [];
+    cells.forEach((cell, index) => {
+      if (failedCells.has(index)) return;
+      const facts = factsList[index], jobs = new Map((actives[index].jobs ?? []).map(job => [job.id, job]));
+      const candidates: { wi: string; project: string; slug?: string }[] = [], seen = new Set<string>();
+      const add = (wi: string, project: string, slug?: string) => {
+        if (seen.has(wi)) return;
+        seen.add(wi); candidates.push({ wi, project, ...(slug ? { slug } : {}) });
+      };
+      for (const run of facts.runs) add(run.wi, run.project, run.slug);
+      for (const row of facts.manual) add(row.wi, row.project, row.slug);
+      for (const row of facts.submitted) add(row.wi, row.project, row.slug);
+      for (const row of rowByKey.values()) if (row.profile === cell.profile && (row.status === wistatus.StatusNeedsOwner || row.status === wistatus.StatusParked)) add(row.id, row.project, row.slug);
+      for (const task of taskRowsByCell[index]) if (task.analysisOf && (task.status === 'running' || task.status === 'in_progress')) add(task.analysisOf, task.project);
+      for (const { wi, project, slug } of candidates) {
+        const row = rowByKey.get(`${cell.profile}\n${wi}`);
+        const run = facts.runs.find(entry => entry.wi === wi && entry.project === project);
+        const manual = facts.manual.find(entry => entry.wi === wi && entry.project === project);
+        const submitted = facts.submitted.find(entry => entry.wi === wi && entry.project === project);
+        if (!row && !run && !manual && !submitted && !analysisOfCell.has(`${cell.profile}\n${wi}`)) continue;
+        if (row && row.status !== wistatus.StatusNeedsOwner && row.status !== wistatus.StatusParked && !run && !manual && !submitted && !analysisOfCell.has(`${cell.profile}\n${wi}`)) continue;
+        const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts, analysisOfCell.has(`${cell.profile}\n${wi}`)));
+        if (!state) continue;
+        const job = jobs.get(wi);
+        const step = job?.currentStep ?? (run && !run.returnedToDraft && state.status !== 'queued' ? run.step : undefined);
+        const waiting = state.status === 'queued' && submitted ? (submitted.waiting ? 'waiting' : 'taking') : undefined;
+        out.push({
+          key: `wi:${cell.profile}:${wi}`, wi, profile: cell.profile, workspace: workspaceOf.get(`${cell.profile}\n${project}`) ?? cell.cwd,
+          project, ...(row?.slug || slug ? { slug: row?.slug ?? slug } : {}), ...(row?.goal ? { goal: row.goal } : {}),
+          status: state.status, group: state.group, ...(state.reason ? { reason: state.reason } : {}), ...(waiting ? { waiting } : {}),
+          ...(step ? { step } : {}), ...(job?.model ? { model: job.model } : {}), ...(job?.context ? { context: job.context } : {}),
+        });
+      }
+      for (const task of taskRowsByCell[index]) {
+        if (task.analysisOf || (task.status !== 'running' && task.status !== 'in_progress')) continue;
+        out.push({
+          key: `task:${cell.profile}:${task.id}`, taskId: task.id, profile: cell.profile,
+          workspace: workspaceOf.get(`${cell.profile}\n${task.project}`) ?? cell.cwd, project: task.project,
+          goal: task.goal, status: 'running', group: 'running', ...(task.model ? { model: task.model } : {}),
+        });
+      }
+    });
+    if (allFailures.length) failureReport(allFailures, jobsUnavailable);
+    return { cards: out, failures: [...failures.values()] };
+  }
+
+  /** The cards build in flight is shared within jobsShareMs, so a panel and the top bar do not read twice. */
+  const cardsReads = new Map<string, { at: number; read: Promise<Data>; signal: AbortSignal | undefined }>();
+  async function cardsShared(selected: Pair[], verify: Verify): Promise<Data> {
+    const key = distinctPairs(selected).map(pair => `${pair.profile}\n${pair.project}\n${pair.cwd}`).sort().join('|');
+    const mine = reading.getStore();
+    for (;;) {
+      const now = performance.now();
+      let entry = cardsReads.get(key);
+      if (!entry || now - entry.at >= jobsShareMs) {
+        const started = { at: now, read: cards(selected, verify), signal: mine };
+        const drop = () => { if (cardsReads.get(key) === started) cardsReads.delete(key); };
+        started.read.then(drop, drop);
+        cardsReads.set(key, entry = started);
+      }
+      try { return await entry.read; }
+      catch (error) {
+        if (mine?.aborted || entry.signal === mine || !entry.signal?.aborted) throw error;
+      }
+    }
   }
 
   /**
@@ -940,20 +1063,27 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   async function listing(selected: Pair[], view: QueueView, cursor: string | null, verify: Verify) {
     const pairs = distinctPairs(selected);
     const cells = cellsOf(selected);
-    const statuses = viewStatuses(view) ?? [];
+    const displays = viewDisplays(view) ?? [];
+    const reads = viewReads(view, displays);
+    const statuses = reads.statuses;
     const lists = cursor === null ? pairs.flatMap(pair => statuses.map(status => ({ pair, status, after: '' })))
       : decodeCursor(cursor, view, pairs);
-    // A view of ended work items has no job to show a step of.
-    const jobsRead = statuses.every(status => (finished as readonly string[]).includes(status)) ? Promise.resolve(cells.map(() => ({ jobs: [] })))
-      : mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify));
-    const [actives, page] = await Promise.all([jobsRead, pagedList(lists, verify)]);
+    const frames = statuses.every(status => (finished as readonly string[]).includes(status));
+    const [factsList, actives, page] = await Promise.all([
+      mapLimited(cells, pairConcurrency, cell => localFacts(cell)),
+      frames ? Promise.resolve(cells.map(() => ({ jobs: [] }))) : mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify)),
+      pagedList(lists, verify),
+    ]);
     verify();
+    const factsByProfile = new Map(cells.map((cell, index) => [cell.profile, factsList[index]]));
     const jobs = new Map(cells.flatMap((cell, index) => (actives[index].jobs ?? []).map(job =>
       [JSON.stringify([cell.profile, job.id, job.slug]), job] as const)));
     const items = page.items.map(item => {
       const job = jobs.get(JSON.stringify([item.profile, item.id, item.slug]));
-      return { ...item, ...(job?.currentStep ? { currentStep: job.currentStep } : {}) };
-    });
+      const facts = factsByProfile.get(item.profile) ?? emptyLocalCardFacts();
+      const withStep = { ...item, ...(job?.currentStep ? { currentStep: job.currentStep } : {}) };
+      return { ...withStep, displayStatus: deriveWorkItemStatus(cardFactsFor(item, facts)) };
+    }).filter(item => view === 'all' || displays.includes(item.displayStatus));
     const report = failureReport(page.failures, workUnavailable);
     if (!page.read && page.failures.length) return { items: [], unavailable: workUnavailable, ...report };
     const failed = [...new Set(page.failures.map(failure => failure.where))];
@@ -1175,7 +1305,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       if (!allowed.includes(key) || query.getAll(key).length !== 1) throw refused(400, '查询参数无效。');
     }
     const view = query.get('status') ?? 'active';
-    if (!viewStatuses(view)) throw refused(400, '工单状态筛选无效。');
+    if (!viewDisplays(view)) throw refused(400, '工单状态筛选无效。');
     const cursor = query.get('cursor');
     if (cursor !== null && !listCursor.test(cursor)) throw refused(400, cursorRefused);
     const wi = query.get('wi');
@@ -1225,22 +1355,32 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const predates = read instanceof PfRefusal && (read.code === 'HTTP-404' || read.code === 'HTTP-405');
         const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
-        return { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields } };
+        const facts = await localFacts(cell);
+        return { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
+          displayStatus: deriveWorkItemStatus(cardFactsFor(item, facts)) } };
       }
     }
 
     const pairs = await scopePairs(scope, workspace);
     verify();
-    const empty = kind === 'cards' ? { pfPresent: null, cards: null } : kind === 'running' ? { running: null }
-      : { [kind === 'tasks' ? 'tasks' : 'items']: [] };
     if (!pairs?.length) {
+      if (kind === 'cards') {
+        if (pairs) return { cards: null, unconfigured: true, failures: [] };
+        return { cards: null, error: scopeUnavailable, failures: [] };
+      }
+      const empty = kind === 'running' ? { running: null } : { [kind === 'tasks' ? 'tasks' : 'items']: [] };
       // `unconfigured`: the scope was read and no workspace links an AIHub · 项目 yet, an empty state rather than a failure.
       return { ...empty, pairs: pairs ?? [], unavailable: pairs ? noPairs : scopeUnavailable, ...(pairs ? { unconfigured: true } : {}) };
     }
     const selected = pairs.filter(pair => (profile === null || pair.profile === profile) && (project === null || pair.project === project));
     if (!selected.length) throw failure(403, project === null ? cellOutOfScope : pairOutOfScope);
     const cells = cellsOf(selected);
-    const body = kind === 'cards' ? await cards(cells, verify) : kind === 'running' ? await running(cells, verify)
+    if (kind === 'cards') {
+      const body = await cardsShared(selected, verify);
+      verify();
+      return body;
+    }
+    const body = kind === 'running' ? await running(cells, verify)
       : kind === 'tasks' ? await tasks(cells, verify) : await listing(selected, view, cursor, verify);
     verify();
     return { ...body, pairs };

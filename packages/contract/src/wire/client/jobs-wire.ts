@@ -1,7 +1,8 @@
 import { contextUsage, hubNamePattern, isCandidateParts, readCandidate } from '../../index.ts';
+import { cardStatuses, type WorkItemDisplayStatus } from '../../card-status.ts';
 import type {
-  JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
-  JobRow, ListFailure, NoteKind, Output, TaskRow,
+  CardFailure, JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
+  ListFailure, NoteKind, Output, TaskRow,
 } from './contract.ts';
 import { isCount, record } from './wire.ts';
 
@@ -42,60 +43,40 @@ export function listFailure(data: Record<string, unknown>): ListFailure | undefi
   return { reason, ...(words(detail, 200_000) ? { detail } : {}) };
 }
 
-/**
- * `GET /api/polyforge/cards`: the active jobs of every Cell in scope. Cells that could not be read are named by
- * `unavailable` or `error`, with the host's reason as `failure`; the rows of the others still count.
- */
+/** `GET /api/polyforge/cards`: the host's card rows; a malformed card is dropped, never guessed. */
 export function jobList(data: Record<string, unknown>): Output<'jobs'> {
-  // No workspace links an AIHub · 项目: nothing to read, which is no failure.
-  if (data.unconfigured === true) return { jobs: [], unconfigured: true };
-  const failure = [data.unavailable, data.error].find((value): value is string => words(value, 2_000));
-  const cause = failure && listFailure(data);
+  const rawFailures = Array.isArray(data.failures) ? data.failures : [];
+  const failures: CardFailure[] = rawFailures.flatMap(value => {
+    const { profile, project, reason } = record(value);
+    if (!line(profile) || !words(reason, 2_000) || (project !== undefined && !line(project, 128))) return [];
+    return [{ profile, reason, ...(project !== undefined ? { project } : {}) }];
+  });
+  if (data.unconfigured === true) return { cards: null, unconfigured: true, failures };
+  const error = words(data.error, 2_000) ? data.error : undefined;
   if (!Array.isArray(data.cards)) {
-    return { jobs: null, reason: failure ?? (data.pfPresent === false ? '主机未安装 Polyforge。' : '无法读取工单列表。'),
-      ...(cause ? { failure: cause } : {}) };
+    return { cards: null, error: error ?? '无法读取工单列表。', failures };
   }
-  if (data.pfPresent !== true) return { jobs: null, reason: '无法读取工单列表。' };
-  const rows = new Map<string, JobRow | null>();
-  let ignored = false;
-  for (const value of data.cards) {
+  const statuses = new Set<string>(cardStatuses.map(row => row.value));
+  const groups = new Set<string>(cardStatuses.map(row => row.group));
+  const cards = data.cards.flatMap(value => {
     const card = record(value);
-    const { wi, slug, profile, project, status, submitted: marker } = record(card.job);
-    // A row without its Cell cannot be answered or opened: it is hidden, never guessed.
-    if (!validWorkItem(wi) || !validProfile(profile) || !line(slug, 512) || !line(status, 64)) {
-      ignored = true;
-      continue;
-    }
-    const key = `${profile}/${wi}`;
-    const submitted = marker === 'taking' || marker === 'waiting' ? marker : undefined;
+    const { key, wi, taskId, profile, workspace, project, slug, goal, status, group, reason, waiting, step, model } = card;
+    if (!line(key, 512) || !line(profile) || !line(workspace, 2_000) || !line(project, 128) ||
+        !statuses.has(status as string) || !groups.has(group as string) ||
+        (wi !== undefined && !validWorkItem(wi)) || (taskId !== undefined && !line(taskId, 128)) ||
+        (waiting !== undefined && waiting !== 'taking' && waiting !== 'waiting')) return [];
     const context = contextUsage(card.context);
-    const row: JobRow = { wi, slug, profile, status,
-      ...(submitted ? { submitted } : {}),
-      ...(line(project, 128) ? { project } : {}),
-      ...(words(card.goal, 16_000) ? { goal: card.goal } : {}),
-      ...(line(card.currentStep) ? { currentStep: card.currentStep } : {}),
-      ...(line(card.model) ? { model: card.model } : {}),
+    return [{
+      key, profile, workspace, project, status: status as import('../../card-status.ts').CardStatusValue,
+      group: group as import('../../card-status.ts').CardGroupValue,
+      ...(wi !== undefined ? { wi } : {}), ...(taskId !== undefined ? { taskId } : {}),
+      ...(line(slug, 512) ? { slug } : {}), ...(words(goal, 16_000) ? { goal } : {}),
+      ...(words(reason, 2_000) ? { reason } : {}), ...(waiting === 'taking' || waiting === 'waiting' ? { waiting: waiting as 'taking' | 'waiting' } : {}),
+      ...(line(step) ? { step } : {}), ...(line(model, 256) ? { model } : {}),
       ...(context ? { context } : {}),
-    };
-    if (!rows.has(key)) {
-      rows.set(key, row);
-      continue;
-    }
-    const existing = rows.get(key);
-    if (existing === null || existing === undefined) continue;
-    const existingSubmitted = existing.submitted !== undefined;
-    const rowSubmitted = submitted !== undefined;
-    if (rowSubmitted && !existingSubmitted) continue;
-    if (!rowSubmitted && existingSubmitted) rows.set(key, row);
-    else {
-      rows.set(key, null);
-      ignored = true;
-    }
-  }
-  const jobs = [...rows.values()].filter(row => row !== null);
-  const notes = [failure, ignored ? '部分工单的 AIHub 或编号无法确认，已隐藏。' : undefined].filter(Boolean);
-  if (!notes.length) return { jobs };
-  return { jobs: jobs.length ? jobs : null, reason: notes.join(' '), ...(cause ? { failure: cause } : {}) };
+    }];
+  });
+  return { cards, ...(error ? { error } : {}), failures };
 }
 
 /**
@@ -110,7 +91,7 @@ export function taskList(data: Record<string, unknown>): Output<'tasks'> {
   const rows = new Map<string, TaskRow | null>();
   let ignored = false;
   for (const value of data.tasks) {
-    const { id, profile, project, status, goal, summary, model, startedAt, endedAt, wallMs } = record(value);
+    const { id, profile, project, status, goal, summary, model, startedAt, endedAt, wallMs, analysisOf } = record(value);
     if (!line(id, 128) || !validProfile(profile) || !line(project, 128) || !line(status, 64) || typeof goal !== 'string') {
       ignored = true;
       continue;
@@ -127,6 +108,7 @@ export function taskList(data: Record<string, unknown>): Output<'tasks'> {
       ...(isoTime(startedAt) ? { startedAt } : {}),
       ...(isoTime(endedAt) ? { endedAt } : {}),
       ...(typeof wallMs === 'number' && Number.isFinite(wallMs) && wallMs > 0 ? { wallMs } : {}),
+      ...(validWorkItem(analysisOf) ? { analysisOf } : {}),
     });
   }
   const tasks = [...rows.values()].filter(row => row !== null);
@@ -236,7 +218,7 @@ function workNotes(value: unknown): WorkNote[] | undefined {
 
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
-  const { id, project, goal, status, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
+  const { id, project, goal, status, displayStatus, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
     childCount, comments, source, approval, notes, notesError, suggestLane, suggestedLane, brief, prepAsks, blockerParked, version } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
@@ -245,6 +227,7 @@ export function workRow(value: unknown, task: boolean): WorkRow {
   const recorded = task ? undefined : workNotes(notes);
   return {
     id, project, goal, status, profile,
+    ...(!task && typeof displayStatus === 'string' && displayStatus.trim() ? { displayStatus: displayStatus as WorkItemDisplayStatus } : {}),
     slug: !task && typeof slug === 'string' ? slug : undefined,
     bundle: !task && typeof bundle_name === 'string' ? bundle_name : undefined,
     summary: task && typeof summary === 'string' ? summary : undefined,

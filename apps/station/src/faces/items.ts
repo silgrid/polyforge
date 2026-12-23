@@ -7,6 +7,7 @@ import { fileNoteList, fileShow, queue } from '@polyforge/workitem';
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
   type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '@polyforge/workitem/service';
 import type { WorkspaceScope } from '@polyforge/workspace';
+import { emptyLocalCardFacts, type LocalCardFacts } from '@polyforge/contract';
 import type { WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { opsStatus, override, taskList, taskShow } from '@polyforge/execution';
@@ -35,7 +36,8 @@ export function memorySource(pf: Pf): MemorySource {
 }
 
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
-  { now, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number } = {}): PageBindings {
+  { now, localCards, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number;
+    localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts } = {}): PageBindings {
   const call = <R>(op: string, { profile, cwd, timeoutMs, signal }: ReadAt, run: (ctx: WorkContext<AihubClient>, cli: CallContext) => Promise<R>) =>
     settled(pf.hub(op, { profile, cwd }, run, { timeoutMs, signal }));
   const reads: WorkReads = {
@@ -55,6 +57,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
   } });
   const source: WorkSource = {
     ...reads, runView,
+    localCards: at => localCards?.(at.profile) ?? emptyLocalCardFacts(),
     // Workspace lists require a routed mapping; the dashboard reads all projects visible to the key.
     queue: (at, input) => call('queue', at, async (ctx, cli) => {
       await cli.routedCellMapping();

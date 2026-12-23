@@ -766,6 +766,10 @@ test('a ticket row marks removal during its running turn, archives on round end,
   guardRef = guard;
   rowRef = projects;
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const removed: string[] = [];
+  station.bus.subscribe(['run/local/wi_f', 'run/local/wi_g'], { epoch: station.bus.epoch, seq: 0 }, event => {
+    if ('kind' in event && event.kind === 'ticket.removed') removed.push(event.topic);
+  });
   const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_f', lane, {});
   await setImmediate();
@@ -774,6 +778,7 @@ test('a ticket row marks removal during its running turn, archives on round end,
   await t.waitFor(() => assert.equal(prompts.length, 1));
   await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_f'), undefined));
   assert.equal(station.sessions.store.sessions.get(oldId)?.archived, true);
+  assert.deepEqual(removed, ['run/local/wi_f']);
   // A replan park also removes/archives; reclaim rebuilds with generation old+1.
   const lane2 = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_g', lane2, {});

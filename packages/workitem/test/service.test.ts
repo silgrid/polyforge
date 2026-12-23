@@ -32,7 +32,7 @@ test('terminal views request just the selected pair, reject duplicate filters an
   } });
   await assert.rejects(async () => read(user, { kind: 'work-items', query: query('status=done,done'), verify }, signal), { code: 'HTTP-400' });
   const page = await read(user, { kind: 'work-items', query: query('status=done&project=one'), verify }, signal);
-  assert.deepEqual(page.items, [{ ...row, profile: 'home', createdAt: '2026-01-01T00:00:00Z' }]);
+  assert.deepEqual(page.items, [{ ...row, profile: 'home', createdAt: '2026-01-01T00:00:00Z', displayStatus: 'done' }]);
   assert.deepEqual(calls, [['home', '/fixture', signal, { project: 'one', status: 'done', summary: true, after: '', limit: 50 }]]);
 });
 
@@ -48,9 +48,9 @@ test('needs_owner lists read the full list and carry the brief without content; 
     },
     status: async () => ({ queue: {}, jobs: [] }),
   });
-  const waitingPage = await read(user, { kind: 'work-items', query: query('status=needs_owner&project=one'), verify }, signal);
+  const waitingPage = await read(user, { kind: 'work-items', query: query('status=awaiting_analysis&project=one'), verify }, signal);
   assert.deepEqual(waitingPage.items, [{ ...row, status: 'needs_owner', profile: 'home', createdAt: '2026-01-01T00:00:00Z',
-    brief: { what: '做一件事', why: '因为需要', after: '事情可用' } }]);
+    brief: { what: '做一件事', why: '因为需要', after: '事情可用' }, displayStatus: 'awaiting_analysis' }]);
   assert.equal(Object.hasOwn(waitingPage.items[0]!, 'content'), false);
   assert.deepEqual(calls, [{ project: 'one', summary: false, status: 'needs_owner', limit: 50, after: '' }]);
   await read(user, { kind: 'work-items', query: query('status=ready&project=one'), verify }, signal);

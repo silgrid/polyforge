@@ -4,7 +4,7 @@
 import { candidateName, candidateText } from '@polyforge/ui/kit/state';
 import { relativeTime as formattedRelativeTime } from '../kit/session-time.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import { terminalWorkItemStatuses, workItemStatuses } from '@polyforge/contract';
+import { cardGroups, cardStatuses, displayStatusReads, terminalWorkItemStatuses, workItemDisplayStatuses, workItemStatuses } from '@polyforge/contract';
 import './labels.css';
 
 // Lane step ids are project-neutral; an id without a label shows as is.
@@ -16,15 +16,23 @@ const stepLabels = new Map([
 ]);
 export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 
-// The one label of every status the pages show: a work item's (@polyforge/contract's table), a step's and a workflow's
-// (pf and the AIHub; a workflow parked on its owner shows as the work item does, 搁置) and a task's (pf's running,
-// completed, capped, failed, interrupted). A job waiting on this host's queue is 排队中.
+// The one label of every status the pages show: a work item's display statuses, the AIHub's own statuses (a workflow
+// parked on its owner shows 搁置), a step's and a task's. A job waiting on this host's queue is 排队中.
 const statuses = new Map<string, string>([
   ...workItemStatuses.map(s => [s.value, s.label] as [string, string]),
-  ['pending', '待执行'], ['queued', '排队中'], ['in_progress', '运行中'], ['completed', '已完成'], ['blocked', '搁置'],
+  ...workItemDisplayStatuses.map(s => [s.value, s.label] as [string, string]),
+  ...cardStatuses.map(s => [s.value, s.label] as [string, string]),
+  ['pending', '待执行'], ['in_progress', '运行中'], ['completed', '已完成'], ['blocked', '搁置'],
   ['failed_gate', '门禁失败'], ['skipped', '已跳过'], ['cancelled', '已取消'],
   ['capped', '已达上限'], ['interrupted', '已中断'],
 ]);
+/** The card group label of a display status; undefined for a work-item-only status. */
+export const statusGroupLabel = (status: string) => {
+  const group = cardStatuses.find(s => s.value === status)?.group;
+  return group ? cardGroups.find(g => g.value === group)?.label : undefined;
+};
+/** The AIHub statuses a work-item display filter reads. */
+export const statusReads = (status: string) => displayStatusReads[status as keyof typeof displayStatusReads] ?? [];
 export const statusLabel = (status: string) => statuses.get(status) ?? (status || '未知');
 /** A work item that has ended: it runs no more. */
 export const endedStatus = (status: string) => terminalWorkItemStatuses.includes(status) || ['completed', 'cancelled'].includes(status);

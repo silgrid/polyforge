@@ -276,7 +276,7 @@ export class PageClient {
     } catch (error) {
       // No answer is the connection bar's to say; the pane reads again once the connection is back.
       if (expired(error) || noAnswer(error)) throw error;
-      return { jobs: null, reason: '无法读取工单列表，请检查连接。' };
+      return { cards: null, error: '无法读取工单列表，请检查连接。', failures: [] };
     }
   }
 

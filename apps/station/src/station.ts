@@ -33,6 +33,7 @@ import { initializeWorkspace } from '@polyforge/workflow';
 import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
+import { emptyLocalCardFacts } from '@polyforge/contract';
 import { errorText, PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readBody, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
@@ -499,7 +500,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     '* /preview/{path...}': proxy,
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
-    ...items(pf, workspace, workspaces.scope, aihub.defaultHub),
+    ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts() }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots, entry => services.directReplies.remember(entry)),
     ...localPages({ directory: services.directory, mailbox: services.mailbox, machines: cell => {

@@ -323,6 +323,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         if (!session.archived) sessions.store.update(session, { archived: true });
       }
       onRemoved?.();
+      if (wi !== undefined) bus.publish(topics.run(hub, wi), 'ticket.removed', { wi });
       if (stopped instanceof Promise) void stopped.catch(onError);
     }
     function requestRemove(force = false) {

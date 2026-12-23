@@ -1,5 +1,6 @@
 // Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -17,6 +18,7 @@ import { serveItems } from '../faces/items-fixture.ts';
 import { stubScope } from '../data-routes.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
+import { emptyLocalCardFacts } from '@polyforge/contract';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -121,12 +123,14 @@ interface World {
   call(method: string, path: string, id: Identity, body?: string): Promise<{ status: number; headers: Record<string, string>; text: string; json(): any }>;
 }
 
-async function world(start = true, server = 'http://127.0.0.1:9', alphaServer = 'http://127.0.0.1:8'): Promise<World> {
+async function world(start = true, server = 'http://127.0.0.1:9', alphaServer = 'http://127.0.0.1:8'): Promise<World & { remoteBase: string }> {
   const dir = await mkdtemp(join(tmpdir(), 'pf-routes-'));
   const home = join(dir, 'home');
   const conf = join(dir, 'conf');
   const workspace = join(dir, 'ws');
+  const remoteBase = join(dir, 'remote');
   await mkdir(home, { recursive: true });
+  await mkdir(remoteBase, { recursive: true });
   await mkdir(conf, { recursive: true });
   await mkdir(workspace, { recursive: true });
   const file = configFile(join(conf, 'config.toml'));
@@ -138,14 +142,14 @@ async function world(start = true, server = 'http://127.0.0.1:9', alphaServer = 
   const launch = parseEngineArgs([
     '--socket', join(dir, 'd.sock'), '--data-dir', join(dir, 'data'), '--config', join(conf, 'config.toml'), '--server', server,
     '--api-key', 'k-routes', '--machine-id', 'm-routes', '--workflows-dir', WORKFLOWS, '--pi-bin', '/nonexistent/pi',
-    '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
+    '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0', '--git-remote-base', remoteBase,
   ]);
   const opts = { env, home, cwd: dir, log: () => {} };
   const services = headless(launch, opts);
   const engine = await createEngine(launch, opts, services);
   if (start) await engine.start();
   return {
-    dir,
+    dir, remoteBase,
     engine, services, file,
     async call(method, path, id, body) {
       const res = await engine.router.dispatch({ method, path, body: body === undefined ? null : Buffer.from(body) }, id);
@@ -199,6 +203,14 @@ test('watch checks remote access before reusing progress and keeps local release
   assert.equal(hub.seen.length, count);
 });
 
+async function cardItems(t: Parameters<typeof serveItems>[0], w: World) {
+  const home = join(w.dir, 'home'), ws = join(w.dir, 'ws');
+  const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
+    env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
+  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
+  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0, localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts() });
+  return { ws, items };
+}
 async function dispose(w: World): Promise<void> {
   await w.engine.shutdown('test');
   await rm(w.dir, { recursive: true, force: true });
@@ -252,7 +264,7 @@ test('cards read real status jobs for running and owner-paused workflow runs', T
   const hub = await recordingHub(t, ({ uri }) => {
     const json = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
     if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
-    if (uri.startsWith('/api/v1/work-items/summary')) return json({ items: [], total: 0, next_cursor: '' });
+    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
     return json({});
   });
   const w = await world(true, hub.url);
@@ -268,23 +280,23 @@ test('cards read real status jobs for running and owner-paused workflow runs', T
     await c.guard.apply(wi, { kind: 'decision', action: 'park', why }, c.guard.get(wi));
   }
   await mkdir(join(c.root, '.claims'), { recursive: true });
-  for (const wi of ['wi_owner', 'wi_question']) await writeFile(join(c.root, '.claims', wi), JSON.stringify({ session: `sess_${wi}` }));
+  for (const wi of ['wi_running', 'wi_owner', 'wi_question']) await writeFile(join(c.root, '.claims', wi), JSON.stringify({ session: `sess_${wi}` }));
   const status = (await w.call('GET', '/status', user())).json();
   const jobs = Object.fromEntries(status.jobs.map((job: any) => [job.work_item_id, job]));
   assert.deepEqual([jobs.wi_running.slug, jobs.wi_running.status], ['p#1', 'running']);
   assert.deepEqual([jobs.wi_owner.slug, jobs.wi_owner.status], ['p#2', 'paused']);
   assert.equal(jobs.wi_question, undefined);
-  const home = join(w.dir, 'home');
-  const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
-    env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
-  const ws = join(w.dir, 'ws');
-  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
-  const cards = await (await serveItems(t, pf, ws, scope)).raw('/api/polyforge/cards');
+  const { ws, items: served } = await cardItems(t, w);
+  const cards = await served.raw('/api/polyforge/cards');
   assert.equal(cards.status, 200, JSON.stringify(cards.body));
-  assert.deepEqual(cards.body.cards.map(({ job, currentStep }: any) => ({ ...job, currentStep })), [
-    { wi: 'wi_running', slug: 'p#1', status: 'running', profile: 'default', project: 'p', currentStep: 'build' },
-    { wi: 'wi_owner', slug: 'p#2', status: 'paused', profile: 'default', project: 'p', currentStep: 'build' },
-  ]);
+  assert.deepEqual(cards.body, { cards: [
+    { key: 'wi:default:wi_running', wi: 'wi_running', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
+      status: 'running', group: 'running', step: 'build' },
+    { key: 'wi:default:wi_owner', wi: 'wi_owner', profile: 'default', workspace: ws, project: 'p', slug: 'p#2',
+      status: 'paused', group: 'running', step: 'build' },
+    { key: 'wi:default:wi_question', wi: 'wi_question', profile: 'default', workspace: ws, project: 'p', slug: 'p#3',
+      status: 'awaiting_answer', group: 'waiting', step: 'build' },
+  ], failures: [] });
 });
 
 test('ready through the proxy checks the project at once, without waiting or on unrelated writes', T, async t => {
@@ -377,9 +389,14 @@ test('submitted ticket card stays one row through claim and run open, with waiti
       tickets[id].status = 'running';
       return json({ claim: { repos: [] }, work_item: { ...tickets[id], lane_pin: req.lane_pin } });
     }
-    if (uri.includes('/work-items/')) {
+    if (/\/work-items\/wi_/.test(uri)) {
       const id = Object.keys(tickets).find(wi => uri.includes(wi));
       return id ? json(tickets[id]) : json({ code: 'CORE-404', detail: 'missing' }, 404);
+    }
+    if (uri.includes('/work-items')) {
+      const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
+      const items = Object.values(tickets).filter(row => !status || row.status === status);
+      return json({ items, total: items.length, next_cursor: '' });
     }
     if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
     return json({ items: [], total: 0, next_cursor: '', machines: [] });
@@ -387,34 +404,31 @@ test('submitted ticket card stays one row through claim and run open, with waiti
   const w = await world(true, hub.url);
   t.after(() => dispose(w));
   const c = w.services.hub('default') as Connection;
-  const home = join(w.dir, 'home');
-  const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
-    env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
-  const ws = join(w.dir, 'ws');
-  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
-  const items = await serveItems(t, pf, ws, scope);
-  const cardJobs = async () => {
+  const { ws, items } = await cardItems(t, w);
+  const cards = async () => {
     const res = await items.raw('/api/polyforge/cards');
     assert.equal(res.status, 200, JSON.stringify(res.body));
-    return res.body.cards.map((card: any) => card.job);
+    return res.body.cards;
   };
+  const card = (wi: string, slug: string, status: string, group: string, extra: Record<string, unknown> = {}) => ({
+    key: `wi:default:${wi}`, wi, profile: 'default', workspace: ws, project: 'p', slug, status, group, ...extra,
+  });
   assert.equal((await c.submit('wi_ticket')).accepted, true);
-  const taking = { wi: 'wi_ticket', slug: 'p#1', profile: 'default', project: 'p', status: 'ready', submitted: 'taking' };
-  assert.deepEqual(await cardJobs(), [taking]);
+  assert.deepEqual(await cards(), [card('wi_ticket', 'p#1', 'queued', 'queued', { goal: 'g', waiting: 'taking' })]);
   const slots = w.services.slots, max = slots.max('job');
   slots.setMax('job', 0);
-  assert.deepEqual(await cardJobs(), [{ ...taking, submitted: 'waiting' }]);
+  assert.deepEqual(await cards(), [card('wi_ticket', 'p#1', 'queued', 'queued', { goal: 'g', waiting: 'waiting' })]);
   slots.setMax('job', max);
   assert.equal((await c.claims.claim('wi_ticket')).project, 'p');
-  assert.deepEqual(await cardJobs(), [taking]);
+  assert.deepEqual(await cards(), [card('wi_ticket', 'p#1', 'queued', 'queued', { goal: 'g', waiting: 'taking' })]);
   await c.guard.open('wi_ticket', { project: 'p', slug: 'p#1',
     header: { lane: 'integrate', steps: [{ id: 'work', run: 'session' }] } }, {});
-  assert.deepEqual(await cardJobs(), [{ wi: 'wi_ticket', slug: 'p#1', profile: 'default', project: 'p', status: 'running' }]);
+  assert.deepEqual(await cards(), [card('wi_ticket', 'p#1', 'running', 'running', { goal: 'g' })]);
   assert.equal((await c.submit('wi_cancel')).accepted, true);
-  assert.ok((await cardJobs()).some((job: any) => job.wi === 'wi_cancel' && job.submitted === 'taking'));
+  assert.ok((await cards()).some((entry: any) => entry.wi === 'wi_cancel' && entry.waiting === 'taking'));
   tickets.wi_cancel.status = 'canceled';
   await c.projects.rowFor('p')!.driver.refresh();
-  assert.deepEqual((await cardJobs()).map((job: any) => job.wi), ['wi_ticket']);
+  assert.deepEqual((await cards()).map((entry: any) => entry.wi), ['wi_ticket']);
 });
 
 test('submitted card survives an early cards read and keeps a rejected claim event', T, async t => {
@@ -430,21 +444,16 @@ test('submitted card survives an early cards read and keeps a rejected claim eve
       return json({ view: 'items', items: item.status === 'ready' ? [item] : [] });
     }
     if (uri.endsWith('/session-claim') || uri.endsWith('/claim')) return json({ code: 'CORE-409', detail: 'taken', extra: { reason: 'CLAIM_HELD' } }, 409);
-    if (uri.includes('/work-items/summary')) return json({ items: [], total: 0, next_cursor: '' });
-    if (uri.includes('/work-items/')) return json(item);
+    if (/\/work-items\/wi_/.test(uri)) return json(item);
+    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
     if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
     return json({ items: [], total: 0, next_cursor: '', machines: [] });
   });
   const w = await world(true, hub.url);
   t.after(() => dispose(w));
   const c = w.services.hub('default') as Connection;
-  const home = join(w.dir, 'home');
-  const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
-    env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
-  const ws = join(w.dir, 'ws');
-  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
-  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0 });
-  const cards = async () => (await items.raw('/api/polyforge/cards')).body.cards.map((card: any) => card.job);
+  const { ws, items } = await cardItems(t, w);
+  const cards = async () => (await items.raw('/api/polyforge/cards')).body.cards;
   item.status = 'ready';
   holdAt = queueCalls + 2;
   const blocked = new Promise<void>(resolve => { held = resolve; });
@@ -453,7 +462,8 @@ test('submitted card survives an early cards read and keeps a rejected claim eve
   assert.deepEqual(await cards(), []);
   release?.();
   assert.equal((await submitting).accepted, true);
-  assert.deepEqual(await cards(), [{ wi: 'wi_race', slug: 'p#1', profile: 'default', project: 'p', status: 'ready', submitted: 'taking' }]);
+  assert.deepEqual(await cards(), [{ key: 'wi:default:wi_race', wi: 'wi_race', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
+    status: 'queued', group: 'queued', waiting: 'taking' }]);
   await assert.rejects(c.tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_race' }));
   assert.match(await readFile(join(c.root, '..', 'events', 'wi_race.jsonl'), 'utf8'), /"kind":"submit_rejected"/);
 });
@@ -465,33 +475,107 @@ test('returned-to-draft ticket shows one taking card again after resubmission', 
   const hub = await recordingHub(t, ({ uri, body }) => {
     const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
     if (uri.includes('/ready-queue')) return json({ view: 'items', items: item.status === 'ready' ? [item] : [] });
-    if (uri.includes('/work-items/summary')) return json({ items: [], total: 0, next_cursor: '' });
     if (uri.endsWith('/session-claim') || uri.endsWith('/claim')) {
       const req = body.length ? JSON.parse(body.toString()) : {};
       item.status = 'running';
       return json({ claim: { repos: [] }, work_item: { ...item, lane_pin: req.lane_pin } });
     }
-    if (uri.includes('/work-items/')) return json(item);
+    if (/\/work-items\/wi_/.test(uri)) return json(item);
+    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
     if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
     return json({ items: [], total: 0, next_cursor: '', machines: [] });
   });
   const w = await world(true, hub.url);
   t.after(() => dispose(w));
   const c = w.services.hub('default') as Connection;
-  const home = join(w.dir, 'home');
-  const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
-    env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
-  const ws = join(w.dir, 'ws');
-  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
-  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0 });
-  const cards = async () => (await items.raw('/api/polyforge/cards')).body.cards.map((card: any) => card.job);
+  const { ws, items } = await cardItems(t, w);
+  const cards = async () => (await items.raw('/api/polyforge/cards')).body.cards;
   await c.guard.open('wi_ticket', { project: 'p', slug: 'p#1',
     header: { lane: 'integrate', steps: [{ id: 'work', run: 'session' }] } }, {});
   await c.guard.apply('wi_ticket', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, c.guard.get('wi_ticket'));
   assert.equal((await c.submit('wi_ticket')).accepted, true);
-  assert.deepEqual(await cards(), [{ wi: 'wi_ticket', slug: 'p#1', profile: 'default', project: 'p', status: 'ready', submitted: 'taking' }]);
+  assert.deepEqual(await cards(), [{ key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
+    status: 'queued', group: 'queued', waiting: 'taking' }]);
+  await mkdir(join(c.root, '.claims'), { recursive: true });
+  await writeFile(join(c.root, '.claims', 'wi_ticket'), JSON.stringify({ session: 'sess_ticket' }));
   await c.guard.reclaim('wi_ticket', async () => ({}));
-  assert.deepEqual(await cards(), [{ wi: 'wi_ticket', slug: 'p#1', profile: 'default', project: 'p', status: 'running' }]);
+  assert.deepEqual(await cards(), [{ key: 'wi:default:wi_ticket', wi: 'wi_ticket', profile: 'default', workspace: ws, project: 'p', slug: 'p#1',
+    status: 'running', group: 'running', step: 'work' }]);
+});
+
+test('cards carry the question, answer and engine park states from real guard and mailbox state', T, async t => {
+  const hub = await recordingHub(t, ({ uri }) => {
+    const json = (value: unknown) => ({ status: 200, body: JSON.stringify(value) });
+    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
+    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
+    return json({});
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const c = w.services.hub('default') as Connection;
+  const header = { lane: 'demo', steps: [{ id: 'build', run: 'session' }] };
+  for (const [wi, slug] of [['wi_ask', 'p#10'], ['wi_err', 'p#11']] as const) {
+    const run = await c.guard.open(wi, { project: 'p', slug, header }, {});
+    await c.guard.apply(wi, { kind: 'step.started', step: 'build', session: `sess_${wi}` }, run);
+    await c.guard.apply(wi, { kind: 'step.ended', session: `sess_${wi}`, cause: wi === 'wi_err' ? 'exit_other' : 'done' }, c.guard.get(wi));
+    await c.guard.apply(wi, { kind: 'decision', action: 'park', why: wi === 'wi_err' ? '步骤异常退出' : 'question: 需要确认' }, c.guard.get(wi));
+  }
+  await mkdir(join(c.root, '.claims'), { recursive: true });
+  for (const wi of ['wi_ask', 'wi_err']) await writeFile(join(c.root, '.claims', wi), JSON.stringify({ session: `sess_${wi}` }));
+  const scope = { hub: 'default', project: 'p' };
+  const box = w.services.mailbox.for({ kind: 'butler' }, scope);
+  await box.send('butler:default/p', 'owner', { text: '要问什么', ref: { wi: 'wi_ask', step: 'build' } });
+  const { items } = await cardItems(t, w);
+  const card = async (wi: string) => (await items.raw('/api/polyforge/cards')).body.cards.find((entry: any) => entry.wi === wi);
+  const ask = await card('wi_ask'), err = await card('wi_err');
+  assert.deepEqual([ask.status, ask.group, err.status, err.reason], ['awaiting_answer', 'waiting', 'parked', 'engine: 步骤异常退出']);
+  const owner = w.services.mailbox.for({ kind: 'user' }, scope);
+  const [question] = await owner.inbox('owner', { unread: true });
+  await owner.ack('owner', question.id, '确认');
+  await c.tools.resume('wi_ask');
+  const resumed = await card('wi_ask');
+  assert.deepEqual([resumed.status, resumed.group], ['running', 'running']);
+});
+
+test('cards keep 收尾中 with push and close failure reasons until the ticket closes', T, async t => {
+  const hub = await recordingHub(t, ({ uri, method }) => {
+    const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
+    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
+    if (uri.includes('/run-summary')) return json({ schema: 'run-summary.v1', written_at: '2026-12-23T00:00:00Z' });
+    if (uri.includes('/notes')) return json({ notes: [], tickets: [] });
+    if (/\/work-items\/wi_/.test(uri) && method === 'GET') return json({ id: uri.split('/').pop(), slug: 'p#12', project: 'p' });
+    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
+    return json({});
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const c = w.services.hub('default') as Connection;
+  const header = { lane: 'demo', steps: [{ id: 'build', run: 'session' }] };
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd, stdio: 'pipe' });
+  await mkdir(join(c.root, '.claims'), { recursive: true });
+  await mkdir(join(c.root, '..', 'git'), { recursive: true });
+  for (const wi of ['wi_push', 'wi_close']) {
+    const capsule = join(c.root, wi), gitDir = join(c.root, '..', 'git', `${wi}.git`);
+    await mkdir(capsule, { recursive: true });
+    git(c.root, 'init', '-q', '-b', 'main', `--separate-git-dir=${gitDir}`, capsule);
+    await writeFile(join(capsule, 'note.txt'), wi);
+    git(capsule, 'add', 'note.txt'); git(capsule, 'commit', '-qm', 'init');
+    await writeFile(join(c.root, '.claims', wi), JSON.stringify({ session: `sess_${wi}` }));
+  }
+  git(w.remoteBase, 'init', '-q', '--bare', '-b', 'main', join(w.remoteBase, 'wi_close.git'));
+  for (const wi of ['wi_push', 'wi_close']) {
+    const run = await c.guard.open(wi, { project: 'p', slug: 'p#12', header }, {});
+    await c.guard.apply(wi, { kind: 'step.started', step: 'build', session: `sess_${wi}` }, run);
+    await c.guard.apply(wi, { kind: 'step.ended', session: `sess_${wi}`, cause: 'done' }, c.guard.get(wi));
+    await c.guard.apply(wi, { kind: 'decision', action: 'done', why: '完成' }, c.guard.get(wi)).catch(() => undefined);
+  }
+  const { ws, items } = await cardItems(t, w);
+  const cards = (await items.raw('/api/polyforge/cards')).body.cards;
+  const push = cards.find((entry: any) => entry.wi === 'wi_push');
+  const close = cards.find((entry: any) => entry.wi === 'wi_close');
+  assert.deepEqual([push.status, push.group, close.status, close.group], ['wrapping', 'running', 'wrapping', 'running']);
+  assert.match(push.reason, /^推送失败：/);
+  assert.match(close.reason, /^关票失败：/);
 });
 
 test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {
