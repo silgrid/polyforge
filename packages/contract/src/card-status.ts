@@ -1,13 +1,13 @@
 export type CardGroupValue = 'waiting' | 'running' | 'queued';
-export type CardStatusValue = 'awaiting_answer' | 'awaiting_analysis' | 'parked' | 'running' | 'analyzing' | 'awaiting_acceptance' | 'wrapping' | 'paused' | 'queued';
+export type CardStatusValue = 'awaiting_answer' | 'awaiting_analysis' | 'parked' | 'running' | 'awaiting_acceptance' | 'wrapping' | 'paused' | 'queued';
 export type WorkItemDisplayStatus = CardStatusValue | 'draft' | 'awaiting_release' | 'ready' | 'done' | 'canceled' | 'failed';
 export const cardGroups = [
   { value: 'waiting', label: '等你处理' }, { value: 'running', label: '运行中' }, { value: 'queued', label: '排队中' },
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
 export const cardStatuses = [
-  { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'awaiting_analysis', label: '等确认分析', group: 'waiting' },
+  { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'awaiting_analysis', label: '等你确认', group: 'waiting' },
   { value: 'parked', label: '出错搁置', group: 'waiting' }, { value: 'running', label: '运行中', group: 'running' },
-  { value: 'analyzing', label: '分析中', group: 'running' }, { value: 'awaiting_acceptance', label: '等管家验收', group: 'running' },
+  { value: 'awaiting_acceptance', label: '等管家验收', group: 'running' },
   { value: 'wrapping', label: '收尾中', group: 'running' }, { value: 'paused', label: '已暂停', group: 'running' },
   { value: 'queued', label: '排队中', group: 'queued' },
 ] as const satisfies readonly { value: CardStatusValue; label: string; group: CardGroupValue }[];
@@ -19,7 +19,7 @@ export const workItemDisplayStatuses = [
 /** The AIHub statuses each display filter reads before the host filters the page by display status. */
 export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly string[]>> = {
   awaiting_answer: ['running', 'paused', 'wrapping'], paused: ['running', 'paused', 'wrapping'], awaiting_acceptance: ['running', 'wrapping'],
-  running: ['running', 'wrapping'], analyzing: ['needs_owner', 'draft'], awaiting_analysis: ['needs_owner'], awaiting_release: ['needs_owner'],
+  running: ['running', 'wrapping'], awaiting_analysis: ['needs_owner'], awaiting_release: ['needs_owner'],
   queued: ['ready'], ready: ['ready'], parked: ['parked', 'running', 'paused'], wrapping: ['wrapping'], draft: ['draft'],
   done: ['done'], canceled: ['canceled'], failed: ['failed'],
 };
@@ -36,11 +36,11 @@ export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; 
 /** What one Cell reports to the work-item service for state derivation. */
 export type LocalCardFacts = {
   runs: LocalRunFacts[]; manual: LocalManualFacts[]; submitted: LocalSubmittedFacts[];
-  questions: string[]; analysisRunning: string[];
+  questions: string[];
 };
-export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [], analysisRunning: [] });
+export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
-  aiStatus?: string; versionTicket?: boolean; hasWorkflow?: boolean; analysisRunning?: boolean; submitted?: boolean;
+  aiStatus?: string; versionTicket?: boolean; hasWorkflow?: boolean; submitted?: boolean;
   hasQuestion?: boolean; manualState?: 'executing' | 'paused';
   run?: Omit<LocalRunFacts, 'wi' | 'project' | 'slug' | 'step'>;
 };
@@ -71,7 +71,6 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
   if (facts.submitted) return { status: 'queued', group: 'queued' };
-  if (facts.analysisRunning) return { status: 'analyzing', group: 'running' };
   if (facts.aiStatus === 'needs_owner' && facts.hasWorkflow && !facts.versionTicket) return { status: 'awaiting_analysis', group: 'waiting' };
   if (facts.aiStatus === 'parked' && !local) return { status: 'parked', group: 'waiting' };
   return undefined;

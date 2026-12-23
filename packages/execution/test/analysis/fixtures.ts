@@ -35,6 +35,7 @@ import type { EngineResponse } from '@polyforge/contract/host';
 import { DEFAULT_PROFILE, type Identity } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
 import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';
+import { registerReview } from '../../src/review/index.ts';
 
 export const T = { timeout: 60_000 };
 
@@ -99,14 +100,12 @@ export class Hub {
   runSummaries: Array<Record<string, any>> | null = [];
   /** Go staleOnce: the FIRST content PATCH of this id answers CONTENT_STALE and injects an owner edit elsewhere */
   staleOnce = '';
-  /** staleOnce's injected edit for this id; absent = the owner edit elsewhere */
-  readonly staleEdits = new Map<string, (t: Ticket) => void>();
-  /** every content PATCH of these ids answers a conflict without changing the ticket (pf233ConflictHub) */
-  readonly conflictAlways = new Set<string>();
   /** a ticket read of this id waits for the promise (pf233SlowHub) */
   readonly gate = new Map<string, Promise<void>>();
   /** project → its repos (GET /api/v1/projects/{p}) */
   readonly projectRepos = new Map<string, string[]>();
+  /** project → its settings (the same answer) */
+  readonly projectSettings = new Map<string, Record<string, unknown>>();
   /** the memory search answer */
   memAnswer = '{"items":[]}';
   /** the dependency edges written (POST /work-items/{id}/dependencies) */
@@ -119,10 +118,6 @@ export class Hub {
   readonly rounds = new Map<string, FakeRound>();
   /** the round clock (ms); null = the wall clock */
   clockMs: number | null = null;
-  /** an older AIHub: every round registration answers AUTH-403 with this reason ("" = rounds served) */
-  refuseRounds = '';
-  /** the round registrations a machine was refused, in order */
-  readonly roundRefusals: Array<{ machine: string; wi: string }> = [];
   #stampN = 0;
   readonly client: AihubClient;
 
@@ -162,12 +157,10 @@ export class Hub {
     const stamp = (ms: number) => new Date(ms).toISOString();
     const held = this.roundOf(wi);
     if (verb === 'acquire') {
-      if (this.refuseRounds !== '') return refuse(403, 'AUTH-403', this.refuseRounds, 'machine ' + machine + ' does not hold the current session of ' + wi);
       if (held !== undefined) {
         if (held.requestID === req.request_id && held.machine === machine) {
           return json(200, { kind: 'analysis', key: wi, request_id: req.request_id, status: 'held', expires_at: stamp(held.expiresMs) });
         }
-        this.roundRefusals.push({ machine, wi });
         return refuse(409, 'CORE-409', 'LEASE_HELD', `lease analysis of ${wi} is held by machine ${held.machine}`, {
           machine_id: held.machine,
           request_id: held.requestID,
@@ -308,31 +301,23 @@ export class Hub {
       if (x.method === 'PATCH') {
         const t = this.tickets.get(id);
         if (t === undefined) return env(404, 'CORE-404', 'work item not found');
-        if (this.conflictAlways.has(id)) return env(409, 'CORE-409', 'the ticket changed since it was read');
         if (this.staleOnce === id) {
           this.staleOnce = '';
-          const edit = this.staleEdits.get(id);
-          if (edit !== undefined) edit(t);
-          else t.content = (t.content ?? '').replace('the body before the write', 'owner edited while the task ran');
+          t.content = (t.content ?? '').replace('the body before the write', 'owner edited while the task ran');
           t.updatedAt = this.freshStamp();
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
         const req = JSON.parse(body) as {
-          content?: string; expected_updated_at?: string; lease_fence?: { kind: string; request_id: string; token: string } | null;
+          content?: string; expected_updated_at?: string; bundle_name?: string;
           transition?: { from: string; to: string; note?: string; approve?: boolean } | null;
         };
-        if (req.lease_fence !== undefined && req.lease_fence !== null) {
-          const r = this.roundOf(id);
-          if (r === undefined || r.requestID !== req.lease_fence.request_id || r.token !== req.lease_fence.token) {
-            return json(409, JSON.stringify({ code: 'CORE-409', detail: 'the analysis lease no longer holds ' + id, extra: { reason: 'LEASE_LOST' } }));
-          }
-        }
         if (req.expected_updated_at && req.expected_updated_at !== t.updatedAt) {
           return env(409, 'CORE-409', 'work item changed since it was read (CONTENT_STALE): re-read and write again');
         }
         if (req.transition !== undefined && req.transition !== null && req.transition.from !== t.status) {
           return json(409, JSON.stringify({ code: 'CORE-409', detail: `${id} is ${t.status}, not ${req.transition.from}`, extra: { reason: 'STATUS_CHANGED' } }));
         }
+        if (req.bundle_name !== undefined) t.bundle = req.bundle_name;
         if (req.content !== undefined) {
           t.content = req.content;
           t.updatedAt = this.freshStamp();
@@ -347,7 +332,8 @@ export class Hub {
     }
     if ((m = /^\/api\/v1\/projects\/([^/]+)$/.exec(p))) {
       const name = decodeURIComponent(m[1]!);
-      return json(200, JSON.stringify({ id: 'prj_' + name, name, repos: (this.projectRepos.get(name) ?? []).map((n) => ({ name: n })) }));
+      return json(200, JSON.stringify({ id: 'prj_' + name, name, repos: (this.projectRepos.get(name) ?? []).map((n) => ({ name: n })),
+        settings: this.projectSettings.get(name) ?? {}, settings_rev: 1 }));
     }
     if (p === '/api/v1/memories/search') {
       void query;
@@ -641,8 +627,6 @@ export interface WorldOptions {
   hub?: Hub;
   /** this station's machine on the hub (default: the hub's own client, m_test) */
   machine?: string;
-  /** the analysis rounds' renewal period (default: an hour — tests tick by hand) */
-  roundRenewEveryMs?: number;
   runner?: GateRunner;
   execDisabled?: string;
   /** the project's task candidates (default pi:w72/m) */
@@ -714,8 +698,6 @@ export class World {
     const client = opts.machine === undefined ? this.hub.client : this.hub.clientFor(opts.machine);
     this.face = new AnalysisFace({
       hub: client,
-      roundHub: client,
-      roundRenewEveryMs: opts.roundRenewEveryMs ?? 3_600_000,
       dataDir: this.dataDir,
       root: join(this.dataDir, 'runs'),
       slots: this.slots as unknown as Slots,
@@ -727,7 +709,6 @@ export class World {
         return self.ws;
       },
       laneOf: (project, bundle) => laneOf(self.wf, project === 'proj' ? self.ws : '', bundle),
-      lanesOf: (project) => lanesOf(self.wf, project === 'proj' ? self.ws : ''),
       log: (line) => self.logs.push(line),
     });
     const hooks = this.face.taskHooks();
@@ -765,6 +746,7 @@ export class World {
     if (kind !== 'production') this.face.bindTasks(this.tasks);
     this.router = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
     registerAnalysis(this.router, { face: () => this.face });
+    registerReview(this.router, { face: () => this.face });
   }
 
   /** the face's first load (Go New's analysisQ.load) */
@@ -784,13 +766,6 @@ export class World {
       json = null;
     }
     return { code: res.status, body: text, json };
-  }
-
-  /** Go w72Enqueue. */
-  async enqueue(wi: string): Promise<{ state: string; task_id?: string; detail?: string }> {
-    const r = await this.req('POST', '/analysis/enqueue', JSON.stringify({ work_item_id: wi, project: 'proj' }));
-    if (r.code !== 200) throw new Error(`enqueue ${wi} = ${r.code} ${r.body}`);
-    return r.json;
   }
 
   /** A task token's identity for task id (claims.step = the task id, claims.wi = the work item it serves). */

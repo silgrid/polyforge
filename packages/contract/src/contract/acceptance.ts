@@ -126,3 +126,16 @@ export function acceptanceSection(doc: string): { text: string; found: boolean }
 export function hasAcceptance(content: string): boolean {
   return (acceptanceItems(content, false).ids?.length ?? 0) > 0;
 }
+
+/** Whether one criterion names a command and its expected result, or is marked for a person to check. */
+export function checkableCriterion(line: string): boolean {
+  if (/人工核对/.test(line)) return true;
+  return /\bproof[:：]|证明[:：]/i.test(line) && /\bexpect[:：]|期望[:：]|预期[:：]/i.test(line);
+}
+
+/** AcceptanceProblems: the criteria that are not checkable, one problem each; no criterion at all is one problem. */
+export function acceptanceProblems(content: string): string[] {
+  const { items } = acceptanceCriteria(content);
+  if (items === null) return ['票里没有验收条件'];
+  return items.filter((it) => !checkableCriterion(it.text)).map((it) => `${it.id} 没有写命令和预期（proof: …; expect: …），也没有标「人工核对」`);
+}

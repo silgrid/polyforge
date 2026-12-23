@@ -103,7 +103,6 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
   });
   // a confirm's one PATCH of the work item (its lane bound, ready)
   s.hub('PATCH', '/api/v1/work-items/{wi}', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
-  s.route('POST', '/analysis/enqueue', () => ok({ state: 'scheduled', task_id: 'task_0123456789abcdef' }));
 
   return Object.assign(s as FakeStation, {
     replies: async (next: Record<string, WorkReply> = {}) => { replies = next; },

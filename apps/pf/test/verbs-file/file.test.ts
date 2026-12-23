@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { go, marshal } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
-import { analysisEnqueue, fileShow } from '@polyforge/workitem';
+import { fileShow } from '@polyforge/workitem';
 import { initializeWorkspace } from '@polyforge/workflow';
 import { attrsFromFlags } from '../../src/verbs/file/create.ts';
 import { cannedWI, noIndex, runPf, scratch, startStation, writeDevelopLane, type Seen } from './helpers.ts';
@@ -32,25 +32,22 @@ test('file create --stdin: the advisory and the analysis notice on stderr, the s
     'GET /profiles': noIndex,
     'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm-c', workflows_dir: lanes, jobs: [], queue: {} }) },
     'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI },
-    'POST /analysis/enqueue': { status: 200, body: '{"state":"scheduled","task_id":"task_7"}' },
   });
   try {
     const stdin = '{"project":"polyforge","goal":"ship it","bundle_name":"develop","content":"acceptance: a new e2e scenario"}';
     const r = await runPf(['file', 'create', '--stdin'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { stdin });
     assert.equal(r.code, 0, r.stderr);
-    assert.equal(r.stderr, hint + 'file create: 分析已安排：task_7（daemon 的分析任务；结束后等你确认）\n');
+    assert.equal(r.stderr, hint);
     assert.ok(r.stdout.startsWith('\npf-42 (wi_abc)\n  status:   ready (priority normal)\n'), r.stdout);
-    assert.deepEqual(st.seen.map(route), ['GET /profiles', 'GET /status', 'POST /aihub/api/v1/work-items', 'GET /status', 'POST /analysis/enqueue']);
+    assert.deepEqual(st.seen.map(route), ['GET /profiles', 'GET /status', 'POST /aihub/api/v1/work-items', 'GET /status']);
     const create = st.seen[2]!;
     assert.equal(create.body, '{"project":"polyforge","goal":"ship it","content":"acceptance: a new e2e scenario","bundle_name":"develop"}');
     assert.equal(create.headers['x-pf-profile'], 'default');
-    assert.equal(st.seen[4]!.body, '{"project":"polyforge","work_item_id":"wi_abc"}');
-    // the --json face: stdout is the server's body as is, the notice one JSON line after the human one
+    // the --json face: stdout is the server's body as is
     st.seen.length = 0;
     const j = await runPf(['--json', 'file', 'create', '--stdin'], { ...sc.env, PF_DAEMON_SOCKET: st.socket }, { stdin });
     assert.equal(j.code, 0, j.stderr);
     assert.equal(j.stdout, cannedWI + '\n');
-    assert.ok(j.stderr.endsWith('\n{"analysis":{"state":"scheduled","task_id":"task_7"}}\n'), j.stderr);
   } finally {
     await st.close();
     sc.cleanup();
@@ -184,10 +181,6 @@ test('ops: called with an OpContext alone (the station’s direct call) — the 
     const r = await fileShow(ctx(st.socket), { ref: 'pf#1', deps: false });
     assert.equal(r.wi.toString('utf8'), body);
     assert.equal(r.deps, null);
-    const gone = join(sc.dir, 'gone.sock');
-    assert.deepEqual(await analysisEnqueue(ctx(gone), { wiID: 'wi_1', project: 'polyforge' }), {
-      state: 'failed', taskID: '', detail: `Post "http://daemon/analysis/enqueue": dial unix ${gone}: connect: no such file or directory`,
-    });
   } finally {
     await st.close();
     sc.cleanup();

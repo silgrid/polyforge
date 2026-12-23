@@ -1,6 +1,4 @@
 // Reach (project rule: every new entry states whether a step agent reaches it):
-//   - POST /analysis/enqueue, POST /analysis/redo: the user face only — the guard (E0) refuses a step token and a
-//     task token DAEMON-403 before the handler;
 //   - POST /task/cancel/{id}: the user face only — the guard refuses a step token and a task token;
 //   - GET /task/list, GET /task/show/{id}: any caller (reads);
 //   - GET /task/memories/search, GET /task/memories/{id}: a task token only, scoped to its running task's project;
@@ -12,7 +10,6 @@ import { socket } from '@polyforge/contract';
 import { bindSocket } from '@polyforge/contract/host';
 import type { EngineResponse } from '@polyforge/contract/host';
 import type { Route, RouteRequest, SocketRegistrar } from '@polyforge/contract/host';
-import { analysisEnqueueRoute, analysisRedoRoute } from './analysis_queue.ts';
 import type { AnalysisDeps } from './deps.ts';
 import type { AnalysisFace } from './face.ts';
 import { taskCancelRoute, taskListRoute, taskMemoryRoute, taskSearchRoute, taskShowRoute } from './tasks.ts';
@@ -21,10 +18,6 @@ import { laneAnalysisListRoute, laneAnalysisShowRoute, laneAnalysisStartRoute } 
 export type { AnalysisDeps, AnalysisHub, AnalysisPorts, AnalysisTasks, TaskHooks, TaskManagerBase } from './deps.ts';
 export { AnalysisFace } from './face.ts';
 export { newTaskManager, taskWorkDir, taskErr, type TaskListRow } from './tasks.ts';
-export { answerState, contentOf, analysisEnqueueRoute } from './analysis_queue.ts';
-export { AnalysisRounds, RoundRefused, analysisLeaseKind, analysisRoundsJournalFile, analysisRoundRenewEveryMs, newAnalysisRoundID } from './rounds.ts';
-export type { RoundHub, RoundFence } from './rounds.ts';
-export { applyDecision, decideTicket, readPrepTicket, writeReportedFacts } from './prep.ts';
 export { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';
 export type { LaneAnalysis, LaneAnalysisRequest } from './lane_analysis.ts';
 
@@ -45,10 +38,8 @@ export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
   faceRoute(socket.postTaskCancel, taskCancelRoute),
   faceRoute(socket.getTaskMemoriesSearch, taskSearchRoute),
   faceRoute(socket.getTaskMemoryById, taskMemoryRoute),
-  // the two preparation routes run through the face's shutdown gate (W72)
-  faceRoute(socket.postAnalysisEnqueue, (face, req) => face.serve('/analysis/enqueue', () => analysisEnqueueRoute(face, req))),
-  faceRoute(socket.postAnalysisRedo, (face, req) => face.serve('/analysis/redo', () => analysisRedoRoute(face, req))),
-  faceRoute(socket.postLaneAnalysis, (face, req) => face.serve('/lane-analysis', () => laneAnalysisStartRoute(face, req))),
+  // a write runs through the face's shutdown gate
+  faceRoute(socket.postLaneAnalysis, (face, req) => face.serve(() => laneAnalysisStartRoute(face, req))),
   faceRoute(socket.getLaneAnalysis, laneAnalysisListRoute),
   faceRoute(socket.getLaneAnalysisById, laneAnalysisShowRoute),
 ]);

@@ -41,7 +41,7 @@ function JobDetail({ row, phone, catalogs, renderStep, labels, asks, onAskJump, 
   return <LiveRun hub={row.profile} wi={row.wi ?? ''} project={project} read={read} renderStep={renderStep} labels={labels} catalogs={catalogs}
     phone={phone} asks={asks} onAskJump={onAskJump} useSettings={useSettings} ticketButler={ticketButler}
     takingOver={row.waiting}
-    absent={row.status === 'analyzing' ? '正在分析，还没有开始运行。' : undefined} />;
+/>;
 }
 
 function TaskDetail({ row, catalogs, onOpenTask, labels }: {

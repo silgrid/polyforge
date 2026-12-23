@@ -1,27 +1,25 @@
 // analysis-notice.ts — the preparation rule of a ticket just bound to a lane
 // on a lane that requires no acceptance the draft moves to
 // ready at once — the routed Cell's judgement is injected — and on one that
-// needs it the station's analysis task (or its decision) takes it. A butler
-// cannot read host status; its project station owns the lane facts and the
-// analysis gate, so its ready filing is left as filed. `pf file create` and
+// needs it the draft waits for its review. A butler cannot read host status, so
+// its ready filing is left as filed. `pf file create` and
 // `pf file edit` render what came of it (create.ts); the station's own
 // create (work-items.ts) uses the same rule.
 
 import { wistatus } from '@polyforge/contract/host';
-import { analysisEnqueue, fileToReady, type AnalysisEnqueueResult } from './ops.ts';
+import { fileToReady } from './ops.ts';
 import type { WorkContext } from '../context.ts';
 
 /** What the lane-bound ticket's preparation came to (scheduleAnalysis). */
 export type AnalysisSchedule =
   | { kind: 'none' }
   | { kind: 'readied' }
-  | { kind: 'ready_failed'; error: string }
-  | { kind: 'enqueued'; result: AnalysisEnqueueResult };
+  | { kind: 'ready_failed'; error: string };
 
 /**
  * scheduleAnalysis: the preparation of a ticket just bound to a lane — the
  * no-acceptance lane readies the draft (its failure is reported, the draft
- * stays draft), anything else is left to the analysis task. The judgement
+ * stays draft), anything else is left as it is. The judgement
  * whether the lane requires acceptance is the caller's (the CLI reads the
  * routed Cell's lane); the butler's ready ticket schedules nothing.
  */
@@ -36,7 +34,7 @@ export async function scheduleAnalysis(o: {
   /** whether the lane requires acceptance (read only when a bundle is bound and the caller is not the butler) */
   needsAnalysis: () => Promise<boolean>;
 }): Promise<AnalysisSchedule> {
-  const { ctx, wiID, status, project, bundle, suggest, butler } = o;
+  const { ctx, wiID, status, bundle, suggest, butler } = o;
   if (wiID === '' || (!bundle && !suggest)) return { kind: 'none' };
   if (butler && status === wistatus.StatusReady) return { kind: 'none' };
   if (!butler && bundle && !await o.needsAnalysis()) {
@@ -47,5 +45,5 @@ export async function scheduleAnalysis(o: {
       return { kind: 'ready_failed', error: (err as Error).message };
     }
   }
-  return { kind: 'enqueued', result: await analysisEnqueue(ctx, { wiID, project }) };
+  return { kind: 'none' };
 }

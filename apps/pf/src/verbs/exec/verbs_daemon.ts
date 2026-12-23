@@ -7,7 +7,6 @@ import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';
 import { answer, hubWrapNoBundle, ownerMessageLine, ParkError, type AnswerInput, type AnswerResult } from '@polyforge/execution';
 import { errorReason, reasonErr, submitAcceptanceCheck, submitAnalysisCheck, submitPrecheck, submitReady, submitRefusal, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
 import { requiresAcceptance, laneOf } from '../../shared/lanes.ts';
-import { scheduleAnalysisNotice } from '../file/create.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
@@ -81,9 +80,7 @@ async function bindDefaultWorkflow(cli: CliContext, ctx: OpContext, name: string
     throw defaultWorkflowPatchRefusal(e);
   }
   if (needsAnalysis) {
-    const outcome = await scheduleAnalysisNotice(cli, ctx, { project, goal: wi.goal ?? '', bundle_name: workflow }, wi.id, wistatus.StatusDraft, 'submit');
-    if (outcome === 'scheduled' || outcome === 'queued') throw new Error(`已绑定 ${workflow} 并安排分析，本次没有提交`);
-    throw new Error(`已绑定 ${workflow}，但分析没有安排成功，本次没有提交；可用 pf file analysis redo ${name} 重新安排`);
+    throw new Error(`已绑定 ${workflow}，但票里没有 \`## 分析\`，本次没有提交`);
   }
   return { ...wi, bundle_name: workflow };
 }

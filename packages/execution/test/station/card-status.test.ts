@@ -45,8 +45,8 @@ test('engine, environment and unmapped parks are 出错搁置 with their reason'
 test('returned-to-draft and finished old runs make no card, and the last rows fill from host facts', () => {
   assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' }), undefined);
   assert.equal(state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), { claimed: false }), undefined);
-  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: true }), deriveCardStatus({ analysisRunning: true }),
+  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: true }),
     deriveCardStatus({ aiStatus: 'needs_owner', hasWorkflow: true }), deriveCardStatus({ aiStatus: 'parked' })],
-  [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queued' }, { status: 'analyzing', group: 'running' },
+  [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queued' },
     { status: 'awaiting_analysis', group: 'waiting' }, { status: 'parked', group: 'waiting' }]);
 });

@@ -63,8 +63,6 @@ const DEV29_ROWS = [
   'cell POST /task/cancel/{id}',
   'cell GET /task/memories/search',
   'cell GET /task/memories/{id}',
-  'cell POST /analysis/enqueue',
-  'cell POST /analysis/redo',
 ];
 
 const ADDED_ROWS = [
@@ -81,6 +79,7 @@ const ADDED_ROWS = [
   'cell POST /ops/envs/set',
   'cell POST /ops/envs/credential',
   'cell POST /ops/envs/deploy',
+  'cell POST /ticket/review',
   'cell POST /lane-analysis',
   'cell GET /lane-analysis',
   'cell GET /lane-analysis/{id}',
