@@ -430,7 +430,8 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
           if (otherPaths.length > 0) {
             return fail(await refuseGitlink(env, o.capsuleDir, 'staged gitlink (mode 160000) at ' + otherPaths.join(', '), otherPaths[0]!));
           }
-          await seams.git(env, o.capsuleDir, 'reset', '-q');
+          const unstage = await seams.git(env, o.capsuleDir, '--literal-pathspecs', 'rm', '--cached', '-f', '-q', '--', ...scratchPaths);
+          if (unstage.err) return fail(unstage.err);
           continue;
         }
         if (otherPaths.length > 0) {
@@ -438,10 +439,14 @@ export async function commitPush(signal: AbortSignal | null, o: Opts, message: s
         }
         break;
       }
-      const commitStart = Date.now();
-      const c = await seams.git(env, o.capsuleDir, 'commit', '-m', message);
-      timings.commitMs = Date.now() - commitStart;
-      if (c.err) return fail(c.err);
+      const staged = await seams.git(env, o.capsuleDir, 'status', '--porcelain');
+      if (staged.err) return fail(staged.err);
+      if (staged.out.trim() !== '') {
+        const commitStart = Date.now();
+        const c = await seams.git(env, o.capsuleDir, 'commit', '-m', message);
+        timings.commitMs = Date.now() - commitStart;
+        if (c.err) return fail(c.err);
+      }
     }
     // A clean tree's standing HEAD is the answer too — and it is PUSHED,
     // not presumed.

@@ -5,12 +5,13 @@
 // leave no commit, and the documented cleanup must genuinely unblock the next
 // commitPush.
 
-import { mkBare, mkCapsule, run, setIdentity, tempDir, testOpts, writeDirty } from './helpers.ts';
+import { mkBare, mkCapsule, mustRun, run, setIdentity, tempDir, testOpts, writeDirty } from './helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { PfError } from '@polyforge/kernel';
+import { MaxBlobBytes } from '../../src/gitops/layout.ts';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { commitPush, isLocalGitlink } from '../../src/gitops/index.ts';
 import { refuseGitlink } from '../../src/gitops/gitops.ts';
@@ -161,6 +162,44 @@ test('TestCommitPushSkipsScratchRepoCopies', { timeout: 120_000 }, async (t) => 
   assert.ok(second.err !== null && !second.pushed && isLocalGitlink(second.err), `outside repo must be refused: ${second.err?.message}`);
   assert.ok(second.err!.message.includes('outside') && !second.err!.message.includes('late'), `refusal must name only the outside path: ${second.err!.message}`);
   assert.ok(fs.existsSync(path.join(late, '.git')), 'the excluded scratch repo must stay untouched');
+});
+
+test('TestCommitPushSkipsScratchRepoOnlyChange', { timeout: 120_000 }, async (t) => {
+  setIdentity(t);
+  const { o, bare: barePath } = testOpts(t, 'wi_scratch_only');
+  const bare = mkBare(barePath, true);
+  await mkCapsule(o);
+  writeDirty(o, 'clean.txt', 'one\n');
+  const first = await commitPush(null, o, 'observe: v1');
+  if (first.err || !first.pushed) assert.fail(`initial commitPush: pushed=${first.pushed} err=${first.err?.message}`);
+  const head = first.sha;
+  mkEmbedded(path.join(o.capsuleDir, 'scratch'), 'only');
+  let r = await commitPush(null, o, 'observe: v2');
+  assert.ok(r.err === null && r.pushed && r.sha === head, `committed scratch copy only: pushed=${r.pushed} sha=${r.sha} err=${r.err?.message}`);
+  const empty = path.join(o.capsuleDir, 'scratch', 'empty');
+  fs.mkdirSync(empty, { recursive: true, mode: 0o755 });
+  const ri = run('git', 'init', '-q', '-b', 'main', empty);
+  if (!ri.ok) assert.fail(`git init (empty): ${ri.out}`);
+  r = await commitPush(null, o, 'observe: v3');
+  assert.ok(r.err === null && r.pushed && r.sha === head, `unborn scratch copy only: pushed=${r.pushed} sha=${r.sha} err=${r.err?.message}`);
+  assert.equal(mustRun('git', '--git-dir', o.gitDir, 'rev-parse', 'HEAD').trim(), head, 'HEAD must stay at the first commit');
+  assert.equal(bare.commits(), 1, 'bare repo must still hold only the first commit');
+});
+
+test('TestCommitPushKeepsOversizeFileOutWithScratchCopy', { timeout: 120_000 }, async (t) => {
+  setIdentity(t);
+  const { o, bare: barePath } = testOpts(t, 'wi_scratch_oversize');
+  mkBare(barePath, true);
+  await mkCapsule(o);
+  writeDirty(o, 'big.bin', 'small\n');
+  const first = await commitPush(null, o, 'observe: v1');
+  if (first.err || !first.pushed) assert.fail(`initial commitPush: pushed=${first.pushed} err=${first.err?.message}`);
+  fs.writeFileSync(path.join(o.capsuleDir, 'big.bin'), Buffer.alloc(MaxBlobBytes + 1, 1), { mode: 0o644 });
+  mkEmbedded(path.join(o.capsuleDir, 'scratch'), 'copy');
+  const r = await commitPush(null, o, 'observe: v2');
+  if (r.err || !r.pushed) assert.fail(`commitPush with oversize + scratch copy: pushed=${r.pushed} err=${r.err?.message}`);
+  const tree = mustRun('git', '--git-dir', o.gitDir, 'ls-tree', '-r', '--name-only', r.sha);
+  assert.ok(!tree.includes('big.bin') && !tree.includes('scratch/'), `commit must hold neither the oversize file nor the scratch copy:\n${tree}`);
 });
 
 test('TestIsLocalGitlinkRejectsLookalikes', { timeout: 10_000 }, () => {
