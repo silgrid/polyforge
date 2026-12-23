@@ -343,7 +343,7 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
       <ProjectSettingsTab tab={tab} state={settingsState} canManage={project.canManage && !issue} catalogs={props.harnessCatalogs}
         workspaces={props.workspaces} workspacesRead={props.workspacesRead} profile={data.profile} project={project.name}
         initialWorkflow={workflow}
-        renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
+        renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
         hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={onOpenConnections} />
     </div>}
   </PageBody>;

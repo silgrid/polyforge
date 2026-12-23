@@ -1,6 +1,5 @@
 // carries: packages/ui/src/execution/SettingsButler.tsx, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/settings-aihub.css, packages/ui/src/execution/butler-client.ts, apps/desktop/test/butler-fixture.mjs
-// 设置 › AIHub › 自动运行: a status row per project of the AIHub shown (no switch: the host runs a butler for each mapped
-// project), a restart per row, and the host's handover threshold edited in place.
+// 设置 › AIHub › 自动运行: the host's handover threshold of the ticket butlers, edited in place.
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -29,22 +28,13 @@ async function shot(page: Page, info: TestInfo, name: string) {
 test.use({ viewport: { width: 1280, height: 900 } });
 test.describe.configure({ timeout: 60_000 });
 
-test('a row per project with its state, model, context and last handover; restart and the threshold write to the host', async ({ page }, info) => {
+test('自动运行 holds only the handover threshold, which writes to the host', async ({ page }, info) => {
   const section = await open(page, true);
-  const rows = section.locator('.pf-set-row').filter({ has: page.locator('.pf-butler-line') });
-  await expect(rows).toHaveCount(2);
-  const polyforge = rows.filter({ hasText: 'polyforge' });
-  await expect(polyforge).toContainText('● 在跑');
-  await expect(polyforge).toContainText('claude · claude-opus-5-5 · 上下文 312k / 600k · 最近交接');
-  await expect(polyforge).toContainText('待你确认 2 件');
-  const sandbox = rows.filter({ hasText: 'sandbox' });
-  await expect(sandbox).toContainText('● 没有可用模型：项目的模型链里没有可用的模型');
-  await section.scrollIntoViewIfNeeded();
+  await expect(section.locator('.pf-set-row')).toHaveCount(1);
+  await expect(section.getByRole('button', { name: '重启', exact: true })).toHaveCount(0);
   await shot(page, info, 'settings-butlers');
-  await sandbox.getByRole('button', { name: '重启', exact: true }).click();
-  await expect(sandbox).toContainText('● 启动中');
   const threshold = section.getByRole('textbox', { name: '交接阈值' });
-  const helpId = await section.getByRole('button', { name: '说明：上下文约到这个值（tokens）时，管家交接给新会话。', exact: true }).getAttribute('aria-controls');
+  const helpId = await section.getByRole('button', { name: '说明：上下文约到这个值（tokens）时，票管家交接给新会话。', exact: true }).getAttribute('aria-controls');
   expect(helpId).toBeTruthy();
   expect((await threshold.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId);
   await expect(threshold).toHaveValue('600000');
@@ -54,23 +44,10 @@ test('a row per project with its state, model, context and last handover; restar
   await threshold.fill('800000');
   await threshold.press('Enter');
   await expect(threshold).toHaveValue('800000');
-  await expect.poll(async () => (await (await page.request.get('/__fixture/butler')).json())).toEqual([
-    { action: 'restart', cell: 'default', project: 'sandbox' }, { settings: { handoverThreshold: 800000 } }]);
-});
-
-test('an AIHub whose projects the host maps none of says so', async ({ page }) => {
-  const section = await open(page, { rows: [] });
-  await expect(section.getByText('没有映射的项目')).toBeVisible();
+  await expect.poll(async () => (await (await page.request.get('/__fixture/butler')).json())).toEqual([{ settings: { handoverThreshold: 800000 } }]);
 });
 
 test('a failed read says why', async ({ page }) => {
   const section = await open(page, { refuse: '管家服务未启动。' });
-  await expect(section.getByRole('alert')).toHaveText('无法读取管家：管家服务未启动。');
-});
-
-test('a project whose name has capitals, dots or underscores keeps its row, as the host allows such names', async ({ page }) => {
-  const section = await open(page, { rows: [{ cell: 'default', project: 'Shop_v2.web', state: 'running', generation: 1, pending: [] }] });
-  const row = section.locator('.pf-set-row').filter({ has: page.locator('.pf-butler-line') });
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText('Shop_v2.web');
+  await expect(section.getByRole('alert')).toHaveText('无法读取交接阈值：管家服务未启动。');
 });

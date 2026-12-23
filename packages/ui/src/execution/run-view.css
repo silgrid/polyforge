@@ -2,9 +2,10 @@
 .run-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .run-executor { margin: 0; }
 .run-attention { display: grid; gap: 8px; padding: 12px 14px; border-radius: 10px; background: var(--amber-bg); color: var(--text); }
-.run-attention .run-ask-jumps { margin: 0; }
+.run-answer-note { margin: 0; padding: 0 16px 6px; }
+.run-butler-down { display: grid; gap: 8px; padding: 12px 16px; }
+.run-butler-down p { margin: 0; }
 .run-state-text { margin: 0; color: var(--amber); font-weight: 500; }
-.run-acceptance-rejected { margin: 0; color: var(--red); overflow-wrap: anywhere; }
 .run-view .run-section { margin-top: 0; }
 .run-view h4 { margin: 0 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .run-view :is([aria-label='决定台账'], [aria-label='整票决定']) { margin: 0; padding: 0 0 0 20px; overflow-wrap: anywhere; }
@@ -121,7 +122,7 @@
   .run-view .run-steps { padding: 0 4px 1px; }
   .run-view .run-step-time { flex-basis: 100%; }
   .run-view :is(.run-icon-button, .run-step-open, .run-step-more > summary, .run-running-row, .run-step-popover-close,
-    .run-session-button, .run-step-next > summary, .run-step-setting-row) { min-height: 44px; }
+    .run-session-button, .run-retry button, .butler-ask-options button, .run-step-next > summary, .run-step-setting-row) { min-height: 44px; }
   .run-view .run-icon-button, .run-view .run-step-popover-close { width: 44px; }
   .run-view .run-step-more > summary { padding-inline: 12px; }
   .run-view .run-step-more-body { padding: 2px 12px 12px; }

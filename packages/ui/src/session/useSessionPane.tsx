@@ -169,8 +169,6 @@ export type SessionPanelProps = {
   landmark?: 'main' | 'region';
   /** The root's accessible name. */
   label?: string;
-  /** Shown while the session has no messages, in place of the generic empty note. */
-  emptyNote?: string;
   /** The 「工作空间 · 主机」 place above the composer; the state and 总结 stay without it. */
   showLocation?: boolean;
   /** A turn ended (finished, stopped or failed). */
@@ -205,6 +203,11 @@ export type SessionPanelProps = {
   record?: boolean;
   /** Rendered between the conversation history and the composer (in record mode too); absent leaves no DOM. */
   beforeComposer?: ReactNode;
+  /**
+   * What the composer sends is a formal answer, not a message to the session: words only, given to this instead. A
+   * failure keeps the words in the composer with its reason.
+   */
+  onAnswer?: (text: string) => Promise<void>;
   /** A user message without a requestId is the host's input; folded under this label. Absent keeps every row as written. */
   hostInputLabel?: string;
 };
@@ -216,7 +219,7 @@ export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'comp
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
-  label = '当前会话', showLocation = true, emptyNote, hostInputLabel }: PanelProps) {
+  label = '当前会话', showLocation = true, onAnswer, hostInputLabel }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const workflow = session.kind === 'workflow';
@@ -1261,7 +1264,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     return outbox.onReveal(() => requestAnimationFrame(show));
   }, [outbox, id]);
   const offline = useSyncExternalStore(subscribeConnection, () => connectionSnapshot().down) || retrying || Boolean(streamError);
-  const canCompose = !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
+  // An answer on its way holds back every other send: its ticket may go on before the receipt comes.
+  const [answering, setAnswering] = useState(false);
+  const canCompose = !answering && !record && !unavailable && !session.archived && !loading && !status.awaiting && !attaching && !stopping &&
     !stopPending && !resuming && !sessionOptions.saving;
   const canSubmit = canCompose && !retrying && !streamError;
   // A message can always be sent: what cannot go at once waits in the queue, in order.
@@ -1284,8 +1289,23 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     if (!picker || picker.disabled) toast('现在不能切换模型，请等会话空闲后再试。');
     else picker.click();
   }
+  async function submitAnswer(give: NonNullable<typeof onAnswer>) {
+    if (answering || !draft.trim()) return;
+    if (attaching || attachments.length || references.length) {
+      setError('正式答复只收文字：请先移除附件和记忆引用。');
+      return;
+    }
+    setAnswering(true);
+    setError('');
+    try {
+      await give(draft.trim());
+      updateComposer(current => ({ ...current, draft: current.draft === draft ? '' : current.draft, editing: undefined }));
+    } catch (failure) { setError(errorText(failure)); }
+    finally { setAnswering(false); }
+  }
   /** `command`: a message the palette sends in place of the draft (/compact typed out and chosen with Enter). */
   async function submit(delivery?: DeliveryMode, command?: string) {
+    if (onAnswer && command === undefined) return submitAnswer(onAnswer);
     const body = command ?? draft;
     const attached = attachments.length > 0 || references.length > 0;
     const own = builtinDraft(body, ownCommands);
@@ -1479,6 +1499,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
   async function addAttachments(files: File[]) {
     if (session.archived || !files.length) return;
+    if (onAnswer) {
+      setError('正式答复只收文字，附件没有加入。');
+      return;
+    }
     if (adding.current || attaching) {
       setError('正在添加附件，文件未加入，请稍后再添加。');
       return;
@@ -1662,19 +1686,20 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const actions = <div className="session-send-group">
     <div className="session-actions">
       {/* Only while a turn runs, as pi-web's ChatInput: a steer goes into the turn, a follow-up after it. */}
-      {!session.archived && status.running && !status.awaiting && <>
+      {!session.archived && status.running && !status.awaiting && !onAnswer && <>
         <button type="button" className="session-turn session-steer" title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
         <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
           title={keyed('这一轮结束后发送', followUpKeys)}
           disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
       </>}
-      {needsConfirmation && !session.archived
+      {onAnswer && showStop && stopButton}
+      {needsConfirmation && !session.archived && !onAnswer
         ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
-        : showStop ? stopButton
+        : showStop && !onAnswer ? stopButton
         : !session.archived && <button type="submit" className="primary session-command session-send" aria-label="发送"
-          title={keyed('发送', sendShortcut)}
-          aria-keyshortcuts={sendKeys} disabled={!canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
+          title={keyed(onAnswer ? '发送正式答复' : '发送', sendShortcut)} aria-keyshortcuts={sendKeys}
+          disabled={onAnswer ? answering || !draft.trim() : !canSend || !hasDraft || noModels || switching}><SessionIcon name="send" /></button>}
       {!session.archived && !showStop && !needsConfirmation && (paused || resumeFailed) && <button type="button"
         className="session-plain session-resume" title="重新连接运行时并回到空闲"
         disabled={loading || retrying || resuming || sending || status.awaiting || sessionOptions.saving}
@@ -1686,10 +1711,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   // One value for every user row's 「从此处编辑」 and 「新会话」 (SessionMessage.tsx MessageLocks).
   // The host refuses an edit while background work runs (its stop would end that work): the button says so beforehand.
   const backgroundWork = tasks.length > 0;
-  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork,
+  const answers = Boolean(onAnswer);
+  const messageLocks = useMemo(() => ({ edit: actionsLocked || Boolean(pending) || backgroundWork || answers,
     fork: !canFork || forkPhase === 'submitting' || Boolean(fork),
-    ...(backgroundWork && { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }) }),
-  [canFork, forkPhase, actionsLocked, pending, fork, backgroundWork]);
+    ...(backgroundWork ? { editWhy: '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。' }
+      : answers && { editWhy: '这张票在等你答复，先答复再编辑。' }) }),
+  [answers, canFork, forkPhase, actionsLocked, pending, fork, backgroundWork]);
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
@@ -1716,7 +1743,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     event.preventDefault();
     if (event.repeat) return;
     void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
-  }} placeholder={status.running && !status.awaiting
+  }} placeholder={onAnswer ? '输入答复…' : status.running && !status.awaiting
     // Short enough for one line beside 引导, 排队 and 停止 on a 360 px phone (owner 2026-12-03).
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
     // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle. A phone's box (360–412 px) shows
@@ -1808,7 +1835,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
 
 
-  return { transport, session, location, label, emptyNote, hostInputLabel, id, key, cached, history, readFailure, live, arrivals, reply, activity,
+  return { transport, session, location, label, hostInputLabel, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, savePosition, followReply, runtimeModel,

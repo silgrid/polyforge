@@ -60,7 +60,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             : loading ? null
             : !messages.length && !streamed && (history.tools.length || history.hasMore
               ? <p className="history-note">暂无文本消息</p>
-              : <p className="session-empty-note">{state.emptyNote ?? '开启一段新对话。'}</p>)}
+              : <p className="session-empty-note">开启一段新对话。</p>)}
           <AgentDetailContext.Provider value={state.record ? undefined : openAgent}>
           <WorktreeActionsContext.Provider value={state.record ? undefined : worktreeActions}>
           <MessageLocks.Provider value={messageLocks}>

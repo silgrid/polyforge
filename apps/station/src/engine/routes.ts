@@ -81,8 +81,6 @@ function mail(call: Call): MailContext {
   return { kind: who.kind as 'step' | 'butler', address: party.address, scope, principal: party.principal, session: who.claims.session,
     ...(party.wi && { wi: party.wi }) };
 }
-/** A work item id from the id or slug a letter names, when this host has its run. */
-const ticketID = (c: Connection, ref: string | undefined) => ref && (c.guard.list().find(run => run.lane.slug === ref)?.wi ?? ref);
 function hubUserId(value: string): string | undefined {
   const parsed = parseAddress(value);
   if (parsed?.kind === 'user') return parsed.domain === 'aihub' ? parsed.id : undefined;
@@ -110,11 +108,14 @@ export const executionRoutes = [
       throw new PfError('AUTH-403', 'Wrong sender');
     }
     const claims = call.req.identity.kind === 'user' ? undefined : call.req.identity.claims;
-    const about = ticketID(call.c, (call.body as Content).ref?.wi ?? claims?.wi);
+    const named = (call.body as Content).ref?.wi ?? claims?.wi;
+    // A letter names its ticket by id or slug.
+    const run = named ? call.c.guard.list().find(row => row.wi === named || row.lane.slug === named) : undefined;
+    const about = run?.wi ?? named;
     const content: Content = { ...call.body as Content, ...(about && { ref: { ...(call.body as Content).ref, wi: about } }) };
     if (ctx.kind === 'step' || ctx.kind === 'butler') {
       const { address, box, scope } = formalBox(call, ctx);
-      if (ctx.kind === 'butler' && ctx.session && to === 'butler') {
+      if (ctx.kind === 'butler' && ctx.session && (to === 'butler' || to === butlerAddress(scope))) {
         // From its session: another ticket's butler answers that session, not the address all butlers share.
         const { id } = await call.services.mailbox.local({ kind: 'butler', address: `session:${ctx.session}`, generation: claims!.spawnN }).send({
           to: butlerAddress(scope), text: content.text, ref: content.ref, scope });
@@ -124,6 +125,8 @@ export const executionRoutes = [
     }
     let target = to;
     if (to === 'butler') {
+      // The ticket a person or a session names says which project's butler, whatever project they write from.
+      if (run && call.c.projects.rows.has(run.lane.project)) ctx.scope = { hub: call.c.hub, project: run.lane.project };
       if (!ctx.scope) throw bad('Expected a mapped project');
       target = butlerAddress(ctx.scope);
     }

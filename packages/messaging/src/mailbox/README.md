@@ -57,7 +57,8 @@ ordinary mail (`formal` replays owner answers before the brief); continuation ma
 prefaced by the station's delivery layer, not stored in the message. `pending(addresses?)`
 lists undelivered mail, `failPending(address, reason, only)` fails only the matching
 pending letters when a wake fails (outsider owner mail stays queued), and
-`expireTicket(scope, wi, reason)` runs when the ticket reaches a terminal status: it
+`expireTicket(scope, wi, reason)` runs when the ticket reaches a terminal status, or this
+host turns out not to hold it any more: it
 fails the pending mail of that ticket's fixed members, of its butler's session and of
 the logical butler box where the letter names the ticket, and marks its unanswered
 owner questions read. Other tickets stay untouched.
@@ -141,7 +142,8 @@ with a system notice that never triggers another failure notification.
 
 `local.reply(id, {text, inputId?})` looks up the original message's concrete
 sender instance and source dispatch, rejects missing or stale targets, and
-creates a fresh id for each ordinary reply unless the same input id is retried;
+creates a fresh id for each ordinary reply unless the same input id is retried; a reply
+to a ticket butler's replaced session goes to that ticket's present butler;
 formal owner questions keep their one-reply `ack` path, and a consumed card
 refuses a different reply. Only the original sender or recipient may query
 status. Cross-machine business delivery and replay stay on the project group and

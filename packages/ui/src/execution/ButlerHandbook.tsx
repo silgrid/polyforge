@@ -6,18 +6,17 @@ import { Button, Dialog } from '@polyforge/ui/kit/components';
 
 type Part = HandbookPart;
 const labels: Record<Part, string> = {
-  memory: '项目手册 · 项目管家', ticketMemory: '项目手册 · 票管家',
-  common: '通用手册', project: '项目管家手册', ticket: '票管家手册' };
-const parts: readonly Part[] = ['memory', 'ticketMemory', 'common', 'project', 'ticket'];
-const isProjectBook = (part: Part): part is 'memory' | 'ticketMemory' => part === 'memory' || part === 'ticketMemory';
+  ticketMemory: '项目手册 · 票管家', common: '通用手册', ticket: '票管家手册' };
+const parts: readonly Part[] = ['ticketMemory', 'common', 'ticket'];
+const isProjectBook = (part: Part): part is 'ticketMemory' => part === 'ticketMemory';
 
 /**
- * 「手册」 of one project's butlers: each role's own project book (kept in AIHub, shared by the project's members) and
- * this host's copy of the three shipped parts, each of which can go back to its shipped one. The butlers reload them at
- * their next process start.
+ * 「手册」 of one project's ticket butlers: the project's own book (kept in AIHub, shared by its members) and this
+ * host's copy of the two shipped parts, each of which can go back to its shipped one. A ticket butler reads them when
+ * its process starts.
  */
 export function ButlerHandbook({ cell, project, onClose }: { cell: string; project: string; onClose: () => void }) {
-  const [part, setPart] = useState<Part>('memory');
+  const [part, setPart] = useState<Part>('ticketMemory');
   const [read, setRead] = useState<{ value?: Handbook; error?: string }>();
   const [drafts, setDrafts] = useState<Partial<Record<Part, string>>>({});
   const [state, setState] = useState<{ busy?: true; note?: string; error?: string }>({});

@@ -40,9 +40,8 @@ const ticket = (wi = 'wi_run473', project = 'polyforge') => ({
   wi, cell: 'default', project, state: 'running', generation: 1, sessionId: 'ticket-butler-473', harness: 'claude', cwd: '/fixture/work',
 });
 const rowsWith = (pending: unknown[] = [], withTicket = true) => [
-  { cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-polyforge', harness: 'claude', generation: 1,
-    messages: ['项目管家已就绪'], pending, ...(withTicket ? { ticket: ticket() } : {}) },
-  { cell: 'default', project: 'sandbox', state: 'no-model', reason: '项目的模型链里没有可用的模型', generation: 0, pending: [] },
+  { cell: 'default', project: 'polyforge', pending, ...(withTicket ? { ticket: ticket() } : {}) },
+  { cell: 'default', project: 'sandbox', pending: [] },
 ];
 type LedgerRow = { seq: number; at: string; change: Record<string, unknown> };
 const defaultRun = (): { run: Record<string, unknown>; ledger: LedgerRow[]; hub: string; project: string } => ({
@@ -324,33 +323,30 @@ test('票管家输入框: 没有票管家会话时写明尚未开始且无输入
   await expect(detail.locator('.run-running-row')).toContainText('正在运行的步骤 发布');
 });
 
-test('上下文用量: 未上报时三种嵌入会话都可见「用量未报告」', async ({ page }) => {
+test('上下文用量: 未上报时两种嵌入会话都可见「用量未报告」', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
   const detail = await openFlyout(page);
-  const project = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
   const butler = ticketButler(page);
-  await expect(project.getByText('用量未报告')).toBeVisible();
   await expect(butler.getByText('用量未报告')).toBeVisible();
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const record = page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录', exact: true });
   await expect(record.getByText('用量未报告')).toBeVisible();
 });
 
-test('上下文用量: 三种嵌入会话上报 1,200 / 100,000 时显示 1.2%', async ({ page }) => {
+test('上下文用量: 两种嵌入会话上报 1,200 / 100,000 时显示 1.2%', async ({ page }) => {
   const usage = { usedTokens: 1200, contextWindow: 100000 };
   await routeWorkItem(page);
   await resetHost(page, { rows: rowsWith(), usage: {
-    'butler-polyforge': usage, 'ticket-butler-473': usage, 'step-review': usage,
+    'ticket-butler-473': usage, 'step-review': usage,
   } });
   await connect(page);
   const detail = await openFlyout(page);
-  const project = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
   const butler = ticketButler(page);
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const record = page.locator('.run-step-popover:visible').getByRole('region', { name: '步骤记录', exact: true });
-  for (const meter of [project.locator('.session-context-meter'), butler.locator('.session-composer .session-context-meter'), record.locator('.session-context-meter')]) {
+  for (const meter of [butler.locator('.session-composer .session-context-meter'), record.locator('.session-context-meter')]) {
     await expect(meter).toContainText('1.2%');
     await expect(meter).toContainText('1,200 / 100,000');
   }
@@ -374,7 +370,6 @@ const pendingAsk = [{ id: 'q473', at: new Date().toISOString(), slug: 'polyforge
 
 async function preserved(detail: Locator, page: Page, openWorkItem = true) {
   const selected = detail.getByRole('region', { name: '选中步骤' });
-  await expect(detail.getByRole('button', { name: '待你确认 · 去管家处回答' })).toBeVisible();
   await expect(selected.getByRole('list', { name: '整票决定' })).toContainText('送验');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('缺证据');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('report.txt');
@@ -402,15 +397,12 @@ async function preserved(detail: Locator, page: Page, openWorkItem = true) {
   await expect(detail.getByRole('button', { name: /查看 .* 会话/ })).toHaveCount(0);
 }
 
-test('保留的信息: 运行面板显示待你确认跳转、整票决定、时间预算与历次会话', async ({ page }) => {
+test('保留的信息: 运行面板显示整票决定、时间预算与历次会话', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page, { rows: rowsWith(pendingAsk), runs: { wi_run473: rejectedRun() } });
   await connect(page);
   const detail = await openFlyout(page);
   await preserved(detail, page);
-  await detail.getByRole('button', { name: '待你确认 · 去管家处回答' }).click();
-  await expect(flyout(page)).toHaveCount(0);
-  await expect(pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认/ })).toBeFocused();
 });
 
 test('保留的信息: 工单页与运行面板共用同一运行视图并保留全部信息', async ({ page }) => {
@@ -419,12 +411,9 @@ test('保留的信息: 工单页与运行面板共用同一运行视图并保留
   await connect(page);
   const detail = await openWorkItem(page);
   await preserved(detail, page, false);
-  await detail.getByRole('button', { name: '待你确认 · 去管家处回答' }).click();
-  await expect(pane(page)).toBeVisible();
-  await expect(pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认/ })).toBeFocused();
 });
 
-test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后换成一张正常卡片并可打开工单', async ({ page }) => {
+test('接手中的卡片: 依次显示正在开跑和排队中，开跑后换成一张正常卡片并可打开工单', async ({ page }) => {
   type Card = { key: string; wi: string; profile: string; workspace: string; project: string; slug: string;
     status: string; group: string; waiting?: 'taking' | 'waiting'; goal: string; step?: string };
   const submitted = (marker: 'taking' | 'waiting'): Card[] => [{
@@ -444,11 +433,11 @@ test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后
   const card = pane(page).getByRole('button', { name: /^polyforge#477/ });
   const refresh = pane(page).getByRole('button', { name: '刷新运行态' });
   await expect(card).toHaveCount(1);
-  await expect(card).toContainText('管家正在接手');
+  await expect(card).toContainText('正在开跑');
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-cards.png` });
   await card.click();
   let detail = flyout(page);
-  await expect(detail.getByText('管家正在接手', { exact: true })).toBeVisible();
+  await expect(detail.getByText('正在开跑', { exact: true })).toBeVisible();
   await expect(detail.getByRole('alert')).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-flyout.png` });
@@ -471,12 +460,12 @@ test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后
   await expect(card).toHaveCount(1);
   await expect(card).toContainText('运行中');
   await expect(card).toContainText('审查');
-  await expect(card).not.toContainText('管家正在接手');
+  await expect(card).not.toContainText('正在开跑');
   await expect(card).not.toContainText('排队中，等空位');
   await expect(pane(page).getByRole('button', { name: /^polyforge#477/ })).toHaveCount(1);
 });
 
-test('接手中的票在共享运行视图里写管家正在接手或排队中，并可打开工单', async ({ page }) => {
+test('接手中的票在共享运行视图里写正在开跑或排队中，并可打开工单', async ({ page }) => {
   const cards = [
     { key: 'wi:default:wi_take', wi: 'wi_take', slug: 'polyforge#474', profile: 'default', workspace: '/fixture/work',
       project: 'polyforge', status: 'queued', group: 'queued', waiting: 'taking', goal: '接手票' },
@@ -490,7 +479,7 @@ test('接手中的票在共享运行视图里写管家正在接手或排队中�
   await openPane(page);
   await pane(page).getByRole('button', { name: /^polyforge#474/ }).click();
   let detail = flyout(page);
-  await expect(detail.getByText('管家正在接手', { exact: true })).toBeVisible();
+  await expect(detail.getByText('正在开跑', { exact: true })).toBeVisible();
   await expect(detail.getByRole('alert')).toHaveCount(0);
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
   await pane(page).getByRole('button', { name: /^polyforge#476/ }).click();
@@ -500,8 +489,7 @@ test('接手中的票在共享运行视图里写管家正在接手或排队中�
 });
 
 
-const bodyRow = (ticketRow?: unknown, ended?: unknown[]) => ({ rows: [{ cell: 'default', project: 'polyforge', state: 'running',
-  sessionId: 'butler-polyforge', harness: 'claude', generation: 1, pending: [],
+const bodyRow = (ticketRow?: unknown, ended?: unknown[]) => ({ rows: [{ cell: 'default', project: 'polyforge', pending: [],
   ...(ticketRow ? { ticket: ticketRow } : {}), ...(ended ? { ended } : {}) }], handoverThreshold: 600000 });
 
 test('票管家会话在开始时出现，票结束后转为只读归档', async ({ page }) => {

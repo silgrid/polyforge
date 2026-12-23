@@ -268,6 +268,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       text: remoteUser ? `自动回投失败：${message.to} 不可用` : `Delivery failed for ${message.id}: ${reason}`,
       at: new Date().toISOString(), read: false, status: 'delivered', source: 'system', notice: true,
       ...(project && { hub: project.hub, project: project.project, scope: project }),
+      ...(ticketOf(message) && { workItem: ticketOf(message) }),
     };
     if (store.put(notice)) {
       bus.publish(`mailbox/${notice.to}`, 'msg.received', notice);
@@ -590,6 +591,14 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const rawStorage = mailStorageAddress(String(rawTarget));
     if (!rawStorage) throw new PfError('CORE-409', 'Reply target is not a local mailbox.');
     const targetStorage = targetKey(rawStorage);
+    await validateReply?.({ actor: actorAddress, original, target: targetStorage });
+    const ticket = butlerTicketOf(targetStorage);
+    if (ticket && original.hub !== undefined && original.project !== undefined) {
+      const scope = { hub: original.hub, project: original.project };
+      const present = resolveButler?.(scope, ticket) ?? butlerAddress(scope);
+      // A replaced butler session: the reply goes to the ticket's butler as it is now.
+      if (present !== targetStorage) return { original, target: present, ticket };
+    }
     let targetDispatch: MailDispatch | undefined;
     let targetGeneration: number | undefined;
     const stepOrigin = isStepAddress(targetStorage);
@@ -612,7 +621,6 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
         }
       }
     }
-    await validateReply?.({ actor: actorAddress, original, target: targetStorage });
     return { original, target: targetStorage, targetDispatch, targetGeneration };
   }
 
@@ -643,12 +651,14 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       if (routed && localMachines(input.cell).includes(routed.machine)) input = { ...input, to: routed.dest };
     }
     let targetFixed: ReturnType<typeof memberOf>;
+    let moved: string | undefined;
     if (input.replyTo !== undefined) {
       const reply = await prepareReply(actor.address, input.replyTo);
       original = reply.original;
       target = reply.target;
       targetDispatch = reply.targetDispatch;
       targetGeneration = reply.targetGeneration;
+      moved = reply.ticket;
       if (input.to !== undefined && targetKey(targetAddress(input.to)) !== target) {
         throw new PfError('CORE-409', 'Reply target must be the original sender.');
       }
@@ -669,7 +679,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       target = targetKey(fixedStorage);
     }
     const toButlerBox = target.startsWith('butler:');
-    const workItem = targetFixed?.kind === 'butler' ? targetFixed.wi
+    const workItem = moved !== undefined ? moved : targetFixed?.kind === 'butler' ? targetFixed.wi
       : toButlerBox ? input.ref?.wi ?? input.workItem ?? original?.workItem
       : input.workItem ?? input.ref?.wi ?? original?.workItem;
     if (toButlerBox) {
@@ -688,7 +698,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const targetSession = dispatchId(target);
     const freshDispatch = input.toDispatch ?? (targetSession ? dispatchOf?.(targetSession) : undefined);
     const stepSender = isStepAddress(target);
-    const bound = input.replyTo !== undefined && !toButlerBox;
+    const bound = input.replyTo !== undefined && !toButlerBox && !moved;
     const toDispatch = bound ? targetDispatch : stepSender ? undefined : freshDispatch;
     const toGeneration = bound ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
     const msg: Message = {
