@@ -345,6 +345,32 @@ test('blocked work is reminded once per uninterrupted wait, preserving the wait 
   assert.equal(x.turns.length, 1);
 });
 
+test('the half-hour reminder names auto_run is off and keeps capability reasons for claimable tickets', async t => {
+  const x = setup(t);
+  x.set(row('idle'), row('gpu', '', ['gpu']));
+  const b = await x.start();
+  await tick(t, 31 * 60_000);
+  await tick(t);
+  const held = x.turns.flatMap(turn => turn.events).filter(event => event.kind === 'wi.held');
+  assert.deepEqual(held.map(event => [event.wi, (event.data as { reason: string }).reason]).sort(),
+    [['gpu', 'this host lacks the capabilities gpu'], ['idle', 'auto_run is off']]);
+  await b.refresh();
+  await tick(t);
+  assert.equal(x.turns.flatMap(turn => turn.events).filter(event => event.kind === 'wi.held').length, 2);
+});
+
+test('the half-hour reminder says a claimable ticket has not started when auto_run is on', async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  x.set(row('idle'));
+  await x.start();
+  await tick(t, 31 * 60_000);
+  await tick(t);
+  const held = x.turns.flatMap(turn => turn.events).filter(event => event.kind === 'wi.held');
+  assert.equal(held.length, 1);
+  assert.equal((held[0]!.data as { reason: string }).reason, 'the ticket has not started yet');
+});
+
 test('only the primary files ready at threshold, respecting lane periods and stable count or UTC keys', async t => {
   const x = setup(t);
   let primary = 'other', count = 2;

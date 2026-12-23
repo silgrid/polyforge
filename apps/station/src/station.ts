@@ -1001,7 +1001,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (previewOf || handler === proxy) {
       const reason = previewOf ? previewOriginRefusal(req, origin, previewOf, path.startsWith('/frame/')) : previewRefusal(req, origin);
       const denial = reason ?? (allowed ? undefined : 401);
-      if (denial) return previewOf && isFilesPath(path) ? www.refusePage(res, denial, previewOf) : preview.refusePage(res, denial);
+      if (denial) return previewOf && isFilesPath(path) ? www.refusePage(res, denial, previewOf) : preview.refusePage(res, denial, previewOf);
     } else if (!allowed) {
       if (!token) throw refused(401, loginRequired, { accepted: false });
       if (path === '/api/devices/pairing') throw refused(403, '只有用主机密钥登录的页面能添加手机。', { code: 'pairing-needs-host-key' });

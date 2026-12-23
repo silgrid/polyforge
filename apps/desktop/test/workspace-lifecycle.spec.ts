@@ -63,6 +63,8 @@ test('workspaces register an existing host path and only deregister its real pat
   const go = add.getByRole('button', { name: '转到', exact: true });
   const currentFix = add.getByRole('option').filter({ has: page.locator('.workspace-add-dir-name', { hasText: /^\.$/ }) })
     .getByRole('button', { name: '固定', exact: true });
+  // The initial directory read fills the path bar when it arrives; wait for its rows before typing a path.
+  await expect(currentFix).toBeVisible();
   // A browser navigates by the path bar instead of the Mac app's old SFTP folder browser.
   await expect(add.getByRole('button', { name: '浏览主机文件夹…' })).toHaveCount(0);
   await input.fill('relative/dir');
@@ -93,6 +95,7 @@ test('workspaces register an existing host path and only deregister its real pat
   await expect(group(page, path)).toHaveCount(0);
   await expect(workspaceList(page).getByRole('button', { name: /未登记的映射/ })).toHaveCount(0);
   await workspaceList(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await expect(currentFix).toBeVisible();
   await input.fill(path);
   await go.click();
   await expect(input).toHaveValue(path);
