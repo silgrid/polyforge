@@ -57,8 +57,8 @@ function TaskDetail({ row, catalogs, onOpenTask, labels }: {
 }
 
 /**
- * The detail of a queued ticket or a background task, beside the 运行态
- * panel on its left (a desktop) or over the whole screen (a phone). Not modal: the panel stays usable; Esc or 关闭 closes it.
+ * The detail of a queued ticket or a background task, beside the 运行态 panel on its left (a desktop) or over the whole
+ * screen (a phone). Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
 export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
   row: CardRow; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
