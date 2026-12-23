@@ -2,8 +2,8 @@
 
 package test
 
-// pf27_pre_submit_analysis_skill_contract_test.go: a text contract
-// (polyforge#635). A ticket's plan is reviewed by the session that talked
+// pf27_pre_submit_analysis_skill_contract_test.go: a text contract.
+// A ticket's plan is reviewed by the session that talked
 // it through: ticket-talk owns the steps and the reviewer's checklist,
 // verbs/submit.md the machine checks of `pf file review` and the `## 分析`
 // format, and every other page names the verb and points there. No page
