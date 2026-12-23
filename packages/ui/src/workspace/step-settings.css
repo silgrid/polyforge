@@ -1,11 +1,8 @@
-/* 「步骤设置」: the per-step table of the run detail and the 工单 page's merged step view (StepSettings.tsx, ui/workspace). */
-.run-table-wrap { overflow-x: auto; }
-.run-steps-table { width: 100%; border-collapse: collapse; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.run-steps-table th, .run-steps-table td { padding: 4px 6px 4px 0; border-top: 1px solid var(--line); text-align: start; vertical-align: top; }
-.run-steps-table thead th { border-top: 0; color: var(--muted); font-weight: normal; }
-.run-steps-table tbody th { font-weight: var(--pf-ui-medium, 500); white-space: nowrap; }
+/* 「步骤设置」: one step of the run detail and the 工单 page's merged step view (StepSettings.tsx, ui/workspace). */
+.run-step-settings { display: grid; gap: 4px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.run-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.run-step-skip { display: inline-flex; align-items: center; gap: 4px; }
 .run-step-live { color: var(--blue); }
-.run-chain { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.run-chain > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.run-chain small { color: var(--muted); }
+.run-step-models { display: grid; gap: 4px; min-width: 0; }
+.run-step-models > small { color: var(--muted); }
 .run-chain-text { margin: 0; padding-inline-start: 2em; overflow-wrap: anywhere; }

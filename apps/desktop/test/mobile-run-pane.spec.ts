@@ -67,17 +67,21 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   expect(Math.abs(full.y - box.y)).toBeLessThanOrEqual(1);
   expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
   await expect(detail.getByRole('img', { name: /主路径与返工/ })).toBeVisible();
-  const table = detail.getByRole('region', { name: '步骤设置' });
-  const review = table.locator('tr[data-step="review"]');
-  await expect(review.getByRole('button', { name: '选择模型' })).toBeDisabled();
+  const settings = detail.getByRole('region', { name: '步骤设置' });
+  await expect(settings.getByRole('table')).toHaveCount(0);
+  const review = settings.locator('[data-step="review"]');
+  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
+  await expect(review).toContainText('Opus 5.5');
+  await expect(review).toContainText('思考 高');
   const models = review.getByRole('list', { name: '下次派发' }).getByRole('listitem');
   await expect.soft(models).toHaveText(['Opus 5.5 · Claude Code · 思考 高', 'GLM 5.3 · zai · 思考 中'], { timeout: 1500 });
   if (await models.count() === 2) {
     const [first, second] = await Promise.all([models.first().boundingBox(), models.last().boundingBox()]);
     expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
   }
-  await expect(table.getByRole('checkbox', { name: '跳过 验证' })).toBeDisabled();
-  await expect(table.getByRole('button', { name: '＋回退模型' })).toHaveCount(0);
+  const skip = review.getByRole('checkbox', { name: '跳过 审查' });
+  await expect(skip).toBeDisabled();
+  await expect(skip).toHaveAttribute('title', '此步骤不可跳过');
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-detail.png` });
   else await page.screenshot({ path: info.outputPath('phone-detail.png') });
   await detail.getByRole('button', { name: '关闭运行详情' }).click();

@@ -106,7 +106,7 @@ async function mock(page: Page, options: {
   job?: boolean; unbound?: boolean; longDetail?: boolean;
   /** The session's workspace also maps `longProject`, which holds one work item with a long title (`longRow`). */
   long?: boolean;
-  overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; refuseRegister?: boolean; pane?: boolean;
+  overrideRefusal?: string; create?: 'ok' | 'refused' | 'unknown' | 'garbled'; refuseRegister?: boolean; pane?: boolean; currentStep?: string;
   /** Each create waits for the next gate (in order) before the host answers. */
   createGates?: Promise<void>[];
   /** Project settings per `profile.project`; `settingsError` fails named pairs; `settingsGates` holds responses. */
@@ -334,7 +334,7 @@ async function mock(page: Page, options: {
     if (pathname === '/api/harnesses') return send({ harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'missing' }] });
     if (options.job || options.pane || options.ownerAsk) {
       if (pathname === '/api/polyforge/cards') return send({ pfPresent: true, cards: [{
-        job: { wi: 'wi_286', slug: 'polyforge#286', profile: 'public', status: 'running' }, currentStep: 'review',
+        job: { wi: 'wi_286', slug: 'polyforge#286', profile: 'public', status: 'running' }, currentStep: options.currentStep ?? 'review',
         goal: items[0].goal, model: 'claude:claude-opus-5-5:high',
       }] });
     }
@@ -498,7 +498,7 @@ test('实际工单页的步骤设置读取 Antigravity 目录并保存下次派�
   await openRunningItem(page);
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
   const settings = execution.getByRole('region', { name: '步骤设置', exact: true });
-  const review = settings.locator('tr[data-step="review"]');
+  const review = settings.locator('[data-step="review"]');
   await expect(review).toBeVisible();
   await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Antigravity', exact: true }).click();
@@ -526,10 +526,11 @@ test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) 
   await mock(page);
   await openRunningItem(page);
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
-  const review = execution.getByRole('region', { name: '步骤设置', exact: true }).locator('tr[data-step="review"]');
+  const review = execution.getByRole('region', { name: '步骤设置', exact: true }).locator('[data-step="review"]');
   await expect(review).toBeVisible();
-  await expect(review.getByRole('button', { name: '选择 Harness', exact: true })).toBeDisabled();
-  await expect(review.getByRole('button', { name: '选择模型', exact: true })).toBeDisabled();
+  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
+  await expect(review).toContainText('未在已配置的模型中');
+  await expect(review).toContainText('思考 高');
   await context.close();
 });
 
@@ -581,7 +582,7 @@ test('运行态页的步骤设置也列出 Antigravity 目录与模型选项', a
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   const settings = page.getByRole('dialog', { name: '运行详情 polyforge#286' }).getByRole('region', { name: '步骤设置' });
-  const review = settings.locator('tr[data-step="review"]');
+  const review = settings.locator('[data-step="review"]');
   await expect(review).toBeVisible();
   await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await expect(page.getByRole('option', { name: 'Antigravity', exact: true })).toBeVisible();
@@ -1359,10 +1360,10 @@ test('运行态的票卡：编号、当前步骤与目标；点开详情读派�
   const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#286' });
   await expect(flyout.getByRole('heading', { name: /新 App 首期架构与最小闭环/ })).toBeVisible();
   await expect(flyout).toContainText('当前步骤审查');
-  const table = flyout.getByRole('region', { name: '步骤设置' }).getByRole('table');
-  await expect(table.locator('tbody tr')).toHaveCount(workflow.length);
-  await expect(table.locator('tr[data-step="review"]')).toHaveAttribute('aria-current', 'step');
-  await expect(table.locator('tr[data-step="build"]')).toContainText('build 已完成且不会再次派发');
+  const settings = flyout.getByRole('region', { name: '步骤设置' });
+  await expect(settings.getByRole('table')).toHaveCount(0);
+  await expect(settings.locator('[data-step]')).toHaveCount(1);
+  await expect(settings.locator('[data-step="review"]')).toHaveAttribute('aria-current', 'step');
   await page.screenshot({ path: testInfo.outputPath('client-running-job-pane.png') });
   await flyout.getByRole('button', { name: '打开工单' }).click();
   await expect(detail(page).getByRole('heading', { name: '#286 新 App 首期架构与最小闭环' })).toBeVisible();
@@ -1446,15 +1447,15 @@ test('运行态打开时读一次；可见且有运行中的工单或任务时�
 });
 
 test('运行详情的步骤设置经主机连接读写', async ({ page }) => {
-  const { overrides } = await mock(page, { pane: true });
+  const { overrides } = await mock(page, { pane: true, currentStep: 'merge' });
   await page.goto(url + '?pane=1');
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   const settings = page.getByRole('dialog', { name: '运行详情 polyforge#286' }).getByRole('region', { name: '步骤设置' });
-  await expect(settings.locator('tr[data-step="merge"]')).toBeVisible();
+  await expect(settings.locator('[data-step="merge"]')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('client-running-job-dispatch.png') });
   await settings.getByRole('checkbox', { name: '跳过 合并', exact: true }).check();
-  await expect(settings.locator('tr[data-step="merge"]').getByRole('status')).toHaveText('已设为跳过');
+  await expect(settings.locator('[data-step="merge"]').getByRole('status')).toHaveText('已设为跳过');
   expect(overrides).toEqual([{ wi: 'wi_286', profile: 'public', step: 'merge', action: 'skip' }]);
 });
 

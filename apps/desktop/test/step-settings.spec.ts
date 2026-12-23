@@ -1,0 +1,248 @@
+// carries: packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workspace/step-settings.css, packages/ui/src/workspace/index.ts, packages/ui/src/kit/model-chain.tsx, packages/ui/src/kit/model-controls.tsx
+// 步骤设置 in isolation: one step at a time, read-only surfaces as text, refused writes stay under the row,
+// step changes drop drafts and adding models has no four-row cap.
+import { expect, test, type Page } from '@playwright/test';
+import { buildSync } from 'esbuild';
+
+const bundle = (code: string) => buildSync({
+  write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
+  stdin: {
+    loader: 'tsx', resolveDir: import.meta.dirname,
+    contents: `import { createRoot } from 'react-dom/client';
+    const root = createRoot(document.querySelector('main')!);
+    ${code}`,
+  },
+}).outputFiles[0].text;
+const saves = (page: Page) => page.evaluate(() => (window as unknown as {
+  saves: { step: string; change: { action: string; models?: { harness: string; model: string; effort?: string }[] } }[];
+}).saves);
+
+const modelCatalogs = `const catalogs = {
+  claude: [{ id: 'm1', name: 'Model 1', efforts: ['low', 'high'] }],
+  pi: [{ id: 'swift', name: 'Fast', provider: 'fixture', efforts: ['low', 'high'] }],
+};`;
+
+async function openOne(page: Page, options: { models?: string[]; saveError?: string } = {}) {
+  const models = JSON.stringify(options.models ?? ['claude:m1:high']);
+  const saveError = options.saveError ? `throw new Error(${JSON.stringify(options.saveError)});` : '';
+  await page.setContent('<main></main>');
+  await page.addScriptTag({ content: bundle(`
+    import { StepSettings } from '@polyforge/ui/workspace';
+    ${modelCatalogs}
+    const models = ${models}, view = { wi: 'w', posture: 'running', steps: [
+      { id: 'review', status: 'pending', skippable: true, canOverrideModels: true, models, effective: models, source: 'step override' }] };
+    window.saves = [];
+    const client = { key: 'w', view: async () => view, save: async (step, change) => {
+      window.saves.push({ step, change }); ${saveError} return { changed: true, posture: 'running', published: true, step: view.steps[0] }; } };
+    const read = { view, loading: false, skipped: [], reload: () => {} };
+    const modelsRead = { catalogs, loading: false, reload: () => {} };
+    root.render(<StepSettings client={client} models={modelsRead} read={read} step="review" readOnly={false} stepLabel={n => n} />);
+  `) });
+}
+
+test('单步设置：找不到步骤、preparation、不能改模型与目录提示', async ({ page }) => {
+  await page.setContent('<main></main>');
+  await page.addScriptTag({ content: bundle(`
+    import { StepSettings } from '@polyforge/ui/workspace';
+    const steps = [
+      { id: 'review', status: 'in_progress', skippable: true, canOverrideModels: true, effective: ['claude:claude-opus-5-5:high'], source: 'bundle develop' },
+      { id: 'build', status: 'done', skippable: false, canOverrideModels: false, modelOverrideReason: 'build 已完成且不会再次派发',
+        models: ['claude:claude-opus-5-5'], effective: ['claude:claude-opus-5-5'], source: 'project' },
+    ];
+    const view = { wi: 'w', posture: 'running', steps };
+    const catalogs = { claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'high'] }] };
+    const client = { key: 'w', view: async () => view, save: async () => ({ changed: true, posture: 'running', published: true, step: steps[0] }) };
+    const read = (patch = {}) => ({ view, loading: false, skipped: [], reload: () => {}, ...patch });
+    const models = (patch = {}) => ({ catalogs, loading: false, error: undefined, reload: () => {}, ...patch });
+    const show = (id, props) => <div id={id}><StepSettings client={client} models={models()} read={read()} stepLabel={n => n} readOnly={false} {...props} /></div>;
+    root.render(<>
+      {show('missing', { step: 'missing' })}
+      {show('prep', { read: read({ view: { ...view, posture: 'preparation' } }), step: 'review' })}
+      {show('build', { step: 'build' })}
+      {show('loading', { models: models({ catalogs: undefined, loading: true }), step: 'review' })}
+      {show('error', { models: models({ catalogs: undefined, error: '读取失败' }), step: 'review' })}
+    </>);
+  `) });
+  await expect(page.locator('#missing')).toContainText('没有这一步的设置');
+  const prep = page.locator('#prep');
+  const prepSkip = prep.getByRole('checkbox', { name: '跳过 review' });
+  const build = page.locator('#build');
+  await expect(prep).toContainText('Opus 5.5');
+  await expect(prep.getByRole('button')).toHaveCount(0);
+  await expect(prepSkip).toBeDisabled();
+  await expect(prepSkip).toHaveAttribute('title', '工单开始运行后才能调整');
+  await expect(build).toContainText('build 已完成且不会再次派发');
+  await expect(build.getByRole('button')).toHaveCount(0);
+  await expect(build.getByRole('checkbox', { name: '跳过 build' })).toBeDisabled();
+  await expect(page.locator('#loading')).toContainText('正在读取模型…');
+  await expect(page.locator('#error')).toContainText('无法读取模型目录。');
+  await expect(page.locator('#loading').getByRole('button', { name: '重读' })).toBeVisible();
+});
+
+test('切步再切回不残留草稿；aria-current 跟随运行中的步骤；添加模型不受四个上限', async ({ page }) => {
+  await page.setContent('<main></main>');
+  await page.addScriptTag({ content: bundle(`
+    import { useState } from 'react';
+    import { StepSettings } from '@polyforge/ui/workspace';
+    const catalogs = {
+      claude: ['m1', 'm2', 'm3', 'm4', 'm5'].map((id, index) => ({ id, name: 'Model ' + (index + 1), efforts: ['low', 'high'] })),
+      pi: [{ id: 'swift', name: 'Fast', provider: 'fixture', efforts: ['low', 'high'] }],
+    };
+    const models = ['claude:m1:high', 'claude:m2', 'claude:m3', 'claude:m4'];
+    const view = { wi: 'w', posture: 'running', steps: [
+      { id: 'review', status: 'in_progress', skippable: true, canOverrideModels: true, models, effective: models, source: 'step override' },
+      { id: 'build', status: 'done', skippable: false, canOverrideModels: true, models: ['claude:m5'], effective: ['claude:m5'], source: 'project' },
+    ] };
+    window.saves = [];
+    const client = { key: 'w', view: async () => view, save: async (step, change) => {
+      window.saves.push({ step, change });
+      return { changed: true, posture: 'running', published: true, step: view.steps[0] };
+    } };
+    const read = { view, loading: false, skipped: ['review'], reload: () => {} };
+    const modelsRead = { catalogs, loading: false, reload: () => {} };
+    function Harness() {
+      const [step, setStep] = useState('review');
+      return <>
+        <button onClick={() => setStep('build')}>切到 build</button>
+        <button onClick={() => setStep('review')}>切到 review</button>
+        <StepSettings client={client} models={modelsRead} read={read} step={step} readOnly={false} stepLabel={n => n} />
+      </>;
+    }
+    root.render(<Harness />);
+  `) });
+  const settings = page.getByRole('region', { name: '步骤设置' });
+  const first = () => settings.locator('[data-step="review"] .pf-settings-candidates > li').first();
+  const deletes = () => settings.getByRole('button', { name: /^删除 / });
+  await expect(settings.locator('[data-step="review"]')).toHaveAttribute('aria-current', 'step');
+  await expect(deletes()).toHaveCount(4);
+  await first().getByRole('button', { name: '选择 Harness' }).click();
+  await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(first().getByRole('button', { name: '选择 Harness' })).toHaveText('Pi');
+  await page.getByRole('button', { name: '切到 build' }).click();
+  await expect(settings.locator('[data-step="build"]')).toBeVisible();
+  await expect(settings.locator('[data-step="build"]')).not.toHaveAttribute('aria-current', 'step');
+  await expect(deletes()).toHaveCount(0);
+  await page.getByRole('button', { name: '切到 review' }).click();
+  await expect(first().getByRole('button', { name: '选择 Harness' })).toHaveText('Claude Code');
+  await expect(deletes()).toHaveCount(4);
+  await settings.getByRole('button', { name: '添加模型' }).click();
+  const add = settings.getByRole('group', { name: '添加模型', exact: true });
+  await add.getByRole('checkbox', { name: /^Model 5/ }).check();
+  await page.keyboard.press('Enter');
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  expect(await saves(page)).toEqual([{ step: 'review', change: { action: 'models', models: [
+    { harness: 'claude', model: 'm1', effort: 'high' },
+    { harness: 'claude', model: 'm2' },
+    { harness: 'claude', model: 'm3' },
+    { harness: 'claude', model: 'm4' },
+    { harness: 'claude', model: 'm5' },
+  ] } }]);
+});
+
+test('能跳过时开关提示会跳过，跳过后的步骤写原样', async ({ page }) => {
+  await openOne(page);
+  const box = page.getByRole('checkbox', { name: '跳过 review' });
+  await expect(box).toBeEnabled();
+  await expect(box).toHaveAttribute('title', '跳过后，此步骤不再派发');
+});
+
+test('重排候选保留各自档位，删除保留其余行档位', async ({ page }) => {
+  await openOne(page, { models: ['claude:m1:high', 'pi:fixture/swift:low'] });
+  await page.getByRole('button', { name: /^调整候选顺序/ }).first().press('ArrowDown');
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  expect((await saves(page))[0].change.models).toEqual([
+    { harness: 'pi', model: 'fixture/swift', effort: 'low' },
+    { harness: 'claude', model: 'm1', effort: 'high' },
+  ]);
+  await openOne(page, { models: ['claude:m1:high', 'pi:fixture/swift:low'] });
+  await page.getByRole('button', { name: /^删除 / }).first().click();
+  await page.getByRole('dialog', { name: '删除模型？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect.poll(async () => (await saves(page)).length).toBe(1);
+  expect((await saves(page))[0].change.models).toEqual([{ harness: 'pi', model: 'fixture/swift', effort: 'low' }]);
+});
+
+test('父组件重画保留已选的新 Harness 草稿', async ({ page }) => {
+  await page.setContent('<main></main>');
+  await page.addScriptTag({ content: bundle(`
+    import { useState } from 'react';
+    import { StepSettings } from '@polyforge/ui/workspace';
+    ${modelCatalogs}
+    const models = ['claude:m1:high'];
+    const view = { wi: 'w', posture: 'running', steps: [
+      { id: 'review', status: 'pending', skippable: true, canOverrideModels: true, models, effective: models, source: 'step override' }] };
+    const client = { key: 'w', view: async () => view, save: async () => { throw new Error('主机不让'); } };
+    const read = { view, loading: false, skipped: [], reload: () => {} };
+    const modelsRead = { catalogs, loading: false, reload: () => {} };
+    function Harness() {
+      const [count, setCount] = useState(0);
+      return <>
+        <button onClick={() => setCount(count + 1)}>poll {count}</button>
+        <StepSettings client={client} models={modelsRead} read={read} step="review" readOnly={false} stepLabel={n => n} />
+      </>;
+    }
+    root.render(<Harness />);
+  `) });
+  const harness = page.getByRole('button', { name: '选择 Harness' });
+  await harness.click();
+  await page.getByRole('option', { name: /^Pi/ }).click();
+  await expect(harness).toHaveText('Pi');
+  await page.getByRole('button', { name: /^poll/ }).click();
+  await page.waitForTimeout(200);
+  await expect(harness).toHaveText('Pi');
+});
+
+test('保存被拒时添加面板保留，原因显示在行下', async ({ page }) => {
+  await openOne(page, { saveError: '主机不让' });
+  await page.getByRole('button', { name: '添加模型' }).click();
+  await page.getByRole('checkbox', { name: /^Fast/ }).check();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('主机不让')).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /^Fast/ })).toHaveCount(1);
+});
+
+test('档位改动被拒时原因显示在该行', async ({ page }) => {
+  await openOne(page, { models: ['claude:m1:high', 'pi:fixture/swift:low'], saveError: 'refused' });
+  await page.getByRole('button', { name: '选择 Effort' }).first().click();
+  await page.getByRole('option', { name: '低' }).click();
+  await expect(page.getByText('refused')).toBeVisible();
+  await expect(page.locator('.pf-settings-candidates > li').first().getByText('refused')).toHaveCount(1);
+});
+
+test('删除被拒时确认框仍在并显示原因', async ({ page }) => {
+  await openOne(page, { models: ['claude:m1:high', 'pi:fixture/swift:low'], saveError: '主机拒绝了删除' });
+  await page.getByRole('button', { name: /^删除 / }).first().click();
+  const dialog = page.getByRole('dialog', { name: '删除模型？' });
+  await dialog.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('主机拒绝了删除');
+});
+
+test('读取 hook：失败时 loading 为 false，成功时给出跳过步骤名单', async ({ page }) => {
+  await page.setContent('<main></main>');
+  await page.addScriptTag({ content: bundle(`
+    import { useMemo, useState } from 'react';
+    import { useStepSettingsRead } from '@polyforge/ui/workspace';
+    const view = { wi: 'w', posture: 'running', steps: [
+      { id: 'build', skippable: true, canOverrideModels: true, skip: false },
+      { id: 'review', skippable: true, canOverrideModels: true, skip: true },
+    ] };
+    function Harness() {
+      const [fail, setFail] = useState(true);
+      const client = useMemo(() => ({ key: 'w', view: async () => { if (fail) throw new Error('读取失败'); return view; },
+        save: async () => { throw new Error('unused'); } }), [fail]);
+      const read = useStepSettingsRead(client);
+      return <>
+        <button onClick={() => setFail(false)}>再读</button>
+        <output id="loading">{String(read.loading)}</output>
+        <output id="error">{read.error ?? ''}</output>
+        <output id="skipped">{read.skipped.join(',')}</output>
+      </>;
+    }
+    root.render(<Harness />);
+  `) });
+  await expect(page.locator('#loading')).toHaveText('false');
+  await expect(page.locator('#error')).toHaveText('读取失败');
+  await page.getByRole('button', { name: '再读' }).click();
+  await expect(page.locator('#error')).toHaveText('');
+  await expect(page.locator('#skipped')).toHaveText('review');
+});
