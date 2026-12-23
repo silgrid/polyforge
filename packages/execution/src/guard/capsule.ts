@@ -14,6 +14,8 @@ export interface CapsuleOptions {
   log(line: string): void;
   /** A push failure the caller keeps in memory for the card's reason. */
   onPushFailed?(wi: string, reason: string): void;
+  /** A successful push clears an earlier push failure reason (not the close failure). */
+  onPushSucceeded?(wi: string): void;
 }
 
 const syncMs = 5000;
@@ -92,6 +94,7 @@ export class Capsule {
       if (closing || !run.session) await gitops.pushTaskWIP(opts, run.status !== 'done', pushed);
       if (err) throw err;
       this.#retryMs = syncMs;
+      this.#options.onPushSucceeded?.(wi);
       opts.eventSink?.('published', { wi, seq, sha });
       this.#options.log(`${wi} published ${sha}`);
       return { pushed, retryMs: syncMs };

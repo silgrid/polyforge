@@ -16,14 +16,13 @@ export function parkNote(guard: Pick<Guard, 'ledger'>, run: Run): string | undef
     return `parked:engine: ${decision.why}`;
   }
 }
-export const unmappedReason = (project: string) => `Project ${project} is not mapped on this machine`;
+export const unmappedReason = (project: string) => `项目 ${project} 在这台机器上没有对应的工作空间`;
 /** The card facts of one guard run, read from its ledger record. */
 export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: { claimed: boolean; projectMapped: boolean; finishReason?: string }): LocalRunFacts {
   const own = { ledger: () => [...ledger] };
   const note = parkNote(own, run);
   const parkWhy = note && /^parked:(engine|env): /.test(note) ? note.slice('parked:'.length) : undefined;
   const decision = ledger.findLast(entry => entry.change.kind === 'decision')?.change;
-  const why = decision?.kind === 'decision' && decision.action === 'park' ? decision.why : undefined;
   const failWhy = decision?.kind === 'decision' && decision.action === 'fail' ? decision.why : undefined;
   const reworkWhy = run.status === 'needs_owner' && decision?.kind === 'decision' && decision.action === 'rework' ? decision.why : undefined;
   const slug = typeof run.lane.slug === 'string' ? run.lane.slug : undefined;
@@ -32,7 +31,6 @@ export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options:
     returnedToDraft: returnedToDraft(run), claimed: options.claimed, ownerPaused: ownerPaused(own, run),
     ...(parkWhy ? { parkWhy } : {}), ...(!options.projectMapped ? { unmappedReason: unmappedReason(run.lane.project) } : {}),
     ...(failWhy ? { failWhy } : {}), ...(reworkWhy ? { reworkWhy } : {}),
-    ...(options.finishReason ? { finishReason: options.finishReason } : {}),
-    ...(why && /^(engine|env): /.test(why) && !parkWhy ? { parkWhy: why } : {}), ...(run.step ? { step: run.step } : {}),
+    ...(options.finishReason ? { finishReason: options.finishReason } : {}), ...(run.step ? { step: run.step } : {}),
   };
 }

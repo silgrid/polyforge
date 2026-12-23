@@ -466,6 +466,21 @@ test('cards derive host statuses, merge analysis tasks and skip version and old 
   assert.equal((await f.raw(`${prefix}/work-items/wi_done?profile=fixture-cell`)).body.item.displayStatus, 'done');
 });
 
+test('a failed local facts read names the Cell in failures and still shows AIHub cards', async t => {
+  const logged = t.mock.method(console, 'error', () => {});
+  const f = await fixture(t, { facts: () => { throw new Error('facts boom'); } });
+  const waiting = { ...row, id: 'wi_needs1', slug: 'polyforge#90', status: 'needs_owner', bundle_name: 'quick-fix', created_at: rowCreated };
+  await f.replies({ queue: { json: { items: [waiting], total: 1, next_cursor: '' } }, 'ops status': { json: { queue: {}, jobs: [] } } });
+  const body = (await f.raw(`${prefix}/cards`)).body;
+  assert.equal(body.cards.length, 1);
+  assert.equal(body.cards[0].status, 'awaiting_analysis');
+  assert.deepEqual(body.failures.map(({ profile, reason }: any) => [profile, reason.includes('facts boom')]), [['fixture-cell', true]]);
+  assert.ok(logged.mock.calls.some(call => String(call.arguments[0]).includes('facts boom')));
+  const list = await f.raw(`${prefix}/work-items?project=polyforge`);
+  assert.equal(list.status, 200);
+  assert.equal(list.body.items[0].displayStatus, 'awaiting_analysis');
+});
+
 test('the queue names the current step of each item this Cell runs', async t => {
   const f = await fixture(t);
   await f.replies({ queue: { json: { items: [{ ...row, id: 'wi_queued', slug: 'polyforge#287', status: 'ready', created_at: '2026-11-29T16:05:00Z' },

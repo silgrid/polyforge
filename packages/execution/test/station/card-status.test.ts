@@ -27,16 +27,20 @@ test('a question wins over leave-waiting but a finished run wins over the questi
 });
 test('a manual pause, rework exhaustion, acceptance and executing runs map from the ledger', () => {
   assert.deepEqual([state(history(started(), ended(), parked('owner 暂停'))),
-    state(history(started(), ended(), { kind: 'decision', action: 'rework', target: 'build', why: '返工次数用尽' })),
+    state(history(started(), ended(), { kind: 'decision', action: 'rework', target: 'build', why: '测试没过' })),
     state(history(started(), ended(), { kind: 'decision', action: 'accept', why: '等验收' })), state(history(started()))],
-  [{ status: 'paused', group: 'running' }, { status: 'awaiting_answer', group: 'waiting', reason: '返工次数用尽' },
+  [{ status: 'paused', group: 'running' }, { status: 'awaiting_answer', group: 'waiting', reason: '返工次数已用完：测试没过' },
     { status: 'awaiting_acceptance', group: 'running' }, { status: 'running', group: 'running' }]);
+});
+test('a resumed run that starts a step again is running, not still parked', () => {
+  const h = history(started(), ended(), parked('engine: exit 1'), { kind: 'run.resumed' }, started('sess_2'));
+  assert.deepEqual(state(h), { status: 'running', group: 'running' });
 });
 test('engine, environment and unmapped parks are 出错搁置 with their reason', () => {
   assert.deepEqual([state(history(started(), ended(), parked('engine: exit 1'))), state(history(started(), ended(), parked('env: missing token'))),
     state(history(started(), ended(), parked('step failed')), { projectMapped: false })],
   [{ status: 'parked', group: 'waiting', reason: 'engine: exit 1' }, { status: 'parked', group: 'waiting', reason: 'env: missing token' },
-    { status: 'parked', group: 'waiting', reason: 'Project p is not mapped on this machine' }]);
+    { status: 'parked', group: 'waiting', reason: '项目 p 在这台机器上没有对应的工作空间' }]);
 });
 test('returned-to-draft and finished old runs make no card, and the last rows fill from host facts', () => {
   assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' }), undefined);

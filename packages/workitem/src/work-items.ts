@@ -10,7 +10,7 @@ import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
 import { briefOf, parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection, SuggestLaneAttr, SuggestLaneValue } from '../../contract/index.ts';
-import { failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
+import { errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { fileAnalysisAnswer, fileAnalysisConfirm, fileCreate } from './verbs/file/ops.ts';
 import { scheduleAnalysis } from './verbs/file/analysis-notice.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
@@ -909,9 +909,12 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       ...(failed.length ? { error: `无法读取 ${failed.map(cell => cell.profile).join('、')} 的运行工单。` } : {}), ...report };
   }
 
-  async function localFacts(cell: Cell): Promise<LocalCardFacts> {
-    try { return await source.localCards?.(at(cell)) ?? emptyLocalCardFacts(); }
-    catch { return emptyLocalCardFacts(); }
+  async function localFacts(cell: Cell): Promise<{ facts: LocalCardFacts; error?: string }> {
+    try { return { facts: await source.localCards?.(at(cell)) ?? emptyLocalCardFacts() }; }
+    catch (error) {
+      console.error(`[work-items] 无法读取本机状态 ${cell.profile}：${errorText(error)}`);
+      return { facts: emptyLocalCardFacts(), error: errorText(error) };
+    }
   }
 
   function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; suggestLane?: boolean },
@@ -941,7 +944,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const cells = cellsOf(selected);
     const pairs = distinctPairs(selected);
     const workspaceOf = new Map([...selected].reverse().map(pair => [`${pair.profile}\n${pair.project}`, pair.workspace]));
-    const [factsList, actives, taskLists] = await Promise.all([
+    const [localReads, actives, taskLists] = await Promise.all([
       mapLimited(cells, pairConcurrency, cell => localFacts(cell)),
       mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify)),
       mapLimited(cells, pairConcurrency, async cell => {
@@ -961,6 +964,14 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       else failures.set(key, { profile, ...(project ? { project } : {}), reason });
     };
     const failedCells = new Set<number>();
+    const factsList = localReads.map((read, index) => {
+      if (read.error) {
+        const key = `${cells[index].profile}\n`, reason = `无法读取本机状态：${read.error}`, existing = failures.get(key);
+        if (existing) existing.reason = `${existing.reason}；${reason}`;
+        else failures.set(key, { profile: cells[index].profile, reason });
+      }
+      return read.facts;
+    });
     actives.forEach((active, index) => { if (!active.jobs && active.failure) { failedCells.add(index); addFailure(cells[index].profile, undefined, active.failure); } });
     taskLists.forEach((list, index) => { if (list.failure) addFailure(cells[index].profile, undefined, list.failure); });
     if (cells.length && failedCells.size === cells.length) {
@@ -969,12 +980,15 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
     const rowByKey = new Map<string, WorkRow>();
     const pairPages = await mapLimited(pairs, pairConcurrency, async pair => {
-      const read = [await summaryPage(pair, wistatus.StatusNeedsOwner, wideLimit, '', verify),
-        await summaryPage(pair, wistatus.StatusParked, wideLimit, '', verify, false)];
       const hasLocal = factsList.some(facts => facts.runs.some(run => run.project === pair.project)
         || facts.manual.some(row => row.project === pair.project) || facts.submitted.some(row => row.project === pair.project))
         || taskLists.some(list => (list.rows ?? []).some(task => task.project === pair.project && task.analysisOf));
-      if (hasLocal) for (const status of ['draft', 'ready', 'running', 'paused', 'wrapping']) read.push(await summaryPage(pair, status, wideLimit, '', verify, false));
+      const read = await Promise.all([
+        summaryPage(pair, wistatus.StatusNeedsOwner, wideLimit, '', verify),
+        summaryPage(pair, wistatus.StatusParked, wideLimit, '', verify, false),
+        ...(hasLocal ? ['draft', 'ready', 'running', 'paused', 'wrapping'].map(status =>
+          summaryPage(pair, status, wideLimit, '', verify, false)) : []),
+      ]);
       return { pair, read };
     });
     for (const { pair, read } of pairPages) {
@@ -1069,13 +1083,13 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const lists = cursor === null ? pairs.flatMap(pair => statuses.map(status => ({ pair, status, after: '' })))
       : decodeCursor(cursor, view, pairs);
     const frames = statuses.every(status => (finished as readonly string[]).includes(status));
-    const [factsList, actives, page] = await Promise.all([
+    const [localReads, actives, page] = await Promise.all([
       mapLimited(cells, pairConcurrency, cell => localFacts(cell)),
       frames ? Promise.resolve(cells.map(() => ({ jobs: [] }))) : mapLimited(cells, pairConcurrency, cell => activeJobs(cell, verify)),
       pagedList(lists, verify),
     ]);
     verify();
-    const factsByProfile = new Map(cells.map((cell, index) => [cell.profile, factsList[index]]));
+    const factsByProfile = new Map(cells.map((cell, index) => [cell.profile, localReads[index].facts]));
     const jobs = new Map(cells.flatMap((cell, index) => (actives[index].jobs ?? []).map(job =>
       [JSON.stringify([cell.profile, job.id, job.slug]), job] as const)));
     const items = page.items.map(item => {
@@ -1355,7 +1369,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const predates = read instanceof PfRefusal && (read.code === 'HTTP-404' || read.code === 'HTTP-405');
         const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
-        const facts = await localFacts(cell);
+        const facts = (await localFacts(cell)).facts;
         return { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
           displayStatus: deriveWorkItemStatus(cardFactsFor(item, facts)) } };
       }

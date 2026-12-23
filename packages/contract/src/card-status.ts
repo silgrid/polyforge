@@ -64,7 +64,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     }
     if (run.awaiting === 'acceptance') return { status: 'awaiting_acceptance', group: 'running' };
     if (run.status === 'needs_owner') {
-      return { status: 'awaiting_answer', group: 'waiting', ...(run.reworkWhy ? { reason: run.reworkWhy } : {}) };
+      return { status: 'awaiting_answer', group: 'waiting', ...(run.reworkWhy ? { reason: `返工次数已用完：${run.reworkWhy}` } : {}) };
     }
     if (run.status === 'active') return { status: 'running', group: 'running' };
   }

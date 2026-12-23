@@ -578,6 +578,47 @@ test('cards keep 收尾中 with push and close failure reasons until the ticket 
   assert.match(close.reason, /^关票失败：/);
 });
 
+test('a successful push clears an earlier push failure reason on a completed run', T, async t => {
+  const hub = await recordingHub(t, ({ uri, method }) => {
+    const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
+    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: {}, settings_rev: 1 });
+    if (uri.includes('/notes')) return json({ notes: [], tickets: [] });
+    if (uri.includes('/run-summary')) return json({ id: 's1', work_item_id: 'wi_clear', capsule_id: 'c1', outcome: 'done', written_at: '2026-12-23T00:00:00Z', created: true });
+    if (/\/work-items\/wi_/.test(uri) && method === 'GET') return json({ id: 'wi_clear', slug: 'p#20', project: 'p' });
+    if (uri.includes('/work-items')) return json({ items: [], total: 0, next_cursor: '' });
+    return json({});
+  });
+  const w = await world(true, hub.url);
+  t.after(() => dispose(w));
+  const c = w.services.hub('default') as Connection;
+  const header = { lane: 'demo', steps: [{ id: 'build', run: 'session' }] };
+  const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd, stdio: 'pipe' });
+  await mkdir(join(c.root, '.claims'), { recursive: true });
+  await mkdir(join(c.root, '..', 'git'), { recursive: true });
+  const capsule = join(c.root, 'wi_clear'), gitDir = join(c.root, '..', 'git', 'wi_clear.git');
+  await mkdir(capsule, { recursive: true });
+  await writeFile(join(capsule, 'capsule.json'), JSON.stringify({ capsule_id: 'c1', created_at: '2026-12-23T00:00:00Z' }));
+  await writeFile(join(capsule, 'note.txt'), 'x');
+  git(c.root, 'init', '-q', '-b', 'main', `--separate-git-dir=${gitDir}`, capsule);
+  git(capsule, 'add', '.'); git(capsule, 'commit', '-qm', 'init');
+  await writeFile(join(c.root, '.claims', 'wi_clear'), JSON.stringify({ session: 'sess_clear' }));
+  const run = await c.guard.open('wi_clear', { project: 'p', slug: 'p#20', header,
+    lane_pin: { source: 'workspace', name: 'demo', version: 0, hash: 'a'.repeat(64) } } as never, {});
+  await c.guard.apply('wi_clear', { kind: 'step.started', step: 'build', session: 'sess_clear' }, run);
+  git(w.remoteBase, 'init', '-q', '--bare', '-b', 'main', join(w.remoteBase, 'wi_clear.git'));
+  await c.guard.apply('wi_clear', { kind: 'step.ended', session: 'sess_clear', cause: 'done' }, c.guard.get('wi_clear'));
+  await c.guard.apply('wi_clear', { kind: 'decision', action: 'done', why: '完成' }, c.guard.get('wi_clear'));
+  await writeFile(join(c.root, '.claims', 'wi_clear'), JSON.stringify({ session: 'sess_clear' }));
+  const home = join(w.dir, 'home'), ws = join(w.dir, 'ws');
+  const pf = assembleCalls({ engine: () => w.engine.router, configPath: join(w.dir, 'conf', 'config.toml'),
+    env: { HOME: home, XDG_CONFIG_HOME: join(home, '.config'), XDG_DATA_HOME: join(home, '.local/share'), PATH: process.env.PATH ?? '/usr/bin:/bin' } });
+  const { scope } = stubScope([{ workspace: ws, profile: 'default', project: 'p' }]);
+  const items = await serveItems(t, pf, ws, scope, { jobsShareMs: 0, localCards: profile => w.services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts() });
+  const card = (await items.raw('/api/polyforge/cards')).body.cards.find((entry: any) => entry.wi === 'wi_clear');
+  assert.equal(card.status, 'wrapping');
+  assert.equal(card.reason, undefined);
+});
+
 test('status aggregates auto_run across hubs without leaking it to another profile', T, async t => {
   const defaultHub = await settingsHub(t, { p: {} });
   const alphaHub = await settingsHub(t, { q: { butler: { auto_run: true } } });
