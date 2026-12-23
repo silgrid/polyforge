@@ -1824,7 +1824,7 @@ async function pickStatuses(page: Page, labels: string[]) {
   }
   await page.keyboard.press('Escape');
 }
-const statusNames = ['等你回答', '等你确认', '出错搁置', '运行中', '收尾中', '已暂停', '排队中',
+const statusNames = ['等你回答', '停票等你', '票管家没起来', '等你确认', '出错搁置', '运行中', '票管家启动中', '收尾中', '已暂停', '排队中',
   '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
 /** Picks a preset of the status dropdown (全部, 进行中) and closes it with Esc. */
 async function pickPreset(page: Page, name: '全部' | '进行中') {
@@ -1896,7 +1896,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/, /#284/]);
   // Without 草稿: the other unfinished statuses in one list.
   await group.getByRole('checkbox', { name: '草稿', exact: true }).uncheck();
-  await expect(button).toHaveText('9 项');
+  await expect(button).toHaveText('12 项');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/]);
   await pickStatuses(page, ['运行中']);
   await expect(button).toHaveText('运行中');
@@ -1925,7 +1925,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).toBeFocused();
   await page.keyboard.press('Space');
   await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).not.toBeChecked();
-  await expect(button).toHaveText('12 项');
+  await expect(button).toHaveText('15 项');
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
   // A press outside closes it too.
@@ -1935,14 +1935,12 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group).toHaveCount(0);
   const statuses = pageReads(requests).map(line => new URL(line.slice(4), 'http://x').searchParams.get('status'));
   // One read per distinct list.
-  expect(statuses).toEqual(['all', 'active',
-    'awaiting_answer,awaiting_analysis,parked,running,wrapping,paused,queued,ready,awaiting_release',
-    'awaiting_analysis,parked,running,wrapping,paused,queued,ready,awaiting_release',
-    'parked,running,wrapping,paused,queued,ready,awaiting_release',
-    'running,wrapping,paused,queued,ready,awaiting_release', 'running,paused,queued,ready,awaiting_release',
-    'running,queued,ready,awaiting_release', 'running,ready,awaiting_release', 'running,awaiting_release', 'running',
-    'running,done', 'done', 'all',
-    'awaiting_analysis,parked,running,wrapping,paused,queued,ready,awaiting_release,draft,done,canceled,failed']);
+  const rest = ['awaiting_answer', 'stuck', 'butler_down', 'awaiting_analysis', 'parked', 'running', 'butler_starting', 'wrapping', 'paused', 'queued',
+    'ready', 'awaiting_release'];
+  // The unticked ones leave from the front, 运行中 last.
+  expect(statuses).toEqual(['all', 'active', ...[0, 1, 2, 3, 4, 5].map(from => rest.slice(from).join(',')),
+    ...[7, 8, 9, 10, 11].map(from => ['running', ...rest.slice(from)].join(',')), 'running', 'running,done', 'done', 'all',
+    [...rest.slice(1), 'draft', 'done', 'canceled', 'failed'].join(',')]);
 });
 
 test('工单行和详情显示主机给的显示状态，状态筛选项是新名字并按显示状态向主机读取', async ({ page }, testInfo) => {
