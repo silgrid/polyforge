@@ -232,6 +232,8 @@ test('票停着但没有提问：打字是给票的正式答复；票接着跑�
   const stopped = detail.getByText('票停着等你。告诉票管家怎么做，它就接着跑。');
   await expect(stopped).toBeVisible();
   await expect(composer(page)).toHaveAttribute('placeholder', '告诉票管家接下来怎么做');
+  const note = detail.getByText('在这里发出的话是正式答复。', { exact: true });
+  await expect(note).toBeVisible();
   await expect(stepCell(page, '构建')).toContainText('等你');
   await shot(page, 'desktop-stopped');
   await composer(page).fill('放行');
@@ -243,6 +245,7 @@ test('票停着但没有提问：打字是给票的正式答复；票接着跑�
   expect(prompts).toEqual([]);
   await broadcast(page);
   await expect(composer(page)).toHaveAttribute('placeholder', '给票管家发消息');
+  await expect(note).toHaveCount(0);
   await composer(page).fill('先别合并');
   await composer(page).press('Enter');
   await expect.poll(() => prompts).toEqual(['先别合并']);

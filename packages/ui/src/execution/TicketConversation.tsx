@@ -147,8 +147,8 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
     {[error, butler.read?.error && `无法读取票管家：${butler.read.error}`, butler.restarting.error].map(text => text
       && <p key={text} className="run-error run-conv-error" role="alert">{text}</p>)}
     <div ref={body} className="run-conv-body" tabIndex={-1}>{shown && ticketButler
-      ? ticketButler.renderSession(shown, { transcriptEnd: end, onAnswer, placeholder: hint, beforeComposer: question
-        && <p className="run-muted run-answer-note" role="status">在这里发出的话是正式答复，答的是「{question.title}」。</p> })
+      ? ticketButler.renderSession(shown, { transcriptEnd: end, onAnswer, placeholder: hint, beforeComposer: onAnswer
+        && <p className="run-muted run-answer-note" role="status">在这里发出的话是正式答复{question && `，答的是「${question.title}」`}。</p> })
       : <>
         <div className="run-conv-log">
           {down ? <div className="run-conv-down" role="alert"><strong>票管家没起来</strong><p>{running?.reason ?? row.reason}</p>
