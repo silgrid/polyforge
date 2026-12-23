@@ -4,10 +4,10 @@ import { lazyView, loadCopy, LoadState } from './lazy-view.tsx';
 import { desktopOnlyText, usePhone } from '@polyforge/ui/kit/browser';
 // The navigation's pages are loaded with the dialog (LazySettings); their stylesheets stay here (scripts/vite-lazy-styles.mjs).
 import './lazy-styles.ts?of=./settings/nav.tsx';
-import type { SettingsNavPage, SettingsNavRow } from './settings/nav.tsx';
+import type { SettingsNavPage } from './settings/nav.tsx';
 import { settingsPath } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
-import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageHead, PageNotices, PageScope, ReadState } from '@polyforge/ui/kit/components';
+import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageNotices, PageScope, ReadState } from '@polyforge/ui/kit/components';
 import type { DetailFrame } from '@polyforge/ui/kit/components';
 import { EmptyState } from '@polyforge/ui/kit/components';
 import { useResolvedTheme } from '@polyforge/ui/kit/theme';
@@ -83,10 +83,10 @@ function SettingsFrame({ props, failed }: { props: SettingsViewProps; failed: bo
 type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean; detail: boolean; menu?: string };
 
 /**
- * The dialog: its title and ×, the categories on the left (settings/nav.tsx desktopRows, dev.29's layout: 界面 and 主机
- * list their pages in a second column beside the page), the page on the right with one notice place atop it; each column
- * scrolls on its own. Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」: × and
- * Esc close it (owner Q10).
+ * The dialog: its title and ×, the two-column menu on the left (settings/nav.tsx desktopMenu: pages, Harness, AIHub
+ * connections with their projects, workspaces), the page on the right with one notice place atop it; the menu and the
+ * content scroll on their own. Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」:
+ * × and Esc close it (owner Q10).
  *
  * On a phone (mobile-shell.ts usePhone) the same navigation is two levels on the whole screen (dev.30 M-SETTINGS):
  * the first lists the groups' pages, each row with its value (nav.tsx summary), the second is one page under ← and its
@@ -102,7 +102,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   const phone = usePhone();
   const groups = visibleNav(props, phone);
   // Read once here: the desktop menu and the pages share the same project list.
-  const projects = nav.useProjectList(Boolean(props.workstation?.connected));
+  const projects = nav.useProjectList(Boolean(props.workstation?.connected) && !phone);
   // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
   // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
@@ -192,8 +192,6 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       return;
     }
     scroll.current?.scrollTo(0, 0);
-    // A list category's page column scrolls on its own (its list keeps its place).
-    scroll.current?.querySelector('.pf-settings-general .pf-settings-detail')?.scrollTo(0, 0);
     // Back on a page's list from its object: the object's row.
     if (phone && left.current) {
       left.current = false;
@@ -375,6 +373,7 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
   workspacesOpen: boolean; setWorkspacesOpen: (open: boolean) => void;
   onAddWorkspace?: () => void;
 }) {
+  const baseId = useId();
   const firstHub = menuData.hubs[0]?.cell;
   const disabled = menuData.workspaces.filter(item => item.disabled);
   const fold = (title: string, children: ReactNode) => <NavGroup key={title} title={title}>{children}</NavGroup>;
@@ -386,21 +385,25 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
       {menuData.pages.filter(group => group.id !== 'help').map(group => fold(group.title, group.pages.map(item =>
         <button key={item.id} type="button" data-settings-page={item.id}
           aria-current={!at.menu && activePage === item.id ? 'page' : undefined} onClick={() => pick(item.id)}>{item.label}</button>)))}
-      {fold('Harness', menuData.harnesses.map(item =>
-        <button key={item.id} type="button" data-settings-page="models" data-harness={item.id} aria-label={item.name}
+      {fold('Harness', menuData.harnesses.map(item => {
+        const noteId = `${baseId}-harness-${item.id}`;
+        return <button key={item.id} type="button" data-settings-page="models" data-harness={item.id} aria-label={item.name}
+          aria-describedby={item.note ? noteId : undefined}
           aria-current={!at.menu && activePage === 'models' && target.harness === item.id ? 'page' : undefined}
           onClick={() => pick('models', { harness: item.id })}>
-          <span>{item.name}</span>{item.note && <span className="pf-menu-note" aria-hidden="true">{item.note}</span>}
-        </button>))}
+          <span>{item.name}</span>{item.note && <span id={noteId} className="pf-menu-note">{item.note}</span>}
+        </button>;
+      })}
       {fold('AIHub', <>
         {menuData.hubs.length === 0 && <button type="button" data-settings-page="cells"
           aria-current={!at.menu && activePage === 'cells' ? 'page' : undefined} onClick={() => pick('cells')}>连接</button>}
-        {menuData.hubs.map(hub => {
+        {menuData.hubs.map((hub, index) => {
           const open = unfolded.has(hub.cell);
           const projectSelected = activePage === 'projects' && target.cell === hub.cell && Boolean(target.project);
           const current = !at.menu && target.cell === hub.cell && (activePage === 'cells' || activePage === 'users' || (projectSelected && !open));
           const hubTitle = hub.builtin ? hub.label : `AIHub ${hub.label}`;
           const label = `${hubTitle} 的项目`;
+          const dotId = `${baseId}-hub-status-${index}`;
           return <div key={hub.cell} className="pf-aihub-tree-item">
             <div className="pf-aihub-tree-head">
               <button type="button" className="pf-aihub-tree-fold" aria-expanded={open} aria-label={label}
@@ -408,10 +411,11 @@ function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuO
                 <Icon name="chevron" />
               </button>
               <button type="button" className="pf-settings-list-row pf-menu-aihub-row" data-settings-page="cells" data-cell={hub.cell}
-                aria-pressed={current} aria-current={current ? 'page' : undefined}
+                aria-pressed={current} aria-current={current ? 'page' : undefined} aria-describedby={hub.dot ? dotId : undefined}
                 onClick={() => hub.admin && activePage === 'users' ? pick('users', { cell: hub.cell }) : pick('cells', { cell: hub.cell, project: undefined })}>
                 <span className="pf-settings-grow">{hub.label}{hub.dot && <span className="pf-menu-dot" title="状态异常" aria-hidden="true" />}</span>
               </button>
+              {hub.dot && <span id={dotId} className="pf-settings-sr">状态异常</span>}
             </div>
             {open && <div className="pf-aihub-tree-projects" role="group" aria-label={label}>
               {hub.projects.map(project => {

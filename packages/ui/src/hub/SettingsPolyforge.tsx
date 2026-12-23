@@ -10,7 +10,7 @@ import type {
 import { Button, Empty, failureDetail, Icon, PageHead, PageTabs, useDetailLevel } from '@polyforge/ui/kit/components';
 import { PageBody, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import type { BadgeTone, PageNotice, PageTab } from '@polyforge/ui/kit/components';
-import { HubProjects, ProjectsView, projectMeta, SettingsProjects } from './SettingsProjects.tsx';
+import { HubProjects, ProjectsView, SettingsProjects } from './SettingsProjects.tsx';
 import type { ProjectList } from './SettingsProjects.tsx';
 import { writeProject } from './projects-client.ts';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
@@ -151,12 +151,6 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
     (defaultCell.state === 'serving' || defaultCell.state === 'degraded');
   // The AIHub picked as pf names it (the built-in one is the default Cell); the rows whose projects show (the picked one first).
   const profile = builtinSelected ? 'default' : selected?.id;
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(profile ? [profile] : []));
-  const fold = (row: string) => setUnfolded(previous => {
-    const next = new Set(previous);
-    if (!next.delete(row)) next.add(row);
-    return next;
-  });
   const admin = adminCells(props).some(item => item.profile === profile);
   const tabs = aihubTabs.filter(item => item.id !== 'users' || admin);
   const tab = merged && (merged.tab === 'projects' || tabs.some(item => item.id === merged.tab)) ? merged.tab : 'cells';
@@ -164,7 +158,7 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
     await writeProject({ action: 'create', profile: cell.profile, name: draft.name,
       ...(draft.description ? { description: draft.description } : {}) });
     await merged?.projects.loadList(true);
-    if (merged) navigate('projects', { cell: merged.target.cell ?? (cell.builtin ? builtinRowId : cell.profile), project: draft.name });
+    if (merged) selectPage?.('projects', { cell: builtinSelected ? builtinRowId : (selected?.id ?? (cell.builtin ? builtinRowId : cell.profile)), project: draft.name });
   }
   /** A row of the list picked: its AIHub on the tab shown (用户 only where the key is an admin's), no project picked. */
   const pick = (row: string) => {
@@ -172,34 +166,6 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
     setAdded(undefined);
     level.open();
     merged?.selectProject(undefined);
-  };
-  /** A project under an AIHub's row: that AIHub, its 项目 tab, the project. */
-  const pickProject = (row: string, name: string) => {
-    select(row);
-    merged?.selectProject(name);
-    navigate('projects');
-  };
-  /** An AIHub's projects folded under its row (a desktop's AIHub page). */
-  const folded = (row: string, rowProfile: string, label: string, children: ReactNode) => {
-    if (!merged) return children;
-    const open = unfolded.has(rowProfile);
-    const projectCell = merged.projects.list.data?.cells.find(item => item.profile === rowProfile);
-    const rows = projectCell?.projects ?? [];
-    return <div key={row} className="pf-aihub-tree-item">
-      <div className="pf-aihub-tree-head">
-        <button type="button" className="pf-aihub-tree-fold" aria-expanded={open} aria-label={`${label} 的项目`}
-          onClick={() => fold(rowProfile)}><Icon name="chevron" /></button>
-        {children}
-      </div>
-      {open && <div className="pf-aihub-tree-projects" role="group" aria-label={`${label} 的项目`}>
-        {rows.map(item => <button key={item.name} type="button" className="pf-settings-list-row" data-status={item.status}
-          aria-pressed={profile === rowProfile && merged.project === item.name && tab === 'projects'} onClick={() => pickProject(row, item.name)}>
-          <span className="pf-settings-grow">{item.name}{item.status === 'deactivated' && '（已停用）'}<small>{projectMeta(item, projectCell)}</small></span>
-        </button>)}
-        {projectCell && !rows.length && <p className="pf-settings-muted">{projectCell.issue?.error ?? '暂无项目'}</p>}
-        {!projectCell && merged.projects.list.loading && <p className="pf-settings-muted">正在读取项目…</p>}
-      </div>}
-    </div>;
   };
   // Adding an AIHub is a desktop's: a phone lists, checks and re-keys them only.
   const phone = usePhone();
@@ -229,33 +195,29 @@ function Cells({ props, id, select, navigate, merged, versionSection, butler, hu
     <div className={phone ? 'pf-settings-split' : undefined}>
       {phone && <div hidden={level.detail}>
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
-          {builtinShown && folded(builtinRowId, 'default', builtinName, <BuiltinRow state={builtinState}
-            current={builtinSelected && (!merged?.project || !unfolded.has('default'))}
-            projects={builtinMappings && new Set([...builtinMappings.values()].flat()).size} onSelect={() => pick(builtinRowId)} />)}
+          {builtinShown && <BuiltinRow state={builtinState} current={builtinSelected}
+            projects={builtinMappings && new Set([...builtinMappings.values()].flat()).size} onSelect={() => pick(builtinRowId)} />}
           {listed.map(cell => {
             const current = selected?.id === cell.id;
-            // A picked project is the selected row; its AIHub shows selected only when that project's group is folded away.
-            const pressed = current && (!merged?.project || !unfolded.has(cell.id));
             const mappings = cellMappings(props.workspaces, cell.id);
             const projects = mappings && new Set([...mappings.values()].flat()).size;
             const meta = [cell.server, projects === undefined ? undefined : `${projects} 个项目`,
               cell.state && cell.state !== 'serving' ? states[cell.state] ?? cell.state : undefined].filter(Boolean).join(' · ');
-            return folded(cell.id, cell.id, cellTitle(cell), <button type="button" key={cell.id} className="pf-settings-list-row" aria-pressed={pressed}
-              onClick={() => pick(cell.id)}>
+            return <button type="button" key={cell.id} className="pf-settings-list-row" aria-pressed={current} onClick={() => pick(cell.id)}>
               <span className="pf-settings-tile" data-tone="neutral"><Icon name="folder" /></span>
               <span className="pf-settings-grow">{cell.name}{meta && <small>{meta}</small>}</span>
-              {pressed && <Icon name="check" />}
-            </button>);
+              {current && <Icon name="check" />}
+            </button>;
           })}
           {cells && !listed.length && !builtinShown && <Empty>暂无 AIHub</Empty>}
         </nav>
-        {cellAdd()}
       </div>}
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
         {menu === 'add-cell' ? <><PageHead title="添加 AIHub" />
           {cellAdd(true)}</>
         : <>
-        {merged && profile && !merged.project && tabs.length > 1 && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
+        {merged && profile && !merged.project && tabs.length > 1 && <PageTabs label="AIHub 页签" tabs={tabs} value={tab}
+          onChange={next => selectPage?.(next, { cell: builtinSelected ? builtinRowId : selected?.id })} />}
         {merged && profile && tab === 'projects' ? <ProjectsView props={props} navigate={navigate} projects={merged.projects}
           pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name), revision, section: merged.target.section,
             workflow: merged.target.workflow }} />

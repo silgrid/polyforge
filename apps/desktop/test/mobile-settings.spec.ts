@@ -173,9 +173,12 @@ test.describe('in the page, a phone browser', () => {
   });
 
   test('只显示最近 N 天 keeps its unit and input on one line', async ({ page }) => {
+    const reads: string[] = [];
+    page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/projects') reads.push(request.method()); });
     await signIn(page);
     await open(page);
     await go(page, '使用偏好');
+    expect(reads).toEqual([]);
     const row = settings(page).locator('.pf-recent-days');
     const [field, unit] = await Promise.all([box(row.getByRole('textbox', { name: '只显示最近 N 天', exact: true })), box(row.locator('.pf-set-value'))]);
     expect(field.y).toBeLessThanOrEqual(unit.y);
