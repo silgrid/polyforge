@@ -310,7 +310,8 @@ test('a start that fails while its own record cannot be written either ends the 
   const events: Event[] = [];
   host.subscribe(event => events.push(event));
   host.prompt('not sent');
-  for (let i = 0; i < 50 && !events.some(event => event.type === 'prompt_done'); i++) await setImmediate();
+  const deadline = Date.now() + 10_000;
+  while (!events.some(event => event.type === 'prompt_done') && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
   // Let a rejection reach the process before checking.
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(rejections, []);
