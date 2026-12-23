@@ -14,6 +14,7 @@ import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatLane } from '@polyforge/workflow';
 import { recordingHub } from '../../../../test/ts/hub.mts';
+import { later } from '../../../../test/fixtures/teardown.ts';
 import { createEngine, parseEngineArgs } from '../../src/engine/index.ts';
 import { headless } from '../../src/headless.ts';
 
@@ -22,7 +23,7 @@ const script = fileURLToPath(new URL('../../../../packages/session/test/fixtures
 
 test('a step process is handed the host\'s own socket and config directory, not the account\'s', T, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-step-env-'));
-  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  later(t, () => rm(root, { recursive: true, force: true }));
   const home = join(root, 'home');
   const state = join(home, '.local/state/polyforge/station');
   const factory = join(root, 'lanes');
@@ -62,7 +63,7 @@ project.demo.hub = "default"
   const log = (line: string) => logs.push(line);
   const services = headless(launch, { env, home, cwd: root, log });
   const engine = await createEngine(launch, { env, home, cwd: root, log }, services);
-  t.after(() => engine.shutdown('test'));
+  later(t, () => engine.shutdown('test'));
   await engine.start();
   async function call(path: string, body?: unknown) {
     const res = await engine.router.dispatch({ method: body ? 'POST' : 'GET', path, body: body ? Buffer.from(JSON.stringify(body)) : null },
@@ -75,6 +76,10 @@ project.demo.hub = "default"
   // a step session's working directory is its capsule, where the stand-in writes its launch record
   const launches = join(queued.capsule_path, 'launches');
   await call('/run/start', { wi: item.slug });
+  const ended = Promise.withResolvers<void>();
+  const stopWatching = services.bus.subscribe([`run/default/${item.id}`], null, message => {
+    if (!('reset' in message) && message.kind === 'step.ended') ended.resolve();
+  });
   await call('/agent/start', { role: 'step', wi: item.id, step: 'work' });
   let handed: { socket: string; configDir: string; workspaces?: string; step?: string } | undefined;
   const records: { socket: string; configDir: string; workspaces?: string; step?: string }[] = [];
@@ -88,4 +93,19 @@ project.demo.hub = "default"
   assert.equal(handed.socket, join(state, 'engine/daemon.sock'), 'the socket is the account\'s, not the state directory\'s');
   assert.equal(handed.configDir, join(state, 'config'), 'the config directory is the account\'s, not the state directory\'s');
   assert.equal(handed.workspaces, JSON.stringify([root]), 'the step carries only the registered workspaces');
+  // The step's end is handled in the background after its session closes; wait for it before the engine and directory go.
+  later(t, async () => {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([ended.promise, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('the step end was not processed')), 10_000);
+        timer.unref();
+      })]);
+    } finally {
+      clearTimeout(timer);
+      stopWatching();
+    }
+  });
+  const stepSession = [...services.sessions.store.sessions.values()].find(session => session.dispatch === 'step');
+  if (stepSession) later(t, () => services.sessions.stop({ kind: 'user' }, { id: stepSession.id }));
 });
