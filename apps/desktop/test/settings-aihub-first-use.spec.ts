@@ -81,10 +81,12 @@ test('「新建项目〈目录名〉并绑定」 creates the project in the buil
   await expect(intro(page)).toHaveCount(0);
   expect(await writes(page)).toEqual(['POST /api/settings/projects create', 'PUT /api/workspaces/binding']);
   await shoot(page, testInfo, 'bound');
-  // The 项目 tab lists it, with me as its maintainer.
-  await goToSettings(page, tab('项目'));
-  const group = builtinProjects(page);
-  await expect(group.getByRole('button', { name: /^my-notes/ })).toContainText('维护者');
+  // The built-in AIHub's menu lists it; opening it shows me as its maintainer.
+  await goToSettings(page, '项目');
+  const project = settings(page).getByRole('group', { name: '内置 AIHub 的项目', exact: true }).getByRole('button', { name: /^my-notes/ });
+  await expect(project).toBeVisible();
+  await project.click();
+  await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByText('维护者').first()).toBeVisible();
 });
 
 test('a folder name that is no project name: 「新建项目并绑定」 asks for one, and checks it as the host does', async ({ page }) => {

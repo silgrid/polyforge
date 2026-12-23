@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test';
 import { createServer as createVite } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
+import { goToSettings } from './settings-nav.ts';
 
 // 设置 › Harness (dev.30 SETPAGE-HARNESS): where an entry opens it (S7), and Claude Code's login with its one primary
 // button (K15) and the page's one 「刷新」 (K14) — in the app against the browser fixture, and at a place through
@@ -15,8 +16,8 @@ import { createFixture } from './fixture.mjs';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const harnessPanel = (page: Page) => settings(page).getByRole('region', { name: 'Harness 设置', exact: true });
-const harnessButton = (page: Page, name: string) => harnessPanel(page).getByRole('navigation', { name: 'Harness 列表', exact: true })
-  .getByRole('button', { name, exact: true });
+const harnessButton = (page: Page, name: string) => settings(page).getByRole('navigation', { name: '设置分类', exact: true })
+  .getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name, exact: true });
 const detail = (page: Page) => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true });
 const pageRefresh = (page: Page) => harnessPanel(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
 
@@ -38,7 +39,7 @@ test('「打开 Harness 设置」 under a Harness that cannot run opens Harness 
   await expect(page.getByRole('option', { name: /^Claude Code/ })).toBeDisabled();
   await page.getByRole('button', { name: '打开 Harness 设置', exact: true }).click();
   // Not Pi, the page's first: Claude Code, the one that cannot run, its install in view.
-  await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-pressed', 'true');
+  await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-current', 'page');
   const install = detail(page).getByRole('region', { name: '安装状态', exact: true });
   await expect(install.getByRole('button', { name: '初始化 Claude Code', exact: true })).toBeInViewport();
 });
@@ -57,7 +58,7 @@ test('Claude Code 登录: one primary while signed out, 重新登录 secondary o
   await page.route('**/api/settings/claude-login', route => route.fulfill({ json: running }));
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await goToSettings(page, 'Harness');
   await harnessButton(page, 'Claude Code').click();
   const login = detail(page).getByRole('region', { name: 'Claude Code 登录', exact: true });
   const start = login.getByRole('button', { name: '开始登录', exact: true });
@@ -103,7 +104,7 @@ test('Antigravity 登录: list with its own tabs, one primary login, refresh rer
   });
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await goToSettings(page, 'Harness');
   await harnessButton(page, 'Antigravity').click();
   await expect(detail(page).getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '环境变量', 'AGENTS.md']);
   await expect(detail(page).getByRole('combobox')).toHaveCount(0);
@@ -118,6 +119,11 @@ test('Antigravity 登录: list with its own tabs, one primary login, refresh rer
   const again = login.getByRole('button', { name: '重新登录', exact: true });
   await expect(again).toHaveAttribute('data-kind', 'secondary');
   await again.click();
+  await expect(login.locator('pre[aria-label="Antigravity CLI 输出"]')).toBeVisible();
+  // Switching Harness and back keeps the login under way.
+  await harnessButton(page, 'Pi').click();
+  await expect(login).toHaveCount(0);
+  await harnessButton(page, 'Antigravity').click();
   await expect(login.locator('pre[aria-label="Antigravity CLI 输出"]')).toBeVisible();
   await expect(login.getByLabel('一次性授权输入', { exact: true })).toBeVisible();
   await login.getByLabel('一次性授权输入', { exact: true }).fill('fixture-code');
@@ -143,7 +149,7 @@ test('Antigravity 退出登录: owner logout refreshes account and catalog with 
   });
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await goToSettings(page, 'Harness');
   await harnessButton(page, 'Antigravity').click();
   const login = detail(page).getByRole('region', { name: 'Antigravity 登录', exact: true });
   await expect(login.getByRole('status').first()).toHaveText('已登录');
@@ -184,7 +190,7 @@ test('an external Antigravity installation shows its source and offers no manage
     antigravity: { state: 'ready', version: '1.5.40', source: 'external' } } } })).ok()).toBe(true);
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await goToSettings(page, 'Harness');
   await harnessButton(page, 'Antigravity').click();
   const install = detail(page).getByRole('region', { name: '安装状态', exact: true });
   await expect(install).toContainText('1.5.40');
@@ -202,7 +208,7 @@ test('Antigravity catalog rows say the thinking level follows the model variant'
   } })).ok()).toBe(true);
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await goToSettings(page, 'Harness');
   await harnessButton(page, 'Antigravity').click();
   await detail(page).getByRole('tab', { name: '模型', exact: true }).click();
   const models = detail(page).getByRole('region', { name: '模型列表管理', exact: true });
@@ -225,14 +231,13 @@ test('Antigravity defaults hide the separate Effort row and its models reach the
     effort: 'high', effortOptions: [{ value: 'high', label: '高' }] }] } }));
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+  await goToSettings(page, 'Harness');
   await harnessButton(page, 'Antigravity').click();
   await detail(page).getByRole('tab', { name: '默认值', exact: true }).click();
   const defaults = detail(page).getByRole('region', { name: '默认值', exact: true });
   await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('gemini-4-neon-low');
   await expect(defaults.getByLabel('新会话默认思考档位')).toHaveCount(0);
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '主机', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
+  await goToSettings(page, '此主机');
   const chain = settings(page).getByRole('region', { name: '主机默认回退链', exact: true });
   await chain.getByRole('button', { name: '添加模型', exact: true }).click();
   const picker = chain.getByRole('group', { name: '添加模型', exact: true }).getByRole('group', { name: '选择模型', exact: true });
@@ -261,7 +266,7 @@ test('paired device: Antigravity mounts and switches with zero agy account/login
     await page.reload();
     await expect(page.getByRole('heading', { name: '选择会话', exact: true })).toBeVisible();
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
+    await goToSettings(page, 'Harness');
   };
   await mount();
   await harnessButton(page, 'Antigravity').click();
@@ -338,7 +343,7 @@ test.describe('at a place', () => {
     const place = { page: 'models', harness: 'claude', section: 'defaults' };
     await page.goto(`${origin}/?place=${encodeURIComponent(JSON.stringify(place))}`);
     await expect(settings(page)).toBeVisible({ timeout: 30_000 });
-    await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-pressed', 'true');
+    await expect(harnessButton(page, 'Claude Code')).toHaveAttribute('aria-current', 'page');
     // dev.31 SETLAYOUT: the section's tab (默认值) shows, the section at its top in view.
     await expect(detail(page).getByRole('tab', { name: '默认值', exact: true })).toHaveAttribute('aria-selected', 'true');
     const defaults = detail(page).getByRole('region', { name: '默认值', exact: true });
