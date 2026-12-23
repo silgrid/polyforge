@@ -59,7 +59,8 @@ reset_state() {
 
 pass=0 fail=0
 run_case() {   # run_case NAME EXPECT MUTATE...
-  local name=$1 want=$2 mutate=$3 W=$T/$name/w L=$T/$name/l rc
+  local name=$1 want=$2 mutate=$3
+  local W=$T/$name/w L=$T/$name/l rc
   mkdir -p "$W" "$L"
   reset_state
   env MODE=full VERSION=0.3.0-dev.1 TAG=dev1 PFX=pf286-dev1- W="$W" L="$L" REHEARSAL=0 \
