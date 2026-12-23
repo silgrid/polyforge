@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { formatLane } from '@polyforge/workflow';
@@ -54,8 +54,10 @@ api_key = "fixture"
 name = "ws"
 project.demo.hub = "default"
 `, { mode: 0o600 });
+  // A starting station kills every process on the host that carries its machine id and one of its tickets, so a step
+  // that really runs needs a machine id no other test's station has.
   const launch = parseEngineArgs(['--config', config, '--data-dir', join(root, 'data'), '--workflows-dir', factory,
-    '--git-remote-base', remote, '--server', hub.url, '--api-key', 'fixture', '--machine-id', 'fixture',
+    '--git-remote-base', remote, '--server', hub.url, '--api-key', 'fixture', '--machine-id', basename(root),
     '--heartbeat-every', '0', '--pi-bin', script]);
   const env = { HOME: home, PATH: process.env.PATH,
     POLYFORGE_DATA_DIR: join(state, 'engine'), POLYFORGE_CONFIG_DIR: join(state, 'config') };
@@ -81,7 +83,10 @@ project.demo.hub = "default"
     if (!('reset' in message) && message.kind === 'step.ended') ended.resolve();
   });
   await call('/agent/start', { role: 'step', wi: item.id, step: 'work' });
+  const stepSession = [...services.sessions.store.sessions.values()].find(session => session.dispatch === 'step');
+  if (stepSession) later(t, () => services.sessions.stop({ kind: 'user' }, { id: stepSession.id }));
   // The step's end is handled in the background after its session closes; wait for it before the engine and directory go.
+  // The stop above runs after this wait: a session stopped before its own end reports none.
   later(t, async () => {
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -94,8 +99,6 @@ project.demo.hub = "default"
       stopWatching();
     }
   });
-  const stepSession = [...services.sessions.store.sessions.values()].find(session => session.dispatch === 'step');
-  if (stepSession) later(t, () => services.sessions.stop({ kind: 'user' }, { id: stepSession.id }));
   let handed: { socket: string; configDir: string; workspaces?: string; step?: string } | undefined;
   const records: { socket: string; configDir: string; workspaces?: string; step?: string }[] = [];
   for (let i = 0; i < 200 && !handed; i++) {
