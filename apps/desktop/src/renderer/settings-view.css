@@ -560,7 +560,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   font-size: calc(13px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium, 600);
@@ -715,6 +715,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-set-input { width: 180px; }
 .pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
+.pf-settings[data-phone] .pf-set-link { min-height: 44px; }
 
 /* The desktop's two-column menu (SettingsView DesktopMenu): groups of rows from settingsNav plus Harness, AIHub, projects and workspaces. */
 .pf-settings:not([data-phone]) .pf-settings-page { width: 100%; max-width: 660px; margin-inline: auto; }

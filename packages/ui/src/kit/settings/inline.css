@@ -9,7 +9,7 @@
 .pf-settings:not([data-phone]) :is(.pf-settings-row, .pf-inline-group:has(> .pf-inline-row)) + .pf-inline-group > .pf-inline-row:first-child,
 .pf-settings:not([data-phone]) .pf-inline-group:has(> .pf-inline-row) + .pf-settings-row { border-top: 1px solid var(--line); }
 /* A blank group being added is a card (settings-view.css .pf-settings-card). */
-.pf-inline-group[data-adding] { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.pf-inline-group[data-adding] { padding: 10px 12px; border: 0; border-radius: 0; background: transparent; }
 /* A row's control column (settings-view.css: min(360px, 60%) for a text field): the field fills it, the error under it. */
 .pf-inline-cell { display: grid; justify-items: stretch; gap: 2px; width: 100%; }
 .pf-inline-control { display: flex; align-items: center; gap: 6px; min-width: 0; }
