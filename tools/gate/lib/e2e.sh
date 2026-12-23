@@ -2,30 +2,55 @@
 # e2e.sh dev|network|list <suite dir>: the Go acceptance harness (test/e2e-parallel.sh) against this tree's binaries
 # (GATE_BIN).
 #   dev       every test, the development entry (this tree's TS station from source), the harness's E2E_JOBS; the two
-#             tests that read the live npm registry and vuln.go.dev left to `network`
+#             tests that read the live npm registry and vuln.go.dev left to `network`; the harness's durations are kept
+#             for later gates in $GATE_RECORDS/e2e-durations when the run ends
 #   network   those two, outside the network namespace
 #   list D    the names of test/suites/D/ (one empty file per test) against the release entry, in six parallel lanes,
-#             each its own workspace, logs and durations cache; the split is balanced by the durations an earlier
-#             item of this gate measured (G2.e2e writes them into the shared cache), the names it does not know
-#             dealt evenly; a pass must have run every listed name (a deleted name matches nothing and drops out
-#             silently)
+#             each its own workspace, logs and durations cache; the split is balanced by the durations kept across
+#             gates in $GATE_RECORDS/e2e-durations (a dev or list run seeds its cache from it; list never writes it),
+#             the names it does not know dealt evenly; a pass must have run every listed name (a deleted name matches
+#             nothing and drops out silently)
 # The release entry is the workstation service from source with its in-process engine, a direct argv (the harness
 # knows the engine process by its last element, src.ts); station-env.mjs gives each station process a free port.
 set -uo pipefail
-: "${GATE_BIN:?}" "${GATE_OUT:?}" "${GATE_NODE:?}"
+: "${GATE_BIN:?}" "${GATE_OUT:?}" "${GATE_NODE:?}" "${GATE_RECORDS:?}"
 net='^(TestDependencyAuditRequiresExemptionForFindings|TestDependencyAuditDistinguishesMissingToolFromUnreachableSource)$'
 mode=${1:-}
 env=(XDG_CACHE_HOME="$GATE_OUT/cache" PF_UNDER_TEST="$GATE_BIN/pf" FAKEPI_BIN="$GATE_BIN/fakepi" AIHUB_UNDER_TEST="$GATE_BIN/aihub" GOWORK=off)
+durations=$GATE_RECORDS/e2e-durations
+cache=$GATE_OUT/cache/polyforge/e2e-durations
+# Seed this run's harness cache from the durations kept across gates, if any.
+load_durations() {
+  [[ -f $durations ]] || return 0
+  mkdir -p "$(dirname "$cache")"
+  cp "$durations" "$cache"
+}
+# Keep this run's measured durations, atomically via a temp file in the records directory.
+save_durations() {
+  [[ -f $cache ]] || return 0
+  mkdir -p "$GATE_RECORDS"
+  local tmp
+  tmp=$(mktemp "$GATE_RECORDS/.e2e-durations.XXXXXX") || return 1
+  if cp "$cache" "$tmp" && mv -f "$tmp" "$durations"; then return 0; fi
+  rm -f "$tmp"
+  return 1
+}
 case $mode in
-  dev) exec env "${env[@]}" E2E_LOGS="$GATE_OUT/e2e-dev.d" E2E_SKIP="$net" sh test/e2e-parallel.sh ;;
+  dev)
+    load_durations
+    rc=0
+    env "${env[@]}" E2E_LOGS="$GATE_OUT/e2e-dev.d" E2E_SKIP="$net" sh test/e2e-parallel.sh || rc=$?
+    save_durations || echo "e2e.sh: could not keep durations in $durations" >&2
+    exit "$rc" ;;
   network) exec env "${env[@]}" E2E_JOBS=2 E2E_LOGS="$GATE_OUT/e2e-network.d" E2E_RUN="$net" sh test/e2e-parallel.sh ;;
   list)
+    load_durations
     dir=test/suites/${2:?usage: e2e.sh list <suite dir>}
     names=$(find "$dir" -mindepth 1 -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)
     want=$(grep -c . <<< "$names")
     (( want > 0 )) || { echo "e2e.sh: $dir lists no tests"; exit 1; }
     lanes=6; (( want < lanes )) && lanes=$want
-    known=$GATE_OUT/cache/polyforge/e2e-durations
+    known=$cache
     durs=(); [[ -f $known ]] && durs=("$known")
     suite=${2%.d}
     shards=$GATE_OUT/e2e-$suite.shards
