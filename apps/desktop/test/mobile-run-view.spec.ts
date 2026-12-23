@@ -39,6 +39,25 @@ test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像
   expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
+  // The next-model summary shrinks its value cell with an ellipsis; the arrow never leaves the card.
+  const summary = detail.locator('.run-step-next > summary').first();
+  await expect(summary).toContainText('下次模型');
+  const summaryBox = (await summary.boundingBox())!;
+  const cardBox = (await detail.locator('.run-step-card').boundingBox())!;
+  const arrowRight = await summary.evaluate(el => {
+    const after = getComputedStyle(el, '::after');
+    const rect = el.getBoundingClientRect();
+    return { right: rect.right - parseFloat(getComputedStyle(el).paddingRight), content: after.content, shrink: after.flexShrink };
+  });
+  expect(arrowRight.content).toContain('›');
+  expect(arrowRight.shrink).toBe('0');
+  expect(arrowRight.right).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+  expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+  const value = summary.locator('.run-step-setting-value');
+  expect(await value.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  expect(await value.evaluate(el => getComputedStyle(el).minWidth)).toBe('0px');
+  expect(await value.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+
   const close = detail.getByRole('button', { name: '关闭运行详情' });
   expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const ticket = detail.getByRole('region', { name: '票管家', exact: true });

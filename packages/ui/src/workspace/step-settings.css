@@ -1,12 +1,13 @@
 /* 「步骤设置」: one step's next-dispatch models and skip switch inside the run detail's step card. */
 .run-step-settings-section { min-width: 0; }
-.run-step-settings { display: grid; min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.run-step-next { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.run-step-settings { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.run-step-next { min-width: 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .run-step-next > summary,
 .run-step-setting-row {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
   min-height: 38px;
   padding: 0 16px;
   color: var(--text);
@@ -19,6 +20,7 @@
 .run-step-next > summary::after {
   content: '›';
   flex: none;
+  flex-shrink: 0;
   color: var(--muted);
   font-size: calc(17px * var(--pf-ui-scale, 1));
   line-height: 1;
@@ -31,7 +33,7 @@
   font-size: calc(12.5px * var(--pf-ui-scale, 1));
 }
 .run-step-setting-value {
-  flex: 1;
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
