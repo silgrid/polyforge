@@ -51,6 +51,8 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
   const ends = await shown(page).locator('.pf-set-row-control').evaluateAll(cells =>
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
   expect(ends).toHaveLength(1);
+  const fit = await settings(page).locator('.pf-settings-content').evaluate(content => content.scrollWidth - content.clientWidth);
+  expect(fit).toBeLessThanOrEqual(0);
 }
 
 test.use({ viewport: { width: 1280, height: 980 } });
@@ -144,11 +146,7 @@ test('at 390 wide 只显示最近 N 天 keeps its unit and input on one line', a
   expect(field!.y).toBeLessThanOrEqual(unit!.y);
   expect(field!.y + field!.height).toBeGreaterThanOrEqual(unit!.y + unit!.height);
   expect(unit!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
-  const days = row.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
-  const helpId = await row.locator('[role="tooltip"]').getAttribute('id');
-  expect((await days.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId!);
-  const content = settings(page).locator('.pf-settings-content');
-  expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ that saves on the host', async ({ page }) => {
@@ -167,4 +165,80 @@ test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ 
   await shown(page).getByRole('button', { name: '重置字号', exact: true }).click();
   await expect(size).toHaveValue('13');
   await expect.poll(async () => (await saved(page)).terminalFontSize).toBe(13);
+});
+
+test('只显示最近 N 天 keeps its unit and input on one line at 390 wide', async ({ page }) => {
+  await signIn(page);
+  await open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await go(page, '使用偏好');
+  const row = shown(page).locator('.pf-recent-days');
+  const days = row.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
+  const field = await days.boundingBox();
+  const unit = await row.locator('.pf-set-value').boundingBox();
+  const helpId = await row.locator('[role="tooltip"]').getAttribute('id');
+  expect((await days.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId!);
+  expect(field!.y).toBeLessThanOrEqual(unit!.y);
+  expect(field!.y + field!.height).toBeGreaterThanOrEqual(unit!.y + unit!.height);
+  expect(unit!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+});
+
+test('at 390 wide every S5a page fits and its switches and onboarding help do not overlap', async ({ page }) => {
+  test.setTimeout(90_000);
+  await signIn(page);
+  await open(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'Git 与 GitHub', '对外访问', '帮助与反馈']) {
+    await go(page, name);
+    await expect(shown(page).locator('.pf-settings-page-head h2')).toContainText(name);
+    const fit = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.pf-settings')!;
+      const content = dialog.querySelector('.pf-settings-content')!;
+      const bounds = content.getBoundingClientRect();
+      const sticking = [...content.querySelectorAll('*')].filter(element => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 1 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
+      }).map(element => `${element.tagName.toLowerCase()}.${element.getAttribute('class') ?? ''}`);
+      const overlaps: string[] = [];
+      for (const row of content.querySelectorAll('.pf-set-row, .pf-settings-row')) {
+        if (!row.checkVisibility()) continue;
+        const label = row.querySelector('.pf-set-row-label, .pf-settings-row-label');
+        const control = row.querySelector('.pf-set-row-control, .pf-settings-row-control');
+        if (label && control) {
+          const a = label.getBoundingClientRect(), b = control.getBoundingClientRect();
+          if (a.width && b.width && a.right > b.left + 1 && b.right > a.left + 1 && a.bottom > b.top + 1 && b.bottom > a.top + 1)
+            overlaps.push(`${(label.textContent ?? '').trim().slice(0, 16)}|${(control.textContent ?? '').trim().slice(0, 16)}`);
+        }
+        const toggle = row.querySelector('input[role="switch"]');
+        if (toggle) {
+          const sw = toggle.getBoundingClientRect(), box = row.getBoundingClientRect();
+          if (sw.right > box.right - 1 || sw.left < box.left) overlaps.push(`switch:${(row.textContent ?? '').trim().slice(0, 16)}`);
+        }
+      }
+      return { scroll: content.scrollWidth - content.clientWidth, dialog: dialog.scrollWidth - dialog.clientWidth, sticking, overlaps };
+    });
+    expect(fit.scroll, name).toBeLessThanOrEqual(0);
+    expect(fit.dialog, name).toBeLessThanOrEqual(0);
+    expect(fit.sticking, name).toEqual([]);
+    expect(fit.overlaps, name).toEqual([]);
+  }
+  await go(page, '使用偏好');
+  const dialog = settings(page);
+  const onboarding = dialog.getByRole('region', { name: '入门', exact: true });
+  const rows = onboarding.locator('.pf-set-row');
+  await expect(rows).toHaveCount(3);
+  for (let index = 0; index < 3; index += 1) {
+    const row = rows.nth(index);
+    const tip = await row.locator('.pf-set-tip-button').boundingBox();
+    const action = await row.locator('.pf-set-row-control button, .pf-set-row-control a').boundingBox();
+    expect(tip!.x + tip!.width <= action!.x + 1 || tip!.x >= action!.x + action!.width + 1
+      || tip!.y + tip!.height <= action!.y + 1 || tip!.y >= action!.y + action!.height + 1, `row ${index + 1}`).toBe(true);
+  }
+  await rows.first().locator('.pf-set-tip-button').click();
+  const tooltip = dialog.locator('[role="tooltip"]:visible');
+  await expect(tooltip).toBeVisible();
+  const [tipBox, actionBox] = await Promise.all([tooltip.boundingBox(), rows.first().locator('.pf-set-row-control button').boundingBox()]);
+  expect(tipBox!.x + tipBox!.width <= actionBox!.x + 1 || tipBox!.x >= actionBox!.x + actionBox!.width + 1
+    || tipBox!.y + tipBox!.height <= actionBox!.y + 1 || tipBox!.y >= actionBox!.y + actionBox!.height + 1).toBe(true);
 });

@@ -2117,5 +2117,11 @@ for (const [width, height] of [[390, 844], [360, 800]] as const) test.describe(`
         rows: [...content.querySelectorAll('.pf-settings-candidates > li')].map(row => row.scrollWidth - row.clientWidth) };
     });
     expect(fit).toEqual({ page: 0, content: 0, rows: [0] });
+    // A long source name wraps/ellipsizes within two lines, never one character per line.
+    const row = rows.first();
+    expect((await row.boundingBox())!.height).toBeLessThanOrEqual(96);
+    const sourceLines = await row.locator('.pf-settings-grow.pf-settings-muted').evaluate(element =>
+      Math.round(element.getBoundingClientRect().height / parseFloat(getComputedStyle(element).lineHeight)));
+    expect(sourceLines).toBeLessThanOrEqual(2);
   });
 });

@@ -294,13 +294,15 @@ function ThinkingFold({ text, durationMs, live }: { text: string; durationMs?: n
 
 /** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
 export const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
-  messageKey, sessionId, final = false, quietTime = false, actions, edit, fork, pending }: {
+  messageKey, hostInputLabel, sessionId, final = false, quietTime = false, actions, edit, fork, pending }: {
   value: Message; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
   /** A reply continues its turn under the turn's head; one written by another model than the reply before it names it. */
   switchedName?: string;
   switchedTitle?: string;
   /** Identifies the row when a tab restores its reading position. */
   messageKey?: string;
+  /** This user message is the host's input (no requestId): folded under this label until opened. */
+  hostInputLabel?: string;
   /** The session whose working directory holds the message's attachments (their previews). */
   sessionId: string;
   /**
@@ -331,6 +333,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   // A phone has no hover (owner 2026-12-04): a tap on the message shows its actions, as hovering it does on a desktop
   // (session-view.css), and a second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.
   const [shown, setShown] = useState(false);
+  const [hostOpen, setHostOpen] = useState(false);
   const row = useRef<HTMLElement>(null);
   // Hidden on the tap's click, before its target's own handler (capture), not on its pointerdown: a row that folds away
   // (a phone's quiet time, polyforge#318) would move what the finger is on before the click lands.
@@ -352,6 +355,20 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   };
   // A reply of thinking alone, its thinking not shown: nothing of it shows.
   if (assistant && !value.text && !value.images && !thinking) return null;
+  if (hostInputLabel && !assistant && !streaming && !pending) {
+    return <article ref={row} className="session-message session-host-input" data-role="user" data-host-input data-open={hostOpen || undefined}
+      data-actions-shown={hostOpen || undefined} data-message-key={messageKey} id={targetId} tabIndex={targetId ? -1 : undefined}>
+      <button type="button" className="session-host-input-toggle" aria-expanded={hostOpen} onClick={() => setHostOpen(!hostOpen)}>
+        <span>{hostInputLabel}</span><span className="session-host-input-chevron" aria-hidden="true">›</span>
+      </button>
+      {hostOpen && <div className="session-host-input-body">
+        <pre className="session-host-input-raw" tabIndex={0}>{value.text}</pre>
+        {canCopy && <div className="session-message-actions" role="group" aria-label="消息操作">
+          <CopyButton className="session-plain" title="复制消息" text={value.text} onFailed={() => onError('复制失败，请手动复制。')} />
+        </div>}
+      </div>}
+    </article>;
+  }
   return <article ref={row} className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
     data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit === 'editing' || undefined}
     data-intermediate={assistant && !final || undefined} data-actions-shown={shown || undefined} tabIndex={targetId ? -1 : undefined}

@@ -3,7 +3,7 @@ import { ConfigSections } from '../src/renderer/pages/ConfigSections.tsx';
 import { createRoot } from 'react-dom/client';
 import { installMobileShell } from '@polyforge/ui/kit/browser';
 import { SettingsView, useWorkstationSettings } from '../src/renderer/SettingsView.tsx';
-import { LaneGraph } from '@polyforge/ui';
+import { LaneGraph, stepUsesSession } from '@polyforge/ui';
 import type { SettingsPlace, SettingsViewProps } from '@polyforge/ui/settings';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import '../src/renderer/style.css';
@@ -31,6 +31,7 @@ function Fixture() {
     {place.section === 'config' && <output>{saved}</output>}
     <SettingsView {...settings} usersAccess={usersAccess} workspaces={workspaces} open={open} place={place} onClose={() => setOpen(false)}
       renderLaneGraph={props => <LaneGraph {...props} />}
+      stepUsesSession={stepUsesSession}
       onSignOut={() => setOpen(false)}
       workstation={{ id: 'fixture', name: 'Fixture', address: location.origin, connected: true }} />
     {!open && <p role="status">设置已关闭</p>}

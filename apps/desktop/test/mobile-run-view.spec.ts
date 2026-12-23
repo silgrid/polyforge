@@ -39,8 +39,32 @@ test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像
   expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
+  // The next-model summary shrinks its value cell with an ellipsis; the arrow never leaves the card.
+  const summary = detail.locator('.run-step-next > summary').first();
+  await expect(summary).toContainText('下次模型');
+  const summaryBox = (await summary.boundingBox())!;
+  const cardBox = (await detail.locator('.run-step-card').boundingBox())!;
+  const arrowRight = await summary.evaluate(el => {
+    const after = getComputedStyle(el, '::after');
+    const rect = el.getBoundingClientRect();
+    return { right: rect.right - parseFloat(getComputedStyle(el).paddingRight), content: after.content, shrink: after.flexShrink };
+  });
+  expect(arrowRight.content).toContain('›');
+  expect(arrowRight.shrink).toBe('0');
+  expect(arrowRight.right).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+  expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
+  const value = summary.locator('.run-step-setting-value');
+  expect(await value.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
+  expect(await value.evaluate(el => getComputedStyle(el).minWidth)).toBe('0px');
+  expect(await value.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
+
   const close = detail.getByRole('button', { name: '关闭运行详情' });
   expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const ticket = detail.getByRole('region', { name: '票管家', exact: true });
+  const openWork = detail.getByRole('button', { name: '打开工单', exact: true });
+  const [butlerBox, openBox] = await Promise.all([ticket.boundingBox(), openWork.boundingBox()]);
+  expect(openBox!.y).toBeGreaterThanOrEqual(butlerBox!.y + butlerBox!.height - 1);
+  expect(openBox!.height).toBeGreaterThanOrEqual(44);
   const running = detail.getByRole('button', { name: /正在运行的步骤/ });
   await running.scrollIntoViewIfNeeded();
   expect((await running.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -53,6 +77,8 @@ test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像
   expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
   expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
   expect(await popover.locator('textarea').count()).toBe(0);
+  const popClose = popover.getByRole('button', { name: '关闭步骤会话' });
+  expect((await popClose.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/phone-run-view-popover.png` });
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();

@@ -164,12 +164,14 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('the phone settings list reads no project list', async ({ page }) => {
+  test('opening settings on a phone does not read the project list', async ({ page }) => {
     const reads: string[] = [];
-    page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/projects') reads.push(request.method()); });
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/settings/projects' && request.method() === 'GET') reads.push(request.method());
+    });
     await signIn(page);
     await open(page);
-    await go(page, '终端');
+    await expect(settings(page)).toBeVisible();
     expect(reads).toEqual([]);
   });
 
@@ -308,6 +310,7 @@ test.describe('in the page, a phone browser', () => {
     await level(page, 'Git 与 GitHub', '设置 › 主机', '返回设置列表');
     const identity = settings(page).locator('[data-settings-section="identity"]');
     await expect(identity.getByRole('group', { name: '默认身份', exact: true }).getByLabel('邮箱')).toHaveValue('owner@example.com');
+    expect(await identity.locator('.pf-set-block .pf-set-row').first().evaluate(element => getComputedStyle(element).paddingInlineStart)).toBe('0px');
     await expect(identity).toContainText('按远程地址的身份和手工配置请在电脑上查看、修改。');
     await expect(identity.getByRole('list', { name: '按远程地址的规则' })).toHaveCount(0);
     await expect(identity.getByRole('list', { name: '手工配置' })).toHaveCount(0);

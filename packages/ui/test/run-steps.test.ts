@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LaneStep } from '@polyforge/contract';
-import { runSteps, type RunStepsInput } from '../src/execution/run-steps.ts';
+import { budgetToMs, runSteps, type RunStepsInput } from '../src/execution/run-steps.ts';
 
 type LedgerEntry = RunStepsInput['ledger'][number];
 type Change = LedgerEntry['change'];
@@ -128,4 +128,19 @@ test('an abnormally ended step stays stopped until it starts again, and tools re
     ['10:01:00', { kind: 'tool.done', tool: 'sync' }],
   ], '10:02:00', { steps: tools });
   assert.deepEqual([toolView.steps[0]!.state, toolView.steps[0]!.durationMs, toolView.steps[0]!.sessions.length], ['done', 60_000, 0]);
+});
+
+test('step budgets convert to milliseconds, concatenated units included', () => {
+  assert.equal(budgetToMs('500ms'), 500);
+  assert.equal(budgetToMs('30s'), 30_000);
+  assert.equal(budgetToMs('60m'), 3_600_000);
+  assert.equal(budgetToMs('1h30m'), 5_400_000);
+  assert.equal(budgetToMs('1h2m3s4ms'), 3_723_004);
+  assert.equal(budgetToMs('2m30s'), 150_000);
+  for (const bad of [undefined, '', '  ', '30', 'm', '1h 30m', 'abc', '-5m']) assert.equal(budgetToMs(bad), undefined);
+  const view = viewOf([['10:00:00', start('s1', 'build')]], '10:01:00',
+    { steps: [{ id: 'build', run: 'session', budget: '1h30m' }, { id: 'verify', run: 'session', budget: 'bad' }] });
+  assert.deepEqual(view.steps.map(step => [step.id, step.budgetMs]),
+    [['build', 5_400_000], ['verify', undefined]]);
+  assert.equal(Object.hasOwn(view.steps[0]!, 'budget'), false);
 });

@@ -3,7 +3,7 @@ import { ChainField } from '../../kit/model-chain.tsx';
 import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { ErrorDetail } from '../../kit/ui/index.ts';
 import { Empty } from '../../kit/settings/ui.tsx';
-import { HelpTip, SettingBlock, SettingsSection } from '../../kit/settings/layout.tsx';
+import { SettingBlock, SettingsSection } from '../../kit/settings/layout.tsx';
 
 /*
  * 主机 › 主机默认回退链: host.default_models, the models a step tries in order when neither its lane nor the
@@ -17,10 +17,7 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
   const candidates = tiers?.find(tier => tier.id === 'default')?.candidates;
   const editable = Boolean(workstation?.connected && onSaveTier);
   return <SettingsSection id="default-chain" title="主机默认回退链" className="pf-settings-default-chain"
-    actions={<HelpTip label="回退链怎么用">
-      <p>步骤没指定模型时，按顺序试这里的模型。步骤从首选模型开始，遇可回退故障时换下一个；Pi 模型须在此主机的模型连接里，没有的会被跳过。</p>
-      <p>删除最后一个模型即可清空主机默认回退链。</p>
-    </HelpTip>}>
+    help="步骤没指定模型时，按顺序试这里的模型。步骤从首选模型开始，遇可回退故障时换下一个；Pi 模型须在此主机的模型连接里，没有的会被跳过。删除最后一个模型即可清空主机默认回退链。">
     {props.failures?.tiers && <SettingBlock><ErrorDetail className="pf-settings-error" role="note" detail={props.failures.tiers.detail}>
       {props.failures.tiers.reason}</ErrorDetail></SettingBlock>}
     <SettingBlock><ChainField candidates={candidates ?? []} catalogs={props.harnessCatalogs} editable={editable && candidates !== undefined}

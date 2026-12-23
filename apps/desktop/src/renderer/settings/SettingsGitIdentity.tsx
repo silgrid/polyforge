@@ -97,7 +97,7 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
 
   const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} disabled={reading} onClick={() => void read()}>刷新</Button>;
   const section = (children: ReactNode) => <SettingsSection id="identity" title="提交身份" className="pf-settings-git-identity"
-    actions={<>{refresh}<HelpTip label="提交身份说明">工单提交、封存推送和终端里的 git 都用这个身份。</HelpTip></>}>
+    help="工单提交、封存推送和终端里的 git 都用这个身份。" actions={refresh}>
     {children}
   </SettingsSection>;
   if (!connected) return section(<SettingBlock><Empty>连接主机后可设置 Git 身份。</Empty></SettingBlock>);

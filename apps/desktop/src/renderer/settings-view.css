@@ -544,7 +544,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   line-height: 1.45;
 }
 .pf-settings .pf-set-group { margin: 0 0 26px; }
-.pf-settings .pf-set-group:last-child { margin-bottom: 0; }
+.pf-settings .pf-set-page > .pf-set-group:last-child { margin-bottom: 0; }
 .pf-settings .pf-set-group-head { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 0 0 8px 2px; }
 .pf-settings .pf-set-group-title {
   display: flex;
@@ -727,6 +727,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
 .pf-settings[data-phone] .pf-settings-harness-detail > [role='tabpanel'] + [role='tabpanel'] { margin-top: 26px; }
 .pf-settings[data-phone] .pf-set-link { min-height: 44px; }
+.pf-settings[data-phone] .pf-set-block .pf-set-row { padding-inline: 0; }
 
 /* The desktop's two-column menu (SettingsView DesktopMenu): groups of rows from settingsNav plus Harness, AIHub, projects and workspaces. */
 .pf-settings:not([data-phone]) .pf-settings-page { width: 100%; max-width: 660px; margin-inline: auto; }

@@ -12,7 +12,7 @@ import { changeGitHub, githubDeviceUrl, readGitHub } from './github-client.ts';
 import type { GitHubAction, GitHubJob, GitHubStatus } from './github-client.ts';
 import { InlineStatus } from '@polyforge/ui/kit/components';
 import type { InlinePhase } from '@polyforge/ui/kit/components';
-import { Button, DownloadBar, Empty, HelpTip, Icon, installStepText, PageBody, ReadState, ScopeTag, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, DownloadBar, Empty, Icon, installStepText, PageBody, ReadState, ScopeTag, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-github.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -182,8 +182,8 @@ export function SettingsGitHub({ connected }: { connected: boolean }) {
     onClick={() => { setFailure(undefined); void load(true); }}>刷新</Button>;
 
   return <PageBody><div className="pf-settings-github" role="region" aria-label="GitHub 授权">
-    {!status && <SettingsSection id="account" title="GitHub 账号"
-      actions={<><ScopeTag scope="account" /><HelpTip label="账号说明">{accountHelp}</HelpTip></>}>
+    {!status && <SettingsSection id="account" title="GitHub 账号" help={accountHelp}
+      actions={<ScopeTag scope="account" />}>
       <SettingBlock>{connected ? <ReadState loading={reading || !readError} error={readError} what="GitHub 状态" onRetry={() => void load(true)} />
         : <Empty>未连接主机</Empty>}</SettingBlock>
     </SettingsSection>}

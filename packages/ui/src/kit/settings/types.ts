@@ -241,4 +241,6 @@ export type SettingsViewProps = {
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
   /** The workflow graph the project's 工作流 tab draws; the shell injects it so ui-hub does not import ui-workflow. */
   renderLaneGraph?: (props: { steps: LaneStep[]; selected?: number; onSelect?: (index: number) => void }) => ReactNode;
+  /** Whether a step uses a session (and so a model chain); injected by the shell for the same reason. */
+  stepUsesSession?: (step: LaneStep) => boolean;
 };
