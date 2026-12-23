@@ -8,7 +8,8 @@
 // every liveTiming.watchEveryMs; a change sends the next beat early,
 // debounceMs after the change was seen and never sooner than debounceMs after the previous beat, so a Cell beats at
 // most 600/5 + 10 = 130 times per 600 s (the AIHub's machine replay lane allows 512). A beat that fails backs off
-// as before, and no early beat cuts a backoff short.
+// as before, and no early beat cuts a backoff short; an AIHub refusal that the machine is not registered is the one
+// exception: it asks for one immediate beat (requestReRegister), not waiting for the backoff.
 
 import { setTimeout as sleep } from 'node:timers/promises';
 declare const __PF_VERSION__: string | undefined;
@@ -43,12 +44,10 @@ export async function heartbeatLoop(core: HubCore, signal: AbortSignal): Promise
   };
   try {
     for (;;) {
-      if (!rebeat) {
-        try {
-          await waitBeat(core, delay, failStreak === 0 ? lastBeat : null, signal, () => rebeat, stop => { wake = stop; });
-        } catch {
-          return;
-        }
+      try {
+        await waitBeat(core, delay, failStreak === 0 ? lastBeat : null, signal, () => rebeat, stop => { wake = stop; });
+      } catch {
+        return;
       }
       if (signal.aborted) return;
       rebeat = false;
@@ -100,15 +99,12 @@ async function waitBeat(core: HubCore, delayMs: number, lastBeat: number | null,
     const left = wake - Date.now();
     if (left <= 0 && (wake === due || seen !== null)) return;
     const pause = new AbortController();
-    const stop = () => pause.abort();
-    signal.addEventListener('abort', stop, { once: true });
-    setWake(stop);
+    setWake(() => pause.abort());
     try {
-      await sleep(Math.max(left, 0), undefined, { signal: pause.signal });
+      await sleep(Math.max(left, 0), undefined, { signal: AbortSignal.any([signal, pause.signal]) });
     } catch {
       if (signal.aborted) throw new Error('heartbeat stopped');
     } finally {
-      signal.removeEventListener('abort', stop);
       setWake(undefined);
     }
     if (signal.aborted) throw new Error('heartbeat stopped');

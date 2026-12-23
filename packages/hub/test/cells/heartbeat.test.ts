@@ -149,7 +149,7 @@ test('Go TestCappedBackoffNonPowerOfTwoCap: the clamp is exact for a cap that is
 
 test('a missing-machine refusal brings one heartbeat forward without waiting out the failure backoff', T, async (t) => {
   const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-test' });
-  setHeartbeatEvery(tc.core, 300);
+  setHeartbeatEvery(tc.core, 1_000);
   let fail: Error | null = null;
   let ok = 0;
   let hold: PromiseWithResolvers<void> | undefined;
@@ -167,15 +167,17 @@ test('a missing-machine refusal brings one heartbeat forward without waiting out
   });
   await waitFor('the first heartbeat', 3_000, () => ok >= 1);
   fail = new Error('aihub down');
+  await sleep(20);
+  setHeartbeatEvery(tc.core, 5_000);
   const failed = () => tc.rt.logs.filter((l) => l.startsWith('daemon: heartbeat failed'));
-  await waitFor('a failed beat enters the backoff', 3_000, () => failed().length >= 1);
+  await waitFor('a failed beat enters the backoff', 4_000, () => failed().length >= 1);
   const attempts = tc.hub.beats.length;
   fail = null;
   hold = Promise.withResolvers<void>();
   const askedAt = Date.now();
   requestReRegister(tc.core);
-  await waitFor('the immediate beat starts', 1_000, () => tc.hub.beats.length === attempts + 1);
-  assert.ok(Date.now() - askedAt < 250, 'the re-register beat did not wait out the 600 ms backoff');
+  await waitFor('the immediate beat starts', 2_000, () => tc.hub.beats.length === attempts + 1);
+  assert.ok(Date.now() - askedAt < 2_000, 'the re-register beat did not wait out the 10 s backoff');
   requestReRegister(tc.core);
   requestReRegister(tc.core);
   await sleep(50);
@@ -187,4 +189,35 @@ test('a missing-machine refusal brings one heartbeat forward without waiting out
   const after = tc.hub.beats.length;
   await sleep(80);
   assert.equal(tc.hub.beats.length, after, 'the next beat waits for the base cadence');
+});
+
+test('stopping while a live summary read is pending ends the loop at once', T, async (t) => {
+  const tc = testHubContext({ dataDir: tempDir(t), machineID: 'm-test' });
+  setHeartbeatEvery(tc.core, 2_000);
+  tc.core.hb.telemetry = 1;
+  let beats = 0;
+  tc.hub.heartbeatAnswer = async () => {
+    beats++;
+    return { registered: true, machine_id: 'm-test', operator_id: 'usr_1', telemetry_version: 1 };
+  };
+  const gate = Promise.withResolvers<void>();
+  let reads = 0;
+  tc.core.ports.liveJobs = async () => {
+    reads++;
+    if (reads > 1) await gate.promise;
+    return [];
+  };
+  const ac = new AbortController();
+  const loop = heartbeatLoop(tc.core, ac.signal);
+  t.after(async () => {
+    ac.abort();
+    await loop;
+  });
+  await waitFor('the first heartbeat', 3_000, () => beats >= 1);
+  await waitFor('the next live summary read hangs', 3_000, () => reads >= 2);
+  const stoppedAt = Date.now();
+  ac.abort();
+  gate.resolve();
+  await loop;
+  assert.ok(Date.now() - stoppedAt < 500, 'the loop waited out the sleep after the signal aborted');
 });

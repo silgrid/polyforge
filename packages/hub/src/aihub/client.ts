@@ -248,7 +248,8 @@ function typedError(status: number, data: Buffer): AihubError {
   return new AihubError(`HTTP-${status}`, `HTTP ${status}: ${Array.from(responseText(data)).slice(0, 200).join('')}`);
 }
 
-/** AIHub's refusal when a signed request names a machine absent from its store (for example a restored snapshot). */
+/** AIHub's refusal when a signed request names a machine absent from its store (for example a restored snapshot):
+ * machineface.go verifyMachine's `machine %s is not registered`, which this text must keep in step with. */
 function machineNotRegistered(detail: string): boolean {
   return /^machine \S+ is not registered$/.test(detail);
 }
