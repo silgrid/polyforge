@@ -204,13 +204,15 @@ test('AIHub: each AIHub\'s projects fold under its row; 详情 and 项目 are th
   await projectsOf('AIHub team').getByRole('button', { name: /^delta/ }).click();
   await expect(aihubTabs(page)).toHaveCount(0);
   const projectTabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(projectTabs.getByRole('tab')).toHaveText(['概况', '模型', '工作流', '管家', '记忆']);
+  await expect(projectTabs.getByRole('tab')).toHaveText(['概况', '工作流', '管家', '记忆']);
   await expect(projectTabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(projectsOf('AIHub team').getByRole('button', { name: /^delta/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'false');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('heading', { name: 'delta', exact: true }))
     .toBeVisible();
   // The AIHub's row: its projects to pick from on 项目, its details on 详情.
   await list.getByRole('button', { name: /^team/ }).click();
+  await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).getByRole('region', { name: 'AIHub team', exact: true }).getByRole('button', { name: /^gamma/ })).toBeVisible();
   await aihubTab(page, '详情').click();
   await expect(settings(page).getByRole('heading', { name: /^AIHub team/, level: 2 })).toBeVisible();

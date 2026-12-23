@@ -93,10 +93,10 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
   await expect(current(page)).toHaveText('AIHub');
   await expect(aihubTabs(page)).toHaveCount(0);
   const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['概况', '模型', '工作流', '管家', '记忆']);
+  await expect(tabs.getByRole('tab')).toHaveText(['概况', '工作流', '管家', '记忆']);
   await expect(tabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
   const list = settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
-  await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
+  await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'false');
   const team = list.getByRole('group', { name: 'AIHub team 的项目', exact: true });
   await expect(team.getByRole('button', { name: /^delta/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(team.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-pressed', 'false');
@@ -106,6 +106,13 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
 test('{ page: projects, cell, project, section: workflows } opens the project\'s 工作流 tab', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows' });
+  const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
+  await expect(tabs.getByRole('tab', { name: '工作流', exact: true })).toHaveAttribute('aria-selected', 'true');
+});
+
+test('{ page: projects, cell, project, section: models } opens the project\'s 工作流 tab too', async ({ page }) => {
+  test.setTimeout(90_000);
+  await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'models' });
   const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
   await expect(tabs.getByRole('tab', { name: '工作流', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
