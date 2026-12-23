@@ -20,8 +20,8 @@ pf submit <id> [--priority low|normal|high|urgent] [--models <harness>:<model>[:
 
 AIHub claims only a `ready` work item. A ticket waiting on the owner
 (`needs_owner`) that passes the checks below is moved to `ready` first (the
-preparation door, compare-and-set; a status that moved meanwhile refuses
-with `CORE-409 STATUS_CHANGED` and nothing is claimed), then claimed. A
+preparation door, fenced by the ticket as it was read; one changed meanwhile
+is refused `CORE-409` and nothing is claimed), then claimed. A
 `draft` on a lane that requires acceptance is refused: its plan is reviewed
 first (`pf file review`, below). A `parked` one is continued with
 `pf answer`, never here.
@@ -77,9 +77,9 @@ or cancel it. New development work is filed on `develop` (`verbs/file.md`).
 
 ## Before submitting: the workflow
 
-An ordinary `pf submit` binds nothing: a `draft` or `needs_owner` ticket that
-names no workflow is refused, and `pf file review` (below) binds the project's
-default one. `--session` and `--adopt-capsule` have their own sections.
+An ordinary `pf submit` binds nothing: a ticket in preparation (`draft`,
+`needs_owner` or `ready`) that names no workflow is refused, and `pf file
+review` (below) binds the project's default one. `--session` and `--adopt-capsule` have their own sections.
 
 ## Before submitting: the acceptance check
 
@@ -128,7 +128,8 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   foundational (AIHub schedules by both), and last the `## 方案审查` section
   together with the status: `结论：通过` → `needs_owner`, with a comment
   carrying the three lines and 「等你确认」; `结论：改后通过` or `结论：退回` →
-  `draft`. A run cut off half-way is run again, after at most 300 seconds.
+  `draft` (the command says 「审查没过」 and still exits 0). A run cut off
+  half-way is run again, after at most 300 seconds.
 - **Without a workflow** the ticket is checked against the project's
   `default_workflow` (the built-in `develop` when unset) and bound to it in
   that last write, only on `通过` or `--skip`. Unreadable or invalid project
@@ -142,9 +143,8 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   filing and execute-intent fragments reference it). The session writes it
   from what it read; each item is its own subsection headed `### <n>. <标题>`.
   Read mechanically: item 1 (the review) and item 4's last line (the edges):
-  1. 改动范围：改哪些文件和模块，末尾四种行，各自单独成行、不加列表符号、不加反引号：
-     - `估算：<仓库> 新增 N 个文件、修改 M 个文件、单元 K 个`，每个仓库一行，写整数，拿不准时取上限；
-     - `组件：N 个（<仓库>:<组件>、…）`，名字取自该仓库 `.polyforge/verify-scope.conf` 的 `component=`；
+  1. 改动范围：改哪些文件和模块，末尾三种行，各自单独成行、不加列表符号、不加反引号：
+     - `组件：N 个（<仓库>:<组件>、…）`，名字取自该仓库 `.polyforge/verify-scope.conf` 的 `component=`；没碰到任何组件写 `组件：0 个`；
      - `底层：是（<理由>）` 或 `底层：否（<理由>）`，改别的改动所依赖的共享接口、状态名、线协议或存储 schema 时为「是」；
      - `涉及路径：<仓库>:<路径>, …`，用来核对车道的 `fits`，不能漏写。
   2. 测试用例：每条验收对应的测试名与所在文件、输入、独立推导的期望值（从需求推出，不照抄实现的输出）、至少一个反例或边界用例；
@@ -209,8 +209,12 @@ came back on the spot or at a later claim.
 | `CORE-404` | Unknown or invisible id (CLI precheck) | No such work item — check the `wi_` id. |
 | (no code) `submit: <slug> is terminal (<status>)` | The work item is already done/failed/canceled (CLI precheck) | It is finished and can never be claimed again — file a new work item instead. |
 | (no code) `submit: <slug> has no acceptance section …` | An execution ticket with no criterion under `## Acceptance` / `## 验收`, on a lane that requires acceptance (`acceptance`, default `required`; CLI check, exit 1; nothing submitted) | 这张票需要先交互、补齐验收才能提交 — run the acceptance check above, then submit. |
-| (no code) `submit: <slug> is a draft …` | A `draft` on a lane that requires acceptance: its plan is not reviewed yet (CLI check, exit 1; nothing submitted, the ticket unchanged) | 这张票还没审过方案 — review it (`pf file review`, above), then submit once the owner says so. |
-| (no code) `submit: <slug> names no workflow …` | A `draft` or `needs_owner` ticket with no workflow (CLI check, exit 1; nothing submitted, the ticket unchanged) | Review it first: a passed review binds the project's default workflow. `pf file edit <id> --bundle <lane>` picks another one. |
+| (no code) `submit: <slug> is a draft whose plan is not reviewed yet, …` | A `draft` on a lane that requires acceptance: its plan is not reviewed yet (CLI check, exit 1; nothing submitted, the ticket unchanged) | 这张票还没审过方案 — review it (`pf file review`, above), then submit once the owner says so. |
+| (no code) `submit: <slug> names no workflow (a passed review binds one), …` | A `draft`, `needs_owner` or `ready` ticket with no workflow (CLI check, exit 1; nothing submitted, the ticket unchanged) | Review it first: a passed review binds the project's default workflow. `pf file edit <id> --bundle <lane>` picks another one. |
+| (no code) `submit: <slug> names no workflow (it is a version ticket), …` | A version ticket whose release is not confirmed (CLI check, exit 1) | Submit does not confirm a release: `pf file release confirm <id>`, a maintainer's, when the owner says so. |
+| (no code) `submit: <slug> has no analysis section …` | A `needs_owner` or `ready` ticket with no content under `## 分析`, on a lane that requires acceptance — usually one from before the plan review (CLI check, exit 1; the ticket unchanged) | Write the section, then review its plan once (`pf file review`, above). |
+| (no code) `submit: <slug>: this ticket was started by an AI (source <source>) and needs a maintainer's approval …` | A `needs_owner` ticket that needs approval, submitted without `--approve` (CLI check, exit 1; the ticket unchanged) | Add `--approve` only when the owner has said to run it. |
+| (no code) `submit: <slug> is <status> and moving it to ready failed, …` | AIHub refused the move; the line ends with its reason (`CORE-409 CONTENT_STALE` or `STATUS_CHANGED`: the ticket changed meanwhile; `AUTH-403`: not yours to decide) | Nothing was claimed and the status is unchanged; dependency edges already written stay. Read the ticket again, then submit again. |
 | `DAEMON-409` | The work item is already active or queued on this daemon, or a `pf wrap` / `pf pause` landed while this submit's claim was materializing | Wait for the running attempt; after a wrap or pause, `pf watch <id> --once` shows where it stands. |
 | `DAEMON-409` `execution is disabled on this Cell: <reason>` | This Cell's execution is closed — the reason names why: no `[workspace]` mapping (`no workspace configured …`), or its last workspace was removed while the submit was on its way (exit 1; nothing was claimed or kept queued) | Nothing was submitted. Relay the reason and its fix as it reads (add the mapping and reload); `pf doctor` checks the mapping. Submit again once the Cell admits work; queries, cancel and running work go on meanwhile. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |
@@ -287,8 +291,8 @@ runs it.
 pf submit <id> --session
 ```
 
-The acceptance check runs first; the plan review does not apply, so a
-`draft` is taken as it is. The ticket must name a workflow (`pf file edit
+Only the acceptance check runs — no plan review, `## 分析` or approval check —
+so a `draft` is taken as it is. The ticket must name a workflow (`pf file edit
 <id> --bundle <lane>`). The local station moves a
 ticket in preparation to ready and claims it for the session: it is running,
 its current step reads `session`, and no lane runs it (no capsule). Then:
@@ -311,8 +315,8 @@ passes through with the next move; `DAEMON-403` from a step. A refused claim
 leaves the ticket where it was: one with no workflow is refused
 (`CORE-409 NOT_CLAIMABLE`) before anything moves, any other goes back from
 `ready` to its earlier status unless someone moved it meanwhile. If the
-connection breaks on the way back, the error says so and the ticket stays
-`ready`: run the command again.
+move back fails, the refusal ends with `— and moving <slug> back to <status>
+failed, so it may still be ready: <reason>`: read the ticket before going on.
 
 ## Recovering a work item held by a dead or stuck daemon
 

@@ -141,6 +141,7 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 		"没有用户的同意不能用它",
 		"同意后直接执行 `pf submit <票>`",
 		"没绑车道的，先审一次",
+		"正文没有 `## 分析` 的，补上这一节，也先审一次",
 		"整理存量票",
 		"pf cancel",
 	} {

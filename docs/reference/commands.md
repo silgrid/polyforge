@@ -263,9 +263,10 @@ See [project settings](config.md#project-settings).
 
 An ordinary `pf submit` refuses, before the local daemon is contacted (exit 1,
 the ticket unchanged), a `draft` on a lane that requires acceptance — its plan
-is reviewed first (`pf file review`, below) — and a `draft` or `needs_owner`
-ticket that names no workflow: a passed review binds one, submit does not.
-`--session`, `--adopt-capsule` and version tickets go their own way (below).
+is reviewed first (`pf file review`, below) — and a ticket in preparation that
+names no workflow: a passed review binds one, submit does not. A version ticket
+not yet confirmed is refused too, naming `pf file release confirm`. `--session`
+and `--adopt-capsule` take neither check (below).
 
 An execution ticket (one with a bundle) on a lane that requires acceptance
 (the lane's `LANE.md` key `acceptance`, default `required`; the shipped
@@ -273,14 +274,16 @@ An execution ticket (one with a bundle) on a lane that requires acceptance
 check: at least one criterion (a top-level list item) under `## Acceptance` or
 `## 验收`, else exit 1 and nothing claimed. `pf submit <id>
 --allow-no-acceptance` submits the ticket anyway; it does not let an
-unreviewed draft through.
+unreviewed draft through. A `needs_owner` or `ready` ticket on such a lane with
+no content under `## 分析` is refused as well (the claim refuses it): write the
+section and review the plan. One that already ran is past this check.
 
 `pf submit` is the owner's confirmation, run only when the owner has said so: a
 `needs_owner` ticket that passes gets its `after #N` dependency edges, moves to
-`ready` and is claimed. Refused before the move, the ticket is unchanged;
-refused after it (a blocker is not done, the engine is not running), it is
-`ready` and the same command tries again. A ticket that needs approval (source
-`ai`, or the butler's) is refused without `--approve`, and `--approve` from
+`ready` and is claimed. Refused before the move, the ticket is unchanged, save
+edges already written (a rerun writes them to no effect); refused after it (a blocker is not done, the engine is not running), it is
+`ready` and the same command tries again. A `needs_owner`
+ticket that needs approval (source `ai`, or the butler's) is refused without `--approve`, and `--approve` from
 anyone but a maintainer or an admin is refused too. The page's 「确认并开跑」 is
 the same operation.
 
@@ -333,8 +336,8 @@ The local station (`POST /ticket/review`) works in this order:
    (`**做什么：**`, `**为什么：**`, `**做完后：**`) open the body; the lane is on
    this host and its `fits` holds; every criterion names its command and
    expected result (`proof: …; expect: …`) or is marked `人工核对`; item 1 of
-   `## 分析` has its `估算：`, `组件：`, `底层：` and `涉及路径：` lines; no blocker
-   has failed or was canceled. Any failure answers `DAEMON-409` with
+   `## 分析` has its `组件：` (`组件：0 个` for none), `底层：` and `涉及路径：`
+   lines; no blocker has failed or was canceled. Any failure answers `DAEMON-409` with
    `extra.reason: REVIEW_CHECKS` and every problem in `extra.problems`.
 2. **The facts** `components` and `foundational`, which hold two tickets
    touching one component apart at claim, written under the ticket's `analysis`
@@ -342,7 +345,7 @@ The local station (`POST /ticket/review`) works in this order:
 3. **The outcome, in one write**: the `## 方案审查` section together with the
    status. `通过` and `--skip` (the section then reads 「免审查（<date>，<who>）：<the
    owner's words>」) → `needs_owner`, with a comment carrying the three lines and
-   「等你确认」; `改后通过` and `退回` → `draft`.
+   「等你确认」; `改后通过` and `退回` → `draft` (exit 0 all the same).
 
 Any refusal leaves the ticket's body and status as they were. A ticket with no
 workflow is checked against the project's `default_workflow` setting, or the
@@ -358,7 +361,7 @@ is reviewed again, but no version ticket; a step, a task or a butler is refused
 `ready` without submitting it. Like `pf submit`, it first writes the edges
 item 4 of `## 分析` names (`依赖：after #N[, after #M]`: "#N blocks this
 ticket"); an edge the AIHub refuses stops it. Only a ticket's reporter, a
-project maintainer or an admin moves it on from `needs_owner` (`CORE-403`).
+project maintainer or an admin moves it on from `needs_owner` (`AUTH-403`).
 
 ### `pf submit --adopt-capsule` — continue an exported capsule chain
 
@@ -429,7 +432,7 @@ parked.
 `pf submit <id> --session [--allow-no-acceptance]`
 takes the work item to running for the session that asked, when the owner
 chose to work it by hand there instead of having a lane run it. It runs the
-acceptance check of a plain submit, needs no plan review, then the local
+acceptance check of a plain submit and no other, then the local
 station moves a work item still in preparation (`draft`, `needs_owner`) to
 `ready` and claims it through AIHub's one claim door (ready and on a lane
 only). The station holds the claim and runs nothing for it: no capsule, no
@@ -440,8 +443,8 @@ it (`DAEMON-403`). A refused claim leaves the ticket where it was: a `draft`
 or `needs_owner` ticket with no workflow is refused `CORE-409 NOT_CLAIMABLE`
 before any move; after any other refusal the station moves it from `ready`
 back to its earlier status, unless someone moved it meanwhile. What the move
-to `ready` wrote (dependency edges, the approval) stays. If the connection
-breaks on the way back, the error says so and the ticket stays `ready`.
+to `ready` wrote (dependency edges, the approval) stays. If the move
+back fails, the refusal says so and the ticket may still be `ready`.
 
 While the session holds it:
 

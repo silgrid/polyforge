@@ -48,7 +48,7 @@ func TestPlanReviewTextContract(t *testing.T) {
 	}{
 		{"skills/ticket-talk/SKILL.md", "## 5. 审方案", []string{
 			"每张要开发的票都审", "只读子代理", "最新代码", "不跑整套测试，不做原型", "「已定」是用户的决定，不推翻",
-			"结论：通过｜改后通过｜退回", "审查方式：子代理｜会话自查", "没有子代理（例如 Antigravity）",
+			"结论：通过｜改后通过｜退回", "审查方式：子代理｜会话自查", "不能有一级、二级标题", "没有子代理（例如 Antigravity）",
 			"`pf file review <票> --content @<结论文件>`", "**第二次只核对上次提的点**", "两次还没过，把剩下的问题摆给用户定",
 			"又改了「已定」或验收，就重新审一次", "`pf file review <票> --skip '<用户原话>'`", "没有用户的原话不能用它",
 		}},
@@ -56,7 +56,7 @@ func TestPlanReviewTextContract(t *testing.T) {
 			"pf file review <id> --content", "pf file review <id> --skip", "body and status as they were",
 			"`needs_owner`", "`## 方案审查`", "「免审查（<date>，<who>）", "`default_workflow`", "only on `通过` or `--skip`",
 			"`pf file analysis confirm <id> [--approve]`", "defined here and here only", "headed `### <n>. <标题>`",
-			"改动范围", "估算：", "组件：", "底层：", "涉及路径：", "`.polyforge/verify-scope.conf`", "依赖：after #N",
+			"改动范围", "组件：0 个", "底层：", "涉及路径：", "`.polyforge/verify-scope.conf`", "依赖：after #N",
 			"断言旧行为的已有测试与文档", "`pf recall`", "风险", "`### 何时必须交回`",
 		}},
 		{"skills/polyforge/verbs/file.md", "### Plan review", []string{"`pf file review`", "`skills/ticket-talk/SKILL.md`", "defined once in `verbs/submit.md`"}},
