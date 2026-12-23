@@ -2785,7 +2785,7 @@ test('工单状态徽标只有一套配色：工单页 done 绿色，运行态�
     return color;
   }, name);
   const color = (badge: ReturnType<typeof page.locator>) => badge.evaluate(element => getComputedStyle(element).color);
-  // The work page's row #285 is done: its badge is green.
+  // The work page's done row has the green badge.
   await page.getByRole('button', { name: '工单入口' }).click();
   const done = list(page).getByRole('button', { name: /#285/ }).locator('[data-status="done"]');
   await expect(done).toHaveText('已完成');

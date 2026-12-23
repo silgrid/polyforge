@@ -102,7 +102,7 @@ test('cards project explicit Cells and distinguish empty, partial failure and un
   }
   // A malformed card is dropped, never guessed; an unreadable display fact is dropped while the card stays.
   mock.cards = () => Response.json({ cards: [card('lab', { key: '' }), card('lab', { status: 'nope' }), card('lab', { group: 'nope' }),
-    card('lab', { waiting: 'later', model: 7, context: { usedTokens: -1 } })], failures: [] });
+    card('lab', { model: 7, context: { usedTokens: -1 } })], failures: [] });
   const filtered = await ws.call('jobs', { key });
   assert.ok(filtered.ok && filtered.value && typeof filtered.value === 'object' && 'cards' in filtered.value);
   assert.deepEqual(filtered.value.cards, [card('lab')]);
@@ -147,8 +147,7 @@ test('cards keep the queued waiting marker and drop an unknown one', () => {
     assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queued', waiting }], failures: [] }).cards,
       [{ ...card('lab'), status: 'queued', group: 'queued', waiting }]);
   }
-  assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queued', waiting: 'later' }], failures: [] }).cards,
-    [{ ...card('lab'), status: 'queued', group: 'queued' }]);
+  assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queued', waiting: 'later' }], failures: [] }).cards, []);
   assert.deepEqual(jobList({ cards: [{ ...card('lab'), reason: '引擎出错' }], failures: [] }).cards,
     [{ ...card('lab'), reason: '引擎出错' }]);
 });
@@ -275,7 +274,7 @@ test('no AIHub · 项目 linked is an empty list, not a failure; an unreadable s
 
 test('list failures carry reasons; a malformed failure row is dropped', () => {
   const failure = { profile: 'public', project: 'polyforge', reason: 'public·polyforge：pf 返回 DAEMON-503：context deadline exceeded。' };
-  assert.deepEqual(jobList({ cards: [], failures: [failure, { profile: '', reason: 'x' }, { profile: 'lab' }, { profile: 'lab', reason: '两\n行' }] }),
+  assert.deepEqual(jobList({ cards: [], failures: [failure, { profile: '', reason: 'x' }, { profile: 'lab' }, { profile: 'lab', reason: '两\u0001行' }] }),
     { cards: [], failures: [failure] });
   assert.deepEqual(jobList({ cards: null, error: '无法读取运行工单。', failures: [failure] }),
     { cards: null, error: '无法读取运行工单。', failures: [failure] });

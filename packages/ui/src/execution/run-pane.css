@@ -8,7 +8,6 @@
 .run-cards { flex: none; padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
 .run-cards-head { display: flex; align-items: center; gap: 8px; }
 .run-cards-count { display: flex; flex: none; align-items: baseline; gap: 6px; white-space: nowrap; }
-.run-accepting-count { color: var(--amber); }
 .run-project-controls { display: flex; align-items: center; min-width: 0; gap: 4px; margin-inline-start: auto; }
 .run-butler-tabs { display: flex; min-width: 0; gap: 4px; overflow-x: auto; }
 .run-cards-empty { padding: 8px 0 2px; }

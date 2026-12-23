@@ -26,9 +26,9 @@ function expiringHost(handle: (url: URL, init: RequestInit) => Response) {
 }
 
 test('a read that meets a lost login renews it once and is read again', async () => {
-  const host = expiringHost(() => Response.json({ pfPresent: true, cards: [] }));
+  const host = expiringHost(() => Response.json({ cards: [], failures: [] }));
   const api = new PageTransport(origin, 'browser', host.fetchImpl, host.relogin);
-  assert.deepEqual(await api.jobs(), { jobs: [] });
+  assert.deepEqual(await api.jobs(), { cards: [], failures: [] });
   assert.equal(host.renewals(), 1);
   assert.deepEqual(host.served, ['GET /api/polyforge/cards']);
 });
