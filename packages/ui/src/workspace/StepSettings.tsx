@@ -16,7 +16,9 @@ export type StepClient = {
 
 /** The dispatch settings read once by the app layer: the view, its skip list and the reload a save calls. */
 export type StepSettingsRead = {
-  view?: JobDispatchView; loading: boolean; error?: string;
+  view?: JobDispatchView;
+  loading: boolean;
+  error?: string;
   /** The step ids the dispatch settings mark skipped, in step order: ui/execution's step statuses take it. */
   skipped: readonly string[];
   reload: () => void;
@@ -24,7 +26,8 @@ export type StepSettingsRead = {
 
 /** Reads one work item's dispatch settings for the app layer, once: StepSettings shows the view; the step statuses take the skip list. */
 export function useStepSettingsRead(client: StepClient, active = true): StepSettingsRead {
-  const [read, setRead] = useState<{ key: string; value?: JobDispatchView; error?: string }>(), [again, setAgain] = useState(0);
+  const [read, setRead] = useState<{ key: string; value?: JobDispatchView; error?: string }>();
+  const [again, setAgain] = useState(0);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
@@ -35,8 +38,19 @@ export function useStepSettingsRead(client: StepClient, active = true): StepSett
   }, [client, active, again]);
   const reload = useCallback(() => setAgain(value => value + 1), []);
   const shown = active && read?.key === client.key ? read : undefined;
-  return useMemo(() => shown?.value ? { view: shown.value, loading: false, skipped: shown.value.steps.filter(row => row.skip === true).map(row => row.id), reload }
-    : { loading: true, ...(shown?.error !== undefined ? { error: shown.error } : {}), skipped: [], reload }, [shown, reload]);
+  return useMemo(() => shown?.value
+    ? {
+      view: shown.value,
+      loading: false,
+      skipped: shown.value.steps.filter(row => row.skip === true).map(row => row.id),
+      reload,
+    }
+    : {
+      loading: !shown,
+      ...(shown?.error !== undefined ? { error: shown.error } : {}),
+      skipped: [],
+      reload,
+    }, [shown, reload]);
 }
 
 /** The connected-model catalogs a dispatch editor offers, with the host's read catalogs to name the models. */
@@ -58,52 +72,103 @@ export function sourceLabel(source: string | undefined): string {
   return source;
 }
 
+function errorLine(error: unknown): string {
+  return writeRefused(error) ? `主机拒绝了此设置：${error.message}` : errorText(error);
+}
+
 /**
  * One step's row: its candidate chain (the first, then each fallback), its skip switch and where the chain comes from.
  * A change is saved at once with `pf override` and takes effect from the step's next dispatch.
  */
-function StepRow({ row, current, posture, models, save, readOnly, onSaved, stepLabel }: {
-  row: JobDispatchStep; current: boolean; posture: string; models?: StepModels;
+function StepRow({ row, posture, models, save, readOnly, onSaved, stepLabel }: {
+  row: JobDispatchStep; posture: string; models?: StepModels;
   save: StepClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string;
 }) {
-  const own = (row.models ?? []).filter(value => parseCandidate(value)), shown = own.length ? own : (row.effective ?? []).slice(0, 1).filter(value => parseCandidate(value));
+  const shown = useMemo(() => {
+    const own = (row.models ?? []).filter(value => parseCandidate(value));
+    return own.length ? own : (row.effective ?? []).slice(0, 1).filter(value => parseCandidate(value));
+  }, [row.models, row.effective]);
   const [state, setState] = useState<{ saving?: true; note?: string; error?: string }>({});
   // The switch shows the owner's choice at once; a refused write puts the host's value back.
   const [skip, setSkip] = useState<boolean>();
-  const queued = posture === 'preparation', canModels = !readOnly && !queued && row.canOverrideModels;
+  const queued = posture === 'preparation';
+  const canModels = !readOnly && !queued && row.canOverrideModels;
   const canSkip = !readOnly && !queued && row.skippable && (!row.status || row.status === 'pending') && !state.saving;
 
-  async function write(change: Parameters<StepClient['save']>[1], done: string) {
+  async function writeSkip(change: Parameters<StepClient['save']>[1], done: string) {
     setState({ saving: true });
-    try { const result = await save(row.id, change); setState({ note: !result.published && result.note ? result.note : done }); }
-    catch (error) { setState({ error: writeRefused(error) ? `主机拒绝了此设置：${error.message}` : errorText(error) }); setSkip(undefined); }
+    try {
+      const result = await save(row.id, change);
+      setState({ note: !result.published && result.note ? result.note : done });
+    } catch (error) {
+      setState({ error: errorLine(error) });
+      setSkip(undefined);
+    }
     onSaved();
   }
-  function saveModels(next: readonly string[]) {
-    const before = shown.map(value => parseCandidate(value)).filter(Boolean), same = next.length === shown.length;
-    const models = next.flatMap((value, index) => { const parsed = parseCandidate(value), old = same ? before[index] : undefined;
-      return parsed ? [old && old.harness !== parsed.harness ? { harness: parsed.harness, model: parsed.model } : parsed] : []; });
-    return write({ action: 'models', models }, '已保存，下一次派发起生效');
+  async function saveModels(next: readonly string[]) {
+    const before = shown.flatMap(value => parseCandidate(value) ?? []);
+    const parsed = next.flatMap(value => parseCandidate(value) ?? []);
+    const changed = before.length === parsed.length
+      ? parsed.flatMap((item, index) => JSON.stringify(item) === JSON.stringify(before[index]) ? [] : [index])
+      : [];
+    const strip = changed.length === 1 ? changed[0] : undefined;
+    const models = parsed.map((item, index) => index === strip && before[index]?.harness !== item.harness
+      ? { harness: item.harness, model: item.model } : item);
+    setState({ saving: true });
+    try {
+      const result = await save(row.id, { action: 'models', models });
+      setState({ note: !result.published && result.note ? result.note : '已保存，下一次派发起生效' });
+    } catch (error) {
+      setState({});
+      throw new Error(errorLine(error));
+    } finally {
+      onSaved();
+    }
   }
   const why = row.skippable ? (queued ? '工单开始运行后才能调整' : '此步骤已开始，不能再跳过') : '此步骤不可跳过';
-  return <div className="run-step-settings" data-step={row.id} aria-current={current ? 'step' : undefined}>
-    <div className="run-step-head"><strong>{stepLabel(row.id)}{row.status === 'in_progress' && <span className="run-step-live" aria-label="正在运行"> ●</span>}</strong>
-      <label className="run-step-skip"><input type="checkbox" aria-label={`跳过 ${stepLabel(row.id)}`} checked={skip ?? row.skip === true} disabled={!canSkip} title={why}
-        onChange={event => { const checked = event.target.checked; setSkip(checked); void write({ action: checked ? 'skip' : 'unskip' }, checked ? '已设为跳过' : '已取消跳过'); }} />跳过</label>
-      <span className="run-muted" title={row.source}>{sourceLabel(row.source)}</span></div>
+  const running = row.status === 'in_progress';
+  return <div className="run-step-settings" data-step={row.id} aria-current={running ? 'step' : undefined}>
+    <div className="run-step-head">
+      <strong>{stepLabel(row.id)}{running && <span className="run-step-live" aria-label="正在运行"> ●</span>}</strong>
+      <label className="run-step-skip">
+        <input type="checkbox" aria-label={`跳过 ${stepLabel(row.id)}`} checked={skip ?? row.skip === true} disabled={!canSkip}
+          title={canSkip ? '跳过后，此步骤不再派发' : why}
+          onChange={event => {
+            const checked = event.target.checked;
+            setSkip(checked);
+            void writeSkip({ action: checked ? 'skip' : 'unskip' }, checked ? '已设为跳过' : '已取消跳过');
+          }} />跳过
+      </label>
+      <span className="run-muted" title={row.source}>{sourceLabel(row.source)}</span>
+    </div>
     <div className="run-step-models pf-inline-scope">
-      <ChainField candidates={shown} catalogs={models?.catalogs} editable={canModels} pending={state.saving} atLeastOne onSave={saveModels} noConnectionsText={models?.loading ? '正在读取模型…' : models?.error ? '无法读取模型目录，请关闭后重试。' : undefined} />
+      <ChainField candidates={shown} catalogs={models?.catalogs} editable={canModels} pending={state.saving} atLeastOne
+        onSave={saveModels}
+        noConnectionsText={models?.loading ? '正在读取模型…' : models?.error ? '无法读取模型目录。' : undefined} />
       {!row.canOverrideModels && row.modelOverrideReason && <small className="run-muted">{row.modelOverrideReason}</small>}
-      {state.error ? <small className="run-error" role="alert">{state.error}</small> : <small className="run-muted" role="status">{state.saving ? '保存中…' : state.note ?? ''}</small>}
-      {canModels && models && (models.loading || models.error) && <button type="button" className="run-link" onClick={models.reload}>重读</button>}</div>
-    {row.effective && row.effective.length > 0 && <><div className="run-muted">下次：</div>
-      <ol className="run-chain-text" aria-label="下次派发">{row.effective.map((model, index) => <li key={index} title={model}>{candidateText(candidateName(model, models?.catalogs))}</li>)}</ol></>}</div>;
+      {state.error
+        ? <small className="run-error" role="alert">{state.error}</small>
+        : <small className="run-muted" role="status">{state.saving ? '保存中…' : state.note ?? ''}</small>}
+      {canModels && models && (models.loading || models.error)
+        && <button type="button" className="run-link" onClick={models.reload}>重读</button>}
+    </div>
+    {row.effective && row.effective.length > 0 && <>
+      <div className="run-muted">下次：</div>
+      <ol className="run-chain-text" aria-label="下次派发">
+        {row.effective.map((model, index) => <li key={index} title={model}>
+          {candidateText(candidateName(model, models?.catalogs))}
+        </li>)}
+      </ol>
+    </>}
+  </div>;
 }
 
 /** 「步骤设置」: the chosen step's next-dispatch models and skip switch, read and written with `pf override`. */
 export function StepSettings({ client, models, read, step, readOnly, stepLabel }: {
   client: StepClient; models?: StepModels;
-  read: StepSettingsRead; step?: string;
+  read: StepSettingsRead;
+  step?: string;
   /** A phone shows the settings without changing them, as the jobs panel's next-dispatch settings were. */
   readOnly: boolean;
   /** A step's one label (ui/workitem's stepLabel), injected: ui-workspace cannot depend on ui-workitem. */
@@ -113,8 +178,9 @@ export function StepSettings({ client, models, read, step, readOnly, stepLabel }
   return <section className="run-section" aria-label="步骤设置">
     <h4>步骤设置 <small className="run-muted">运行中可改，从该步下一次派发起生效</small></h4>
     {read.error !== undefined ? <p className="run-error" role="alert">无法读取步骤设置：{read.error}</p>
-      : read.loading ? <p className="run-muted" role="status">正在读取步骤设置…</p> : !row ? <p className="run-muted" role="status">没有这一步的设置</p>
-      : <StepRow key={row.id} row={row} current={row.id === step} posture={read.view!.posture} models={models} save={client.save} readOnly={readOnly}
-        onSaved={read.reload} stepLabel={stepLabel} />}
+      : read.loading ? <p className="run-muted" role="status">正在读取步骤设置…</p>
+      : !row ? <p className="run-muted" role="status">没有这一步的设置</p>
+      : <StepRow key={row.id} row={row} posture={read.view!.posture} models={models} save={client.save}
+        readOnly={readOnly} onSaved={read.reload} stepLabel={stepLabel} />}
   </section>;
 }

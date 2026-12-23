@@ -127,7 +127,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(settings.getByRole('table')).toHaveCount(0);
   await expect(settings.locator('[data-step]')).toHaveCount(1);
   const verification = settings.locator('[data-step="verification"]');
-  await expect(verification).toHaveAttribute('aria-current', 'step');
+  await expect(verification).not.toHaveAttribute('aria-current', 'step');
   await expect(verification.getByRole('button', { name: '选择 Harness' })).toHaveText('Pi');
   await expect(verification.getByRole('button', { name: '选择模型' })).toHaveText('GLM 5.3');
   await expect(verification.getByRole('button', { name: '选择 Effort' })).toHaveText('Effort 中');
@@ -145,6 +145,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await verification.getByRole('button', { name: '选择 Effort' }).click();
   await page.getByRole('option', { name: '高' }).click();
   await verification.getByRole('button', { name: '添加模型' }).click();
+  await shot(page, info, 'desktop-step-add');
   await page.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
   await page.keyboard.press('Enter');
   await expect(verification).toContainText('回退 1');
@@ -217,7 +218,7 @@ test('step model and effort menus keep a row of height and stay in the viewport'
   }
 });
 
-test('a step model menu opened while the catalog loads stays unclipped as options arrive', async ({ page }) => {
+test('a step model menu opened while the catalog loads moves to the roomier side unclipped', async ({ page }) => {
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/settings', async route => { await gate; await route.continue(); });
@@ -233,8 +234,9 @@ test('a step model menu opened while the catalog loads stays unclipped as option
   const review = detail.getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
   await expect(review).toBeVisible();
   await page.locator('.run-flyout').evaluate(element => {
+    element.style.maxHeight = '140px';
     const row = element.querySelector('[data-step="review"]')!;
-    element.scrollTop += row.getBoundingClientRect().top - element.getBoundingClientRect().top - 35;
+    element.scrollTop = row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop - 35;
   });
   const picker = review.getByRole('button', { name: '选择模型' });
   const chip = (await picker.boundingBox())!;
@@ -245,9 +247,11 @@ test('a step model menu opened while the catalog loads stays unclipped as option
   expect(loading.y + loading.height).toBeLessThanOrEqual(chip.y);
   release();
   await expect(menu.getByRole('option')).toHaveCount(8);
-  await expect.poll(async () => (await menu.boundingBox())?.height ?? 0, { timeout: 2000 }).toBeGreaterThan(loading.height);
-  const settled = (await menu.boundingBox())!; expect(settled.y).toBeGreaterThanOrEqual(0); expect(settled.y + settled.height).toBeLessThanOrEqual(500);
+  await expect.poll(async () => (await menu.boundingBox())?.y ?? 0, { timeout: 2000 }).toBeGreaterThan(chip.y + chip.height);
+  const settled = (await menu.boundingBox())!;
   expect(settled.height).toBeGreaterThan(loading.height);
+  expect(settled.y).toBeGreaterThanOrEqual(0);
+  expect(settled.y + settled.height).toBeLessThanOrEqual(500);
   expect(await menu.evaluate(element => element.scrollHeight <= element.clientHeight + 1)).toBe(true);
   await expect(menu.getByRole('option').last()).toBeInViewport();
 });
