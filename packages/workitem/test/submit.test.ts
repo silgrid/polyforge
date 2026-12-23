@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { WorkContext } from '../src/verbs/context.ts';
+import { deadPredecessors } from '../src/verbs/file/ops.ts';
 import { submitTicket, type SubmitInput } from '../src/verbs/submit/ops.ts';
 
 const acceptance = '## 验收\n\n- AC1 x\n\n';
@@ -14,12 +15,14 @@ function world(over: Record<string, unknown> = {}, refuse: { edge?: Error; move?
   const wi: Record<string, any> = { id: 'wi_1', slug: 'alpha#1', project: 'alpha', status: 'needs_owner', bundle_name: 'develop', source: 'human',
     content: acceptance + analysis, updated_at: 't1', ...over };
   const calls: unknown[][] = [];
+  const { blockers = [], ...row } = wi;
   const hub = {
     async getWorkItem() {
       if (refuse.read) throw refuse.read;
-      return structuredClone(wi);
+      return structuredClone(row);
     },
     async getWorkItemEvents() { return []; },
+    async dependenciesRaw() { return Buffer.from(JSON.stringify({ blocking: [], blocked_by: blockers })); },
     async getWorkItemRaw() { return Buffer.from('{}'); },
     async addDependency(...edge: string[]) {
       if (refuse.edge) throw refuse.edge;
@@ -28,7 +31,7 @@ function world(over: Record<string, unknown> = {}, refuse: { edge?: Error; move?
     async patchWorkItem(id: string, body: any) {
       if (refuse.move) throw refuse.move;
       calls.push(['patch', id, body]);
-      wi.status = body.transition.to;
+      row.status = blockers.length > 0 ? 'needs_owner' : body.transition.to;
     },
   };
   const ctx = { hub, identity: { user: 'usr_o', task: '' },
@@ -39,7 +42,7 @@ function world(over: Record<string, unknown> = {}, refuse: { edge?: Error; move?
     } } as unknown as WorkContext;
   const submit = (input: Partial<SubmitInput> = {}) => submitTicket(ctx, { wi: 'alpha#1', laneRequires: async (_, bundle) => bundle !== 'integrate',
     onReady: () => { calls.push(['ready']); }, ...input });
-  return { wi, calls, submit };
+  return { wi: row, calls, submit };
 }
 const move = (from: string, extra = {}) => ['patch', 'wi_1', { expected_updated_at: 't1', transition: { from, to: 'ready', note: 'pf submit', ...extra } }];
 const claim = (body: object) => ['claim', '/jobs/{wi}/claim', 'alpha#1', body];
@@ -103,6 +106,25 @@ test('a refused edge or move stops before the claim, the ticket not ready; a ref
   await assert.rejects(blocked.submit(), /alpha#1 was not submitted — aihub refused the claim[^]*pf submit alpha#1 again/);
   assert.deepEqual(blocked.calls.map(c => c[0]), ['edge', 'patch', 'ready', 'claim']);
   assert.equal(blocked.wi.status, 'ready');
+});
+
+test('a predecessor that failed or was canceled refuses the move, named with the way out; one still running does not', async () => {
+  for (const status of ['failed', 'canceled']) {
+    const w = world({ content: acceptance + '## 分析\n\nx\n', blockers: [{ slug: 'alpha#7', status, kind: 'blocks' }] });
+    await assert.rejects(w.submit(), new RegExp(`waits on alpha#7 \\(${status}\\).*not moved to ready.*pf file dep rm alpha#7 alpha#1`));
+    assert.deepEqual([w.calls, w.wi.status], [[], 'needs_owner']);
+  }
+  assert.deepEqual(await deadPredecessors({ dependenciesRaw: async () => Buffer.from(JSON.stringify({ blocking: [{ slug: 'p#1', status: 'failed', kind: 'blocks' }],
+    blocked_by: [{ slug: 'p#2', status: 'running', kind: 'blocks' }, { slug: 'p#3', status: 'failed', kind: 'fixes' }, { slug: 'p#4', status: 'failed', kind: 'blocks' }] })) }, 'wi_1'),
+  [{ slug: 'p#4', status: 'failed' }]);
+});
+
+test('a ticket past the preparation is refused by the claim, never called ready', async () => {
+  for (const status of ['parked', 'running']) {
+    const w = world({ status }, { claim: new PfError(ERROR_CODES.ErrDaemonConflict, `wi_1 is ${status}, not ready`) });
+    await assert.rejects(w.submit(), /not ready/);
+    assert.deepEqual(w.calls, [plain]);
+  }
 });
 
 test('a ticket that cannot be read is left to the claim, not called ready', async () => {

@@ -6,7 +6,6 @@ import { cpus } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadGoldenDir, type GoldenTest } from './golden.ts';
-import { hostPauseExpectation } from './host-pause-expectations.ts';
 import { factsFor } from './known.ts';
 import { replayTest, type ReplayOptions, type TestResult, type TestFacts } from './replay.ts';
 
@@ -122,7 +121,7 @@ export async function replaySuite(opt: SuiteOptions): Promise<Report> {
       const g = tests[i];
       if (g === undefined) return;
       const f = opt.all ? {} : facts(g.name);
-      const r = await replayTest({ ...g, runs: g.runs.map(hostPauseExpectation) }, ropt, f);
+      const r = await replayTest(g, ropt, f);
       results[i] = r;
       opt.onResult?.(r);
     }

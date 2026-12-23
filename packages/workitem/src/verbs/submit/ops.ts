@@ -67,7 +67,7 @@ export async function submitTicket(ctx: WorkContext, input: SubmitInput): Promis
     const missing = wi.status === wistatus.StatusNeedsOwner ? approvalMissing(wi, approve) : '';
     if (missing !== '') throw new Error(`submit: ${name}: ${missing}`);
     await submitReady(ctx.hub, wi, name, approve);
-    input.onReady?.();
+    if (wistatus.PrepStatuses.includes(wi.status)) input.onReady?.();
   }
   return { name, raw: await claimTicket(ctx, id, name, input) };
 }

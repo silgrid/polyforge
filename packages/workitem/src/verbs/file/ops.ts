@@ -206,11 +206,22 @@ export function approvalMissing(wi: api.WorkItem, approve: boolean): string {
 }
 
 /**
+ * The predecessors of a ticket that failed or were canceled: they never finish, so it is never claimed. Read off its
+ * dependencies: AIHub fills `waiting_for` for a ready ticket only.
+ */
+export async function deadPredecessors(hub: Pick<AihubClient, 'dependenciesRaw'>, id: string): Promise<{ slug: string; status: string }[]> {
+  const deps = JSON.parse(text(raw(await hub.dependenciesRaw(id)))) as { blocked_by?: { slug: string; status: string; kind: string }[] | null };
+  return (deps.blocked_by ?? []).filter((e) => e.kind === 'blocks' && (e.status === wistatus.StatusFailed || e.status === wistatus.StatusCanceled))
+    .map(({ slug, status }) => ({ slug, status }));
+}
+
+/**
  * Moves a ticket in preparation to ready: first the blocks edges item 4's 依赖 line names, then the move, fenced by the
  * ticket as it was read. A refused edge throws before the move; the edges already written stay, and running it again
- * writes them again to no effect.
+ * writes them again to no effect. A dead predecessor refuses it too: AIHub would answer the move as done and send the
+ * ticket to needs_owner in the same write.
  */
-export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'patchWorkItem'>, wi: api.WorkItem, approve: boolean, note?: string): Promise<RawJSON> {
+export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'dependenciesRaw' | 'patchWorkItem'>, wi: api.WorkItem, approve: boolean, note?: string): Promise<RawJSON> {
   for (const blocking of afterDependenciesOf(wi.content ?? '', wi.project ?? '')) {
     try {
       await hub.addDependency(blocking, wi.id, 'blocks');
@@ -219,6 +230,12 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'patc
       const ae = asPfError(err);
       throw ae !== null ? new PfError(ae.code, why + ae.detail, ae.extra) : new WrappedError(why, err);
     }
+  }
+  const dead = await deadPredecessors(hub, wi.id);
+  if (dead.length > 0) {
+    const name = displayName(wi.slug, wi.id);
+    throw new PfError(ERROR_CODES.ErrCoreConflict, `${name} waits on ${dead.map((d) => `${d.slug} (${d.status})`).join(', ')}, which will never finish, so it was not moved to ready — ` +
+      `remove the edge (${dead.map((d) => `pf file dep rm ${d.slug} ${name}`).join('; ')}) or change the plan`);
   }
   const transition = { from: wi.status, to: wistatus.StatusReady, ...(note ? { note } : {}), ...(approve ? { approve: true } : {}) };
   return raw(await hub.patchWorkItem(wi.id, { expected_updated_at: wi.updated_at, transition }));
@@ -242,7 +259,7 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON
     return await moveToReady(ctx.hub, wi, approve === true);
   } catch (err) {
     const ae = asPfError(err);
-    if (ae?.code === ERROR_CODES.ErrCoreForbidden) {
+    if (ae?.code === ERROR_CODES.ErrAuthForbidden) {
       throw new PfError(ae.code, `file analysis confirm ${name}: only its reporter, a project maintainer or an admin may decide a ticket waiting on a person — the ticket was not moved (${ae.detail})`, ae.extra);
     }
     if (ae?.code === ERROR_CODES.ErrCoreConflict && ['STATUS_CHANGED', 'CONTENT_STALE'].includes(errorReason(ae))) {

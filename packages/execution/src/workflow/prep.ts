@@ -1,6 +1,6 @@
 import { trimSpace } from '../request.ts';
 import type { LaneHeader } from '@polyforge/contract';
-import type { ChangeScope, WaitingEntry } from '../../../contract/index.ts';
+import type { ChangeScope } from '../../../contract/index.ts';
 
 /** Whether path lies inside a declared path (the path itself, or anything under it). */
 function under(path: string, declared: string): boolean {
@@ -39,9 +39,4 @@ export const ReplanReasonPrefix = 'replan: ';
 /** Whether a blocked workflow's reason is a replan. */
 export function isReplanBlock(reason: string | null | undefined): boolean {
   return (reason ?? '').startsWith(ReplanReasonPrefix);
-}
-
-/** A dependency edge's blocker that has failed or was canceled and cannot finish: the downstream needs a person. */
-export function deadPredecessors(waiting: readonly WaitingEntry[] | null | undefined): WaitingEntry[] {
-  return (waiting ?? []).filter((w) => (w.via ?? '') === '' && (w.status === 'failed' || w.status === 'canceled'));
 }
