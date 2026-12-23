@@ -1342,8 +1342,8 @@ test('提交被接受后，重读完成之前不能再点一次', async ({ page 
   const gate = await holdDetail(page, 'wi_291');
   await waiting(page).getByRole('button', { name: '确认并开跑' }).click();
   await expect(page.getByText('polyforge#291 已开跑')).toBeVisible();
-  await expect(waiting(page).locator('.work-prep-run')).toBeDisabled();
-  await expect(waiting(page).locator('.work-prep-run')).toHaveText('已提交');
+  await expect(waiting(page).locator('.desktop-button[data-kind="primary"]')).toBeDisabled();
+  await expect(waiting(page).locator('.desktop-button[data-kind="primary"]')).toHaveText('已提交');
   gate.resolve();
   await expect(waiting(page)).toHaveCount(0);
   expect(preps).toEqual([submitted]);
