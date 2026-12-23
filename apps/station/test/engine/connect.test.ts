@@ -95,13 +95,13 @@ project.b.hub = "default"
   assert.equal(c.projects.rows.get('a'), driver);
   await assert.rejects(c.settings('a'), unreadable);
   down = false;
-  state.set('a', { settings: { butler: { project: { models: ['pi:next'] } }, workflows: {
+  state.set('a', { settings: { butler: { ticket: { models: ['pi:next'] } }, workflows: {
     demo: { step: { sync: { params: { mode: 'next' } } } },
     other: { step: { sync: { params: { mode: 'other-next' } } } },
   } }, rev: 3 });
   await c.reconcile();
   assert.notEqual(c.projects.rows.get('a'), driver);
-  assert.deepEqual((await c.settings('a')).butler?.project?.models, ['pi:next']);
+  assert.deepEqual((await c.settings('a')).butler?.ticket?.models, ['pi:next']);
   assert.deepEqual((await c.claims.claim('wi_a')).settings.step?.sync?.params, { mode: 'next' });
 });
 
@@ -213,15 +213,12 @@ project.b.hub = "default"
   const c = services.hub('default') as Connection;
   const rowA = c.projects.rows.get('a'), rowB = c.projects.rows.get('b');
   assert.ok(rowA && rowB);
-  const viewA = rowA.view(), viewB = rowB.view();
   const refreshA = t.mock.method(rowA.driver, 'refresh');
   const refreshB = t.mock.method(rowB.driver, 'refresh');
   t.mock.timers.tick(60_000);
   await t.waitFor(() => { assert.equal(refreshA.mock.callCount(), 1); assert.equal(refreshB.mock.callCount(), 1); });
   assert.equal(c.projects.rows.get('a'), rowA);
   assert.equal(c.projects.rows.get('b'), rowB);
-  assert.deepEqual(rowA.view(), viewA);
-  assert.deepEqual(rowB.view(), viewB);
   await engine.shutdown('test');
   t.mock.timers.tick(60_000);
   await new Promise(resolve => setImmediate(resolve));

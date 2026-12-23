@@ -33,13 +33,10 @@ export type LaneSessionPort = {
   list(): Promise<readonly string[]> | readonly string[];
 };
 
-export const butlerHandbookParts = ['common', 'project', 'ticket'] as const;
+export const butlerHandbookParts = ['common', 'ticket'] as const;
 export type ButlerHandbookPart = (typeof butlerHandbookParts)[number];
-/** Each role gets its own handbook before the shared one; project first so its 「下面的硬规矩」 points to common below. */
-export const butlerHandbookPreface: Readonly<Record<'project' | 'ticket', readonly ButlerHandbookPart[]>> = {
-  project: ['project', 'common'],
-  ticket: ['ticket', 'common'],
-};
+/** The ticket handbook comes first, so its 「下面的硬规矩」 points to the common one below. */
+export const butlerHandbookPreface: readonly ButlerHandbookPart[] = ['ticket', 'common'];
 export function isButlerHandbookPart(value: unknown): value is ButlerHandbookPart {
   return typeof value === 'string' && (butlerHandbookParts as readonly string[]).includes(value);
 }

@@ -13,14 +13,14 @@ import type { HubEngine } from '@polyforge/hub/host';
 import { TokenRegistry } from '@polyforge/identity';
 import { PfError } from '@polyforge/kernel';
 import { readConfig } from '@polyforge/settings/service';
-import { butlerAddress } from '@polyforge/messaging';
 import type { Adapter } from '@polyforge/session/service';
 import { workflow } from '@polyforge/workflow';
-import { projectDrivers } from '@polyforge/execution';
+import { projectDrivers, ticketStarts } from '@polyforge/execution';
 import { stationServices } from '../../src/services.ts';
 import { createStation } from '../../src/station.ts';
 
-const manuals = ['通用手册', '项目管家手册', '项目专属手册'];
+const manuals = ['通用手册', '票管家手册', '票管家专属手册'];
+const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
 
 async function setup(t: TestContext, models: string[], ready = false, butler: { auto_run: boolean; ticket?: { models: string[] } } = { auto_run: true },
   extra?: { facts?: Readonly<Record<string, HarnessFacts>>; claudeAvailable?: boolean; viaCreateStation?: boolean;
@@ -29,13 +29,14 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
     piAvailable?: boolean; antigravityAvailable?: boolean;
     antigravityCatalog?: Catalog | null | (() => Promise<Catalog | null>);
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean;
-    handbook?: (role: 'project' | 'ticket') => { text: string } | undefined }) {
+    handbook?: () => { text: string } | undefined;
+    /** false: no ticket is open; else wi_t runs a step, so its butler is up without a turn. */
+    ticket?: false }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
   mkdirSync(join(root, '_butler'));
   writeFileSync(join(root, '_butler', 'common.md'), '通用手册');
-  writeFileSync(join(root, '_butler', 'project.md'), '项目管家手册');
   writeFileSync(join(root, '_butler', 'ticket.md'), '票管家手册');
   const prompts: string[] = [], children: ChildProcess[] = [], turns: string[] = [];
   const mapping = { cwd, broken: false, record: 'first', disabled: false };
@@ -106,15 +107,19 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     if (extra?.beforeSettings) await extra.beforeSettings();
     if (mapping.broken) throw new PfError('DAEMON-414', 'broken workspace');
     if (mapping.disabled) throw new PfError('DAEMON-412', 'unmapped');
-    return { memory_policy: { record: [mapping.record] }, butler: { ...butler } };
+    return { memory_policy: { record: [mapping.record] }, butler: structuredClone(butler) };
   };
   const tokens = new TokenRegistry();
+  const opened: string[] = [];
+  const starts = ticketStarts({ root, log: line => logs.push(line), waitingForSlot: () => false, stopping: () => false, admission() {}, changed() {},
+    claims: { sessionID: () => undefined, projectOf: () => undefined, pending: () => [] },
+    open: async wi => { opened.push(wi); await guard.open(wi, lane, {}); }, opened: wi => guard.list().some(run => run.wi === wi), ticket: async () => ({ status: 'ready' }) });
   const projects = projectDrivers(c, station, guard, tokens, root,
-    () => workflow({ factory: root, workspace: mapping.cwd, version: 1 }), settings);
+    () => workflow({ factory: root, workspace: mapping.cwd, version: 1 }), settings,
+    { starts });
   guard.onChange(event => projects.syncTicket(event));
   station.hubs.set('local', { root, guard, projects, machine: 'here', projectOf: () => 'demo' } as never);
-  station.handbook = { read: async (_pair: unknown, role: 'project' | 'ticket') =>
-    extra?.handbook ? extra.handbook(role) : { text: role === 'ticket' ? '票管家专属手册' : '项目专属手册' } } as unknown as typeof station.handbook;
+  station.handbook = { read: async () => extra?.handbook ? extra.handbook() : { text: '票管家专属手册' } } as unknown as typeof station.handbook;
   t.after(async () => {
     await projects.stop();
     await guard.close();
@@ -125,66 +130,48 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     }
     rmSync(root, { force: true, recursive: true });
   });
+  if (extra?.ticket !== false) {
+    await guard.open('wi_t', lane, {});
+    await guard.apply('wi_t', { kind: 'step.started', step: 'work', session: 'step-session' });
+  }
   await projects.reconcile();
-  const row = projects.rows.get('demo')!;
-  return { row, projects, station, guard, children, prompts, cwd, root, client: c.hub, logs, mapping, settings, turns, tokens };
+  const row = projects.rowFor('demo', 'wi_t')!;
+  await row?.attach().catch(() => {});
+  /** A workflow event the ticket's butler is woken for. */
+  const wake = () => station.bus.publish('run/local/wi_t', 'step.stalled', { wi: 'wi_t', step: 'work' });
+  return { row, program: projects.rows.get('demo')!, starts, opened, wake, projects, station, guard, children, prompts, cwd, root, client: c.hub, logs, mapping, settings, turns, tokens };
 }
 
 for (const repair of [true, false]) {
-  test(repair ? 'submission after repairing a remapped workspace wakes only its new session' :
-    'an explicit submission follows a remap before its first turn', async t => {
-    t.mock.timers.enable({ apis: ['setTimeout'] });
-    const gate = Promise.withResolvers<void>();
-    const { mapping, projects, station, settings, prompts, turns, cwd, client } = await setup(t, [], false, { auto_run: false },
-      { beforeSettle: async (_text, count) => { if (count === 1) await gate.promise; } });
-    t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  test(repair ? 'a submission made while a remapped workspace is broken starts once it is repaired' :
+    'a submission follows its project to a remapped workspace', async t => {
+    const { mapping, projects, settings, starts, opened, cwd, client } = await setup(t, [], false, { auto_run: false }, { ticket: false });
     const next = join(cwd, 'next');
     mkdirSync(next);
-    station.bus.publish('wi/local/demo', 'ticket.start_failed', { wi: 'busy', error: 'no-model' });
-    t.mock.timers.tick(1);
-    await setImmediate();
-    await t.waitFor(() => assert.equal(prompts.length, 1));
     t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
       claim: { heldBy: '', capabilities: [] } }]);
-    const submit = async () => {
-      station.sources.submitted('local', 'demo', 'ticket');
-      await projects.rows.get('demo')!.driver.refresh();
-    };
-    await submit();
-    t.mock.timers.tick(1);
-    await setImmediate();
-    assert.equal(prompts.length, 1);
+    mapping.cwd = next;
     if (repair) {
-      mapping.cwd = next;
       mapping.broken = true;
       await projects.reconcile();
       assert.equal(projects.rows.get('demo'), undefined);
-      gate.resolve();
+    }
+    starts.submit('ticket', { project: 'demo', slug: 'demo#1', at: new Date().toISOString() });
+    if (repair) {
       mapping.broken = false;
       await projects.ensure('demo', mapping.cwd, await settings());
-    } else {
-      mapping.cwd = next;
-      await projects.reconcile();
-      gate.resolve();
-    }
-    t.mock.timers.tick(1);
-    await t.waitFor(() => assert.equal(prompts.length, 2));
-    assert.deepEqual(turns, [cwd, next]);
-    assert.doesNotMatch(prompts[0], /"kind":"wi.submitted"/);
-    assert.match(prompts[1], /"auto_run":false/);
-    assert.match(prompts[1], /"kind":"wi.submitted","wi":"ticket"/);
-    assert.doesNotMatch(prompts[1], /"kind":"wi.ready"/);
-    assert.equal(prompts.join('\n').split('"kind":"wi.submitted","wi":"ticket"').length - 1, 1);
+    } else await projects.reconcile();
+    assert.equal(projects.rows.get('demo')!.pair.workspace, next);
+    assert.deepEqual(opened, ['ticket']);
     await projects.reconcile();
-    t.mock.timers.tick(20_000);
-    await setImmediate();
-    assert.equal(prompts.length, 2);
+    assert.deepEqual(opened, ['ticket']);
   });
 }
 
 for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
-  test(`ready discovery reports ${code} once and stops polling without stopping the butler`, async t => {
-    const { row, projects, station, client, logs, children } = await setup(t, ['pi:local/small'], true);
+  test(`ready discovery reports ${code} once and stops polling without stopping a ticket butler or losing a submission`, async t => {
+    const { row, program, starts, projects, station, client, logs, children } = await setup(t, ['pi:local/small'], false, { auto_run: true });
+    starts.submit('kept', { project: 'demo', slug: 'demo#9', at: '2026-01-01T00:00:00Z' });
     const before = row.view();
     assert.equal(projects.autoStart(), true);
     const events: unknown[] = [];
@@ -192,13 +179,14 @@ for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
       if ('kind' in event) events.push([event.kind, event.data]);
     }));
     const read = t.mock.method(client, 'readyItems', async () => { throw new AihubError(code, 'denied'); });
-    await row.driver.refresh();
+    await program.driver.refresh();
     await projects.reconcile();
-    await row.driver.refresh();
+    await program.driver.refresh();
     assert.deepEqual(events, [['queue_fetch_denied', { project: 'demo', class: 'authorization' }]]);
     assert.equal(logs.filter(line => line.includes('queue_fetch_denied')).length, 1);
     assert.equal(read.mock.callCount(), 1);
-    assert.deepEqual(row.driver.snapshot().ready, []);
+    assert.ok(starts.submission('kept'));
+    assert.match(starts.reason('kept')!, /没有权限/);
     assert.deepEqual(row.view(), before);
     assert.equal(projects.autoStart(), true);
     assert.equal(children.length, 1);
@@ -222,57 +210,60 @@ test('reconcile rereads the row after awaiting settings and keeps a row ensured 
   const swapped = projects.rows.get('demo')!;
   gate.resolve();
   await reconciling;
-  assert.equal(swapped.view().cwd, next);
+  assert.equal(swapped.pair.workspace, next);
   assert.equal(projects.rows.get('demo'), swapped);
 });
 
 test('reconcile keeps the row when only workspace settings are broken and its directory is unchanged', async t => {
-  const { mapping, projects, row } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { mapping, projects, program } = await setup(t, ['pi:local/small'], false, { auto_run: false });
   mapping.broken = true;
   await projects.reconcile();
-  assert.equal(projects.rows.get('demo'), row);
+  assert.equal(projects.rows.get('demo'), program);
 });
 
-test('a memory policy edit preserves the project session; removing the mapping stops it', async t => {
-  const { mapping, row, projects, children } = await setup(t, ['pi:local/small'], true);
+test('a memory policy edit preserves the program and the ticket session; removing the mapping stops both', async t => {
+  const { mapping, row, program, projects, children } = await setup(t, ['pi:local/small']);
   const before = row.view();
   mapping.record = 'second';
   await projects.reconcile();
-  assert.equal(projects.rows.get('demo'), row);
+  assert.equal(projects.rows.get('demo'), program);
+  assert.equal(projects.rowFor('demo', 'wi_t'), row);
   assert.deepEqual(row.view(), before);
   assert.equal(children.length, 1);
   mapping.disabled = true;
   await projects.reconcile();
   assert.equal(projects.rows.size, 0);
   assert.equal(projects.autoStart(), false);
-  assert.ok(children[0].exitCode !== null || children[0].signalCode !== null);
+  await t.waitFor(() => assert.ok(children[0].exitCode !== null || children[0].signalCode !== null));
 });
 
 test('reloading auto_run changes the projection independently of ready discovery', async t => {
   const butler = { auto_run: false };
-  const { projects, row } = await setup(t, ['pi:local/small'], true, butler);
-  assert.deepEqual(row.driver.snapshot().ready, ['ticket']);
+  const { projects, program, opened } = await setup(t, ['pi:local/small'], true, butler);
+  assert.deepEqual(program.driver.claimable(), ['ticket']);
+  assert.deepEqual(opened, []);
   assert.equal(projects.autoStart(), false);
   for (const value of [true, false]) {
     butler.auto_run = value;
     await projects.reconcile();
     assert.equal(projects.autoStart(), value);
+    assert.deepEqual(opened, ['ticket']);
   }
 });
 
 test('a transient ready fetch failure keeps the prior snapshot and permits the next refresh', async t => {
-  const { row, client, logs } = await setup(t, ['pi:local/small'], true);
+  const { program, client, logs } = await setup(t, ['pi:local/small'], true, { auto_run: false });
   const read = t.mock.method(client, 'readyItems', async () => []);
   read.mock.mockImplementationOnce(async () => { throw new AihubError('HTTP-503', 'unavailable'); });
-  await row.driver.refresh();
-  assert.deepEqual(row.driver.snapshot().ready, ['ticket']);
-  await row.driver.refresh();
-  assert.deepEqual(row.driver.snapshot().ready, []);
+  await program.driver.refresh();
+  assert.deepEqual(program.driver.claimable(), ['ticket']);
+  await program.driver.refresh();
+  assert.deepEqual(program.driver.claimable(), []);
   assert.equal(read.mock.callCount(), 2);
   assert.ok(!logs.some(line => line.includes('queue_fetch_denied')));
 });
 
-test('project startup skips unavailable candidates and matches provider in the workspace catalog', async t => {
+test('a ticket butler skips unavailable candidates and matches provider in the workspace catalog', async t => {
   const { row, children, cwd } = await setup(t, ['claude:opus', 'pi:other/small', 'pi:local/small']);
   assert.equal(row.view().model, 'local/small');
   assert.equal(row.view().state, 'running');
@@ -297,7 +288,7 @@ test('no chain keeps the Pi default only when Pi is available, and an unavailabl
   assert.equal(chain.row.view().state, 'running');
 });
 
-test('project startup skips a delisted Antigravity model, keeps a listed one, and treats an unreadable catalog as unknown', async t => {
+test('a ticket butler skips a delisted Antigravity model, keeps a listed one, and treats an unreadable catalog as unknown', async t => {
   const models = [{ id: 'gemini-4-neon-low', name: 'Gemini 4 Neon Low' }];
   const skipped = await setup(t, ['antigravity:gemini-removed', 'pi:local/small'], false, { auto_run: false },
     { antigravityAvailable: true, antigravityCatalog: { models } });
@@ -318,7 +309,7 @@ test('project startup skips a delisted Antigravity model, keeps a listed one, an
   assert.equal(temporary.children.length, 1);
 });
 
-test('project shutdown waits for the butler process to exit', async t => {
+test('shutdown waits for the ticket butler process to exit', async t => {
   const { projects, children } = await setup(t, ['pi:local/small']);
   assert.equal(children.length, 1);
   await projects.stop();
@@ -326,10 +317,10 @@ test('project shutdown waits for the butler process to exit', async t => {
   assert.equal(projects.rows.size, 0);
 });
 
-test('a project without a runnable candidate reports why and starts no session', async t => {
+test('a ticket butler without a runnable candidate reports why and starts no session', async t => {
   const { row, station, children } = await setup(t, ['pi:local/missing', 'claude:opus']);
   assert.equal(row.view().state, 'no-model');
-  assert.equal(row.view().reason, '项目的模型链里没有本机可用的模型');
+  assert.equal(row.view().reason, '票管家的模型链里没有本机可用的模型');
   assert.equal(row.view().sessionId, undefined);
   assert.equal(station.sessions.store.sessions.size, 0);
   assert.equal(children.length, 0);
@@ -373,15 +364,15 @@ test('manual restart reopens the current conversation without a handover or mode
 });
 
 for (const echoUser of [false, true]) {
-  test(`ready discovery passes auto_run and hands the next generation its handbooks and handover on direct input (echo ${echoUser})`, async t => {
+  test(`a workflow wake hands the next generation its handbooks and handover on direct input (echo ${echoUser})`, async t => {
     t.mock.timers.enable({ apis: ['setTimeout'] });
-    const { row, station, prompts, guard } = await setup(t, ['pi:local/small'], true, undefined,
+    const { row, station, prompts, wake } = await setup(t, ['pi:local/small'], false, undefined,
       { echoUser, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
     assert.equal(prompts.length, 0);
+    wake();
     t.mock.timers.tick(20_000);
     await t.waitFor(() => { assert.equal(prompts.length, 2); assert.equal(row.view().generation, 2); }, { timeout: 10_000 });
-    assert.match(prompts[0], /"auto_run":true/);
-    assert.match(prompts[0], /"kind":"wi.ready","wi":"ticket"/);
+    assert.match(prompts[0], /"kind":"step.stalled","wi":"wi_t"/);
     for (const manual of manuals) assert.equal(prompts[0]!.split(manual).length - 1, 1, manual);
     assert.match(prompts[1], /请简要记录本轮交接/);
     const nextId = row.view().sessionId!;
@@ -396,7 +387,7 @@ for (const echoUser of [false, true]) {
     assert.match(handoverPrompt, /first direct mail/);
     assert.match(handoverPrompt, /上一代管家交接/);
     assert.match(handoverPrompt, /SUMMARY_578/);
-    assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|"kind":"wi\.ready"|请简要记录本轮交接/);
+    assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|"kind":"step\.stalled"|请简要记录本轮交接/);
     for (const part of [...manuals, '上一代管家交接：']) {
       assert.equal(handoverPrompt.split(part).length - 1, 1, part);
     }
@@ -408,7 +399,6 @@ for (const echoUser of [false, true]) {
     await second.turn.done;
     await t.waitFor(() => assert.equal(prompts.length, 4), { timeout: 10_000 });
     assert.equal(prompts[3], 'second direct mail');
-    assert.deepEqual(guard.list(), []);
   });
 }
 
@@ -470,7 +460,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const summary = Promise.withResolvers<void>();
   let held = 0;
-  const { row, station, projects, prompts, client, logs, root } = await setup(t, ['pi:local/small'], false, { auto_run: false },
+  const { row, station, prompts, wake, logs, root } = await setup(t, ['pi:local/small'], false, { auto_run: false },
     { echoUser, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   const scope = { hub: 'local', project: 'demo' };
@@ -498,21 +488,18 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   assert.equal(pending.state, 'pending');
   assert.equal(row.view().sessionId, oldId);
   assert.equal(row.view().generation, 1);
-  t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
-    claim: { heldBy: '', capabilities: [] } }]);
-  station.sources.submitted('local', 'demo', 'ticket');
-  await projects.rows.get('demo')!.driver.refresh();
+  wake();
   t.mock.timers.tick(20_000);
   await setImmediate();
   assert.equal(prompts.length, 2);
   summary.resolve();
   await t.waitFor(() => assert.equal(prompts.length, 4));
-  const batch = prompts.find(prompt => prompt.includes('"kind":"wi.submitted"'))!;
+  const batch = prompts.find(prompt => prompt.includes('"kind":"step.stalled"'))!;
   assert.ok(batch);
   const handoverAt = prompts.findIndex(prompt => prompt.includes('上一代管家交接'));
   const batchAt = prompts.indexOf(batch);
   assert.ok(handoverAt >= 0 && handoverAt <= batchAt);
-  if (handoverAt === batchAt) assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"wi.submitted"'));
+  if (handoverAt === batchAt) assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"step.stalled"'));
   const handoverPrompt = prompts[handoverAt]!;
   assert.match(handoverPrompt, /SUMMARY_578/);
   assert.doesNotMatch(handoverPrompt, /OLD_REPLY_578|请简要记录本轮交接/);
@@ -528,7 +515,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   assert.match(moved, /pending before handover/);
   assert.ok(station.sessions.history({ kind: 'user' }, { id: oldId }).rows);
   await assert.rejects(station.sessions.resume({ kind: 'user' }, { id: oldId,
-    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'bound' } } }), /退役|项目管家/);
+    profile: { kind: 'interactive', env: { PF_BUTLER_TOKEN: 'bound' } } }), /退役|主机启动/);
   assert.equal(station.sessions.hosts.has(oldId), false);
   assert.ok(!logs.includes('demo: fixture start failure'));
 });
@@ -539,7 +526,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   const summary = Promise.withResolvers<void>();
   let held = 0;
   let starts = 0;
-  const { row, station, projects, prompts, client, logs } = await setup(t, ['pi:local/small'], false, { auto_run: false },
+  const { row, station, prompts, wake, logs } = await setup(t, ['pi:local/small'], false, { auto_run: false },
     { echoUser: true, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578',
       failStart: () => ++starts === 2, beforeSettle: async (_text, count) => { if (count === 2 && held++ === 0) await summary.promise; } });
   t.after(() => summary.resolve());
@@ -550,10 +537,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   await first.turn.submitted;
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(held, 1);
-  t.mock.method(client, 'readyItems', async () => [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
-    claim: { heldBy: '', capabilities: [] } }]);
-  station.sources.submitted('local', 'demo', 'ticket');
-  await projects.rows.get('demo')!.driver.refresh();
+  wake();
   t.mock.timers.tick(20_000);
   await setImmediate();
   assert.equal(prompts.length, 2);
@@ -567,11 +551,11 @@ test('a failed generation switch retains the handover and puts it before the nex
   t.mock.timers.tick(20_000);
   await t.waitFor(() => assert.equal(prompts.length, 3));
   const batch = prompts[2]!;
-  assert.match(batch, /"kind":"wi.submitted"/);
+  assert.match(batch, /"kind":"step.stalled"/);
   assert.match(batch, /SUMMARY_578/);
   assert.doesNotMatch(batch, /OLD_REPLY_578|trigger handover/);
   assert.ok(batch.indexOf('上一代管家交接') >= 0);
-  assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"wi.submitted"'));
+  assert.ok(batch.indexOf('上一代管家交接') < batch.indexOf('"kind":"step.stalled"'));
   for (const manual of manuals) assert.equal(batch.split(manual).length - 1, 1, manual);
   assert.equal(row.view().generation, 2);
   assert.ok(row.view().lastHandoverAt);
@@ -632,7 +616,7 @@ test('direct agent input gets each handbook once on first and restored attach', 
   for (const manual of manuals) assert.equal(prompts[2]!.split(manual).length - 1, 1, manual);
 });
 
-test('a project butler starts with the factory handbooks when no project handbook is saved for either role', async t => {
+test('a ticket butler starts with the factory handbooks when no project handbook is saved', async t => {
   const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { handbook: () => undefined });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
@@ -642,8 +626,8 @@ test('a project butler starts with the factory handbooks when no project handboo
   await result.turn.submitted;
   await result.turn.done;
   assert.equal(prompts.length, 1);
-  for (const part of ['通用手册', '项目管家手册']) assert.equal(prompts[0]!.split(part).length - 1, 1, part);
-  for (const absent of ['票管家手册', '项目专属手册', '票管家专属手册']) assert.equal(prompts[0]!.includes(absent), false, absent);
+  for (const part of ['通用手册', '票管家手册']) assert.equal(prompts[0]!.split(part).length - 1, 1, part);
+  assert.equal(prompts[0]!.includes('票管家专属手册'), false);
 });
 
 test('a stopped butler session cannot start through an ordinary profile while history stays readable and attach works', async t => {
@@ -652,48 +636,56 @@ test('a stopped butler session cannot start through an ordinary profile while hi
   await station.sessions.stop({ kind: 'user' }, { id });
   assert.equal(station.sessions.hosts.has(id), false);
   assert.ok(station.sessions.history({ kind: 'user' }, { id }).rows);
-  await assert.rejects(station.sessions.resume({ kind: 'user' }, { id }), /项目管家启动/);
+  await assert.rejects(station.sessions.resume({ kind: 'user' }, { id }), /主机启动/);
   assert.equal(station.sessions.hosts.has(id), false);
   const session = station.sessions.store.sessions.get(id)!;
   await assert.rejects(station.sessions.command({ kind: 'user' }, {
     session, input: { type: 'resume' }, images: [], verify() {}, admitWrite() {},
-  }), /项目管家启动/);
+  }), /主机启动/);
   assert.equal(station.sessions.hosts.has(id), false);
   await row.restart();
   assert.equal(station.sessions.hosts.has(id), true);
   assert.equal(row.view().state, 'running');
 });
 
-test('changing the host default chain a butler follows starts the next generation with the next token generation', async t => {
+test('changing the host default chain a ticket butler follows starts its next generation with the next token generation', async t => {
   const models = ['pi:local/small'];
-  const { row, projects, tokens } = await setup(t, models, false, { auto_run: false });
+  const { row, tokens } = await setup(t, models, false, { auto_run: false });
   const mint = t.mock.method(tokens, 'mint');
-  const oldId = row.view().sessionId!;
-  const oldGeneration = row.view().generation;
+  const before = row.view();
   models[0] = 'pi:local/other';
-  await projects.reconcile();
-  const next = projects.rows.get('demo')!;
-  assert.notEqual(next.view().sessionId, oldId);
-  assert.equal(next.view().generation, oldGeneration + 1);
-  const claims = mint.mock.calls.map(call => call.arguments[0] as { spawnN?: number });
-  assert.equal(claims.at(-1)?.spawnN, oldGeneration + 1);
+  await row.restart();
+  assert.equal(row.view().model, 'local/other');
+  assert.notEqual(row.view().sessionId, before.sessionId);
+  assert.equal(row.view().generation, before.generation + 1);
+  assert.equal((mint.mock.calls.at(-1)!.arguments[0] as { spawnN?: number }).spawnN, before.generation + 1);
 });
 
-test('ticket rows bind cwd/context and the ticket model chain, attach only on their first wake, and keep their row across project replacement', async t => {
+test('editing only the ticket butler model serves the next ticket and a retry, not a conversation already open', async t => {
+  const butler: { auto_run: boolean; ticket?: { models: string[] } } = { auto_run: false, ticket: { models: ['pi:local/small'] } };
+  const { row, projects, guard } = await setup(t, [], false, butler);
+  butler.ticket = { models: ['pi:local/other'] };
+  await projects.reconcile();
+  assert.equal(projects.rowFor('demo', 'wi_t'), row);
+  assert.equal(row.view().model, 'local/small');
+  await guard.open('wi_n', lane, {});
+  const next = projects.rowFor('demo', 'wi_n')!;
+  await next.attach();
+  assert.equal(next.view().model, 'local/other');
+  await row.restart();
+  assert.equal(row.view().model, 'local/other');
+});
+
+test('ticket rows follow the ticket model chain, attach only on their first wake, and keep their row across project replacement', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const { guard, projects, station, prompts, turns, cwd, mapping } = await setup(t, ['pi:local/small'], false,
-    { auto_run: false, ticket: { models: ['pi:local/other'] } });
+    { auto_run: false, ticket: { models: ['pi:local/other'] } }, { ticket: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
-  const ticketCwd = join(cwd, 'ticket-cwd');
-  mkdirSync(ticketCwd);
-  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_a', lane, {});
-  projects.bindTicket('demo', 'wi_b', { cwd: ticketCwd, context: 'TICKET_CONTEXT', candidate: 'pi:local/small' });
   await guard.open('wi_b', lane, {});
   await setImmediate();
   const a = projects.rowFor('demo', 'wi_a')!, b = projects.rowFor('demo', 'wi_b')!;
   assert.ok(a && b && a !== b);
-  assert.equal(projects.rows.get('demo')?.wi, undefined);
   assert.equal(a.view().sessionId, undefined);
   assert.equal(b.view().sessionId, undefined);
   assert.equal(prompts.length, 0);
@@ -701,23 +693,19 @@ test('ticket rows bind cwd/context and the ticket model chain, attach only on th
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(a.view().model, 'local/other');
-  assert.equal(b.view().model, 'local/small');
-  assert.equal(a.view().cwd, cwd);
-  assert.equal(b.view().cwd, ticketCwd);
-  assert.deepEqual(turns.slice().sort(), [cwd, ticketCwd].sort());
+  assert.equal(b.view().model, 'local/other');
+  assert.deepEqual(turns, [cwd, cwd]);
   const promptA = prompts.find(p => p.includes('wi_a'))!;
   const promptB = prompts.find(p => p.includes('wi_b'))!;
   for (const prompt of [promptA, promptB]) {
     for (const part of ['票管家手册', '通用手册', '票管家专属手册']) assert.equal(prompt.split(part).length - 1, 1, part);
-    assert.equal(prompt.includes('项目管家手册') || prompt.includes('项目专属手册'), false);
+    assert.match(prompt, /"kind":"run.opened"/);
   }
-  assert.match(promptA, /"kind":"run.opened"/);
-  assert.match(promptB, /TICKET_CONTEXT/);
   const sessionA = station.sessions.store.sessions.get(a.view().sessionId!)!;
   const sessionB = station.sessions.store.sessions.get(b.view().sessionId!)!;
   assert.equal(sessionA.butler?.wi, 'wi_a');
   assert.match(sessionA.butler?.book ?? '', /^[0-9a-f]{64}$/);
-  assert.equal(sessionB.cwd, ticketCwd);
+  assert.equal(sessionB.cwd, cwd);
   // Project row replacement keeps both ticket rows untouched.
   const mapped = join(cwd, 'remapped');
   mkdirSync(mapped);
@@ -754,7 +742,7 @@ test('a ticket row marks removal during its running turn, archives on round end,
   let guardRef: Awaited<ReturnType<typeof setup>>['guard'] | undefined;
   let rowRef: Awaited<ReturnType<typeof setup>>['projects'] | undefined;
   let first = true, oldId = '';
-  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, {
+  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false,
     async beforeSettle() {
       if (!first || !guardRef || !rowRef) return;
       first = false;
@@ -771,7 +759,6 @@ test('a ticket row marks removal during its running turn, archives on round end,
   station.bus.subscribe(['run/local/wi_f', 'run/local/wi_g'], { epoch: station.bus.epoch, seq: 0 }, event => {
     if ('kind' in event && event.kind === 'ticket.removed') removed.push(event.topic);
   });
-  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_f', lane, {});
   await setImmediate();
   t.mock.timers.tick(0);
@@ -781,8 +768,7 @@ test('a ticket row marks removal during its running turn, archives on round end,
   assert.equal(station.sessions.store.sessions.get(oldId)?.archived, true);
   assert.deepEqual(removed, ['run/local/wi_f']);
   // A replan park also removes/archives; reclaim rebuilds with generation old+1.
-  const lane2 = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
-  await guard.open('wi_g', lane2, {});
+  await guard.open('wi_g', lane, {});
   await setImmediate();
   t.mock.timers.tick(0);
   await setImmediate();
@@ -811,7 +797,7 @@ test('a parked ticket releases its process at round end and resumes the same ses
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let guardRef: Awaited<ReturnType<typeof setup>>['guard'] | undefined;
   let park = true;
-  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, {
+  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false,
     async beforeSettle() {
       if (!park || !guardRef) return;
       park = false;
@@ -821,7 +807,6 @@ test('a parked ticket releases its process at round end and resumes the same ses
   });
   guardRef = guard;
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
-  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_q', lane, {});
   await setImmediate();
   t.mock.timers.tick(0);
@@ -843,9 +828,8 @@ test('a parked ticket releases its process at round end and resumes the same ses
 
 test('a failed reclaim keeps no ticket butler and a discarded ticket reopens with exactly one', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { guard, projects, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { guard, projects, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
-  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   const ticketSessions = () => [...station.sessions.store.sessions.values()].filter(session => session.butler?.wi === 'wi_h' && !session.archived);
   await guard.open('wi_h', lane, {});
   await setImmediate();
@@ -888,7 +872,7 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
   await admit('before change');
   assert.doesNotMatch(prompts[0]!, /手册已更新/);
   const oldBook = book();
-  writeFileSync(join(root, '_butler', 'project.md'), '项目管家手册 新版');
+  writeFileSync(join(root, '_butler', 'ticket.md'), '票管家手册 新版');
   // Two restarts before any input: the change is still announced.
   for (let i = 0; i < 2; i++) {
     await row.restart();
@@ -900,14 +884,14 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
   await admit('after change');
   assert.equal(prompts.length, 2);
   assert.match(prompts[1]!, /^手册已更新：以下面这份为准，前文里的旧手册作废。\n\n/);
-  assert.equal(prompts[1]!.split('项目管家手册 新版').length - 1, 1);
+  assert.equal(prompts[1]!.split('票管家手册 新版').length - 1, 1);
   assert.match(prompts[1]!, /after change$/);
   assert.match(book() ?? '', /^[0-9a-f]{64}$/);
   assert.notEqual(book(), oldBook);
   await row.restart();
   await admit('unchanged');
   assert.equal(row.view().sessionId, id);
-  assert.match(prompts[2]!, /项目管家手册 新版/);
+  assert.match(prompts[2]!, /票管家手册 新版/);
   assert.doesNotMatch(prompts[2]!, /手册已更新/);
   // A failed read of the project handbook is no change.
   const newBook = book();
@@ -933,7 +917,7 @@ test('a failed write keeps the handbook change announced for the next input', as
   const id = row.view().sessionId!;
   const book = () => station.sessions.store.sessions.get(id)?.butler?.book;
   const oldBook = book();
-  writeFileSync(join(root, '_butler', 'project.md'), '项目管家手册 新版');
+  writeFileSync(join(root, '_butler', 'ticket.md'), '票管家手册 新版');
   await row.restart();
   fail = true;
   const failed = station.sessions.admit({ id, text: 'lost', source: 'agent' });
@@ -952,41 +936,24 @@ test('a failed write keeps the handbook change announced for the next input', as
   assert.notEqual(book(), oldBook);
 });
 
-test('running-ticket mail stays out of the project migrate and resolves to the ticket butler once it is up', async t => {
+test('mail about a running ticket waits in the logical box and moves to its butler once that is up', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { guard, projects, station, prompts, row } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const scope = { hub: 'local', project: 'demo' };
-  const projectId = row.view().sessionId!;
-  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_m', lane, {});
   await setImmediate();
   const first = await station.mailbox.local({ kind: 'user' }).send({
     to: 'butler:local/demo', text: 'running ticket mail', ref: { wi: 'wi_m' }, scope,
   });
   assert.equal(first.to, 'butler:local/demo');
-  await station.mailbox.migrate(scope, { session: projectId, generation: 1 });
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('butler:local/demo', { unread: true }))
     .some(message => message.text === 'running ticket mail'), true);
-  assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox(`session:${projectId}`))
-    .some(message => message.text === 'running ticket mail'), false);
   t.mock.timers.tick(0);
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length >= 1, true));
   const ticketId = projects.rowFor('demo', 'wi_m')!.view().sessionId!;
   assert.ok(ticketId);
-  assert.equal(projects.rowFor('demo', 'wi_m')!.view().wi, 'wi_m');
-  await t.waitFor(() => assert.equal((station.sessions.store.sessions.get(ticketId)?.butler?.wi), 'wi_m'));
-  const ticketBox = station.mailbox.for({ kind: 'butler', wi: 'wi_m' }, scope);
-  const report = await ticketBox.send('butler:local/demo', 'butler:local/demo', { text: 'ticket report', ref: { wi: 'wi_m' } });
-  assert.equal((await station.mailbox.message(scope, report.id))?.to, `session:${projectId}`);
-  const note = await station.mailbox.for({ kind: 'butler' }, scope).send(
-    'butler:local/demo', 'butler:local/demo', { text: 'acceptance note', ref: { wi: 'wi_m' } });
-  assert.equal((await station.mailbox.message(scope, note.id))?.to, `session:${ticketId}`);
-  const localReport = await station.mailbox.local({ kind: 'butler', address: `session:${ticketId}` }).send({
-    to: 'butler:local/demo', text: 'local ticket report', ref: { wi: 'wi_m' }, scope,
-  });
-  assert.equal((await station.mailbox.message(scope, localReport.id))?.to, `session:${projectId}`);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('butler:local/demo', { unread: true })).length, 0);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox(`session:${ticketId}`))
     .some(message => message.text === 'running ticket mail'), true);
@@ -994,20 +961,12 @@ test('running-ticket mail stays out of the project migrate and resolves to the t
     to: 'butler:local/demo', text: 'second ticket mail', ref: { wi: 'wi_m' }, scope,
   });
   assert.equal(second.to, `session:${ticketId}`);
-  await guard.open('wi_r', lane, {});
-  const parked = guard.get('wi_r');
-  await guard.apply('wi_r', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, parked);
-  const draft = await station.mailbox.local({ kind: 'user' }).send({
-    to: 'butler:local/demo', text: 'draft mail', ref: { wi: 'wi_r' }, scope,
-  });
-  assert.equal(draft.to, `session:${projectId}`);
 });
 
 test('ticket butler opening preface carries the member address book from the real member file', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const { guard, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { guard, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
-  const lane = { project: 'demo', header: { lane: 'lane', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] } };
   await guard.open('wi_m', lane, {});
   await setImmediate();
   t.mock.timers.tick(0);

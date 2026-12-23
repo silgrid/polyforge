@@ -42,10 +42,18 @@ test('engine, environment and unmapped parks are 出错搁置 with their reason'
   [{ status: 'parked', group: 'waiting', reason: 'engine: exit 1' }, { status: 'parked', group: 'waiting', reason: 'env: missing token' },
     { status: 'parked', group: 'waiting', reason: '项目 p 在这台机器上没有对应的工作空间' }]);
 });
+test('a ticket butler that is down shows why, whatever its run waits for', () => {
+  const h = history(started());
+  const facts = (butler: { state: string; reason?: string }) => localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, butler });
+  assert.deepEqual(facts({ state: 'no-model', reason: '没有模型' }).butler, { state: 'no-model', reason: '没有模型' });
+  assert.deepEqual(deriveCardStatus({ run: facts({ state: 'stopped', reason: '拉不起来' }) }),
+    { status: 'parked', group: 'waiting', reason: '票管家没起来：拉不起来', retry: 'butler' });
+  for (const state of ['starting', 'restarting', 'running']) assert.equal(deriveCardStatus({ run: facts({ state }) })?.status, 'running');
+});
 test('returned-to-draft and finished old runs make no card, and the last rows fill from host facts', () => {
   assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' }), undefined);
   assert.equal(state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), { claimed: false }), undefined);
-  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: true }),
+  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: {} }),
     deriveCardStatus({ aiStatus: 'needs_owner', hasWorkflow: true }), deriveCardStatus({ aiStatus: 'parked' })],
   [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queued' },
     { status: 'awaiting_analysis', group: 'waiting' }, { status: 'parked', group: 'waiting' }]);

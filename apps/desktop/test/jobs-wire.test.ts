@@ -150,6 +150,9 @@ test('cards keep the queued waiting marker and drop an unknown one', () => {
   assert.deepEqual(jobList({ cards: [{ ...card('lab'), status: 'queued', group: 'queued', waiting: 'later' }], failures: [] }).cards, []);
   assert.deepEqual(jobList({ cards: [{ ...card('lab'), reason: '引擎出错' }], failures: [] }).cards,
     [{ ...card('lab'), reason: '引擎出错' }]);
+  for (const retry of ['submit', 'butler', 'other']) {
+    assert.deepEqual(jobList({ cards: [{ ...card('lab'), retry }], failures: [] }).cards, [{ ...card('lab'), ...(retry !== 'other' && { retry }) }]);
+  }
 });
 
 test('candidates parse the way pf does: a trailing word of the harness effort set is the effort', () => {

@@ -9,7 +9,7 @@ import { butlerAddress } from '@polyforge/messaging';
 import { readConfig } from '@polyforge/settings/service';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
-import { butlerPages, projectButlerSessions } from '../../src/faces/butler.ts';
+import { butlerPages } from '../../src/faces/butler.ts';
 import { executionPages } from '../../src/faces/execution.ts';
 import { signedIn } from './accounts-page.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
@@ -25,7 +25,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const root = mkdtempSync(join(tmpdir(), 'butler-pages-'));
   const state = join(root, 'state'), factory = join(root, 'factory');
   mkdirSync(join(factory, '_butler'), { recursive: true });
-  for (const part of ['common', 'project', 'ticket']) {
+  for (const part of ['common', 'ticket']) {
     writeFileSync(join(factory, '_butler', `${part}.md`), `# ${part} 手册\n${part} 规矩正文\n`);
   }
   const settingsReply = (uri: string) => {
@@ -93,34 +93,21 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   const at = { cell: 'default', project: 'alpha' };
   assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part: 'other', text: 'x' })).status, 400);
   assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part: 'memory', text: 'x' })).status, 400);
-  const books: Record<string, Record<string, string>> = { alpha: {}, beta: {} };
-  const written: { project: string; role: string; text: string }[] = [];
+  const books: Record<string, string> = {};
   services.handbook = {
-    read: async (pair: { project: string }, role: 'project' | 'ticket') =>
-      books[pair.project]![role] === undefined ? undefined : { text: books[pair.project]![role]!, updatedAt: '2026-12-22T00:00:00Z' },
-    write: async (pair: { project: string }, text: string, role: 'project' | 'ticket') => {
-      books[pair.project]![role] = text;
-      written.push({ project: pair.project, role, text });
-    },
+    read: async (pair: { project: string }) => books[pair.project] === undefined ? undefined : { text: books[pair.project]!, updatedAt: '2026-12-22T00:00:00Z' },
+    write: async (pair: { project: string }, text: string) => { books[pair.project] = text; },
   } as unknown as typeof services.handbook;
   const initial = await call('GET', '/api/butler/handbook?cell=default&project=alpha');
   assert.equal(initial.status, 200);
-  assert.deepEqual([initial.body.memory, initial.body.ticketMemory], [{ text: '' }, { text: '' }]);
-  const savedProject = await call('PUT', '/api/butler/handbook', { ...at, part: 'memory', text: '项目管家规矩' });
-  assert.equal(savedProject.status, 200);
-  assert.equal(savedProject.body.memory.text, '项目管家规矩');
-  assert.equal(savedProject.body.ticketMemory.text, '');
-  const savedTicket = await call('PUT', '/api/butler/handbook', { ...at, part: 'ticketMemory', text: '票管家规矩' });
-  assert.equal(savedTicket.status, 200);
-  assert.equal(savedTicket.body.memory.text, '项目管家规矩');
-  assert.equal(savedTicket.body.ticketMemory.text, '票管家规矩');
-  assert.deepEqual(written, [
-    { project: 'alpha', role: 'project', text: '项目管家规矩' },
-    { project: 'alpha', role: 'ticket', text: '票管家规矩' },
-  ]);
-  const betaBook = await call('GET', '/api/butler/handbook?cell=default&project=beta');
-  assert.deepEqual([betaBook.body.memory, betaBook.body.ticketMemory], [{ text: '' }, { text: '' }]);
-  for (const part of ['common', 'project', 'ticket']) {
+  assert.deepEqual(Object.keys(initial.body).sort(), ['common', 'ticket', 'ticketMemory']);
+  assert.deepEqual(initial.body.ticketMemory, { text: '' });
+  const saved = await call('PUT', '/api/butler/handbook', { ...at, part: 'ticketMemory', text: '票管家规矩' });
+  assert.equal(saved.status, 200);
+  assert.equal(saved.body.ticketMemory.text, '票管家规矩');
+  assert.deepEqual(books, { alpha: '票管家规矩' });
+  assert.deepEqual((await call('GET', '/api/butler/handbook?cell=default&project=beta')).body.ticketMemory, { text: '' });
+  for (const part of ['common', 'ticket']) {
     const saved = await call('PUT', '/api/butler/handbook', { ...at, part, text: `${part} 新规矩` });
     assert.equal(saved.status, 200);
     assert.equal(saved.body[part].text, `${part} 新规矩`);
@@ -128,7 +115,10 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
     assert.equal(restored.status, 200);
     assert.match(restored.body[part].text, new RegExp(`${part} 规矩正文`));
   }
-  assert.equal((await call('POST', '/api/butler/handbook/restore', { ...at, part: 'memory' })).status, 400);
+  for (const part of ['memory', 'project']) {
+    assert.equal((await call('PUT', '/api/butler/handbook', { ...at, part, text: 'x' })).status, 400);
+    assert.equal((await call('POST', '/api/butler/handbook/restore', { ...at, part })).status, 400);
+  }
   assert.equal((await call('POST', '/api/butler/handbook/restore', { ...at, part: 'ticketMemory' })).status, 400);
   const header = { lane: 'sample', steps: [{ id: 'work', run: 'session' }] };
   for (const h of [a, b]) await h.guard.open('wi_1', { project: 'alpha', header }, {});
@@ -171,33 +161,8 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(liveRow.ticket.wi, 'wi_ticket');
   assert.equal(liveRow.ticket.state, 'starting');
   assert.equal(liveRow.ended.length, 0);
-  const pastSession = (generation: number, harness: 'pi' | 'claude', model: { id: string; provider?: string }, firstMessage?: string) => {
-    const session = services.sessions.store.create(harness, root, { requested: { model } },
-      { kind: 'butler', butler: { cell: 'default', project: 'alpha', generation, book: 'd'.repeat(64) } });
-    session.createdAt = generation * 1000;
-    services.sessions.store.update(session, { archived: true, ...(firstMessage !== undefined && { firstMessage }) });
-    return session;
-  };
-  const newest = pastSession(41, 'claude', { id: 'claude-opus-5-5' }, 'newest');
-  const older = pastSession(40, 'pi', { id: 'glm-5.3', provider: 'zai' }, 'older');
-  const emptySession = pastSession(42, 'pi', { id: 'glm-5.3', provider: 'zai' });
-  const listedHistory = await call('GET', '/api/butler');
-  const historyRow = listedHistory.body.rows.find((item: { cell: string; project: string }) => item.cell === 'default' && item.project === 'alpha');
-  assert.ok(Array.isArray(historyRow.sessions));
-  assert.equal(historyRow.sessions.every((item: { generation: number }) => Number.isSafeInteger(item.generation)), true);
-  assert.deepEqual(historyRow.sessions.map((item: { generation: number }) => item.generation),
-    [...historyRow.sessions.map((item: { generation: number }) => item.generation)].sort((a, b) => b - a));
-  const byId = new Map(historyRow.sessions.map((item: { sessionId: string }) => [item.sessionId, item]));
-  assert.deepEqual(byId.get(newest.id), { generation: 41, sessionId: newest.id, harness: 'claude', model: 'claude-opus-5-5',
-    startedAt: new Date(41000).toISOString() });
-  assert.deepEqual(byId.get(older.id), { generation: 40, sessionId: older.id, harness: 'pi', model: 'zai/glm-5.3',
-    startedAt: new Date(40000).toISOString() });
-  assert.equal(byId.has(emptySession.id), false);
-  assert.equal(historyRow.sessions.some((item: { generation: number }) => item.generation < 40), false);
-  const withCurrent = projectButlerSessions(services.sessions.store, 'default', 'alpha', emptySession.id);
-  assert.deepEqual(withCurrent.map((item: { generation: number }) => item.generation), [42, 41, 40]);
-  const withTicket = projectButlerSessions(services.sessions.store, 'default', 'alpha', undefined);
-  assert.equal(withTicket.some((item: { sessionId: string }) => item.sessionId === archived[0]), false);
+  assert.deepEqual(Object.keys(alphaRow).sort(), ['cell', 'cwd', 'ended', 'pending', 'project']);
+  assert.equal((await call('POST', '/api/butler/default/alpha/restart', {})).status, 404);
   assert.equal((await call('POST', '/api/butler/default/alpha/restart', { wi: 'wi_missing' })).status, 404);
   services.disabled = p => p === join(root, 'second');
   await services.reconcile();

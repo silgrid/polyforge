@@ -15,7 +15,10 @@ test('each status table row yields its status, group and reason', () => {
     [{ aiStatus: 'parked', run: run({ status: 'needs_owner', awaiting: 'owner' }) }, { status: 'parked', group: 'waiting' }],
     [{ aiStatus: 'paused', run: run({ status: 'needs_owner', awaiting: 'owner', reworkWhy: '测试没过' }) }, { status: 'awaiting_answer', group: 'waiting', reason: '返工次数已用完：测试没过' }],
     [W({}), { status: 'running', group: 'running' }], [{ manualState: 'executing' }, { status: 'running', group: 'running' }],
-    [{ manualState: 'paused' }, { status: 'paused', group: 'running' }], [{ submitted: true }, { status: 'queued', group: 'queued' }],
+    [{ manualState: 'paused' }, { status: 'paused', group: 'running' }], [{ submitted: {} }, { status: 'queued', group: 'queued' }],
+    [{ submitted: { reason: '前置票还没完成' } }, { status: 'queued', group: 'queued', reason: '前置票还没完成' }],
+    [{ aiStatus: 'running', submitted: { failed: 'clone failed' } }, { status: 'parked', group: 'waiting', reason: '没跑起来：clone failed', retry: 'submit' }],
+    [W({ butler: { state: 'no-model', reason: '没有模型' } }), { status: 'parked', group: 'waiting', reason: '票管家没起来：没有模型', retry: 'butler' }],
     [{ aiStatus: 'needs_owner', hasWorkflow: true }, { status: 'awaiting_analysis', group: 'waiting' }],
     [{ aiStatus: 'parked' }, { status: 'parked', group: 'waiting' }],
   ];
@@ -27,10 +30,10 @@ test('version tickets, old runs and no-workflow needs_owner make no card', () =>
 });
 test('table order decides when several rows hold', () => {
   const cases: [CardStatusFacts, string | undefined][] = [
-    [{ aiStatus: 'parked', run: run({ status: 'done', awaiting: null, finishReason: '关票失败：x' }), hasQuestion: true, submitted: true }, 'wrapping'],
-    [{ aiStatus: 'parked', run: run({ status: 'needs_owner', awaiting: 'owner', ownerPaused: true }), hasQuestion: true, submitted: true }, 'awaiting_answer'],
-    [{ aiStatus: 'needs_owner', hasWorkflow: true, submitted: true }, 'queued'],
-    [{ manualState: 'executing', submitted: true }, 'running'],
+    [{ aiStatus: 'parked', run: run({ status: 'done', awaiting: null, finishReason: '关票失败：x' }), hasQuestion: true, submitted: {} }, 'wrapping'],
+    [{ aiStatus: 'parked', run: run({ status: 'needs_owner', awaiting: 'owner', ownerPaused: true }), hasQuestion: true, submitted: {} }, 'awaiting_answer'],
+    [{ aiStatus: 'needs_owner', hasWorkflow: true, submitted: {} }, 'queued'],
+    [{ manualState: 'executing', submitted: {} }, 'running'],
   ];
   for (const [facts, status] of cases) assert.equal(deriveCardStatus(facts)?.status, status);
 });

@@ -60,7 +60,7 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
   const groups = new Set<string>(cardStatuses.map(row => row.group));
   const cards = data.cards.flatMap(value => {
     const card = record(value);
-    const { key, wi, taskId, profile, workspace, project, slug, goal, status, group, reason, waiting, step, model } = card;
+    const { key, wi, taskId, profile, workspace, project, slug, goal, status, group, reason, retry, waiting, step, model } = card;
     if (!line(key, 512) || !line(profile) || !line(workspace, 2_000) || !line(project, 128) ||
         !statuses.has(status as string) || !groups.has(group as string) ||
         (wi !== undefined && !validWorkItem(wi)) || (taskId !== undefined && !line(taskId, 128)) ||
@@ -71,7 +71,7 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
       group: group as import('../../card-status.ts').CardGroupValue,
       ...(wi !== undefined ? { wi } : {}), ...(taskId !== undefined ? { taskId } : {}),
       ...(line(slug, 512) ? { slug } : {}), ...(words(goal, 16_000) ? { goal } : {}),
-      ...(words(reason, 2_000) ? { reason } : {}), ...(waiting === 'taking' || waiting === 'waiting' ? { waiting: waiting as 'taking' | 'waiting' } : {}),
+      ...(words(reason, 2_000) ? { reason } : {}), ...(retry === 'submit' || retry === 'butler' ? { retry: retry as import('../../card-status.ts').CardRetry } : {}), ...(waiting === 'taking' || waiting === 'waiting' ? { waiting: waiting as 'taking' | 'waiting' } : {}),
       ...(line(step) ? { step } : {}), ...(line(model, 256) ? { model } : {}),
       ...(context ? { context } : {}),
     }];

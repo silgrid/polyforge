@@ -5,43 +5,49 @@ export * from './ready.ts';
 import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge/hub';
 import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
-import { returnedToDraft, ticketOpen, type Guard } from '../guard/index.ts';
+import { errorText } from '@polyforge/kernel';
+import { returnedToDraft, type Guard } from '../guard/index.ts';
 import { consumeOwnerAnswer, pendingOwnerAnswers } from '../station/owner-answers.ts';
+import type { TicketStarts } from '../station/starts.ts';
 
-type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'>; claim: ReadyItem['claim'] };
+type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'> & { slug?: string }; claim: ReadyItem['claim'] };
 type Wake = { kind: string; wi?: string; data: unknown };
-export interface ButlerTurn {
-  hub: string; project: string; autoStart: boolean; events: Wake[]; prompt: string;
-}
-export interface ButlerOptions {
-  hub: string; project: string; machine: string; root: string;
+export interface ProgramOptions {
+  hub: string; project: string; machine: string;
   settings?: ProjectSettings['butler'];
-  pendingSubmissions?: Set<string>;
   bus: Pick<Bus, 'snapshotOf' | 'publish' | 'subscribe'>;
-  guard: Pick<Guard, 'list'> & Partial<Pick<Guard, 'ledger' | 'view' | 'takeInterrupted'>>;
-  queue: { ready(project: string, machine: string): Promise<Row[]> };
+  guard: Pick<Guard, 'list'>;
+  /** The ready queue as this machine may claim it; undefined: this connection may not read it. */
+  queue: { ready(project: string, machine: string): Promise<Row[] | undefined> };
   capabilities(): CapabilityFacts;
+  starts: Pick<TicketStarts, 'submission' | 'kept' | 'claimedOf' | 'launch' | 'wait' | 'reason' | 'failure' | 'settle'>;
+  /** Tells the owner, once per wait, why a ready ticket has not started for half an hour. */
+  remind(item: Row['item'], reason: string): void;
   filing?: {
     primary(): Promise<string | undefined>;
     count(argv: string[]): Promise<string>;
-    /** Use file create --ready so the project's ready_lanes and primary checks also apply at write time. */
     createReady(input: { project: string; lane: string; goal: string; idem: string }): Promise<void>;
   };
-  /** Resolve only when the project session has finished this entire turn. */
+  onError(error: unknown): void;
+}
+export interface ButlerTurn { hub: string; project: string; events: Wake[]; prompt: string }
+export interface TicketButlerOptions {
+  hub: string; project: string; wi: string; root: string;
+  bus: Pick<Bus, 'subscribe'>;
+  guard: Pick<Guard, 'list' | 'ledger'> & Partial<Pick<Guard, 'view' | 'takeInterrupted'>>;
+  /** Resolve only when the session has finished this entire turn. */
   turn(input: ButlerTurn): Promise<void>;
   onError(error: unknown): void;
 }
 
 type QueueOptions = {
-  hub: string; project: string; root: string; autoStart: () => boolean;
+  hub: string; project: string; root: string;
   turn(input: ButlerTurn): Promise<void>; onError(error: unknown): void;
-  beforeTurn?: () => void;
-  windowMs?: number;
 };
+const wakeWindowMs = 20_000;
 function wakeQueue(options: QueueOptions) {
   const { hub, project, root } = options;
   const onError = (error: unknown) => options.onError(error);
-  const windowMs = options.windowMs ?? 20_000;
   const pending = new Map<string, Wake>();
   let busy = false, stopped = false, due = false;
   let window: NodeJS.Timeout | undefined;
@@ -61,7 +67,7 @@ function wakeQueue(options: QueueOptions) {
       return;
     }
     if (!window && !due) {
-      const delay = afterMs ?? windowMs;
+      const delay = afterMs ?? wakeWindowMs;
       window = setTimeout(() => {
         window = undefined;
         due = true;
@@ -83,10 +89,9 @@ function wakeQueue(options: QueueOptions) {
         .map(wi => `# ${wi} — ${join(root, wi, 'lane', 'LANE.md')}`);
       const answers = [...tickets].filter((wi): wi is string => !!wi).flatMap(wi => pendingOwnerAnswers(root, wi));
       const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);
-      const prompt = [JSON.stringify({ hub, project, auto_run: options.autoStart(), events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
+      const prompt = [JSON.stringify({ hub, project, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');
       if (stopped) return;
-      options.beforeTurn?.();
-      await options.turn({ hub, project, autoStart: options.autoStart(), events, prompt });
+      await options.turn({ hub, project, events, prompt });
       for (const answer of answers) consumeOwnerAnswer(root, answer.wi, answer.id);
     } catch (error) {
       onError(error);
@@ -103,71 +108,43 @@ function wakeQueue(options: QueueOptions) {
     due = false;
     pending.clear();
   }
-  return { wake, stop, start() { stopped = false; }, pending, get stopped() { return stopped; } };
+  return { wake, stop, start() { stopped = false; } };
 }
 
-/** One subscription group and one model session per (hub, project). */
-export function projectButler(options: ButlerOptions) {
-  const { hub, project, machine, guard, bus, onError } = options;
-  const autoStart = options.settings?.auto_run === true;
+/**
+ * One project's program: reads the ready queue, starts what was submitted (and, with auto_run, whatever is claimable),
+ * files the scheduled tickets and reminds the owner once of a ticket that waits too long.
+ */
+export function projectProgram(options: ProgramOptions) {
+  const { hub, project, machine, guard, bus, starts, onError } = options;
+  const autoRun = options.settings?.auto_run === true;
   const wiTopic = topics.wi(hub, project);
-  const butlerTopic = topics.butler(hub, project);
-  const runs = () => guard.list().filter(run => run.lane.project === project && !returnedToDraft(run));
-  const listeners = new Map<string, () => void>();
-  const submitted = options.pendingSubmissions ?? new Set<string>();
   const waiting = new Map<string, { since: number; reminded: boolean }>();
   let ready = new Set<string>();
   let stopped = true;
   let timer: NodeJS.Timeout | undefined;
-  const queue = wakeQueue({
-    hub, project, root: options.root, autoStart: () => autoStart, turn: options.turn, onError,
-    beforeTurn: () => { bus.publish(butlerTopic, 'butler.wake', snapshot()); },
-  });
+  let unlisten = () => {};
 
-  function wake(key: string, event: Wake, immediate = false) {
-    if (stopped) return;
-    queue.wake(key, event, immediate ? 0 : undefined);
-  }
-
-  function listen(topic: string, receive: (event: Event) => void, since: Cursor | null = null) {
-    if (listeners.has(topic) || stopped) return;
-    const retry = (error: unknown) => {
+  function listen() {
+    unlisten = bus.subscribe([wiTopic], null, event => {
+      if (!('reset' in event) && event.kind === 'landings.changed') void refresh();
+    }, error => {
       onError(error);
-      const timeout = setTimeout(() => {
-        listeners.delete(topic);
-        listen(topic, receive);
-        void restore();
-      }, 5000);
-      listeners.set(topic, () => clearTimeout(timeout));
-    };
-    const unsubscribe = bus.subscribe([topic], since, event => {
-      if (!('reset' in event)) receive(event);
-    }, retry);
-    listeners.set(topic, unsubscribe);
-  }
-
-  function unlisten(topic: string) {
-    listeners.get(topic)?.();
-    listeners.delete(topic);
-  }
-
-  function watch(wi: string, since: Cursor | null = null) {
-    listen(topics.run(hub, wi), event => {
-      const { kind, data } = event;
-      const change = data as { status?: string };
-      if (kind === 'run.decided' && (change.status === 'done' || change.status === 'fail')) {
-        unlisten(topics.run(hub, wi));
-        void refresh();
-        wake(`ticket.finished:${wi}`, { kind: 'ticket.finished', wi, data });
-      }
-    }, since);
+      const retry = setTimeout(() => { listen(); void refresh(); }, 5000);
+      unlisten = () => clearTimeout(retry);
+    });
   }
 
   async function discover() {
     const rows = await options.queue.ready(project, machine);
     if (stopped) return;
+    if (!rows) {
+      // No permission is not an empty queue: what was submitted keeps its place.
+      for (const wi of starts.kept(project)) starts.wait(wi, '没有权限读这个项目的就绪队列');
+      return;
+    }
     const caps = options.capabilities();
-    const open = new Set(runs().map(r => r.wi));
+    const open = new Set(guard.list().filter(run => run.lane.project === project && !returnedToDraft(run)).map(run => run.wi));
     const present = new Set<string>();
     const next = new Set<string>();
     for (const { item, claim } of readyOrder(rows, r => ({
@@ -179,48 +156,34 @@ export function projectButler(options: ButlerOptions) {
       const wait = waiting.get(wi) ?? { since: Date.now(), reminded: false };
       waiting.set(wi, wait);
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
+      const submitted = starts.submission(wi) !== undefined;
       if (judgement.claim) {
         next.add(wi);
-        const data = { wi, lane: item.bundle_name };
-        // No run exists to snapshot yet. Start at the ready event so even an immediate open is observed.
-        if (!ready.has(wi)) watch(wi, bus.publish(wiTopic, 'wi.ready', data));
-        if (submitted.delete(wi)) wake(`ready:${wi}`, { kind: 'wi.submitted', wi, data }, true);
-        else if (!ready.has(wi)) wake(`ready:${wi}`, { kind: 'wi.ready', wi, data });
-      }
+        if (!ready.has(wi)) bus.publish(wiTopic, 'wi.ready', { wi, lane: item.bundle_name });
+        if (submitted || autoRun) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
+      } else if (submitted) starts.wait(wi, judgement.reason);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
-        const reason = judgement.claim ? (autoStart ? 'the ticket has not started yet' : 'auto_run is off') : judgement.reason;
-        const data = { wi, reason };
-        bus.publish(wiTopic, 'wi.held', data);
-        wake(`held:${wi}`, { kind: 'wi.held', wi, data });
+        const failure = starts.failure(wi);
+        const reason = failure ? `没跑起来：${failure}` : !judgement.claim ? judgement.reason
+          : submitted || autoRun ? starts.reason(wi) ?? '还在等空位' : '没有提交，项目也没开自动开跑';
+        bus.publish(wiTopic, 'wi.held', { wi, reason });
+        options.remind(item, reason);
       }
     }
-    for (const wi of waiting.keys()) if (!present.has(wi)) {
-      waiting.delete(wi);
-      queue.pending.delete(`held:${wi}`);
-      submitted.delete(wi);
-      if (!open.has(wi)) unlisten(topics.run(hub, wi));
-    }
-    for (const wi of ready) if (!next.has(wi)) queue.pending.delete(`ready:${wi}`);
+    for (const wi of starts.claimedOf(project)) starts.launch({ wi, project });
+    for (const wi of waiting.keys()) if (!present.has(wi)) waiting.delete(wi);
     ready = next;
+    for (const wi of starts.kept(project)) if (!present.has(wi) && !open.has(wi)) await starts.settle(wi);
   }
 
   let tail = Promise.resolve();
   function refresh() {
-    tail = tail.then(() => stopped ? undefined : discover()).catch(onError);
+    tail = tail.then(() => stopped ? undefined : discover()).catch(error => {
+      for (const wi of starts.kept(project)) starts.wait(wi, errorText(error));
+      onError(error);
+    });
     return tail;
-  }
-
-  async function restore() {
-    for (const run of runs()) {
-      const { wi, step, round, status } = run;
-      if (status === 'done' || status === 'fail') continue;
-      if (status === 'active' || ticketOpen(run)) watch(wi);
-      if (!ticketOpen(run) && pendingOwnerAnswers(options.root, wi).length > 0) {
-        wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step, round } });
-      }
-    }
-    await refresh();
   }
 
   const last = new Map<string, number>();
@@ -252,70 +215,38 @@ export function projectButler(options: ButlerOptions) {
     finally { filing = false; }
   }
 
-  function snapshot() {
-    const list = runs();
-    const opened = new Set(list.map(run => run.wi));
-    return {
-      awaiting: list.filter(run => run.awaiting === 'butler').map(run => run.wi),
-      ready: [...ready].filter(wi => !opened.has(wi)),
-    };
+  /** The claimable tickets of the last read that no run took since. */
+  function claimable() {
+    const opened = new Set(guard.list().filter(run => !returnedToDraft(run)).map(run => run.wi));
+    return [...ready].filter(wi => !opened.has(wi));
   }
 
   async function start() {
     if (!stopped) return;
     stopped = false;
-    queue.start();
-    bus.snapshotOf(wiTopic, async () => snapshot().ready);
-    bus.snapshotOf(butlerTopic, async () => snapshot());
-    listen(wiTopic, ({ kind, data }) => {
-      if (kind === 'wi.submitted') {
-        submitted.add((data as { wi: string }).wi);
-        void refresh();
-      } else if (kind === 'landings.changed') void refresh();
-      else if (kind === 'ticket.start_failed') {
-        const value = data as { wi: string; error?: string };
-        wake(`ticket.start_failed:${value.wi}`, { kind: 'ticket.start_failed', wi: value.wi, data }, true);
-      }
-    });
+    bus.snapshotOf(wiTopic, async () => claimable());
+    listen();
     timer = setInterval(() => { void refresh(); void fileDue(); }, 60_000);
-    await Promise.all([restore(), fileDue()]);
+    await Promise.all([refresh(), fileDue()]);
   }
 
   function stop() {
     stopped = true;
-    const pendingEvents = [...queue.pending.values()];
-    queue.stop();
     clearInterval(timer);
-    for (const unsubscribe of listeners.values()) unsubscribe();
-    listeners.clear();
-    // A replacement driver must recheck eligibility for submissions still in the wake window.
-    for (const event of pendingEvents) if (event.kind === 'wi.submitted' && event.wi) submitted.add(event.wi);
+    unlisten();
     waiting.clear();
     ready.clear();
-    if (!options.pendingSubmissions) submitted.clear();
   }
-  function ownerReady(wi: string) {
-    if (stopped) return;
-    const run = guard.list().find(r => r.wi === wi && r.lane.project === project);
-    if (!run) return;
-    watch(wi);
-    if (!ticketOpen(run) && pendingOwnerAnswers(options.root, wi).length > 0) {
-      wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
-    }
-  }
-  return { start, stop, refresh, watch, ownerReady, snapshot };
+  return { start, stop, refresh, claimable };
 }
 
 /** One ticket's event driver: wakes its ticket butler session only for that ticket. */
-export function ticketButler(options: ButlerOptions & { wi: string }) {
+export function ticketButler(options: TicketButlerOptions) {
   const { hub, project, guard, bus, onError, wi } = options;
-  const autoStart = options.settings?.auto_run === true;
   const listeners = new Map<string, () => void>();
   const sessions = new Map<string, string>();
   let stopped = true, opened = false;
-  const queue = wakeQueue({
-    hub, project, root: options.root, autoStart: () => autoStart, turn: options.turn, onError,
-  });
+  const queue = wakeQueue({ hub, project, root: options.root, turn: options.turn, onError });
 
   function wake(key: string, event: Wake, immediate = false) {
     if (stopped) return;
@@ -354,7 +285,7 @@ export function ticketButler(options: ButlerOptions & { wi: string }) {
   function current() {
     return guard.list().find(run => run.wi === wi && run.lane.project === project);
   }
-  function watch(wi: string, since: Cursor | null = null) {
+  function watch() {
     const run = () => current();
     function session(after: Cursor | null = null) {
       const id = run()?.session;
@@ -390,16 +321,15 @@ export function ticketButler(options: ButlerOptions & { wi: string }) {
         (kind === 'tool.done' && change.cause === 'station_restart')) {
         wake(['member.failed', 'step.overtime', 'step.stalled', 'step.model_wait'].includes(kind) ? wakeKey(kind, data) : `${kind}:${wi}`, { kind, wi, data });
       }
-    }, since);
+    });
     session();
   }
   async function restore() {
     const run = current();
     if (!run) return;
-    watch(wi);
+    watch();
     if (run.status === 'active' && run.awaiting === 'butler') {
-      const entries = guard.ledger ? guard.ledger(wi).filter(e => e.change.kind !== 'run.settings') : undefined;
-      const fresh = entries ? entries.length <= 1 : run.seq <= 1;
+      const fresh = guard.ledger(wi).filter(e => e.change.kind !== 'run.settings').length <= 1;
       if (fresh) wakeOpened({ step: run.step, round: run.round });
       else wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
     } else if (pendingOwnerAnswers(options.root, wi).length > 0 && run.status !== 'done' && run.status !== 'fail') {
@@ -422,12 +352,12 @@ export function ticketButler(options: ButlerOptions & { wi: string }) {
     listeners.clear();
     sessions.clear();
   }
-  function ownerReady(wi: string) {
-    if (stopped || wi !== options.wi) return;
+  function ownerReady() {
+    if (stopped) return;
     const run = current();
     if (!run) return;
-    watch(options.wi);
-    wake(`run.recovered:${options.wi}`, { kind: 'run.recovered', wi: options.wi, data: { step: run.step, round: run.round } });
+    watch();
+    wake(`run.recovered:${wi}`, { kind: 'run.recovered', wi, data: { step: run.step, round: run.round } });
   }
-  return { start, stop, refresh: async () => {}, watch, ownerReady, snapshot: () => ({ awaiting: [], ready: [] }) };
+  return { start, stop, ownerReady };
 }

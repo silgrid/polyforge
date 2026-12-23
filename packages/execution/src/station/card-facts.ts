@@ -18,7 +18,9 @@ export function parkNote(guard: Pick<Guard, 'ledger'>, run: Run): string | undef
 }
 export const unmappedReason = (project: string) => `项目 ${project} 在这台机器上没有对应的工作空间`;
 /** The card facts of one guard run, read from its ledger record. */
-export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: { claimed: boolean; projectMapped: boolean; finishReason?: string }): LocalRunFacts {
+export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options: {
+  claimed: boolean; projectMapped: boolean; finishReason?: string; butler?: { state: string; reason?: string };
+}): LocalRunFacts {
   const own = { ledger: () => [...ledger] };
   const note = parkNote(own, run);
   const parkWhy = note && /^parked:(engine|env): /.test(note) ? note.slice('parked:'.length) : undefined;
@@ -32,5 +34,6 @@ export function localRunFacts(run: Run, ledger: readonly LedgerEntry[], options:
     ...(parkWhy ? { parkWhy } : {}), ...(!options.projectMapped ? { unmappedReason: unmappedReason(run.lane.project) } : {}),
     ...(failWhy ? { failWhy } : {}), ...(reworkWhy ? { reworkWhy } : {}),
     ...(options.finishReason ? { finishReason: options.finishReason } : {}), ...(run.step ? { step: run.step } : {}),
+    ...(options.butler ? { butler: { state: options.butler.state, ...(options.butler.reason ? { reason: options.butler.reason } : {}) } } : {}),
   };
 }

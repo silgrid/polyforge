@@ -165,15 +165,18 @@ test('a stored point this version cannot read — a removed key or value, a newe
   assert.deepEqual((await meta(state, files[0][0])).access, presets.ask);
 });
 
-test('a butler session keeps its project and generation; a butler key that does not read leaves the session out', { timeout: 5_000 }, async t => {
+test('a butler session keeps its ticket and generation; a butler key that does not read, or names no ticket, leaves the session out', { timeout: 5_000 }, async t => {
   const state = await stateDir(t);
-  const made = new SessionStore(state).create('claude', '/work', undefined, { kind: 'butler', butler: { cell: 'default', project: 'alpha', generation: 2 } });
-  const bad = new SessionStore(state).create('pi', '/work', undefined, { kind: 'butler', butler: { cell: 'default', project: 'beta', generation: 1 } });
+  const made = new SessionStore(state).create('claude', '/work', undefined, { kind: 'butler', butler: { cell: 'default', project: 'alpha', wi: 'wi_a', generation: 2 } });
+  const bad = new SessionStore(state).create('pi', '/work', undefined, { kind: 'butler', butler: { cell: 'default', project: 'beta', wi: 'wi_b', generation: 1 } });
   const metaFile = join(state, 'sessions', bad.id, 'meta.json');
   const meta = JSON.parse(await readFile(metaFile, 'utf8'));
   await writeFile(metaFile, JSON.stringify({ ...meta, butler: { ...meta.butler, generation: 0 } }));
+  const projectWide = new SessionStore(state).create('pi', '/work', undefined, { kind: 'butler', butler: { cell: 'default', project: 'alpha', generation: 1 } as never });
   const { store, reports } = start(t, state);
-  assert.deepEqual(store.sessions.get(made.id)?.butler, { cell: 'default', project: 'alpha', generation: 2 });
+  assert.equal(store.sessions.has(projectWide.id), false);
+  assert.match(reports.join(''), new RegExp(projectWide.id));
+  assert.deepEqual(store.sessions.get(made.id)?.butler, { cell: 'default', project: 'alpha', wi: 'wi_a', generation: 2 });
   assert.equal(store.sessions.get(made.id)?.kind, 'butler');
   assert.equal(store.sessions.has(bad.id), false);
   assert.match(reports.join(''), new RegExp(bad.id));
@@ -231,16 +234,17 @@ test('a workflow row with a bad binding is skipped and its files stay untouched,
   }
 });
 
-test('a butler key validates optional ticket id and handbook hash with exact fields', () => {
+test('a butler key needs its ticket id, takes an optional handbook hash and no other field', () => {
   const hash = 'a'.repeat(64);
-  assert.equal(validButlerKey({ cell: 'default', project: 'alpha', generation: 1 }), true);
+  assert.equal(validButlerKey({ cell: 'default', project: 'alpha', generation: 1, wi: 'wi_abc' }), true);
   assert.equal(validButlerKey({ cell: 'default', project: 'alpha', generation: 2, wi: 'wi_abc123', book: hash }), true);
   for (const key of [
+    { cell: 'default', project: 'alpha', generation: 1 },
     { cell: 'default', project: 'alpha', generation: 1, wi: 'bad' },
     { cell: 'default', project: 'alpha', generation: 1, wi: 'wi_abc', book: 'abc' },
-    { cell: 'default', project: 'alpha', generation: 1, book: 'A'.repeat(64) },
-    { cell: 'default', project: 'alpha', generation: 1, extra: true },
+    { cell: 'default', project: 'alpha', generation: 1, wi: 'wi_abc', book: 'A'.repeat(64) },
+    { cell: 'default', project: 'alpha', generation: 1, wi: 'wi_abc', extra: true },
     { cell: 'default', project: 'alpha', generation: 1, wi: undefined },
-    { cell: 'default', project: 'alpha', generation: 0 },
+    { cell: 'default', project: 'alpha', wi: 'wi_abc', generation: 0 },
   ]) assert.equal(validButlerKey(key), false, JSON.stringify(key));
 });

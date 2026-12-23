@@ -5,7 +5,6 @@ import type { Identity } from '@polyforge/contract/host';
 import { jobTicket, toolCall } from '../../src/station/routes.ts';
 
 const user: Identity = { kind: 'user', profile: '' };
-const projectButler: Identity = { kind: 'butler', claims: { kind: 'butler', cell: 'default', project: 'p', wi: '', step: '', round: 0, spawnN: 1 } };
 const ticketA: Identity = { kind: 'butler', claims: { kind: 'butler', cell: 'default', project: 'p', wi: 'wi_a', step: '', round: 0, spawnN: 1 } };
 
 function setup(identity: Identity) {
@@ -31,30 +30,21 @@ function setup(identity: Identity) {
 }
 
 test('tool routes enforce the role matrix and wrong-ticket scope without rejecting requests without a ticket', async t => {
-  // Project butler: only ticket-butler starts.
-  {
-    const x = setup(projectButler);
-    assert.deepEqual(await x.call('/agent/start', { role: 'ticket-butler', wi: 'wi_b' }), { ok: true });
-    await assert.rejects(x.call('/agent/start', { role: 'step', wi: 'wi_a', step: 'work' }), /项目管家只能拉起票管家/);
-    assert.equal(x.calls.at(-1)?.path, '/agent/start');
-    assert.deepEqual((x.calls.at(-1)?.principal as { wi?: string }).wi, '');
-  }
   // Ticket butler: only this ticket's steps and ticket operations.
   {
     const x = setup(ticketA);
     assert.deepEqual(await x.call('/agent/start', { role: 'step', wi: 'wi_a', step: 'work' }), { ok: true });
     await assert.rejects(x.call('/agent/start', { role: 'step', wi: 'wi_b', step: 'work' }), /Wrong work item/);
-    await assert.rejects(x.call('/agent/start', { role: 'ticket-butler', wi: 'wi_a' }), /票管家只能操作本票/);
     await assert.rejects(x.call('/run/decide', { wi: 'wi_b', action: 'done', why: 'x', expect: { step: '', round: 0 } }), /Wrong work item/);
     assert.deepEqual(await x.call('/run/decide', { wi: 'wi_a', action: 'done', why: 'x', expect: { step: '', round: 0 } }), { ok: true });
     // No ticket number on the request: project-scoped operations are not rejected as the wrong ticket.
     assert.deepEqual(await x.call('/run/landings', { project: 'p' }), { ok: true });
     assert.deepEqual((x.calls.at(-1)?.principal as { wi?: string }).wi, 'wi_a');
   }
-  // User may start either role; admission is called for /agent/start.
+  // Admission is called for /agent/start.
   {
     const x = setup(user);
-    assert.deepEqual(await x.call('/agent/start', { role: 'ticket-butler', wi: 'wi_b' }), { ok: true });
+    assert.deepEqual(await x.call('/agent/start', { role: 'step', wi: 'wi_b', step: 'work' }), { ok: true });
     assert.deepEqual(x.admissions, ['p']);
   }
 });
@@ -74,6 +64,5 @@ test('job cancel and answer are confined to the ticket butler own ticket', async
     assert.deepEqual(own.result, { handled: 'wi_a' });
     assert.deepEqual(own.admissions, op === socket.postJobsAnswer ? ['p'] : []);
     await assert.rejects(run(ticketA, op, 'wi_b'), /Wrong work item/);
-    assert.equal((await run(projectButler, op, 'wi_b')).result.handled, 'wi_b');
   }
 });

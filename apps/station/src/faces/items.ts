@@ -7,7 +7,7 @@ import { fileNoteList, fileShow, queue } from '@polyforge/workitem';
 import { createDashboardService, createWork, createWorkItemsService, prepareWork,
   type ReadAt, type WorkInput, type WorkReads, type WorkSource } from '@polyforge/workitem/service';
 import type { WorkspaceScope } from '@polyforge/workspace';
-import { emptyLocalCardFacts, type LocalCardFacts } from '@polyforge/contract';
+import { emptyLocalCardFacts, type LocalCardFacts, type PrepAction } from '@polyforge/contract';
 import type { WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { opsStatus, override, taskList, taskShow } from '@polyforge/execution';
@@ -36,8 +36,11 @@ export function memorySource(pf: Pf): MemorySource {
 }
 
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
-  { now, localCards, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number;
-    localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts } = {}): PageBindings {
+  { now, localCards, retryClaimed, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number;
+    localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
+    /** Opens the run of a ticket this host already claimed; undefined when it holds no such claim. */
+    retryClaimed?: (profile: string, wi: string) => unknown } = {}): PageBindings {
+  const reopened = (profile: string, { wi, action }: { wi: string; action: PrepAction }) => action === 'submit' ? retryClaimed?.(profile, wi) : undefined;
   const call = <R>(op: string, { profile, cwd, timeoutMs, signal }: ReadAt, run: (ctx: WorkContext<AihubClient>, cli: CallContext) => Promise<R>) =>
     settled(pf.hub(op, { profile, cwd }, run, { timeoutMs, signal }));
   const reads: WorkReads = {
@@ -80,7 +83,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
       await checkPlacementProject(cli, 'file create', input.project);
       return createWork(ctx, cli, input);
     }),
-    prep: (at, input) => call(`file analysis ${input.action}`, at, ctx => prepareWork(ctx, input)),
+    prep: (at, input) => call(`file analysis ${input.action}`, at, async ctx => reopened(at.profile, input) ?? prepareWork(ctx, input)),
   };
   const work = createWorkItemsService(source, scope, limits);
   const memory = page(createMemoryService(memorySource(pf), scope), ({ url, params, verify }) => ({ query: url.searchParams, id: params.id, verify }));

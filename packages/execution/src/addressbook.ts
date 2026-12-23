@@ -29,10 +29,7 @@ export function ticketAddressBook(guard: Pick<Guard, 'list' | 'members'>, root: 
   return addressBook(entries);
 }
 
-/** The ticket butler's opening preface: handbooks, bound CLI context and the current address book. */
-export function ticketPreface(input: {
-  handbooks: string; context?: string; ticket: boolean; guard: Pick<Guard, 'list' | 'members'>; root: string; wi?: string;
-}): string {
-  const book = input.ticket && input.wi !== undefined ? ticketAddressBook(input.guard, input.root, input.wi) : '';
-  return [input.handbooks, input.context, book].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
+/** The ticket butler's opening preface: handbooks and the current address book. */
+export function ticketPreface(input: { handbooks: string; guard: Pick<Guard, 'list' | 'members'>; root: string; wi: string }): string {
+  return [input.handbooks, ticketAddressBook(input.guard, input.root, input.wi)].filter(text => text.length > 0).join('\n\n');
 }

@@ -135,18 +135,18 @@ function stepClaims(services: StationServices, claims: Claims): LocalActorContex
 }
 
 function butlerClaims(services: StationServices, claims: Claims): LocalActorContext {
-  if (!claims.cell || !claims.project || !claims.session) throw new PfError('AUTH-403', 'Butler dispatch is incomplete.');
+  const { wi } = claims;
+  if (!claims.cell || !claims.project || !claims.session || !wi) throw new PfError('AUTH-403', 'Butler dispatch is incomplete.');
   const connection = services.hubs.get(claims.cell);
   const session = services.sessions.store.sessions.get(claims.session);
-  const wi = claims.wi || undefined;
   const row = connection?.projects.rowFor(claims.project, wi);
   if (!connection || !session || !session.butler || !services.sessions.hosts.has(claims.session) ||
       session.butler.cell !== claims.cell || session.butler.project !== claims.project ||
-      (session.butler.wi ?? undefined) !== wi ||
+      session.butler.wi !== wi ||
       session.butler.generation !== claims.spawnN || !row || row.view().sessionId !== claims.session) {
     throw new PfError('AUTH-403', 'Butler dispatch is not active.');
   }
-  return butlerContext({ session: claims.session, scope: { hub: claims.cell, project: claims.project }, generation: claims.spawnN, ...(wi && { wi }) });
+  return butlerContext({ session: claims.session, scope: { hub: claims.cell, project: claims.project }, generation: claims.spawnN, wi });
 }
 
 export function stationLocalContext(services: StationServices, identity: Identity,

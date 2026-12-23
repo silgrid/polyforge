@@ -58,6 +58,7 @@ export function laneClaims(options: LaneClaimOptions) {
   };
   const intent = (wi: string): Intent | undefined => existsSync(file(wi)) ? JSON.parse(readFileSync(file(wi), 'utf8')) : undefined;
   const sessionID = (wi: string) => intent(wi)?.session;
+  const projectOf = (wi: string) => intent(wi)?.project;
   const forget = (wi: string) => rmSync(file(wi), { force: true });
   const models = (wi: string) => join(root, wi, 'submit-models.json');
   const staged = adoption(root, hub, lanes);
@@ -164,5 +165,5 @@ export function laneClaims(options: LaneClaimOptions) {
   function pending() {
     return existsSync(journal) ? readdirSync(journal).filter(id => !id.startsWith('.') && !existsSync(join(root, id, 'run.json'))) : [];
   }
-  return { prepare, submit, adopt: staged.adopt, claim, snapshot, pin, sessionID, forget, pending };
+  return { prepare, submit, adopt: staged.adopt, claim, snapshot, pin, sessionID, projectOf, forget, pending };
 }

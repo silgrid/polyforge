@@ -908,11 +908,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     facts: LocalCardFacts): CardStatusFacts {
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
     const run = facts.runs.find(same), manual = facts.manual.find(same);
-    const submitted = facts.submitted.some(same);
+    const submitted = facts.submitted.find(same);
     const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
       ownerPaused: run.ownerPaused, ...(run.parkWhy ? { parkWhy: run.parkWhy } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
-      ...(run.finishReason ? { finishReason: run.finishReason } : {}) };
+      ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.butler ? { butler: run.butler } : {}) };
     return {
       aiStatus: item.status, versionTicket: Boolean(item.version), hasWorkflow: Boolean(item.bundle_name || item.suggestLane),
       submitted, hasQuestion: facts.questions.includes(item.id),
@@ -1013,7 +1013,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         out.push({
           key: `wi:${cell.profile}:${wi}`, wi, profile: cell.profile, workspace: workspaceOf.get(`${cell.profile}\n${project}`) ?? cell.cwd,
           project, ...(row?.slug || slug ? { slug: row?.slug ?? slug } : {}), ...(row?.goal ? { goal: row.goal } : {}),
-          status: state.status, group: state.group, ...(state.reason ? { reason: state.reason } : {}), ...(waiting ? { waiting } : {}),
+          status: state.status, group: state.group, ...(state.reason ? { reason: state.reason } : {}), ...(state.retry ? { retry: state.retry } : {}), ...(waiting ? { waiting } : {}),
           ...(step ? { step } : {}), ...(job?.model ? { model: job.model } : {}), ...(job?.context ? { context: job.context } : {}),
         });
       }

@@ -28,6 +28,7 @@ export interface Connected {
   tools: ReturnType<typeof runTools>;
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   cardFacts?(): Promise<import('@polyforge/contract').LocalCardFacts>;
+  retryClaimed?(wi: string): unknown;
   network(project: string): MailNetwork | undefined;
   projectOf(session: string, machine?: string): string | undefined;
   directory(): DirectoryContribution;
@@ -216,7 +217,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     }
     for (const id of memberSessions(connection, run)) service.reconsider(id);
   }
-  function butlerSessionFor(scope: Project, wi?: string) {
+  function butlerSessionFor(scope: Project, wi: string) {
     return [...service.store.sessions.values()]
       .filter(row => row.kind === 'butler' && !row.archived && row.butler?.cell === scope.hub &&
         row.butler?.project === scope.project && row.butler?.wi === wi)
@@ -304,10 +305,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         const sessionId = row?.view().sessionId;
         return sessionId ? `session:${sessionId}` as const : undefined;
       }
-      const session = butlerSessionFor(scope);
-      if (!session) return undefined;
-      const row = connection?.projects.rowFor(scope.project);
-      return row?.view().sessionId === session.id ? `session:${session.id}` as const : undefined;
+      return undefined;
     },
     dispatchOf(id) {
       const located = viewOf(id);

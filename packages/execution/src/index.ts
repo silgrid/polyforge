@@ -14,7 +14,7 @@ export * from './op.ts';
 export { renderTranscript } from './transcript.ts';
 export { runView } from './run-view.ts';
 export * from './butler/index.ts';
-export { butlerPf, candidatePicks, maxHandbookBytes, projectHandbookType, ticketHandbookType } from './butler.ts';
+export { butlerPf, candidatePicks, maxHandbookBytes, ticketHandbookType } from './butler.ts';
 export * from './watch/index.ts';
 export * from './analysis/index.ts';
 export * from './review/index.ts';

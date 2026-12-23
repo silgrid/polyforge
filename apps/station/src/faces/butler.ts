@@ -7,20 +7,6 @@ import { owner, type StationServices } from '../services.ts';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
-export function projectButlerSessions(store: StationServices['sessions']['store'], cell: string, project: string, current?: string) {
-  const rows: { generation: number; sessionId: string; harness: string; startedAt: string; model?: string }[] = [];
-  for (const session of store.sessions.values()) {
-    const key = session.butler;
-    if (session.kind !== 'butler' || !key || key.cell !== cell || key.project !== project || key.wi !== undefined) continue;
-    if (session.id !== current && !session.firstMessage) continue;
-    const model = session.requested?.model;
-    rows.push({ generation: key.generation, sessionId: session.id, harness: session.harness,
-      startedAt: new Date(session.createdAt).toISOString(),
-      ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }) });
-  }
-  return rows.sort((a, b) => b.generation - a.generation || Date.parse(b.startedAt) - Date.parse(a.startedAt));
-}
-
 export function butlerPages(services: StationServices, state: string): PageBindings {
   const file = join(state, 'butler', 'settings.json');
   services.threshold = () => {
@@ -35,14 +21,14 @@ export function butlerPages(services: StationServices, state: string): PageBindi
   };
   function row(cell: unknown, project: unknown) {
     const driver = services.hubs.get(String(cell))?.projects.rows.get(String(project));
-    if (!driver) throw new HttpError(404, '这个项目在本机没有管家。');
+    if (!driver) throw new HttpError(404, '这个项目没有映射到本机。');
     return driver;
   }
   function endedRows(cell: string, project: string, wanted?: string) {
     const latest = new Map<string, NonNullable<ReturnType<typeof services.sessions.store.sessions.get>>>();
     for (const session of services.sessions.store.sessions.values()) {
       const key = session.butler;
-      if (session.kind !== 'butler' || !key || key.cell !== cell || key.project !== project || !key.wi || !session.archived) continue;
+      if (session.kind !== 'butler' || !key || key.cell !== cell || key.project !== project || !session.archived) continue;
       const current = latest.get(key.wi);
       if (!current || key.generation > current.butler!.generation) latest.set(key.wi, session);
     }
@@ -59,25 +45,22 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
     return item && withUsage(item);
   }
-  async function view(driver: ReturnType<typeof row>, wanted?: string) {
-    const item = driver.view();
+  async function view({ pair }: ReturnType<typeof row>, wanted?: string) {
+    const item = { cell: pair.profile, project: pair.project, cwd: pair.workspace };
     const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
-    return { ...withUsage(item),
-      sessions: projectButlerSessions(services.sessions.store, item.cell, item.project, item.sessionId),
+    return { ...item,
       ended: endedRows(item.cell, item.project, wanted),
       ...(wanted !== undefined && { ticket: ticketView(item.cell, item.project, wanted) }),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
   }
   async function book(driver: ReturnType<typeof row>) {
-    const [memory, ticketMemory, parts] = await Promise.all([
-      services.handbook?.read(driver.pair, 'project'),
-      services.handbook?.read(driver.pair, 'ticket'),
+    const [ticketMemory, parts] = await Promise.all([
+      services.handbook?.read(driver.pair),
       Promise.all(butlerHandbookParts.map(part => driver.source.handbook.read(part))),
     ]);
-    const [common, projectButler, ticket] = parts;
+    const [common, ticket] = parts;
     const part = (text: string) => ({ text, modified: true, factoryUpdated: false });
-    return { memory: memory ?? { text: '' }, ticketMemory: ticketMemory ?? { text: '' },
-      common: part(common), project: part(projectButler), ticket: part(ticket) };
+    return { ticketMemory: ticketMemory ?? { text: '' }, common: part(common), ticket: part(ticket) };
   }
   return {
     'GET /api/butler': async call => {
@@ -100,9 +83,9 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     'PUT /api/butler/handbook': post(async ({ cell, project, text, part }) => {
       const driver = row(cell, project);
       if (typeof text !== 'string' || Buffer.byteLength(text) > maxHandbookBytes) throw new HttpError(400, '手册内容无效。');
-      if (part === 'memory' || part === 'ticketMemory') {
+      if (part === 'ticketMemory') {
         if (!services.handbook) throw new HttpError(400, '当前连接不能编辑项目手册。');
-        await services.handbook.write(driver.pair, text, part === 'memory' ? 'project' : 'ticket');
+        await services.handbook.write(driver.pair, text);
       } else if (isButlerHandbookPart(part)) await driver.source.handbook.write(part, text);
       else throw new HttpError(400, '请选择要编辑的手册。');
       return book(driver);
@@ -115,15 +98,11 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     }),
     'POST /api/butler/{profile}/{project}/restart': post(async (input, { profile, project }) => {
       const driver = row(profile, project);
-      const wi = typeof input.wi === 'string' && input.wi ? input.wi : undefined;
-      if (wi !== undefined) {
-        const ticket = services.hubs.get(profile)?.projects.rowFor(project, wi);
-        if (!ticket) throw new HttpError(404, '这张票在本机没有票管家。');
-        await ticket.restart();
-        return { row: await view(driver, wi) };
-      }
-      await driver.restart();
-      return { row: await view(driver) };
+      const wi = typeof input.wi === 'string' ? input.wi : '';
+      const ticket = services.hubs.get(profile)?.projects.rowFor(project, wi);
+      if (!ticket) throw new HttpError(404, '这张票在本机没有票管家。');
+      await ticket.restart();
+      return { row: await view(driver, wi) };
     }),
   };
 }

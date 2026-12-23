@@ -211,7 +211,11 @@ export const executionRoutes = [
   }),
   jobTicket(socket.postJobsCancel, route, async ({ c }, wi) => {
     if (c.guard.list().some(run => run.wi === wi)) await c.tools.cancel(wi);
-    else await c.client.cancelWorkItem(wi);
+    else {
+      await c.client.cancelWorkItem(wi);
+      c.claims.forget(wi);
+      c.starts.cancel(wi);
+    }
     return c.client.getWorkItem(wi);
   }),
   jobTicket(socket.postJobsPause, route, async ({ c }, wi) => {
