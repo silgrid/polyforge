@@ -88,11 +88,18 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect(enabled).toBeChecked();
   await expect(limit).toHaveValue('20');
   await expect(model).toHaveValue('parent');
-  // Each help is one line of at most 40 characters.
-  await expect(section(page)).toContainText('每个会话同时运行的上限，1–32，默认 20；每个约 110 MB。');
+  // Ordinary explanations sit behind 「?」 and open on demand; the effective model stays visible.
+  await expect(section(page).locator('.pf-set-row')).toHaveCount(3);
   await expect(section(page)).toContainText('子代理用父会话当前的模型和思考档位。');
-  await expect(section(page)).toContainText('关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。');
-  for (const help of await section(page).locator('.pf-settings-help').allTextContents()) expect(help.length).toBeLessThanOrEqual(40);
+  await section(page).getByRole('button', { name: '说明：每个会话同时运行的上限，1–32，默认 20；每个约 110 MB。', exact: true }).click();
+  const limitTip = section(page).getByRole('tooltip');
+  await expect(limitTip).toHaveText('每个会话同时运行的上限，1–32，默认 20；每个约 110 MB。');
+  expect((await limit.getAttribute('aria-describedby'))?.split(' ')).toContain((await limitTip.getAttribute('id'))!);
+  await page.keyboard.press('Escape');
+  await section(page).getByRole('button', { name: '说明：关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。', exact: true }).click();
+  await expect(section(page).getByRole('tooltip')).toHaveText('关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。');
+  expect((await enabled.getAttribute('aria-describedby'))?.split(' ')).toContain((await section(page).getByRole('tooltip').getAttribute('id'))!);
+  await page.keyboard.press('Escape');
 
   // 子代理数量: outside 1–32 or not a whole number says why and sends nothing; a valid one is saved.
   for (const value of ['0', '33', '2.5', 'abc']) {
@@ -159,11 +166,13 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   await expect(limit).toHaveAttribute('placeholder', '默认（20）');
   await expect(model).toHaveValue('native');
   await expect(claudeSection).toContainText('按 Claude 规则：调用指定 > 类型定义 > 父会话。');
-  // The rules beyond one line fold into 「了解更多」.
-  await expect(claudeSection.getByText('子代理不能再派子代理', { exact: false })).toBeHidden();
-  await claudeSection.getByText('了解更多', { exact: true }).click();
-  await expect(claudeSection.getByText('子代理不能再派子代理', { exact: false })).toBeVisible();
-  await expect(claudeSection).toContainText('留空用默认 20');
+  // The limit help carries the limit, nesting and future-session rules behind 「?」.
+  const limitHelp = claudeSection.getByRole('button', { name: /^说明：每个会话同时运行的上限，1–32；留空用默认 20。/ });
+  await expect(claudeSection.getByRole('tooltip')).toHaveCount(0);
+  await limitHelp.click();
+  await expect(claudeSection.getByRole('tooltip')).toContainText('子代理不能再派子代理');
+  await expect(claudeSection.getByRole('tooltip')).toContainText('留空用默认 20');
+  await page.keyboard.press('Escape');
 
   for (const value of ['0', '33', 'x']) {
     await limit.fill(value);

@@ -120,7 +120,9 @@ test('shown only in the Mac app with the AIHub members, and only on an AIHub who
   await aihubRow(page, 'team').click();
   await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '用户']);
   await expect(section(page)).toBeVisible();
-  await expect(section(page)).toContainText('这台 Mac 上还没有这台 AIHub 的 SSH 登录，检查和升级都要用它。');
+  await section(page).getByRole('button', { name: '说明：这台 Mac 上还没有这台 AIHub 的 SSH 登录，检查和升级都要用它。', exact: true }).click();
+  await expect(section(page).getByRole('tooltip')).toHaveText('这台 Mac 上还没有这台 AIHub 的 SSH 登录，检查和升级都要用它。');
+  await page.keyboard.press('Escape');
   await expect(section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true })).toBeVisible();
   await expect(section(page).getByRole('button', { name: '检查', exact: true })).toHaveCount(0);
   await expect(section(page).getByRole('button', { name: '升级…', exact: true })).toHaveCount(0);

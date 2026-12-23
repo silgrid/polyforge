@@ -12,6 +12,7 @@ import { ModelPicker, pickOf } from '../../kit/model-picker.tsx';
 import type { ProbeState } from '../../kit/model-picker.tsx';
 import type { SettingsPiAuthorization } from '../../kit/settings/types.ts';
 import { Button } from '../../kit/settings/ui.tsx';
+import { SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 import './connections.css';
 
 const protocolOptions = protocols.map(value => ({ value, label: protocolLabels[value] }));
@@ -32,7 +33,7 @@ function AddressHint() {
 
 /** A row in a group that only reads: Claude Code's gateway speaks Anthropic Messages, nothing else. */
 function FixedRow({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="pf-settings-row pf-inline-row"><span className="pf-inline-label">{label}</span><span className="pf-inline-cell">{children}</span></div>;
+  return <SettingRow label={label}><span className="pf-set-value">{children}</span></SettingRow>;
 }
 
 type ConnectionTest = { pending: boolean; error?: string; detail?: string; run?: () => void };
@@ -71,26 +72,32 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
       else setRemoveError(errorText(failure));
     }).finally(() => { if (!closed.current) setRemoving(false); });
   }
-  return <section className="pf-settings-card pf-settings-connection" aria-label={`连接 ${name}`}>
-    <div className="pf-settings-connection-head">
-      <div className="pf-settings-grow pf-settings-harness-connection-name"><strong>{name}</strong>{badge}</div>
+  return <section className="pf-settings-connection" aria-label={`连接 ${name}`}>
+    <SettingRow label={<><strong>{name}</strong>{badge}</>}>
       <Button size="small" disabled={!test.run || disabled || test.pending} onClick={test.run}>
         {test.pending ? '正在测试…' : '测试连接'}</Button>
-    </div>
+    </SettingRow>
     <InlineGroup label={`编辑连接 ${name}`} values={{ name, protocol, address, apiKey: '' }}
       validate={draft => !sameAddress(draft.address, address) && !draft.apiKey ? '更换接口地址时请重新输入 API Key。'
         : !hasApiKey && !draft.apiKey ? '请输入 API Key。' : undefined}
       onSave={onEdit && !disabled ? draft => onEdit({ id, version, name: draft.name, protocol: draft.protocol, address: draft.address,
         ...(draft.apiKey ? { apiKey: draft.apiKey } : {}) }) : undefined}>
-      <GroupField name="name" label="显示名称" layout="row" maxLength={60} validate={nameCheck} />
-      {harness === 'pi' ? <GroupSelect name="protocol" label="接口协议" layout="row" options={protocolOptions} />
-        : <FixedRow label="接口协议">{protocolLabels['anthropic-messages']}</FixedRow>}
-      <GroupField name="address" label="接口地址" layout="row" mono maxLength={1024} validate={addressCheck} />
-      <GroupSecret name="apiKey" label="API Key" layout="row" configured={hasApiKey} validate={keyCheck}
-        placeholder={hasApiKey ? '已配置' : '待配置'} />
+      <SettingRow label="显示名称">
+        <GroupField name="name" label="显示名称" layout="bare" maxLength={60} validate={nameCheck} />
+      </SettingRow>
+      {harness === 'pi' ? <SettingRow label="接口协议">
+        <GroupSelect name="protocol" label="接口协议" layout="bare" options={protocolOptions} />
+      </SettingRow> : <FixedRow label="接口协议">{protocolLabels['anthropic-messages']}</FixedRow>}
+      <SettingRow label="接口地址">
+        <GroupField name="address" label="接口地址" layout="bare" mono maxLength={1024} validate={addressCheck} />
+      </SettingRow>
+      <SettingRow label="API Key">
+        <GroupSecret name="apiKey" label="API Key" layout="bare" configured={hasApiKey} validate={keyCheck}
+          placeholder={hasApiKey ? '已配置' : '待配置'} />
+      </SettingRow>
     </InlineGroup>
-    {connection.lastCheck && <small>最近测试：{dateMinute(connection.lastCheck)}</small>}
-    {test.error && <ErrorDetail className="pf-settings-error" detail={test.detail}>{test.error}</ErrorDetail>}
+    {connection.lastCheck && <SettingBlock><small className="pf-settings-muted">最近测试：{dateMinute(connection.lastCheck)}</small></SettingBlock>}
+    {test.error && <SettingBlock><ErrorDetail className="pf-settings-error" detail={test.detail}>{test.error}</ErrorDetail></SettingBlock>}
     {onRemove && <div className="pf-settings-card-end">
       <Button size="small" kind="plain" aria-label={`删除连接 ${name}`} disabled={disabled || removing}
         onClick={() => { setRemoveError(''); setConfirming(true); }}>删除连接</Button>
