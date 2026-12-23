@@ -3,8 +3,7 @@
 // ui-execution and ui-workspace allow no edge between them), so the pages receive render callbacks and the vocabulary.
 import { useMemo, useCallback } from 'react';
 import type { ReactNode } from 'react';
-import { HostError } from '@polyforge/ui/kit/browser';
-import { LiveRun, runClient, type ButlerPending, type RunSettings, type RunSettingsTarget, type RunTicketButler, type WorkLabels } from '@polyforge/ui/execution';
+import { LiveRun, readRun, type ButlerPending, type RunSettings, type RunSettingsTarget, type RunTicketButler, type WorkLabels } from '@polyforge/ui/execution';
 import { StepSettings, useStepSettingsRead } from '@polyforge/ui/workspace';
 import type { StepModels } from '@polyforge/ui/workspace';
 import { candidateLabel, dispatchClient, stepLabel, WorkStatus } from '@polyforge/ui';
@@ -33,13 +32,13 @@ export function useDispatchModels(scope: string | undefined): StepModels | undef
 export function useJobRunSettings(target: RunSettingsTarget & { workspace?: string }, models?: StepModels): RunSettings {
   const client = useMemo(() => dispatchClient(target.wi, target.profile, target.workspace), [target.wi, target.profile, target.workspace]);
   const read = useStepSettingsRead(client);
-  const phone = target.phone;
+  const { readOnly } = target;
   return useMemo(() => ({
     skipped: read.skipped,
     render: (step: string | undefined, sessionStep = true) => <StepSettings client={client} models={models} read={read} step={step}
-      readOnly={phone} stepLabel={stepLabel} sessionStep={sessionStep} />,
+      readOnly={readOnly} stepLabel={stepLabel} sessionStep={sessionStep} />,
     reload: read.reload,
-  }), [client, models, read, phone]);
+  }), [client, models, read, readOnly]);
 }
 
 /**
@@ -57,15 +56,7 @@ export function WorkExecution({ item, models, phone, asks, onAnswered, renderSte
   labels?: WorkLabels;
   takingOver?: 'taking' | 'waiting';
 }) {
-  const runs = useMemo(() => runClient(item.project), [item.project]);
-  const read = useMemo(() => async (hub: string, wi: string, signal: AbortSignal) => {
-    try {
-      return await runs.read(hub, wi, signal);
-    } catch (error) {
-      if (error instanceof HostError && error.message.startsWith('Run not open')) return undefined;
-      throw error;
-    }
-  }, [runs]);
+  const read = useCallback((hub: string, wi: string, signal: AbortSignal) => readRun(item.project, hub, wi, signal), [item.project]);
   return <LiveRun hub={item.profile} wi={item.id} project={item.project} read={read} renderStep={renderStep}
     labels={labels ?? workLabels} catalogs={models?.catalogs} phone={phone} asks={asks} onAnswered={onAnswered}
     useSettings={target => useJobRunSettings({ ...target, workspace: item.workspace }, models)}

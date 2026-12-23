@@ -205,9 +205,11 @@ export type SessionPanelProps = {
   beforeComposer?: ReactNode;
   /**
    * What the composer sends is a formal answer, not a message to the session: words only, given to this instead. A
-   * failure keeps the words in the composer with its reason.
+   * failure keeps the words in the composer with its reason, which goes once the failure's `until` settles, if it has one.
    */
   onAnswer?: (text: string) => Promise<void>;
+  /** The message box's hint, in place of the session's own. */
+  placeholder?: string;
   /** A user message without a requestId is the host's input; folded under this label. Absent keeps every row as written. */
   hostInputLabel?: string;
 };
@@ -219,7 +221,7 @@ export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'comp
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
-  label = '当前会话', showLocation = true, onAnswer, hostInputLabel }: PanelProps) {
+  label = '当前会话', showLocation = true, onAnswer, placeholder, hostInputLabel }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const workflow = session.kind === 'workflow';
@@ -370,6 +372,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const restoring = useRef(readingPositions.get(positionKey));
   const follow = useRef(restoring.current?.follow ?? true);
   const savePosition = useRef(0);
+  // Where the reader left the thread: a taller box pulls scrollTop back before its observer runs.
+  const scrolled = useRef(0);
   const beforePrepend = useRef<{ height: number; top: number } | null>(null);
   // The streaming row grew since the size observer last ran (followReply).
   const streamGrew = useRef(false);
@@ -412,10 +416,19 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     // After a layout a following thread takes its new tail into view: always when its own box changed, but for its
     // content only when the streaming row grew. Content that changes on its own (a diagram drawn late, a card the
     // reader opens or swaps to its code) is not followed: the control just clicked stays under the pointer.
+    let edge = el.getBoundingClientRect().top;
     const observer = new ResizeObserver(entries => {
       const grew = streamGrew.current;
       streamGrew.current = false;
-      if (!follow.current || beforePrepend.current || restoring.current) return;
+      if (!el.clientHeight) return;
+      const moved = el.getBoundingClientRect().top - edge;
+      edge += moved;
+      if (beforePrepend.current || restoring.current) return;
+      if (!follow.current) {
+        // What stands above the thread grew or shrank: the message being read keeps its place on the screen.
+        if (moved) el.scrollTop = scrolled.current + moved;
+        return;
+      }
       if (grew || entries.some(entry => entry.target === el)) el.scrollTop = el.scrollHeight;
     });
     observer.observe(el);
@@ -1300,8 +1313,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     try {
       await give(draft.trim());
       updateComposer(current => ({ ...current, draft: current.draft === draft ? '' : current.draft, editing: undefined }));
-    } catch (failure) { setError(errorText(failure)); }
-    finally { setAnswering(false); }
+    } catch (failure) {
+      const reason = errorText(failure);
+      setError(reason);
+      const settled = () => setError(current => current === reason ? '' : current);
+      void (failure as { until?: Promise<unknown> }).until?.then(settled, settled);
+    } finally { setAnswering(false); }
   }
   /** `command`: a message the palette sends in place of the draft (/compact typed out and chosen with Enter). */
   async function submit(delivery?: DeliveryMode, command?: string) {
@@ -1743,12 +1760,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     event.preventDefault();
     if (event.repeat) return;
     void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
-  }} placeholder={onAnswer ? '输入答复…' : status.running && !status.awaiting
+  }} placeholder={placeholder ?? (onAnswer ? '输入答复…' : status.running && !status.awaiting
     // Short enough for one line beside 引导, 排队 and 停止 on a 360 px phone (owner 2026-12-03).
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
     // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle. A phone's box (360–412 px) shows
     // them whole only in their short form.
-    : phone ? '消息… / 命令，@ 文件' : '消息…输入 / 使用命令，输入 @ 查找文件'} maxLength={messageLimit} />;
+    : phone ? '消息… / 命令，@ 文件' : '消息…输入 / 使用命令，输入 @ 查找文件')} maxLength={messageLimit} />;
 
   // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
@@ -1838,7 +1855,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   return { transport, session, location, label, hostInputLabel, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
-    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, savePosition, followReply, runtimeModel,
+    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, measureDistance,
     jumpToLatest, messages, pendingMessage, harness, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,

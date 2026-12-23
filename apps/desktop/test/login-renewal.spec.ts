@@ -144,8 +144,9 @@ test('the event stream that drops with the login opens again after the key, with
   await signIn(page);
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
   // A running turn keeps the session watched on the page's event stream.
-  await page.getByRole('textbox', { name: '消息', exact: true }).fill('继续');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
+  const session = page.getByRole('main');
+  await session.getByRole('textbox', { name: '消息', exact: true }).fill('继续');
+  await session.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('[data-streaming]')).toBeVisible();
   await expect(page.getByText(/实时事件已连接/)).toHaveCount(1);
   await page.context().clearCookies();

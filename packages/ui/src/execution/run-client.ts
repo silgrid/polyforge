@@ -1,20 +1,16 @@
-import type { ComponentProps } from 'react';
-import type { LaneHeader } from '@polyforge/contract';
-import { hostJson } from '@polyforge/ui/kit/browser';
-import type { LiveRun } from './LivePanels.tsx';
+import { errorText, type LaneHeader } from '@polyforge/contract';
+import { HostError, hostJson } from '@polyforge/ui/kit/browser';
+import type { RunSnapshot } from './RunView.tsx';
 
-/** One read of a work item's run ledger: its run, its entries and its lane header (LiveRun's read). */
-type Snapshot = NonNullable<Awaited<ReturnType<ComponentProps<typeof LiveRun>['read']>>>;
-type Client = { read: (hub: string, wi: string, signal: AbortSignal) => Promise<Snapshot> };
-
-export function runClient(project: string): Client {
-  return {
-    async read(hub, wi, signal) {
-      const query = new URLSearchParams({ hub, project });
-      const data = await hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}?${query}`, { signal });
-      const { run, ledger } = data as Pick<Snapshot, 'run' | 'ledger'>;
-      if (!Array.isArray(ledger)) throw new Error('主机返回了无效的运行详情。');
-      return { run, ledger, header: run.lane.header as LaneHeader };
-    },
-  };
+/** One read of a work item's run on this host: its run, its ledger and its lane header; undefined where it has none. */
+export async function readRun(project: string, hub: string, wi: string, signal: AbortSignal): Promise<RunSnapshot | undefined> {
+  try {
+    const { run, ledger } = await hostJson(`/api/polyforge/runs/${encodeURIComponent(wi)}?${new URLSearchParams({ hub, project })}`, { signal }) as
+      Pick<RunSnapshot, 'run' | 'ledger'>;
+    if (!Array.isArray(ledger)) throw new Error('主机返回了无效的运行详情。');
+    return { run, ledger, header: run.lane.header as LaneHeader };
+  } catch (error) {
+    if (error instanceof HostError && errorText(error).startsWith('Run not open')) return undefined;
+    throw error;
+  }
 }

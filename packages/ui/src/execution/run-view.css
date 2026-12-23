@@ -98,12 +98,6 @@
 .run-ticket-butler .ticket-butler-session > .session-view { flex: 1; min-height: 0; }
 .run-taking-over { margin: 0; font-weight: var(--pf-ui-medium, 500); }
 
-/* The fill layout: only a ticket card with the ticket butler section fills the flyout's height. */
-.run-flyout[data-fill]:has(.run-ticket-butler) .run-view { display: flex; flex: 1 0 auto; flex-direction: column; }
-.run-flyout[data-fill]:has(.run-ticket-butler) .run-ticket-butler { display: flex; flex: 1 0 330px; flex-direction: column; min-width: 0; }
-.run-flyout[data-fill]:has(.run-ticket-butler) .run-ticket-butler .ticket-butler-session { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.run-flyout[data-fill]:has(.run-ticket-butler) .run-ticket-butler .ticket-butler-session > .session-view { flex: 1; min-height: 0; }
-
 /* Step session popover, aligned with the run view's content and height. */
 .run-step-popover:not(:popover-open) { display: none; }
 .run-step-popover:popover-open { display: flex; flex-direction: column; }

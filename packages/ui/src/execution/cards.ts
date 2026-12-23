@@ -13,7 +13,8 @@ export type CardsRead = {
   error?: string;
   failures: CardFailure[];
   unconfigured?: boolean;
-  reload: () => void;
+  /** Reads again; settles once that read is shown. */
+  reload: () => Promise<void>;
 };
 
 export type CardProject = { profile: string; project: string };
@@ -32,17 +33,16 @@ export function useCards(transport: Transport, connectionKey: string | undefined
   const subscribe = useContext(TopicContext);
   const currentKey = useRef<string | undefined>(connectionKey);
   const generation = useRef(0);
-  const reading = useRef(false);
+  const reading = useRef<Promise<void>>(undefined);
   const queued = useRef(false);
   const latest = useRef({ transport, lost: outage.lost });
   latest.current = { transport, lost: outage.lost };
   const refresh = useCallback(() => {
     const key = currentKey.current;
-    if (!key) return;
-    if (reading.current) { queued.current = true; return; }
-    reading.current = true;
+    if (!key) return Promise.resolve();
+    if (reading.current) { queued.current = true; return reading.current; }
     const current = generation.current;
-    void (async () => {
+    return reading.current = (async () => {
       try {
         do {
           queued.current = false;
@@ -59,7 +59,7 @@ export function useCards(transport: Transport, connectionKey: string | undefined
           }
         } while (queued.current && currentKey.current === key && generation.current === current);
       } finally {
-        if (generation.current === current) reading.current = false;
+        if (generation.current === current) reading.current = undefined;
       }
     })();
   }, []);
@@ -69,13 +69,13 @@ export function useCards(transport: Transport, connectionKey: string | undefined
     if (changed) {
       generation.current++;
       currentKey.current = connectionKey;
-      reading.current = false;
+      reading.current = undefined;
       queued.current = false;
       setReply(undefined);
       setCallError(undefined);
       setLoading(Boolean(connectionKey));
     }
-    if (connectionKey) refresh();
+    if (connectionKey) void refresh();
   }, [connectionKey, revision, outage.again, refresh]);
 
   useEffect(() => () => { currentKey.current = undefined; generation.current++; }, []);
@@ -86,16 +86,16 @@ export function useCards(transport: Transport, connectionKey: string | undefined
     [pairKey, projects.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!connectionKey || !subscribe) return;
-    const stops = topicList.map(topic => subscribe(topic, refresh));
+    const stops = topicList.map(topic => subscribe(topic, () => void refresh()));
     return () => { for (const stop of stops) stop(); };
   }, [connectionKey, subscribe, topicList, refresh]);
 
   useEffect(() => {
     if (!connectionKey) return;
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') refresh();
+      if (document.visibilityState === 'visible') void refresh();
     }, open ? 15_000 : 60_000);
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
   }, [connectionKey, open, refresh]);

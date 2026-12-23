@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
@@ -21,38 +21,48 @@ const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2
 /**
  * One question the butler put to the owner (「待你确认」): its options — the recommended one first — a free reply, or
  * 已读; answered questions stay on screen greyed with the owner's words. `alone`: the ticket has no conversation to
- * answer in, so a question with options takes written words here too.
+ * answer in, so a question with options takes written words here too. `inline`: it stands in the conversation, whose
+ * composer takes the written words; 已读 is left out while the ticket is `stopped`, which reading alone does not end.
  */
-export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, stepLabel }: {
+export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, inline, stepLabel }: {
   item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>;
-  onSpeak?: () => void; alone?: boolean; stepLabel?: (name: string) => string;
+  onSpeak?: () => void; alone?: boolean; inline?: { stopped: boolean }; stepLabel?: (name: string) => string;
 }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   const [text, draft] = useState('');
   const submit = async (option: { id: string; label: string }) => {
     setState({ busy: true });
-    try { await onAnswer(option); setState({}); } catch (error) { setState({ error: errorText(error) }); }
+    try { await onAnswer(option); setState({}); } catch (error) {
+      setState({ error: errorText(error) });
+      const settled = () => setState({});
+      void (error as { until?: Promise<unknown> }).until?.then(settled, settled);
+    }
   };
   const label = stepLabel ?? ((name: string) => name);
   const tag = ['待你确认', clockTime.format(new Date(item.at)), item.slug, item.step && `${label(item.step)} 步`].filter(Boolean).join(' · ');
   const reply = answered;
-  return <article className="butler-ask" data-done={reply !== undefined || undefined} data-ask-id={answered === undefined ? item.id : undefined}
-    tabIndex={answered === undefined ? -1 : undefined} aria-label={`待你确认：${item.title}`}>
-    <small className="butler-tag">{answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>
+  const options = item.options.toSorted((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false));
+  const box = useRef<HTMLElement>(null);
+  // Its button is gone once it is answered; the focus stays with the question.
+  useEffect(() => { if (inline && reply !== undefined && document.activeElement === document.body) box.current?.focus({ preventScroll: true }); },
+    [reply]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <article ref={box} className="butler-ask" data-inline={inline ? '' : undefined} data-done={reply !== undefined || undefined} data-ask-id={answered === undefined ? item.id : undefined}
+    tabIndex={inline || answered === undefined ? -1 : undefined} aria-label={`待你确认：${item.title}`}>
+    {!inline && <small className="butler-tag">{answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>}
     <h4>{item.title}</h4>
     {reply !== undefined ? <p>→ 你：{reply}</p> : <>
       {item.body && <p className="butler-ask-body">{item.body}</p>}
       <div className="butler-ask-options">
-        {item.options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
+        {options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
           disabled={state.busy} onClick={() => void submit(option)}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
-        {(!item.options.length || alone) && <>
+        {(alone || (!inline && !item.options.length)) && <>
           <textarea aria-label="答复" value={text} onChange={e => draft(e.target.value)} />
           <button type="button" className="shell-button" disabled={!text.trim() || state.busy}
             onClick={() => void submit({ id: text.trim(), label: text.trim() })}>答复</button>
         </>}
-        {!item.options.length && <button type="button" className="shell-button" disabled={state.busy}
+        {!item.options.length && !inline?.stopped && <button type="button" className="shell-button" disabled={state.busy}
           onClick={() => void submit({ id: '', label: '已读' })}>已读</button>}
-        {onSpeak && <button type="button" className="shell-button" onClick={onSpeak}>我来说</button>}
+        {onSpeak && (!inline || item.options.length > 0) && <button type="button" className="shell-button" onClick={onSpeak}>我来说</button>}
       </div>
       {state.error && <p className="run-error" role="alert">{state.error}</p>}
     </>}

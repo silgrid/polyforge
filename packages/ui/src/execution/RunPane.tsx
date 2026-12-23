@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { cardGroups, errorText } from '@polyforge/contract';
 import type { CardRow } from '@polyforge/contract';
-import { usePhone } from '@polyforge/ui/kit/browser';
-import { ListNote, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
-import { CardRetryButton, cardKey, RunFlyout } from './RunFlyout.tsx';
-import type { RunCard } from './RunFlyout.tsx';
+import { useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
+import { ListNote, SidePanelTabs, sidePanelTabId, toast } from '@polyforge/ui/kit/components';
+import { CardGroup, cardRef, hasConversation } from './RunCards.tsx';
+import { RunFlyout } from './RunFlyout.tsx';
+import { stepCell, TicketConversation } from './TicketConversation.tsx';
 import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
 import { useInboxRefresh } from './LivePanels.tsx';
 import { readButlers, runAsks, type ButlerRow, type ButlerView } from './butler-client.ts';
@@ -35,14 +36,6 @@ export function useButlers(connected: boolean): ButlerRead {
 }
 
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
-const title = (card: RunCard) => card.kind === 'task'
-  ? (card.row.goal ?? '').split('\n').map(line => line.trim()).find(Boolean) ?? card.row.taskId ?? ''
-  : card.row.goal ?? '';
-const ref = (card: RunCard) => card.kind === 'task' ? '任务' : (card.row.slug ?? card.row.wi ?? card.row.key).replace(/^.*(#\d+)$/, '$1');
-const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.taskId ?? card.row.key}`
-  : card.row.slug ?? card.row.wi ?? card.row.key;
-const runCard = (row: CardRow): RunCard => row.taskId !== undefined && row.wi === undefined ? { kind: 'task', row } : { kind: 'ticket', row };
-
 export type RunPaneFocus = { wi: string };
 
 type Props = {
@@ -52,14 +45,14 @@ type Props = {
   butlers: ButlerRead;
   /** The top bar's and panel's shared card read (useDesktop reads it once). */
   cards: CardsRead;
-  /** Open this work item's card once the cards are read. */
+  /** Open this work item once the cards are read. */
   focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
   onOpenWorkItem?: (wi: string) => void;
   onOpenTask?: (task: { id: string; profile: string; project: string; status: string; goal: string }) => void;
-  /** The host's connected-model catalogs, which name a job's model in the flyout's detail. */
+  /** The host's connected-model catalogs, which name a step's model. */
   catalogs?: SettingsHarnessCatalogs;
-  /** The per-step dispatch settings hook of a job's detail (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
+  /** The per-step dispatch settings hook (ui/workspace's StepSettings), injected: ui-execution cannot depend on ui-workspace. */
   useSettings?: RunSettingsHook;
   /** The ticket butler's session renderer and connection, injected by the shell. */
   ticketButler?: RunTicketButler;
@@ -72,27 +65,63 @@ type Props = {
 };
 
 /**
- * 「运行态」: the project tabs filter the three card groups under them; a ticket's card opens its run beside the panel.
+ * 「运行态」: the running tickets as cards, under them the conversation of the one chosen. A project tab filters the cards
+ * alone. A phone shows the cards, then the conversation as a page of its own.
  */
 export function RunPane({ connectionKey, open, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, useSettings, ticketButler,
   closeIcon, onOpenAIHubSettings, labels, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
-  const allCards = useMemo<RunCard[]>(() => (cards.rows ?? []).map(runCard), [cards.rows]);
   const groups = useMemo(() => groupRunCards(cards.rows, butlers.view?.rows), [cards.rows, butlers.view]);
   const [project, setProject] = useState('');
-  const [selected, setSelected] = useState<string>();
+  // The ticket under the cards; `own`: the owner went to it, so opening the panel again leaves it.
+  const [chosen, setChosen] = useState<{ key: string; own: boolean }>();
+  const [inside, setInside] = useState(false);
+  const [step, setStep] = useState<string>();
+  // An unstarted ticket or a task, open beside the panel.
+  const [detail, setDetail] = useState<string>();
+  const [ended, setEnded] = useState<string>();
   const consumed = useRef<Props['focusRequest']>(undefined);
+
+  const first = [...groups.waiting.flatMap(line => line.kind === 'card' ? [line.row] : []), ...groups.running].find(hasConversation);
+  const last = useRef<CardRow>(undefined);
+  const kept = last.current?.key === chosen?.key ? last.current : undefined;
+  // A read that left the ticket's project out does not say that the ticket ended.
+  const unread = kept && (!cards.rows || cards.failures.some(item => item.profile === kept.profile && (!item.project || item.project === kept.project)));
+  const own = cards.rows?.find(row => row.key === chosen?.key) ?? (unread ? kept : undefined);
+  const row = own ?? (phone ? undefined : first);
+  useLayoutEffect(() => {
+    last.current = row;
+    if (!open) {
+      setStep(undefined);
+      if (!chosen?.own) setChosen(undefined);
+      return;
+    }
+    if (row?.key === chosen?.key) return;
+    setStep(undefined);
+    setChosen(row && { key: row.key, own: false });
+    if (!inside) return;
+    setInside(false);
+    if (kept) setEnded(cardRef(kept));
+  });
+  const group = useRef<{ key?: string; value?: string }>({});
+  useEffect(() => {
+    if (open && row && group.current.key === row.key && group.current.value === 'waiting' && row.group === 'running') toast(`${cardRef(row)} 已转到「运行中」`);
+    group.current = { key: row?.key, value: row?.group };
+  }, [row?.key, row?.group]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const matchesProject = (profile: string, name: string) => !project || `${profile}/${name}` === project;
-  const shownWaiting = groups.waiting.filter(line => matchesProject(line.kind === 'card' ? line.row.profile : line.row.cell, line.row.project));
-  const shownRunning = groups.running.filter(row => matchesProject(row.profile, row.project));
-  const shownQueued = groups.queued.filter(row => matchesProject(row.profile, row.project));
-  const shownCount = shownWaiting.length + shownRunning.length + shownQueued.length;
-  const groupTotal = groups.waiting.length + groups.running.length + groups.queued.length;
-  const card = allCards.find(item => cardKey(item) === selected);
-  const rows = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
-  const ambiguous = (row: ButlerRow) => rows.filter(item => item.project === row.project).length > 1;
+  const lines = {
+    waiting: groups.waiting,
+    running: groups.running.map(item => ({ kind: 'card', key: item.key, row: item }) as WaitingLine),
+    queued: groups.queued.map(item => ({ kind: 'card', key: item.key, row: item }) as WaitingLine),
+  };
+  const all = Object.values(lines).flat();
+  const at = (line: WaitingLine) => [line.kind === 'card' ? line.row.profile : line.row.cell, line.row.project] as const;
+  const shown = (list: readonly WaitingLine[]) => list.filter(line => matchesProject(...at(line)));
+  const projects = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
+  const detailRow = cards.rows?.find(item => item.key === detail && !hasConversation(item));
   // An open panel reads again while visible, for a change no event told of.
   useEffect(() => {
     if (!open || !connectionKey) return;
@@ -101,114 +130,102 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
     }, 15_000);
     return () => clearInterval(timer);
   }, [open, connectionKey, butlers.reload]);
-  const reread = () => { butlers.reload(); cards.reload(); };
+  const reread = () => { butlers.reload(); return cards.reload(); };
 
   useEffect(() => {
     if (!open || !focusRequest || focusRequest === consumed.current || cards.loading) return;
     consumed.current = focusRequest;
     onFocusDone?.();
     openTicket(focusRequest.wi);
-  }, [open, focusRequest, cards.loading, allCards]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [open, focusRequest, cards.loading, cards.rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** Selects the ticket's card (`ref`: its wi_ ID or slug); false without one. */
-  function openTicket(ref: string) {
-    const found = allCards.find(item => item.kind === 'ticket' && (item.row.wi === ref || item.row.slug === ref));
-    if (found) setSelected(cardKey(found));
+  const cardButton = (key: string) => pane.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`);
+  function openCard(item: CardRow) {
+    if (!hasConversation(item)) { setStep(undefined); setDetail(current => current === item.key ? undefined : item.key); return; }
+    if (item.key !== row?.key) setStep(undefined);
+    setDetail(undefined);
+    setEnded(undefined);
+    setChosen({ key: item.key, own: true });
+    setInside(phone);
+  }
+  /** Goes to the ticket (`ref`: its wi_ ID or slug, `of`: whose, where two AIHubs may share it); false without a card. */
+  function openTicket(ref: string, of?: ButlerRow) {
+    const found = cards.rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref)
+      && (!of || (item.profile === of.cell && item.project === of.project)));
+    if (found && found.key !== detail) openCard(found);
+    if (found) requestAnimationFrame(() => cardButton(found.key)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
     return Boolean(found);
   }
-
-  function cardUnder(row: CardRow) {
-    const item = runCard(row);
-    const key = cardKey(item);
-    const waitingText = row.waiting === 'waiting' ? '排队中，等空位' : row.waiting === 'taking' ? '正在开跑' : undefined;
-    const step = row.step ? labels.stepLabel(row.step) : undefined;
-    return <li key={key}><button type="button" className="run-card" aria-pressed={key === selected} data-parked={row.status === 'parked' || undefined}
-      aria-label={`${cardLabel(item)} ${title(item)}`.trim()} data-kind={item.kind} data-group={row.group}
-      onClick={() => setSelected(key === selected ? undefined : key)}>
-      <span className="run-card-head">
-        {item.kind !== 'task' && <b title={ref(item)}>{ref(item)}</b>}
-        <small className="run-card-tag">{item.kind === 'task' ? '任务' : '工单'}</small>
-      </span>
-      <span className="run-card-title">{title(item)}</span>
-      <span className="run-card-meta">
-        {waitingText ? <span className="work-status" data-status={row.status}>{waitingText}</span> : labels.workStatus({ value: row.status })}
-        {step && <small title={step}>{step}</small>}
-        {row.reason && <small className="run-card-reason" title={row.reason}>{row.reason}</small>}
-      </span>
-    </button>{row.retry && <CardRetryButton row={row} onDone={reread} />}</li>;
+  function openLine(line: WaitingLine) {
+    if (line.kind === 'card') openCard(line.row);
+    else if (!openTicket(line.item.slug, line.row)) onOpenWorkItem?.(line.item.slug);
   }
-
-  function waitingRow(line: WaitingLine) {
-    if (line.kind === 'card') return cardUnder(line.row);
-    const { row, item: ask } = line;
-    return <li key={line.key}><button type="button" className="run-card" data-kind="ask" data-group="waiting"
-      aria-label={`票管家提问 ${ask.title}`} onClick={() => { if (!openTicket(ask.slug)) onOpenWorkItem?.(ask.slug); }}>
-      <span className="run-card-head"><b title={row.project}>{row.project}</b><small className="run-card-tag">提问</small></span>
-      <span className="run-card-title">{ask.title}</span>
-      <span className="run-card-meta"><span className="work-status" data-status="awaiting_answer">等你回答</span>
-        {row.cell !== row.project && <small title={row.cell}>{row.cell}</small>}</span>
-    </button></li>;
+  function back() {
+    setStep(undefined);
+    setInside(false);
+    if (row) requestAnimationFrame(() => cardButton(row.key)?.focus());
   }
+  const conversation = open && row && (!phone || inside);
+  useBackLayer('panel-level', Boolean(phone && conversation), back);
 
   const failuresText = cards.failures.map(failure => {
     const head = `${failure.profile}${failure.project ? `·${failure.project}` : ''}`;
     return failure.reason.startsWith(`${head}：`) ? failure.reason : `${head}：${failure.reason}`;
   }).join('；');
-  const groupRows = [
-    { value: 'waiting' as const, items: shownWaiting, render: waitingRow },
-    { value: 'running' as const, items: shownRunning.map(row => ({ kind: 'card' as const, key: row.key, row }) as WaitingLine), render: waitingRow },
-    { value: 'queued' as const, items: shownQueued.map(row => ({ kind: 'card' as const, key: row.key, row }) as WaitingLine), render: waitingRow },
-  ];
-  return <aside ref={pane} className="shell-sidepanel jobs-pane run-pane" aria-label="运行态" hidden={!open} data-phone={phone || undefined}>
+  const chip = (value: string, name: ReactNode, list: readonly WaitingLine[]) => <button type="button" key={value} className="run-project-tab"
+    aria-pressed={value === project} onClick={() => setProject(value)}>{name} <small>{list.length}</small></button>;
+  const empty = <p className="run-empty"><strong>现在没有在跑的票</strong></p>;
+  return <aside ref={pane} className="shell-sidepanel jobs-pane run-pane" aria-label="运行态" hidden={!open} data-phone={phone || undefined}
+    data-inside={phone && conversation ? '' : undefined}
+    onFocus={event => {
+      if (chosen && !chosen.own && event.target.closest('.run-conv')) setChosen({ ...chosen, own: true });
+    }}
+    onKeyDown={event => {
+      // Its own Esc closes the flyout from inside it; here the focus is elsewhere in the panel.
+      if (event.key !== 'Escape' || !step || !row || event.defaultPrevented || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+      if ((event.target as Element).closest('dialog')) return;
+      event.preventDefault();
+      stepCell(pane.current, step)?.focus();
+      setStep(undefined);
+    }}>
     <SidePanelTabs label="运行态" panelId={panelId} active="run" onSelect={() => undefined}
-      tabs={[{ id: 'run', label: '运行态', badge: <span className="side-tab-count">{groupTotal}</span> }]}
+      tabs={[{ id: 'run', label: '运行态', badge: <span className="side-tab-count">{all.length}</span> }]}
       closeIcon={closeIcon} collapseLabel="关闭运行态" onCollapse={onClose}
       actions={<button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新运行态" title="刷新运行态"
-        disabled={!connectionKey} onClick={reread}>
+        disabled={!connectionKey} onClick={() => void reread()}>
         <svg className="shell-icon" aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round"
           strokeLinejoin="round"><path d="M13.5 6a5.7 5.7 0 1 0 .1 3.8M13.5 2.5V6H10" /></svg></button>} />
     <div id={panelId} className="run-panel" role="tabpanel" aria-labelledby={sidePanelTabId(panelId, 0)}>
       {!connectionKey ? <p className="jobs-note">未连接主机</p> : <>
-        <section className="run-cards" aria-label="运行卡片">
-          <div className="run-cards-head">
-            {(rows.length > 0 || project) && <div className="run-project-controls">
-              <button type="button" className="run-project-tab" aria-pressed={!project} onClick={() => setProject('')}>全部卡片</button>
-              {rows.length > 0 && <div className="run-project-tabs" role="group" aria-label="按项目筛选">
-                {rows.map(row => {
-                  const count = groups.waiting.filter(line =>
-                    (line.kind === 'card' ? line.row.profile : line.row.cell) === row.cell && line.row.project === row.project).length;
-                  return <button type="button" key={rowKey(row)} aria-pressed={rowKey(row) === project} className="run-project-tab"
-                    onClick={() => setProject(rowKey(row))} aria-label={`${row.project}${ambiguous(row) ? ` · ${row.cell}` : ''}${count ? `，${count} 件待处理` : ''}`}>
-                    {row.project}{ambiguous(row) && <small> · {row.cell}</small>}
-                    {count > 0 && <span className="run-badge" aria-hidden="true">{count}</span>}
-                  </button>;
-                })}
-              </div>}
-            </div>}
-          </div>
+        <section className="run-cards" aria-label="运行卡片" hidden={Boolean(phone && conversation)}>
+          {ended && <p className="run-ended" role="status">{ended} 已结束，可在工单页看记录</p>}
+          {all.length > 0 && <div className="run-project-tabs" role="group" aria-label="按项目筛选卡片">
+            {chip('', '全部', all)}
+            {projects.map(item => chip(rowKey(item), projects.filter(other => other.project === item.project).length > 1
+              ? `${item.project} · ${item.cell}` : item.project, all.filter(line => at(line).join('/') === rowKey(item))))}
+          </div>}
           {cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
             : cards.error ? <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>
             : cards.unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
             <p>在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。</p>
             {onOpenAIHubSettings && <button type="button" className="shell-button jobs-link jobs-note-action" onClick={onOpenAIHubSettings}>打开 设置 → AIHub</button>}</div>
+            : all.length === 0 ? empty
+            : project && !shown(all).length ? <p className="run-empty">{projects.find(item => rowKey(item) === project)?.project ?? project} 没有在跑的票</p>
             : null}
           {butlers.error && !butlers.view && <ListNote className="jobs-note" kind="error">无法读取票管家的提问：{butlers.error}</ListNote>}
           {failuresText && <ListNote className="jobs-note" kind="loading">{failuresText}</ListNote>}
-          {!cards.loading && !cards.error && !cards.unconfigured && shownCount === 0
-            ? <p className="run-muted run-cards-empty">暂无运行中的工单</p>
-            : <>{groupRows.filter(group => group.items.length > 0).map(group => {
-              const label = cardGroups.find(item => item.value === group.value)!.label;
-              return <section key={group.value} className="run-group" data-group={group.value} aria-label={label}>
-                <h3 className="run-group-head">{label}<span className="run-group-count">{group.items.length} 张</span></h3>
-                <ul className="run-strip">{group.items.map(group.render)}</ul>
-              </section>;
-            })}</>}
+          {cardGroups.map(({ value, label }) => <CardGroup key={value} value={value} label={label} lines={shown(lines[value])} labels={labels}
+            pressed={phone ? undefined : row?.key ?? ''} expanded={detailRow?.key} onOpen={openLine} />)}
         </section>
+        {conversation ? <TicketConversation key={row.key} row={row} asks={runAsks(butlers.view?.rows, row.profile, row.project, [row.wi, row.slug])}
+          onAnswered={() => void reread()} onBack={phone ? back : undefined} onOpenWorkItem={onOpenWorkItem} ticketButler={ticketButler}
+          labels={labels} catalogs={catalogs} useSettings={useSettings} renderStep={renderStep} phone={phone} panel={pane}
+          step={step} onStep={next => { setStep(next); setDetail(undefined); }} />
+          : !phone && all.length > 0 && !cards.loading && empty}
       </>}
     </div>
-    {open && card && <RunFlyout card={card} anchor={pane} phone={phone} catalogs={catalogs} useSettings={useSettings} ticketButler={ticketButler} renderStep={renderStep} onClose={() => setSelected(undefined)}
-      onDecided={cards.reload} onAnswered={reread}
-      onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels}
-      asks={card.kind === 'ticket' ? runAsks(butlers.view?.rows, card.row.profile, card.row.project, [card.row.wi, card.row.slug]) : undefined} />}
+    {open && detailRow && <RunFlyout row={detailRow} anchor={pane} phone={phone} catalogs={catalogs} onClose={() => setDetail(undefined)}
+      onDecided={() => void cards.reload()} onAnswered={reread} onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels} renderStep={renderStep}
+      asks={runAsks(butlers.view?.rows, detailRow.profile, detailRow.project, [detailRow.wi, detailRow.slug])} />}
   </aside>;
 }

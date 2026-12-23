@@ -1,53 +1,17 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText, taskElapsed, workRow } from '@polyforge/contract';
 import type { CardRow, TaskRow, WorkRow } from '@polyforge/contract';
-import { HostError, hostJson, dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
+import { hostJson, dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { SafeSessionMarkdown, toast } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import { PrepDecision, submitAgain } from './PrepReady.tsx';
 import { RetryButton } from './RetryButton.tsx';
-import { runClient } from './run-client.ts';
-import { LiveRun } from './LivePanels.tsx';
-import { restartButler, type ButlerPending } from './butler-client.ts';
-import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
+import { cardRef, cardTitle } from './RunCards.tsx';
+import type { ButlerPending } from './butler-client.ts';
+import { RunView } from './RunView.tsx';
 import type { WorkLabels } from './ButlerAsk.tsx';
-
-/** A ticket card (one in `awaiting_analysis` waits for its confirmation) or a running background task. */
-export type RunCard = { kind: 'ticket'; row: CardRow } | { kind: 'task'; row: CardRow };
-export const cardKey = (card: RunCard) => card.row.key;
-export const cardRef = (card: RunCard) => card.kind === 'task' ? card.row.taskId ?? card.row.key
-  : card.row.slug ?? card.row.wi ?? card.row.key;
-/** A card's 「重试」: a ticket that did not start is submitted again, one whose butler is down gets its butler restarted. */
-export function CardRetryButton({ row, onDone }: { row: CardRow; onDone: () => void }) {
-  const wi = row.wi ?? '';
-  return <RetryButton name={row.slug ?? wi} onDone={onDone} run={() => row.retry === 'butler'
-    ? restartButler(row.profile, row.project, wi) : submitAgain({ wi, profile: row.profile, workspace: row.workspace })} />;
-}
-const isAnalysis = (card: RunCard) => card.kind === 'ticket' && card.row.status === 'awaiting_analysis';
-
-function JobDetail({ row, phone, catalogs, renderStep, labels, asks, onAnswered, useSettings, ticketButler }: {
-  row: CardRow; phone: boolean; catalogs?: SettingsHarnessCatalogs;
-  renderStep: (session: string) => ReactNode;
-  labels: WorkLabels; asks?: readonly ButlerPending[]; onAnswered: () => void;
-  useSettings?: RunSettingsHook;
-  ticketButler?: RunTicketButler;
-}) {
-  const project = row.project;
-  const runs = useMemo(() => runClient(project), [project]);
-  const read = useMemo(() => async (hub: string, wi: string, signal: AbortSignal) => {
-    try {
-      return await runs.read(hub, wi, signal);
-    } catch (error) {
-      if (error instanceof HostError && error.message.startsWith('Run not open')) return undefined;
-      throw error;
-    }
-  }, [runs]);
-  return <LiveRun hub={row.profile} wi={row.wi ?? ''} project={project} read={read} renderStep={renderStep} labels={labels} catalogs={catalogs}
-    phone={phone} asks={asks} onAnswered={onAnswered} useSettings={useSettings} ticketButler={ticketButler}
-    takingOver={row.waiting} notStarted={row.retry === 'submit' ? <CardRetryButton row={row} onDone={onAnswered} /> : undefined} />;
-}
 
 function TaskDetail({ row, catalogs, onOpenTask, labels }: {
   row: CardRow; catalogs?: SettingsHarnessCatalogs; onOpenTask?: (task: TaskRow) => void; labels: WorkLabels;
@@ -141,11 +105,11 @@ function AnalysisDetail({ card, onDecided, onOpenWorkItem }: {
 }
 
 /**
- * The detail of one running card, beside the 运行态 panel on its left (a desktop) or over the whole screen (a phone).
- * Not modal: the panel stays usable; Esc or 关闭 closes it.
+ * The detail of a card without a conversation — a ticket that has not run yet, or a background task — beside the 运行态
+ * panel on its left (a desktop) or over the whole screen (a phone). Not modal: the panel stays usable; Esc or 关闭 closes it.
  */
-export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, useSettings, ticketButler, renderStep }: {
-  card: RunCard; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
+export function RunFlyout({ row, anchor, phone, catalogs, onClose, onDecided, onOpenWorkItem, onOpenTask, labels, asks, onAnswered, renderStep }: {
+  row: CardRow; anchor: React.RefObject<HTMLElement | null>; phone: boolean; catalogs?: SettingsHarnessCatalogs; onClose: () => void;
   /** A waiting card was decided: the cards are read again. */
   onDecided: () => void;
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
@@ -153,52 +117,31 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
   labels: WorkLabels;
   /** The owner's unanswered questions of this ticket, and what is read again after an answer or a retry: see RunView. */
   asks?: readonly ButlerPending[];
-  onAnswered: () => void;
-  /** The per-step dispatch settings hook (ui/workspace's StepSettings), injected: see JobDetail. */
-  useSettings?: RunSettingsHook;
-  ticketButler?: RunTicketButler;
-  /** Renders a Step session by id in the app's record-mode SessionPanel: see RunView. */
+  onAnswered: () => unknown;
   renderStep: (session: string) => ReactNode;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  const analysis = isAnalysis(card);
-  const wide = card.kind === 'ticket' && !analysis;
+  const { key, wi } = row;
+  const analysis = row.status === 'awaiting_analysis';
   const [place, setPlace] = useState<CSSProperties>();
   useLayoutEffect(() => {
     const place = () => {
       const rect = anchor.current?.getBoundingClientRect();
       if (!rect) return;
-      if (phone) {
-        setPlace({ top: rect.top });
-        return;
-      }
-      const beside = Math.max(0, window.innerWidth - rect.left + 12);
-      if (!wide) {
-        setPlace({ right: beside });
-        return;
-      }
-      // Keep the detail readable if the panel leaves too little space beside it.
-      const right = Math.min(beside, Math.max(12, window.innerWidth - 320 - 12));
-      setPlace({ right, width: Math.min(812, window.innerWidth - right - 12), minWidth: 0 });
+      setPlace(phone ? { top: rect.top } : { right: Math.max(0, window.innerWidth - rect.left + 12) });
     };
     place();
     const resize = new ResizeObserver(place);
     if (anchor.current) resize.observe(anchor.current);
     window.addEventListener('resize', place);
     return () => { resize.disconnect(); window.removeEventListener('resize', place); };
-  }, [anchor, phone, wide]);
+  }, [anchor, phone]);
   // Focus moves in when a card opens, not when a refresh brings the same card again.
-  const key = cardKey(card);
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
-  const ticket = card.kind === 'ticket' && !analysis;
-  const title = card.kind === 'task'
-    ? (card.row.goal ?? '').split('\n')[0] || card.row.taskId || ''
-    : (card.row.goal ?? '') || cardRef(card);
-  const canOpenWorkItem = ticket && Boolean(onOpenWorkItem && card.row.wi);
-  const openWorkItem = () => { if (onOpenWorkItem && card.row.wi) onOpenWorkItem(card.row.wi); };
-  const fill = ticket && Boolean(ticketButler);
-  return <div ref={box} className="run-flyout" role="dialog" aria-label={`${analysis ? '确认详情' : '运行详情'} ${cardRef(card)}`} tabIndex={-1}
-    data-phone={phone || undefined} data-fill={fill || undefined} style={place}
+  const ref = cardRef(row), title = cardTitle(row) || ref;
+  const openTicket = wi && !analysis && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
+  return <div ref={box} className="run-flyout" role="dialog" aria-label={`${analysis ? '确认详情' : '运行详情'} ${ref}`} tabIndex={-1}
+    data-phone={phone || undefined} style={place}
     onKeyDown={event => {
       // An input method's Esc ends its composition only.
       if (event.key !== 'Escape' || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -207,22 +150,20 @@ export function RunFlyout({ card, anchor, phone, catalogs, onClose, onDecided, o
     <header className="run-flyout-head">
       <div className="run-flyout-heading">
         <p className="run-flyout-meta">
-          <b className="run-flyout-ref">{cardRef(card)}</b>
-          {labels.workStatus({ value: card.row.status })}
+          <b className="run-flyout-ref">{ref}</b>
+          {labels.workStatus({ value: row.status })}
         </p>
         <h3 title={title}>{title}</h3>
       </div>
-      {canOpenWorkItem && !phone && <button type="button" className="shell-button run-flyout-open" onClick={openWorkItem}>打开工单</button>}
+      {!phone && openTicket}
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕</button>
     </header>
-    {card.row.reason && card.row.retry !== 'butler' && <p className="run-muted run-flyout-reason">{card.row.reason}</p>}
-    {ticket ? <JobDetail key={key} row={card.row} phone={phone} catalogs={catalogs} renderStep={renderStep}
-      labels={labels} asks={asks} onAnswered={onAnswered} useSettings={useSettings} ticketButler={ticketButler} />
-      : analysis ? <AnalysisDetail key={key} card={card.row} onOpenWorkItem={onOpenWorkItem}
-        onDecided={() => { onDecided(); onClose(); }} />
-      : <TaskDetail row={card.row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />}
-    {canOpenWorkItem && phone && <div className="run-actions run-flyout-actions">
-      <button type="button" className="shell-button run-flyout-open" onClick={openWorkItem}>打开工单</button>
-    </div>}
+    {row.reason && <p className="run-muted run-flyout-reason">{row.reason}</p>}
+    {!wi ? <TaskDetail row={row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />
+      : analysis ? <AnalysisDetail key={key} card={row} onOpenWorkItem={onOpenWorkItem} onDecided={() => { onDecided(); onClose(); }} />
+      : <RunView key={key} hub={row.profile} project={row.project} wi={wi} labels={labels} renderStep={renderStep} asks={asks} onAnswered={onAnswered}
+        takingOver={row.waiting} notStarted={row.retry === 'submit' ? <RetryButton name={ref} onDone={onAnswered}
+          run={() => submitAgain({ wi, profile: row.profile, workspace: row.workspace })} /> : undefined} />}
+    {phone && openTicket && <div className="run-actions run-flyout-actions">{openTicket}</div>}
   </div>;
 }

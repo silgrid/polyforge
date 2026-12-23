@@ -1,0 +1,96 @@
+import { expect } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
+
+// The 运行态 panel on the fake host (butler-fixture.mjs): tickets in any state, one a project, and what they are asked.
+export const tool = (page: Page) => page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '运行态', exact: true });
+export const pane = (page: Page) => page.getByRole('complementary', { name: '运行态', exact: true });
+export const conversation = (page: Page) => pane(page).getByRole('region', { name: '票管家对话', exact: true });
+export const composer = (page: Page) => conversation(page).getByLabel('消息', { exact: true });
+export const thread = (page: Page) => conversation(page).getByRole('region', { name: '会话历史' });
+export const steps = (page: Page) => conversation(page).getByRole('group', { name: '步骤', exact: true });
+export const stepCell = (page: Page, name: string) => steps(page).getByRole('button', { name: new RegExp(`^${name}，`) });
+export const stepFlyout = (page: Page) => page.locator('dialog.step-flyout');
+export const ask = (root: Page | Locator, title: RegExp) => root.getByRole('article', { name: title });
+export const cardOf = (page: Page, ref: string) => pane(page).getByRole('button', { name: new RegExp(`^${ref}`) });
+export const at = (minutes: number) => new Date(Date.UTC(2026, 11, 23, 10, minutes)).toISOString();
+
+export const header = { format: 1, lane: 'develop', summary: '开发', steps: [{ id: 'build', run: 'session', budget: '60m' },
+  { id: 'review', run: 'session', budget: '30m' }, { id: 'verification', run: 'session' }, { id: 'publish', run: 'tool:publish' }] };
+type Change = Record<string, unknown>;
+export type Ticket = {
+  wi: string; slug?: string; goal?: string; pending?: unknown[];
+  /** The run stopped and waits for its owner. */
+  waiting?: boolean;
+  /** Its butler; null: none. */
+  ticket?: Change | null; card?: Change;
+  /** What its run did after it opened. */
+  changes?: Change[];
+};
+const projectOf = (ticket: Ticket) => (ticket.slug ?? 'polyforge#500').split('#')[0]!;
+export function cardFor({ wi, slug = 'polyforge#500', goal = '登录页修复', card, waiting, pending = [] }: Ticket) {
+  return { key: `wi:default:${wi}`, wi, profile: 'default', workspace: '/fixture/work', project: slug.split('#')[0], slug, goal, step: 'build',
+    ...(waiting || pending.length ? { status: 'awaiting_answer', group: 'waiting' } : { status: 'running', group: 'running' }), ...card };
+}
+export function world(...tickets: Ticket[]) {
+  return { analyses: [], cards: tickets.map(cardFor),
+    dispatch: Object.fromEntries(tickets.map(({ wi }) => [wi, { wi, posture: 'running', steps: header.steps.map(({ id }, index) => ({ id,
+      status: index ? 'pending' : 'in_progress', skippable: index > 1, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'host.default_models' })) }])),
+    rows: tickets.map(item => ({ cell: 'default', project: projectOf(item), pending: item.pending ?? [],
+      ...(item.ticket !== null && { ticket: { wi: item.wi, state: 'running', generation: 1, sessionId: `butler-${item.wi}`, harness: 'claude',
+        cwd: '/fixture/work', ...item.ticket } }) })),
+    runs: Object.fromEntries(tickets.map(item => [item.wi, { hub: 'default', project: projectOf(item),
+      run: { wi: item.wi, step: 'build', round: 1, lane: { project: projectOf(item), header }, status: item.waiting ? 'needs_owner' : 'active',
+        awaiting: item.waiting ? 'owner' : 'butler' },
+      ledger: [{ kind: 'run.opened', lane: { project: projectOf(item), header }, settings: {} }, ...(item.changes ?? []),
+        ...(item.waiting ? [{ kind: 'decision', action: 'park', why: '返工次数已用完' }] : [])].map((change, index) => ({ seq: index + 1, at: at(index), change })) }])) };
+}
+
+export const catalogs = {
+  pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
+  claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
+};
+/** Signs in with `butler` as the host's state and opens the panel; answers what the page sends to a session from then on. */
+export async function openPane(page: Page, butler: Record<string, unknown>) {
+  // A second call signs in again.
+  await page.context().clearCookies();
+  const projects = (butler.rows as { project: string }[]).map(row => row.project);
+  expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs },
+    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects }] }],
+      cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
+  const prompts: string[] = [];
+  page.on('request', request => {
+    if (request.method() !== 'POST' || !/^\/api\/agent\/[^/]+$/.test(new URL(request.url()).pathname)) return;
+    const body = request.postDataJSON() as { type?: string; message?: string };
+    if (['prompt', 'steer', 'follow_up'].includes(body.type ?? '')) prompts.push(body.message ?? '');
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  if (await tool(page).getAttribute('aria-expanded') !== 'true') await tool(page).click();
+  await expect(pane(page)).toBeVisible();
+  return prompts;
+}
+export const writes = async (page: Page) => (await page.request.get('/__fixture/butler')).json() as Promise<Record<string, unknown>[]>;
+/** Tells the page that the tickets, their runs, their butlers and their cards may have changed. */
+export async function broadcast(page: Page) {
+  const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+  for (const stream of streams) for (const [channel, { topics }] of Object.entries(stream)) {
+    if (topics?.length) await page.request.post('/__fixture/broadcast', { data: { channel, event: { epoch: 'e', seq: Math.floor(Math.random() * 1e6) } } });
+  }
+}
+/** `count` messages in a butler's session, taller than the panel. */
+export const longHistory = (page: Page, session: string, count = 40) => page.route(new RegExp(`/api/sessions/${session}(\\?|$)`), route => route.fulfill({ json: {
+  sessionId: session, context: { entryIds: Array.from({ length: count }, (_, index) => `m${index}`), hasMore: false,
+    messages: Array.from({ length: count }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', ...(index % 2 ? {} : { requestId: `r${index}` }),
+      content: [{ type: 'text', text: `第 ${index} 条记录` }] })) } } }));
+/** In the three themes, where `env` names a directory. */
+export async function shot(page: Page, env: string, name: string) {
+  const dir = process.env[env];
+  if (!dir) return;
+  for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark'], ['雾青', 'mist']] as const) {
+    await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), scheme);
+    await page.screenshot({ path: `${dir}/${name}-${theme}.png` });
+  }
+}

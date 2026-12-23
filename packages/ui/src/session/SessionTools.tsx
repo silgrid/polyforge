@@ -3,6 +3,8 @@ import type { ReactNode } from 'react';
 import type { ModelRef, SubagentRun, ToolArgs } from '@polyforge/contract';
 import type { History, HistoryNotice, Message } from '@polyforge/contract';
 import { CopyButton } from '../kit/CopyButton.tsx';
+import { parseCheck } from './check-card.ts';
+import type { CheckResult } from './check-card.ts';
 import { HistoryImages } from './HistoryImages.tsx';
 import { noticeState, noticeTime, parseNotice } from './notice-card.ts';
 import { isRecord } from '@polyforge/contract';
@@ -218,17 +220,30 @@ function EditCard({ run }: { run: ToolRun }) {
   </details>;
 }
 
+/** A completion the program refused: what is missing and what is there. */
+function CheckCard({ check: { missing, present } }: { check: CheckResult }) {
+  return <div className="session-check" role="group" aria-label="完成检查没过">
+    <p><b>完成检查没过</b>，缺 {missing.length} 项</p>
+    <ul>
+      {missing.map(item => <li key={item.key} data-missing=""><b>{item.label}</b><span>{item.text}</span></li>)}
+      {present.map(item => <li key={item.key}>{item.label}{item.text && `：${item.text}`}</li>)}
+    </ul>
+  </div>;
+}
+
 export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: { run: ToolRun; inline: boolean; settled: boolean; open: boolean }) {
   const plan = planItems(run);
   if (plan) return <PlanCard run={run} items={plan} open={open} />;
   if (run.agent) return <AgentCard run={run} settled={settled} />;
   if (run.diff) return <EditCard run={run} />;
+  const check = parseCheck(run.result);
+  if (check && !check.other) return <CheckCard check={check} />;
   const output = run.result ?? run.partial;
   const preview = output?.trim().split('\n', 1)[0];
   const action = toolAction(run.name, run.args);
   const title = toolTitle(run.name, run.args);
   // pi-web's card head: what the call does in the card's tone, then what it does it to in the preview's type.
-  return <details className="session-tool" data-tool-key={run.key} data-state={run.status} data-inline={inline || undefined}>
+  const plain = <details className="session-tool" data-tool-key={run.key} data-state={run.status} data-inline={inline || undefined}>
     <summary>
       <span className="session-tool-label">
         <span title={run.name}>{action ? <>{action.verb}{action.subject && <> <span className="session-tool-subject">{action.subject}</span></>}</>
@@ -246,9 +261,10 @@ export const ToolCard = memo(function ToolCard({ run, inline, settled, open }: {
       {run.worktree && <CardWorktree worktree={run.worktree} running={false} />}
     </div>
   </details>;
+  return check ? <><CheckCard check={check} />{plain}</> : plain;
 });
 
-const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(run));
+const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(run) || parseCheck(run.result));
 
 // Opened or closed by hand, a fold keeps that across the remount a tab switch causes (as SessionView's reading
 // positions do): keyed by connection, session, the turn's anchor and whether the turn was answered — with how many
@@ -583,7 +599,9 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
         // answer, and the calls after it of a turn that stopped on one; each shows its model when that is not the one
         // shown before it.
         after={open => [head,
-          ...(open ? [] : renderRows(shown, { switched: turn.switchedFolded })),
+          // A refused completion says why the ticket went on: folded, it shows where it came among those replies.
+          ...(open ? [] : renderRows(turn.process.filter(row => shown.includes(row) || (row.run && parseCheck(row.run.result))),
+            { switched: turn.switchedFolded })),
           ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
           ...(final ? renderRows([final, ...after], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
         {renderRows(turn.process, turn)}

@@ -6,7 +6,7 @@ import { candidateLabel, stepLabel, WorkStatus } from '@polyforge/ui';
 import { MemoryView } from '@polyforge/ui/memory';
 import { WorkItemsView, type WorkItemFocus } from '@polyforge/ui/workitem';
 import { SessionPanel } from '@polyforge/ui/session/pane';
-import { PrepDecision, ReleaseDecision } from '@polyforge/ui/execution';
+import { PrepDecision, ReleaseDecision, type ButlerSessionSlots } from '@polyforge/ui/execution';
 import { availableLanes, projectSettings } from '../src/renderer/lanes.ts';
 import type { Connection, Session as ContractSession } from '@polyforge/contract';
 import { useDispatchModels, useJobRunSettings, WorkExecution } from '../src/renderer/pages/work-execution.tsx';
@@ -52,9 +52,9 @@ function PaneFixture({ transport, connection }: { transport: ReturnType<typeof w
   const renderStep = (session: string) => <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} />;
   const ticketButler = {
     transport, connectionKey: connection.key,
-    renderSession: (session: ContractSession, { beforeComposer, onAnswer }: { beforeComposer: React.ReactNode; onAnswer?: (text: string) => Promise<void> }) => <SessionPanel transport={transport}
+    renderSession: (session: ContractSession, slots: ButlerSessionSlots) => <SessionPanel {...slots} transport={transport}
       connection={connection} sessionId={session.id} session={session} record={session.archived}
-      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer} onAnswer={onAnswer} />,
+      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} />,
   };
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
