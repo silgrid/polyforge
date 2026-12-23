@@ -13,6 +13,36 @@ const catalogs = {
 
 test.describe.configure({ timeout: 60_000 });
 
+test('所有卡片宽度都是 180：手机卡片一样宽且不超出容器', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { butler: true, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
+  const cards = [
+    { job: { wi: 'wi_take', slug: 'polyforge#474', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'taking' }, goal: '接手票' },
+    { job: { wi: 'wi_wait', slug: 'polyforge#476', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'waiting' }, goal: '等空位票' },
+    { job: { wi: 'wi_run', slug: 'polyforge#473', profile: 'default', project: 'polyforge', status: 'running' }, goal: '运行票', currentStep: 'review' },
+  ];
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { pfPresent: true, cards } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('3');
+  await tool(page).click();
+  const region = pane(page).getByRole('region', { name: '正在运行' });
+  await expect(region.getByRole('button', { name: /^polyforge#474/ })).toContainText('管家正在接手');
+  await expect(region.getByRole('button', { name: /^polyforge#476/ })).toContainText('排队中，等空位');
+  await expect(region.getByRole('button', { name: /^polyforge#473/ })).toContainText('运行中');
+  const all = region.locator('.run-card');
+  await expect(all).toHaveCount(4);
+  const widths = await all.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
+  for (const width of widths) expect(width).toBeCloseTo(180, 1);
+  expect(new Set(widths.map(width => Math.round(width))).size).toBe(1);
+  const strip = (await region.locator('.run-strip').boundingBox())!;
+  for (const width of widths) expect(width).toBeLessThanOrEqual(strip.width + 0.5);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  const { width } = page.viewportSize()!;
+  if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-cards-180.png` });
+});
+
 test('the panel and the run detail fill the screen; step settings read only; answers are touch-size', async ({ page, request }, info) => {
   expect((await request.post('/__fixture/reset', { data: { butler: true, settings: { cells: [], harnessCatalogs: catalogs } } })).ok()).toBe(true);
   await page.goto('/');
