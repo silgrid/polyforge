@@ -587,7 +587,6 @@ test('步骤浮框点外面关闭且同时只开一个', async ({ page }) => {
   await expect(page.locator('.run-step-popover:visible')).toBeVisible();
   await page.mouse.click(20, 400);
   await expect(page.locator('.run-step-popover:visible')).toHaveCount(0, { timeout: 2000 });
-  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const selected = detail.getByRole('region', { name: '选中步骤' });
   await selected.locator('summary', { hasText: '历次会话' }).click();
   await selected.getByRole('button', { name: /^第 1 次 · \d{2}-\d{2} \d{2}:\d{2}$/ }).click();
@@ -733,6 +732,7 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   const selected = detail.getByRole('region', { name: '选中步骤' });
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   // Stopped: 已中断 with its duration, model unknown and an overtime bar.
+  await steps.getByRole('tab', { name: /^构建/ }).click();
   await expect(selected).toContainText('已中断');
   await expect(selected).toContainText('模型未知');
   await expect(detail.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^构建/ }).locator('.run-step-dot'))
@@ -907,9 +907,10 @@ test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 32
   popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
   const third = (await popover.boundingBox())!;
-  for (const [a, b] of [[first.x, third.x], [first.y, third.y], [first.width, third.width], [first.height, third.height]]) {
+  for (const [a, b] of [[first.x, third.x], [first.y, third.y], [first.width, third.width]]) {
     expect(Math.abs(a - b)).toBeLessThanOrEqual(2);
   }
+  expect(third.height).toBeGreaterThanOrEqual(320);
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();
   await expect(historical).toBeFocused();

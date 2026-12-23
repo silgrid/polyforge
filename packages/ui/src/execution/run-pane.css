@@ -42,8 +42,9 @@
 .run-badge { display: inline-block; min-width: 18px; height: 18px; margin-inline-start: 6px; padding: 0 5px; border-radius: 9px; background: var(--red);
   color: #fff; font-size: calc(11px * var(--pf-ui-scale, 1)); line-height: 18px; text-align: center; }
 .run-butler { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.butler-status { display: flex; flex: none; flex-wrap: wrap; gap: 4px 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--muted);
+.butler-status { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-bottom: 1px solid var(--line); color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.butler-status .run-link { display: inline-flex; align-items: center; }
 .butler-status[data-state='running'] .butler-state { color: var(--green); }
 .butler-status .butler-sessions { position: relative; display: inline-flex; max-width: 100%; }
 .butler-status .butler-session-trigger::after { content: ' ▾'; }
@@ -106,7 +107,11 @@
 .butler-handbook-parts { display: flex; gap: 16px; margin-bottom: 6px; }
 .butler-handbook-text { width: 100%; min-height: 280px; font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); resize: vertical; }
 /* A phone's touch targets. */
-.run-pane[data-phone] :is(.butler-ask-options button, .butler-status .run-link, .run-butler-tab) { min-height: 44px; }
+@media (max-width: 700px) {
+  .butler-past-note { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+  .butler-past-note .run-link { min-height: 44px; }
+}
+.run-pane[data-phone] :is(.butler-ask-options button, .butler-status .run-link, .butler-past-note .run-link, .run-butler-tab) { min-height: 44px; }
 @media (max-width: 700px) and (pointer: coarse) { .run-ask-jump .shell-button { min-height: 44px; } }
 .run-flyout[data-phone] .run-flyout-close { min-height: 44px; min-width: 44px; }
 .run-flyout[data-phone] .run-flyout-open { min-height: 44px; }

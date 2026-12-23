@@ -205,6 +205,11 @@ test('phone: 项目管家历次会话下拉打开旧会话只读，回到当前�
   const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
   const picker = butler.getByRole('button', { name: /^历次会话：第 2 个会话$/ });
   await expect(picker).toBeVisible();
+  const status = butler.locator('.butler-status');
+  const [stateBox, pickerBox] = await Promise.all([
+    status.locator('.butler-state').boundingBox(), picker.boundingBox(),
+  ]);
+  expect(Math.abs((stateBox!.y + stateBox!.height / 2) - (pickerBox!.y + pickerBox!.height / 2))).toBeLessThanOrEqual(2);
   await butler.locator('.butler-session textarea').fill('手机上没发出的字');
   await picker.click();
   await butler.getByRole('menu', { name: '历次会话' }).getByRole('menuitemradio').filter({ hasText: '第 1 个会话' }).click();
@@ -213,6 +218,8 @@ test('phone: 项目管家历次会话下拉打开旧会话只读，回到当前�
   await expect(butler.getByText('第 1 个会话的记录')).toBeVisible();
   await expect(butler.getByText('开场：读手册，起盯事件脚本。')).toBeVisible();
   await expect(butler.getByRole('button', { name: '派发说明', exact: true })).toHaveCount(0);
-  await butler.getByRole('button', { name: '回到当前会话' }).click();
+  const back = butler.getByRole('button', { name: '回到当前会话' });
+  expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await back.click();
   await expect(butler.locator('.butler-session textarea')).toHaveValue('手机上没发出的字');
 });
