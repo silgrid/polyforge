@@ -3,7 +3,6 @@
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
 import type { LaneHeader } from '@polyforge/contract';
-import type { api } from '../../../contract/index.ts';
 import type { TaskConfig as Config, Manager, TaskSlots as Slots } from '@polyforge/session/service';
 import type { Hub } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
@@ -34,8 +33,8 @@ export interface AnalysisPorts {
   drainRefusal(): Error | null;
   /** Go d.plan().WorkspaceFor: the project's mapped workspace; throws for an unmapped project */
   workspaceFor(project: string): string;
-  /** the lane of project's work item on bundle — by its pin when it has one */
-  laneOf(project: string, bundle: string, pin?: api.LanePin | null): LaneHeader | null;
+  /** project's lane by name; null when this host has none of that name */
+  laneOf(project: string, bundle: string): LaneHeader | null;
   /** the station log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;
   /** the clock; default new Date() */

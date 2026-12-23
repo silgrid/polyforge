@@ -31,7 +31,8 @@ export interface TicketReviewReply {
 export const TicketReviewChecksFailed = 'REVIEW_CHECKS';
 
 const verdicts = { 通过: 'pass', 改后通过: 'revise', 退回: 'reject' } as const;
-const verdictRe = /^[*_]*结论[:：][*_]*[\t ]*[*_]*(改后通过|通过|退回)/;
+// The word must end there: an unfilled 「通过｜改后通过｜退回」 and 「通过不了」 are no verdict.
+const verdictRe = /^[*_]*结论[:：][*_]*[\t ]*[*_]*(改后通过|通过|退回)[*_]*(?=$|[\s。，,；;（(])/;
 const waivedRe = /^免审查[（(]/;
 
 /** The verdict text states: its first 结论 line, or 'waived' for a dated 免审查 line; null when it states none. */

@@ -74,9 +74,13 @@ export function parsePrepReport(content: string): PrepReport {
 export const SuggestLaneAttr = 'prep_lane';
 export const SuggestLaneValue = 'suggest';
 
+/** The first section under heading; a line inside a code block is no heading. */
 export function sectionSpan(lines: string[], heading: string): { start: number; end: number } | null {
+  let fenced = false;
   for (let i = 0; i < lines.length; i++) {
-    if (trimSpace(lines[i]!) !== heading) continue;
+    const t = trimSpace(lines[i]!);
+    if (/^(```|~~~)/.test(t)) fenced = !fenced;
+    if (fenced || t !== heading) continue;
     let j = i + 1;
     while (j < lines.length && !/^#{1,2} /.test(trimSpace(lines[j]!))) j++;
     return { start: i, end: j };

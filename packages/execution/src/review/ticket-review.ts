@@ -100,10 +100,7 @@ function checkProblems(ports: ReviewPorts, t: Ticket, lane: string, scope: Chang
   if (briefOf(t.content) === null) out.push('正文开头缺三句说明（**做什么：**、**为什么：**、**做完后：** 各一行）');
   const header = ports.laneOf(t.project, lane);
   if (header === null) out.push(`${t.bundle_name === '' ? '默认' : '绑定的'}工作流 ${lane} 在本机不可用`);
-  else if (header.fits) {
-    const fits = { confPaths: header.fits.conf_paths, paths: null, maxFiles: 0 };
-    out.push(...laneFitProblems(fits, scope, (repo, key) => confPaths(ports, t.project, repo, key)).map(p => `工作流 ${lane} 不适用：${p}`));
-  }
+  else out.push(...laneFitProblems(header.fits, scope.paths, (repo, key) => confPaths(ports, t.project, repo, key)).map(p => `工作流 ${lane} 不适用：${p}`));
   out.push(...acceptanceProblems(t.content), ...scope.problems);
   for (const w of deadPredecessors(t.waiting_for)) out.push(`前置票 ${w.slug} 是 ${w.status}，不会再完成：先解除依赖或改方案`);
   return out;
