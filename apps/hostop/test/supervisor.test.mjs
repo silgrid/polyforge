@@ -161,7 +161,7 @@ test('a second supervisor exits zero without touching services or startup record
   const f = await makeHost(t);
   const { child, exit } = f.start();
   try {
-    await waitUntil(async () => !!liveSupervisor(f.hostDir) && await probePort(f.port));
+    await waitUntil(async () => !!liveSupervisor(f.hostDir)?.services.station && await probePort(f.port));
     const record = readFileSync(join(f.hostDir, 'supervisor.json'), 'utf8');
     const stationLog = readFileSync(join(f.logs, 'station.log'), 'utf8');
     const second = f.start(['ignore', 'ignore', 'ignore']);
@@ -179,7 +179,7 @@ test('concurrent start-host launches leave one supervisor and stop ends it', { .
   const results = await Promise.all([startHost(f.account, f.paths), startHost(f.account, f.paths)]);
   for (const result of results) assert.ok(result.started || result.reason === 'already-running', JSON.stringify(result));
   assert.ok(results.some(result => result.started));
-  await waitUntil(async () => !!liveSupervisor(f.hostDir) && await probePort(f.port));
+  await waitUntil(async () => !!liveSupervisor(f.hostDir)?.services.station && await probePort(f.port));
   const record = liveSupervisor(f.hostDir);
   await waitUntil(() => (readFileSync(join(f.logs, 'supervisor.log'), 'utf8').match(/^supervisor started /gm) ?? []).length === 1);
   const services = createSupervisedServices(f.account, f.paths);
@@ -195,7 +195,7 @@ test('concurrent start-host launches leave one supervisor and stop ends it', { .
 test('stop clears services left behind when the supervisor was killed', { ...asLinux, timeout: 20_000 }, async t => {
   const f = await makeHost(t);
   const { child, exit } = f.start();
-  await waitUntil(async () => !!liveSupervisor(f.hostDir) && await probePort(f.port));
+  await waitUntil(async () => !!liveSupervisor(f.hostDir)?.services.station && await probePort(f.port));
   child.kill('SIGKILL');
   assert.deepEqual(await exit, [null, 'SIGKILL']);
   assert.equal(liveSupervisor(f.hostDir), undefined);
@@ -207,7 +207,7 @@ test('stop clears services left behind when the supervisor was killed', { ...asL
 test('startHost takes over services left by a killed supervisor before starting fresh ones', { ...asLinux, timeout: 20_000 }, async t => {
   const f = await makeHost(t, { slowTerm: true });
   const { child, exit } = f.start();
-  await waitUntil(async () => !!liveSupervisor(f.hostDir) && await probePort(f.port));
+  await waitUntil(async () => !!liveSupervisor(f.hostDir)?.services.station && await probePort(f.port));
   const old = readSupervisor(f.hostDir);
   const oldStation = { ...old.services.station, bootId: old.bootId }, oldAihub = { ...old.services.aihub, bootId: old.bootId };
   child.kill('SIGKILL');
@@ -225,7 +225,7 @@ test('startHost takes over services left by a killed supervisor before starting 
     return next?.services.station?.pid !== oldStation.pid && next?.services.aihub?.pid !== oldAihub.pid &&
       !isHostOpOwnerAlive(oldStation) && !isHostOpOwnerAlive(oldAihub);
   });
-  await waitUntil(async () => await probePort(f.port) && await probePort(f.aihubPort));
+  await waitUntil(async () => !!readSupervisor(f.hostDir)?.services.station && await probePort(f.port) && await probePort(f.aihubPort));
   const fresh = readSupervisor(f.hostDir);
   assert.equal(liveSupervisor(f.hostDir)?.pid, takeover.pid);
   assert.notEqual(fresh.services.station?.pid, oldStation.pid);
