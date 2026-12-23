@@ -418,6 +418,57 @@ test('保留的信息: 工单页与运行面板共用同一运行视图并保留
   await expect(pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).getByRole('article', { name: /^待你确认/ })).toBeFocused();
 });
 
+test('接手中的卡片: 依次显示管家正在接手和排队中，开跑后换成一张正常卡片并可打开工单', async ({ page }) => {
+  type Card = { job: Record<string, unknown>; goal: string; currentStep?: string };
+  const submitted = (marker: 'taking' | 'waiting'): Card[] => [{
+    job: { wi: 'wi_take', slug: 'polyforge#477', profile: 'default', project: 'polyforge', status: 'ready', submitted: marker },
+    goal: '接手票',
+  }];
+  const running: Card = { job: { wi: 'wi_take', slug: 'polyforge#477', profile: 'default', project: 'polyforge', status: 'running' },
+    goal: '接手票', currentStep: 'review' };
+  let cards: Card[] = submitted('taking');
+  await routeWorkItem(page, { id: 'wi_take', slug: 'polyforge#477', project: 'polyforge', profile: 'default', status: 'ready',
+    goal: '接手票', bundle_name: 'develop', currentStep: 'review', updatedAt: new Date().toISOString() });
+  await resetHost(page, { rows: rowsWith(), cards: [], analyses: [] });
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { pfPresent: true, cards } }));
+  await page.route('**/api/polyforge/runs/wi_take?*', route => route.fulfill({ status: 404, json: { error: 'Run not open: wi_take' } }));
+  await connect(page);
+  await openPane(page);
+  const card = pane(page).getByRole('button', { name: /^polyforge#477/ });
+  const refresh = pane(page).getByRole('button', { name: '刷新运行态' });
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('管家正在接手');
+  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-cards.png` });
+  await card.click();
+  let detail = flyout(page);
+  await expect(detail.getByText('管家正在接手', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('alert')).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-taking-flyout.png` });
+  await detail.getByRole('button', { name: '打开工单' }).click();
+  await expect(page.getByRole('region', { name: '工单详情', exact: true })).toContainText('#477 接手票');
+  await openPane(page);
+  if (await flyout(page).count()) await flyout(page).getByRole('button', { name: '关闭运行详情' }).click();
+  cards = submitted('waiting');
+  await refresh.click();
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('排队中，等空位');
+  await card.click();
+  detail = flyout(page);
+  await expect(detail.getByText('排队中，等空位', { exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+  if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-waiting-flyout.png` });
+  await detail.getByRole('button', { name: '关闭运行详情' }).click();
+  cards = [...submitted('taking'), running];
+  await refresh.click();
+  await expect(card).toHaveCount(1);
+  await expect(card).toContainText('运行中');
+  await expect(card).toContainText('审查');
+  await expect(card).not.toContainText('管家正在接手');
+  await expect(card).not.toContainText('排队中，等空位');
+  await expect(pane(page).getByRole('button', { name: /^polyforge#477/ })).toHaveCount(1);
+});
+
 test('接手中的票在共享运行视图里写管家正在接手或排队中，并可打开工单', async ({ page }) => {
   const cards = [
     { job: { wi: 'wi_take', slug: 'polyforge#474', profile: 'default', project: 'polyforge', status: 'ready', submitted: 'taking' }, goal: '接手票' },
@@ -475,6 +526,32 @@ test('票管家重启被拒时保留会话并单独显示主机原因', async ({
   await ticketButler(page).getByRole('button', { name: '重启', exact: true }).click();
   await expect(ticketButler(page).getByRole('alert')).toContainText('无法重启票管家：管家正忙');
   await expect(ticketButler(page).getByLabel('消息', { exact: true })).toBeVisible();
+});
+
+test('票管家重读失败时保留已打开的会话和输入框，成功后清掉错误', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await connect(page);
+  const detail = await openFlyout(page);
+  const butler = ticketButler(page);
+  const input = butler.getByLabel('消息', { exact: true });
+  await expect(input).toBeVisible();
+  await input.fill('还没发出去的文字');
+  let fail = true;
+  await page.route(/\/api\/butler\?.*wi=wi_run473/, route => fail
+    ? route.fulfill({ status: 503, json: { error: '读不到' } })
+    : route.continue());
+  await refreshRun(page);
+  await expect(butler.getByRole('alert')).toContainText('无法读取票管家：读不到');
+  await expect(butler).toContainText('票管家正在推进。');
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue('还没发出去的文字');
+  await expect(detail.locator('.run-running-row')).toHaveCount(1);
+  fail = false;
+  await refreshRun(page);
+  await expect(butler.getByRole('alert')).toHaveCount(0);
+  await expect(input).toBeVisible();
+  await expect(input).toHaveValue('还没发出去的文字');
 });
 
 test('票管家读取失败时正在运行的步骤仍可点且只显示一份', async ({ page }) => {

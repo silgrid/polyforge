@@ -39,6 +39,35 @@ const writes = async (page: Page) => (await page.request.get('/__fixture/butler'
 test.use({ viewport: { width: 1440, height: 980 } });
 test.describe.configure({ timeout: 60_000 });
 
+test('所有卡片宽度都是 180：桌面所有卡片一样宽且内容不溢出', async ({ page }, info) => {
+  await page.route(/\/api\/polyforge\/tasks(?:\?|$)/, route => route.fulfill({ json: { tasks: [
+    { id: 'task_wide', profile: 'default', project: 'polyforge', status: 'running',
+      goal: '很长的任务目标，用来检查卡片窄的时候是否换行', startedAt: new Date(Date.now() - 90_000).toISOString() },
+  ], pairs: [] } }));
+  await openPane(page);
+  const cards = pane(page).getByRole('region', { name: '正在运行' });
+  const all = cards.locator('.run-card');
+  await expect(all).toHaveCount(5);
+  const widths = await all.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().width));
+  for (const width of widths) expect(width).toBeCloseTo(180, 1);
+  expect(new Set(widths.map(width => Math.round(width))).size).toBe(1);
+  const overflow = await all.evaluateAll(nodes => nodes.map(node => {
+    const box = node.getBoundingClientRect();
+    const meta = node.querySelector('.run-card-meta') as HTMLElement;
+    return {
+      card: node.scrollWidth - node.clientWidth,
+      meta: meta.scrollWidth - meta.clientWidth,
+      outside: [...node.querySelectorAll('.work-status, .run-card-meta small')].filter(part => {
+        const partBox = part.getBoundingClientRect();
+        return partBox.left < box.left - 0.5 || partBox.right > box.right + 0.5;
+      }).map(part => part.textContent),
+    };
+  }));
+  expect(overflow).toEqual(Array.from({ length: 5 }, () => ({ card: 0, meta: 0, outside: [] })));
+  await expect(all.first().locator('.run-card-title')).toHaveCSS('-webkit-line-clamp', '2');
+  await shot(page, info, 'desktop-cards-180');
+});
+
 test('the running cards, a tab per project with its questions and session; an answer goes to the host and the count drops', async ({ page }, info) => {
   await openPane(page);
   const cards = pane(page).getByRole('region', { name: '正在运行' });
@@ -97,7 +126,7 @@ test('the running cards, a tab per project with its questions and session; an an
   await expect(cards.getByRole('button', { name: /^polyforge#473/ })).toBeVisible();
   await expect(sandbox).toBeVisible();
   await expect(tabs.getByRole('tab', { name: /^sandbox/ })).toHaveAttribute('aria-selected', 'true');
-  await expect(sandbox.getByText(/管家没有启动/)).toBeVisible();
+  await expect(sandbox.getByText('没有可用模型，管家没有启动。请在 设置 › Harness › 安装与登录 连接模型后点「重启」。')).toBeVisible();
   await sandbox.getByRole('button', { name: '重启', exact: true }).click();
   await expect(sandbox.locator('.butler-status')).toContainText('管家启动中');
   expect(await writes(page)).toContainEqual({ action: 'restart', cell: 'default', project: 'sandbox' });
@@ -289,7 +318,7 @@ test('an analysis waiting for the owner is a 分析 card; its detail shows the c
   const card = pane(page).getByRole('button', { name: /^分析 polyforge#480/ });
   await expect(card).toContainText('分析');
   await expect(card).toContainText('删掉旧的任务页');
-  await expect(card.locator('.run-card-brief')).toHaveText('做什么：删掉旧的任务页为什么：任务页并入了运行态做完后：界面只剩一套入口');
+  await expect(card.locator('.run-card-brief')).toHaveCount(0);
   await expect(card).toContainText('待人回答');
   await card.click();
   const detail = page.getByRole('dialog', { name: '分析详情 polyforge#480' });

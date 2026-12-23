@@ -111,7 +111,7 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer }
     const controller = new AbortController();
     readTicketButler(cell, project, wi, controller.signal).then(
       value => { if (!controller.signal.aborted) setRead({ value }); },
-      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+      error => { if (!controller.signal.aborted) setRead(current => ({ ...current, error: errorText(error) })); });
     return () => controller.abort();
   }, [cell, project, wi, again]);
   const running = read?.value?.running;
@@ -146,9 +146,11 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer }
     : sessionError ? <p className="run-error" role="alert">无法打开票管家会话：{sessionError}</p>
     : !session || !renderSession ? <p className="run-muted" role="status">正在打开票管家会话…</p>
     : <div className="ticket-butler-session">{renderSession(session, { beforeComposer })}</div>;
-  const content = read?.error ? <p className="run-error" role="alert">无法读取票管家：{read.error}</p>
-    : !read ? <p className="run-muted" role="status">正在读取票管家…</p>
-    : sessionBody;
+  const readError = read?.error && <p className="run-error" role="alert">无法读取票管家：{read.error}</p>;
+  const content = !read ? <p className="run-muted" role="status">正在读取票管家…</p>
+    : !read.value ? readError
+    : <>{readError}{sessionBody}</>;
+  const sessionShown = Boolean(read?.value && target?.sessionId && session && renderSession && !sessionError);
   return <section className="run-ticket-butler" aria-label="票管家">
     <header className="ticket-butler-head">
       <h2>票管家</h2>
@@ -162,7 +164,7 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer }
     </header>
     {restartError && <p className="run-error" role="alert">{restartError}</p>}
     {content}
-    {!(!read?.error && read && target?.sessionId && session && renderSession) && beforeComposer}
+    {!sessionShown && beforeComposer}
   </section>;
 }
 

@@ -298,6 +298,8 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
               const parked = item.row.status === 'parked' || item.row.status === 'blocked';
               const step = item.kind === 'job' && item.row.currentStep ? labels.stepLabel(item.row.currentStep) : undefined;
               const elapsed = item.kind === 'task' ? taskElapsed(item.row) : undefined;
+              const submitted = item.kind === 'job' && item.row.submitted
+                ? item.row.submitted === 'waiting' ? '排队中，等空位' : '管家正在接手' : undefined;
               return <li key={key}><button type="button" className="run-card" aria-pressed={key === selected} data-parked={parked || undefined}
                 aria-label={`${cardLabel(item)} ${title(item)}`.trim()} data-kind={item.kind}
                 onClick={() => setSelected(key === selected ? undefined : key)}>
@@ -306,13 +308,8 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                   <small className="run-card-tag">{item.kind === 'analysis' ? '分析' : item.kind === 'task' ? '任务' : '工单'}</small>
                 </span>
                 <span className="run-card-title">{title(item)}</span>
-                {item.kind === 'analysis' && item.row.brief && <span className="run-card-brief">
-                  <span><b>做什么：</b>{item.row.brief.what}</span>
-                  <span><b>为什么：</b>{item.row.brief.why}</span>
-                  <span><b>做完后：</b>{item.row.brief.after}</span>
-                </span>}
                 <span className="run-card-meta">
-                  {labels.workStatus({ value: item.row.status })}
+                  {submitted ? <span className="work-status" data-status="ready">{submitted}</span> : labels.workStatus({ value: item.row.status })}
                   {step && <small title={step}>{step}</small>}
                   {elapsed !== undefined && <small>{formatDuration(elapsed)}</small>}
                 </span>
@@ -346,7 +343,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
                 <div className="butler-session">
                   {active.sessionId && connectionKey ? <ButlerChat key={`${rowKey(active)}:${active.sessionId}`} transport={transport}
                     connectionKey={connectionKey} row={active} render={renderButler} />
-                    : <p className="run-muted run-butler-note">{active.state === 'no-model' ? '没有可用模型，管家没有启动。请在 设置 › 模型 连接模型后点「重启」。'
+                    : <p className="run-muted run-butler-note">{active.state === 'no-model' ? '没有可用模型，管家没有启动。请在 设置 › Harness › 安装与登录 连接模型后点「重启」。'
                       : active.state === 'stopped' ? '管家已停止，点「重启」再试。' : '管家会话正在启动…'}</p>}
                 </div>
               </div>}
