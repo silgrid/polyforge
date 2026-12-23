@@ -296,7 +296,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await key.fill('wrong-key');
   await key.press('Enter');
   // `has` is matched inside each row, so it starts from the page.
-  await expect(link.locator('.pf-inline-row').filter({ has: page.getByLabel('主机密钥', { exact: true }) }).getByRole('alert'))
+  await expect(link.locator('.pf-set-row').filter({ has: page.getByLabel('主机密钥', { exact: true }) }).getByRole('alert'))
     .toHaveText('实验室 拒绝了密钥，请更新密钥。');
   await expect(link.getByRole('alert')).toHaveCount(1);
   await expect(key).toHaveAttribute('aria-invalid', 'true');
