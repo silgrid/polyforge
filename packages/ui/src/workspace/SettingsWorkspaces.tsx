@@ -15,7 +15,7 @@ import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState
   usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import type { PageTab } from '@polyforge/ui/kit/components';
 import './aihub-intro.css';
-import { connectionLost } from '@polyforge/ui/kit/browser';
+import { connectionLost, usePhone } from '@polyforge/ui/kit/browser';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
 
 /** Where this page goes: the AIHub list and a project's page in its own mount. */
@@ -77,11 +77,12 @@ export function WorkspacesTab({ props, selected, onSelect, navigate, section, cr
     ?? (index?.unregistered.length ? 'unregistered' : undefined);
   // On a phone the workspaces are a list; the one picked shows a level deeper under its name (ui.tsx useDetailLevel).
   const level = useDetailLevel(shown === 'unregistered' ? unregisteredTitle : listed.find(item => item.path === shown)?.name);
+  const phone = usePhone();
   return <>
     {!level.detail && <PageHead title="工作空间" description="此主机的工作空间，及其映射的 AIHub · 项目。" actions={props.onRefreshWorkspaces &&
       <Button icon={<Icon name="refresh" />} disabled={props.workspacesRead?.loading} onClick={() => props.onRefreshWorkspaces?.()}>刷新</Button>} />}
-    <div className="pf-settings-split">
-      <WorkspaceNav props={props} selected={shown} hidden={level.detail} onSelect={selection => { onSelect(selection); level.open(); }} />
+    <div className={phone ? 'pf-settings-split' : undefined}>
+      {phone && <WorkspaceNav props={props} selected={shown} hidden={level.detail} onSelect={selection => { onSelect(selection); level.open(); }} />}
       <section className="pf-settings-detail" aria-label="工作空间详情" hidden={level.list}>
         {shown === 'unregistered' ? <UnregisteredMappings props={props} />
           : shown && <WorkspaceDetail key={shown} props={props} path={shown} navigate={navigate} section={section}

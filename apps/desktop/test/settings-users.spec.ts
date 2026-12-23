@@ -4,11 +4,10 @@
 // (test/fixture.mjs usersRoute) from the same users and Cells as 项目.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { aihubTab, aihubTabs, goToSettings, settingsDialog as settings, settingsNav as nav } from './settings-nav.ts';
+import { aihubRows, aihubTab, aihubTabs, goToSettings, settingsDialog as settings, settingsNav as nav } from './settings-nav.ts';
 
 // On a desktop (dev.31 SETLAYOUT) 用户 is the third tab of the AIHub page, on an AIHub the host's key administers.
-const aihubRow = (page: Page, profile: string) => settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true })
-  .getByRole('button', { name: new RegExp(`^${profile}`) });
+const aihubRow = (page: Page, profile: string) => aihubRows(page).filter({ hasText: new RegExp(`^${profile}`) });
 const usersList = (page: Page) => settings(page).getByRole('list', { name: '用户列表', exact: true });
 const userRow = (page: Page, name: string) => usersList(page).getByRole('listitem', { name, exact: true });
 type Trace = { method: string; pathname: string; action?: string }[];
@@ -85,7 +84,7 @@ test('a host whose key is no AIHub\'s admin shows no 用户 tab (settings-place.
   // The read that would show it has answered: who the key is, on each AIHub.
   await expect.poll(async () => ((await (await page.request.get('/__fixture/trace')).json()) as Trace)
     .some(call => call.pathname === '/api/settings/users')).toBe(true);
-  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '项目']);
+  await expect(aihubTabs(page)).toHaveCount(0);
   await expect(nav(page).getByRole('button', { name: '用户', exact: true })).toHaveCount(0);
 });
 
@@ -94,9 +93,9 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   // The first AIHub (default) is not the key's to administer; team is.
-  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '项目']);
+  await expect(aihubTabs(page)).toHaveCount(0);
   await aihubRow(page, 'team').click();
-  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '项目', '用户']);
+  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '用户']);
   await aihubTab(page, '用户').click();
   await expect(aihubTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
   // The tab is the AIHub's: no choice to make.

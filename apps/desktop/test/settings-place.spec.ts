@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { createServer as createVite } from 'vite';
-import { aihubTab, aihubTabs } from './settings-nav.ts';
+import { aihubRows, aihubTab, aihubTabs, settingsNav } from './settings-nav.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
@@ -79,25 +79,21 @@ test('connection details save the selected AIHub revision through the section ed
 test('{ page: cells, cell, focus: key } selects that AIHub and puts the caret in its key', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'cells', cell: 'team', focus: 'key' });
-  await expect(current(page)).toHaveText('AIHub');
-  await expect(aihubTab(page, '详情')).toHaveAttribute('aria-selected', 'true');
-  const list = settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
-  await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(list.getByRole('button', { name: /^default/ })).toHaveAttribute('aria-pressed', 'false');
+  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(aihubRows(page).filter({ hasText: 'default' })).toHaveAttribute('aria-pressed', 'false');
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
 });
 
 test('{ page: projects, cell, project } opens that project\'s own page and tabs; the same name on another AIHub stays unselected', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta' });
-  await expect(current(page)).toHaveText('AIHub');
+  await expect(current(page)).toHaveText('delta');
   await expect(aihubTabs(page)).toHaveCount(0);
   const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
   await expect(tabs.getByRole('tab')).toHaveText(['概况', '工作流', '管家', '记忆']);
   await expect(tabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
-  const list = settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true });
-  await expect(list.getByRole('button', { name: /^team/ })).toHaveAttribute('aria-pressed', 'false');
-  const team = list.getByRole('group', { name: 'AIHub team 的项目', exact: true });
+  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-pressed', 'false');
+  const team = settingsNav(page).getByRole('group', { name: 'AIHub team 的项目', exact: true });
   await expect(team.getByRole('button', { name: /^delta/ })).toHaveAttribute('aria-pressed', 'true');
   await expect(team.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-pressed', 'false');
   await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
@@ -142,29 +138,28 @@ test('{ page: projects, section: workflows, workflow } selects that workflow and
   await expect(settings(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
 });
 
-test('{ page: users } for a host that is no AIHub\'s admin lands on AIHub\'s 详情, its first tab', async ({ page }) => {
+test('{ page: users } for a host that is no AIHub\'s admin lands on the first AIHub, with no 用户 tab', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'users' });
-  await expect(current(page)).toHaveText('AIHub');
-  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '项目']);
-  await expect(aihubTab(page, '详情')).toHaveAttribute('aria-selected', 'true');
+  await expect(current(page)).toHaveText('default');
+  await expect(aihubTabs(page)).toHaveCount(0);
+  await expect(settings(page).getByRole('heading', { name: /^AIHub default/, level: 2 })).toBeVisible();
 });
 
 test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once the host says who its key is', async ({ page }) => {
   test.setTimeout(90_000);
   const admin = { cells: projects.cells.map(cell => ({ ...cell, me: 'usr_root' })) };
   await openAt(page, { page: 'users', cell: 'team' }, admin);
-  await expect(current(page)).toHaveText('AIHub');
+  await expect(current(page)).toHaveText('team');
   await expect(aihubTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
-  await expect(settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true }).getByRole('button', { name: /^team/ }))
-    .toHaveAttribute('aria-pressed', 'true');
+  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-pressed', 'true');
   await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team · 团队共享');
 });
 
 test('{ page: models, section } opens the Harness tab holding that section', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'models', harness: 'claude', section: 'defaults' });
-  await expect(current(page)).toHaveText('Harness');
+  await expect(current(page)).toHaveText('Claude Code');
   const tabs = settings(page).getByRole('tablist', { name: 'Claude Code 设置', exact: true });
   await expect(tabs.getByRole('tab', { name: '默认值' })).toHaveAttribute('aria-selected', 'true');
   await expect(settings(page).getByRole('heading', { name: '默认值', level: 3, exact: true })).toBeVisible();
@@ -177,7 +172,7 @@ test('{ page: models, harness, section: subagents | types } opens that Harness\'
   test.setTimeout(90_000);
   for (const [harness, section, name] of [['claude', 'subagents', 'Claude Code'], ['pi', 'types', 'Pi']] as const) {
     await openAt(page, { page: 'models', harness, section });
-    await expect(current(page)).toHaveText('Harness');
+    await expect(current(page)).toHaveText(name);
     const tabs = settings(page).getByRole('tablist', { name: `${name} 设置`, exact: true });
     await expect(tabs.getByRole('tab', { name: '子代理' })).toHaveAttribute('aria-selected', 'true');
     await expect(settings(page).getByRole('heading', { name: '子代理', level: 3, exact: true })).toBeVisible();
@@ -189,9 +184,7 @@ test('{ page: remote, section: devices, focus: pair } opens 对外访问 at 手�
   test.setTimeout(90_000);
   await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { devices: [], max: 32, canPair: true } }));
   await openAt(page, { page: 'remote', section: 'devices', focus: 'pair' });
-  await expect(current(page)).toHaveText('主机');
-  await expect(settings(page).getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '对外访问', exact: true }))
-    .toHaveAttribute('aria-pressed', 'true');
+  await expect(current(page)).toHaveText('对外访问');
   const add = settings(page).getByRole('region', { name: '手机', exact: true }).getByRole('button', { name: '添加手机', exact: true });
   await expect(add).toBeFocused();
   await expect(add).toBeInViewport();
@@ -200,9 +193,7 @@ test('{ page: remote, section: devices, focus: pair } opens 对外访问 at 手�
 test('{ page: github, section: identity } opens Git 与 GitHub at 提交身份', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'github', section: 'identity' });
-  await expect(current(page)).toHaveText('主机');
-  await expect(settings(page).getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: 'Git 与 GitHub', exact: true }))
-    .toHaveAttribute('aria-pressed', 'true');
+  await expect(current(page)).toHaveText('Git 与 GitHub');
   await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
 });
 
@@ -210,9 +201,7 @@ test('the pages that went (hosts, devices, git-identity, subagents) are no place
   test.setTimeout(90_000);
   for (const old of ['hosts', 'devices', 'git-identity', 'subagents']) {
     await openAt(page, { page: old });
-    await expect(current(page), old).toHaveText('界面');
-    await expect(settings(page).getByRole('navigation', { name: '界面分类', exact: true }).getByRole('button', { name: '外观', exact: true }), old)
-      .toHaveAttribute('aria-pressed', 'true');
+    await expect(current(page), old).toHaveText('外观');
   }
 });
 
@@ -233,9 +222,7 @@ test.describe('in the Mac app with another host saved', () => {
   test('{ page: workstation, host, focus: key } (a refused key, the host menu\'s 管理…) shows that host on 此主机, the caret in its key; 返回此主机 goes back', async ({ page }) => {
     test.setTimeout(90_000);
     await openAt(page, { page: 'workstation', host: 'r-0123456789abcdef', focus: 'key' });
-    await expect(current(page)).toHaveText('主机');
-    await expect(settings(page).getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '此主机', exact: true }))
-      .toHaveAttribute('aria-pressed', 'true');
+    await expect(current(page)).toHaveText('此主机');
     const detail = settings(page).getByRole('region', { name: '办公室 Linux', exact: true });
     await expect(detail.getByRole('heading', { name: /^办公室 Linux/ })).toHaveText('办公室 Linux离线');
     await expect(detail.getByLabel('主机密钥', { exact: true })).toBeFocused();

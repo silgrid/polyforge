@@ -37,9 +37,9 @@ test('the first column lists its rows; 界面 and 主机 list their pages beside
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  // No titled groups: every row a button of the one navigation.
-  await expect(nav(page).getByRole('group')).toHaveCount(0);
-  await expect(nav(page).getByRole('button')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '帮助与反馈']);
+  // The desktop's two-column menu: titled groups of rows from the navigation and the data.
+  await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '其他']);
+  await expect(nav(page).getByRole('group', { name: '界面', exact: true }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端']);
   await expectSettingsPage(page, '外观');
   await expect(settings(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
@@ -74,7 +74,7 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   await go(page, '工作空间');
   await page.keyboard.press('Escape');
   await open(page);
-  await expect(nav(page).getByRole('button', { name: '工作空间', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expectSettingsPage(page, '工作空间');
   await go(page, '对外访问');
   await page.keyboard.press('Escape');
   // Kept in the host's client state: a new page load opens on it as well, in 主机's list.

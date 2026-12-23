@@ -62,8 +62,8 @@ async function openEnv(page: Page, harness: 'Pi' | 'Claude Code') {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'Harness', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: 'Harness 列表' }).getByRole('button', { name: harness, exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
+  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: harness, exact: true }).click();
   await detail(page).getByRole('tab', { name: '环境变量', exact: true }).click();
 }
 
