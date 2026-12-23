@@ -233,7 +233,7 @@ test('a row names its control with one htmlFor: clicking the label toggles the s
   expect(tooltipId).toBeTruthy();
   const toggle = page.getByRole('switch', { name: '就绪工单自动开跑', exact: true });
   // The accessible name stays the label, not the explanation; the description is linked on first render.
-  await expect.poll(async () => (await toggle.getAttribute('aria-describedby')) ?? '').toContain(tooltipId!);
+  expect(((await toggle.getAttribute('aria-describedby')) ?? '').split(' ')).toContain(tooltipId!);
   await expect(toggle).not.toBeChecked();
   await page.getByText('就绪工单自动开跑', { exact: true }).click();
   await expect(toggle).toBeChecked();
@@ -258,17 +258,40 @@ test('a field error and a row error keep the row help in aria-describedby', asyn
   const firstTip = await tooltips.nth(0).getAttribute('id');
   const secondTip = await tooltips.nth(1).getAttribute('id');
   const field = page.getByRole('textbox', { name: '名称', exact: true });
-  await expect.poll(async () => (await field.getAttribute('aria-describedby')) ?? '').toContain(firstTip!);
+  expect(((await field.getAttribute('aria-describedby')) ?? '').split(' ')).toContain(firstTip!);
   await field.fill('');
   await field.press('Enter');
   await expect(page.getByRole('alert').filter({ hasText: '请填写名称。' })).toBeVisible();
   const described = (await field.getAttribute('aria-describedby')) ?? '';
   expect(described.split(' ')).toContain(firstTip!);
   expect(described.split(' ').some(id => id.endsWith('-error'))).toBe(true);
+  // Reverting the draft clears the error id and keeps the row help.
+  await field.press('Escape');
+  await expect(page.getByRole('alert').filter({ hasText: '请填写名称。' })).toHaveCount(0);
+  const afterUndo = (await field.getAttribute('aria-describedby')) ?? '';
+  expect(afterUndo.split(' ')).toContain(firstTip!);
+  expect(afterUndo.split(' ').some(id => id.endsWith('-error'))).toBe(false);
   const other = page.getByRole('textbox', { name: '其它', exact: true });
-  await expect.poll(async () => (await other.getAttribute('aria-describedby')) ?? '').toContain(secondTip!);
+  await expect(other).toHaveAttribute('aria-describedby', new RegExp(secondTip!));
   await expect(page.getByRole('alert').filter({ hasText: '行上报错' })).toBeVisible();
   expect(((await other.getAttribute('aria-describedby')) ?? '').split(' ')).toContain(secondTip!);
+});
+
+test('a row help links to the controls inside the row without htmlFor or controlId', async ({ page }) => {
+  await mount(page, `shell(<PageBody>
+    <SettingsSection title="管家">
+      <SettingRow label="自动启动" help="有就绪工单时自动启动。">
+        <input type="checkbox" aria-label="自动启动" />
+        <button type="button">执行</button>
+      </SettingRow>
+    </SettingsSection>
+  </PageBody>)`);
+  const tooltipId = await page.locator('[role="tooltip"]').getAttribute('id');
+  expect(tooltipId).toBeTruthy();
+  for (const control of [page.getByRole('checkbox', { name: '自动启动', exact: true }),
+    page.getByRole('button', { name: '执行', exact: true })]) {
+    await expect(control).toHaveAttribute('aria-describedby', new RegExp(tooltipId!));
+  }
 });
 
 test.describe('on a phone', () => {
