@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 /*
@@ -6,6 +6,9 @@ import type { ReactNode } from 'react';
  * label on the left and the control at the right edge, a 「?」 with its explanation, and a folded 高级 section.
  * Styles are in apps/desktop/src/renderer/settings-view.css (.pf-set-*), on the client's theme tokens.
  */
+
+/** The control id a SettingRow gives its control: an Inline control inside the row uses it when it has no id of its own. */
+export const SettingControlId = createContext<string | undefined>(undefined);
 
 /** The centered column a settings page writes in. */
 export function PageBody({ children, className }: { children: ReactNode; className?: string }) {
@@ -47,13 +50,16 @@ export function SettingsSection({ title, help, actions, id, className, children 
 /**
  * A 「?」 trigger and its explanation. A click toggles the explanation, the pointer hovering shows it, and the open
  * state is held here rather than by `:focus`. The trigger sits outside the control's `<label>`, so the control's
- * readable name stays its label; `controlId` links the explanation to the control with aria-describedby.
+ * readable name stays its label; `controlId` links the explanation to the control with aria-describedby, and
+ * `controlRoot` links it to the controls inside that box (SettingRow's control column when no id is given).
  * The explanation is a top-layer popover, placed above the trigger when it fits and below otherwise, and kept inside
  * `.pf-settings-content` so the scrolling content cannot clip it or let it pass the screen edges.
  */
-export function HelpTip({ children, controlId, label, className }: {
+export function HelpTip({ children, controlId, controlRoot, label, className }: {
   children: ReactNode;
   controlId?: string;
+  /** The box whose controls receive the explanation's id when no `controlId` names one control. */
+  controlRoot?: { readonly current: HTMLElement | null };
   /** Accessible name of the trigger; the wording is 「说明：<text>」 when the explanation is a string. */
   label?: string;
   className?: string;
@@ -70,15 +76,23 @@ export function HelpTip({ children, controlId, label, className }: {
   const name = label ?? (text === undefined ? '说明' : `说明：${text}`);
 
   useLayoutEffect(() => {
-    if (!controlId) return;
-    const control = document.getElementById(controlId);
-    if (!control) return;
-    const previous = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
-    if (!previous.includes(id)) control.setAttribute('aria-describedby', [...previous, id].join(' '));
+    const controls = controlId ? [document.getElementById(controlId)].filter((node): node is HTMLElement => node !== null)
+      : controlRoot?.current ? [...controlRoot.current.querySelectorAll<HTMLElement>(
+        'input:not([type="hidden"]), select, textarea, button, a[href], [role="switch"], [role="checkbox"], [role="radio"], [role="combobox"], [role="slider"]')] : [];
+    if (!controls.length) return;
+    const linked: HTMLElement[] = [];
+    for (const control of controls) {
+      const previous = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+      if (previous.includes(id)) continue;
+      control.setAttribute('aria-describedby', [...previous, id].join(' '));
+      linked.push(control);
+    }
     return () => {
-      const next = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(item => item && item !== id);
-      if (next.length) control.setAttribute('aria-describedby', next.join(' '));
-      else control.removeAttribute('aria-describedby');
+      for (const control of linked) {
+        const next = (control.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(item => item && item !== id);
+        if (next.length) control.setAttribute('aria-describedby', next.join(' '));
+        else control.removeAttribute('aria-describedby');
+      }
     };
   });
 
@@ -181,7 +195,8 @@ export function HelpTip({ children, controlId, label, className }: {
       onMouseEnter={() => { setHovered(true); setDismissed(false); }}
       onMouseLeave={() => { setHovered(false); setDismissed(false); }}>
       <button ref={button} type="button" className="pf-set-tip-button" aria-label={name} aria-expanded={visible}
-        aria-controls={id} onClick={toggle}><span className="pf-set-tip-mark" aria-hidden="true">?</span></button>
+        aria-controls={id} onMouseDown={event => event.preventDefault()} onClick={toggle}>
+        <span className="pf-set-tip-mark" aria-hidden="true">?</span></button>
     </span>
     <div ref={popup} id={id} role="tooltip" className="pf-set-tip-bubble" popover="manual"
       onToggle={event => {
@@ -196,7 +211,7 @@ export function HelpTip({ children, controlId, label, className }: {
 /** One row: its label on the left, its control at the right edge, an optional error under the control. */
 export function SettingRow({ label, help, htmlFor, controlId, error, children, className }: {
   label: ReactNode;
-  /** Explanation beside the label; its 「?」 is linked to the control by aria-describedby. */
+  /** Explanation beside the label; its 「?」 is linked to the control (or a row's controls) by aria-describedby. */
   help?: ReactNode;
   /** The control's id: labels it and links `help` to it. */
   htmlFor?: string;
@@ -207,15 +222,20 @@ export function SettingRow({ label, help, htmlFor, controlId, error, children, c
   className?: string;
 }) {
   const hasHelp = help !== undefined && help !== null && help !== false && help !== '';
+  const autoId = useId();
+  const labelFor = htmlFor ?? (controlId ? undefined : autoId);
+  const controlRef = useRef<HTMLDivElement>(null);
   return <div className={className ? `pf-set-row ${className}` : 'pf-set-row'}>
     <div className="pf-set-row-label">
-      {htmlFor ? <label htmlFor={htmlFor}>{label}</label> : <span>{label}</span>}
-      {hasHelp && <HelpTip controlId={controlId ?? htmlFor}>{help}</HelpTip>}
+      {labelFor ? <label htmlFor={labelFor}>{label}</label> : <span>{label}</span>}
+      {hasHelp && <HelpTip controlId={controlId ?? htmlFor} controlRoot={controlId || htmlFor ? undefined : controlRef}>{help}</HelpTip>}
     </div>
-    <div className="pf-set-row-control">
-      {children}
-      {error && <span className="pf-set-row-error" role="alert">{error}</span>}
-    </div>
+    <SettingControlId.Provider value={labelFor}>
+      <div className="pf-set-row-control" ref={controlRef}>
+        {children}
+        {error && <span className="pf-set-row-error" role="alert">{error}</span>}
+      </div>
+    </SettingControlId.Provider>
   </div>;
 }
 
