@@ -29,7 +29,7 @@ if (action === 'list') {
 } else if (action === 'merge' && arg('--match-head-commit') === head) {
   const wi = readFileSync(file, 'utf8');
   const base = git('-C', source, 'rev-parse', 'main');
-  if (!await forge.merge({ ...input, wi, base })) throw Error('Base moved');
+  if (!(await forge.merge({ ...input, wi, base })).commit) throw Error('Base moved');
   if (process.env.SC_MERGE) {
     const socket = connect(process.env.SC_MERGE);
     socket.end(wi);

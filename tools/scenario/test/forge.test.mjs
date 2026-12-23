@@ -21,9 +21,9 @@ test('two local heads race; a moved base must be synced, a recovered merge is di
   }
   const [a, b] = ['W1', 'W2'].map(work);
   await Promise.all([forge.publish(a), forge.publish(b)]);
-  const commit = await forge.merge(a);
+  const { commit } = await forge.merge(a);
   assert.equal(git(repo, 'rev-parse', 'HEAD^2'), a.head);
-  assert.equal(await forge.merge(b), null);
+  assert.deepEqual(await forge.merge(b), { commit: null });
   assert.equal((await localForge(fixture).inspect(a)).merged, commit);
   git(b.repo.dir, 'fetch', '-q', 'origin', 'main');
   git(b.repo.dir, 'merge', '-q', '--no-edit', 'FETCH_HEAD');

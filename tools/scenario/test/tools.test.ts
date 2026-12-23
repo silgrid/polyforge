@@ -36,7 +36,7 @@ test('every tool operation is reachable from the CLI with its own arguments', as
     forge: {
       async inspect() { return {}; },
       async publish({ head }) { calls.push(`publish ${head}`); return 'pr'; },
-      async merge({ head }) { calls.push(`merge ${head}`); return head; },
+      async merge({ head }) { calls.push(`merge ${head}`); return { commit: head }; },
       async record() {}, async clean() {},
     },
   });
