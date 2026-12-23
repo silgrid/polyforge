@@ -8,13 +8,21 @@ test('the review section states its first verdict; a section without one is no r
     ['免审查（2026-12-23，owner）：不用审', 'waived']]) {
     assert.deepEqual(ticketReviewOf(`## 背景\n\nx\n\n## 方案审查\n\n${text}\n\n## 备注\n`), { verdict, text });
   }
-  for (const content of ['## 方案审查\n\n还没写完\n', '## 背景\n\n结论：通过\n']) assert.equal(ticketReviewOf(content), null);
+  for (const content of ['## 方案审查\n\n还没写完\n', '## 方案审查\n\n结论：通过｜改后通过｜退回\n', '## 方案审查\n\n结论：通过不了，要改\n', '## 背景\n\n结论：通过\n']) assert.equal(ticketReviewOf(content), null);
 });
 
 test('writing a review adds the section at the end, then replaces it in place', () => {
   const once = withTicketReview('## 背景\n\nx\n', '结论：退回');
   assert.equal(once, '## 背景\n\nx\n\n## 方案审查\n\n结论：退回\n');
   assert.equal(withTicketReview(once + '\n## 备注\n\ny\n', '结论：通过'), '## 背景\n\nx\n\n## 方案审查\n\n结论：通过\n\n## 备注\n\ny\n');
+});
+
+test('a sample of the section inside a code block is body text: kept, and no review', () => {
+  const body = '## 背景\n\n```\n## 方案审查\n\n结论：通过\n```\n\n这一段不能丢\n\n## 备注\n\ny\n';
+  assert.equal(ticketReviewOf(body), null);
+  const once = withTicketReview(body, '结论：退回');
+  assert.equal(once, body + '\n## 方案审查\n\n结论：退回\n');
+  assert.equal(withTicketReview(once, '结论：改后通过'), body + '\n## 方案审查\n\n结论：改后通过\n');
 });
 
 test('a refused submit says whether the ticket was left as it was or is ready; any other failure does not', () => {
