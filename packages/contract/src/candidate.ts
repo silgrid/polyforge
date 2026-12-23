@@ -2,6 +2,7 @@
 // pf's packages/session/src/harness), read here once for pf, the host service and the page.
 // conformance/tables/candidate-vectors.json pins every reading below, and the Go parse, to the same cases.
 import { trimSpace } from './whitespace.ts';
+import type { HarnessPicks, ModelRef } from './harness-options.ts';
 
 export const piEfforts = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export const claudeEfforts = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -108,6 +109,25 @@ export function readCandidate(s: string, { efforts = 'closed-set', strict = true
     if (!harnessEfforts[harness].includes(effort)) return refuse('effort-not-accepted', harness, effort);
   }
   return { ok: true, harness, model, effort };
+}
+
+/**
+ * One read candidate as a session's picks: its model, split into provider and ID where the harness requires a provider,
+ * and its effort; undefined without a model ID.
+ */
+export function candidatePicksOf({ harness, model, effort }: { harness: CandidateHarness; model: string; effort: string }):
+  { harness: CandidateHarness; requested: { model: ModelRef; effort?: string } } | undefined {
+  const slash = harnessFacts[harness]?.model.requiresProvider ? model.indexOf('/') : -1;
+  const id = model.slice(slash + 1);
+  if (!id) return;
+  return { harness, requested: { model: slash < 0 ? { id } : { provider: model.slice(0, slash), id }, ...(effort ? { effort } : {}) } };
+}
+
+export function candidatePicks(candidate: string): { harness: CandidateHarness; requested: HarnessPicks; model: string } | undefined {
+  const read = readCandidate(candidate, { efforts: 'harness', strict: false });
+  if (!read.ok) return;
+  const picks = candidatePicksOf(read);
+  return picks && { ...picks, model: read.model };
 }
 
 /** The canonical `<harness>:<model>[:<effort>]`. */

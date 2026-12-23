@@ -3,7 +3,7 @@ export { RunView, type RunSnapshot, type RunSettings, type RunSettingsHook, type
 export * from './run-steps.ts';
 export { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 export { RunPane, useButlers, type ButlerRead, type RunPaneFocus } from './RunPane.tsx';
-export { useCards, groupRunCards, type CardsRead, type CardGroups, type WaitingLine, type CardProject } from './cards.ts';
+export { useCards, groupRunCards, type CardsRead, type CardGroups, type WaitingLine, type CardProject, type OpenTicketChat, type TicketChatTarget } from './cards.ts';
 export { PrepDecision, ReleaseDecision } from './PrepReady.tsx';
 export { ButlerHandbook } from './ButlerHandbook.tsx';
 export { SettingsButler } from './SettingsButler.tsx';

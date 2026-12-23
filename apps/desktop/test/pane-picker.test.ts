@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Session } from '@polyforge/contract';
-import { pickerRows, readableTitle } from '@polyforge/ui/session/model';
+import { draftWith, pickerRows, projectWorkspaces, readableTitle } from '@polyforge/ui/session/model';
 
 test('a first message reads as its first sentence without Markdown, links or paths', { timeout: 5_000 }, () => {
   assert.equal(readableTitle('请帮我把 /home/me/project/src/renderer/App.tsx 里的**空状态**改一下。然后跑测试'),
@@ -46,4 +46,22 @@ test('the search matches every word in the title, its readable form, workspace, 
   assert.deepEqual(ids('docs'), ['b']);
   assert.deepEqual(ids('  '), ['a', 'b']);
   assert.deepEqual(ids('登录 claude'), []);
+});
+
+test('a workspace of several projects counts for each of them, one out of use for none', { timeout: 5_000 }, () => {
+  const bound = (path: string, projects: string[], disabled = false) =>
+    ({ path, name: path, bindings: [{ profile: 'default', projects }], ...(disabled && { disabled }) });
+  const all = [bound('/a', ['x', 'y']), bound('/b', ['y']), bound('/c', ['x'], true)];
+  const paths = (profile: string, project: string) => projectWorkspaces(all, { profile, project }).map(item => item.path);
+  assert.deepEqual(paths('default', 'x'), ['/a']);
+  assert.deepEqual(paths('default', 'y'), ['/a', '/b']);
+  assert.deepEqual(paths('other', 'x'), []);
+});
+
+test('text goes a blank line after a draft, and not again when the draft ends with it', { timeout: 5_000 }, () => {
+  assert.equal(draftWith('', '开聊'), '开聊');
+  assert.equal(draftWith('先记下', '开聊'), '先记下\n\n开聊');
+  assert.equal(draftWith('先记下\n', '开聊'), '先记下\n\n开聊');
+  assert.equal(draftWith('先记下\n\n开聊\n', '开聊'), '先记下\n\n开聊\n');
+  assert.equal(draftWith('开聊，再说', '开聊'), '开聊，再说\n\n开聊');
 });

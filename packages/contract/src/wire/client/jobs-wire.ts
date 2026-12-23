@@ -1,8 +1,8 @@
 import { contextUsage, hubNamePattern, isCandidateParts, readCandidate } from '../../index.ts';
-import { cardStatuses, type WorkItemDisplayStatus } from '../../card-status.ts';
+import { cardGroups, cardStatuses, type WorkItemDisplayStatus } from '../../card-status.ts';
 import type {
   CardFailure, JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
-  ListFailure, NoteKind, Output, TaskRow,
+  CardsTruncated, ListFailure, NoteKind, Output, QueueCardFacts, TaskRow,
 } from './contract.ts';
 import { isCount, record } from './wire.ts';
 
@@ -43,6 +43,18 @@ export function listFailure(data: Record<string, unknown>): ListFailure | undefi
   return { reason, ...(words(detail, 200_000) ? { detail } : {}) };
 }
 
+const priorities: readonly unknown[] = ['urgent', 'high', 'normal', 'low'] satisfies QueueCardFacts['priority'][];
+function queueFacts({ priority, createdAt, waitingFor, butlerMade, brief, verdict, approval, noWorkflow }: Record<string, unknown>): QueueCardFacts {
+  const slugs = Array.isArray(waitingFor) ? waitingFor.filter((slug): slug is string => line(slug, 512)) : [];
+  const lines = workBrief(brief);
+  return {
+    ...(priorities.includes(priority) ? { priority: priority as QueueCardFacts['priority'] } : {}), ...(isoTime(createdAt) ? { createdAt } : {}),
+    ...(slugs.length ? { waitingFor: slugs } : {}), ...(butlerMade === true ? { butlerMade } : {}), ...(lines ? { brief: lines } : {}),
+    ...(reviewVerdicts.includes(verdict) ? { verdict: verdict as ReviewVerdict } : {}), ...(approval === true ? { approval } : {}),
+    ...(noWorkflow === true ? { noWorkflow } : {}),
+  };
+}
+
 /** `GET /api/polyforge/cards`: the host's card rows; a malformed card is dropped, never guessed. */
 export function jobList(data: Record<string, unknown>): Output<'jobs'> {
   const rawFailures = Array.isArray(data.failures) ? data.failures : [];
@@ -57,7 +69,7 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
     return { cards: null, error: error ?? '无法读取工单列表。', failures };
   }
   const statuses = new Set<string>(cardStatuses.map(row => row.value));
-  const groups = new Set<string>(cardStatuses.map(row => row.group));
+  const groups = new Set<string>(cardGroups.map(row => row.value));
   const cards = data.cards.flatMap(value => {
     const card = record(value);
     const { key, wi, taskId, profile, workspace, project, slug, goal, status, group, reason, retry, waiting, step, model } = card;
@@ -73,10 +85,14 @@ export function jobList(data: Record<string, unknown>): Output<'jobs'> {
       ...(line(slug, 512) ? { slug } : {}), ...(words(goal, 16_000) ? { goal } : {}),
       ...(words(reason, 2_000) ? { reason } : {}), ...(retry === 'submit' || retry === 'butler' ? { retry: retry as import('../../card-status.ts').CardRetry } : {}), ...(waiting === 'taking' || waiting === 'waiting' ? { waiting: waiting as 'taking' | 'waiting' } : {}),
       ...(line(step) ? { step } : {}), ...(line(model, 256) ? { model } : {}),
-      ...(context ? { context } : {}),
+      ...(context ? { context } : {}), ...queueFacts(card),
     }];
   });
-  return { cards, ...(error ? { error } : {}), failures };
+  const truncated = (Array.isArray(data.truncated) ? data.truncated : []).flatMap((value): CardsTruncated[] => {
+    const { profile, project, status } = record(value);
+    return line(profile) && line(project, 128) && (status === 'draft' || status === 'ready') ? [{ profile, project, status }] : [];
+  });
+  return { cards, ...(error ? { error } : {}), failures, ...(truncated.length ? { truncated } : {}) };
 }
 
 /** pf's states of a task that still runs (internal/polyforge/task/task.go: running; in_progress from older hosts). */

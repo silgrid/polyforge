@@ -60,11 +60,11 @@ test('a ticket butler that is down shows why, whatever its run waits for', () =>
   assert.deepEqual(['starting', 'restarting', 'running'].map(state => deriveCardStatus({ run: facts({ state }) })?.status),
     ['butler_starting', 'butler_starting', 'running']);
 });
-test('returned-to-draft and finished old runs make no card, and the last rows fill from host facts', () => {
-  assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' }), undefined);
+test('a run returned to its draft is a draft, a finished old run makes no card, and the last rows fill from host facts', () => {
+  assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' })?.status, 'draft');
   assert.equal(state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), { claimed: false }), undefined);
   assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: {} }),
-    deriveCardStatus({ aiStatus: 'needs_owner', hasWorkflow: true }), deriveCardStatus({ aiStatus: 'parked' })],
-  [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queued' },
-    { status: 'awaiting_analysis', group: 'waiting' }, { status: 'parked', group: 'waiting' }]);
+    deriveCardStatus({ aiStatus: 'needs_owner' }), deriveCardStatus({ aiStatus: 'parked' })],
+  [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queue' },
+    { status: 'awaiting_analysis', group: 'queue' }, { status: 'parked', group: 'waiting' }]);
 });

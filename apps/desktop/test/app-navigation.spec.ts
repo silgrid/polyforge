@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/list/index.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/kit/model-label.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
@@ -1313,4 +1313,175 @@ test('a desktop window at a phone\'s width keeps the desktop: the tab bar, the t
   await rail(page).getByTitle('Pi 历史', { exact: true }).click();
   await expect(selected(page).getByRole('tablist', { name: '会话标签' })).toBeVisible();
   await expect(page.locator('.shell-station-dot')).toBeHidden();
+});
+
+/** A ticket as its card carries it, and the words its talk opens with. */
+const ticket = { wi: 'wi_636', slug: 'polyforge#636', profile: 'default', project: 'polyforge', workspace: '/fixture/site' };
+const words = '用聊票技能和我聊 polyforge#636：先用三句话说清这张票要做什么，再一起把没定的地方定下来。';
+const chatDialog = (page: Page) => page.getByRole('dialog', { name: '选择会话开聊' });
+
+/** A picture for a review, in the directory TICKET_CHAT_SHOTS names. */
+async function shot(page: Page, name: string) {
+  if (!process.env.TICKET_CHAT_SHOTS) return;
+  if (page.viewportSize()!.width > 1000) await page.setViewportSize({ width: 1280, height: 800 });
+  await page.screenshot({ path: `${process.env.TICKET_CHAT_SHOTS}/${name}-${page.viewportSize()!.width}.png` });
+}
+
+/** Calls the panel's `onChat` the way a card's 「开聊」 does: no card shows that button yet. */
+async function startChat(page: Page, target: Partial<typeof ticket> = {}) {
+  await page.locator('aside[aria-label="运行态"]').evaluate((node, value) => {
+    type Fiber = { memoizedProps?: { onChat?: (ticket: unknown) => void }; return?: Fiber };
+    const key = Object.keys(node).find(name => name.startsWith('__reactFiber$'))!;
+    let fiber: Fiber | undefined = (node as unknown as Record<string, Fiber>)[key];
+    while (fiber && !fiber.memoizedProps?.onChat) fiber = fiber.return;
+    if (!fiber) throw new Error('the panel has no onChat');
+    fiber.memoizedProps!.onChat!(value);
+  }, { ...ticket, ...target });
+  await expect(chatDialog(page)).toBeVisible();
+}
+
+const bind = (path: string, projects: string[], more = {}) =>
+  ({ path, name: path.split('/').at(-1), bindings: projects.length ? [{ profile: 'default', projects }] : [], ...more });
+/** `work` holds the seeded sessions and two projects, `site` one session, `old` is out of use. */
+const chatHost = (more = {}) => ({
+  workspaces: { list: [bind('/fixture/work', ['polyforge', 'tools']), bind('/fixture/site', ['polyforge']), bind('/fixture/other', ['notes']),
+    bind('/fixture/empty', ['fresh']), bind('/fixture/old', ['polyforge'], { disabled: true })] },
+  sessions: [{ id: 'site', name: '站点会话', cwd: '/fixture/site' }, { id: 'other', name: '别的项目', cwd: '/fixture/other' },
+    { id: 'archived', name: '归档的会话', cwd: '/fixture/work' }, { id: 'old', name: '停用的会话', cwd: '/fixture/old' },
+    { id: 'outside', name: '目录外的会话', cwd: '/somewhere' }],
+  archived: ['archived'], ...more,
+});
+
+/** Answers the sessions' options, keeping what was picked; `refuse` turns a pick down. Lists every command sent. */
+async function recordCommands(page: Page, refuse?: string) {
+  const sent: { id: string; type: string; change?: { model?: object; effort?: string } }[] = [];
+  const requested = new Map<string, object>();
+  await page.route(/\/api\/agent\/(?!new$)[^/]+$/, route => {
+    const body = route.request().postDataJSON() as { type: string; change?: object } | null;
+    if (!body) return route.continue();
+    const id = new URL(route.request().url()).pathname.split('/').at(-1)!;
+    sent.push({ id, type: body.type, ...(body.change && { change: body.change }) });
+    if (body.type === 'set_harness_options') {
+      if (refuse) return route.fulfill({ status: 409, json: { error: refuse, accepted: false } });
+      requested.set(id, { ...requested.get(id), ...body.change });
+    }
+    if (!/_harness_options$/.test(body.type)) return route.continue();
+    return route.fulfill({ json: { requested: requested.get(id) ?? {}, runtime: {}, locked: false,
+      catalog: { models: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'high'] }] } } });
+  });
+  return sent;
+}
+
+const picks = (sent: { type: string; change?: object }[]) => sent.filter(item => item.type === 'set_harness_options').map(item => item.change);
+const cursor = (page: Page) => composer(page).evaluate((box: HTMLTextAreaElement) => [box.selectionStart, box.selectionEnd]);
+/** The host's default chain: its first Harness is not installed, its second's model is not connected. */
+const chain = { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' }, antigravity: { state: 'missing' } },
+  settings: { cells: [], tiers: [{ id: 'default', candidates: ['antigravity:gemini', 'pi:gw/gone', 'claude:claude-opus-5-5:high', 'pi:gw/sol'] }],
+    harnessCatalogs: { pi: [{ id: 'sol', name: 'Sol', provider: 'gw' }], claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5' }] } } };
+
+test('a ticket\'s talk offers only its project\'s main sessions, and says why there is none', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: chatHost() })).ok()).toBe(true);
+  await signIn(page);
+  await startChat(page);
+  const titles = chatDialog(page).locator('.pane-session-rows .shell-button strong');
+  await expect(titles).toHaveCount(4);
+  expect((await titles.allTextContents()).sort()).toEqual(['Claude 历史', 'Pi 历史', '未知会话', '站点会话']);
+  await shot(page, 'choice');
+  await page.keyboard.press('Escape');
+  await expect(chatDialog(page)).toHaveCount(0);
+  // The other project of the shared workspace lists the same sessions; none of `site`.
+  await startChat(page, { slug: 'tools#1', project: 'tools' });
+  expect((await titles.allTextContents()).sort()).toEqual(['Claude 历史', 'Pi 历史', '未知会话']);
+  await page.keyboard.press('Escape');
+  await startChat(page, { slug: 'fresh#1', project: 'fresh' });
+  await expect(chatDialog(page).getByText('项目 fresh 的工作空间里还没有会话，可以新建一个。')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await startChat(page, { slug: 'gone#1', project: 'gone' });
+  await expect(chatDialog(page).getByText('项目 gone 还没有绑定到这台主机在用的工作空间，所以没有它的会话。')).toBeVisible();
+});
+
+test('a talk in an existing session goes after its draft, once, the cursor at its end, and nothing is sent', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: chatHost() })).ok()).toBe(true);
+  const sent = await recordCommands(page);
+  await signIn(page);
+  await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
+  await composer(page).fill('还没发的话');
+  // From another page of the shell, twice.
+  await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
+  for (const _ of [1, 2]) {
+    await startChat(page);
+    await chatDialog(page).getByRole('button', { name: /Pi 历史/ }).click();
+    await expect(chatDialog(page)).toHaveCount(0);
+    await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
+    await expect(composer(page)).toHaveValue(`还没发的话\n\n${words}`);
+    await expect(composer(page)).toBeFocused();
+    expect(await cursor(page)).toEqual([words.length + 7, words.length + 7]);
+  }
+  // A session no pane shows yet opens with the words alone.
+  await startChat(page);
+  await chatDialog(page).getByRole('button', { name: /站点会话/ }).click();
+  await expect(selected(page)).toHaveAttribute('data-session', 'site');
+  await expect(composer(page)).toHaveValue(words);
+  await expect(composer(page)).toBeFocused();
+  await shot(page, 'filled');
+  expect(sent.filter(item => item.type === 'prompt' || item.type === 'set_harness_options')).toEqual([]);
+  expect((await trace(page)).filter(item => item.pathname === '/api/agent/new')).toEqual([]);
+});
+
+test('a new talk starts in the card\'s workspace on the first usable candidate of the host\'s default chain', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: chatHost(chain) })).ok()).toBe(true);
+  const sent = await recordCommands(page);
+  await signIn(page);
+  const created: { cwd: string; harness: string }[] = [];
+  page.on('request', item => { if (new URL(item.url()).pathname === '/api/agent/new') created.push(item.postDataJSON()); });
+  await startChat(page);
+  await chatDialog(page).getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(composer(page)).toHaveValue(words);
+  await expect(composer(page)).toBeFocused();
+  expect(await cursor(page)).toEqual([words.length, words.length]);
+  expect(created).toEqual([expect.objectContaining({ cwd: '/fixture/site', harness: 'claude' })]);
+  // The model of the chain's pick, then its Effort; the open pane shows them.
+  await expect.poll(() => picks(sent)).toEqual([{ model: { id: 'claude-opus-5-5' } }, { effort: 'high' }]);
+  await expect(selected(page).getByRole('button', { name: '选择模型', exact: true })).toHaveText(/^(?:Opus 5\.5|claude-opus-5-5)$/);
+  expect(sent.filter(item => item.type === 'prompt')).toEqual([]);
+});
+
+test('a refused model keeps a new talk\'s session and its words; a ticket of an unbound workspace offers the project\'s own', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: chatHost(chain) })).ok()).toBe(true);
+  const sent = await recordCommands(page, '主机的模型目录未报告此模型。');
+  await signIn(page);
+  await startChat(page, { workspace: '/fixture/gone' });
+  await chatDialog(page).getByRole('button', { name: '新建会话', exact: true }).click();
+  const choices = chatDialog(page).getByRole('group', { name: '选择在哪个工作空间开会话' });
+  await expect(choices.getByRole('button')).toHaveText(['work', 'site']);
+  const created = page.waitForRequest(item => new URL(item.url()).pathname === '/api/agent/new');
+  await choices.getByRole('button', { name: 'work', exact: true }).click();
+  expect((await created).postDataJSON()).toMatchObject({ cwd: '/fixture/work', harness: 'claude' });
+  await expect(page.getByText(/没能设置新会话的模型.*主机的模型目录未报告此模型。/)).toBeVisible();
+  await expect(composer(page)).toHaveValue(words);
+  expect(picks(sent)).toHaveLength(1);
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
+  test('a ticket\'s talk closes the panel, then shows the session; every button is a finger\'s target', async ({ page, request }) => {
+    expect((await request.post('/__fixture/reset', { data: chatHost(chain) })).ok()).toBe(true);
+    await recordCommands(page);
+    await signIn(page);
+    for (const button of [/站点会话/, '新建会话'] as const) {
+      await topJobs(page).click();
+      await expect(jobsPanel(page)).toBeVisible();
+      await startChat(page);
+      for (const box of await chatDialog(page).getByRole('button').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect()))) {
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+      await shot(page, 'choice');
+      await chatDialog(page).getByRole('button', { name: button }).click();
+      await expect(jobsPanel(page)).toBeHidden();
+      await expect(composer(page)).toHaveValue(words);
+      await expect(composer(page)).toBeFocused();
+      await shot(page, 'filled');
+    }
+  });
 });

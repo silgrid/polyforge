@@ -12,7 +12,7 @@ import { useInboxRefresh } from './LivePanels.tsx';
 import { readButlers, runAsks, type ButlerRow, type ButlerView } from './butler-client.ts';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import { groupRunCards, type CardsRead, type WaitingLine } from './cards.ts';
+import { groupRunCards, type CardsRead, type OpenTicketChat, type WaitingLine } from './cards.ts';
 import './jobs-pane.css';
 import './run-pane.css';
 
@@ -49,6 +49,8 @@ type Props = {
   focusRequest?: RunPaneFocus;
   onFocusDone?: () => void;
   onOpenWorkItem?: (wi: string) => void;
+  /** 「开聊」 and 「再聊聊」 of a ticket's card. */
+  onChat?: OpenTicketChat;
   onOpenTask?: (task: { id: string; profile: string; project: string; status: string; goal: string }) => void;
   /** The host's connected-model catalogs, which name a step's model. */
   catalogs?: SettingsHarnessCatalogs;

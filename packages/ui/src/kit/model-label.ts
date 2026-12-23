@@ -1,5 +1,5 @@
-import { candidateHarnesses, effortLabel, harnessEfforts, harnessFacts, isCandidateHarness, isEffort } from '@polyforge/contract';
-import type { CatalogModel, ModelRef, Harness } from '@polyforge/contract';
+import { candidateHarnesses, candidatePicks, effortLabel, harnessEfforts, harnessFacts, isCandidateHarness, isEffort } from '@polyforge/contract';
+import type { CatalogModel, HarnessPicks, ModelRef, Harness } from '@polyforge/contract';
 
 /** A model as 设置 shows it: its catalog names, prices and context (a connection's models list, the host's catalogs). */
 export type SettingsModel = {
@@ -103,3 +103,19 @@ export function candidateName(candidate: string, catalogs?: SettingsHarnessCatal
 /** A candidate in one line: 「GLM 5.3 · gmi-sub2 · 思考 高」. */
 export const candidateText = ({ name, connection, effort }: CandidateName) =>
   [name, connection, effort && `思考 ${effortLabel(effort)}`].filter(Boolean).join(' · ');
+
+/**
+ * The first candidate of the host's default chain that can start here: its Harness runs, and Pi and Antigravity list its
+ * model, as the host picks a ticket butler's. Undefined without one.
+ */
+export function firstUsable(chain: readonly string[], blocked: (harness: Harness) => boolean, catalogs: SettingsHarnessCatalogs | undefined):
+  { harness: Harness; requested: HarnessPicks } | undefined {
+  for (const candidate of chain) {
+    const pick = candidatePicks(candidate);
+    const model = pick?.requested.model;
+    if (!pick || !model || blocked(pick.harness)) continue;
+    const listed = pick.harness === 'claude' ? undefined : catalogs?.[pick.harness];
+    if (listed && !listed.some(row => row.id === model.id && (!model.provider || row.provider === model.provider))) continue;
+    return { harness: pick.harness, requested: pick.requested };
+  }
+}

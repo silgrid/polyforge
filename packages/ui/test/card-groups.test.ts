@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { CardRow } from '@polyforge/contract';
-import { groupRunCards } from '../src/execution/cards.ts';
+import { groupRunCards, withoutQueueTab } from '../src/execution/cards.ts';
 import type { ButlerPending, ButlerRow } from '../src/execution/butler-client.ts';
 
 const card = (key: string, over: Partial<CardRow> = {}): CardRow => ({
@@ -33,4 +33,11 @@ test('the three groups keep waiting, running and queued rows apart', () => {
     card('wi:default:wi_q', { wi: 'wi_q', group: 'queued', status: 'queued', waiting: 'taking' }),
   ], []);
   assert.deepEqual([groups.waiting.length, groups.running.length, groups.queued.length], [1, 1, 1]);
+});
+
+test('without the 队列 tab the panel keeps the cards it had', () => {
+  const queue = (status: CardRow['status'], over: Partial<CardRow> = {}) => card(status, { group: 'queue', status, ...over });
+  const { cards } = withoutQueueTab({ failures: [], cards: [card('run'), queue('start_failed'), queue('queued'), queue('ready'), queue('awaiting_analysis'),
+    queue('draft'), queue('awaiting_analysis', { key: 'unbound', noWorkflow: true })] });
+  assert.deepEqual(cards?.map(row => [row.key, row.group]), [['run', 'running'], ['start_failed', 'waiting'], ['queued', 'queued'], ['awaiting_analysis', 'waiting']]);
 });

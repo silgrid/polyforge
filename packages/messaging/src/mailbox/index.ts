@@ -685,7 +685,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     if (toButlerBox) {
       target = butlerRoute(target, workItem, butlerTicketOf(actor.address));
       if (target === OwnerLocalAddress && actor.source === 'user') {
-        throw new PfError('CORE-409', workItem === undefined ? '没写是哪张票，请在会话里问' : '这张票没在跑，请在会话里问');
+        throw new PfError('CORE-409', workItem === undefined ? '没写是哪张票，请在会话里问' : '这张票没在跑，请用「开聊」');
       }
     }
     const scope = input.scope ?? (original?.hub !== undefined && original.project !== undefined

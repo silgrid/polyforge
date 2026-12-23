@@ -13,14 +13,14 @@ import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from '@polyforge/ui/kit/components';
 import { ListEnd, usePagedRead } from '@polyforge/ui/kit/components';
 import { FailureReason } from '@polyforge/ui/kit/components';
-import { readIndex, ScopePicker, ScopeState, useScope } from '@polyforge/ui/kit/components';
+import { ScopePicker, ScopeState, useScope, useSessionOpening } from '@polyforge/ui/kit/components';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from '@polyforge/ui/kit/components';
 import { BackIcon, CloseIcon, NextIcon } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import type { DataScope, Scope, ScopeOption } from '@polyforge/ui/kit/components';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import type { LaneEntry, ProjectSettings, Workspace } from '@polyforge/contract';
+import type { LaneEntry, ProjectSettings } from '@polyforge/contract';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, WorkStatus } from './labels.tsx';
 import { api, request } from './WorkItemParts.tsx';
 import { connectionLost, HostError, writeRefused } from '@polyforge/ui/kit/browser';
@@ -219,49 +219,6 @@ function rowMeta(row: WorkRow, task: boolean) {
     return [row.project, row.profile, elapsed !== undefined ? formatDuration(elapsed) : undefined];
   }
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
-}
-
-/**
- * 「在会话里建」 and 「在会话里聊」: `start` opens the session, `notes` says why none opened or offers the workspaces.
- * `draft`: the session's first words as they stand when it opens, a workspace picked later included.
- */
-function useSessionOpening(open: Props['onFileInSession'], label: string, draft: string) {
-  const closed = useClosed();
-  const words = useRef(draft);
-  words.current = draft;
-  /** The start being answered; a reset leaves an earlier one unanswered. */
-  const asked = useRef(0);
-  const [state, setState] = useState<{ reading?: true; choices?: Workspace[]; project?: string; note?: string }>({});
-  const openAt = (path: string) => { setState({}); open?.(path, words.current); };
-  /**
-   * The workspaces of this host that map the AIHub·项目, read now (a binding may have changed since the page read them):
-   * none says so and opens nothing, one opens at once, several are offered.
-   */
-  async function start(profile: string, project: string) {
-    const ask = ++asked.current;
-    const gone = () => closed.current || ask !== asked.current;
-    setState({ reading: true });
-    let found: Workspace[];
-    try {
-      found = (await readIndex(new AbortController().signal)).workspaces
-        .filter(row => row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
-    } catch (error) {
-      if (!gone()) setState({ note: `无法读取这台主机的工作空间：${errorText(error)}` });
-      return;
-    }
-    if (gone()) return;
-    if (!found.length) setState({ note: `项目 ${project} 还没有绑定到这台主机的工作空间，请先在「设置 › 工作空间」里绑定，再${label}。` });
-    else if (found.length === 1) openAt(found[0].path);
-    else setState({ choices: found, project });
-  }
-  const notes = <>
-    {state.note && <p className="work-create-chat-note" role="alert">{state.note}</p>}
-    {state.choices && <div className="work-create-chat-choices" role="group" aria-label="选择在哪个工作空间开会话">
-      <p>项目 {state.project} 绑定在这台主机的多个工作空间，选一个开会话：</p>
-      {state.choices.map(row => <Button key={row.path} size="small" title={row.path} onClick={() => openAt(row.path)}>{row.name}</Button>)}
-    </div>}
-  </>;
-  return { start, notes, reading: Boolean(state.reading), reset: () => { asked.current++; setState({}); } };
 }
 
 function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, catalogs, runView, decide, onFileInSession }: {
