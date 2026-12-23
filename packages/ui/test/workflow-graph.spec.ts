@@ -24,7 +24,7 @@ const boxStyle = (locator: import('@playwright/test').Locator) => locator.evalua
   return { fill: style.fill, stroke: style.stroke };
 });
 
-test('a step card shows its state, reworks, duration and actual model instead of the model chain', async ({ page }, info) => {
+test('a step card shows its state, reworks, duration and actual model', async ({ page }, info) => {
   await render(page, `
     root.render(<LaneGraph steps={[
       { id: 'build', run: 'session', brief: 'b.md' },
@@ -38,8 +38,7 @@ test('a step card shows its state, reworks, duration and actual model instead of
       { state: 'done', durationMs: 45000, model: 'Haiku 4.5' },
       { state: 'pending', model: '不应出现的模型' },
       { state: 'skipped' },
-    ]}
-    models={{ host: ['pi:polyforge-demo/gpt-6', 'claude:default:high'] }} />);
+    ]} />);
   `);
   const graph = page.getByRole('img', { name: '主路径与返工' });
   const nodes = graph.locator('.wf-graph-node');
@@ -58,10 +57,6 @@ test('a step card shows its state, reworks, duration and actual model instead of
   await expect(extra.locator('.wf-graph-status')).toHaveCount(0);
   await expect(extra).not.toHaveAttribute('data-state', /.+/);
   await expect(extra).toContainText('会话');
-  // The model chain captions from workflow models are not shown when status is provided.
-  await expect(graph).not.toContainText('Pi · gpt-6');
-  await expect(graph).not.toContainText('Claude Code · default · 思考 高');
-  expect(await graph.locator('title').allTextContents()).not.toContain('pi:polyforge-demo/gpt-6');
   // Every card is as tall as the tallest one, and every line stays inside its box.
   const heights = await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')));
   expect(new Set(heights).size).toBe(1);
@@ -126,24 +121,23 @@ test('a running step and a selected step use different highlights', async ({ pag
   await expect(nodes.nth(0)).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('without status the graph renders the existing captions and geometry', async ({ page }) => {
+test('without status the graph renders each step run type and budget and its geometry', async ({ page }) => {
   await render(page, `root.render(<LaneGraph steps={[
-      { id: 'build', run: 'session', brief: 'b.md' },
+      { id: 'build', run: 'session', brief: 'b.md', budget: '30m' },
       { id: 'review', run: 'session', brief: 'r.md', back: ['build'] },
-    ]} selected={0} onSelect={() => {}}
-    models={{ host: ['pi:polyforge-demo/gpt-6', 'claude:default:high'] }} />);`);
+    ]} selected={0} onSelect={() => {}} />);`);
   const graph = page.getByRole('img', { name: '主路径与返工' });
   await expect(graph.locator('[data-state]')).toHaveCount(0);
   await expect(graph.locator('.wf-graph-status')).toHaveCount(0);
   const build = graph.locator('.wf-graph-node').nth(0);
   const lines = build.locator('text[font-size="10"]');
-  await expect(lines).toHaveCount(2);
+  await expect(lines).toHaveCount(1);
   expect(await lines.evaluateAll(all => all.map(line => [...line.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join(''))))
-    .toEqual(['Pi · gpt-6', 'Claude Code · default · 思考 高']);
-  await expect(build.locator('text[font-size="10"] title').first()).toHaveText('pi:polyforge-demo/gpt-6');
+    .toEqual(['会话 · 30m']);
+  await expect(build.locator('text[font-size="10"] title')).toHaveCount(0);
   const heights = await graph.locator('.wf-graph-box').evaluateAll(all => all.map(rect => rect.getAttribute('height')));
-  expect(heights).toEqual(['60', '60']);
-  await expect(graph).toHaveAttribute('height', '99');
+  expect(heights).toEqual(['46', '46']);
+  await expect(graph).toHaveAttribute('height', '85');
   await expect(build).toHaveAttribute('aria-pressed', 'true');
   expect(await boxStyle(build.locator('.wf-graph-box'))).toEqual({ fill: 'rgb(232, 241, 255)', stroke: 'rgb(39, 91, 182)' });
 });

@@ -17,7 +17,5 @@
 .wf-page .wf-steps th.wf-step-short, .wf-page .wf-steps td.wf-step-short { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
 .wf-page .wf-steps th.wf-step-short code, .wf-page .wf-steps td.wf-step-short code { white-space: nowrap; word-break: keep-all; }
 .wf-page .wf-steps th.wf-step-wide, .wf-page .wf-steps td.wf-step-wide { min-width: 12em; overflow-wrap: anywhere; }
-.wf-page .wf-model-cell { display: grid; gap: 2px; justify-items: start; }
-.wf-page .wf-model-cell small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.wf-page .wf-project-override { padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; white-space: nowrap; }
+.wf-page .wf-project-link { align-self: start; padding: 0; border: 0; background: none; color: var(--blue); font: inherit; font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; white-space: nowrap; }
 .wf-page .wf-project-choices { display: grid; gap: 6px; }

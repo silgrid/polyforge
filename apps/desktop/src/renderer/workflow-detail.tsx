@@ -1,65 +1,14 @@
-import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useState } from 'react';
 import { errorText, type LaneClient, type LaneCopySummary, type LaneEntry, type LaneHeader, type LaneRead, type LaneStep } from '@polyforge/contract';
-import { LaneGraph, harnessModelText, isBuiltin, laneBody, runText, shortHash, stepModel, versionText, type WorkflowModels } from '@polyforge/ui';
+import { LaneGraph, isBuiltin, laneBody, runText, shortHash, versionText } from '@polyforge/ui';
 import { Button, Dialog, ErrorDetail, SafeSessionMarkdown } from '@polyforge/ui/kit/components';
-import { readProjectSettings } from '@polyforge/ui/hub';
-import { hostJson } from '@polyforge/ui/kit/browser';
 import { WorkflowHistory } from './workflow-history.tsx';
 import type { WorkflowEditorPlace } from './workflow-editor.tsx';
-import { configModels, projectHub } from './workflow-models.ts';
 export type DetailState = { loading: boolean; read?: LaneRead; error?: string };
 export function entryVersion(entry: Pick<LaneEntry, 'versionLabel' | 'hash'>) {
   const label = entry.versionLabel || (entry.hash
     ? `sha256:${shortHash(entry.hash)}` : '');
   return versionText(label);
-}
-/** Reads this host's real model configuration for the selected workspace and project; unknown is not invented. */
-export function useWorkflowModels(workspace: string | undefined, project: string, lane: string | undefined, revision = 0): WorkflowModels | undefined {
-  const [source, setSource] = useState<{ config?: Record<string, unknown>; answer?: unknown; error?: string }>();
-  useEffect(() => {
-    if (!workspace) { setSource(undefined); return; }
-    const controller = new AbortController(); setSource(undefined);
-    void (async () => {
-      let config: Record<string, unknown> | undefined;
-      try {
-        const row = await hostJson('/api/settings', { signal: controller.signal });
-        if (controller.signal.aborted) return;
-        const value = (row as { config?: unknown }).config;
-        if (!value || typeof value !== 'object') { setSource({ error: '主机未返回模型配置' }); return; }
-        config = value as Record<string, unknown>;
-        const hub = projectHub(config, workspace, project);
-        if (!hub) { setSource({ config }); return; }
-        const answer = await readProjectSettings(hub, project, controller.signal);
-        if (!controller.signal.aborted) setSource({ config, answer });
-      } catch (error) {
-        if (!controller.signal.aborted) setSource({ ...(config ? { config } : {}), error: errorText(error) });
-      }
-    })();
-    return () => controller.abort();
-  }, [workspace, project, revision]);
-  return useMemo(() => {
-    if (!workspace || !source) return undefined;
-    if (!source.config) return { host: [], error: source.error ?? '主机未返回模型配置' };
-    if (source.error) return { host: configModels(source.config, undefined, workspace, project).host, error: source.error };
-    return configModels(source.config, source.answer, workspace, project, lane);
-  }, [source, workspace, project, lane]);
-}
-/** A chain by short names, in order; each full candidate is in its title. */
-const chain = (models: readonly string[]) => models.map((candidate, index) =>
-  <Fragment key={candidate}>{index > 0 && ' → '}<span title={candidate}>{harnessModelText(candidate)}</span></Fragment>);
-function ModelCell({ step, models, onProjectOverride }: { step: LaneStep; models?: WorkflowModels; onProjectOverride?: () => void }) {
-  const found = stepModel(step, models);
-  if (found.kind === 'tool') return <>工具步骤不调用模型</>;
-  const host = models?.host ?? [];
-  const own = models && !models.error ? models.steps?.[step.id] ?? models.project : undefined;
-  const source = models?.steps?.[step.id]?.length ? '步骤设置' : models?.project?.length ? '项目默认' : undefined;
-  const text = !models ? '未知（模型配置读取中）' : models.error ? `未知（${models.error}）`
-    : host.length ? <>主机默认：{chain(host)}</> : '未配置：去项目设置或主机默认回退链';
-  return <div className="wf-model-cell">
-    <span>{text}</span>
-    {own?.length ? <small>项目覆盖：{chain(own)}（{source}）</small> : null}
-    {onProjectOverride && <button type="button" className="wf-project-override" aria-label={`步骤 ${step.id} 的项目覆盖 ›`} onClick={onProjectOverride}>项目覆盖 ›</button>}
-  </div>;
 }
 function owesText(step: LaneStep) {
   if (!step.owes?.length) return '—'; return step.owes.map(item => typeof item === 'string' ? item
@@ -76,9 +25,9 @@ function Props({ header }: { header: LaneHeader }) {
   ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
 /** One installed workflow's read-only detail; actions are handed to the page (none on a phone/narrow page). */
-export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
+export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
   onBack, onRetry, onReloadList, onAnalyze, onEdit, onClone, onUpdate, onDelete, onProjectOverride }: {
-  entry: LaneEntry; detail: DetailState; models?: WorkflowModels; readOnly: boolean; canAnalyze: boolean; showBack: boolean;
+  entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; showBack: boolean;
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
@@ -125,7 +74,7 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
         <p className="wf-summary">{header.summary}</p>
         <section className="wf-dag" aria-label={`${entry.name} 步骤图`}>
           <h2>执行流程 <small>实线 → 执行，虚线 ↶ 返工</small></h2>
-          <LaneGraph steps={header.steps} models={models}/>
+          <LaneGraph steps={header.steps}/>
         </section>
         {detail.error && <div className="wf-detail-error" role="alert"><ErrorDetail>{detail.error}</ErrorDetail></div>}
         <Props header={header}/>
@@ -134,18 +83,18 @@ export function WorkflowDetail({ entry, detail, models, readOnly, canAnalyze, sh
           <div className="wf-table-wrap" role="region" aria-label="步骤表" tabIndex={0}>
             <table className="wf-steps">
               <thead><tr><th scope="col" className="wf-step-short">#</th><th scope="col" className="wf-step-short">编号</th><th scope="col" className="wf-step-short">执行类型</th><th scope="col" className="wf-step-short">时限</th>
-                <th scope="col" className="wf-step-short">返工到</th><th scope="col" className="wf-step-wide">本机模型链</th><th scope="col" className="wf-step-wide">交付要求</th></tr></thead>
+                <th scope="col" className="wf-step-short">返工到</th><th scope="col" className="wf-step-wide">交付要求</th></tr></thead>
               <tbody>{header.steps.map((step, index) => <tr key={`${index}-${step.id}`}>
                 <td className="wf-step-short">{index + 1}</td><td className="wf-step-short"><code>{step.id}</code></td>
                 <td className="wf-step-short">{runText[step.run]}{step.run === 'tool:sync' && step.brief ? ' · 冲突时开会话' : ''}</td>
                 <td className="wf-step-short">{step.budget || '主机默认'}</td>
                 <td className="wf-step-short">{step.back?.join('、') || '—'}</td>
-                <td className="wf-step-wide"><ModelCell step={step} models={models} onProjectOverride={onProjectOverride} /></td>
                 <td className="wf-step-wide">{owesText(step)}</td>
               </tr>)}</tbody>
             </table>
           </div>
         </section>
+        {onProjectOverride && <button type="button" className="wf-project-link" onClick={onProjectOverride}>在项目设置里选模型 ›</button>}
         <section aria-label="工作流说明">
           <details className="wf-brief">
             <summary>正文</summary>

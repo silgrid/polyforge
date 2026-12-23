@@ -1,5 +1,4 @@
 import { errorText, HttpError, type LaneEntry, type LaneFiles, type LaneHeader, type LaneStep } from '@polyforge/contract';
-import type { WorkflowModels } from './types.ts';
 export const RUNS: readonly LaneStep['run'][] = ['session', 'tool:sync', 'tool:publish', 'tool:merge'];
 export function versionText(value: string | undefined) {
   if (!value) return '版本未知'; return /^\d+$/.test(value) ? `v${value}` : value;
@@ -62,17 +61,6 @@ export const isBuiltin = (entry: Pick<LaneEntry, 'builtin' | 'readonly' | 'sourc
   entry.builtin === true || entry.readonly === true || (entry.builtin === undefined && entry.source === 'factory');
 export const runText: Record<LaneStep['run'], string> = { session: '会话', 'tool:sync': '工具 · 同步', 'tool:publish': '工具 · 发布', 'tool:merge': '工具 · 合入' };
 export const stepUsesSession = (step: LaneStep) => step.run === 'session' || (step.run === 'tool:sync' && !!step.brief);
-export type StepModel = { kind: 'tool' } | { kind: 'unset' } | { kind: 'unknown'; text: string } | { kind: 'models'; source: string; models: readonly string[] };
-export function stepModel(step: LaneStep, models?: WorkflowModels): StepModel {
-  if (!stepUsesSession(step)) return { kind: 'tool' };
-  if (!models) return { kind: 'unknown', text: '模型链未知（未提供模型配置）' };
-  if (models.error) return { kind: 'unknown', text: `未知（${models.error}）` };
-  const own = models.steps?.[step.id];
-  if (own?.length) return { kind: 'models', source: '步骤设置', models: own };
-  if (models.project?.length) return { kind: 'models', source: '项目默认', models: models.project };
-  if (models.host.length) return { kind: 'models', source: '主机默认', models: models.host };
-  return { kind: 'unset' };
-}
 export type ContentDiff = { name?: string; summary?: string; header: LaneHeader; body?: string; files: LaneFiles };
 const text = (value: unknown) => value === undefined ? '未设置' : typeof value === 'string' ? value : JSON.stringify(value);
 function lineDiff(label: string, before: string, after: string) {
