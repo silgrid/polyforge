@@ -285,9 +285,9 @@ came back on the spot or at a later claim.
 
 ## Adopting an exported capsule chain (`--adopt-capsule`)
 
-The v0.2 → v0.3 import (built-in AIHub mode) brings an unfinished work item's
-capsule chain as a bundle (`capsules/<slug>/chain.bundle` under the import
-directory; its `RESUME.md` names it). It continues as a NEW registration ticket:
+`--adopt-capsule` takes an exported capsule chain — a `git bundle create --all`
+of an unfinished work item's hub repo (`refs/heads/main`, `refs/pf-task/*`,
+`refs/pf-wip/*`) — and continues it as a NEW registration ticket:
 
 ```
 pf submit <new-id> --adopt-capsule <path>/chain.bundle
@@ -312,8 +312,8 @@ pf submit <new-id> --adopt-capsule <path>/chain.bundle
 - `DAEMON-409` `ADOPT_LANE_UNFIT` (the installed lane cannot continue the
   chain: missing, a recorded step it lacks, another workflow contract) or
   `DAEMON-400` (not a capsule bundle): nothing changed — keep the ticket a
-  registration ticket and tell the owner it cannot resume here; the import's
-  reference markdown stays its record.
+  registration ticket and tell the owner it cannot resume here; nothing is
+  staged.
 - `DAEMON-409` `ADOPT_LANE_MISMATCH` at the claim: the ticket was re-bound to
   another lane after the staging; the ticket is parked and nothing reached
   AIHub — tell the owner; never re-bind a ticket you adopt into.
