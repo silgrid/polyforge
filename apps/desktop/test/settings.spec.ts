@@ -30,7 +30,6 @@ let station: SettingsStation;
 let rejectReads: boolean;
 const currentBundle = { id: '00000000-0000-4000-8000-000000000006', version: '0.3.0-dev.6' };
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const category = (page: Page, name: string) => settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name, exact: true });
 const harnessPanel = (page: Page) => settings(page).getByRole('region', { name: 'Harness 设置', exact: true });
 const configPath = () => join(station.configDir, 'config.toml');
 const hostFile = () => readFileSync(configPath(), 'utf8');
@@ -381,15 +380,17 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
       // Claude Code is installed: its login stays mounted, hidden, off the Harness page (SettingsModels claudePanel).
       await expect(settings(page).getByText('正在读取', { exact: false }).filter({ visible: true })).toHaveCount(0);
       await expectFits(page, `${width}x${height} ${name}`);
-      // Every page in the Harness page's style (owner, dev.19): no rule under its title, a list column 240px wide (dev.23);
-      // 界面's and 主机's pages beside their list (dev.29's layout again, dev.31).
+      // Every page keeps the Harness page's title treatment; the desktop is two columns: a 220px menu and the page,
+      // with no in-page second list.
       expect(await settings(page).evaluate(dialog => {
-        const shown = dialog.querySelector<HTMLElement>('.pf-settings-content > .pf-settings-general')
-          ?? [...dialog.querySelectorAll<HTMLElement>('.pf-settings-content > section')].find(section => !section.hidden);
+        const shown = [...dialog.querySelectorAll<HTMLElement>('.pf-settings-content > section')].find(section => !section.hidden);
         const head = shown?.querySelector(':scope > .pf-settings-page-head');
-        const list = shown?.querySelector('.pf-settings-split')?.firstElementChild;
-        return { rule: head ? getComputedStyle(head).borderBottomStyle : 'none', list: list ? Math.round(list.getBoundingClientRect().width) : 240 };
-      }), `${width}x${height} ${name}`).toEqual({ rule: 'none', list: 240 });
+        const menu = dialog.querySelector<HTMLElement>('.pf-settings-categories');
+        const content = dialog.querySelector<HTMLElement>('.pf-settings-content');
+        return { rule: head ? getComputedStyle(head).borderBottomStyle : 'none',
+          menu: menu ? Math.round(menu.getBoundingClientRect().width) : 0,
+          columns: content?.querySelectorAll('.pf-settings-split, .pf-settings-general').length ?? 0 };
+      }), `${width}x${height} ${name}`).toEqual({ rule: 'none', menu: 220, columns: 0 });
     }
     await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   }
