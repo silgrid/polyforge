@@ -1003,8 +1003,9 @@ a concrete session (`session:<id>`), the butler of a ticket (`butler` or
 `owner`; `pf agent list` shows each ticket member's fixed address. Mail to `butler` that names a running ticket goes to that ticket's butler and
 waits there while it is not up yet. Anything else a session or a step sends to
 that address — no ticket named, the ticket not running, or a ticket butler
-writing itself — goes to the owner's local messages. A person writing to a ticket
-that is not running gets 「这张票没在跑，请在会话里问」 and nothing is sent. A step sends
+writing itself — goes to the owner's local messages. A person's letter that names
+no running ticket is not sent: the refusal says to ask in a session
+(「这张票没在跑，请在会话里问」). A step sends
 from its fixed member address to agents of its project or to `butler`, and reads
 only its own mailbox. Ordinary mail between
 ticket members carries no round stamp: it is delivered across session replacement

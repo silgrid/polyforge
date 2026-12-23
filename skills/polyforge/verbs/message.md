@@ -74,9 +74,9 @@ keep it stopped. A step agent cannot call it. Mail to `butler` that names a
 running ticket goes to its ticket butler and waits while that one is not up yet;
 a ticket butler reads and acknowledges only its own ticket's mail. What else a
 session or step sends there (no ticket named, the ticket not running, or a
-ticket butler writing itself) goes to the owner's local messages. A person
-writing to a ticket that is not running gets 「这张票没在跑，请在会话里问」 and
-nothing is sent; a letter to an ended ticket butler's fixed address is answered
+ticket butler writing itself) goes to the owner's local messages. A person's
+letter that names no running ticket is not sent: the refusal says to ask in a
+session (「这张票没在跑，请在会话里问」). A letter to an ended ticket butler's fixed address is answered
 「票已结束」. A replaced ticket butler session's undelivered mail is re-resolved by
 ticket state and ticket ownership. `pf agent list --role butler` lists the
 ticket butlers.
