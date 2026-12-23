@@ -112,7 +112,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 - **凭据与本机环境不在 kit 里**：私钥与公钥路径、VM 地址与发布账号及其密钥、镜像目录、发布数据目录、状态目录、scratch、两个 origin 都在仓库外的发布配置里（见「发布配置」）。
 - **私钥**：只有这些读者，都只经 stdin 或管道：`sign_native`（交给 `native-envelope.mjs sign`）、`sign_channel`（交给 stage.mjs）、安全门 1 的 `scan_with_key`、secret-scan 的 `grep -F` 模式（进程替换，不落盘、不打印）。不进 argv、环境、副本或日志；xtrace 打开时拒绝。
 - **不同号覆盖**：preflight 要求新版本严格新于频道（镜像目录）的全部上线系列；分发频道由 pf-channel 保证（不可变文件 link(2) 放入、ledger 不可覆盖）。
-- **在用容器**：只清理本次运行前缀 `pf286-<version_tag>-` 的资源（`cleanup_prefix` 拒绝其他前缀）；buildx 只用本次自己建、自己删的 builder。docker-restore 用 StartedAt 证明基线里在跑的容器没有被重启。
+- **在用容器**：只清理本次运行前缀 `pf286-<version_tag>-` 的资源（`cleanup_prefix` 拒绝其他前缀）；buildx 只用本次自己建、自己删的 builder。docker-restore 用 StartedAt 证明基线里在跑的容器没有被重启（`buildx_buildkit_*` 构建器容器除外：Docker 在构建时会重启它们，其余容器照常核对）。
 - **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在 publish-vm 之前，失败即停；handoff 会写明频道没动。
 - **测试不用正式密钥**：host-smoke 的 SSH 密钥是本次生成、结束即删的；演练用一次性签名密钥；dev 私钥不签任何测试包或坏包。
 - **测试不接管道**：每项输出都写进独立日志，只看退出码。重任务都在 `flock /tmp/pf286-release-heavy.lock` 下跑，整次发布还持有 `/tmp/pf286-dev-release.lock`。
@@ -311,7 +311,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 - `native-envelope.mjs`：原生主机信封的签名与验签（`sign` 的私钥只从 stdin 读；`verify` 核对 key id、频道、版本、平台、`minClient`，再用 `readNativeRelease` 比对整包摘要与 `.release.json`）。package 与 bundle-check 调它，`common.sh` 的 `live_native` 用它验镜像目录里线上的原生 tar。
 - `lib/run-desktop-smoke.sh`：Electron 冒烟 test:desktop（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/desktop`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）；缺 `node_modules/electron/dist/electron` 时说明缺的文件并失败。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
-- `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/channel/`（含 `dev-channel-test.sh`）和 `envelope.test.mjs`。要 `jq`、`caddy`（2.10）、`rsync`、`zstd` 在 PATH 上。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
+- `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/channel/`（含 `dev-channel-test.sh`）和 `envelope.test.mjs`。要 `jq`、`caddy`（2.10）、`rsync`、`zstd` 在 PATH 上。`test/docker-restore-test.sh` 单独用假 docker 核对 docker-restore 的六种基线情况。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
 - `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、restore-from-mirror.sh（dev.31：从镜像目录重建新 VM 的频道）、files/ 里的 pf-channel、pf-channel-ssh、pf-vm-selfcheck 与 pf-vm-check.{service.tmpl,timer}（dev.31：VM 每日自检）、remote-restore.sh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`，lib/root-ssh.sh：root 的 ssh 只信钉住的主机公钥），见 `vm/PROVISION.md`。
 - 制品存档不在本目录，在频道任务目录的 `artifacts/`：`node/<版本>/<平台>/`（runtime.json 钉住的 Node）、`android/<版本>/`（该版本要发的 APK 与 `android.json`）。
 - 某个版本要随发布带上 Android APK（client、full 与 dev-publish 会发；dev-publish 的 stage 自动调用）：发布前执行 `lib/android-pin.sh <APK> <版本> <交付方给的 sha256> <构建它的 V/android 目录>`。**第 4 个参数必须给**：client/full 的 preflight 要求 `android.json` 有 `sourceSha256` 且 `android-src.tar.gz` 在（android-smoke 用它重建核对并构建 x86_64 冒烟包）；同一 APK 与同一源码快照重复 pin 时保留已有存档，便于 `--resume stage` 重入。它从 APK 本身读 versionCode、versionName、minSdk、native-code（只收 arm64-v8a）和签名证书，并从第 4 个参数的 `app/build.gradle.kts` 读唯一一行 `val minHost = "<版本>"`（APK 配对所需的最低主机 Bundle，写成 `android.json` 与 android 信封的 `minHost`，主页据此显示「主机需 … 或更新」；读不出就拒绝），把 APK 复制成 `artifacts/android/<版本>/polyforge-android-<版本>+<versionCode>-arm64.apk` 并写 `android.json`。stage 每次都核对 sha256 和大小，再作为本次频道的 android 条目发布（频道版本 = 发布版本）。存档按版本分目录，下一个版本不会重复发同一个 APK。
