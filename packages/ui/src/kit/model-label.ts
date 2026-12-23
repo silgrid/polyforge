@@ -103,9 +103,3 @@ export function candidateName(candidate: string, catalogs?: SettingsHarnessCatal
 /** A candidate in one line: 「GLM 5.3 · gmi-sub2 · 思考 高」. */
 export const candidateText = ({ name, connection, effort }: CandidateName) =>
   [name, connection, effort && `思考 ${effortLabel(effort)}`].filter(Boolean).join(' · ');
-
-/** A candidate led by its harness, for the 工作流 page's chains: 「Pi · gpt-6.3-astra」「Claude Code · opus · 思考 高」. */
-export function harnessModelText(candidate: string) {
-  const harness = candidate.slice(0, candidate.indexOf(':')), { name, effort } = candidateName(candidate);
-  return [isCandidateHarness(harness) ? harnessFacts[harness].displayName : harness, name, effort && `思考 ${effortLabel(effort)}`].filter(Boolean).join(' · ');
-}

@@ -8,7 +8,7 @@ import type { ComposerState } from '@polyforge/ui/session/pane';
 import { pageLanes } from '../lanes.ts';
 import { LaneAnalysisDialog } from '../workflow-analysis.tsx';
 import { improvementPrompt, type Suggestion } from '../lane-analysis-client.ts';
-import { WorkflowDetail, entryVersion, useWorkflowModels, type DetailState } from '../workflow-detail.tsx';
+import { WorkflowDetail, entryVersion, type DetailState } from '../workflow-detail.tsx';
 import { WorkflowInstallDialog } from '../workflow-install.tsx';
 import '../workflow-view.css';
 const copyKindText: Record<LaneCopySummary['kind'], string> = { new: '新建', edit: '编辑副本', clone: '克隆' };
@@ -45,7 +45,6 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
   const loadedKey = useRef(''); const copiesKey = useRef('');
   const places = workspace ? scope.options.flatMap(item => item.project ? [{ workspace, project: item.project, profile: item.profile }] : []) : [];
   places.sort((a, b) => Number(b.project === project) - Number(a.project === project)); const selectedEntry = list.entries.find(entry => entry.name === selectedName);
-  const models = useWorkflowModels(workspace || undefined, project, selectedName, revision ?? 0);
   const projectChoices = scope.options.flatMap(item => item.project ? [{ cell: item.profile, project: item.project, label: item.label }] : []);
   function openProjectOverride() {
     if (!onOpenProjectSettings || !projectChoices.length) return;
@@ -269,9 +268,9 @@ export function WorkflowPage({ initialWorkspace, revision, blocked, ensureSessio
                 </section>
                 {!readOnly && <div className="wf-list-foot"><Button onClick={() => setInstallOpen(true)}>内置工作流…</Button></div>}
               </nav>
-              {selectedEntry ? <WorkflowDetail entry={selectedEntry} detail={detail} models={models} readOnly={readOnly}
+              {selectedEntry ? <WorkflowDetail entry={selectedEntry} detail={detail} readOnly={readOnly}
                 canAnalyze={places.length > 0} showBack={readOnly} client={client} copies={copies.items}
-                onProjectOverride={onOpenProjectSettings ? openProjectOverride : undefined}
+                onProjectOverride={onOpenProjectSettings && projectChoices.length ? openProjectOverride : undefined}
                 copiesLoading={copies.loading} copiesUnknown={Boolean(copies.error)} onEditCopy={place => openEditor(place.copyId, place.title)}
                 onBack={() => setSelectedName(undefined)}
                 onRetry={() => setReadTick(value => value + 1)}

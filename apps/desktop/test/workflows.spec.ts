@@ -359,8 +359,8 @@ test('a host with no installed lane: the empty list points to the install entry 
   await expect(page.getByRole('button', { name: /初始化车道|工作流市场|分享/ })).toHaveCount(0);
 });
 
-test('search, in-place detail with real model chain, explicit update and ifHash delete confirmation', async ({ page }) => {
-  const { bodies } = await fakeHost(page, { removeConflictOnce: true, builtinConflictOnce: true });
+test('search, in-place detail without a model chain, explicit update and ifHash delete confirmation', async ({ page }) => {
+  const { bodies, requests } = await fakeHost(page, { removeConflictOnce: true, builtinConflictOnce: true });
   await page.goto(url);
   const search = page.getByRole('searchbox', { name: '搜索工作流' });
   await search.fill('team');
@@ -382,24 +382,28 @@ test('search, in-place detail with real model chain, explicit update and ifHash 
   await expect(detail(page).getByText('内置 · 只读')).toBeVisible();
   const graph = detail(page).getByRole('img', { name: '主路径与返工' });
   await expect(graph).toBeVisible();
+  await expect(graph).not.toContainText('Pi · model');
+  await expect(graph).not.toContainText('Claude Code · project/model');
   const box = graph.locator('.wf-graph-box').first();
   await expect(graph.getByText('build', { exact: true })).toBeVisible();
   await expect.poll(() => box.evaluate(el => getComputedStyle(el).fill)).toBe('rgb(255, 255, 255)');
   await expect.poll(() => box.evaluate(el => getComputedStyle(el).stroke)).toBe('rgb(157, 179, 227)');
   const steps = detail(page).getByRole('region', { name: '步骤表' });
   await expect(steps).toContainText('工具 · 合入');
-  await expect(steps).toContainText('主机默认：Pi · model');
-  await expect(steps).toContainText('项目覆盖：Pi · model（步骤设置）');
-  await expect(steps).toContainText('项目覆盖：Claude Code · project/model（项目默认）');
+  await expect(steps).not.toContainText('本机模型链');
+  await expect(steps).not.toContainText('主机默认：');
+  await expect(steps).not.toContainText('项目覆盖：');
   await expect(steps).toContainText('file:report.md');
-  // The five short columns stay on one line; the model chain column holds the host default and the project override link.
+  // The five short columns stay on one line.
   for (const cell of await steps.locator('tbody tr').first().locator('td.wf-step-short').all()) {
     expect(await cell.evaluate(element => getComputedStyle(element).whiteSpace)).toBe('nowrap');
   }
   expect(await steps.locator('tbody tr').first().locator('td.wf-step-short code').evaluate(element => getComputedStyle(element).wordBreak)).toBe('keep-all');
-  await expect(steps.getByRole('button', { name: /项目覆盖/ })).toHaveCount(2);
-  await steps.getByRole('button', { name: '步骤 build 的项目覆盖 ›', exact: true }).click();
+  const modelSettings = detail(page).getByRole('button', { name: '在项目设置里选模型 ›', exact: true });
+  await expect(modelSettings).toHaveCount(1);
+  await modelSettings.click();
   expect(await page.evaluate(() => (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject)).toEqual({ cell: 'public', project: 'polyforge', workflow: 'develop' });
+  expect(requests.filter(item => item.path === '/api/settings' || item.path.startsWith('/api/projects/'))).toEqual([]);
   await expect(detail(page).getByText('_shared/guide.md')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: /分享|发布/ })).toHaveCount(0);
   await detail(page).getByRole('button', { name: '更新到 sha256:bbbbbbbbbbbb' }).click();
@@ -590,12 +594,15 @@ test('switching scope discards a late list response from the previous workspace'
   await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
 });
 
-test('model chain column falls back to the host chain or says where to configure it; multiple projects ask first', async ({ page }) => {
-  await fakeHost(page, { defaultModels: [] }); await page.goto(url);
+test('a workflow page whose workspace binds no project hides the model settings link and shows no model chain', async ({ page }) => {
+  const { requests } = await fakeHost(page, { projects: [] }); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
   const steps = detail(page).getByRole('region', { name: '步骤表' });
-  await expect(steps).toContainText('未配置：去项目设置或主机默认回退链');
-  await expect(steps).toContainText('项目覆盖：Pi · model（步骤设置）');
+  await expect(steps).toContainText('工具 · 合入');
+  await expect(steps).not.toContainText('主机默认：');
+  await expect(detail(page).getByRole('button', { name: /项目覆盖|在项目设置里选模型/ })).toHaveCount(0);
+  await expect(detail(page).getByRole('img', { name: '主路径与返工' })).not.toContainText('Pi · model');
+  expect(requests.filter(item => item.path === '/api/settings' || item.path.startsWith('/api/projects/'))).toEqual([]);
 });
 
 test('workflow rules render as one line of effective values without unset cards', async ({ page }) => {
@@ -625,21 +632,20 @@ test('a lane with acceptance none says it needs no acceptance', async ({ page })
   await expect(detail(page).locator('.wf-rules')).toHaveText('最多返工 2 次 · 不需要验收 · 同项目可同时跑多张票');
 });
 
-test('a step card stacks its models one per line without the connection key, and stays narrow', async ({ page }, info) => {
+test('a step card shows its run type and budget without a model chain, and keeps its geometry', async ({ page }, info) => {
   const chain = ['pi:polyforge-b6857920-0589-438d-bb45-f097e4bd6513/gpt-6.3-astra', 'antigravity:gemini-4-neon-high', 'claude:default:high'];
   await fakeHost(page, { buildModels: chain }); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
   const graph = detail(page).getByRole('img', { name: '主路径与返工' });
   const card = graph.locator('.wf-graph-node').filter({ has: page.getByText('build', { exact: true }) });
   const lines = card.locator('text[font-size="10"]');
-  await expect(lines).toHaveCount(3);
+  await expect(lines).toHaveCount(1);
   expect(await lines.evaluateAll(all => all.map(line => [...line.childNodes].filter(node => node.nodeType === Node.TEXT_NODE).map(node => node.textContent).join(''))))
-    .toEqual(['Pi · gpt-6.3-astra', 'Antigravity · gemini-4-neon-high', 'Claude Code · default · 思考 高']);
-  await expect(lines.first().locator('title')).toHaveText(chain[0]);
-  // The steps table names the chain the same way, on one line of text in order.
+    .toEqual(['会话 · 30m']);
   const row = detail(page).getByRole('region', { name: '步骤表' }).locator('tbody tr').first();
-  await expect(row).toContainText('项目覆盖：Pi · gpt-6.3-astra → Antigravity · gemini-4-neon-high → Claude Code · default · 思考 高（步骤设置）');
-  await expect(row.getByTitle(chain[0], { exact: true })).toHaveText('Pi · gpt-6.3-astra');
+  await expect(row).not.toContainText('本机模型链');
+  await expect(row).not.toContainText('项目覆盖');
+  await expect(row).not.toContainText('gpt-6.3-astra');
   const box = (await card.locator('.wf-graph-box').boundingBox())!;
   expect(box.width).toBeLessThanOrEqual(260);
   let above = 0;
@@ -664,10 +670,10 @@ test('a step card stacks its models one per line without the connection key, and
   await detail(page).screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/step-card.png` });
 });
 
-test('项目覆盖 with several bound projects opens a chooser before jumping to the project workflow tab at the selected workflow', async ({ page }) => {
+test('the model settings link with several bound projects opens a chooser before jumping to the project workflow tab at the selected workflow', async ({ page }) => {
   await fakeHost(page, { projects: ['polyforge', 'sandbox'] }); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
-  await detail(page).getByRole('region', { name: '步骤表' }).getByRole('button', { name: '步骤 build 的项目覆盖 ›', exact: true }).click();
+  await detail(page).getByRole('button', { name: '在项目设置里选模型 ›', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '选择项目', exact: true });
   await expect(dialog.getByRole('button', { name: 'public.polyforge', exact: true })).toBeVisible();
   await dialog.getByRole('button', { name: 'public.sandbox', exact: true }).click();

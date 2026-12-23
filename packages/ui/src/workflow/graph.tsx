@@ -2,26 +2,19 @@ import { useId } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { LaneStep } from '@polyforge/contract';
 import { formatDuration } from '../kit/format.ts';
-import { harnessModelText } from '../kit/model-label.ts';
-import { runText, stepModel, stepUsesSession } from './model.ts';
-import type { WorkflowModels } from './types.ts';
+import { runText } from './model.ts';
 import './graph.css';
 export type LaneStepState = 'pending' | 'running' | 'done' | 'skipped' | 'stopped';
 export type LaneStepStatus = { state: LaneStepState; reworks?: number; durationMs?: number; model?: string };
 export type LaneGraphProps = {
-  steps: LaneStep[]; selected?: number; onSelect?: (index: number) => void; models?: WorkflowModels;
+  steps: LaneStep[]; selected?: number; onSelect?: (index: number) => void;
   /** One entry per step, aligned by index; steps without an entry have no status lines. */
   status?: readonly (LaneStepStatus | undefined)[];
 };
 type CaptionLine = { text: string; title?: string };
 const stateText: Record<LaneStepState, string> = { pending: '未开始', running: '运行中', done: '完成', skipped: '跳过', stopped: '已中断' };
-/** A session step's models one per line, first choice on top: the harness and the model's name, the full candidate in the title. */
-function captionLines(step: LaneStep, models: WorkflowModels | undefined, showModels: boolean): CaptionLine[] {
-  if (!stepUsesSession(step) || !models || !showModels) return [{ text: `${runText[step.run]}${step.budget ? ` · ${step.budget}` : ''}` }];
-  const found = stepModel(step, models);
-  if (found.kind === 'unknown') return [{ text: '模型未知', title: found.text }];
-  if (found.kind !== 'models') return [{ text: '未配置模型' }];
-  return found.models.map(candidate => ({ text: harnessModelText(candidate), title: candidate }));
+function captionLines(step: LaneStep): CaptionLine[] {
+  return [{ text: `${runText[step.run]}${step.budget ? ` · ${step.budget}` : ''}` }];
 }
 function statusLines(status: LaneStepStatus | undefined): CaptionLine[] {
   if (!status) return [];
@@ -32,9 +25,9 @@ function statusLines(status: LaneStepStatus | undefined): CaptionLine[] {
   if (model && status.state !== 'pending') lines.push({ text: model });
   return lines;
 }
-export function LaneGraph({ steps, selected, onSelect, models, status }: LaneGraphProps) {
+export function LaneGraph({ steps, selected, onSelect, status }: LaneGraphProps) {
   const arrow = useId();
-  const captions = steps.map(step => captionLines(step, models, !status));
+  const captions = steps.map(captionLines);
   const statuses = steps.map((_, index) => statusLines(status?.[index]));
   const widths = steps.map((step, index) => Math.max(112, 30 + Math.max(
     step.id.length * 9,
