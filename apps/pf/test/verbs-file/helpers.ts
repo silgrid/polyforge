@@ -24,7 +24,7 @@ class Sink {
 }
 
 /** One in-process pf run; env is the whole environment (process.env is swapped for the run: settings config reads it). */
-export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string; cwd?: string } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string; cwd?: string; now?: () => Date } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   const home = mkdtempSync(join(tmpdir(), 'c1-home-'));
   const full: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: home, ...env };
   const saved = { ...process.env };
@@ -35,7 +35,7 @@ export async function runPf(argv: string[], env: Record<string, string>, opts: {
   const input = Buffer.from(opts.stdin ?? '');
   try {
     assertIsolated(full, 'verbs-file/helpers.ts runPf');
-    const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? process.cwd() });
+    const code = await run(argv, { stdin: { readAll: () => input }, stdout: out, stderr: err, env: full, cwd: opts.cwd ?? process.cwd(), now: opts.now });
     return { code, stdout: out.text(), stderr: err.text() };
   } finally {
     for (const k of Object.keys(process.env)) delete process.env[k];

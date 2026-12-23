@@ -23,7 +23,6 @@ const script = fileURLToPath(new URL('../../../../packages/session/test/fixtures
 
 test('a step process is handed the host\'s own socket and config directory, not the account\'s', T, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-step-env-'));
-  later(t, () => rm(root, { recursive: true, force: true }));
   const home = join(root, 'home');
   const state = join(home, '.local/state/polyforge/station');
   const factory = join(root, 'lanes');
@@ -47,6 +46,7 @@ test('a step process is handed the host\'s own socket and config directory, not 
     if (uri.includes('/work-items/')) return json(item);
     return json({ items: [], machines: [] });
   });
+  later(t, () => rm(root, { recursive: true, force: true }));
   await writeFile(config, `[hub.default]
 server = "${hub.url}"
 api_key = "fixture"
@@ -81,18 +81,6 @@ project.demo.hub = "default"
     if (!('reset' in message) && message.kind === 'step.ended') ended.resolve();
   });
   await call('/agent/start', { role: 'step', wi: item.id, step: 'work' });
-  let handed: { socket: string; configDir: string; workspaces?: string; step?: string } | undefined;
-  const records: { socket: string; configDir: string; workspaces?: string; step?: string }[] = [];
-  for (let i = 0; i < 200 && !handed; i++) {
-    const text = (await readFile(launches, 'utf8').catch(() => '')).trim();
-    if (text) records.push(...text.split('\n').map(line => JSON.parse(line) as { socket: string; configDir: string; workspaces?: string; step?: string }));
-    handed = records.findLast(entry => entry.step === 'work');
-    if (!handed) await new Promise(resolve => setTimeout(resolve, 50));
-  }
-  assert.ok(handed, `the step process never started\n${logs.join('\n')}\nlaunches:\n${records.map(r => JSON.stringify(r)).join('\n')}`);
-  assert.equal(handed.socket, join(state, 'engine/daemon.sock'), 'the socket is the account\'s, not the state directory\'s');
-  assert.equal(handed.configDir, join(state, 'config'), 'the config directory is the account\'s, not the state directory\'s');
-  assert.equal(handed.workspaces, JSON.stringify([root]), 'the step carries only the registered workspaces');
   // The step's end is handled in the background after its session closes; wait for it before the engine and directory go.
   later(t, async () => {
     let timer: NodeJS.Timeout | undefined;
@@ -108,4 +96,16 @@ project.demo.hub = "default"
   });
   const stepSession = [...services.sessions.store.sessions.values()].find(session => session.dispatch === 'step');
   if (stepSession) later(t, () => services.sessions.stop({ kind: 'user' }, { id: stepSession.id }));
+  let handed: { socket: string; configDir: string; workspaces?: string; step?: string } | undefined;
+  const records: { socket: string; configDir: string; workspaces?: string; step?: string }[] = [];
+  for (let i = 0; i < 200 && !handed; i++) {
+    const text = (await readFile(launches, 'utf8').catch(() => '')).trim();
+    if (text) records.push(...text.split('\n').map(line => JSON.parse(line) as { socket: string; configDir: string; workspaces?: string; step?: string }));
+    handed = records.findLast(entry => entry.step === 'work');
+    if (!handed) await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.ok(handed, `the step process never started\n${logs.join('\n')}\nlaunches:\n${records.map(r => JSON.stringify(r)).join('\n')}`);
+  assert.equal(handed.socket, join(state, 'engine/daemon.sock'), 'the socket is the account\'s, not the state directory\'s');
+  assert.equal(handed.configDir, join(state, 'config'), 'the config directory is the account\'s, not the state directory\'s');
+  assert.equal(handed.workspaces, JSON.stringify([root]), 'the step carries only the registered workspaces');
 });
