@@ -32,7 +32,7 @@ import {
 
 /** One text field of an AIHub refusal's extra ("" when absent). */
 function extraField(err: unknown, name: string): string {
-  const value = JSON.parse(asPfError(err)?.extra?.text ?? '{}')[name];
+  const value = JSON.parse(asPfError(err)?.extra?.text ?? '{}')?.[name];
   return typeof value === 'string' ? value : '';
 }
 
