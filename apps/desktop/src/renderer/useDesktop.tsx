@@ -195,7 +195,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
-  // The work item card, or the butler card, the jobs panel shows next; until it did.
+  // The work item card the jobs panel shows next; until it did.
   const [runningJobFocus, setRunningJobFocus] = useState<RunPaneFocus>();
   // A phone app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
@@ -382,7 +382,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // 调试 saved on a desktop is no panel at a phone's width (a phone's 调试 is a settings page).
   const panel = phoneShell() ? phonePanel : phone && savedPanel === 'debug' ? 'closed' : savedPanel;
   const panelOpen = panel !== 'closed';
-  // The butlers' questions and stopped butlers count on the 运行态 button; the panel's tabs show the same read.
+  // The butlers' questions count on the 运行态 button; the panel's project tabs show the same read.
   const butlers = useButlers(Boolean(connection));
   const { leftSidebarWidth, rightSidebarWidth } = clientState;
   const leftWidth = leftSidebarWidth === undefined ? clamp(184, viewport * .16, 224) : clamp(176, leftSidebarWidth, 340);

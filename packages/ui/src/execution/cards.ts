@@ -20,7 +20,7 @@ export type CardProject = { profile: string; project: string };
 
 /**
  * Reads the host's cards while connected and subscribes to every change that may rewrite them: the host, each
- * project's work items and the owner's mailbox. Other changes (another machine's, an analysis finishing) are read on the
+ * project's work items and ticket butlers, and the owner's mailbox. Other changes (another machine's, an analysis finishing) are read on the
  * timer: every 15 s while the panel is open, every 60 s while it is closed.
  */
 export function useCards(transport: Transport, connectionKey: string | undefined, open: boolean,
@@ -81,7 +81,8 @@ export function useCards(transport: Transport, connectionKey: string | undefined
   useEffect(() => () => { currentKey.current = undefined; generation.current++; }, []);
 
   const pairKey = projects.map(pair => `${pair.profile}\n${pair.project}`).join('|');
-  const topicList = useMemo(() => [topics.host, topics.mailbox('owner'), ...projects.map(pair => topics.wi(pair.profile, pair.project))],
+  const topicList = useMemo(() => [topics.host, topics.mailbox('owner'),
+    ...projects.flatMap(pair => [topics.wi(pair.profile, pair.project), topics.butler(pair.profile, pair.project)])],
     [pairKey, projects.length]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!connectionKey || !subscribe) return;
@@ -111,18 +112,17 @@ export function useCards(transport: Transport, connectionKey: string | undefined
 
 export type WaitingLine =
   | { kind: 'card'; key: string; row: CardRow }
-  | { kind: 'ask'; key: string; row: ButlerRow; item: ButlerPending }
-  | { kind: 'butler'; key: string; row: ButlerRow };
+  | { kind: 'ask'; key: string; row: ButlerRow; item: ButlerPending };
 export type CardGroups = { waiting: WaitingLine[]; running: CardRow[]; queued: CardRow[] };
 
 /** A ticket's question belongs to a card in the 等你处理 group when its ref names that card's work item. */
 const relatedToWaiting = (row: ButlerRow, item: ButlerPending, waiting: readonly CardRow[]) =>
-  item.slug !== undefined && waiting.some(card => card.profile === row.cell && card.project === row.project
+  waiting.some(card => card.profile === row.cell && card.project === row.project
     && (card.wi === item.slug || card.slug === item.slug));
 
 /**
- * The three groups the panel shows. A question with no waiting card of its own and a stopped butler each add a line to
- * 等你处理; the top bar's red count is this group's length.
+ * The three groups the panel shows. A question with no waiting card of its own (its ticket went back to a draft) adds a
+ * line to 等你处理; the top bar's red count is this group's length.
  */
 export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: readonly ButlerRow[] | undefined): CardGroups {
   const waitingCards = (rows ?? []).filter(row => row.group === 'waiting');
@@ -131,7 +131,6 @@ export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: rea
     for (const item of row.pending) {
       if (!relatedToWaiting(row, item, waitingCards)) waiting.push({ kind: 'ask', key: `ask:${row.cell}:${row.project}:${item.id}`, row, item });
     }
-    if (row.state === 'stopped' || row.state === 'no-model') waiting.push({ kind: 'butler', key: `butler:${row.cell}:${row.project}`, row });
   }
   return {
     waiting,

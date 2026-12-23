@@ -315,7 +315,7 @@ export class Workstation {
       return session;
     }
     if (action === 'butlerSession') {
-      const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string | undefined);
+      const session = await state.api.butlerSession(input.cell as string, input.project as string, input.wi as string);
       if (this.active !== state) throw this.switched();
       state.sessions.set(session.id, session);
       return session;

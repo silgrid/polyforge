@@ -12,7 +12,7 @@
   overflow-wrap: anywhere;
 }
 .work-status:is([data-status='running'], [data-status='in_progress'],
-  [data-status='awaiting_acceptance'], [data-status='wrapping'], [data-status='queued']) { color: var(--blue); background: var(--blue-bg); }
+  [data-status='wrapping'], [data-status='queued']) { color: var(--blue); background: var(--blue-bg); }
 .work-status:is([data-status='done'], [data-status='completed']) { color: var(--green); background: var(--green-bg); }
 .work-status:is([data-status='needs_owner'], [data-status='blocked'], [data-status='parked'], [data-status='awaiting_answer'], [data-status='stuck'],
   [data-status='awaiting_analysis'], [data-status='awaiting_release']) { color: var(--amber); background: var(--amber-bg); }

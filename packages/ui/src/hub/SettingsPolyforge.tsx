@@ -31,8 +31,8 @@ export type PolyforgeExtras = {
     section?: string; projects: ProjectList }) => ReactNode;
   /** 「版本与升级」 under an AIHub's details (the desktop's SSH bridge, AihubUpgrade.tsx). */
   versionSection?: (input: { server: string | undefined; admin: boolean }) => ReactNode;
-  /** A Cell's butler panel under its details (the desktop's butler-client). */
-  butler?: (input: { cell: string }) => ReactNode;
+  /** 「自动运行」 under a Cell's details (the desktop's butler-client). */
+  butler?: () => ReactNode;
   /** The AIHub's config editor section under its details (the composition's ConfigSections). */
   hubSection?: (input: { profile: string; writable: boolean }) => ReactNode;
 };
@@ -381,7 +381,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, host, rot
     </SettingsSection>
     {versionSection?.({ server: cell.server, admin })}
     <CellConfig cell={cell} readOnly={readOnly} onSave={onSave} host={host} />
-    {butler?.({ cell: cell.id })}
+    {butler?.()}
     <SettingsSection title="工作空间映射">
       {paths?.length ? paths.map(path => {
         const projects = mappings?.get(path);

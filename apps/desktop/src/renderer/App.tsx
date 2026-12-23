@@ -156,9 +156,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const renderStep = (session: string) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} hostInputLabel="派发说明" />
     : null;
-  const renderButlerPast = (session: string) => connection
-    ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="管家会话记录" showLocation={false} />
-    : null;
   // 「管理主机」窗口：主机列表行的 ⋯，或向导完成/失败页移交的会话。有保存 SSH target 的原生远程行用它；
   // 本机行、Docker 行和没有 target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
   const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } } |
@@ -190,9 +187,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The 工单 page and the 运行态 flyout share the ticket butler region inside RunView, with the shell's session component.
   const ticketButler: RunTicketButler | undefined = connection ? {
     transport, connectionKey: connection.key,
-    renderSession: (session, { beforeComposer }) => <SessionPanel transport={transport} connection={connection}
+    renderSession: (session, { beforeComposer, onAnswer }) => <SessionPanel transport={transport} connection={connection}
       sessionId={session.id} session={session} record={session.archived}
-      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer} hostInputLabel="系统通知"
+      label={session.archived ? '票管家记录' : '票管家会话'} showLocation={false} beforeComposer={beforeComposer} onAnswer={onAnswer} hostInputLabel="系统通知"
       {...(!session.archived ? {
         composer: composers?.sessions.get(session.id) ?? emptyComposer,
         updateComposer: update => updateSessionComposer(connection.key, session.id, update),
@@ -306,7 +303,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             catalogs={workModels?.catalogs} runView={(item, workspace) => connection && <WorkExecution
               item={{ id: item.id, profile: item.profile, project: item.project, currentStep: item.currentStep, workspace }} models={workModels} phone={phone}
               asks={runAsks(butlers.view?.rows, item.profile, item.project, [item.id, item.slug])}
-              onAskJump={target => { setRunningJobFocus(target); setPanel('jobs'); }}
+              onAnswered={() => { butlers.reload(); cards.reload(); }}
               renderStep={renderStep} ticketButler={ticketButler} />}
             decide={workDecision} lanes={availableLanes} projectSettings={projectSettings}
             onOpenRunning={wi => {
@@ -334,20 +331,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
       </div>
       <div id="workstation-panels" className="shell-panel-slot" hidden={!panelOpen} inert={mobileNav}>
         {panelOpen && <SidebarResize side="right" width={rightWidth} min={rightSidebarMin} max={rightMax} onResize={width => resizeSidebar('right', width)} />}
-        <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
+        <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
           catalogs={panelModels?.catalogs} useSettings={target => useJobRunSettings(target, panelModels)} ticketButler={ticketButler} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} cards={cards}
-          onOpenModelSettings={configureWorkspace}
-          renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}
-            label={`${row.project} 的管家会话`} showLocation={false} session={butler}
-            emptyNote="这是新会话，还没有事件；收到第一个事件时，手册会随事件一起发给它。"
-            composer={composers?.sessions.get(butler.id) ?? emptyComposer}
-            updateComposer={update => updateSessionComposer(connection.key, butler.id, update)}
-            sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
-            onManageConnections={() => openSettings('models', { section: 'auth' })} />}
-          renderStep={renderStep} renderButlerPast={renderButlerPast} />
+          renderStep={renderStep} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={!connection || !session ? undefined : filesWorkspace
             ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }

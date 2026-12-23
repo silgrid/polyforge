@@ -16,14 +16,12 @@ export type WorkLabels = {
 };
 
 /** The clock of the panels' time stamps, 14:03. */
-export const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
-
-/** Where a question is answered: the Cell, project and ask id of the butler's card. */
-export type AskJump = { cell: string; project: string; askId: string };
+const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit' });
 
 /**
  * One question the butler put to the owner (「待你确认」): its options — the recommended one first — a free reply, or
- * 已读; answered questions stay on screen greyed with the owner's words. Only the 运行态 panel's butler area answers it.
+ * 已读; answered questions stay on screen greyed with the owner's words. Without `onSpeak` (no conversation to answer in)
+ * a question with options takes written words here too.
  */
 export function ButlerAsk({ item, answered, onAnswer, onSpeak, stepLabel }: {
   item: ButlerPending; answered?: string; onAnswer: (option: { id: string; label: string }) => Promise<void>;
@@ -47,27 +45,16 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, stepLabel }: {
       <div className="butler-ask-options">
         {item.options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
           disabled={state.busy} onClick={() => void submit(option)}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}
-        {!item.options.length && <>
+        {(!item.options.length || !onSpeak) && <>
           <textarea aria-label="答复" value={text} onChange={e => draft(e.target.value)} />
           <button type="button" className="shell-button" disabled={!text.trim() || state.busy}
             onClick={() => void submit({ id: text.trim(), label: text.trim() })}>答复</button>
-          <button type="button" className="shell-button" disabled={state.busy}
-            onClick={() => void submit({ id: '', label: '已读' })}>已读</button>
         </>}
+        {!item.options.length && <button type="button" className="shell-button" disabled={state.busy}
+          onClick={() => void submit({ id: '', label: '已读' })}>已读</button>}
         {onSpeak && <button type="button" className="shell-button" onClick={onSpeak}>我来说</button>}
       </div>
       {state.error && <p className="run-error" role="alert">{state.error}</p>}
     </>}
   </article>;
-}
-
-/** A question shown outside the butler area: its title and the jump to the card where it is answered. */
-export function ButlerAskJump({ asks, onJump }: { asks: readonly ButlerPending[]; onJump?: (target: AskJump) => void }) {
-  return <div className="run-ask-jumps">
-    {asks.map(item => <p key={item.id} className="run-ask-jump">
-      <span className="run-ask-jump-title">{item.title}</span>
-      <button type="button" className="shell-button" disabled={!onJump}
-        onClick={() => onJump?.({ cell: item.cell, project: item.project, askId: item.id })}>待你确认 · 去管家处回答</button>
-    </p>)}
-  </div>;
 }
