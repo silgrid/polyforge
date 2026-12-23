@@ -36,13 +36,19 @@ const butlerCell = "default"
 
 // butlerChains give the project a chain whose one candidate the scripted harness runs.
 var butlerChains = map[string]map[string]any{
-	"pi": w079Models("pi:fixture/butler-model"),
-	// The butler follows the project default; steps keep fakepi.
-	"claude": {"models": []string{"claude:opus"}, "workflows": map[string]any{
-		vehicleLane: map[string]any{"step": map[string]any{
+	"pi": {
+		"butler": map[string]any{"project": w079Models("pi:fixture/butler-model")},
+		"workflows": map[string]any{vehicleLane: map[string]any{"step": map[string]any{
 			"fix": w079Models("pi:fixture/butler-model"), "review": w079Models("pi:fixture/butler-model"),
-		}},
-	}},
+		}}},
+	},
+	// The butler follows the project butler chain; steps keep fakepi.
+	"claude": {
+		"butler": map[string]any{"project": w079Models("claude:opus")},
+		"workflows": map[string]any{vehicleLane: map[string]any{"step": map[string]any{
+			"fix": w079Models("pi:fixture/butler-model"), "review": w079Models("pi:fixture/butler-model"),
+		}}},
+	},
 }
 
 func freeLoopbackPort(t *testing.T) int {
@@ -651,7 +657,9 @@ func butlerMainLine(t *testing.T, harness string) {
 func TestButlerNoModelStartsNoSession(t *testing.T) {
 	inst := newV1Install(t)
 	inst.newWI(t, "model availability wake", nil, nil)
-	h := newButlerHost(t, inst, w079Models("pi:fixture/not-listed", "claude:claude-opus-5-5"), false)
+	h := newButlerHost(t, inst, map[string]any{"butler": map[string]any{
+		"project": w079Models("pi:fixture/not-listed", "claude:claude-opus-5-5"),
+	}}, false)
 	var row butlerRow
 	waitUntil(t, 60*time.Second, "the butler row to say no model", func() bool {
 		rows := h.rows(t)

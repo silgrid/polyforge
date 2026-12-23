@@ -105,7 +105,7 @@ export const submitVerb: Verb = {
       'each is <harness>:<model>[:<effort>] with harness pi or claude, e.g. claude:claude-opus-5-5:high,pi:example-gateway/model-a ' +
       '(the prefix is mandatory; a candidate on another harness than the previous one starts a fresh session; ' +
       'effort is pi off|minimal|low|medium|high|xhigh|max (--thinking) or claude low|medium|high|xhigh|max (--effort), omitted = the harness default) ' +
-      '(precedence: --models > step models > project defaults > host defaults)');
+      '(precedence: --models > step models > host defaults)');
   },
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('submit: expected exactly one work item id');

@@ -134,8 +134,7 @@ func w286TaskJournal(planDir string) string {
 
 func TestFileCreateRunsALiveAnalysisTask(t *testing.T) {
 	inst := newV1Install(t)
-	d := newV1Daemon(t, inst)
-	setFixtureProject(t, d, taskModels(w286AnalysisModel))
+	d := newV1Daemon(t, inst, optHostChain(w286AnalysisModel))
 	tag := strconv.FormatInt(time.Now().UnixNano(), 36)
 	ticketMark := "W286-TICKET-" + tag
 	draft1 := "1. 范围：W286-DRAFT1-" + tag
