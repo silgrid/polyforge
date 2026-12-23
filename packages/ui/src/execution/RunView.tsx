@@ -92,7 +92,7 @@ function StepSessionPopover({ title, label, session, renderStep, place, classNam
     {({ close, focusToggle }) => <>
       <header className="run-step-popover-head">
         <b>{title}</b><span className="run-pill">只读</span>
-        <button type="button" className="run-step-popover-close" aria-label="关闭步骤会话" autoFocus
+        <button type="button" className="run-step-popover-close" aria-label="关闭步骤会话"
           onClick={() => { close(); focusToggle(); }}>✕</button>
       </header>
       <div className="run-step-popover-body">{renderStep(session)}</div>
@@ -100,12 +100,12 @@ function StepSessionPopover({ title, label, session, renderStep, place, classNam
   </SessionPopover>;
 }
 
-function waitIcon(state: RunStepView['state']) {
-  return state === 'done' ? '✓' : state === 'stopped' ? '!' : state === 'skipped' ? '–' : '';
+function waitIcon(state: RunStepView['state'], waiting = false) {
+  return waiting ? '!' : state === 'done' ? '✓' : state === 'stopped' ? '✕' : state === 'skipped' ? '–' : '';
 }
 
-function StepStrip({ view, labels, selectedId, onSelect }: {
-  view: RunSteps; labels: WorkLabels; selectedId?: string; onSelect: (id: string) => void;
+function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
+  view: RunSteps; labels: WorkLabels; selectedId?: string; waitingId?: string; onSelect: (id: string) => void;
 }) {
   const strip = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -127,17 +127,20 @@ function StepStrip({ view, labels, selectedId, onSelect }: {
   return <div ref={strip} className="run-steps" role="tablist" aria-label="步骤">
     {view.steps.map((step, index) => {
       const label = labels.stepLabel(step.id);
-      const text = step.reworks > 0 ? `退回 ${step.reworks} 次`
+      const waiting = step.id === waitingId;
+      const text = waiting ? '停下等你'
+        : step.reworks > 0 ? `退回 ${step.reworks} 次`
         : step.state === 'skipped' ? stateText.skipped
         : step.state === 'pending' ? stateText.pending
         : step.durationMs === undefined ? stateText[step.state] : formatDuration(step.durationMs);
+      const word = waiting ? '停下等你' : stateText[step.state];
       return <button key={step.id} type="button" role="tab" className="run-step-tab"
-        data-state={step.state} aria-selected={selectedId === step.id}
-        aria-label={`${label} ${stateText[step.state]}`} title={`${label} · ${stateText[step.state]}`}
+        data-state={step.state} data-waiting={waiting ? 'owner' : undefined} aria-selected={selectedId === step.id}
+        aria-label={`${label} ${word}`} title={`${label} · ${word}`}
         onClick={() => onSelect(step.id)} onKeyDown={event => move(event, index)}>
-        <span className="run-step-dot" aria-hidden="true">{waitIcon(step.state)}</span>
+        <span className="run-step-dot" aria-hidden="true">{waitIcon(step.state, waiting)}</span>
         <strong>{label}</strong>
-        <small data-back={step.reworks > 0 || undefined}>{text}</small>
+        <small data-back={step.reworks > 0 && !waiting || undefined}>{text}</small>
       </button>;
     })}
   </div>;
@@ -349,6 +352,7 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot }) {
     box.style.right = `${Math.max(0, window.innerWidth - rect.right)}px`;
     box.style.top = `${top}px`;
     box.style.bottom = `${Math.max(0, window.innerHeight - bottom)}px`;
+    box.style.height = 'auto';
     box.style.width = 'auto';
     box.style.minWidth = '0';
     box.style.maxWidth = 'none';
@@ -365,10 +369,11 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot }) {
     {summary && <p className="run-muted run-executor">{[summary.executor && `执行人 ${summary.executor}`,
       summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}
     {attention}
-    <StepStrip view={view} labels={labels} selectedId={selected?.id} onSelect={id => setManual(id)} />
+    <StepStrip view={view} labels={labels} selectedId={selected?.id}
+      waitingId={run.awaiting === 'owner' ? view.current ?? selected?.id : undefined} onSelect={id => setManual(id)} />
     <section className="run-section run-step-detail" aria-label="选中步骤">
       <h4 className="run-sr-only">选中步骤{selected ? ` · ${labels.stepLabel(selected.id)}` : ''}</h4>
-      {selected ? <StepCard step={selected} sessionStep={sessionStep} labels={labels} catalogs={catalogs}
+      {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={catalogs}
         place={placePopover} renderStep={renderStep} settings={settings?.render(selected.id, sessionStep)} />
         : <p className="run-muted" role="status">没有可显示的步骤</p>}
       {view.whole.length > 0 && <DecisionFold label="整票决定" listLabel="整票决定"

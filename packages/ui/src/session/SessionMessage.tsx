@@ -357,7 +357,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   if (assistant && !value.text && !value.images && !thinking) return null;
   if (hostInputLabel && !assistant && !streaming && !pending) {
     return <article ref={row} className="session-message session-host-input" data-role="user" data-host-input data-open={hostOpen || undefined}
-      data-message-key={messageKey} id={targetId} tabIndex={targetId ? -1 : undefined}>
+      data-actions-shown={hostOpen || undefined} data-message-key={messageKey} id={targetId} tabIndex={targetId ? -1 : undefined}>
       <button type="button" className="session-host-input-toggle" aria-expanded={hostOpen} onClick={() => setHostOpen(!hostOpen)}>
         <span>{hostInputLabel}</span><span className="session-host-input-chevron" aria-hidden="true">›</span>
       </button>

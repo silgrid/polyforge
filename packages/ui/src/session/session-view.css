@@ -2353,6 +2353,14 @@
 .session-host-input .session-message-actions {
   margin: 0;
 }
-.conversation-pane[data-phone] .session-host-input-toggle {
-  min-height: 44px;
+.session-host-input[data-actions-shown] .session-message-actions .session-plain {
+  opacity: 1;
+}
+@media (max-width: 700px) {
+  .session-host-input-toggle {
+    min-height: 44px;
+  }
+  .session-host-input .session-message-actions .session-plain {
+    min-height: 44px;
+  }
 }

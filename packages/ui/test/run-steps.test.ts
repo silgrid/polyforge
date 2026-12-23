@@ -140,6 +140,7 @@ test('step budgets convert to milliseconds, concatenated units included', () => 
   for (const bad of [undefined, '', '  ', '30', 'm', '1h 30m', 'abc', '-5m']) assert.equal(budgetToMs(bad), undefined);
   const view = viewOf([['10:00:00', start('s1', 'build')]], '10:01:00',
     { steps: [{ id: 'build', run: 'session', budget: '1h30m' }, { id: 'verify', run: 'session', budget: 'bad' }] });
-  assert.deepEqual(view.steps.map(step => [step.id, step.budget, step.budgetMs]),
-    [['build', '1h30m', 5_400_000], ['verify', 'bad', undefined]]);
+  assert.deepEqual(view.steps.map(step => [step.id, step.budgetMs]),
+    [['build', 5_400_000], ['verify', undefined]]);
+  assert.equal(Object.hasOwn(view.steps[0]!, 'budget'), false);
 });

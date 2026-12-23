@@ -41,6 +41,11 @@ test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像
 
   const close = detail.getByRole('button', { name: '关闭运行详情' });
   expect((await close.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const ticket = detail.getByRole('region', { name: '票管家', exact: true });
+  const openWork = detail.getByRole('button', { name: '打开工单', exact: true });
+  const [butlerBox, openBox] = await Promise.all([ticket.boundingBox(), openWork.boundingBox()]);
+  expect(openBox!.y).toBeGreaterThanOrEqual(butlerBox!.y + butlerBox!.height - 1);
+  expect(openBox!.height).toBeGreaterThanOrEqual(44);
   const running = detail.getByRole('button', { name: /正在运行的步骤/ });
   await running.scrollIntoViewIfNeeded();
   expect((await running.boundingBox())!.height).toBeGreaterThanOrEqual(44);
@@ -53,6 +58,8 @@ test('390 宽的运行视图没有横向溢出，运行行与关闭按钮 44 像
   expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
   expect(box.y + box.height).toBeLessThanOrEqual(height + 1);
   expect(await popover.locator('textarea').count()).toBe(0);
+  const popClose = popover.getByRole('button', { name: '关闭步骤会话' });
+  expect((await popClose.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/phone-run-view-popover.png` });
   await page.keyboard.press('Escape');
   await expect(popover).toBeHidden();

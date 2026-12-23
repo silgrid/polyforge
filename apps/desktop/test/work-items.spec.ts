@@ -571,6 +571,28 @@ test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) 
   await context.close();
 });
 
+test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮 44 像素', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await mock(page);
+  await openRunningItem(page);
+  const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
+  const card = execution.locator('.run-step-card');
+  const open = execution.getByRole('button', { name: '看会话', exact: true });
+  await expect(open).toBeVisible();
+  const [cardBox, openBox] = await Promise.all([card.boundingBox(), open.boundingBox()]);
+  expect(openBox!.x + openBox!.width).toBeLessThanOrEqual(cardBox!.x + cardBox!.width + 1);
+  await open.click();
+  const popover = page.locator('.run-step-popover:visible');
+  await expect(popover).toBeVisible();
+  const close = popover.getByRole('button', { name: '关闭步骤会话' });
+  const closeBox = (await close.boundingBox())!;
+  expect(closeBox.height).toBeGreaterThanOrEqual(44);
+  expect(closeBox.width).toBeGreaterThanOrEqual(44);
+  await expect(popover.getByRole('region', { name: '步骤记录', exact: true })).toContainText('步骤正在审查');
+  await context.close();
+});
+
 test('待人确认的运行只在管家区答复：步骤视图只给跳转，答复后跳转同步消失', async ({ page }) => {
   const { acks } = await mock(page, { ownerAsk: true, pane: true });
   await openRunningItem(page);
@@ -1533,6 +1555,7 @@ test('运行详情的步骤设置经主机连接读写', async ({ page }) => {
   await page.screenshot({ path: test.info().outputPath('client-running-job-dispatch.png') });
   await settings.getByRole('checkbox', { name: '跳过 合并', exact: true }).check();
   await expect(settings.locator('[data-step="merge"]').getByRole('status')).toHaveText('已设为跳过');
+  await expect(settings.locator('[data-step="merge"] summary', { hasText: '下次模型' })).toContainText('已设为跳过');
   expect(overrides).toEqual([{ wi: 'wi_286', profile: 'public', step: 'merge', action: 'skip' }]);
 });
 

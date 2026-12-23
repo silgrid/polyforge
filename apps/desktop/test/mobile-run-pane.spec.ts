@@ -110,7 +110,9 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   await expect(settings.getByRole('table')).toHaveCount(0);
   const review = settings.locator('[data-step="review"]');
   await expect(review).toContainText('Opus 5.5');
-  await review.locator('summary', { hasText: '下次模型' }).click();
+  const nextSummary = review.locator('summary', { hasText: '下次模型' });
+  expect((await nextSummary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await nextSummary.click();
   await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
   await expect(review).toContainText('思考 高');
   await expect(review).toContainText('另有 1 个备用');
@@ -119,6 +121,13 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   const skip = review.getByRole('checkbox', { name: '跳过 审查' });
   await expect(skip).toBeDisabled();
   await expect(skip).toHaveAttribute('title', '此步骤不可跳过');
+  const ticket = detail.getByRole('region', { name: '票管家', exact: true });
+  const hostToggle = ticket.getByRole('button', { name: '系统通知', exact: true });
+  expect((await hostToggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await hostToggle.click();
+  const copy = ticket.locator('.session-host-input-body').getByRole('button', { name: '复制', exact: true });
+  await expect(copy).toBeVisible();
+  expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-detail.png` });
   else await page.screenshot({ path: info.outputPath('phone-detail.png') });
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
@@ -201,6 +210,8 @@ test('phone: 项目管家历次会话下拉打开旧会话只读，回到当前�
   await expect(butler.getByText('第 1 个会话 · 只读', { exact: true })).toBeVisible();
   await expect(butler.locator('.butler-session textarea')).toHaveCount(0);
   await expect(butler.getByText('第 1 个会话的记录')).toBeVisible();
+  await expect(butler.getByText('开场：读手册，起盯事件脚本。')).toBeVisible();
+  await expect(butler.getByRole('button', { name: '派发说明', exact: true })).toHaveCount(0);
   await butler.getByRole('button', { name: '回到当前会话' }).click();
   await expect(butler.locator('.butler-session textarea')).toHaveValue('手机上没发出的字');
 });

@@ -42,16 +42,14 @@
   gap: 8px;
   padding: 2px 16px 14px 104px;
 }
-.run-step-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .run-step-skip { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
 .run-step-live { color: var(--blue); }
 .run-step-models { display: grid; gap: 6px; min-width: 0; }
 .run-step-models > small { color: var(--muted); }
 .run-step-fallbacks { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .run-step-under { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
-.run-chain-text { margin: 0; padding-inline-start: 2em; overflow-wrap: anywhere; }
 @media (max-width: 700px) {
-  .run-step-next > summary, .run-step-setting-row { padding-inline: 12px; }
+  .run-step-next > summary, .run-step-setting-row { min-height: 44px; padding-inline: 12px; }
   .run-step-next-body { padding: 2px 12px 12px; }
   .run-step-setting-label { min-width: 64px; }
 }

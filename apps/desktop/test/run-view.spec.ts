@@ -143,7 +143,7 @@ test('步骤条: 默认选中正在跑的步骤并跟随前进，手动点选后
   await expect(pending).toHaveAttribute('data-state', 'pending');
   await expect(pending).toContainText('未开始');
   await expect(pending).not.toContainText('模型未知');
-  // AC1: the step strip shows no model name; the actual model lives only in the step card.
+  // The step strip shows no model name; the actual model lives only in the step card.
   await expect(steps).not.toContainText('Opus 5.5');
   await expect(detail.getByRole('region', { name: '选中步骤' })).toContainText('Opus 5.5');
 
@@ -380,7 +380,11 @@ async function preserved(detail: Locator, page: Page, openWorkItem = true) {
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('缺证据');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('report.txt');
   await expect(selected.getByRole('list', { name: '决定台账' })).toContainText('再看一遍');
-  await expect(selected).toContainText('开始');
+  const startFact = selected.locator('.run-step-fact', { hasText: '开始' });
+  await expect(startFact.locator('time')).toHaveText(/\d{2}-\d{2} \d{2}:\d{2}/);
+  const waitingTab = detail.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^构建/ });
+  await expect(waitingTab).toContainText('停下等你');
+  await expect(waitingTab.locator('.run-step-dot')).toHaveText('!');
   await expect(selected).toContainText('最多 1 小时');
   await expect(selected).toContainText('第 1 轮');
   await expect(detail).toContainText('执行人 你 · 本机');
@@ -731,6 +735,9 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   // Stopped: 已中断 with its duration, model unknown and an overtime bar.
   await expect(selected).toContainText('已中断');
   await expect(selected).toContainText('模型未知');
+  await expect(detail.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^构建/ }).locator('.run-step-dot'))
+    .toHaveText('✕');
+  await expect(detail).not.toContainText('下次：');
   await expect(selected).toContainText('已超时');
   await expect(selected).toContainText('最多 30 秒');
   expect(await selected.locator('.run-step-progress i').evaluate(el => (el as HTMLElement).style.width)).toBe('100%');
@@ -748,11 +755,12 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   await expect(steps.getByRole('tab', { name: /^发布/ })).toHaveAttribute('data-state', 'skipped');
   await expect(selected).toContainText('已跳过');
   await expect(selected.locator('.run-step-progress')).toHaveCount(0);
-  // Done session step: the actual model is shown once in the card.
+  await expect(selected.locator('summary', { hasText: '下次模型' })).toContainText('已设为跳过');
+  // Done session step: the actual model appears only once, in the card.
   await steps.getByRole('tab', { name: /^审查/ }).click();
-  await expect(selected).toContainText('实际模型');
   await expect(selected).toContainText('GLM 5.3');
   await expect(selected).not.toContainText('模型未知');
+  await expect(detail.getByText('实际模型', { exact: true })).toHaveCount(1);
 });
 
 test('返工后回到未开始的步骤仍能打开它上一次的会话', async ({ page }) => {
@@ -853,7 +861,7 @@ test('主机原文: 没有 requestId 的用户消息收成一行，带 requestId
   await input.press('Enter');
   const pending = butler.locator('.session-message[data-pending]');
   await expect(pending).toContainText('还没回的提问');
-  await expect(pending).not.toHaveAttribute('data-host-input', '');
+  await expect(pending.locator('.session-host-input-toggle')).toHaveCount(0);
   await expect(butler.getByRole('button', { name: '系统通知', exact: true })).toHaveCount(1);
   release();
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
@@ -942,4 +950,77 @@ test('标题块: 读取失败时仍有标题、唯一的打开工单与关闭按
   await expect(detail.getByRole('button', { name: '打开工单', exact: true })).toHaveCount(1);
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
   await expect(detail).toHaveCount(0);
+});
+
+
+test('步骤浮框: 长会话不伸出窗口，内部历史可滚动', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const longMessages = Array.from({ length: 60 }, (_, index) => ({
+    role: 'assistant',
+    content: [{ type: 'text', text: `长会话第 ${index + 1} 条：${'检查记录与证据。'.repeat(8)}` }],
+  }));
+  longMessages.push({ role: 'assistant', content: [{ type: 'text', text: '长会话最后一条' }] });
+  await routeWorkItem(page);
+  await resetHost(page);
+  await page.route('**/api/sessions/step-review**', route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'GET' && url.pathname === '/api/sessions/step-review') {
+      return route.fulfill({ json: { sessionId: 'step-review', context: {
+        messages: longMessages, entryIds: longMessages.map((_, index) => `m${index}`), hasMore: false } } });
+    }
+    return route.continue();
+  });
+  await connect(page);
+  const detail = await openFlyout(page);
+  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
+  const popover = page.locator('.run-step-popover:visible');
+  await expect(popover).toBeVisible();
+  await expect(popover.getByText('长会话最后一条')).toBeVisible();
+  const box = (await popover.boundingBox())!;
+  expect(box.y).toBeGreaterThanOrEqual(0);
+  expect(box.y + box.height).toBeLessThanOrEqual(901);
+  expect(box.height).toBeGreaterThanOrEqual(320);
+  const thread = popover.locator('.session-thread');
+  const metrics = await thread.evaluate(el => ({ scrollHeight: el.scrollHeight, clientHeight: el.clientHeight }));
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight + 20);
+  await thread.evaluate(el => { el.scrollTop = 0; });
+  await thread.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  expect(await thread.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+});
+
+test('步骤会话的主机原文收成派发说明一行，展开看原文', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await page.route('**/api/sessions/step-review**', route => {
+    const url = new URL(route.request().url());
+    if (route.request().method() === 'GET' && url.pathname === '/api/sessions/step-review') {
+      return route.fulfill({ json: { sessionId: 'step-review', context: {
+        messages: [
+          { role: 'user', content: [{ type: 'text', text: '主机派发的说明原文' }] },
+          { role: 'assistant', content: [{ type: 'text', text: '正在写 syncFactory 的测试。' }] },
+        ], entryIds: ['m1', 'm2'], hasMore: false } } });
+    }
+    return route.continue();
+  });
+  await connect(page);
+  const detail = await openFlyout(page);
+  await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
+  const popover = page.locator('.run-step-popover:visible');
+  const toggle = popover.getByRole('button', { name: '派发说明', exact: true });
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(popover).not.toContainText('主机派发的说明原文');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(popover.locator('.session-host-input-body')).toContainText('主机派发的说明原文');
+});
+
+test('普通会话里没有 requestId 的用户消息照常显示，不收起', async ({ page }) => {
+  await routeWorkItem(page);
+  await resetHost(page);
+  await connect(page);
+  await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: /^Pi 历史/ }).click();
+  await expect(page.getByText('历史提问')).toBeVisible();
+  await expect(page.locator('.session-host-input')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '派发说明', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '系统通知', exact: true })).toHaveCount(0);
 });

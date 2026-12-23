@@ -10,7 +10,7 @@ export type RunDecisionView = {
 };
 export type RunStepView = {
   id: string; state: RunStepState; skipped: boolean; round: number; reworks: number;
-  startedAt?: string; durationMs?: number; model?: string; budget?: string; budgetMs?: number;
+  startedAt?: string; durationMs?: number; model?: string; budgetMs?: number;
   sessions: RunStepSession[]; decisions: RunDecisionView[];
 };
 export type RunSteps = {
@@ -98,7 +98,6 @@ export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): Run
       ...(attempt ? { startedAt: attempt.startedAt } : {}),
       ...(durationMs === undefined ? {} : { durationMs }),
       ...(attempt?.model === undefined ? {} : { model: attempt.model }),
-      ...(step.budget === undefined ? {} : { budget: step.budget }),
       ...(budgetToMs(step.budget) === undefined ? {} : { budgetMs: budgetToMs(step.budget)! }),
       sessions: state.sessions, decisions: state.decisions,
     };

@@ -61,4 +61,5 @@ test('the workflow graph keeps keyboard selection', async ({ page }) => {
   await page.keyboard.press('ArrowRight');
   expect(await page.evaluate(() => (window as unknown as { picked: number[] }).picked)).toEqual([1]);
   await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => (window as unknown as { picked: number[] }).picked)).toEqual([1, 1]);
 });

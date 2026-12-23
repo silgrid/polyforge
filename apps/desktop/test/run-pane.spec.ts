@@ -550,6 +550,8 @@ test('项目管家历次会话：下拉从新到旧，选旧会话只读，回�
   await expect(butler.getByText('第 2 个会话 · 只读', { exact: true })).toBeVisible();
   await expect(butler.getByRole('button', { name: '回到当前会话' })).toBeVisible();
   await expect(butler.getByText('第 2 个会话的记录')).toBeVisible();
+  await expect(butler.getByText('开场：读手册，起盯事件脚本。')).toBeVisible();
+  await expect(butler.getByRole('button', { name: '派发说明', exact: true })).toHaveCount(0);
   await expect(butler.locator('.butler-session textarea')).toHaveCount(0);
   await expect(butler.getByText('#437 已合入，已领取 #473')).toHaveCount(0);
   if (process.env.RUN_PANE_SHOTS) await shot(page, info, 'desktop-butler-history');

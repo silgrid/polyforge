@@ -159,6 +159,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const renderStep = (session: string) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} hostInputLabel="派发说明" />
     : null;
+  const renderButlerPast = (session: string) => connection
+    ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="管家会话记录" showLocation={false} />
+    : null;
   // 「管理主机」窗口：主机列表行的 ⋯，或向导完成/失败页移交的会话。有保存 SSH target 的原生远程行用它；
   // 本机行、Docker 行和没有 target 的行仍去设置里各自的主机页（target 只在原生 SSH 安装/连接流程里保存）。
   const [nativeManage, setNativeManage] = useState<{ row: ClientWorkstation; target: { host: string; port: number; user: string } } |
@@ -347,7 +350,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
             updateComposer={update => updateSessionComposer(connection.key, butler.id, update)}
             sendKey={preferences.chatSendKey} showThinking={preferences.chatShowThinking}
             onManageConnections={() => openSettings('models', { section: 'auth' })} />}
-          renderStep={renderStep} />
+          renderStep={renderStep} renderButlerPast={renderButlerPast} />
         {(filesVisible || keptFiles === filesKey) && <FileExplorer key={filesKey} hidden={!filesVisible}
           session={!connection || !session ? undefined : filesWorkspace
             ? { id: filesWorkspace.id, cwd: filesWorkspace.path, label: filesWorkspace.name, workspace: filesWorkspace.name }
