@@ -1,5 +1,5 @@
-// A scripted model for the gate fixtures: the project role only pulls ticket butlers and accepts their work,
-// the ticket role drives this ticket's steps. The guard never interprets verdicts; read the accepted hand-off.
+// A scripted ticket butler for the gate fixtures: it drives this ticket's steps and closes the run.
+// The guard never interprets verdicts; read the accepted hand-off.
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
 
@@ -15,19 +15,6 @@ export function createBrain() {
     const lines = text.split('\n');
     const batch = JSON.parse(lines.find(line => line.startsWith('{"hub":')));
     const pf = (...args) => JSON.parse(execFileSync('pf', ['--json', ...args], { encoding: 'utf8' }));
-    if (!process.env.PF_BUTLER_WI) {
-      for (const { kind, wi } of batch.events) {
-        if (kind === 'wi.submitted' || kind === 'wi.ready') pf('agent', 'start', '--role', 'ticket-butler', wi);
-        else if (kind === 'ticket.accept_requested') {
-          const r = pf('run', 'show', wi);
-          if (r.status === 'active' && r.awaiting === 'acceptance') {
-            pf('run', 'wrap', wi);
-            pf('run', 'decide', wi, '--done', '--why', '验收通过', '--expect', `${r.step}@${r.round}`);
-          }
-        }
-      }
-      return 'Project wake read.';
-    }
     for (const { wi, kind } of batch.events) {
       const call = (verb, ...args) => pf('run', verb, wi, ...args);
       const start = (step, ...args) => pf('agent', 'start', '--role', 'step', wi, step, ...args);
@@ -45,7 +32,8 @@ export function createBrain() {
         } else if (handoff.status === 'fail') {
           decide('--fail');
         } else if (handoff.status === 'done' && step === 'review' && handoff.header.verdict === 'merge') {
-          decide('--accept');
+          call('wrap');
+          decide('--done');
         } else if (handoff.status === 'done' && (step === 'release' || step === 'fix')) {
           const next = step === 'release' ? 'verify' : 'review';
           decide('--next', next);

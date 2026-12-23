@@ -416,8 +416,8 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 	// run — the first step's escapee must already be gone. A residue that
 	// only the wrap's cleanup would collect fails HERE.
 	waitUntil(t, 3*time.Minute, "the successor step never started its slow turn", func() bool {
-		for _, row := range supervisedEvents(t, d.workspace, "project_error") {
-			t.Fatalf("project session: %v", row["detail"])
+		for _, row := range supervisedEvents(t, d.workspace, "butler_error") {
+			t.Fatalf("ticket butler: %v", row["detail"])
 		}
 		_, err := os.Stat(filepath.Join(capDir, "pf200-step2.running"))
 		return err == nil
@@ -468,7 +468,7 @@ func TestPiSubagentProductionHandoffCleanup(t *testing.T) {
 
 	// The sidecar belongs to the first session, not the successor.
 	ledger := supervisedLedger(t, capDir)
-	if len(ledger) != 8 || ledger[1].Change.Step != "solo" || ledger[4].Change.Step != "second" || ledger[2].Change.Kind != "step.handed_off" || ledger[5].Change.Kind != "step.handed_off" || ledger[6].Change.Action != "accept" || ledger[7].Change.Action != "done" {
+	if len(ledger) != 7 || ledger[1].Change.Step != "solo" || ledger[4].Change.Step != "second" || ledger[2].Change.Kind != "step.handed_off" || ledger[5].Change.Kind != "step.handed_off" || ledger[6].Change.Action != "done" {
 		t.Fatalf("unexpected step lifecycle: %+v", ledger)
 	}
 	metas, _ := filepath.Glob(filepath.Join(home, ".pi", "agent", "polyforge", "subagents", ledger[1].Change.Session, "*", "agent.json"))

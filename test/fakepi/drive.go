@@ -191,11 +191,9 @@ type planAction struct {
 type plan struct {
 	ProjectExitLimit int `json:"project_exit_limit,omitempty"`
 
-	SessionTurn       bool         `json:"session_turn,omitempty"`
-	ProjectSteps      []string     `json:"project_steps,omitempty"`
-	AcceptanceReworks int          `json:"acceptance_reworks,omitempty"`
-	AcceptanceNote    string       `json:"acceptance_note,omitempty"`
-	Actions           []planAction `json:"actions"`
+	SessionTurn  bool         `json:"session_turn,omitempty"`
+	ProjectSteps []string     `json:"project_steps,omitempty"`
+	Actions      []planAction `json:"actions"`
 	// ResumeActions, when set, replace Actions for a RESUME derivation
 	// (the recovery engine re-derives with --session): a scenario scripts
 	// the crash and the continuation in one file, deterministically —

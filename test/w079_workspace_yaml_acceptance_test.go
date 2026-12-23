@@ -614,19 +614,6 @@ export function createBrain() {
     const lines = text.split('\n');
     const batch = JSON.parse(lines.find(line => line.startsWith('{"hub":')));
     const pf = (...args) => JSON.parse(execFileSync('pf', ['--json', ...args], {encoding: 'utf8'}));
-    if (!process.env.PF_BUTLER_WI) {
-      for (const {kind, wi} of batch.events) {
-        if (kind === 'wi.ready' || kind === 'wi.submitted') pf('agent', 'start', '--role', 'ticket-butler', wi);
-        else if (kind === 'ticket.accept_requested') {
-          const r = pf('run', 'show', wi);
-          if (r.status === 'active' && r.awaiting === 'acceptance') {
-            pf('run', 'wrap', wi);
-            pf('run', 'decide', wi, '--done', '--why', '验收通过', '--expect', r.step + '@' + r.round);
-          }
-        }
-      }
-      return 'Project wake read.';
-    }
     for (const {kind, wi} of batch.events) {
       const run = (verb, ...args) => pf('run', verb, wi, ...args);
       const launch = (step, ...args) => pf('agent', 'start', '--role', 'step', wi, step, ...args);
@@ -658,8 +645,10 @@ export function createBrain() {
         } else if (h.status === 'fail' && h.header.verdict === 'redo') {
           decide('--rework', 'fix');
           launch('fix', '--resume');
-        } else if (h.status === 'done' && h.header.verdict === 'merge') decide('--accept');
-        else throw Error('Unexpected handoff');
+        } else if (h.status === 'done' && h.header.verdict === 'merge') {
+          run('wrap');
+          decide('--done');
+        } else throw Error('Unexpected handoff');
       }
     }
     return 'Read review wake.';

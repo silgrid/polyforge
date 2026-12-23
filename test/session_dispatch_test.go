@@ -35,8 +35,8 @@ func newSessionDaemon(t *testing.T, inst *v1Install, opts ...daemonOpt) *v1Daemo
 	t.Cleanup(func() {
 		if t.Failed() {
 			for _, row := range butlerJournal(t, d) {
-				if row["type"] == "project_error" {
-					t.Logf("project session: %v", row["detail"])
+				if row["type"] == "butler_error" {
+					t.Logf("ticket butler: %v", row["detail"])
 				}
 			}
 		}

@@ -43,7 +43,7 @@ func TestLedgerSpawnFence(t *testing.T) {
 
 	rows := recoveryRows(t, capDir, "handoffs.jsonl")
 	ledger := recoveryRows(t, capDir, "ledger.jsonl")
-	if len(rows) != 3 || rows[0].Round != 999 || len(ledger) != 8 || ledger[6].Action != "accept" || ledger[7].Action != "done" {
+	if len(rows) != 3 || rows[0].Round != 999 || len(ledger) != 7 || ledger[6].Action != "done" {
 		t.Fatalf("unexpected handoffs or ledger: %+v %+v", rows, ledger)
 	}
 	for i, step := range []string{"fix", "review"} {

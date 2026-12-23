@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 )
 
 type projectWake struct {
@@ -90,245 +89,67 @@ func stepIndex(steps []stepEntry, name string) int {
 	return -1
 }
 
-// ticketQueue serializes one ticket's plays in arrival order: one wake
-// batch can carry two events for the same ticket — an owner reply and the
-// resume its acknowledging ack already made — and the reply's dispatch
-// must not race the resume's. One queue per work item; different tickets
-// still play concurrently (admission may wait for a slot another ticket's
-// play releases).
-type ticketQueue struct {
-	mu   sync.Mutex
-	jobs []func()
-	live bool
-}
-
-func (q *ticketQueue) enqueue(job func()) {
-	q.mu.Lock()
-	q.jobs = append(q.jobs, job)
-	if q.live {
-		q.mu.Unlock()
-		return
-	}
-	q.live = true
-	q.mu.Unlock()
-	go func() {
-		for {
-			q.mu.Lock()
-			if len(q.jobs) == 0 {
-				q.live = false
-				q.mu.Unlock()
-				return
-			}
-			job := q.jobs[0]
-			q.jobs = q.jobs[1:]
-			q.mu.Unlock()
-			job()
-		}
-	}()
-}
-
-var ticketTurns sync.Map
-
-func (d *driveEnv) recordButlerPrompt(role, message string) {
+func (d *driveEnv) recordButlerPrompt(message string) {
 	d.journal("butler_prompt", map[string]any{
-		"role": role, "wi": os.Getenv("PF_BUTLER_WI"), "bytes": len(message),
+		"wi": os.Getenv("PF_BUTLER_WI"), "bytes": len(message),
 		"sha256": promptDigest(message), "headings": promptHeadings(message), "text": message,
 	})
+}
+
+// claimedHere reports whether these wakes are the first of a claim on this host: a run just opened, or one another host
+// drove last (its capsule was elsewhere). A restart of the same host is neither.
+func claimedHere(wi, dir string, events []projectWake) bool {
+	first := slices.ContainsFunc(events, func(e projectWake) bool { return e.Kind == "run.opened" })
 	plans := os.Getenv("FAKEPI_PLANS")
 	if plans == "" {
-		return
+		return first
 	}
-	for _, line := range strings.Split(message, "\n") {
-		rest, ok := strings.CutPrefix(line, "# ")
-		if !ok {
-			continue
-		}
-		wi, path, ok := strings.Cut(rest, " — ")
-		if !ok || !strings.HasSuffix(path, "/lane/LANE.md") {
-			continue
-		}
-		dir := filepath.Dir(filepath.Dir(strings.TrimPrefix(path, "开跑后读 ")))
-		_ = os.WriteFile(filepath.Join(plans, "lane-"+wi+".txt"), []byte(dir), 0o600)
-	}
+	path := filepath.Join(plans, "holder-"+wi)
+	last, _ := os.ReadFile(path)
+	_ = os.WriteFile(path, []byte(dir), 0o600)
+	return first || string(last) != dir
 }
 
-func loadLaneDir(wi string) string {
-	plans := os.Getenv("FAKEPI_PLANS")
-	if plans == "" || wi == "" {
-		return ""
-	}
-	raw, err := os.ReadFile(filepath.Join(plans, "lane-"+wi+".txt"))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(raw))
-}
-
-func acceptanceRounds(dir string) int {
-	raw, err := os.ReadFile(filepath.Join(dir, "ledger.jsonl"))
-	if err != nil {
-		return 0
-	}
-	n := 0
-	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-		var row struct {
-			Change struct{ Kind, Action string }
-		}
-		if json.Unmarshal([]byte(line), &row) == nil && row.Change.Kind == "decision" && row.Change.Action == "accept" {
-			n++
-		}
-	}
-	return n
-}
-
-func (d *driveEnv) projectPrompt(message string) {
-	emitUserMessage(message)
-	d.recordButlerPrompt("project", message)
-	var batch struct {
-		Project string
-		Events  []projectWake
-	}
-	for _, line := range strings.Split(message, "\n") {
-		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &batch) == nil && batch.Events != nil {
-			break
-		}
-	}
-	if batch.Project != os.Getenv("PF_BUTLER_PROJECT") || batch.Events == nil {
-		emitAssistantTurn(d, "", "missing project wake")
-		return
-	}
-	for _, event := range batch.Events {
-		switch event.Kind {
-		case "wi.ready", "wi.submitted", "ticket.accept_requested", "ticket.finished", "ticket.start_failed":
-		default:
-			continue
-		}
-		queue, _ := ticketTurns.LoadOrStore(event.WI, &ticketQueue{})
-		queue.(*ticketQueue).enqueue(func() {
-			if err := event.playProject(d); err != nil {
-				d.journal("project_error", map[string]any{"wi": event.WI, "event": event.Kind, "detail": err.Error()})
-			}
-		})
-	}
-	emitAssistantTurn(d, "Project wake received.", "")
-}
-
-func (e projectWake) startTicketButler() error {
-	cmd := exec.Command(harnessPf(), "--json", "agent", "start", "--role", "ticket-butler", e.WI)
-	_, err := cmd.Output()
-	return err
-}
-
-func (e projectWake) playProject(d *driveEnv) error {
-	switch e.Kind {
-	case "wi.ready", "wi.submitted":
-		if script, _ := loadPlan(e.WI); script == nil {
-			return nil
-		}
-		if plans := os.Getenv("FAKEPI_PLANS"); plans != "" {
-			_ = os.WriteFile(filepath.Join(plans, "newclaim-"+e.WI), []byte("1"), 0o600)
-		}
-		return e.startTicketButler()
-	case "ticket.accept_requested":
-		raw, err := e.call("show")
-		if err != nil {
-			return err
-		}
-		var r projectRun
-		if err := json.Unmarshal(raw, &r); err != nil {
-			return err
-		}
-		if r.Status != "active" || r.Awaiting != "acceptance" {
-			return nil
-		}
-		if script, _ := loadPlan(e.WI); script != nil && script.AcceptanceReworks > 0 {
-			if dir := loadLaneDir(e.WI); dir != "" && acceptanceRounds(dir) <= script.AcceptanceReworks {
-				target := "fix"
-				if steps := parseSteps(script.ProjectSteps); len(steps) > 0 {
-					target = steps[0].name
-				}
-				note := script.AcceptanceNote
-				if note == "" {
-					note = "验收退回：缺少交付物"
-				}
-				_, err := e.call("decide", "--rework", target, "--note", note, "--why", "acceptance: "+note,
-					"--expect", fmt.Sprintf("%s@%d", r.Step, r.Round))
-				return err
-			}
-		}
-		if _, err := e.call("wrap"); err != nil {
-			return err
-		}
-		_, err = e.call("decide", "--done", "--why", "验收通过", "--expect", fmt.Sprintf("%s@%d", r.Step, r.Round))
-		return err
-	case "ticket.finished":
-		d.journal("ticket_finished", map[string]any{"wi": e.WI})
-		return nil
-	case "ticket.start_failed":
-		d.journal("ticket_start_failed", map[string]any{"wi": e.WI})
-		return nil
-	default:
-		return nil
-	}
-}
-
+// ticketPrompt plays one wake inside its turn, as a real butler does: the station sees it busy until the step is out.
 func (d *driveEnv) ticketPrompt(message string) {
 	emitUserMessage(message)
-	d.recordButlerPrompt("ticket", message)
+	d.recordButlerPrompt(message)
 	var batch struct {
 		Project string
 		Events  []projectWake
 	}
+	wi := os.Getenv("PF_BUTLER_WI")
+	var dir string
 	for _, line := range strings.Split(message, "\n") {
-		if strings.HasPrefix(line, "{") && json.Unmarshal([]byte(line), &batch) == nil && batch.Events != nil {
-			break
+		if strings.HasPrefix(line, "{") && batch.Events == nil {
+			_ = json.Unmarshal([]byte(line), &batch)
+		}
+		// Wake prompts include the pinned lane path for the ticket.
+		if path, ok := strings.CutPrefix(line, "# "+wi+" — "); ok && dir == "" {
+			dir = filepath.Dir(filepath.Dir(path))
 		}
 	}
 	if batch.Project != os.Getenv("PF_BUTLER_PROJECT") || batch.Events == nil {
-		// An acceptance-rework note delivered straight into the ticket session resumes its workflow.
-		if wi := os.Getenv("PF_BUTLER_WI"); wi != "" {
-			dir := loadLaneDir(wi)
-			if script, _ := loadPlan(wi); dir != "" && script != nil && script.AcceptanceNote != "" && strings.Contains(message, script.AcceptanceNote) {
-				queue, _ := ticketTurns.LoadOrStore(wi, &ticketQueue{})
-				queue.(*ticketQueue).enqueue(func() {
-					if err := (projectWake{Kind: "note", WI: wi}).play(d, dir); err != nil {
-						d.journal("project_error", map[string]any{"wi": wi, "event": "note", "detail": err.Error()})
-					}
-				})
-			}
-		}
 		emitAssistantTurn(d, "已处理来信", "")
 		return
 	}
-	answers := ownerAnswers(message)
+	if dir == "" {
+		emitAssistantTurn(d, "", "missing lane path")
+		return
+	}
+	newClaim, answers := claimedHere(wi, dir, batch.Events), ownerAnswers(message)
 	for _, event := range batch.Events {
 		switch event.Kind {
-		case "run.opened", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed":
+		case "run.opened", "step.handed_off", "step.ended", "step.overtime", "run.recovered", "run.resumed", "run.stuck":
 		default:
 			continue
 		}
-		// Wake prompts include the pinned lane path for the ticket.
-		prefix := "# " + event.WI + " — "
-		var dir string
-		for _, line := range strings.Split(message, "\n") {
-			if path, ok := strings.CutPrefix(line, prefix); ok {
-				dir = filepath.Dir(filepath.Dir(strings.TrimPrefix(path, "开跑后读 ")))
-				break
-			}
+		if a, ok := answers[event.WI]; ok && (event.Kind == "run.recovered" || event.Kind == "run.resumed") {
+			event.Kind, event.Data.ID, event.Data.From, event.Data.Text = "owner.answer", a.ID, "owner", a.Text
 		}
-		if dir == "" {
-			emitAssistantTurn(d, "", "missing lane path")
-			return
+		if err := event.play(d, dir, newClaim); err != nil {
+			d.journal("butler_error", map[string]any{"wi": event.WI, "event": event.Kind, "detail": err.Error()})
 		}
-		queue, _ := ticketTurns.LoadOrStore(event.WI, &ticketQueue{})
-		queue.(*ticketQueue).enqueue(func() {
-			if a, ok := answers[event.WI]; ok && (event.Kind == "run.recovered" || event.Kind == "run.resumed") {
-				event.Kind, event.Data.ID, event.Data.From, event.Data.Text = "owner.answer", a.ID, "owner", a.Text
-			}
-			if err := event.play(d, dir); err != nil {
-				d.journal("project_error", map[string]any{"wi": event.WI, "event": event.Kind, "detail": err.Error()})
-			}
-		})
 	}
 	emitAssistantTurn(d, "Ticket wake received.", "")
 }
@@ -480,16 +301,16 @@ func (e projectWake) answer(d *driveEnv) error {
 	return err
 }
 
-// stepOwes reads the step's declared owes off the frozen run (run.json).
-func stepOwes(dir, step string) ([]any, error) {
+type owingStep struct {
+	ID   string
+	Owes []map[string]string
+}
+
+// frozenSteps reads the steps of the frozen run (run.json) with their declared owes.
+func frozenSteps(dir string) ([]owingStep, error) {
 	var run struct {
 		Lane struct {
-			Header struct {
-				Steps []struct {
-					ID   string
-					Owes []any
-				}
-			}
+			Header struct{ Steps []owingStep }
 		}
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "run.json"))
@@ -499,23 +320,32 @@ func stepOwes(dir, step string) ([]any, error) {
 		}
 		return nil, err
 	}
-	if err := json.Unmarshal(raw, &run); err != nil {
-		return nil, err
-	}
-	for _, spec := range run.Lane.Header.Steps {
-		if spec.ID == step {
-			return spec.Owes, nil
+	err = json.Unmarshal(raw, &run)
+	return run.Lane.Header.Steps, err
+}
+
+// missingFrom is the first step that owes an item the completion check misses.
+func missingFrom(dir, refusal string) (string, error) {
+	steps, err := frozenSteps(dir)
+	for _, step := range steps {
+		for _, owe := range step.Owes {
+			for kind, name := range owe {
+				if strings.Contains(refusal, "- 缺 "+kind+":"+name+"：") {
+					return step.ID, nil
+				}
+			}
 		}
 	}
-	return nil, nil
+	return "", err
 }
 
 // checkOwes is the butler's own check of what a step owes before its done
 // hand-off advances the run: every declared owe must be ok (fresh at the
 // current heads). A step that owes nothing checks nothing.
 func (e projectWake) checkOwes(d *driveEnv, dir, step string) error {
-	owed, err := stepOwes(dir, step)
-	if err != nil || len(owed) == 0 {
+	steps, err := frozenSteps(dir)
+	owes := slices.ContainsFunc(steps, func(s owingStep) bool { return s.ID == step && len(s.Owes) > 0 })
+	if err != nil || !owes {
 		return err
 	}
 	raw, err := e.call("check", step)
@@ -535,7 +365,32 @@ func (e projectWake) checkOwes(d *driveEnv, dir, step string) error {
 	return nil
 }
 
-func (e projectWake) play(d *driveEnv, dir string) error {
+// finish closes the run as the handbook has it: the wrap-up, then --done. A refused completion check names what is
+// missing; the step that owes it runs again.
+func (e projectWake) finish(d *driveEnv, dir, why string, decide func(string, ...string) error) error {
+	if _, err := e.call("wrap"); err != nil {
+		return err
+	}
+	refused := decide(why, "--done")
+	if refused == nil || !strings.Contains(refused.Error(), "完成检查没过") {
+		return refused
+	}
+	d.journal("done_refused", map[string]any{"wi": e.WI, "detail": refused.Error()})
+	step, err := missingFrom(dir, refused.Error())
+	if err != nil {
+		return err
+	}
+	if step == "" {
+		return refused
+	}
+	if err := decide("the completion check wants "+step+" again", "--rework", step); err != nil {
+		return err
+	}
+	_, err = e.start(step)
+	return err
+}
+
+func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 	if e.Kind == "owner.answer" {
 		return e.answer(d)
 	}
@@ -546,14 +401,6 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 	steps := parseSteps(script.ProjectSteps)
 	if len(steps) == 0 {
 		steps = []stepEntry{{name: "fix"}, {name: "review"}}
-	}
-	var newClaim bool
-	if plans := os.Getenv("FAKEPI_PLANS"); plans != "" {
-		marker := filepath.Join(plans, "newclaim-"+e.WI)
-		if _, err := os.Stat(marker); err == nil {
-			newClaim = true
-			_ = os.Remove(marker)
-		}
 	}
 	// A tool step's call answers synchronously — no wake follows it — so
 	// one play drives past every tool step until a session step is
@@ -588,12 +435,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 			next := r.nextStep(steps, stepIndex(steps, r.Step)+1)
 			toolDone = ""
 			if next.name == "" {
-				if r.Step == "wrap" {
-					if _, err := e.call("wrap"); err != nil {
-						return err
-					}
-				}
-				return decide(r.Step+" landed", "--accept")
+				return e.finish(d, dir, r.Step+" landed", decide)
 			}
 			if err := decide(r.Step+" landed", "--next", next.name); err != nil {
 				return err
@@ -666,12 +508,7 @@ func (e projectWake) play(d *driveEnv, dir string) error {
 			}
 			next := r.nextStep(steps, i+1)
 			if next.name == "" {
-				if r.Step == "wrap" {
-					if _, err := e.call("wrap"); err != nil {
-						return err
-					}
-				}
-				return decide(r.Step+" handed off", "--accept")
+				return e.finish(d, dir, r.Step+" handed off", decide)
 			}
 			if err := decide(r.Step+" handed off", "--next", next.name); err != nil {
 				return err

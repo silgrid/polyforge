@@ -10,7 +10,7 @@ package test
 // work item's status and comment thread, and the git state of the landing
 // chain.
 //
-// Five scenarios, one top-level test each (e2e-parallel.sh runs one process
+// The scenarios, one top-level test each (e2e-parallel.sh runs one process
 // per test, so the suite's wall is the slowest scenario):
 //
 //	TestButlerClosedLoopRunsStepsToLanding the whole chain: start → step →
@@ -33,6 +33,10 @@ package test
 //	                             evidence auto-cited), the owner's ack
 //	                             resumes the run and the reply rides the
 //	                             next dispatch
+//	TestButlerClosedLoopRefusedDoneRunsTheOwingStepAgain a --done the
+//	                             completion check refuses, made good
+//	TestButlerClosedLoopReworkLimitOwnerAnswerAndRestart the owner's answer
+//	                             resumes a run parked at its rework limit
 
 import (
 	"encoding/json"
@@ -67,15 +71,8 @@ func butlerLoopDone(step string) map[string]any {
 	return map[string]any{"do": "envelope", "id": step, "outcome": "completed"}
 }
 
-func butlerLoopAcceptancePlan(t *testing.T, inst *v1Install, wi, note string, reworks int, byStep map[string][]map[string]any, steps ...string) {
-	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
-		"by_step": byStep, "project_steps": steps, "session_turn": true,
-		"acceptance_reworks": reworks, "acceptance_note": note,
-	})
-}
-
-// butlerLoopMaxRework writes the vehicle lane's rework budget for one scenario.
-func butlerLoopMaxRework(t *testing.T, inst *v1Install, n int) {
+// butlerLoopLane edits the vehicle lane's header for one scenario: old, new pairs.
+func butlerLoopLane(t *testing.T, inst *v1Install, edits ...string) {
 	t.Helper()
 	dir := copyWorkflowsTrees(t, nil, filepath.Join(inst.root, "workflows"))
 	writeVehicle(t, dir, 2, false, false)
@@ -84,7 +81,7 @@ func butlerLoopMaxRework(t *testing.T, inst *v1Install, n int) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(strings.Replace(string(raw), "max_rework: 2", fmt.Sprintf("max_rework: %d", n), 1)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(strings.NewReplacer(edits...).Replace(string(raw))), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	inst.strippedWF = dir
@@ -293,6 +290,8 @@ const butlerLoopFakeGH = `#!/bin/sh
 echo "gh $*" >> "$FAKE_GH_STATE/calls.log"
 origin=$(git remote get-url origin 2>/dev/null) || { echo "fake gh: not in a repo with an origin" >&2; exit 2; }
 S="$FAKE_GH_STATE/$(basename "$origin" .git)"; mkdir -p "$S/prs"
+# The target branch asks for no checks (gh api --paginate --slurp: one page, no rules).
+case "$1 $4" in "api "*/rules/branches/*) echo '[[]]'; exit 0 ;; esac
 [ "$1" = pr ] || { echo "fake gh: unsupported: $*" >&2; exit 2; }
 sub=$2; shift 2
 head=""; base=main; state=all; match=""; method=""; target=""
@@ -438,7 +437,7 @@ func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
 		"start:evidence", "hand:evidence", "next:publish",
 		"toolstart:publish", "tooldone:publish=published", "next:merge",
 		"toolstart:merge", "tooldone:merge=merged",
-		"accept:", "done:",
+		"done:",
 	})
 	if run := butlerLoopRunState(t, dir); run.Status != "done" || run.Rework != 1 || run.Step != "merge" {
 		t.Fatalf("final run: %+v", run)
@@ -563,7 +562,7 @@ func TestButlerClosedLoopRunsTwoTicketsConcurrently(t *testing.T) {
 	for i, wi := range []string{first, second} {
 		ledger := butlerLoopLedger(t, caps[wi])
 		butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
-			"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "accept:", "done:",
+			"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "done:",
 		})
 		sessions[i] = map[string]bool{}
 		for _, e := range ledger {
@@ -640,7 +639,7 @@ func TestButlerClosedLoopRecoversAfterKill(t *testing.T) {
 	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
 		"opened",
 		"start:fix", "ended:station_restart", "start:fix", "hand:fix",
-		"next:review", "start:review", "hand:review", "accept:", "done:",
+		"next:review", "start:review", "hand:review", "done:",
 	})
 	// The resume kept the interrupted step's session: the run recovered, not
 	// restarted from scratch.
@@ -786,6 +785,9 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 		t.Fatalf("no park comment cites evidence %s (%v)", rows[0].ID, butlerLoopComments(t, inst, wi))
 	}
 
+	// The question stands once across a host restart.
+	d = butlerLoopRestartQuietly(t, d, dir)
+
 	// The owner answers: the ack resumes the run, and the reply rides the
 	// next dispatch of the parked step as its note.
 	code, out, errText = pfAs(t, d, "--json", "msg", "ack", "--id", fmt.Sprint(box[0]["id"]), "--reply", answer, "--project", v1Project)
@@ -798,7 +800,7 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 		"opened",
 		"start:fix", "hand:fix", "park:",
 		"resumed", "start:fix", "hand:fix",
-		"next:review", "start:review", "hand:review", "accept:", "done:",
+		"next:review", "start:review", "hand:review", "done:",
 	})
 	// The owner's answer rode the resumed dispatch as its note: the second
 	// fix dispatch's prompt (its round is the spawn ordinal the prompt file
@@ -831,104 +833,108 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	}
 }
 
-// Scenario 6: acceptance rework note resumes the ticket butler, then wraps and archives.
-func TestButlerClosedLoopAcceptanceRework(t *testing.T) {
-	inst := newV1Install(t)
-	wi := inst.newWI(t, "pf604: acceptance rework resumes the ticket", nil, nil)
-	note := "验收缺证据：请补上第二轮 fix 的改动"
-	butlerLoopAcceptancePlan(t, inst, wi, note, 1, map[string][]map[string]any{
-		"fix":    {butlerLoopDone("fix"), butlerLoopDone("fix")},
-		"review": {butlerLoopDone("review"), butlerLoopDone("review")},
+// Scenario 6: the completion check refuses --done, the butler has the owed evidence run again, and --done passes.
+func TestButlerClosedLoopRefusedDoneRunsTheOwingStepAgain(t *testing.T) {
+	forge := butlerLoopNewForge(t, "demo-src")
+	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "demo-src", URL: "file://" + forge.bare}})
+	butlerLoopLane(t, inst, "steps:\n", "done: [{evidence: loop}]\nsteps:\n",
+		"    brief: fix.md\n", "    brief: fix.md\n    owes: [{evidence: loop}]\n")
+	wi := inst.newWI(t, "pf637: a refused completion is made good", nil, nil)
+	prove := map[string]any{"do": "envelope", "id": "fix", "outcome": "completed", "run": []string{"pf step run --label loop -- true"}}
+	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
+		"fix": {prove, prove},
+		"review": {
+			// The commit leaves the evidence of fix behind.
+			{"do": "envelope", "id": "review", "outcome": "completed", "run": []string{"cd repos/demo-src && " +
+				"git -c user.name=fake-agent -c user.email=fake-agent@invalid commit -q --allow-empty -m 'after the evidence'"}},
+			butlerLoopDone("review"),
+		},
 	}, "fix", "review")
 	t.Cleanup(func() { killOrphans(wi) })
 	d, dir := butlerLoopStart(t, inst, wi)
 
 	inst.waitWIStatus(t, wi, "done", 240*time.Second)
 	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, dir)), []string{
-		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "accept:",
-		"rework:fix",
-		"start:fix", "hand:fix", "next:review", "start:review", "hand:review", "accept:", "done:",
+		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review",
+		"rework:fix", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "done:",
 	})
 	if run := butlerLoopRunState(t, dir); run.Status != "done" || run.Rework != 1 || run.Step != "review" {
 		t.Fatalf("final run: %+v", run)
 	}
-	if ticket, project := butlerLoopPromptRoles(butlerJournal(t, d), note); ticket != 1 || project != 0 {
-		t.Fatalf("acceptance note delivery: ticket=%d project=%d", ticket, project)
+	rows := butlerLoopEvidenceRows(t, dir)
+	if len(rows) != 2 || rows[0].Heads["demo-src"].Head == rows[1].Heads["demo-src"].Head {
+		t.Fatalf("evidence rows: %+v, want one at each head", rows)
+	}
+	want := fmt.Sprintf("完成检查没过，缺 1 项\n- 缺 evidence:loop：最后一次跑在 %.7s，现在是 %.7s\n- 有 wrap_report",
+		rows[0].Heads["demo-src"].Head, rows[1].Heads["demo-src"].Head)
+	var refused []string
+	for _, row := range butlerJournal(t, d) {
+		if row["type"] == "done_refused" {
+			refused = append(refused, fmt.Sprint(row["detail"]))
+		}
+	}
+	if len(refused) != 1 || !strings.Contains(refused[0], want) {
+		t.Fatalf("refusals: %q, want one with %q", refused, want)
 	}
 	butlerLoopWaitArchived(t, d, wi)
-	butlerLoopWakeBytes(t, inst, d, wi, dir, note, 8, 1)
+	butlerLoopWakeBytes(t, inst, d, wi, dir, 5)
 }
 
-// Scenario 7: acceptance limit asks the owner, a host restart repeats nothing, and the answer resumes the ticket.
-func TestButlerClosedLoopAcceptanceLimitOwnerAnswerAndRestart(t *testing.T) {
+// Scenario 7: rework past the limit waits for the owner, a host restart repeats nothing, and the answer resumes the ticket.
+func TestButlerClosedLoopReworkLimitOwnerAnswerAndRestart(t *testing.T) {
 	inst := newV1Install(t)
-	butlerLoopMaxRework(t, inst, 0)
-	wi := inst.newWI(t, "pf604: acceptance limit asks the owner", nil, nil)
-	note, answer := "验收缺交付物：补齐验证记录", "已确认，按项目管家意见补齐"
-	butlerLoopAcceptancePlan(t, inst, wi, note, 1, map[string][]map[string]any{
+	butlerLoopLane(t, inst, "max_rework: 2", "max_rework: 0")
+	wi := inst.newWI(t, "pf604: the rework limit waits for the owner", nil, nil)
+	answer := "已确认，再审一次"
+	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
 		"fix":    {butlerLoopDone("fix")},
-		"review": {butlerLoopDone("review"), butlerLoopDone("review")},
+		"review": {butlerLoopFail("review", "缺交付物：补齐验证记录"), butlerLoopDone("review")},
 	}, "fix", "review")
 	t.Cleanup(func() { killOrphans(wi) })
 	d, dir := butlerLoopStart(t, inst, wi)
 
 	inst.waitWIStatus(t, wi, "paused", 240*time.Second)
 	if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" || run.Rework != 0 || run.Step != "review" {
-		t.Fatalf("run at acceptance limit: %+v", run)
+		t.Fatalf("run at the rework limit: %+v", run)
 	}
 	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, dir)), []string{
-		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "accept:", "rework:fix",
+		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
 	})
-	box := butlerLoopOwnerBox(t, d)
-	if len(box) != 1 {
-		t.Fatalf("owner box: %+v", box)
-	}
-	if text, _ := box[0]["text"].(string); !strings.HasPrefix(text, "验收退回超出返工上限：") || !strings.Contains(text, note) {
-		t.Fatalf("owner question card: %+v", box[0])
-	}
-	if ticket, project := butlerLoopPromptRoles(butlerJournal(t, d), note); ticket != 0 || project != 0 {
-		t.Fatalf("over-limit acceptance rework still sent the note: ticket=%d project=%d", ticket, project)
-	}
-	ledgerLen, spawns, prompts := len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(butlerJournal(t, d))
-	d.stop()
-	d = restartSameDaemon(t, d, "pf604-l5-restart.log")
-	time.Sleep(5 * time.Second)
-	if got := [3]int{len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(butlerJournal(t, d))}; got != [3]int{ledgerLen, spawns, prompts} {
-		t.Fatalf("restart changed parked state: ledger=%d spawns=%d prompts=%d -> %v", ledgerLen, spawns, prompts, got)
-	}
-	if got := len(butlerLoopOwnerBox(t, d)); got != 1 {
-		t.Fatalf("restart duplicated the owner question card: %d", got)
-	}
-	code, out, errText := pfAs(t, d, "--json", "msg", "ack", "--id", fmt.Sprint(box[0]["id"]), "--reply", answer, "--project", v1Project)
-	if code != 0 {
-		t.Fatalf("msg ack: %d %s %s", code, out, errText)
-	}
+	d = butlerLoopRestartQuietly(t, d, dir)
+	d.pf(t, "answer", wi, "--text", answer)
 	inst.waitWIStatus(t, wi, "done", 240*time.Second)
 	butlerLoopWantMoves(t, butlerLoopMoves(butlerLoopLedger(t, dir)), []string{
-		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "accept:", "rework:fix",
-		"resumed", "start:review", "hand:review", "accept:", "done:",
+		"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "rework:fix",
+		"resumed", "start:review", "hand:review", "done:",
 	})
-	if ticket, project := butlerLoopPromptRoles(butlerJournal(t, d), answer); ticket != 1 || project != 0 {
-		t.Fatalf("owner answer delivery: ticket=%d project=%d", ticket, project)
-	}
-	butlerLoopWaitArchived(t, d, wi)
-	butlerLoopWakeBytes(t, inst, d, wi, dir, note, 8, 0)
-}
-
-func butlerLoopPromptRoles(rows []map[string]any, needle string) (ticket, project int) {
-	for _, row := range rows {
-		if row["type"] == "butler_prompt" {
-			if text, _ := row["text"].(string); strings.Contains(text, needle) {
-				switch row["role"] {
-				case "ticket":
-					ticket++
-				case "project":
-					project++
-				}
-			}
+	told := 0
+	for _, row := range butlerJournal(t, d) {
+		if text, _ := row["text"].(string); row["type"] == "butler_prompt" && strings.Contains(text, answer) {
+			told++
 		}
 	}
-	return
+	if told != 1 {
+		t.Fatalf("the owner's answer reached the ticket butler %d times", told)
+	}
+	butlerLoopWaitArchived(t, d, wi)
+	butlerLoopWakeBytes(t, inst, d, wi, dir, 5)
+}
+
+// butlerLoopRestartQuietly restarts the host of a parked run and wants nothing repeated: no ledger entry, dispatch,
+// butler prompt or owner question.
+func butlerLoopRestartQuietly(t *testing.T, d *v1Daemon, dir string) *v1Daemon {
+	t.Helper()
+	counts := func(d *v1Daemon) [4]int {
+		return [4]int{len(butlerLoopLedger(t, dir)), len(w159Spawns(t, dir, "fakepi.jsonl")), len(butlerJournal(t, d)), len(butlerLoopOwnerBox(t, d))}
+	}
+	before := counts(d)
+	d.stop()
+	d = restartSameDaemon(t, d, "parked-restart.log")
+	time.Sleep(5 * time.Second)
+	if after := counts(d); after != before {
+		t.Fatalf("the restart changed the parked run: ledger, spawns, journal, questions %v -> %v", before, after)
+	}
+	return d
 }
 
 // butlerLoopWaitArchived waits until every ticket butler session of wi is archived.
@@ -959,7 +965,7 @@ func butlerLoopWaitArchived(t *testing.T, d *v1Daemon, wi string) {
 }
 
 // butlerLoopWakeBytes compares wake prompts with the handbooks and the lane text.
-func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir, note string, wantWakes, wantDirects int) {
+func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir string, wantWakes int) {
 	t.Helper()
 	read := func(name string) string {
 		raw, err := os.ReadFile(filepath.Join(inst.root, "workflows", "_butler", name))
@@ -968,53 +974,40 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir, no
 		}
 		return string(raw)
 	}
-	projectBook, ticketBook := read("project.md")+"\n\n"+read("common.md"), read("ticket.md")+"\n\n"+read("common.md")
+	book := read("ticket.md") + "\n\n" + read("common.md")
 	lane, err := os.ReadFile(filepath.Join(dir, "lane", "LANE.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	lanePath := "# " + wi + " — " + filepath.Join(dir, "lane", "LANE.md")
-	minBytes, maxBytes, wakes, directs := 0, 0, 0, 0
+	minBytes, maxBytes, wakes := 0, 0, 0
 	for _, row := range butlerJournal(t, d) {
 		if row["type"] != "butler_prompt" {
 			continue
 		}
 		text, _ := row["text"].(string)
-		role, _ := row["role"].(string)
-		book := projectBook
-		if role == "ticket" {
-			book = ticketBook
-		}
 		wake := strings.TrimPrefix(text, book+"\n\n")
 		if strings.HasPrefix(wake, "## 地址簿\n") {
 			if strings.Count(text, "## 地址簿") != 1 {
-				t.Fatalf("%s wake prompt address book count: %d", role, strings.Count(text, "## 地址簿"))
+				t.Fatalf("wake prompt address book count: %d", strings.Count(text, "## 地址簿"))
 			}
 			at := strings.Index(wake, "\n\n{")
 			if at < 0 {
-				t.Fatalf("%s wake prompt address book is not followed by its context: %.200q", role, wake)
+				t.Fatalf("wake prompt address book is not followed by its context: %.200q", wake)
 			}
 			wake = wake[at+2:]
 		}
 		if !strings.HasPrefix(wake, "{\"hub\":") {
-			directs++
-			if !strings.Contains(text, "[local message id=") || !strings.Contains(text, note) ||
-				strings.Contains(text, projectBook) || strings.Contains(text, ticketBook) || strings.Contains(text, string(lane)) {
-				t.Fatalf("%s direct prompt is not the expected note: %.200q", role, text)
-			}
-			continue
+			t.Fatalf("butler prompt is not a wake: %.200q", text)
 		}
 		if strings.Contains(wake, book) || strings.Contains(wake, string(lane)) || strings.Contains(wake, "\n## ") {
-			t.Fatalf("%s wake prompt repeats handbook or lane text: %.200q", role, wake)
+			t.Fatalf("wake prompt repeats handbook or lane text: %.200q", wake)
 		}
 		if !strings.Contains(wake, `"wi":"`+wi+`"`) {
-			t.Fatalf("%s wake prompt lacks the ticket id: %.300q", role, wake)
+			t.Fatalf("wake prompt lacks the ticket id: %.300q", wake)
 		}
 		if !strings.Contains(wake, lanePath) {
-			// A submitted ticket has no frozen lane file yet, so its project wake names no path.
-			if role != "project" || !strings.Contains(wake, `"kind":"wi.submitted"`) {
-				t.Fatalf("%s wake prompt lacks the frozen lane path: %.300q", role, wake)
-			}
+			t.Fatalf("wake prompt lacks the frozen lane path: %.300q", wake)
 		}
 		if wakes == 0 || len(wake) < minBytes {
 			minBytes = len(wake)
@@ -1024,15 +1017,15 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir, no
 		}
 		wakes++
 	}
-	if wakes != wantWakes || directs != wantDirects {
-		t.Fatalf("prompt counts: wakes=%d/%d direct=%d/%d", wakes, wantWakes, directs, wantDirects)
+	if wakes != wantWakes {
+		t.Fatalf("wakes: %d, want %d", wakes, wantWakes)
 	}
-	old := len(ticketBook) + len(lane)
+	old := len(book) + len(lane)
 	if maxBytes >= old {
 		t.Fatalf("wake prompt %d bytes >= handbook+lane %d", maxBytes, old)
 	}
 	t.Logf("wake byte comparison: %d wakes, %d..%d bytes vs ticket handbook+lane %d bytes (handbook %d, lane %d)",
-		wakes, minBytes, maxBytes, old, len(ticketBook), len(lane))
+		wakes, minBytes, maxBytes, old, len(book), len(lane))
 }
 
 // butlerLoopStart boots the session daemon with opts and submits wi (its plan

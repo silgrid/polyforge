@@ -196,8 +196,8 @@ func TestOverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 	d.pf(t, "answer", wi, "--text", "continue")
 	d.inst.waitWIStatus(t, wi, "done", 300*time.Second)
 	wantDispatchModels(t, d, wi, dir, "fix=", "review=", "review=pi:pf25/b1")
-	if step := d.watch(t, wi).Execution.Steps["review"]; step.Status != "accept" {
-		t.Fatalf("review not accepted after reclaim: %+v", step)
+	if step := d.watch(t, wi).Execution.Steps["review"]; step.Status != "done" {
+		t.Fatalf("review not done after reclaim: %+v", step)
 	}
 	if _, err := os.Stat(pending); !os.IsNotExist(err) || !strings.Contains(d.inst.bareFileAtMain(t, wi, "run.json"), "pi:pf25/b1") {
 		t.Fatalf("claim did not persist and consume pending model: %v", err)
