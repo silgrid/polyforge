@@ -162,7 +162,11 @@ function FollowChain({ label, own, source, catalogs, editable, pending, emptyNot
     </SettingRow>
     {showChain && <SettingBlock className="pf-project-chain">
       <ChainField candidates={own ?? []} catalogs={catalogs} editable={editable} pending={pending}
-        onSave={async next => { await onWrite(next.length ? [...next] : undefined); setExpanded(false); }}
+        onSave={async next => {
+          setError(undefined);
+          try { await onWrite(next.length ? [...next] : undefined); setExpanded(false); }
+          catch (failure) { setError(errorText(failure)); throw failure; }
+        }}
         empty={empty}
         addLabel={addLabel} removeTitle={removeTitle} onOpenConnections={onOpenConnections} />
     </SettingBlock>}
