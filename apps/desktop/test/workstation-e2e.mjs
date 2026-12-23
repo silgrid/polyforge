@@ -754,7 +754,7 @@ async function run() {
     const beforeBinding = registered();
     await sidebar.getByRole('button', { name: '设置', exact: true }).click();
     const bindDialog = page.getByRole('dialog', { name: '设置', exact: true });
-    // Workspaces are a settings page of their own (dev.30); the menu lists them under 工作空间.
+    // Workspaces are a settings page of their own; the menu lists them under 工作空间.
     await bindDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: /^project/ }).click();
     // Its bindings are the workspace's 项目绑定 tab (dev.31 SETLAYOUT).
     await bindDialog.getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '项目绑定', exact: true }).click();

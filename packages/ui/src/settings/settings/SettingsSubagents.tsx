@@ -10,7 +10,8 @@ import { installationState } from './SettingsModels.tsx';
 import type { SettingsChoice } from '../../kit/settings/inline.tsx';
 import type { SettingsViewProps } from '../../kit/settings/types.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
-import { Empty, Help, LearnMore, ReadState, Section } from '../../kit/settings/ui.tsx';
+import { Empty, ReadState } from '../../kit/settings/ui.tsx';
+import { SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import { object } from '@polyforge/contract';
 import { useReadAgain } from '../../kit/after-outage.ts';
 
@@ -131,28 +132,31 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
   const claude = snapshot?.harnesses.claude;
   const values = harness === 'pi' ? pi : claude;
   return <>
-    <Section id="subagents" title="子代理" scope="host" className="pf-settings-subagents">
-      {!load ? <ReadState loading what="子代理设置" />
-        : load.unsupported ? <Empty>此主机版本没有子代理设置，请先升级主机。</Empty> : <>
-          <ReadState error={load.error && '无法读取子代理设置。'} detail={load.error} onRetry={() => setRevision(value => value + 1)} />
-          {snapshot?.issue && <p className="pf-settings-muted" role="note">{snapshot.issue}</p>}
-          {snapshot && (blocked ? <Empty>{blocked}</Empty>
-            : !values ? <Empty>此主机版本没有 {label} 的子代理设置，请先升级主机。</Empty>
+    <SettingsSection id="subagents" title="子代理" className="pf-settings-subagents">
+      {!load ? <SettingBlock><ReadState loading what="子代理设置" /></SettingBlock>
+        : load.unsupported ? <SettingBlock><Empty>此主机版本没有子代理设置，请先升级主机。</Empty></SettingBlock> : <>
+          {load.error && <SettingBlock>
+            <ReadState error="无法读取子代理设置。" detail={load.error} onRetry={() => setRevision(value => value + 1)} />
+          </SettingBlock>}
+          {snapshot?.issue && <SettingBlock><p className="pf-settings-muted" role="note">{snapshot.issue}</p></SettingBlock>}
+          {snapshot && (blocked ? <SettingBlock><Empty>{blocked}</Empty></SettingBlock>
+            : !values ? <SettingBlock><Empty>此主机版本没有 {label} 的子代理设置，请先升级主机。</Empty></SettingBlock>
             : harness === 'pi' ? <PiSubagentsSection values={pi!} save={save} onOpenDefaultChain={onOpenDefaultChain} />
             : <ClaudeSubagentsSection values={claude!} save={save} onOpenDefaultChain={onOpenDefaultChain} />)}
         </>}
-    </Section>
-    {snapshot?.types && !blocked && <Section id="types" title="可用类型" scope="host">
+    </SettingsSection>
+    {snapshot?.types && !blocked && <SettingsSection id="types" title="可用类型"
+      help={`两个 Harness 共用这些类型，对新启动的子代理生效。模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：${snapshot.types.dir}`}>
       <SubagentTypesSection types={snapshot.types} harness={harnessFacts[harness].features.subagents && harness === 'pi' ? 'pi' : 'claude'} save={saveType} />
-      {phone && <Help>在电脑上编辑自定义类型。</Help>}
-    </Section>}
+      {phone && <SettingBlock><p className="pf-settings-muted" role="note">在电脑上编辑自定义类型。</p></SettingBlock>}
+    </SettingsSection>}
   </>;
 }
 
 /** 「去主机默认回退链 ›」 under a 子代理模型 on the host default chain: where its models are set. */
 function ChainLink({ kind, onOpenDefaultChain }: { kind: string; onOpenDefaultChain?: () => void }) {
   return onOpenDefaultChain && (kind === 'chain' || kind === 'fallback')
-    ? <p className="pf-settings-jumps"><button type="button" className="pf-settings-jump" onClick={onOpenDefaultChain}>去主机默认回退链 ›</button></p>
+    ? <SettingBlock><button type="button" className="pf-set-link" onClick={onOpenDefaultChain}>去主机默认回退链 ›</button></SettingBlock>
     : null;
 }
 
@@ -173,18 +177,22 @@ function PiSubagentsSection({ values, save, onOpenDefaultChain }: {
   const saveEnabled = saved('enabled');
   const saveModel = saved('model');
   return <>
-    <InlineSwitch label="启用子代理" checked={values.enabled} description="关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。"
-      onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
-    <InlineField label="子代理数量" value={String(limit)} inputMode="numeric" maxLength={3}
-      description={`每个会话同时运行的上限，${min}–${max}，默认 ${fallback}；每个约 110 MB。`}
-      validate={next => /^\d+$/.test(next) && Number(next) >= min && Number(next) <= max ? undefined : `子代理数量须为 ${min}–${max} 之间的整数。`}
-      onSave={saveLimit && (async next => {
-        if (Number(next) === limit) return;
-        await saveLimit(String(Number(next)));
-      })} />
-    <InlineSelect label="子代理模型" value={values.model.value} options={values.model.options}
-      description={<span data-effective={values.model.effective.kind}>{modelDescription(values.model)}</span>}
-      onChange={saveModel} />
+    <SettingRow label="启用子代理" help="关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。">
+      <InlineSwitch layout="bare" label="启用子代理" checked={values.enabled}
+        onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
+    </SettingRow>
+    <SettingRow label="子代理数量" help={`每个会话同时运行的上限，${min}–${max}，默认 ${fallback}；每个约 110 MB。`}>
+      <InlineField layout="bare" label="子代理数量" value={String(limit)} inputMode="numeric" maxLength={3}
+        validate={next => /^\d+$/.test(next) && Number(next) >= min && Number(next) <= max ? undefined : `子代理数量须为 ${min}–${max} 之间的整数。`}
+        onSave={saveLimit && (async next => {
+          if (Number(next) === limit) return;
+          await saveLimit(String(Number(next)));
+        })} />
+    </SettingRow>
+    <SettingRow label="子代理模型">
+      <InlineSelect layout="bare" label="子代理模型" value={values.model.value} options={values.model.options} onChange={saveModel} />
+      <span className="pf-set-value" data-effective={values.model.effective.kind}>{modelDescription(values.model)}</span>
+    </SettingRow>
     <ChainLink kind={values.model.effective.kind} onOpenDefaultChain={onOpenDefaultChain} />
   </>;
 }
@@ -208,20 +216,24 @@ function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
   const saveModel = saved('model');
   const refusal = `子代理数量须为 ${min}–${max} 之间的整数，或留空沿用 Claude 默认值。`;
   return <>
-    <InlineSwitch label="启用子代理" checked={values.enabled} description="关闭后新会话不能派子代理；运行中的会话重开后生效。"
-      onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
-    <InlineField label="子代理数量" value={limit === null ? '' : String(limit)} inputMode="numeric" maxLength={3} placeholder={`默认（${native}）`}
-      description={`每个会话同时运行的上限，${min}–${max}；留空用默认 ${native}。`}
-      validate={next => next.trim() === '' || (/^\d+$/.test(next.trim()) && Number(next) >= min && Number(next) <= max) ? undefined : refusal}
-      onSave={saveLimit && (async next => {
-        const value = next.trim() === '' ? '' : String(Number(next));
-        if (value === (limit === null ? '' : String(limit))) return;
-        await saveLimit(value);
-      })} />
-    <InlineSelect label="子代理模型" value={values.model.value} options={values.model.options}
-      description={<span data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>}
-      onChange={saveModel} />
+    <SettingRow label="启用子代理" help="关闭后新会话不能派子代理；运行中的会话重开后生效。">
+      <InlineSwitch layout="bare" label="启用子代理" checked={values.enabled}
+        onChange={saveEnabled && (checked => saveEnabled(String(checked)))} />
+    </SettingRow>
+    <SettingRow label="子代理数量"
+      help={`每个会话同时运行的上限，${min}–${max}；留空用默认 ${native}。子代理不能再派子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。`}>
+      <InlineField layout="bare" label="子代理数量" value={limit === null ? '' : String(limit)} inputMode="numeric" maxLength={3} placeholder={`默认（${native}）`}
+        validate={next => next.trim() === '' || (/^\d+$/.test(next.trim()) && Number(next) >= min && Number(next) <= max) ? undefined : refusal}
+        onSave={saveLimit && (async next => {
+          const value = next.trim() === '' ? '' : String(Number(next));
+          if (value === (limit === null ? '' : String(limit))) return;
+          await saveLimit(value);
+        })} />
+    </SettingRow>
+    <SettingRow label="子代理模型">
+      <InlineSelect layout="bare" label="子代理模型" value={values.model.value} options={values.model.options} onChange={saveModel} />
+      <span className="pf-set-value" data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>
+    </SettingRow>
     <ChainLink kind={values.model.effective.kind} onOpenDefaultChain={onOpenDefaultChain} />
-    <LearnMore>子代理不能再派子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。</LearnMore>
   </>;
 }

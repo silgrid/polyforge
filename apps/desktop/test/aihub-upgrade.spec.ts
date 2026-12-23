@@ -120,7 +120,7 @@ test('shown only in the Mac app with the AIHub members, and only on an AIHub who
   await aihubRow(page, 'team').click();
   await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '用户']);
   await expect(section(page)).toBeVisible();
-  await expect(section(page)).toContainText('这台 Mac 上还没有这台 AIHub 的 SSH 登录，检查和升级都要用它。');
+  await expect(section(page).getByRole('note')).toHaveText('这台 Mac 上还没有这台 AIHub 的 SSH 登录，检查和升级都要用它。');
   await expect(section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true })).toBeVisible();
   await expect(section(page).getByRole('button', { name: '检查', exact: true })).toHaveCount(0);
   await expect(section(page).getByRole('button', { name: '升级…', exact: true })).toHaveCount(0);
@@ -171,6 +171,10 @@ test('「设置 SSH 登录…」: a host\'s login on the same server fills it in
   // Saved: the check runs at once.
   await expect(section(page)).toContainText('当前版本 v0.3.0-dev.31');
   await expect(section(page)).toContainText('最新版本 0.3.0-rc.1');
+  const versionRow = section(page).locator('.pf-set-row').filter({ hasText: /^版本/ });
+  const versionText = await versionRow.innerText();
+  expect(versionText.indexOf('当前版本 v0.3.0-dev.31')).toBeGreaterThanOrEqual(0);
+  expect(versionText.indexOf('当前版本 v0.3.0-dev.31')).toBeLessThan(versionText.indexOf('最新版本 0.3.0-rc.1'));
   expect(await named(page, 'checkAihubUpgrade')).toEqual([[hub]]);
   await section(page).getByRole('button', { name: '忘记 SSH 登录', exact: true }).click();
   await expect(section(page).getByRole('button', { name: '设置 SSH 登录…', exact: true })).toBeVisible();

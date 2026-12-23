@@ -18,7 +18,7 @@ import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
 import { Dialog, ErrorDetail } from '@polyforge/ui/kit/components';
 import { HostKeyCard, LoginPending, LoginProblem, SshLoginFields } from './RemoteInstallSteps.tsx';
 import type { SshFormValues } from './RemoteInstallSteps.tsx';
-import { Button, Help, Row, Section } from '@polyforge/ui/kit/components';
+import { Button, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import '../workstations.css';
 import './aihub-upgrade.css';
 
@@ -124,30 +124,32 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
   // Forward only: a container already at or past the channel's newest (another channel's) is not offered a downgrade.
   const newer = latest && containers.length > 0 && containers.some(item => !atLeast(bare(item.version), latest));
   const found = !current && check?.run?.state === 'running' ? check.run : undefined;
-  return <Section title={copy.row.title} scope="host" className="pf-settings-aihub-upgrade">
-    <Row label={sshCopy.section} help={target ? undefined : copy.ssh.none}>
-      {target && <code>{login(target)}</code>}
+  return <SettingsSection title={copy.row.title} className="pf-settings-aihub-upgrade">
+    <SettingRow label={sshCopy.section}>
+      {target && <code className="pf-set-mono">{login(target)}</code>}
       <Button size="small" onClick={() => setEditing(true)}>{target ? copy.ssh.change : copy.ssh.setup}</Button>
       {target && <Button size="small" onClick={() => void forget()}>{copy.ssh.forget}</Button>}
-    </Row>
-    {target && <Row label={copy.row.version} error={checkError?.message}
-      help={checking ? <span role="status">{copy.row.checking}</span> : check && <span role="status">
-        {!check.arch || !latest ? copy.row.noLatest : !newer ? copy.row.upToDate : copy.row.latest(latest)}</span>}>
-      {check && <code>{containers.length > 1 ? copy.row.several(containers.length) : copy.row.current(now ?? '')}</code>}
+    </SettingRow>
+    {!target && <SettingBlock><p className="pf-settings-muted" role="note">{copy.ssh.none}</p></SettingBlock>}
+    {target && <SettingRow label={copy.row.version} error={checkError?.message}>
+      {check && <code className="pf-set-mono">{containers.length > 1 ? copy.row.several(containers.length) : copy.row.current(now ?? '')}</code>}
+      {(checking || check) && <span className="pf-set-value" role="status">
+        {checking ? copy.row.checking : !check!.arch || !latest ? copy.row.noLatest : !newer ? copy.row.upToDate : copy.row.latest(latest)}</span>}
       <Button size="small" disabled={checking} aria-busy={checking || undefined} onClick={() => void runCheck()}>{copy.row.check}</Button>
       {(running || current) && <Button size="small" onClick={() => setUpgrading('follow')}>{copy.row.follow}</Button>}
       {!current && newer && !found && <Button size="small" kind="primary" onClick={() => setUpgrading('new')}>{copy.row.upgrade}</Button>}
-    </Row>}
-    {running && <Help><span role="status">{copy.row.jobRunning(current!.kind, current!.version)}</span></Help>}
-    {found && <Help><span role="status">{copy.row.found(found.kind, found.version)}</span>
+    </SettingRow>}
+    {running && <SettingBlock><span role="status">{copy.row.jobRunning(current!.kind, current!.version)}</span></SettingBlock>}
+    {found && <SettingBlock><div className="pf-settings-actions">
+      <span role="status">{copy.row.found(found.kind, found.version)}</span>
       <Button size="small" onClick={() => { void job.start({ kind: found.kind, version: found.version, follow: true }); setUpgrading('follow'); }}>
-        {copy.row.follow}</Button></Help>}
+        {copy.row.follow}</Button></div></SettingBlock>}
     {editing && <SshTargetDialog bridge={bridge} aihub={aihub} saved={target ?? undefined}
       onSaved={saved => { setTarget(saved); setEditing(false); void runCheck(); }} onClose={() => setEditing(false)} />}
     {upgrading && (latest || current || found) && <UpgradeDialog version={current?.version ?? found?.version ?? latest!} containers={containers}
       job={job} drill={upgrading === 'new'}
       onClose={() => { setUpgrading(undefined); if (job.job?.result?.ok && job.job.kind === 'upgrade') void runCheck(); }} />}
-  </Section>;
+  </SettingsSection>;
 }
 
 /** The form's first values: the AIHub's saved login, else a host's saved login for the same server, else root@<its host>:22. */

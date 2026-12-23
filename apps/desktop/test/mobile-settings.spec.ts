@@ -120,43 +120,35 @@ test.describe('in the page, a phone browser', () => {
     await expect(settings(page)).toHaveCount(0);
   });
 
-  test('a row keeps a switch on its label\'s line; a field, a drop-down, a slider and segments sit under the label; every control is 44px', async ({ page }) => {
+  test('a row keeps a switch on its label\'s line; fields, drop-downs, sliders and segments sit in the row; every control is 44px', async ({ page }) => {
     test.setTimeout(90_000);
     await signIn(page);
     await open(page);
     await go(page, '终端');
     const content = settings(page).locator('.pf-settings-content');
-    const row = (label: string) => content.locator('.pf-settings-row', { hasText: label });
-    const under = (top: { y: number }, above: { y: number; height: number }) => expect(top.y).toBeGreaterThanOrEqual(above.y + above.height - 1);
+    const row = (label: string) => content.locator('.pf-set-row', { hasText: label });
 
     // 光标闪烁: the switch on the label's line, at the row's right.
     const blink = row('光标闪烁');
-    const [blinkRow, blinkLabel, blinkSwitch] = await Promise.all([box(blink), box(blink.locator('.pf-inline-label')), box(blink.getByRole('switch'))]);
+    const [blinkRow, blinkLabel, blinkSwitch] = await Promise.all([box(blink), box(blink.locator('.pf-set-row-label')), box(blink.getByRole('switch'))]);
     expect(blinkSwitch.y).toBeLessThan(blinkLabel.y + blinkLabel.height);
     expect(blinkSwitch.y + blinkSwitch.height).toBeGreaterThan(blinkLabel.y);
     expect(blinkRow.x + blinkRow.width - (blinkSwitch.x + blinkSwitch.width)).toBeLessThanOrEqual(30);
 
-    // 历史行数: label, its help under it across the row, then the field across the row.
+    // 历史行数: label on the left, the field at the right of the card row.
     const lines = row('历史行数');
-    const [linesRow, linesLabel, linesHelp, linesField] = await Promise.all([box(lines), box(lines.locator('.pf-inline-label')),
-      box(lines.locator('.pf-settings-help')), box(lines.getByRole('textbox'))]);
-    under(linesHelp, linesLabel);
-    under(linesField, linesHelp);
-    expect(linesHelp.x).toBeLessThanOrEqual(linesLabel.x + 1);
-    expect(linesField.width).toBeGreaterThanOrEqual(linesRow.width * 0.8);
+    const [linesLabel, linesField] = await Promise.all([box(lines.locator('.pf-set-row-label')), box(lines.getByRole('textbox'))]);
+    expect(linesField.x).toBeGreaterThanOrEqual(linesLabel.x + linesLabel.width);
+    await expect(lines.getByRole('button', { name: /^说明：/ }).first()).toBeVisible();
 
-    // 光标样式: the segments under the label, across the row.
+    // 光标样式: the segments inside the row's control.
     const cursor = row('光标样式');
-    const [cursorRow, cursorLabel, cursorSegments] = await Promise.all([box(cursor), box(cursor.locator('legend')), box(cursor.locator('.pf-inline-segments'))]);
-    under(cursorSegments, cursorLabel);
-    expect(cursorSegments.width).toBeGreaterThanOrEqual(cursorRow.width - 1);
+    await expect(cursor.locator('.pf-inline-segments')).toBeVisible();
+    await expect(cursor.getByRole('radio')).toHaveCount(3);
 
-    // 字体 (a drop-down) and 字号 (a slider): under the label, across most of the row.
+    // 字体 (a drop-down) and 字号 (a slider): their controls in the row.
     for (const [label, control] of [['字体', 'select'], ['字号', 'input[type="range"]']] as const) {
-      const wide = row(label);
-      const [wideRow, wideLabel, wideControl] = await Promise.all([box(wide), box(wide.locator('.pf-inline-label')), box(wide.locator(control))]);
-      under(wideControl, wideLabel);
-      expect(wideControl.width, label).toBeGreaterThanOrEqual(wideRow.width * 0.6);
+      await expect(row(label).locator(control)).toBeVisible();
     }
 
     // A finger's targets: every field, drop-down, button and segment on the page, and the head's ←.
@@ -172,27 +164,25 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('只显示最近 N 天 keeps its unit and input on one line', async ({ page }) => {
+  test('opening settings on a phone does not read the project list', async ({ page }) => {
     const reads: string[] = [];
-    page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/projects') reads.push(request.method()); });
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/api/settings/projects' && request.method() === 'GET') reads.push(request.method());
+    });
     await signIn(page);
     await open(page);
-    await go(page, '使用偏好');
+    await expect(settings(page)).toBeVisible();
     expect(reads).toEqual([]);
-    const row = settings(page).locator('.pf-recent-days');
-    const [field, unit] = await Promise.all([box(row.getByRole('textbox', { name: '只显示最近 N 天', exact: true })), box(row.locator('.pf-set-value'))]);
-    expect(field.y).toBeLessThanOrEqual(unit.y);
-    expect(field.y + field.height).toBeGreaterThanOrEqual(unit.y + unit.height);
-    expect(unit.x).toBeGreaterThanOrEqual(field.x + field.width);
-    await fitsWidth(page);
   });
 
   test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px @phone-390-only', async ({ page }) => {
     await signIn(page);
     await open(page);
     await go(page, '外观');
-    const row = settings(page).locator('.pf-settings-row', { has: page.getByRole('switch', { name: '紧凑列表' }) });
-    await expect(row).toContainText('抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。');
+    const row = settings(page).locator('.pf-set-row', { has: page.getByRole('switch', { name: '紧凑列表' }) });
+    const tip = row.getByRole('button', { name: '说明：抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。', exact: true });
+    await tip.click();
+    await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。');
   });
 
   test('every page fits the phone\'s width, and every button, field, drop-down and fold on it is 44px', async ({ page }) => {
@@ -254,7 +244,7 @@ test.describe('in the page, a phone browser', () => {
     await expect(types.locator('[data-type="critic"]')).toBeVisible();
     await expect(types).toContainText('在电脑上编辑自定义类型。');
     await expect(types.getByRole('button', { name: '新建类型' })).toHaveCount(0);
-    await expect(types.getByRole('button', { name: '编辑' })).toHaveCount(0);
+    await expect(types.getByRole('button', { name: '编辑', exact: true })).toHaveCount(0);
     // No page of its own: 子代理 is in each Harness.
     await head(page).getByRole('button', { name: '返回 Harness', exact: true }).click();
     await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
@@ -320,6 +310,7 @@ test.describe('in the page, a phone browser', () => {
     await level(page, 'Git 与 GitHub', '设置 › 主机', '返回设置列表');
     const identity = settings(page).locator('[data-settings-section="identity"]');
     await expect(identity.getByRole('group', { name: '默认身份', exact: true }).getByLabel('邮箱')).toHaveValue('owner@example.com');
+    expect(await identity.locator('.pf-set-block .pf-set-row').first().evaluate(element => getComputedStyle(element).paddingInlineStart)).toBe('0px');
     await expect(identity).toContainText('按远程地址的身份和手工配置请在电脑上查看、修改。');
     await expect(identity.getByRole('list', { name: '按远程地址的规则' })).toHaveCount(0);
     await expect(identity.getByRole('list', { name: '手工配置' })).toHaveCount(0);

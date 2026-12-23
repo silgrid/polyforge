@@ -133,7 +133,9 @@ test.afterEach(async () => {
 test('installs gh on the host with progress, then offers the login', async ({ page }) => {
   await openGitHub(page);
   await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
-  await expect(ghRow(page)).toContainText('用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。');
+  await ghRow(page).getByRole('button', { name: '说明：用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。', exact: true }).click();
+  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。');
+  await ghRow(page).getByRole('button', { name: '说明：用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。', exact: true }).click();
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
   await expect(accountRow(page).getByRole('button', { name: '安装 gh 并登录' })).toBeEnabled();
 
@@ -148,9 +150,24 @@ test('installs gh on the host with progress, then offers the login', async ({ pa
   release.mode.hold = false;
   release.release();
   await expect(ghRow(page).getByRole('status')).toHaveText('已安装');
-  await expect(ghRow(page)).toContainText('gh 2.106.0 · ~/.local/bin/gh');
+  await ghRow(page).getByRole('button', { name: '说明：gh 2.106.0 · ~/.local/bin/gh', exact: true }).click();
+  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('gh 2.106.0 · ~/.local/bin/gh');
+  await ghRow(page).getByRole('button', { name: '说明：gh 2.106.0 · ~/.local/bin/gh', exact: true }).click();
   await expect(progress).toHaveCount(0);
   await expect(accountRow(page).getByRole('button', { name: '登录 GitHub' })).toBeEnabled();
+});
+
+test('an old gh says to update and a broken gh says why without opening ?', async ({ page }) => {
+  preinstall();
+  control('version', '2.80.0');
+  await openGitHub(page);
+  await expect(ghRow(page).getByRole('status')).toHaveText('版本过旧');
+  await expect(ghRow(page).getByText('gh 2.80.0 低于所需的 2.81.0，请更新。')).toBeVisible();
+  rmSync(join(home, '.local', 'bin', 'gh'));
+  mkdirSync(join(home, '.local', 'bin', 'gh'));
+  await region(page).getByRole('button', { name: '刷新', exact: true }).click();
+  await expect(ghRow(page).getByRole('status')).toHaveText('不可用');
+  await expect(ghRow(page).getByRole('alert')).toHaveText('~/.local/bin/gh 不是可执行文件。');
 });
 
 test('shows the device code, then the account, and 「退出 GitHub」 signs out after asking @host30', async ({ page, context }) => {

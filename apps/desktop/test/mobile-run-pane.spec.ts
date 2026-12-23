@@ -105,22 +105,30 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   expect(full.width).toBeGreaterThanOrEqual(width - 1);
   expect(Math.abs(full.y - box.y)).toBeLessThanOrEqual(1);
   expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
-  await expect(detail.getByRole('img', { name: /主路径与返工/ })).toBeVisible();
+  await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
   const settings = detail.getByRole('region', { name: '步骤设置' });
   await expect(settings.getByRole('table')).toHaveCount(0);
   const review = settings.locator('[data-step="review"]');
-  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
   await expect(review).toContainText('Opus 5.5');
+  const nextSummary = review.locator('summary', { hasText: '下次模型' });
+  expect((await nextSummary.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await nextSummary.click();
+  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
   await expect(review).toContainText('思考 高');
-  const models = review.getByRole('list', { name: '下次派发' }).getByRole('listitem');
-  await expect.soft(models).toHaveText(['Opus 5.5 · Claude Code · 思考 高', 'GLM 5.3 · zai · 思考 中'], { timeout: 1500 });
-  if (await models.count() === 2) {
-    const [first, second] = await Promise.all([models.first().boundingBox(), models.last().boundingBox()]);
-    expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
-  }
+  await expect(review).toContainText('另有 1 个备用');
+  await expect(review.getByLabel('备用模型')).toContainText('GLM 5.3 · zai · 思考 中');
+  await expect(review).toContainText('Opus 5.5 · Claude Code · 思考 高');
   const skip = review.getByRole('checkbox', { name: '跳过 审查' });
   await expect(skip).toBeDisabled();
   await expect(skip).toHaveAttribute('title', '此步骤不可跳过');
+  const ticket = detail.getByRole('region', { name: '票管家', exact: true });
+  const hostToggle = ticket.getByRole('button', { name: '系统通知', exact: true });
+  expect((await hostToggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await hostToggle.click();
+  const copy = ticket.locator('.session-host-input-body').getByRole('button', { name: '复制', exact: true });
+  await expect(copy).toBeVisible();
+  await expect(copy).toHaveCSS('opacity', '1');
+  expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-detail.png` });
   else await page.screenshot({ path: info.outputPath('phone-detail.png') });
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
@@ -197,12 +205,21 @@ test('phone: 项目管家历次会话下拉打开旧会话只读，回到当前�
   const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
   const picker = butler.getByRole('button', { name: /^历次会话：第 2 个会话$/ });
   await expect(picker).toBeVisible();
+  const status = butler.locator('.butler-status');
+  const [stateBox, pickerBox] = await Promise.all([
+    status.locator('.butler-state').boundingBox(), picker.boundingBox(),
+  ]);
+  expect(Math.abs((stateBox!.y + stateBox!.height / 2) - (pickerBox!.y + pickerBox!.height / 2))).toBeLessThanOrEqual(2);
   await butler.locator('.butler-session textarea').fill('手机上没发出的字');
   await picker.click();
   await butler.getByRole('menu', { name: '历次会话' }).getByRole('menuitemradio').filter({ hasText: '第 1 个会话' }).click();
   await expect(butler.getByText('第 1 个会话 · 只读', { exact: true })).toBeVisible();
   await expect(butler.locator('.butler-session textarea')).toHaveCount(0);
   await expect(butler.getByText('第 1 个会话的记录')).toBeVisible();
-  await butler.getByRole('button', { name: '回到当前会话' }).click();
+  await expect(butler.getByText('开场：读手册，起盯事件脚本。')).toBeVisible();
+  await expect(butler.getByRole('button', { name: '派发说明', exact: true })).toHaveCount(0);
+  const back = butler.getByRole('button', { name: '回到当前会话' });
+  expect((await back.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await back.click();
   await expect(butler.locator('.butler-session textarea')).toHaveValue('手机上没发出的字');
 });

@@ -178,12 +178,13 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings-group > .pf-settings-section-head { margin-bottom: 4px; }
 /* A part of a section under its own small title (提交身份's 默认身份 and 按远程地址, 手机's 已添加的手机). */
-.pf-settings-subhead { margin: 16px 0 4px; font-size: inherit; font-weight: var(--pf-ui-medium, 500); }
+.pf-settings-subhead { margin: 16px 0 4px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 /* The two boxes (rule 6): a card holds one object of a list; a panel a flow in progress (progress, a QR code, a log). */
 .pf-settings-card { padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 .pf-settings-panel { padding: 10px 12px; border-radius: 8px; background: var(--sub); }
 .pf-settings-theme-options { display: flex; flex-wrap: wrap; gap: 14px; margin: 0 0 14px; padding: 0 0 8px; min-width: 0; border: 0; }
-.pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0; }
+.pf-settings-theme-options legend { display: flex; align-items: center; gap: 8px; margin: 12px 0 13px; padding: 0;
+  font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-settings-theme-options > .pf-inline-error { flex: 1 0 100%; }
 /* Four swatches share a row, a phone's too: a quarter of the row less its share of the three gaps. The column may be
    narrower than the swatch's content-sized minimum (its aspect ratio over its content's height): on a phone the swatch
@@ -206,13 +207,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-theme-swatch i:nth-child(2) { width: 75%; margin-inline-start: auto; background: var(--swatch-accent); }
 /* 终端面板's 主题 (SettingsInterface.tsx TerminalThemeOptions): each palette a small screen in its own colours (--pf-tt-*),
    its name under it, as many to a row as fit; the chosen one framed in blue as 主题's swatches. */
-.pf-terminal-themes.pf-settings-row { align-items: start; }
-.pf-terminal-themes.pf-settings-row > legend { padding-top: 6px; }
-/* On a desktop's dev.29 row the label stays on the left and the ten previews fill the rest of the row at its right, the
-   line about 跟随界面 under them. */
-.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
-.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row > .pf-terminal-theme-options { grid-area: 1 / 2; justify-self: stretch; }
-.pf-settings:not([data-phone]) .pf-terminal-themes.pf-settings-row > .pf-inline-description { grid-area: 2 / 2; }
 .pf-terminal-theme-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 10px 12px; padding: 2px 0; }
 .pf-terminal-theme-options label { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .pf-terminal-theme-options input:checked ~ span:last-child { color: var(--blue); }
@@ -462,9 +456,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-inline-cell { width: 100%; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
 .pf-settings[data-phone] .pf-inline-segments { display: flex; }
-/* 终端面板's 主题 is wide: its previews under the label across the row, two or three to a row. */
-.pf-settings[data-phone] .pf-terminal-themes.pf-settings-row { grid-template-columns: minmax(0, 1fr); }
-.pf-settings[data-phone] .pf-terminal-themes.pf-settings-row > .pf-terminal-theme-options { justify-self: stretch; justify-content: normal; text-align: start; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: inherit; }
 .pf-settings[data-phone] .pf-settings-info { grid-template-columns: minmax(0, auto) minmax(0, auto); column-gap: 12px; }
 .pf-settings[data-phone] .pf-settings-info dd { justify-self: end; text-align: end; }
@@ -554,13 +545,13 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   line-height: 1.45;
 }
 .pf-settings .pf-set-group { margin: 0 0 26px; }
-.pf-settings .pf-set-group:last-child { margin-bottom: 0; }
+.pf-settings .pf-set-page > .pf-set-group:last-child { margin-bottom: 0; }
 .pf-settings .pf-set-group-head { display: flex; align-items: center; gap: 8px; min-height: 20px; margin: 0 0 8px 2px; }
 .pf-settings .pf-set-group-title {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   font-size: calc(13px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium, 600);
@@ -571,9 +562,22 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-row { display: flex; align-items: center; gap: 16px; min-height: 46px; padding: 7px 16px; }
 .pf-settings .pf-set-row + .pf-set-row,
 .pf-settings .pf-set-row + .pf-set-block,
-.pf-settings .pf-set-block + .pf-set-row {
+.pf-settings .pf-set-block:not([hidden]) ~ .pf-set-row,
+.pf-settings .pf-set-block:not([hidden]) ~ .pf-set-block,
+.pf-settings .pf-settings-pi-authorizations + .pf-set-block,
+.pf-settings .pf-set-block + .pf-settings-pi-authorization > .pf-set-row,
+.pf-settings .pf-settings-pi-authorization + .pf-settings-pi-authorization > .pf-set-row {
   border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
+.pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) { gap: 0; padding: 0; }
+.pf-settings:not([data-phone]) .pf-set-row + .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-set-row:first-child,
+.pf-settings:not([data-phone]) .pf-inline-group:not([data-adding]):has(> .pf-set-row) + .pf-set-row {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+}
+.pf-settings .pf-set-block .pf-set-row { padding-inline: 0; }
+.pf-settings .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 16px 8px; }
+.pf-settings[data-phone] .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding: 0 12px 8px; }
+.pf-settings .pf-set-block .pf-inline-group:not([data-adding]):has(> .pf-set-row) > .pf-inline-group-foot { padding-inline: 0; }
 .pf-settings .pf-set-row-label { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
 .pf-settings .pf-set-row-label > label,
 .pf-settings .pf-set-row-label > span { min-width: 0; }
@@ -612,6 +616,18 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings .pf-set-input::placeholder { color: var(--muted); }
 .pf-settings .pf-set-number { width: 84px; text-align: right; }
+.pf-settings .pf-set-row-control .pf-inline-input { width: 260px; max-width: 100%; }
+.pf-settings .pf-set-row-control .pf-inline-select { width: 260px; max-width: 100%; }
+.pf-settings .pf-set-row-control .pf-inline[data-readonly] :is(.pf-inline-input, .pf-inline-select) {
+  width: auto;
+  padding-right: 0;
+  text-align: right;
+}
+.pf-settings[data-phone] .pf-set-row-control .pf-inline-input,
+.pf-settings[data-phone] .pf-set-row-control .pf-inline-select { width: 180px; }
+.pf-settings .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 84px; text-align: right; }
+.pf-settings[data-phone] .pf-set-row-control :is(.pf-set-number, .pf-inline-input[inputmode='numeric'], .pf-inline-input[inputmode='decimal']) { width: 96px; }
+.pf-settings .pf-terminal-themes-block { display: grid; gap: 8px; }
 .pf-settings .pf-set-row-control .pf-set-select {
   max-width: 100%;
   min-height: calc(30px * var(--pf-ui-scale, 1));
@@ -705,7 +721,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
 }
 .pf-settings .pf-set-advanced[open] > summary::after { transform: rotate(90deg); }
-.pf-settings .pf-set-advanced-title { font-weight: var(--pf-ui-medium, 600); }
+.pf-settings .pf-set-advanced-title { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
 .pf-settings .pf-set-advanced-changed { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .pf-settings[data-phone] .pf-set-page { max-width: none; }
@@ -715,6 +731,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-set-input { width: 180px; }
 .pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
+.pf-settings[data-phone] .pf-settings-harness-detail > [role='tabpanel'] + [role='tabpanel'] { margin-top: 26px; }
+.pf-settings[data-phone] .pf-set-link { min-height: 44px; }
+.pf-settings[data-phone] .pf-set-block .pf-set-row { padding-inline: 0; }
 
 /* The desktop's two-column menu (SettingsView DesktopMenu): groups of rows from settingsNav plus Harness, AIHub, projects and workspaces. */
 .pf-settings:not([data-phone]) .pf-settings-page { width: 100%; max-width: 660px; margin-inline: auto; }

@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Dialog, Field, toast, useClosed } from '../../kit/ui/index.ts';
-import { Help, Icon, LearnMore } from '../../kit/settings/ui.tsx';
+import { Icon } from '../../kit/settings/ui.tsx';
+import { SettingBlock } from '@polyforge/ui/kit/components';
 import { effortLabel } from '@polyforge/contract';
 import type { SettingsChoice } from '../../kit/settings/inline.tsx';
 import './subagent-types.css';
@@ -79,7 +80,7 @@ export function readSubagentTypes(value: unknown): SubagentTypes | undefined {
 const newTypeTools = { pi: ['read', 'grep', 'find', 'ls'], claude: ['Read', 'Grep', 'Glob'] } as const;
 
 /**
- * The 可用类型 section's body on `harness`'s tab: the types it can use, a card each — the built-in ones (Pi's), the custom
+ * The 可用类型 section's body on `harness`'s tab: the types it can use, a row each — the built-in ones (Pi's), the custom
  * ones naming its tools, and every file that does not validate (it may be meant for either) — with 「＋ 新建类型」 at the
  * list's end (a type has many fields and a long prompt: it is edited in a dialog, not in place). One file serves both
  * harnesses: editing it here edits it for the other too. `save`: undefined while the list is read-only (disconnected, a
@@ -113,18 +114,16 @@ export function SubagentTypesSection({ types, harness, save }: {
       else toast(`删除类型 ${name} 出错：${message}`, { tone: 'error' });
     }
   };
-  return <div className="pf-subagent-types" data-testid="subagent-types">
-    <Help>两个 Harness 共用这些类型，对新启动的子代理生效。</Help>
-    <LearnMore>模型调用 Agent 时用 subagent_type 选类型。每个类型是一个 .md 文件，也可以直接编辑；文件位置：
-      <code data-testid="subagent-types-dir">{types.dir}</code></LearnMore>
+  return <>
+  <SettingBlock><div className="pf-subagent-types" data-testid="subagent-types">
     <ul className="pf-subagent-types-list">
-      {builtins.map(item => <li key={`builtin-${item.name}`} className="pf-settings-card pf-subagent-type" data-builtin="">
+      {builtins.map(item => <li key={`builtin-${item.name}`} className="pf-subagent-type" data-builtin="">
         <div className="pf-subagent-type-main">
           <span className="pf-subagent-type-name">{item.name}</span><span className="pf-subagent-type-badge">内置</span>
           <p className="pf-subagent-type-description">{item.description}</p>
         </div>
       </li>)}
-      {items.map(item => <li key={item.file} className="pf-settings-card pf-subagent-type" data-type={item.name} data-valid={item.valid ? 'true' : 'false'}>
+      {items.map(item => <li key={item.file} className="pf-subagent-type" data-type={item.name} data-valid={item.valid ? 'true' : 'false'}>
         <div className="pf-subagent-type-main">
           <span className="pf-subagent-type-name">{item.name}</span>
           {item.valid ? Object.entries(item.harnesses ?? {}).map(([harness, entry]) =>
@@ -150,13 +149,14 @@ export function SubagentTypesSection({ types, harness, save }: {
     {save && <div className="pf-inline-add"><button type="button" className="pf-inline-add-button"
       onClick={() => setEditing({ fields: { ...harness === 'pi' ? { piTools: tools } : { claudeTools: tools }, model: 'inherit' } })}>
       <Icon name="plus" />新建类型</button></div>}
-    {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types}
-      onClose={() => setEditing(undefined)} save={save} />}
-    {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
-      message={<>删除 {deleting.name}.md，两个 Harness 都不能再用它。{deleting.error &&
-        <span className="desktop-field-error" role="alert"> {deleting.error}</span>}</>}
-      onConfirm={() => void remove()} onCancel={() => setDeleting(undefined)} />}
-  </div>;
+  </div></SettingBlock>
+  {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types}
+    onClose={() => setEditing(undefined)} save={save} />}
+  {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
+    message={<>删除 {deleting.name}.md，两个 Harness 都不能再用它。{deleting.error &&
+      <span className="desktop-field-error" role="alert"> {deleting.error}</span>}</>}
+    onConfirm={() => void remove()} onCancel={() => setDeleting(undefined)} />}
+  </>;
 }
 
 /**

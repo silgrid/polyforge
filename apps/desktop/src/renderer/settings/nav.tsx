@@ -32,7 +32,7 @@ import type { IconName, PageNotice } from '@polyforge/ui/kit/components';
  * stand alone (Harness; 工作空间). A desktop's two-column menu is built by desktopMenu() from these groups plus the
  * Harness, AIHub, project and workspace data; the same names a phone's list and every 「设置 › …」 path use. A page lane
  * adds its page as a row of its group here and nowhere else. On a phone a row says its page's `summary` at its right,
- * and a page that lists objects shows one a level deeper (dev.31 PHONESET): `detail` says which places name an object.
+ * and a page that lists objects shows one a level deeper: `detail` says which places name an object.
  */
 
 /** What a page's render gets. */
