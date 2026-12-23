@@ -7,3 +7,5 @@
 .pf-git-identity-file { flex: 1 1 12em; min-width: 0; display: grid; gap: 2px; overflow-wrap: anywhere; }
 .pf-identity-head { display: flex; align-items: center; gap: 6px; }
 .pf-identity-head .pf-settings-subhead { margin-block: 16px 4px; }
+
+.pf-git-identity-rules > li, .pf-git-identity-manual > li { padding: 10px 12px; }

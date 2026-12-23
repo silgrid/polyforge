@@ -131,7 +131,7 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
           https（含带用户名的）、ssh:// 和 <code>git@主机:组织</code> 三类地址都算。需要 git 2.36 或更新。</p>
       </HelpTip></div>
       {status.rules.length ? <ul className="pf-git-identity-rules" aria-label="按远程地址的规则">
-        {status.rules.map(rule => <li key={rule.id} className="pf-settings-card">
+        {status.rules.map(rule => <li key={rule.id} className="pf-set-card">
           <InlineGroup<RuleDraft> label={`规则 ${rule.remote}`} layout="bare" values={{ remote: rule.remote, name: rule.name ?? '', email: rule.email ?? '' }}
             onSave={editable ? ({ remote, name, email }) => change({ action: 'update', id: rule.id, remote, email, ...(name && { name }) }) : undefined}>
             <SettingRow label="远程地址"><GroupField name="remote" label="远程地址" layout="bare" mono maxLength={200} validate={remoteProblem} /></SettingRow>
@@ -154,7 +154,7 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
       <div className="pf-identity-head"><h4 className="pf-settings-subhead">手工配置</h4>
         <HelpTip label="手工配置说明">在 {status.file} 里手写的条目，此页只显示、不修改。</HelpTip></div>
       <ul className="pf-git-identity-manual" aria-label="手工配置">
-        {status.manual.map(entry => <li key={entry.path} className="pf-settings-card">
+        {status.manual.map(entry => <li key={entry.path} className="pf-set-card">
           <div className="pf-git-identity-patterns" role="group" aria-label="匹配条件" tabIndex={0}>
             {entry.conditions.map((condition, index) => <code key={index}>{conditionText(condition)}</code>)}
           </div>
