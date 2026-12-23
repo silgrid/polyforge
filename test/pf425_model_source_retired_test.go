@@ -21,7 +21,7 @@ func modelSourceHost(t *testing.T) (*w348Host, *v1Install, string, string) {
 	prepareSessionPlan(t, alpha, wi)
 	h := w348NewHost(t)
 	h.stationEnv = []string{"PF_STATION_PI=" + alpha.fakepiPath, "PF_STATION_STATE=" + filepath.Join(h.dataDir, "station"), "PF_STATION_WORKSPACE=" + h.dataDir}
-	// Both project sessions need authorized working directories under the headless station root.
+	// The butler sessions of both hubs need authorized working directories under the headless station root.
 	wsDefault, wsAlpha := filepath.Join(h.dataDir, "ws-default"), filepath.Join(h.dataDir, "ws-alpha")
 	if err := os.Mkdir(wsDefault, 0700); err != nil {
 		t.Fatal(err)
@@ -44,8 +44,8 @@ func modelSourceHost(t *testing.T) (*w348Host, *v1Install, string, string) {
 
 func finishModelProbe(t *testing.T, h *w348Host, alpha *v1Install, wi string) {
 	t.Helper()
-	// Run the first session through the operator surface; the project
-	// session must observe the hand-off and complete the remaining work.
+	// Run the first session through the operator surface; the ticket
+	// butler must observe the hand-off and complete the remaining work.
 	deadline := time.Now().Add(60 * time.Second)
 	for _, args := range [][]string{{"run", "start", wi}, {"agent", "start", "--role", "step", wi, "fix"}} {
 		if out, code := h.pf("", append([]string{"--profile", "alpha"}, args...)...); code != 0 {

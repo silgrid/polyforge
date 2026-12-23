@@ -190,7 +190,7 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	}
 	for _, dir := range dirs {
 		wi := dir.Name()
-		if !dir.IsDir() || wi == ".claims" || wi == ".members" {
+		if !dir.IsDir() || wi == ".claims" || wi == ".members" || wi == ".submitted" {
 			continue
 		}
 		if !run[wi] {
@@ -250,7 +250,7 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	t.Logf("s19: events clean: %d lines, %d per-WI + %d daemon-scope, no duplicates", lines, lines-daemonScope, daemonScope)
 }
 
-// Drive the two real sessions through the operator tools: waiting for three
+// Drive the two real sessions through the operator tools: waiting for the
 // batched butler wakes per job would exceed the process probe's time budget.
 func s19RunJob(t *testing.T, d *v1Daemon, wi string) {
 	t.Helper()
@@ -280,6 +280,8 @@ func s19RunJob(t *testing.T, d *v1Daemon, wi string) {
 		action := []string{"--done"}
 		if step == "fix" {
 			action = []string{"--next", "review"}
+		} else {
+			d.pf(t, "run", "wrap", wi)
 		}
 		d.pf(t, append([]string{"run", "decide", wi, "--expect", fmt.Sprintf("%s@%d", step, show.Round), "--why", step + " handed off"}, action...)...)
 	}

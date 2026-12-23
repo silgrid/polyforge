@@ -1032,7 +1032,7 @@ test('a step token cannot call /agent/start, and it starts steps only', T, async
   const c = w.services.hub('default');
   await c.guard.open('wi_a', { project: 'p', repos: [], header: { lane: 'demo', steps: [{ id: 'work', run: 'session' }] } } as never, {});
   for (const id of [user(), butler('p', 'wi_a')]) {
-    const other = await w.call('POST', '/agent/start', id, JSON.stringify({ role: 'ticket-butler', wi: 'wi_a' }));
+    const other = await w.call('POST', '/agent/start', id, JSON.stringify({ role: 'butler', wi: 'wi_a' }));
     assert.equal(other.status, 400);
     assert.match(other.json().detail, /Expected --role step/);
   }

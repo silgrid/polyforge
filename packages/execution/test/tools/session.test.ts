@@ -217,5 +217,5 @@ test('one session records a failed command and a handoff; a changed head invalid
 test('agent start serves the step role only', async t => {
   const w = world(t, header);
   await w.start();
-  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'ticket-butler', wi: w.wi } as never), /Expected --role step/);
+  await assert.rejects(w.tools.call(w.owner, '/agent/start', { role: 'butler', wi: w.wi } as never), /Expected --role step/);
 });

@@ -179,3 +179,30 @@ func TestRetryUsesOnlyTheReportedEndCause(t *testing.T) {
 		t.Errorf("exhaustion: %v %q", flags, park)
 	}
 }
+
+func TestNewClaimIsAnOpenedRunOrAnotherHostsCapsule(t *testing.T) {
+	t.Setenv("FAKEPI_PLANS", t.TempDir())
+	recovered := []projectWake{{Kind: "run.recovered"}}
+	for i, tc := range []struct {
+		dir    string
+		events []projectWake
+		want   bool
+	}{{"/a/wi", []projectWake{{Kind: "run.opened"}}, true}, {"/a/wi", recovered, false}, {"/b/wi", recovered, true}, {"/b/wi", recovered, false}} {
+		if got := claimedHere("wi", tc.dir, tc.events); got != tc.want {
+			t.Errorf("wake %d in %s: new claim %t", i, tc.dir, got)
+		}
+	}
+}
+
+func TestRefusedDoneNamesTheOwingStep(t *testing.T) {
+	dir := t.TempDir()
+	lane := `{"lane":{"header":{"steps":[{"id":"fix","owes":[{"evidence":"loop"}]},{"id":"review","owes":[{"handoff":"verdict"}]}]}}}`
+	if err := os.WriteFile(filepath.Join(dir, "run.json"), []byte(lane), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for refusal, want := range map[string]string{"- 缺 handoff:verdict：评审结论是 redo\n- 有 evidence:loop": "review", "- 缺 idle：步骤 fix 还在跑": ""} {
+		if got, err := missingFrom(dir, refusal); err != nil || got != want {
+			t.Errorf("%q: %q, %v; want %q", refusal, got, err, want)
+		}
+	}
+}

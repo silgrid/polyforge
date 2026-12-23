@@ -248,7 +248,7 @@ func TestWokenStepsSurviveKill9(t *testing.T) {
 	told := func(wi string, fields ...string) (at []time.Time) {
 		for _, row := range butlerJournal(t, d2) {
 			text, _ := row["text"].(string)
-			if row["type"] == "butler_prompt" && row["role"] == "ticket" && row["wi"] == wi &&
+			if row["type"] == "butler_prompt" && row["wi"] == wi &&
 				!slices.ContainsFunc(fields, func(field string) bool { return !strings.Contains(text, field) }) {
 				stamp, err := time.Parse(time.RFC3339Nano, row["at"].(string))
 				if err != nil {

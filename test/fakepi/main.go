@@ -313,11 +313,7 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 		"data": map[string]any{"disposition": "started"},
 	})
 	if os.Getenv("PF_ACTOR") == "butler" {
-		if os.Getenv("PF_BUTLER_WI") != "" {
-			drv.ticketPrompt(message)
-		} else {
-			drv.projectPrompt(message)
-		}
+		drv.ticketPrompt(message)
 		return
 	}
 	drv.promptsSeen++

@@ -356,6 +356,7 @@ func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) 
 	// happy path: every clone present — no warning line, and the
 	// event-kind vocabulary a missing-clone claim must not exceed.
 	dA := placementStation(t, inst)
+	setFixtureProject(t, dA, map[string]any{"butler": map[string]any{"auto_run": true}})
 	for _, name := range placementRepos {
 		w198Clone(t, dA.workspace, name, "main")
 	}

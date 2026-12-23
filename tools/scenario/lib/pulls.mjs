@@ -9,6 +9,11 @@ import { repoCloneDir } from '@polyforge/workspace';
 // Only the remote PR service is local. Production still publishes and cleans branches via Git.
 const [, , home, command, action, ...args] = process.argv;
 const arg = name => args[args.indexOf(name) + 1];
+// The round's target branch asks for no checks.
+if (command === 'api' && args.at(-1).includes('/rules/branches/')) {
+  console.log('[[]]');
+  process.exit(0);
+}
 const source = repoCloneDir(home, 'project');
 const forge = localForge({ repo: source, env: process.env });
 const git = (...args) => execFileSync('git', args, { encoding: 'utf8' }).trim();

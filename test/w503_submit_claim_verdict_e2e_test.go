@@ -72,8 +72,8 @@ func TestSubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
 	if !a.Accepted || a.WorkItemID != wiJ {
 		t.Fatalf("submit --json must stay accepted: %+v", a)
 	}
-	if a.State != "queued" || a.QueuedReason != "awaiting project butler" {
-		t.Fatalf("expected acceptance awaiting project butler, got %q", out)
+	if a.State != "queued" || a.QueuedReason != "starting on this host" {
+		t.Fatalf("expected an accepted submit starting on this host, got %q", out)
 	}
 	if a.MachineID != "m-e2e" {
 		t.Fatalf("submit --json machine_id %q, want m-e2e (answer %q)", a.MachineID, out)
@@ -84,7 +84,7 @@ func TestSubmitClaimLineOnlyAfterTheClaim(t *testing.T) {
 	deadline := time.Now().Add(90 * time.Second)
 	gate.wait(t, wiJ, deadline)
 	if inst.wiStatus(t, wiJ) != "ready" || inst.sessionOf(t, wiJ).Fingerprint != "" {
-		t.Fatal("AIHub already holds a claim before the butler's request")
+		t.Fatal("AIHub already holds a claim before the station's request")
 	}
 	gate.release()
 	assertSubmitClaim(t, d, wiJ, deadline)

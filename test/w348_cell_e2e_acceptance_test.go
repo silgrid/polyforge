@@ -1543,8 +1543,8 @@ func w348StartWithPlans(t *testing.T, h *w348Host, plans, workflowsDir string) {
 		}
 		for _, file := range logs {
 			for _, event := range fakeJournal(t, filepath.Dir(filepath.Dir(file))) {
-				if event["type"] == "project_error" {
-					t.Logf("project session %v %v: %v", event["wi"], event["event"], event["detail"])
+				if event["type"] == "butler_error" {
+					t.Logf("ticket butler %v %v: %v", event["wi"], event["event"], event["detail"])
 				}
 			}
 		}

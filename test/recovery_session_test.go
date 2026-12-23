@@ -150,7 +150,7 @@ func checkRecoveryHandoffs(t *testing.T, d *v1Daemon, wi, dir string) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	if len(lines) != 2 || snap.Execution.WorkflowStatus != "done" || snap.Execution.Steps["fix"].Status != "next" || snap.Execution.Steps["review"].Status != "accept" {
+	if len(lines) != 2 || snap.Execution.WorkflowStatus != "done" || snap.Execution.Steps["fix"].Status != "next" || snap.Execution.Steps["review"].Status != "done" {
 		t.Fatalf("expected two completed steps, got %d handoffs and %+v", len(lines), snap.Execution.Steps)
 	}
 	for i, step := range []string{"fix", "review"} {
@@ -166,8 +166,8 @@ func checkRecoveryHandoffs(t *testing.T, d *v1Daemon, wi, dir string) {
 	for _, e := range snap.Events {
 		kinds = append(kinds, e.Kind)
 	}
-	if strings.Join(kinds, ",") != "run.opened,step.started,step.handed_off,decision,step.started,step.handed_off,decision,decision" || recoveryEventCount(t, d, wi, "run.recovered") != 0 {
-		t.Fatalf("expected one acceptance per step, no recovery: %v", kinds)
+	if strings.Join(kinds, ",") != "run.opened,step.started,step.handed_off,decision,step.started,step.handed_off,decision" || recoveryEventCount(t, d, wi, "run.recovered") != 0 {
+		t.Fatalf("expected one decision per step, no recovery: %v", kinds)
 	}
 }
 

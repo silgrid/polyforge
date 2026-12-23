@@ -28,8 +28,8 @@ func TestConcurrentTwoWI(t *testing.T) {
 	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
 
 	d.start()
-	// The first submission flushes the startup wake, which starts the other ready ticket too: a second submit would race it.
 	d.pf(t, "submit", wiA)
+	d.pf(t, "submit", wiB)
 
 	jobState := func() string {
 		var parts []string

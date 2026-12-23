@@ -1365,7 +1365,7 @@ async function run() {
       }
     }
 
-    // A10: submit wakes the project butler. Only its run start claims the item; fix asks, then the butler pauses it.
+    // A10: submit claims the item and opens its run at once; fix asks, then the butler pauses it.
     const filed = dashboardItems(Date.now());
     const localItem = filed[0];
     hubs.items.push(...filed);
@@ -1586,7 +1586,7 @@ async function run() {
     assert.equal(localItem.attrs.current_step.step, 'fix');
     await rail.getByRole('button', { name: new RegExp(`^${exchanges[1].prompt} `) }).first().click();
     await check(page.locator('.shell-center').getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
-    console.log('PASS project butler starts the submitted ticket, asks the owner, frees the slot and resumes fix on reply (A10)');
+    console.log('PASS the ticket butler of a submitted ticket starts its step, asks the owner, frees the slot and resumes fix on reply (A10)');
 
     await page.goto(`${origin}/app/`);
     // The reload reopens this workstation's last panes and tabs.

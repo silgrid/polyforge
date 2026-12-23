@@ -1201,9 +1201,12 @@ func w113CheckHome(t *testing.T, dir, wi string, pid int) {
 	if raw, err := os.ReadFile(filepath.Join(dir, "w113-marker.txt")); err != nil || string(raw) != "in flight\n" {
 		t.Fatalf("marker file lost or changed: %q, %v", raw, err)
 	}
-	want := []string{".claims", ".members", filepath.Base(dir)}
+	want := []string{".claims", ".members", ".submitted", filepath.Base(dir)}
 	if got := w113TopLevel(t, filepath.Dir(dir)); !slices.Equal(got, want) {
 		t.Fatalf("capsules dir holds %v, want %v", got, want)
+	}
+	if left := w113TopLevel(t, filepath.Join(filepath.Dir(dir), ".submitted")); len(left) != 0 {
+		t.Fatalf("submissions outlived their runs: %v", left)
 	}
 	if r := lifecycleState(t, dir); r.WI != wi {
 		t.Fatalf("wrong work item in %s: %+v", dir, r)
@@ -1340,7 +1343,7 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	if status := boundaryStatus(t, capX); status != "done" {
 		t.Fatalf("resumed run: %s", status)
 	}
-	want := []string{".claims", ".members", wi, filepath.Base(parked)}
+	want := []string{".claims", ".members", ".submitted", wi, filepath.Base(parked)}
 	if got := w113TopLevel(t, filepath.Dir(capX)); !slices.Equal(got, want) {
 		t.Fatalf("unexpected checkouts after reclaim: %v, want %v", got, want)
 	}
@@ -1562,7 +1565,7 @@ func TestQueueNoMappingFailsLoudly(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Project butlers must drain every mapped ready queue without individual submits.
+// Auto-run must drain every mapped ready queue without individual submits.
 // ---------------------------------------------------------------------------
 func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	inst := newV1Install(t)

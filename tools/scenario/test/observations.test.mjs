@@ -8,7 +8,7 @@ import { observe } from '../lib/observe.mjs';
 import { createRepo } from '../lib/repo.mjs';
 import { supervise } from '../lib/station.mjs';
 
-test('wake and run events retain order and state without payloads', () => {
+test('run events retain order and state without payloads', () => {
   const bus = createBus();
   const guard = { landing: { enter() {}, leave() {} } };
   const services = { bus, mailbox: { for() {} }, hub: () => ({ guard, tools: { call() {} } }) };
@@ -21,14 +21,12 @@ test('wake and run events retain order and state without payloads', () => {
   emit('run.recovered', 3);
   observe(services, { tickets }, ({ event }) => events.push(event));
   emit('step.handed_off', 5);
-  bus.publish(topics.butler('default', 'scenario'), 'butler.wake', { pending: 'omitted' });
   emit('tool.started', 6);
   emit('tool.done', 7);
   emit('run.decided', 8, 'needs_owner');
   assert.deepEqual(events, [
     { kind: 'run.recovered', wi: 'W1', seq: 3 },
     { kind: 'step.handed_off', wi: 'W1', seq: 5 },
-    { kind: 'butler.wake' },
     { kind: 'tool.started', wi: 'W1', seq: 6, merge: true },
     { kind: 'tool.done', wi: 'W1', seq: 7, merge: true },
     { kind: 'run.decided', wi: 'W1', seq: 8, status: 'needs_owner' },

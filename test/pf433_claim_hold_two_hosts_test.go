@@ -109,8 +109,7 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 	pf433Facts(t, facts, y, "demo:core")
 	pf433Facts(t, facts, z, "demo:docs")
 
-	// Both project sessions discover the same ready set. Script each only
-	// for the ticket explicitly submitted to its own station.
+	// Script each ticket only on the station it is submitted to.
 	plan := func(i int, wi string) {
 		name := wi + ".json"
 		if err := os.Link(filepath.Join(inst.planDir, name), filepath.Join(plans[i], name)); err != nil {
@@ -175,7 +174,7 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 				}
 				won = i
 			}
-			if log := v1ReadString(hosts[i].logPath); strings.Contains(log, "ticket-butler "+wi+": CORE-409") {
+			if log := v1ReadString(hosts[i].logPath); strings.Contains(log, "start "+wi+": CORE-409") {
 				lost = i
 			}
 		}
@@ -201,7 +200,7 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 		t.Fatal("disjoint claims did not overlap")
 	}
 	inst.waitWIStatus(t, winner, "done", time.Until(deadline))
-	assertQueuedTarget(t, hosts[lost], loser, hosts[lost].pf(t, "submit", loser))
+	// The held submission kept its place: it starts by itself once the component is free.
 	pf468WaitDoneOn(t, inst, loser, hosts[lost].machineID)
 	inst.waitWIStatus(t, z, "done", 180*time.Second)
 }
