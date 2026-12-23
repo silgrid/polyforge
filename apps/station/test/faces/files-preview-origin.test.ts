@@ -218,7 +218,7 @@ test('preview origin error pages link back to the host origin', T, async t => {
   assert.equal(closed.status, 404);
   assert.match(closed.text, new RegExp(`href="${primary}/app/"`));
   assert.doesNotMatch(closed.text, /href="\/app\/"/);
-  const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
+  const dev = await upstream(t, join(workspace, 'demo', 'app'));
   const hungUp = await at(`/preview/${dev}/hangup`);
   assert.equal(hungUp.status, 502);
   assert.match(hungUp.text, new RegExp(`href="${primary}/app/"`));
