@@ -12,7 +12,7 @@ function forge() {
   const service: ToolForge = {
     async inspect() { return { published, merged, head: published }; },
     async publish({ head, title }) { published = head; titles.push(title); return 'pr'; },
-    async merge({ head }) { merges++; merged = head; return head; },
+    async merge({ head }) { merges++; merged = head; return { commit: head }; },
     async record() {}, async clean() {},
   };
   return { service, merges: () => merges, titles };
@@ -129,4 +129,39 @@ test('human mode waits and checks merged contents instead of calling merge', asy
   f.service.inspect = async () => ({ merged: landed, head });
   assert.equal((await merge()).status, 'merged');
   assert.equal(f.merges(), 0);
+});
+
+test('merge gives the forge a bounded deadline and abort signal, and never merges when the landing lock is lost after waiting', async t => {
+  const f = forge(), w = world(t, header, { forge: f.service });
+  await w.start();
+  save(w.repo, 'new', 'a'); const head = commit(w.repo);
+  await w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+  await w.tools.call(w.owner, '/run/publish', { wi: w.wi });
+  const before = Date.now(); let seen: { signal?: AbortSignal; deadline?: number } = {};
+  f.service.merge = async (input, signal) => {
+    seen = { signal, deadline: input.deadline };
+    await w.guard.landing.leave(w.wi); await input.recheck?.(); return { commit: input.head };
+  };
+  await assert.rejects(w.tools.call(w.owner, '/run/merge', { wi: w.wi, heads: { r: head } }, new AbortController().signal), /lock/i);
+  assert.ok(seen.signal instanceof AbortSignal);
+  assert.ok(seen.deadline! >= before && seen.deadline! <= Date.now() + 90000);
+  assert.equal(f.merges(), 0);
+});
+
+test('one merge deadline is fixed once for the whole multi-repository loop', async t => {
+  const f = forge(), w = world(t, header, { forge: f.service });
+  const claim = w.options.claim!;
+  w.options.claim = async wi => ({ ...await claim(wi), repos: [{ name: 'r', source: w.remote, target: 'main', branch: 'task' }, { name: 's', source: w.remote, target: 'main', branch: 'task' }] });
+  await w.start();
+  const second = join(w.dir, 'repos/s'); git(second, 'config', 'user.name', 'Test'); git(second, 'config', 'user.email', 'test@example.invalid');
+  save(w.repo, 'new', 'a'); const firstHead = commit(w.repo); save(second, 'other', 'b'); const secondHead = commit(second);
+  await w.tools.call(w.owner, '/run/sync', { wi: w.wi });
+  const published: Record<string, string> = {}, merged: Record<string, string> = {}, deadlines: (number | undefined)[] = []; let merges = 0;
+  f.service.inspect = async ({ repo }) => ({ published: published[repo.name], merged: merged[repo.name], head: published[repo.name] });
+  f.service.publish = async ({ repo, head }) => { published[repo.name] = head; return 'pr'; };
+  f.service.merge = async input => { merges++; deadlines.push(input.deadline); merged[input.repo.name] = input.head; return { commit: input.head }; };
+  await w.tools.call(w.owner, '/run/publish', { wi: w.wi });
+  const before = Date.now(); const result = await w.tools.call(w.owner, '/run/merge', { wi: w.wi, heads: { r: firstHead, s: secondHead } });
+  assert.equal(result.status, 'merged'); assert.equal(result.repos.length, 2); assert.equal(merges, 2); assert.equal(deadlines.length, 2);
+  assert.equal(deadlines[0], deadlines[1]); assert.ok(deadlines[0]! >= before && deadlines[0]! <= Date.now() + 90000);
 });

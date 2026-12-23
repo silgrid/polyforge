@@ -308,7 +308,9 @@ ticket workflow's `settings.step` snapshot of project setting
 
 - **Automatic** (neither option set): recheck verification, then call
   `pf run merge <wi> --heads @file` with the verified head for each repo.
-  If the tool returns `base-moved`, sync and verify again.
+  The tool itself waits for the target branch's required checks and the butler
+  does not watch all checks separately. If the tool returns `base-moved`,
+  sync and verify again.
 - **Human** (`settings.step.merge.by = "human"`): the same tool returns `waiting`
   while the PR is open. It does not merge on the person's behalf: the ticket
   butler parks the ticket and calls it again after the owner replies. Use
@@ -319,6 +321,8 @@ ticket workflow's `settings.step` snapshot of project setting
 - **Skip** (`settings.step.merge.skip = true`): go from publish to wrap without
   calling merge. Record `published`, not `landed`. An open PR does not
   enter an integration batch.
+
+The merge tool waits for the target branch's required status checks from its branch rules (legacy branch protection counts as no required checks), polling every 5 seconds within one 90-second budget shared across repositories. A required check with no record on the commit counts as pending; `pass` and `skipping` pass and other finished states fail. A failed or timed-out required check is named in the error and never merged; an aborted call stops waiting. Non-required checks neither delay nor block the merge and are listed with their states in the merge result. After waiting it rechecks the landing lock and the target branch.
 
 For either merge route, check `merged` and the returned `commit` for each
 changed repository before reporting a landing. Confirmed landings enter

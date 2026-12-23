@@ -216,8 +216,7 @@ With `settings.step.merge.by = "human"`, merge returns `waiting` until the perso
 Only a merge commit with the verified head as second parent on the target
 counts; the result then reports `merged` with the repository's `commit`.
 With `settings.step.merge.skip = true`, go from publish to wrap and record `published`
-instead of landing. Otherwise merge the verified heads automatically;
-`base-moved` sends the ticket back to sync and verification. See
+instead of landing. Otherwise merge the verified heads automatically. Before merging, the tool waits for the target branch's required status checks from its branch rules (legacy branch protection counts as no required checks), polling every 5 seconds within one 90-second budget shared across repositories; a required check with no record on the commit counts as pending, `pass` and `skipping` pass, and a failed or timed-out check is named without merging, while canceling stops the wait. Checks the rules do not require neither delay nor block the merge and are listed with their states in the merge result. After waiting it rechecks the landing lock and the target branch. `base-moved` sends the ticket back to sync and verification. See
 [merge policy](workflow-contract.md#merge-policy).
 
 `pf run wrap <wi>` takes no close-out parameters: it reads

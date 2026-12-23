@@ -325,7 +325,10 @@ and wait for the owner's confirmation before merge. There are three outcomes
 to distinguish:
 
 - Automatic merge lands the verified head and enters the next integration
-  batch. Publishing the PR alone is not enough: only a merge commit lands a change.
+  batch. It waits for the branch rules' required checks within a 90-second budget
+  across repositories; a failed or timed-out required check is reported by name
+  and not merged, while checks the rules do not require neither block nor delay it.
+  Publishing the PR alone is not enough: only a merge commit lands a change.
 - With `workflows.develop.step.merge.by = "human"`, the tool waits for a person. Choose
   **Create a merge commit**. **Rebase and merge** and **Squash and merge**
   fail the check for the verified head as the second parent. Confirmed

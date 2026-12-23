@@ -465,7 +465,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
       return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
     },
-    forge: pullRequests({ run: async (repo, cmd, args) => (await exec(cmd, args, { cwd: repo.dir })).stdout.trim(),
+    forge: pullRequests({ run: async (repo, cmd, args, signal) => (await exec(cmd, args, { cwd: repo.dir, signal })).stdout.trim(),
       record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),
   });
   async function reclaim(wi: string, principal: ToolPrincipal, signal: AbortSignal) {

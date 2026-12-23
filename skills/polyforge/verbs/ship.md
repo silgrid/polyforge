@@ -7,7 +7,11 @@ and merge, repeating sync and verification if the target moves.
 
 1. Publish pushes the verified branch (fast-forward only) and opens or
    updates its PR. Tell the owner where to inspect it.
-2. Automatic merge lands the verified head. With `workflows.<lane>.step.merge.by = "human"`,
+2. Automatic merge lands the verified head. The tool itself waits for the target
+   branch's required checks (one 90-second budget across repositories), reports a
+   failed or timed-out check by name without merging, and stops waiting when the
+   call is aborted; do not watch all PR checks separately. With
+   `workflows.<lane>.step.merge.by = "human"`,
    the tool returns `waiting` until a person merges. Use **Create a merge
    commit**, not **Rebase and merge** or **Squash and merge**. The verified
    head must be the second parent on the target. Both confirmed routes
