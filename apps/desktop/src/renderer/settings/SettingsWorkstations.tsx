@@ -109,8 +109,8 @@ function ShownHost({ props, target, navigate, hosts }: {
       {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}
     </SettingsSection>}
     {workstation && <HostCapacity props={props} />}
-    {workstation && <HostAdvanced defaultOpen={target.section === 'capacity'} />}
     {workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}
+    {workstation && <HostAdvanced defaultOpen={target.section === 'capacity'} />}
     </div>
     {/* A phone app signs in itself (owner Q1): its page has no 「退出此浏览器」. A browser has no tabs: it stays last. */}
     {connected && props.onSignOut && !phoneShell() && <SignOut onSignOut={props.onSignOut} />}
