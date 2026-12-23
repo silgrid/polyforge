@@ -38,6 +38,7 @@ export type RunViewProps = {
   onAskJump?: (target: AskJump) => void;
   useSettings?: RunSettingsHook;
   ticketButler?: RunTicketButler;
+  absent?: string;
   takingOver?: 'taking' | 'waiting';
 };
 
@@ -53,7 +54,7 @@ export function RunView(props: RunViewProps) {
   if (!props.snapshot) return <div className="run-view">
     {props.takingOver
       ? <p className="run-taking-over" role="status">{props.takingOver === 'waiting' ? '排队中，等空位' : '管家正在接手'}</p>
-      : <p role="status">本机没有此工单的运行记录，没有可读的执行步骤。</p>}
+      : <p role="status">{props.absent ?? '本机没有此工单的运行记录，没有可读的执行步骤。'}</p>}
   </div>;
   return <RunBody {...props} snapshot={props.snapshot} />;
 }
