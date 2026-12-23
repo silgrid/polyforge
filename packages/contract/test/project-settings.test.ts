@@ -5,7 +5,7 @@ import { configChecks, configFields, defaultWorkflow, parseProjectSettings, type
 const sample: ProjectSettings = {
   memory_policy: { record: ['决定'], skip: [] },
   butler: { auto_run: true, file: [{ lane: 'ship', goal: 'demo', count: ['pf', 'run'], min: 2, every_minutes: 30 }],
-    project: { models: ['pi:butler-project'] }, ticket: { models: ['pi:butler-ticket'] } },
+    ticket: { models: ['pi:butler-ticket'] } },
   default_workflow: 'epic',
   workflows: {
     develop: {
@@ -62,7 +62,7 @@ test('project settings validate unique canonical model candidates on step and bu
   refuses(step(['pi:']), 'settings.workflows.develop.step.build.models[0]');
   refuses(step('pi:demo'), 'settings.workflows.develop.step.build.models');
   refuses(step(['pi:demo', 'pi: demo']), 'settings.workflows.develop.step.build.models[1]');
-  refuses({ butler: { project: { models: ['bad'] } } }, 'settings.butler.project.models[0]');
+  refuses({ butler: { ticket: { models: ['bad'] } } }, 'settings.butler.ticket.models[0]');
   assert.deepEqual(parseProjectSettings(step(['pi:demo', 'claude:demo'])).workflows?.develop?.step?.build?.models, ['pi:demo', 'claude:demo']);
 });
 
@@ -99,14 +99,12 @@ test('project settings validate butler filing rules and step fields', () => {
   refuses({ butler: { auto_start: true } }, 'settings.butler.auto_start');
   refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: [], min: 1, every_minutes: 5 }] } }, 'settings.butler.file[0].count');
   refuses({ butler: { file: [{ lane: 'ship', goal: 'demo', count: ['pf'], min: 0, every_minutes: 5 }] } }, 'settings.butler.file[0].min');
-  refuses({ butler: { project: {} } }, 'settings.butler.project.models');
-  refuses({ butler: { project: { models: ['bad'] } } }, 'settings.butler.project.models[0]');
-  refuses({ butler: { project: { models: ['pi:a'], extra: true } } }, 'settings.butler.project.extra');
+  refuses({ butler: { ticket: {} } }, 'settings.butler.ticket.models');
+  refuses({ butler: { project: { models: ['pi:a'] } } }, 'settings.butler.project');
   refuses({ butler: { ticket: { models: 'pi:a' } } }, 'settings.butler.ticket.models');
   refuses({ butler: { ticket: { models: ['pi:a', 'pi:a'] } } }, 'settings.butler.ticket.models[1]');
-  refuses({ butler: { ticket: { models: ['pi:a'] }, project: { models: ['pi:a'], extra: true } } }, 'settings.butler.project.extra');
-  assert.deepEqual(parseProjectSettings({ butler: { project: { models: ['pi:project'] }, ticket: { models: [] } } }),
-    { butler: { project: { models: ['pi:project'] }, ticket: { models: [] } } });
+  refuses({ butler: { ticket: { models: ['pi:a'], extra: true } } }, 'settings.butler.ticket.extra');
+  assert.deepEqual(parseProjectSettings({ butler: { ticket: { models: [] } } }), { butler: { ticket: { models: [] } } });
   assert.deepEqual(parseProjectSettings({ workflows: {} }).workflows, {});
   assert.deepEqual(parseProjectSettings({ workflows: { develop: {} } }).workflows, { develop: {} });
   assert.deepEqual(parseProjectSettings({ workflows: { develop: { step: {} } } }).workflows, { develop: { step: {} } });
