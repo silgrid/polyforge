@@ -40,4 +40,3 @@ export function LiveRun({ hub, wi, read, ...view }: Omit<RunViewProps, 'snapshot
 export function useInboxRefresh(enabled: boolean, read: (signal: AbortSignal) => Promise<void>, deps: DependencyList) {
   useTopic(enabled ? topics.mailbox('owner') : undefined, read, deps);
 }
-
