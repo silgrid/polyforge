@@ -7,35 +7,20 @@ import type { ReactNode } from 'react';
 import type { JobRow } from '@polyforge/contract';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { LiveRun, runClient, type AskJump, type ButlerPending } from '@polyforge/ui/execution';
-import { StepSettings } from '@polyforge/ui/workspace';
+import { StepSettings, useStepSettingsRead } from '@polyforge/ui/workspace';
 import type { StepModels } from '@polyforge/ui/workspace';
 import { dispatchClient, stepLabel } from '@polyforge/ui';
-import { ModelControls } from '@polyforge/ui/kit/components';
 import { useWorkstationSettings } from '@polyforge/ui/settings/read';
-import { candidateHarnesses, isCandidateParts } from '@polyforge/contract';
-import { candidateName, candidateText, connectedModels } from '@polyforge/ui/kit/state';
 
 type DispatchSettings = Pick<ReturnType<typeof useWorkstationSettings>, 'harnessCatalogs' | 'settingsLoading' | 'settingsError' | 'onRefreshSettings'>;
 
 /** Projects connected-model settings into dispatch models; undefined without a scope (another machine's). */
 export function useDispatchModelsOf(settings: DispatchSettings, scope: string | undefined): StepModels | undefined {
   const catalogs = settings.harnessCatalogs;
-  const models = useMemo(() => {
-    if (!catalogs) return undefined;
-    const rows = connectedModels(catalogs);
-    return Object.fromEntries(candidateHarnesses.map(harness => [harness, rows.flatMap(row => {
-      if (!row.candidate.startsWith(`${harness}:`)) return [];
-      const model = row.candidate.slice(harness.length + 1);
-      return isCandidateParts({ harness, model })
-        ? [{ model, label: harness === 'pi' ? candidateText(candidateName(row.candidate, catalogs)) : row.name, efforts: row.efforts }]
-        : [];
-    })]));
-  }, [catalogs]);
   const reload = useCallback(() => settings.onRefreshSettings?.(), [settings.onRefreshSettings]);
   const loading = settings.settingsLoading;
   const error = settings.settingsError;
-  return useMemo(() => scope ? { models, loading, error, reload, ...(catalogs ? { catalogs } : {}) } : undefined,
-    [scope, models, loading, error, reload, catalogs]);
+  return useMemo(() => scope ? { loading, error, reload, ...(catalogs ? { catalogs } : {}) } : undefined, [scope, loading, error, reload, catalogs]);
 }
 
 /** Reads the scope's workstation settings and names the models connected on it. */
@@ -66,6 +51,7 @@ export function WorkExecution({ item, models, phone, asks, onAskJump, renderStep
   // only once the read says it exists — a work item another machine runs, or one that never started,
   // says so instead, and there is nothing of it to edit here.
   const [held, setHeld] = useState(false);
+  const stepRead = useStepSettingsRead(client, held);
   // A work item this host holds no run of reads as absent, not as a failure.
   const read = useMemo(() => async (hub: string, wi: string, signal: AbortSignal) => {
     try {
@@ -80,15 +66,18 @@ export function WorkExecution({ item, models, phone, asks, onAskJump, renderStep
   return <>
     <LiveRun hub={item.profile} wi={item.id} read={read} renderStep={renderStep}
       asks={asks} onAskJump={onAskJump} absent="本机没有此工单的运行记录，没有可读的执行步骤。" />
-    {held && <StepSettings client={client} models={models} current={item.currentStep} readOnly={phone} refresh={0}
-      controls={ModelControls} stepLabel={stepLabel} />}
+    {held && <StepSettings client={client} models={models} read={stepRead} step={item.currentStep} readOnly={phone} stepLabel={stepLabel} />}
   </>;
 }
 
-/** The 运行态 flyout's per-step table of a job's detail: the composition injects it (RunPane's `stepSettings`). */
+/** One flyout row's settings: it calls the shared read hook for the row's work item. */
+function FlyoutStepSettings({ row, phone, models }: { row: JobRow; phone: boolean; models?: StepModels }) {
+  const client = useMemo(() => dispatchClient(row.wi, row.profile, undefined), [row.wi, row.profile]);
+  const read = useStepSettingsRead(client);
+  return <StepSettings client={client} models={models} read={read} step={row.currentStep} readOnly={phone} stepLabel={stepLabel} />;
+}
+
+/** The 运行态 flyout's step settings of a job's detail: the composition injects it (RunPane's `stepSettings`). */
 export function stepSettingsView(models: StepModels | undefined) {
-  return (row: JobRow, phone: boolean) => <StepSettings
-    client={dispatchClient(row.wi, row.profile, undefined)}
-    models={models} current={row.currentStep} readOnly={phone} refresh={0}
-    controls={ModelControls} stepLabel={stepLabel} />;
+  return (row: JobRow, phone: boolean) => <FlyoutStepSettings key={`${row.profile}:${row.wi}`} row={row} phone={phone} models={models} />;
 }
