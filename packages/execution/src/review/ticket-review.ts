@@ -9,18 +9,19 @@ import { join } from 'node:path';
 import {
   ERROR_CODES, TicketReviewChecksFailed, TicketReviewHeading, acceptanceProblems, answerJSON, briefOf, changeScopeOf, encodeDocument,
   releasePlanOf, reviewVerdict, trimSpace, wistatus, withTicketReview,
-  type ChangeScope, type EngineResponse, type RouteRequest, type TicketReviewReply, type WaitingEntry,
+  type ChangeScope, type EngineResponse, type RouteRequest, type TicketReviewReply,
 } from '@polyforge/contract/host';
 import { defaultWorkflow, parseProjectSettings, type LaneHeader, type ReviewVerdict } from '@polyforge/contract';
 import type { AihubClient } from '@polyforge/hub';
 import { GoRawJSON, PfError, asPfError, errorText } from '@polyforge/kernel';
+import { deadPredecessors } from '@polyforge/workitem';
 import { repoCloneDir } from '@polyforge/workspace';
 import { requestText } from '../request.ts';
-import { confDeclared, deadPredecessors, laneFitProblems } from '../workflow/prep.ts';
+import { confDeclared, laneFitProblems } from '../workflow/prep.ts';
 
 /** The Cell's own AIHub client; the lease and the facts go out signed by this machine. */
 type ReviewHub = Pick<AihubClient,
-  'getWorkItemRaw' | 'getProjectSettings' | 'acquireLease' | 'releaseLease' | 'writeAnalysisFacts' | 'patchWorkItem' | 'addComment'>;
+  'getWorkItemRaw' | 'dependenciesRaw' | 'getProjectSettings' | 'acquireLease' | 'releaseLease' | 'writeAnalysisFacts' | 'patchWorkItem' | 'addComment'>;
 
 export interface ReviewPorts {
   hub: ReviewHub;
@@ -40,7 +41,6 @@ interface Ticket {
   content: string;
   updated_at: string;
   bundle_name: string;
-  waiting_for: WaitingEntry[];
   attrs: Record<string, unknown> | null;
 }
 
@@ -66,7 +66,7 @@ function readReview(content: string, skip: string, by: string, now: Date): { ver
 async function readTicket(hub: ReviewHub, ref: string): Promise<Ticket> {
   const v = JSON.parse(String(await hub.getWorkItemRaw(ref))) as Partial<Ticket>;
   return { id: v.id ?? ref, slug: v.slug || (v.id ?? ref), project: v.project ?? '', status: v.status ?? '', content: v.content ?? '',
-    updated_at: v.updated_at ?? '', bundle_name: trimSpace(v.bundle_name ?? ''), waiting_for: v.waiting_for ?? [], attrs: v.attrs ?? null };
+    updated_at: v.updated_at ?? '', bundle_name: trimSpace(v.bundle_name ?? ''), attrs: v.attrs ?? null };
 }
 
 /** The lane the ticket is checked against: its own, else the project's default workflow. */
@@ -95,14 +95,14 @@ function confPaths(ports: ReviewPorts, project: string, repo: string, key: strin
 }
 
 /** Every machine check the ticket fails ([] = none). */
-function checkProblems(ports: ReviewPorts, t: Ticket, lane: string, scope: ChangeScope): string[] {
+async function checkProblems(ports: ReviewPorts, t: Ticket, lane: string, scope: ChangeScope): Promise<string[]> {
   const out: string[] = [];
   if (briefOf(t.content) === null) out.push('正文开头缺三句说明（**做什么：**、**为什么：**、**做完后：** 各一行）');
   const header = ports.laneOf(t.project, lane);
   if (header === null) out.push(`${t.bundle_name === '' ? '默认' : '绑定的'}工作流 ${lane} 在本机不可用`);
   else out.push(...laneFitProblems(header.fits, scope.paths, (repo, key) => confPaths(ports, t.project, repo, key)).map(p => `工作流 ${lane} 不适用：${p}`));
   out.push(...acceptanceProblems(t.content), ...scope.problems);
-  for (const w of deadPredecessors(t.waiting_for)) out.push(`前置票 ${w.slug} 是 ${w.status}，不会再完成：先解除依赖或改方案`);
+  for (const w of await deadPredecessors(ports.hub, t.id)) out.push(`前置票 ${w.slug} 是 ${w.status}，不会再完成：先解除依赖或改方案`);
   return out;
 }
 
@@ -140,7 +140,7 @@ export async function ticketReviewRoute(ports: ReviewPorts, req: RouteRequest): 
   if (releasePlanOf(t.attrs).plan !== null) throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 是版本票，走「确认发布」，不做方案审查`);
   const lane = await laneName(hub, t);
   const scope = changeScopeOf(t.content);
-  const problems = checkProblems(ports, t, lane, scope);
+  const problems = await checkProblems(ports, t, lane, scope);
   if (problems.length > 0) {
     throw new PfError(ERROR_CODES.ErrDaemonConflict, `${t.slug} 没有通过检查，票没有改动：\n${problems.map(p => `- ${p}`).join('\n')}`,
       new GoRawJSON(JSON.stringify({ reason: TicketReviewChecksFailed, problems })));

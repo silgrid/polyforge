@@ -73,20 +73,6 @@ function ctxOf(engine: EngineTransport, hub: AihubClient, user = ''): OpContext 
 
 const ok = (body: unknown): Reply => ({ status: 200, body: typeof body === 'string' ? body : JSON.stringify(body) });
 
-test('claim: priority as given, models only when set, origin only with a user (Go ClaimWithModels; SubmitFamilyRoundtrip)', { timeout: 10_000 }, async () => {
-  const e = fakeEngine({ 'POST /jobs/wi_abc/claim': [ok({ accepted: true, work_item_id: 'wi_abc' }), ok({})], 'POST /jobs/p%232/claim': [ok({})] });
-  const raw = await d.claim(e, 'wi_abc', 'high', null, '');
-  assert.equal(e.seen[0]!.body, '{"priority":"high"}');
-  assert.equal(e.seen[0]!.headers['Content-Type'], 'application/json');
-  const sr = decode(cliT.SubmitResponse, raw.toString());
-  assert.ok(sr.accepted && sr.work_item_id === 'wi_abc');
-  await d.claim(e, 'wi_abc', '', ['pi:a', 'claude:b'], 'usr_1');
-  assert.equal(e.seen[1]!.body, '{"models":["pi:a","claude:b"],"origin":{"owner":"usr_1"},"priority":"normal"}');
-  await d.claim(e, 'p#2', 'low', [], '');
-  assert.equal(e.seen[2]!.path, '/jobs/p%232/claim');
-  assert.equal(e.seen[2]!.body, '{"priority":"low"}');
-});
-
 test('opsStatus: GET /status, the body raw (StatusRoundtrip)', { timeout: 10_000 }, async () => {
   const body = '{"machine_id":"m1","auto":false,"workspaces":["/srv/pf-ws","/srv/pf-ws2"],"shutting_down":false,"jobs":[],"queue":{"pending":0,"running":0,"max_concurrent":2}}';
   const e = fakeEngine({ 'GET /status': [ok(body)] });

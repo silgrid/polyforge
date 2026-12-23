@@ -6,7 +6,7 @@
 import { basename, dirname } from 'node:path';
 import { socket as routes } from '@polyforge/contract';
 import { cli, decode, ERROR_CODES, projectOfRef, protocol } from '@polyforge/contract/host';
-import type { EngineTransport, WorkContext } from '@polyforge/contract/host';
+import type { api, EngineTransport, WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import {
@@ -202,10 +202,17 @@ export class CallContext<Init extends CallInit = CallInit> {
     return facts.reachable && facts.workflowsDir ? facts.workflowsDir : null;
   }
 
-  /** Whether a fresh execution ticket's lane asks for its analysis on file (the registry's lane of the bound ticket). */
-  async needsAnalysis(project: string, bundle: string): Promise<boolean> {
-    const { laneOf } = await import('@polyforge/workflow');
-    return (await laneOf(this, project, bundle))?.acceptance !== 'none';
+  /** The lane rule the submit checks ask with: a ticket's lane requires acceptance unless it says none; one this host cannot read does. */
+  async requiresAcceptance(project: string, bundle: string, pin: api.LanePin | null): Promise<boolean> {
+    const { laneOf, requiresAcceptance } = await import('@polyforge/workflow');
+    const { lanePin } = await import('./station/laneclaim.ts');
+    let bound;
+    try {
+      bound = lanePin(pin);
+    } catch {
+      return true; // the claim refuses an invalid pin
+    }
+    return requiresAcceptance(await laneOf(this, project, bundle, bound));
   }
 
   #mapping(profile: string): { plan: Plan; file: string } {

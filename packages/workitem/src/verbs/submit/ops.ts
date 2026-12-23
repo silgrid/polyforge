@@ -1,14 +1,13 @@
-// submit/ops.ts — the submit business every claim runs first (Go: internal/polyforge/cli/
-// verbs_daemon.go submitPrecheck/submitReady/submitRefusal/submitBlockedGuidance/submitAcceptanceCheck/
-// submitAnalysisCheck/wiHasReleaseProgress/wiDisplayName and render.go waitingText/waitingSplit): `pf submit`
-// and `pf submit --session` call them with the CLI's OpContext, the station with its own. The lane rule is injected
-// as `laneRequires` (the caller reads its own lane set; workitem sees no workflow), and the checks throw before
-// anything is claimed, so a refusal sends nothing.
+// submit/ops.ts — a submit from its checks to its claim, one order for `pf submit` and the page's 「确认并开跑」
+// (submitTicket), with the pieces `--session` and `--adopt-capsule` share. The lane rule is injected as `laneRequires`
+// (the caller reads its own lane set; workitem sees no workflow).
 
 import { type AihubClient } from '@polyforge/hub';
-import { api, cli as cliT, decode, ERROR_CODES, hasAcceptance, hasAnalysis, trimSpace, wistatus } from '@polyforge/contract/host';
+import { socket as routes } from '@polyforge/contract';
+import { api, cli as cliT, decode, ERROR_CODES, hasAcceptance, hasAnalysis, releasePlanOf, trimSpace, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import { acceptAnalysis, displayName, errorReason } from '../file/ops.ts';
+import type { WorkContext } from '../context.ts';
+import { approvalMissing, displayName, errorReason, moveToReady, reviewCommand } from '../file/ops.ts';
 
 /** A body's text. */
 const text = (raw: Uint8Array | null | undefined): string =>
@@ -18,36 +17,79 @@ const text = (raw: Uint8Array | null | undefined): string =>
 export type LaneRequires = (project: string, bundle: string, pin: api.LanePin | null) => Promise<boolean>;
 
 /**
- * submitReady: a submit is the owner's explicit confirmation, so a draft or needs_owner work item accepts its
- * analysis (marker gone, recommendations decided, dependency edges written) and moves to ready in one write (the
- * claim takes ready only) once the submit's own checks passed; a ready one is left as it is. Read with the caller's
- * key.
+ * A submit counts as the owner's confirmation: a draft or needs_owner work item moves to ready (the claim takes ready
+ * only) once the submit's own checks passed; any other is left as it is.
  */
-export async function submitReady(hub: AihubClient, id: string, name: string, approve = false): Promise<void> {
-  let wi: api.WorkItem | null;
+export async function submitReady(hub: AihubClient, wi: api.WorkItem, name: string, approve = false): Promise<void> {
+  if (wi.status !== wistatus.StatusDraft && wi.status !== wistatus.StatusNeedsOwner) return;
   try {
-    wi = await hub.getWorkItem(id);
-  } catch {
-    return; // the claim answers for an unreadable work item
-  }
-  const from = wi?.status ?? '';
-  if (from !== wistatus.StatusDraft && from !== wistatus.StatusNeedsOwner) return;
-  let content: string;
-  try {
-    content = await acceptAnalysis(hub, { id: wi.id ?? id, slug: wi.slug ?? '', project: wi.project ?? '', content: wi.content ?? '' }, new Date().toISOString().slice(0, 10), 'owner');
+    await moveToReady(hub, wi, approve, 'pf submit');
   } catch (e) {
-    throw new WrappedError(`submit: ${name} is ${from} and accepting its analysis failed, so it was not submitted: `, e);
+    throw new WrappedError(`submit: ${name} is ${wi.status} and moving it to ready failed, so it was not submitted: `, e);
   }
-  const changed = content !== (wi.content ?? '');
+}
+
+/** What the claim is asked with. */
+export interface ClaimOptions {
+  priority?: string;
+  /** null or empty = the default chain */
+  models?: readonly string[] | null;
+}
+
+/** The host's claim of a ready ticket; a refusal is restated (submitRefusal). */
+export async function claimTicket(ctx: WorkContext, wi: string, name: string, { priority, models }: ClaimOptions): Promise<Buffer> {
+  const body = { priority: priority || 'normal', ...(models?.length ? { models: [...models] } : {}),
+    ...(ctx.identity.user !== '' ? { origin: { owner: ctx.identity.user } } : {}) };
   try {
-    // a maintainer's approval of an AI-started ticket rides the move (the PATCH door carries the approve flag)
-    const transition = { from, to: wistatus.StatusReady, note: 'pf submit', ...(approve ? { approve: true } : {}) };
-    if (changed) await hub.patchWorkItem(id, { content, expected_updated_at: wi.updated_at, transition });
-    else if (approve) await hub.patchWorkItem(id, { transition });
-    else await hub.transitionWorkItem(id, { from, to: wistatus.StatusReady, note: 'pf submit' });
+    return await ctx.station(routes.postJobsClaim, { params: { wi }, body });
   } catch (e) {
-    throw new WrappedError(`submit: ${name} is ${from} and moving it to ready failed, so it was not submitted: `, e);
+    throw await submitRefusal(ctx.hub, name, e);
   }
+}
+
+export interface SubmitInput extends ClaimOptions {
+  wi: string;
+  laneRequires: LaneRequires;
+  approve?: boolean;
+  allowNoAcceptance?: boolean;
+  /** called once the ticket is ready: a later refusal leaves it so */
+  onReady?(): void;
+}
+
+/** One whole submit: the checks, the move to ready, the claim. A refusal before onReady left the ticket as it was. */
+export async function submitTicket(ctx: WorkContext, input: SubmitInput): Promise<{ name: string; raw: Buffer }> {
+  const { wi: id, laneRequires, approve = false } = input;
+  const { name, wi } = await submitPrecheck(ctx.hub, id);
+  if (wi !== null) {
+    await submitReviewCheck(wi, name, laneRequires);
+    if (!input.allowNoAcceptance) await submitAcceptanceCheck(wi, name, laneRequires);
+    await submitAnalysisCheck(ctx.hub, wi, name, laneRequires);
+    const missing = wi.status === wistatus.StatusNeedsOwner ? approvalMissing(wi, approve) : '';
+    if (missing !== '') throw new Error(`submit: ${name}: ${missing}`);
+    await submitReady(ctx.hub, wi, name, approve);
+    if (wistatus.PrepStatuses.includes(wi.status)) input.onReady?.();
+  }
+  return { name, raw: await claimTicket(ctx, id, name, input) };
+}
+
+const reviewFirst = (name: string): string => `Review its plan first: ${reviewCommand(name)}\n` +
+  `or, when the owner said to skip the review: pf file review ${name} --skip '<the owner's words>'`;
+
+/**
+ * A ticket in preparation with no workflow, or a draft on a lane that requires acceptance, was not reviewed: a passed
+ * review binds the workflow and moves the ticket on. A version ticket has its own confirmation.
+ */
+async function submitReviewCheck(wi: api.WorkItem, name: string, laneRequires: LaneRequires): Promise<void> {
+  if (!wistatus.PrepStatuses.includes(wi.status)) return;
+  const bundle = bundleOf(wi);
+  if (bundle === '') {
+    const [why, next] = releasePlanOf(wi.attrs).plan !== null
+      ? ['it is a version ticket', `Confirm its release: pf file release confirm ${name}`]
+      : ['a passed review binds one', reviewFirst(name)];
+    throw new Error(`submit: ${name} names no workflow (${why}), so it was not submitted.\n${next}`);
+  }
+  if (wi.status !== wistatus.StatusDraft || !(await laneRequires(wi.project ?? '', bundle, wi.lane_pin ?? null))) return;
+  throw new Error(`submit: ${name} is a draft whose plan is not reviewed yet, so it was not submitted.\n${reviewFirst(name)}`);
 }
 
 /**
@@ -142,8 +184,8 @@ export async function submitAcceptanceCheck(wi: api.WorkItem, name: string, lane
 
 /**
  * Go submitAnalysisCheck: an execution ticket with no `## 分析` content on
- * a lane that requires acceptance is refused — unless it already made
- * release progress.
+ * a lane that requires acceptance is refused, as the claim refuses it —
+ * unless it already made release progress.
  */
 export async function submitAnalysisCheck(hub: AihubClient, wi: api.WorkItem, name: string, laneRequires: LaneRequires): Promise<void> {
   const bundle = bundleOf(wi);
@@ -152,10 +194,7 @@ export async function submitAnalysisCheck(hub: AihubClient, wi: api.WorkItem, na
   if (await wiHasReleaseProgress(hub, name)) return;
   throw new Error(`submit: ${name} has no analysis section (no content under \`## 分析\` or \`## Analysis\`), ` +
     'and its lane requires acceptance (LANE.md `acceptance`, default required), so it was not submitted.\n' +
-    "This ticket needs interaction first: analyze it (a read-only subagent of your own session; the report format in the routing skill's submit fragment) " +
-    `and write the report into its \`## 分析\` section (pf file edit ${name} --content @file), ` +
-    'or have the owner explicitly waive it (「免分析」 with its date, written the same way).\n' +
-    `To submit it without analysis anyway: pf submit ${name} --allow-no-analysis`);
+    `Write the section, then review its plan: ${reviewCommand(name)}`);
 }
 
 const PROGRESS_EVENTS = new Set(['session_claimed', 'session_attached', 'session_paused', 'session_ended', 'session_superseded', 'wi_resumed']);
