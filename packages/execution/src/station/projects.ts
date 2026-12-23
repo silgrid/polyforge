@@ -320,7 +320,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       async checkStuck() {
         // A butler that is not up shows why on the card instead.
         const host = id && state === 'running' && !switching ? sessions.hosts.get(id) : undefined;
-        if (host && !host.held && !host.backgroundRunning) await driver.checkStuck().catch(onError);
+        if (guard.slots.snapshot().paused || (host && !host.held && !host.backgroundRunning)) await driver.checkStuck().catch(onError);
       },
       async restart() {
         // A retry follows the models set since; an open conversation keeps the ones it started with.
@@ -412,6 +412,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           log(`${hub}/${project}: ${errorText(failure)}`);
           // Only a same-workspace edit can leave frozen runs with this driver.
           if (old?.pair.workspace === cwd) { await old.driver.refresh(); continue; }
+          // No program reads the queue now, so the reason comes from here.
+          for (const wi of [...starts.kept(project), ...starts.claimedOf(project)]) starts.wait(wi, errorText(failure));
         } else if (failure.code !== 'DAEMON-412') throw failure;
       }
       if (config && old?.key === driverKey(cwd, config)) { await old.driver.refresh(); continue; }

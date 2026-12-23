@@ -64,15 +64,20 @@ export function ticketStarts(options: StartOptions) {
     starting.get(wi)?.stop.abort();
     drop(wi);
   }
+  /** Takes an unclaimed ticket nobody asks for any more out of the line. */
+  const leave = (wi: string) => { if (claims.sessionID(wi) === undefined) starting.get(wi)?.stop.abort(); };
   const wait = (wi: string, reason: string) => { waits.set(wi, reason); };
+  function refusal(project: string) {
+    try { options.admission(project); } catch (error) { return errorText(error); }
+  }
 
   /** Starts a claimable ticket once; one that failed waits for a retry. */
   function launch(ticket: StartTicket) {
     const { wi, project } = ticket;
     if (options.stopping() || failures.has(wi)) return;
     if (starting.has(wi)) { waits.delete(wi); return; }
-    try { options.admission(project); }
-    catch (error) { wait(wi, errorText(error)); return; }
+    const refused = refusal(project);
+    if (refused !== undefined) { wait(wi, refused); return; }
     waits.delete(wi);
     claimed.delete(wi);
     const stop = new AbortController();
@@ -82,16 +87,20 @@ export function ticketStarts(options: StartOptions) {
       if (options.stopping() || stop.signal.aborted) return;
       const reason = errorText(error);
       options.log(`start ${wi}: ${reason}`);
-      // Held or unreachable is no failure: the next read of the queue tries again, on the same claim if one is staged.
-      if (!claimed.has(wi) && (refusalReason(error) === 'CLAIM_HELD' || unreachable(error))) { wait(wi, reason); return; }
+      // Held, unreachable or a host that takes nothing now is no failure: the next read of the queue tries again, on the
+      // same claim if one is staged.
+      if (!claimed.has(wi) && (refusalReason(error) === 'CLAIM_HELD' || unreachable(error) || refusal(project) !== undefined)) { wait(wi, reason); return; }
       failures.set(wi, { ...ticket, slug: ticket.slug ?? submission(wi)?.slug, reason });
       if (claims.sessionID(wi) === undefined) rmSync(file(wi), { force: true });
       options.changed(ticket, reason);
     });
   }
 
-  /** Tickets of a project claimed here without a run: nothing in the ready queue names them any more. */
-  const claimedOf = (project: string) => claims.pending().filter(wi => claims.projectOf(wi) === project && !options.opened(wi));
+  /**
+   * Tickets of a project claimed here without a run: nothing in the ready queue names them any more. One that came back
+   * for a new plan still has its run.json, so only its submission tells.
+   */
+  const claimedOf = (project: string) => [...new Set([...claims.pending(), ...submissions()])].filter(wi => claims.projectOf(wi) === project && !options.opened(wi));
 
   /** Re-reads a ticket the ready queue does not list: a blocked one is still ready and keeps its place. */
   async function settle(wi: string) {
@@ -144,7 +153,7 @@ export function ticketStarts(options: StartOptions) {
     return true;
   }
 
-  return { submit, submission, drop, cancel, wait, launch, claimedOf, settle, kept, list, retry,
+  return { submit, submission, drop, cancel, leave, wait, launch, claimedOf, settle, kept, list, retry,
     claimed: (wi: string) => { claimed.add(wi); }, reason: (wi: string) => waits.get(wi), failure: (wi: string) => failures.get(wi)?.reason };
 }
 export type TicketStarts = ReturnType<typeof ticketStarts>;

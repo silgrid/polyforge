@@ -602,7 +602,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     for (const wi of pending) {
       if (guard.list().some(run => run.wi === wi)) continue;
       const project = claims.projectOf(wi);
-      if (project !== undefined) starts.launch({ wi, project });
+      if (project === undefined) continue;
+      // Without its settings the project has no ticket butler to hand the run to; its program starts the ticket later.
+      const unread = await settings(project).then(() => undefined, errorText);
+      if (unread === undefined) starts.launch({ wi, project });
+      else starts.wait(wi, unread);
     }
     await manual.load();
     await catalogue();

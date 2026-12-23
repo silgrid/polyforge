@@ -337,6 +337,25 @@ test('a ticket canceled while its start waits for a slot leaves the line without
   assert.deepEqual([x.store().list(), x.changed], [[], []]);
 });
 
+test('turning auto_run off takes the unclaimed tickets nobody submitted out of the line', async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  const left: string[] = [];
+  x.world.open = (wi, signal) => new Promise((_, reject) => {
+    signal!.addEventListener('abort', () => { left.push(wi); reject(signal!.reason); }, { once: true });
+  });
+  x.set(row('a'), row('b'), row('c'));
+  x.submit('a');
+  x.claims.set('c', 'toy');
+  (await x.start()).stop();
+  assert.deepEqual(x.opened, ['a', 'b', 'c']);
+  x.options.settings = { auto_run: false };
+  await x.start();
+  await setImmediate();
+  assert.deepEqual([left, x.changed], [['b'], []]);
+  assert.deepEqual(x.store().list().map(entry => entry.wi).sort(), ['a', 'c']);
+});
+
 test('a queue this connection may not read is not an empty one, and neither is one it cannot reach', async t => {
   const x = setup(t);
   x.submit('a');

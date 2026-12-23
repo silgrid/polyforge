@@ -698,6 +698,15 @@ test('the minute check wakes an idle ticket butler, but not one with background 
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.match(prompts[1]!, /"kind":"run.stuck","wi":"wi_t"/);
   await t.waitFor(() => assert.equal(host.held, false));
+  // A pause seen only during a turn starts the count over too.
+  guard.slots.pause();
+  const held = t.mock.getter(host, 'held', () => true);
+  await check();
+  held.mock.restore();
+  guard.slots.resume();
+  await check();
+  await t.waitFor(() => assert.equal(prompts.length, 3));
+  await t.waitFor(() => assert.equal(host.held, false));
   await station.sessions.stop({ kind: 'user' }, { id: row.view().sessionId! });
   await check();
   assert.deepEqual(parked, []);

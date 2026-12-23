@@ -1,6 +1,8 @@
 // Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -369,7 +371,7 @@ test('ready through the proxy without a project checks every mapped project of t
 });
 
 /** An AIHub with ready tickets that this host may claim; `claim` answers the claim door. */
-async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], settings: () => Record<string, unknown> = () => ({})) {
+async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], settings: () => Record<string, unknown> | undefined = () => ({})) {
   const tickets: Record<string, any> = Object.fromEntries(ids.map((id, index) => [id, { id, slug: `p#${index + 1}`, seq: index + 1, project: 'p', project_id: 'p',
     goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
     bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
@@ -404,7 +406,10 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
       const items = Object.values(tickets).filter(row => !status || row.status === status);
       return json({ items, total: items.length, next_cursor: '' });
     }
-    if (/^\/api\/v1\/projects\/p$/.test(uri)) return json({ id: 'p', name: 'p', status: 'active', settings: settings(), settings_rev: 1 });
+    if (/^\/api\/v1\/projects\/p$/.test(uri)) {
+      const value = settings();
+      return value ? json({ id: 'p', name: 'p', status: 'active', settings: value, settings_rev: 1 }) : json({ code: 'CORE-503', detail: 'down' }, 503);
+    }
     return json({ items: [], total: 0, next_cursor: '', machines: [] });
   });
   return { ...state, state, url: hub.url };
@@ -528,6 +533,104 @@ test('a clone that fails after the claim shows why and opens on a retry without 
   assert.equal(new Set(hub.claims).size, 1);
   assert.equal((await card('wi_clone')).status, 'running');
   assert.equal(c.retryClaimed('wi_clone'), undefined);
+});
+
+test('a clone cut off by a host stop is made again after the restart, on the same claim', T, async t => {
+  const hub = await ticketHub(t, ['wi_clone']);
+  const first = await world(true, hub.url);
+  remotes(first.dir, hub.tickets);
+  const source = join(first.dir, 'app'), bare = join(first.dir, 'app.git');
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=fixture', '-c', 'user.email=f@example.invalid', ...args], { cwd: first.dir, stdio: 'pipe' });
+  git('init', '-q', '-b', 'main', source);
+  git('-C', source, 'commit', '-q', '--allow-empty', '-m', 'init');
+  git('clone', '-q', '--bare', source, bare);
+  git('-C', bare, 'update-server-info');
+  let silent = true;
+  const asked = Promise.withResolvers<void>();
+  const server = http.createServer((req, res) => {
+    if (silent) { asked.resolve(); return; }
+    readFile(join(first.dir, req.url!.split('?')[0]!)).then(bytes => res.end(bytes), () => { res.statusCode = 404; res.end(); });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  hub.repos.push({ name: 'app', url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/app.git` });
+  await (first.services.hub('default') as Connection).submit('wi_clone');
+  await asked.promise;
+  await first.engine.shutdown('test');
+  silent = false;
+  const { opened } = await ticketWorld(t, hub, first.dir);
+  await opened('wi_clone');
+  assert.equal(new Set(hub.claims).size, 1);
+});
+
+test('unreadable project settings leave a submitted and a claimed ticket queued with the reason; both open once they read', T, async t => {
+  let settings: Record<string, unknown> | undefined = {};
+  const hub = await ticketHub(t, ['wi_claimed', 'wi_sent'], () => settings);
+  const first = await world(true, hub.url);
+  remotes(first.dir, hub.tickets);
+  const c1 = first.services.hub('default') as Connection;
+  hub.repos.push({ name: 'app', url: join(first.dir, 'app') });
+  await c1.submit('wi_claimed');
+  await t.waitFor(() => assert.ok(c1.starts.failure('wi_claimed')));
+  first.services.slots.setMax('job', 0);
+  await c1.submit('wi_sent');
+  await first.engine.shutdown('test');
+  hub.repos.length = 0;
+  settings = { butler: { project: { models: ['pi:local/small'] } } };
+  const { c, card, opened } = await ticketWorld(t, hub, first.dir);
+  const reasons = async (reason: RegExp) => {
+    await c.reconcile();
+    for (const wi of ['wi_claimed', 'wi_sent']) {
+      const { status, reason: shown } = await card(wi);
+      assert.equal(status, 'queued', wi);
+      assert.match(shown, reason, wi);
+    }
+  };
+  await reasons(/settings\.butler\.project/);
+  settings = undefined;
+  await reasons(/项目设置读不到/);
+  assert.deepEqual(c.guard.list(), []);
+  settings = {};
+  await c.reconcile();
+  await opened('wi_claimed');
+  await opened('wi_sent');
+});
+
+test('a ticket back for a new plan whose claim reply was lost opens again by itself on the same claim', T, async t => {
+  const hub = await ticketHub(t, ['wi_plan']);
+  const { c, refresh, opened } = await ticketWorld(t, hub);
+  await c.submit('wi_plan');
+  await opened('wi_plan');
+  await c.guard.apply('wi_plan', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'collect' }, c.guard.get('wi_plan'));
+  await t.waitFor(() => assert.equal(c.claims.sessionID('wi_plan'), undefined));
+  hub.tickets.wi_plan.status = 'ready';
+  hub.state.claim = () => { hub.tickets.wi_plan.status = 'running'; return { status: 503, code: 'CORE-503', reason: 'lost' }; };
+  await c.submit('wi_plan');
+  await t.waitFor(() => assert.match(c.starts.reason('wi_plan') ?? '', /CORE-503/));
+  const session = c.claims.sessionID('wi_plan');
+  hub.state.claim = undefined;
+  await refresh();
+  await opened('wi_plan');
+  assert.deepEqual([hub.claims.at(-1), c.starts.list()], [session, []]);
+});
+
+test('a workspace disabled while a ticket is in line keeps its place, and it starts once enabled again', T, async t => {
+  const hub = await ticketHub(t, ['wi_line']);
+  const { w, c, ws, opened } = await ticketWorld(t, hub);
+  const { slots } = w.services, max = slots.max('job');
+  const disable = async (disabled: boolean) => {
+    await w.file.update({ workspace: ws }, { disabled }, w.file.read({ workspace: ws }));
+    w.services.disabled = () => disabled;
+    await c.reconcile();
+  };
+  slots.setMax('job', 0);
+  await c.submit('wi_line');
+  await disable(true);
+  slots.setMax('job', max);
+  await t.waitFor(() => assert.match(c.starts.reason('wi_line') ?? '', /not mapped/));
+  assert.deepEqual([c.starts.failure('wi_line'), c.starts.submission('wi_line')?.slug, hub.claims], [undefined, 'p#1', []]);
+  await disable(false);
+  await opened('wi_line');
 });
 
 test('a submission behind a predecessor names it and starts once unblocked; a host paused meanwhile starts nothing', T, async t => {
