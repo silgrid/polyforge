@@ -4,7 +4,7 @@ import { gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
 import { harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
 import type { FrozenSettings } from '@polyforge/workspace';
-import type { Mailbox, MailDispatch, MailPrincipal, Project as MailScope } from '@polyforge/messaging';
+import type { Mailbox, MailDispatch, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
 import { asPfError, errorText, write } from '@polyforge/kernel';
 import { memberSteps, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
@@ -43,6 +43,7 @@ export type StartOptions = {
     resume(id: string, kind?: 'formal' | 'ordinary', onBoundary?: () => void): Promise<unknown>;
     expireDispatch?(id: string, reason?: string, dispatch?: MailDispatch, opts?: { retainFormal?: boolean }): Promise<unknown> | void;
     for(principal: MailPrincipal, scope: MailScope): Mailbox;
+    ownerMessage?(scope: MailScope, id: string): Promise<Pick<Message, 'workItem' | 'ref'> | undefined>;
   };
   /** Runtime failures of a woken member (no startable model, crash, timeout); wired to the member.failed event. */
   memberFailed?(failure: MemberFailure): void;

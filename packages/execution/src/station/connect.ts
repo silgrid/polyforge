@@ -459,7 +459,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     },
     attrs: async (wi, patch, previous) => {
       for (const [key, value] of Object.entries(patch)) await client.writeAttrs(wi, { key, value, if: previous });
-    }, followups: client, wrapping: markWrapping,
+    }, followups: client, wrapping: markWrapping, workItem: wi => client.getWorkItem(wi),
     async project(project) {
       const repos = (await projectRepos(project)).map(({ name }) => ({ name, dir: join(workspace(project), '.repo', name), branch: 'main', target: 'main', base: '' }));
       return { repos, items: (await client.listWorkItems({ project }) ?? []).map(item => ({ ...item, content: item.content ?? undefined, attrs: item.attrs ?? undefined })), branch: repos[0]?.target ?? 'main' };
