@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react';
 import { cardGroups, errorText } from '@polyforge/contract';
 import type { CardRow, Session, Transport } from '@polyforge/contract';
-import { usePhone, call } from '@polyforge/ui/kit/browser';
+import { usePhone, call, dateMinute } from '@polyforge/ui/kit/browser';
 import { ListNote, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/components';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
@@ -10,7 +10,7 @@ import type { RunCard } from './RunFlyout.tsx';
 import type { PrepLanes } from './PrepReady.tsx';
 import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
 import { ProjectFeed, useInboxRefresh } from './LivePanels.tsx';
-import { answerButler, butlerStateLabels, kilo, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerView } from './butler-client.ts';
+import { answerButler, butlerStateLabels, kilo, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerSession, type ButlerView } from './butler-client.ts';
 import { ButlerAsk, clockTime, type AskJump, type WorkLabels } from './ButlerAsk.tsx';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import { groupRunCards, type CardsRead, type WaitingLine } from './cards.ts';
@@ -49,15 +49,44 @@ const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.t
   : card.row.status === 'awaiting_analysis' ? `分析 ${cardRef(card)}` : card.row.slug ?? card.row.wi ?? card.row.key;
 const runCard = (row: CardRow): RunCard => row.taskId !== undefined && row.wi === undefined ? { kind: 'task', row } : { kind: 'ticket', row };
 
-function ButlerStatus({ row, labels, catalogs, onRestart, onHandbook, onOpenModelSettings }: {
+function sessionName(row: ButlerRow, labels: WorkLabels, catalogs?: SettingsHarnessCatalogs) {
+  if (!row.harness) return row.model ?? '模型未知';
+  return row.model ? labels.candidateLabel(`${row.harness}:${row.model}`, catalogs) : 'Pi 默认模型';
+}
+
+function ButlerStatus({ row, labels, catalogs, onRestart, onHandbook, onOpenModelSettings, pastSessionId, onSelectSession }: {
   row: ButlerRow; labels: WorkLabels; catalogs?: SettingsHarnessCatalogs; onRestart: () => Promise<void>; onHandbook: () => void;
-  onOpenModelSettings?: (cwd: string) => void;
+  onOpenModelSettings?: (cwd: string) => void; pastSessionId?: string; onSelectSession: (sessionId?: string) => void;
 }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
+  const [open, setOpen] = useState(false);
+  const sessions = [...(row.sessions ?? [])].sort((a, b) => b.generation - a.generation || Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  const older = sessions.filter(item => item.sessionId !== row.sessionId);
+  const selectable = Boolean(row.sessionId && sessions.some(item => item.sessionId === row.sessionId) && older.length);
+  const previous = older.find(item => item.generation < row.generation) ?? older[0];
+  const selected = sessions.find(item => item.sessionId === (pastSessionId ?? row.sessionId)) ?? sessions.find(item => item.sessionId === row.sessionId);
+  const optionLabel = (item: ButlerSession) => `第 ${item.generation} 个会话 · ${dateMinute(item.startedAt)} · ${sessionName(
+    { cell: row.cell, project: row.project, state: row.state, cwd: row.cwd, generation: item.generation, pending: [],
+      harness: item.harness, model: item.model }, labels, catalogs)}`;
   return <div className="butler-status" role="status" data-state={row.state}>
     <span className="butler-state">● {stateLabels[row.state]}{row.reason && (row.state === 'stopped' || row.state === 'no-model') ? `：${row.reason}` : ''}</span>
     {row.context && <span>上下文 {kilo(row.context.used)} / {kilo(row.context.threshold)}</span>}
-    {row.generation > 0 && <span>第 {row.generation} 个会话</span>}
+    {(row.generation > 0 || selectable) && (selectable
+      ? <span className="butler-sessions" onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false); }}
+          onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+          <button type="button" className="run-link butler-session-trigger" aria-haspopup="menu" aria-expanded={open}
+            aria-label={`历次会话：第 ${selected?.generation ?? row.generation} 个会话`} onClick={() => setOpen(value => !value)}>
+            第 {selected?.generation ?? row.generation} 个会话</button>
+          {open && <div className="butler-session-menu" role="menu" aria-label="历次会话">
+            {sessions.map(item => <button type="button" key={item.sessionId} role="menuitemradio"
+              aria-checked={item.sessionId === (pastSessionId ?? row.sessionId)}
+              onClick={() => { setOpen(false); onSelectSession(item.sessionId === row.sessionId ? undefined : item.sessionId); }}>
+              {optionLabel(item)}</button>)}
+          </div>}
+        </span>
+      : <span>第 {row.generation} 个会话</span>)}
+    {selectable && !pastSessionId && previous && <button type="button" className="run-link"
+      onClick={() => onSelectSession(previous.sessionId)}>看上一个会话</button>}
     {row.lastHandoverAt && <span>上次交接 {clockTime.format(new Date(row.lastHandoverAt))}</span>}
     {row.harness && <span>模型 {row.model ? labels.candidateLabel(`${row.harness}:${row.model}`, catalogs) : 'Pi 默认模型'}</span>}
     <button type="button" className="run-link" onClick={onHandbook}>手册</button>
@@ -135,6 +164,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
   const [selected, setSelected] = useState<string>();
   const [tab, setTab] = useState<string>();
   const [handbook, setHandbook] = useState<ButlerRow>();
+  const [past, setPast] = useState<{ row: string; sessionId: string }>();
   // Answered questions stay on screen greyed; the host's next read omits them.
   const [answered, setAnswered] = useState<readonly { row: string; item: ButlerPending; label: string }[]>([]);
   const [askFocus, setAskFocus] = useState<{ row: string; askId: string; serial: number }>();
@@ -149,6 +179,8 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
   const rows = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
   const ambiguous = (row: ButlerRow) => rows.filter(item => item.project === row.project).length > 1;
   const active = rows.find(row => rowKey(row) === tab) ?? rows[0];
+  useEffect(() => { setPast(undefined); }, [active ? rowKey(active) : '']);
+  const pastSession = active && past?.row === rowKey(active) ? active.sessions?.find(item => item.sessionId === past.sessionId) : undefined;
   const unsettled = !rows.length || rows.some(row => row.state === 'starting' || row.state === 'restarting' || (row.state === 'running' && !row.sessionId));
   // The host sends no butler row state, so an open panel reads again while visible: faster until every row settles.
   useEffect(() => {
@@ -308,7 +340,8 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
             : <>
               {active && <div className="run-butler" role="tabpanel" aria-label={`${active.project} 的管家`}>
                 <ButlerStatus key={rowKey(active)} row={active} labels={labels} catalogs={catalogs} onHandbook={() => setHandbook(active)}
-                  onOpenModelSettings={onOpenModelSettings}
+                  onOpenModelSettings={onOpenModelSettings} pastSessionId={pastSession?.sessionId}
+                  onSelectSession={sessionId => setPast(sessionId ? { row: rowKey(active), sessionId } : undefined)}
                   onRestart={async () => {
                     const row = await restartButler(active.cell, active.project);
                     if (row) butlers.replace(row); else butlers.reload();
@@ -325,7 +358,11 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
                     answered={entry.label} onSpeak={speak} stepLabel={labels.stepLabel} onAnswer={async () => undefined} />)}
                 </div>}
                 <div className="butler-session">
-                  {active.sessionId && connectionKey ? <ButlerChat key={`${rowKey(active)}:${active.sessionId}`} transport={transport}
+                  {pastSession ? <>
+                    <p className="run-muted"><span>第 {pastSession.generation} 个会话 · 只读</span>{' '}
+                      <button type="button" className="run-link" onClick={() => setPast(undefined)}>回到当前会话</button></p>
+                    {renderStep(pastSession.sessionId)}
+                  </> : active.sessionId && connectionKey ? <ButlerChat key={`${rowKey(active)}:${active.sessionId}`} transport={transport}
                     connectionKey={connectionKey} row={active} render={renderButler} />
                     : <p className="run-muted run-butler-note">{active.state === 'no-model' ? '没有可用模型，管家没有启动。请在 设置 › Harness › 安装与登录 连接模型后点「重启」。'
                       : active.state === 'stopped' ? '管家已停止，点「重启」再试。' : '管家会话正在启动…'}</p>}

@@ -519,6 +519,76 @@ test('an empty butler session explains that the handbook arrives with its first 
   await expect(session.getByText('开启一段新对话。')).toHaveCount(0);
 });
 
+test('项目管家历次会话：下拉从新到旧，选旧会话只读，回到当前会话草稿还在；新会话空白有看上一个会话', async ({ page }, info) => {
+  const startedAt = Date.now();
+  const sessions = [
+    { generation: 3, sessionId: 'butler-polyforge', startedAt: new Date(startedAt - 90 * 60_000).toISOString(), harness: 'claude', model: 'claude-opus-5-5' },
+    { generation: 2, sessionId: 'butler-polyforge-2', startedAt: new Date(startedAt - 180 * 60_000).toISOString(), harness: 'claude', model: 'claude-opus-5-5' },
+    { generation: 1, sessionId: 'butler-polyforge-1', startedAt: new Date(startedAt - 250 * 60_000).toISOString(), harness: 'pi', model: 'zai/glm-5.3' },
+  ];
+  const butlerData = { rows: [{ cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-polyforge',
+    harness: 'claude', model: 'claude-opus-5-5', generation: 3, context: { used: 312_000, threshold: 600_000 },
+    messages: ['#437 已合入，已领取 #473'], sessions, pending: [] }], cards: [], analyses: [] };
+  await openPane(page, butlerData, 0);
+  const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
+  const status = butler.locator('.butler-status');
+  const picker = status.getByRole('button', { name: /^历次会话：第 3 个会话$/ });
+  await expect(picker).toBeVisible();
+  const draft = butler.locator('.butler-session textarea');
+  await draft.fill('还没发出的草稿');
+  await picker.click();
+  const menu = status.getByRole('menu', { name: '历次会话' });
+  const options = await menu.getByRole('menuitemradio').allTextContents();
+  expect(options.map(text => /^第 (\d) 个会话/.exec(text)?.[1])).toEqual(['3', '2', '1']);
+  expect(options[0]).toContain('Opus 5.5 · Claude Code');
+  expect(options[2]).toContain('GLM 5.3');
+  expect(options.every(text => /\d{2}-\d{2} \d{2}:\d{2}/.test(text))).toBe(true);
+  await expect(menu.locator('[aria-checked="true"]')).toHaveCount(1);
+  await menu.getByRole('menuitemradio').filter({ hasText: '第 2 个会话' }).click();
+  await expect(butler.getByText('第 2 个会话 · 只读', { exact: true })).toBeVisible();
+  await expect(butler.getByRole('button', { name: '回到当前会话' })).toBeVisible();
+  await expect(butler.getByText('第 2 个会话的记录')).toBeVisible();
+  await expect(butler.locator('.butler-session textarea')).toHaveCount(0);
+  await expect(butler.getByText('#437 已合入，已领取 #473')).toHaveCount(0);
+  if (process.env.RUN_PANE_SHOTS) await shot(page, info, 'desktop-butler-history');
+  await butler.getByRole('button', { name: '回到当前会话' }).click();
+  await expect(butler.getByText('#437 已合入，已领取 #473')).toBeVisible();
+  await expect(butler.locator('.butler-session textarea')).toHaveValue('还没发出的草稿');
+  await expect(status.getByRole('button', { name: /^历次会话：第 3 个会话$/ })).toBeVisible();
+});
+
+test('新会话空白时写这是新会话还没有事件，看上一个会话打开上一个会话；只有当前会话时不是下拉也没有按钮', async ({ page }, info) => {
+  const empty = { sessionId: 'butler-new', context: { messages: [], entryIds: [], hasMore: false } };
+  await page.route('**/api/sessions/butler-new**', route => route.request().method() === 'GET'
+    && new URL(route.request().url()).pathname === '/api/sessions/butler-new' ? route.fulfill({ json: empty }) : route.continue());
+  const startedAt = new Date(Date.now() - 3_600_000).toISOString();
+  const rows = [
+    { cell: 'default', project: 'polyforge', state: 'running', sessionId: 'butler-new', harness: 'pi', generation: 2, pending: [],
+      sessions: [
+        { generation: 2, sessionId: 'butler-new', startedAt, harness: 'pi' },
+        { generation: 1, sessionId: 'butler-new-1', startedAt: new Date(Date.parse(startedAt) - 3_600_000).toISOString(), harness: 'pi', model: 'zai/glm-5.3' },
+      ] },
+    { cell: 'default', project: 'sandbox', state: 'running', sessionId: 'butler-sandbox', harness: 'pi', generation: 1, pending: [],
+      sessions: [{ generation: 1, sessionId: 'butler-sandbox', startedAt, harness: 'pi' }] },
+  ];
+  await openPane(page, { rows, cards: [], analyses: [] }, 0);
+  const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
+  await expect(butler.locator('.butler-session')).toContainText('这是新会话，还没有事件');
+  await expect(butler.locator('.butler-session')).toContainText('管家还没有收到事件；收到第一个事件时，手册会随事件一起发给它。');
+  if (process.env.RUN_PANE_SHOTS) await shot(page, info, 'desktop-butler-empty');
+  await butler.getByRole('button', { name: '看上一个会话' }).click();
+  await expect(butler.getByText('第 1 个会话 · 只读', { exact: true })).toBeVisible();
+  await expect(butler.getByText('第 1 个会话的记录')).toBeVisible();
+  await butler.getByRole('button', { name: '回到当前会话' }).click();
+  await expect(butler.locator('.butler-session')).toContainText('这是新会话，还没有事件');
+  const tabs = pane(page).getByRole('tablist', { name: '项目管家' });
+  await tabs.getByRole('tab', { name: /^sandbox/ }).click();
+  const sandbox = pane(page).getByRole('tabpanel', { name: 'sandbox 的管家' });
+  await expect(sandbox.locator('.butler-status')).toContainText('第 1 个会话');
+  await expect(sandbox.getByRole('button', { name: /^历次会话/ })).toHaveCount(0);
+  await expect(sandbox.getByRole('button', { name: '看上一个会话' })).toHaveCount(0);
+});
+
 test('去设置模型 opens the workspace bindings tab that holds the butler\'s project model chain', async ({ page }) => {
   await openPane(page);
   const status = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).locator('.butler-status');
