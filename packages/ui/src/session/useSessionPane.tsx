@@ -205,7 +205,7 @@ export type SessionPanelProps = {
   beforeComposer?: ReactNode;
   /**
    * What the composer sends is a formal answer, not a message to the session: words only, given to this instead. A
-   * failure keeps the words in the composer with its reason.
+   * failure keeps the words in the composer with its reason, which goes once the failure's `until` settles, if it has one.
    */
   onAnswer?: (text: string) => Promise<void>;
   /** The message box's hint, in place of the session's own. */
@@ -1313,8 +1313,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     try {
       await give(draft.trim());
       updateComposer(current => ({ ...current, draft: current.draft === draft ? '' : current.draft, editing: undefined }));
-    } catch (failure) { setError(errorText(failure)); }
-    finally { setAnswering(false); }
+    } catch (failure) {
+      const reason = errorText(failure);
+      setError(reason);
+      const settled = () => setError(current => current === reason ? '' : current);
+      void (failure as { until?: Promise<unknown> }).until?.then(settled, settled);
+    } finally { setAnswering(false); }
   }
   /** `command`: a message the palette sends in place of the draft (/compact typed out and chosen with Enter). */
   async function submit(delivery?: DeliveryMode, command?: string) {

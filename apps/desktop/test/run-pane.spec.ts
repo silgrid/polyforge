@@ -544,6 +544,57 @@ test('换到别的票再回来、关掉面板再打开：没发出的字还在�
   await expect(stepFlyout(page)).toHaveCount(0);
 });
 
+/** Tells the page that wi_a's butler is now `ticket`. */
+async function butlerIs(page: Page, state: ReturnType<typeof world>, ticket: Record<string, unknown>) {
+  const rows = [{ ...state.rows[0], ticket: { ...state.rows[0]!.ticket, ...ticket } }];
+  await page.route('**/api/butler?wi=wi_a', route => route.fulfill({ json: { rows, handoverThreshold: 1 } }));
+  await broadcast(page);
+}
+
+test('票管家换代：没发出的字和附件搬到新会话；新会话已有草稿就不动它', async ({ page }) => {
+  const state = world(alpha, beta, gamma);
+  await openWorld(page, state);
+  await cardOf(page, 'polyforge#500').click();
+  await composer(page).fill('打了一半');
+  const files = conversation(page).getByRole('list', { name: '待发送附件' });
+  await conversation(page).locator('input[type=file]').setInputFiles({ name: 'shot.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') });
+  await expect(files.getByRole('listitem')).toHaveCount(1);
+  await butlerIs(page, state, { generation: 2, sessionId: 'butler-wi_b' });
+  await expect(composer(page)).toHaveValue('打了一半');
+  await expect(files.getByRole('listitem')).toHaveCount(1);
+  // Handed over once more, to a session where something is typed already.
+  await cardOf(page, 'docs#700').click();
+  await composer(page).fill('原来的草稿');
+  await cardOf(page, 'polyforge#500').click();
+  await expect(composer(page)).toHaveValue('打了一半');
+  await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_c' });
+  await expect(composer(page)).toHaveValue('原来的草稿');
+  await expect(files).toHaveCount(0);
+});
+
+test('票管家在跑、还没有会话编号：写正在打开，不报打不开', async ({ page }) => {
+  const state = world(alpha);
+  await openWorld(page, state);
+  await expect(composer(page)).toBeEnabled();
+  await butlerIs(page, state, { sessionId: undefined });
+  await expect(conversation(page).getByRole('status').filter({ hasText: '正在打开票管家会话…' })).toBeVisible();
+  await expect(conversation(page).getByRole('alert')).toHaveCount(0);
+  await butlerIs(page, state, {});
+  await expect(composer(page)).toBeEnabled();
+});
+
+test('另一个 AIHub 的同号草稿票有提问：点那一行去工单页，不选中本 AIHub 在跑的那张', async ({ page }) => {
+  const state = world(alpha, beta);
+  const question = { id: 'q9', at: '2026-12-23T10:00:00Z', slug: 'polyforge#500', title: '另一个 AIHub 的提问', options: [] };
+  await openWorld(page, { ...state, rows: [...state.rows, { cell: 'other', project: 'polyforge', pending: [question] }] });
+  await cardOf(page, 'sandbox#600').click();
+  await pane(page).getByRole('button', { name: /另一个 AIHub 的提问/ }).click();
+  await expect(page.getByRole('region', { name: '工单详情', exact: true })).toBeVisible();
+  await tool(page).click();
+  await expect(conversation(page).getByRole('heading', { name: '备份提醒' })).toBeVisible();
+});
+
 test('默认选「卡住了，等你」第一张，没有就选「运行中」第一张；没有票时写一句，有去「队列」的按钮；空的一组连标题都没有', async ({ page }) => {
   const confirm = { ...world({ wi: 'wi_z', slug: 'polyforge#1' }).cards[0]!, status: 'awaiting_analysis', group: 'queue' };
   await openWorld(page, { ...world(alpha, gamma), cards: [confirm, ...world(alpha, gamma).cards] });

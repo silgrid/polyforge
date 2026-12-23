@@ -156,7 +156,8 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
     if (!open || !focusRequest || focusRequest === consumed.current || cards.loading) return;
     consumed.current = focusRequest;
     onFocusDone?.();
-    openTicket(focusRequest.wi);
+    const found = cardOf(focusRequest.wi);
+    if (found) show(found);
   }, [open, focusRequest, cards.loading, cards.rows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const cardButton = (key: string) => pane.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`);
@@ -170,11 +171,11 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
     setChosen({ key: item.key, own: true });
     setInside(phone);
   }
-  const cardOf = (ref: string) => cards.rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref));
-  /** Goes to the ticket's card (`ref`: its wi_ ID or slug) in the tab that has it. */
-  function openTicket(ref: string) {
-    const found = cardOf(ref);
-    if (!found) return;
+  /** The ticket's card (`ref`: its wi_ ID or slug, `of`: whose, where two AIHubs may share it). */
+  const cardOf = (ref: string, of?: ButlerRow) => cards.rows?.find(item => item.wi !== undefined && (item.wi === ref || item.slug === ref)
+    && (!of || (item.profile === of.cell && item.project === of.project)));
+  /** Goes to a ticket's card in the tab that has it. */
+  function show(found: CardRow) {
     goTo(found.group === 'queue' ? 'queue' : 'run');
     if (!matchesProject(found.profile, found.project)) setProject('');
     if ((hasConversation(found) || found.status === 'queued') && found.key !== detail) openCard(found);
@@ -182,8 +183,8 @@ export function RunPane({ connectionKey, open, onClose, butlers, cards, focusReq
   }
   function openLine(line: WaitingLine) {
     if (line.kind === 'card') return openCard(line.row);
-    const { slug } = line.item, asked = cardOf(slug);
-    if (asked && hasConversation(asked)) openTicket(slug);
+    const { slug } = line.item, asked = cardOf(slug, line.row);
+    if (asked && hasConversation(asked)) show(asked);
     else onOpenWorkItem?.(slug);
   }
   function back() {

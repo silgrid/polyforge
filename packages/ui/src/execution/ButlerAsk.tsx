@@ -32,7 +32,11 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, in
   const [text, draft] = useState('');
   const submit = async (option: { id: string; label: string }) => {
     setState({ busy: true });
-    try { await onAnswer(option); setState({}); } catch (error) { setState({ error: errorText(error) }); }
+    try { await onAnswer(option); setState({}); } catch (error) {
+      setState({ error: errorText(error) });
+      const settled = () => setState({});
+      void (error as { until?: Promise<unknown> }).until?.then(settled, settled);
+    }
   };
   const label = stepLabel ?? ((name: string) => name);
   const tag = ['待你确认', clockTime.format(new Date(item.at)), item.slug, item.step && `${label(item.step)} 步`].filter(Boolean).join(' · ');
