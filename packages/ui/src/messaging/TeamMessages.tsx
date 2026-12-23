@@ -423,7 +423,7 @@ export function TeamMessages({ scope, workspaceRevision, local = true, ...props 
     {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
       <div className="team-messages-tabs" role="tablist" aria-label="消息类型">
         <button type="button" role="tab" aria-selected={tab === 'team'} onClick={() => setTab('team')}>团队</button>
-        {local && <button type="button" role="tab" aria-selected={tab === 'local'} 
+        {local && <button type="button" role="tab" aria-selected={tab === 'local'}
           aria-description={localMail.unread ? `${localMail.unread} 条未读` : undefined} onClick={() => setTab('local')}>
           本机{localMail.unread > 0 && <Unread count={localMail.unread} />}</button>}
       </div>
