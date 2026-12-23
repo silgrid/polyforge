@@ -345,7 +345,7 @@ test('stalled remote: default-branch query is bounded and keeps the cached head'
     git(local, 'remote', 'set-url', 'origin', `http://127.0.0.1:${port}/app.git`);
     w.hub.projectRepos.set('proj', ['app']);
     const result = await stalledClone(w, 'task_query_stall', 300, unblock);
-    assert.notEqual(result, 'blocked', 'the query must finish within the injected limit');
+    assert.ok(Array.isArray(result), 'the query must finish within the injected limit');
     assert.equal(result.length, 1);
     assert.equal(result[0].stale, true);
     assert.equal(result[0].commit, a);
@@ -398,7 +398,7 @@ test('stalled remote: default-branch fetch is bounded and keeps the cached head'
     w.hub.projectRepos.set('proj', ['app']);
     process.env.PATH = bin + ':' + oldPath;
     const result = await stalledClone(w, 'task_fetch_stall', 300, () => {});
-    assert.notEqual(result, 'blocked', 'the fetch must finish within the injected limit');
+    assert.ok(Array.isArray(result), 'the fetch must finish within the injected limit');
     assert.equal(result.length, 1);
     assert.equal(result[0].stale, true);
     assert.equal(result[0].commit, a);
