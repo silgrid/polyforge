@@ -7,6 +7,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
+import { GoRawJSON } from '@polyforge/kernel';
 import {
   ClaimClaiming, ClaimHeld, ClaimPaused, ClaimWrapping, SessionClaims, SessionClaimsFile, SessionStep, type SessionHub,
 } from '../../src/jobs/sessionclaim.ts';
@@ -22,7 +23,10 @@ class FakeHub {
   calls: Call[] = [];
   status = 'ready';
   content = '';
+  bundle: string | null = 'develop';
   updatedAt = '2026-12-07T09:00:00Z';
+  /** predecessors that failed or were canceled */
+  dead: string[] = [];
   deps: { blocking: string; blocked: string; kind: string }[] = [];
   /** the hash the hub holds the session under ('' = none) */
   held = '';
@@ -40,18 +44,24 @@ class FakeHub {
 
   async getWorkItem(id: string): Promise<any> {
     this.calls.push({ op: 'get', arg: id });
-    return { id: 'wi_1', slug: 'alpha#1', project: 'alpha', status: this.status, content: this.content, updated_at: this.updatedAt };
+    return { id: 'wi_1', slug: 'alpha#1', project: 'alpha', status: this.status, bundle_name: this.bundle, content: this.content, updated_at: this.updatedAt };
   }
   async transitionWorkItem(id: string, req: any): Promise<Buffer | null> {
     this.calls.push({ op: 'transition', arg: { id, ...req } });
+    this.#maybeFail('transition');
+    if (this.status !== req.from) throw new AihubError('CORE-409', `is ${this.status}`, new GoRawJSON('{"reason":"STATUS_CHANGED"}'));
     this.status = req.to;
     return null;
   }
   async patchWorkItem(id: string, body: any): Promise<Buffer | null> {
     this.calls.push({ op: 'patch', arg: { id, ...body } });
     if (typeof body.content === 'string') this.content = body.content;
-    if (body.transition) this.status = body.transition.to;
+    // as the AIHub settles it: a dead predecessor sends a ticket just made ready to needs_owner
+    if (body.transition) this.status = body.transition.to === 'ready' && this.dead.length > 0 ? 'needs_owner' : body.transition.to;
     return null;
+  }
+  async dependenciesRaw(): Promise<Buffer> {
+    return Buffer.from(JSON.stringify({ blocking: [], blocked_by: this.dead.map((slug) => ({ slug, status: 'canceled', kind: 'blocks' })) }));
   }
   async addDependency(blocking: string, blocked: string, kind: string): Promise<any> {
     this.calls.push({ op: 'dependency', arg: { blocking, blocked, kind } });
@@ -176,45 +186,86 @@ test('a ready work item is claimed for the session: held here, the secret on dis
   assert.equal((await s.claim('wi_1')).session_id, c.session_id, 'claiming a held one again answers the same claim');
 });
 
-test('a draft is moved to ready first, an approval on the same move; a refused claim leaves nothing behind', T, async (t) => {
-  const { dir, hub, make } = await setup(t);
-  hub.status = 'draft';
-  await make().claim('alpha#1');
-  assert.deepEqual(hub.calls.find((x) => x.op === 'transition')!.arg, { id: 'wi_1', from: 'draft', to: 'ready', note: 'pf submit --session' });
-  const h3 = await setup(t);
-  h3.hub.status = 'needs_owner';
-  await h3.make().claim('alpha#1', true);
-  assert.deepEqual(h3.hub.calls.find((x) => x.op === 'patch')!.arg.transition, { from: 'needs_owner', to: 'ready', note: 'pf submit --session', approve: true });
-  assert.ok(!h3.hub.ops().includes('transition'), 'an approval rides the PATCH door');
-  const h2 = await setup(t);
-  h2.hub.status = 'running';
-  const s = h2.make();
-  await assert.rejects(s.claim('alpha#1'), /CORE-409/);
-  assert.equal(s.holds('wi_1'), false);
-  assert.deepEqual(await onDisk(h2.dir), []);
-  void dir;
-});
-
-test('a draft or waiting ticket accepts its analysis in the same PATCH as the move to ready, edges first, with the content stamp', T, async (t) => {
+test('a draft or waiting ticket moves to ready first, its edges before, an approval on the same move', T, async (t) => {
   const { hub, make } = await setup(t);
   hub.status = 'draft';
-  hub.content = [
-    '## 背景', '', 'x', '',
-    '## 分析', '',
-    '<!-- pf:auto-analysis task_1 unconfirmed -->', '',
-    '### 1. 改动范围', '', '估算：app 新增 0 个文件、修改 1 个文件、单元 1 个', '组件：1 个（core）', '底层：否（x）', '涉及路径：app:a.ts', '',
-    '### 4. 与其他未完成票的依赖或冲突', '', '依赖：after #7', '',
-    '### 8. 问人清单', '', '- [改变产品行为] 默认开还是关？选项：A 开／B 关；推荐：B', '',
-  ].join('\n');
+  hub.content = '## 分析\n\n### 4. 与其他未完成票的依赖或冲突\n\n依赖：after #7\n';
   await make().claim('alpha#1');
-  const writes = hub.ops().filter((o) => o !== 'get' && o !== 'attrs');
-  assert.deepEqual(writes.slice(0, 3), ['dependency', 'patch', 'claim'], 'the edge and the single PATCH land before the claim');
+  const move = { id: 'wi_1', expected_updated_at: hub.updatedAt, transition: { from: 'draft', to: 'ready', note: 'pf submit --session' } };
+  assert.deepEqual(hub.calls.filter((c) => ['dependency', 'patch', 'claim'].includes(c.op)).map((c) => c.op), ['dependency', 'patch', 'claim']);
   assert.deepEqual(hub.deps, [{ blocking: 'alpha#7', blocked: 'wi_1', kind: 'blocks' }]);
-  const patch = hub.calls.find((x) => x.op === 'patch')!.arg;
-  assert.deepEqual(patch.transition, { from: 'draft', to: 'ready', note: 'pf submit --session' });
-  assert.equal(patch.expected_updated_at, '2026-12-07T09:00:00Z');
-  assert.ok(!patch.content.includes('pf:auto-analysis'), 'the marker is gone');
-  assert.match(patch.content, /## 已定\n\n- 按建议（\d{4}-\d{2}-\d{2}，owner）：默认开还是关？选项：A 开／B 关；推荐：B/);
+  assert.deepEqual(hub.calls.find((x) => x.op === 'patch')!.arg, move);
+  const h2 = await setup(t);
+  h2.hub.status = 'needs_owner';
+  await h2.make().claim('alpha#1', true);
+  assert.deepEqual(h2.hub.calls.find((x) => x.op === 'patch')!.arg.transition, { from: 'needs_owner', to: 'ready', note: 'pf submit --session', approve: true });
+});
+
+const blocked = () => new AihubError('CORE-409', 'unfinished blocker', new GoRawJSON('{"reason":"DEPENDENCY_BLOCKED"}'));
+
+test('a ticket with no workflow is refused as AIHub refuses it, before it moves', T, async (t) => {
+  for (const status of ['draft', 'needs_owner']) {
+    const { dir, hub, make } = await setup(t);
+    Object.assign(hub, { status, bundle: null });
+    const s = make();
+    await assert.rejects(s.claim('alpha#1'), (e: any) => e.code === 'CORE-409' && JSON.parse(e.extra.text).reason === 'NOT_CLAIMABLE');
+    assert.equal(hub.status, status);
+    assert.deepEqual(new Set(hub.ops()), new Set(['get']));
+    assert.equal(s.holds('wi_1') || s.taking('wi_1'), false);
+    await assert.rejects(onDisk(dir), /ENOENT/);
+  }
+});
+
+test('a refused claim puts the ticket back where it was and keeps no session; one that was ready stays', T, async (t) => {
+  for (const status of ['draft', 'needs_owner', 'ready']) {
+    const { dir, hub, make } = await setup(t);
+    hub.status = status;
+    hub.fail.set('claim-before', blocked());
+    const s = make();
+    await assert.rejects(s.claim('alpha#1'), (e: any) => e.code === 'CORE-409' && e.detail === 'unfinished blocker' && JSON.parse(e.extra.text).reason === 'DEPENDENCY_BLOCKED');
+    assert.equal(hub.status, status);
+    assert.equal(hub.ops().includes('transition'), status !== 'ready');
+    assert.equal(s.holds('wi_1'), false);
+    assert.deepEqual(await onDisk(dir), []);
+  }
+});
+
+test('a dead predecessor refuses the claim before the ticket moves: an unreviewed draft stays a draft', T, async (t) => {
+  const { hub, make } = await setup(t);
+  hub.status = 'draft';
+  hub.dead = ['alpha#7'];
+  const s = make();
+  await assert.rejects(s.claim('alpha#1'), /waits on alpha#7 \(canceled\)/);
+  assert.equal(hub.status, 'draft');
+  assert.deepEqual(new Set(hub.ops()), new Set(['get']));
+  assert.equal(s.holds('wi_1') || s.taking('wi_1'), false);
+});
+
+test('a ticket someone moved meanwhile keeps their status', T, async (t) => {
+  const { hub, make } = await setup(t);
+  hub.status = 'needs_owner';
+  hub.sessionClaim = async () => { hub.status = 'canceled'; throw blocked(); };
+  await assert.rejects(make().claim('alpha#1'), (e: any) => e.detail === 'unfinished blocker');
+  assert.equal(hub.status, 'canceled');
+});
+
+test('a connection lost on the way back is said, and the ticket stays ready', T, async (t) => {
+  const { hub, make } = await setup(t);
+  hub.status = 'draft';
+  hub.fail.set('claim-before', blocked());
+  hub.fail.set('transition', new AihubTransportError('connection reset'));
+  await assert.rejects(make().claim('alpha#1'), /unfinished blocker — and moving alpha#1 back to draft failed, so it may still be ready: connection reset/);
+  assert.equal(hub.status, 'ready');
+});
+
+test('a claim refused on a ticket already running moves nothing', T, async (t) => {
+  const { dir, hub, make } = await setup(t);
+  hub.status = 'running';
+  const s = make();
+  await assert.rejects(s.claim('alpha#1'), /CORE-409/);
+  assert.equal(hub.ops().includes('transition'), false);
+  assert.equal(s.holds('wi_1'), false);
+  assert.deepEqual(await onDisk(dir), []);
 });
 
 test('a claim whose answer was lost is kept as claiming and the next start confirms it — or drops it when the hub never took it', T, async (t) => {

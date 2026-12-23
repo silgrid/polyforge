@@ -101,7 +101,7 @@ test('work items: a new work item the host refused at its login check is sent ag
   const dialog = page.getByRole('dialog', { name: '建工单' });
   await dialog.getByRole('textbox', { name: '标题' }).fill('只建一次');
   await dialog.getByRole('textbox', { name: '目标' }).fill('核对升级章节。');
-  await dialog.getByRole('button', { name: '登记', exact: true }).click();
+  await dialog.getByRole('button', { name: '存为草稿', exact: true }).click();
   await enterKey(page);
   await expect(page.getByText('已创建 #287', { exact: true })).toBeVisible();
   expect(refused).toBe(2);

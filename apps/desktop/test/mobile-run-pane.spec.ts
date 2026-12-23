@@ -76,7 +76,7 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   const running = pane(page).getByRole('region', { name: '运行中' });
   const job = running.getByRole('button', { name: /^polyforge#473/ });
   await expect.soft(cards.getByRole('combobox', { name: '按项目筛选' })).toHaveCount(0, { timeout: 1500 });
-  await expect.soft(pane(page).getByRole('button', { name: /^分析 polyforge#480/ }).locator('.work-status'))
+  await expect.soft(pane(page).getByRole('button', { name: /^polyforge#480/ }).locator('.work-status'))
     .toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
   const title = job.locator('.run-card-title');
   await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');

@@ -67,17 +67,14 @@ function WorkflowSessionSlot({ onBusy, onRefresh, onList, statusTick, ...props }
     onSettled={() => { read(); onRefresh(); }} onActivity={() => { read(); onList(); }} />;
 }
 /**
- * A needs_owner item's decision, the work page's own conditions met: the release confirmation of a version ticket,
- * else the preparation decision of a ticket a lane (or a suggestion) waits on. ui/execution's parts, injected into the
- * work page (ui/workitem) by this composition.
+ * What a work item asks of a person before it runs: a version ticket's release confirmation, else the talk, the
+ * confirmation or the start of any other ticket. ui/execution's parts, injected into the work page (ui/workitem) by
+ * this composition.
  */
-const workDecision = (item: WorkRow, workspace: string | undefined, onDecided: () => void) => item.version
-  ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} />
-  : item.bundle || item.suggestLane
-    ? <PrepDecision project={item.project} wi={item.id} profile={item.profile} workspace={workspace} aiStarted={item.approval === true}
-      onDecided={onDecided} suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} lanes={availableLanes}
-      brief={item.brief} title={item.goal || item.slug || item.id} />
-    : undefined;
+const workDecision: ComponentProps<typeof WorkItemsView>['decide'] = (item, workspace, onDecided, chat) => !item.version
+  ? <PrepDecision item={item} workspace={workspace} chat={chat} onDecided={onDecided} />
+  : item.status === 'needs_owner'
+    ? <ReleaseDecision wi={item.id} profile={item.profile} workspace={workspace} version={item.version} onDecided={onDecided} /> : undefined;
 const MemoryView = lazyView(() => import('@polyforge/ui/memory').then(module => module.MemoryView),
   (_props, failed) => <div className="shell-center-page"><LoadState className="lazy-load-state" what="记忆" failed={failed} /></div>);
 const WorkItemsView = lazyView(() => import('@polyforge/ui/workitem').then(module => module.WorkItemsView), pageState('工单'));
@@ -340,7 +337,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         <RunPane key={connection ? `jobs:${connection.key}` : 'jobs:disconnected'} transport={transport}
           connectionKey={connection?.key} open={panelOpen && panel === 'jobs'} focusRequest={runningJobFocus}
           onFocusDone={() => setRunningJobFocus(undefined)} onClose={closePanel} butlers={butlers}
-          catalogs={panelModels?.catalogs} useSettings={target => useJobRunSettings(target, panelModels)} ticketButler={ticketButler} labels={workLabels} lanes={availableLanes} onOpenAIHubSettings={() => openSettings('cells')}
+          catalogs={panelModels?.catalogs} useSettings={target => useJobRunSettings(target, panelModels)} ticketButler={ticketButler} labels={workLabels} onOpenAIHubSettings={() => openSettings('cells')}
           onOpenWorkItem={openWorkItem} onOpenTask={openTask} closeIcon={<Icon name="close" />} cards={cards}
           onOpenModelSettings={configureWorkspace}
           renderButler={(butler, row) => connection && <SessionPanel transport={transport} connection={connection} sessionId={butler.id}

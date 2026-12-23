@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { ERROR_CODES, encodeDocument, runnotes, wistatus, type api } from '@polyforge/contract/host';
 import { at as crashAt, asPfError, diagnosticString, errorText, GoRawJSON, PfError, writeAsync } from '@polyforge/kernel';
-import { acceptAnalysis } from '../verbs/file/ops.ts';
+import { errorReason, moveToReady } from '../verbs/file/ops.ts';
 
 export const SessionClaimsFile = 'session-claims.json';
 
@@ -39,7 +39,7 @@ export interface SessionClaim {
 
 export type SessionHub = Pick<
   AihubClient,
-  'getWorkItem' | 'transitionWorkItem' | 'patchWorkItem' | 'addDependency' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'
+  'getWorkItem' | 'transitionWorkItem' | 'patchWorkItem' | 'addDependency' | 'dependenciesRaw' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'
 >;
 
 export interface SessionClaimsOpts {
@@ -170,9 +170,9 @@ export class SessionClaims {
   }
 
   /**
-   * claim: wi taken to running for a session. A work item still in preparation first accepts its analysis and moves
-   * to ready, as `pf submit` does — with approve, as a maintainer's approval; the claim is the hub's (ready and on a
-   * lane only). Answers the claim (already held: the same).
+   * claim: wi taken to running for a session. A work item still in preparation first moves to ready, as `pf submit`
+   * does — with approve, as a maintainer's approval; the claim is the hub's (ready and on a lane only). A refused claim
+   * puts it back where it was. Answers the claim (already held: the same).
    */
   async claim(spelled: string, approve = false): Promise<SessionClaim> {
     const wi = await this.#o.hub.getWorkItem(spelled);
@@ -195,18 +195,13 @@ export class SessionClaims {
       this.#taking.add(id);
       try {
         const cur = await this.#o.hub.getWorkItem(id);
-        const from = cur.status ?? '';
-        if (from === wistatus.StatusDraft || from === wistatus.StatusNeedsOwner) {
-          const content = await acceptAnalysis(
-            this.#o.hub,
-            { id: cur.id ?? id, slug: cur.slug ?? '', project: cur.project ?? '', content: cur.content ?? '' },
-            stamp(this.#now()).slice(0, 10),
-            'owner',
-          );
-          const move = { from, to: wistatus.StatusReady, note: 'pf submit --session', ...(approve ? { approve: true } : {}) };
-          if (content !== (cur.content ?? '')) await this.#o.hub.patchWorkItem(id, { content, expected_updated_at: cur.updated_at, transition: move });
-          else if (approve) await this.#o.hub.patchWorkItem(id, { transition: move });
-          else await this.#o.hub.transitionWorkItem(id, move);
+        const waited = cur.status === wistatus.StatusDraft || cur.status === wistatus.StatusNeedsOwner;
+        if (waited) {
+          if (!cur.bundle_name?.trim()) {
+            throw new PfError(ERROR_CODES.ErrCoreConflict, `${cur.slug || id} names no workflow, so it is not claimable; bind one first (pf file edit ${cur.slug || id} --bundle <lane>)`,
+              new GoRawJSON(JSON.stringify({ reason: 'NOT_CLAIMABLE' })));
+          }
+          await moveToReady(this.#o.hub, cur, approve, 'pf submit --session');
         }
         const c: SessionClaim = {
           work_item_id: id, slug: cur.slug ?? '', project: cur.project ?? '', session_id: randomBytes(32).toString('hex'),
@@ -220,7 +215,7 @@ export class SessionClaims {
           if (refused(err)) {
             this.#recs.delete(id);
             await this.#save();
-            throw err;
+            throw waited ? await this.#putBack(cur, asPfError(err)!) : err;
           }
           throw new PfError(
             ERROR_CODES.ErrDaemonHubUnavailable,
@@ -236,6 +231,18 @@ export class SessionClaims {
         this.#taking.delete(id);
       }
     });
+  }
+
+  /** After a refused claim: the ticket goes from ready back to where it was, unless something moved it meanwhile. Answers the refusal to throw. */
+  async #putBack(was: api.WorkItem, refusal: PfError): Promise<PfError> {
+    try {
+      await this.#o.hub.transitionWorkItem(was.id, { from: wistatus.StatusReady, to: was.status, note: 'pf submit --session: the claim was refused' });
+      return refusal;
+    } catch (err) {
+      const ae = asPfError(err);
+      if (ae !== null && errorReason(ae) === 'STATUS_CHANGED') return refusal;
+      return new PfError(refusal.code, `${refusal.detail} — and moving ${was.slug || was.id} back to ${was.status} failed, so it may still be ready: ${errorText(err)}`, refusal.extra);
+    }
   }
 
   #need(wi: string): SessionClaim {

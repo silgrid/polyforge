@@ -413,9 +413,6 @@
  "w72_task_show_attempts": [
   "TestW72TaskShowRendersStuckAttempts"
  ],
- "w72_unconfirmed_gate": [
-  "TestW72FileAnalysisConfirmRemovesMarker"
- ],
  "w78_doctor_params": [
   "TestW78DoctorNamesAnUndeclaredParam"
  ],

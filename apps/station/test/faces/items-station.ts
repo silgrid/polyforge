@@ -46,6 +46,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const ref = decodeURIComponent(req.path.slice('/api/v1/work-items/'.length));
     return answer(req, 'file show', ref, ['file', 'show', ref]);
   });
+  s.hub('GET', '/api/v1/work-items/{wi}/dependencies', () => ok(replies.dependencies?.json ?? { blocking: [], blocked_by: [] }));
   s.hub('GET', '/api/v1/notes', req => answer(req, 'notes', '', ['notes']));
   s.hub('GET', '/api/v1/work-items/{ref}/notes', req => {
     const ref = decodeURIComponent(req.path.split('/')[4]!);
@@ -81,7 +82,7 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const body = req.json();
     stdins.push(body.content);
     return answer(req, 'file create', '', ['file', 'create', `--project=${body.project}`, `--goal=${body.goal}`,
-      ...(body.bundle_name ? [`--bundle=${body.bundle_name}`] : []), ...(body.attrs?.prep_lane === 'suggest' ? ['--suggest-lane'] : []), '--content=-']);
+      ...(body.bundle_name ? [`--bundle=${body.bundle_name}`] : []), '--content=-']);
   });
   s.route('GET', '/status', req => answer(req, 'ops status', '', ['ops', 'status']), 'cell');
   s.route('GET', '/task/list', req => answer(req, 'task list', '', ['task', 'list']));
@@ -101,7 +102,8 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
     const flag = body.skip === true ? '--skip' : body.skip === false ? '--unskip' : body.clear_models ? '--clear-models' : `--models=${(body.models ?? []).join(',')}`;
     return answer(req, 'override write', req.params.wi!, ['override', req.params.wi!, `--step=${body.step}`, flag]);
   });
-  // a confirm's one PATCH of the work item (its lane bound, ready)
+  s.route('POST', '/jobs/{wi}/claim', req => answer(req, 'claim', req.params.wi!, ['submit', req.params.wi!]));
+  // a confirm's one PATCH of the work item (ready, a version ticket's release lane bound)
   s.hub('PATCH', '/api/v1/work-items/{wi}', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
 
   return Object.assign(s as FakeStation, {

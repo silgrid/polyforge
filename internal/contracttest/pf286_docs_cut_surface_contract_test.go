@@ -148,7 +148,7 @@ func TestCutSurfacePatternsBite(t *testing.T) {
 		}
 	}
 	for _, keep := range []string{
-		"`--harness-dir`", "`POST /config/reload`", "`GET /status`", "`/task/analysis-write`",
+		"`--harness-dir`", "`POST /config/reload`", "`GET /status`", "`/task/cancel/{id}`",
 		"`pf --profile alpha queue`", "the station's `daemon.sock`", "`config reload: the [workspace] mapping conflicts`", "`pf watch <wi> --once`",
 		"pf aihub init", "pf --config config.toml override", "pf ops end-session", "pf ops envs", "pf --json watch --host",
 		"pf workflows validate", "pf step run --heavy", "pf msg inbox",

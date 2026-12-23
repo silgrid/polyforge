@@ -10,8 +10,8 @@ package test
 // three-sentence restatement — writes `## Acceptance` at creation (each item
 // verifiable in the carrier slot's shape, marked `— carried by build`), so the
 // ticket passes the submit-time acceptance check — it is submitted once it
-// passes the acceptance and the analysis checks (the pre-submit analysis,
-// verbs/submit.md, still stands before submit); otherwise it is filed without
+// passes the acceptance check and its plan is reviewed
+// (verbs/submit.md); otherwise it is filed without
 // acceptance and settled through skills/ticket-talk/SKILL.md before submit. A
 // follow-up claim whose completion standard can be settled from the wrap's
 // evidence is that case. Filing still does not grill (TestW460 pins that line).
@@ -51,19 +51,19 @@ func TestAcceptanceAtCreationSkillContract(t *testing.T) {
 		"the command that shows the criterion holds and the directory that command runs in",
 		"— carried by build",
 		"passes the submit-time acceptance check",
-		"pre-submit analysis",
+		"its plan is reviewed too",
 		"verbs/submit.md",
 		"follow-up",
 		"wrap",
 		"skills/ticket-talk/SKILL.md",
 	} {
 		if section != "" && !strings.Contains(section, want) {
-			t.Errorf("%s's \"Acceptance at creation\" must carry %q — only a requirement already clear enough gets `## Acceptance` at creation, each item verifiable and marked `— carried by build`, so it passes the submit-time acceptance check and is submitted once the pre-submit analysis is there too (polyforge#49 AC3); otherwise it is filed without one and settled through ticket-talk before submit; a follow-up whose completion standard the wrap's evidence settles is this case", fileRel, want)
+			t.Errorf("%s's \"Acceptance at creation\" must carry %q — only a requirement already clear enough gets `## Acceptance` at creation, each item verifiable and marked `— carried by build`, so it passes the submit-time acceptance check and is submitted once its plan is reviewed too (polyforge#49 AC3); otherwise it is filed without one and settled through ticket-talk before submit; a follow-up whose completion standard the wrap's evidence settles is this case", fileRel, want)
 		}
 	}
 	for _, gone := range []string{"submitted directly", "requirement is **very clear**"} {
 		if strings.Contains(section, gone) {
-			t.Errorf("%s's \"Acceptance at creation\" must not say %q — acceptance alone does not pass submit (the pre-submit analysis check stands too), and the clarity standard lives once in skills/ticket-talk/SKILL.md", fileRel, gone)
+			t.Errorf("%s's \"Acceptance at creation\" must not say %q — acceptance alone does not pass submit (the plan review stands too), and the clarity standard lives once in skills/ticket-talk/SKILL.md", fileRel, gone)
 		}
 	}
 	if !strings.Contains(file, "Filing does not grill") {
@@ -76,7 +76,7 @@ func TestAcceptanceAtCreationSkillContract(t *testing.T) {
 		t.Fatalf("read %s: %v", talkRel, err)
 	}
 	if !strings.Contains(string(talkRaw), "verbs/submit.md") {
-		t.Errorf("%s must reference verbs/submit.md for the report format", talkRel)
+		t.Errorf("%s must reference verbs/submit.md for the `## 分析` format", talkRel)
 	}
 
 	claim := w152Section(w152Read(t, w152Fragment), "Claim")
@@ -84,9 +84,9 @@ func TestAcceptanceAtCreationSkillContract(t *testing.T) {
 		t.Fatalf("%s lost its `## Claim` section", w152Fragment)
 	}
 	if strings.Contains(claim, "submitted directly") {
-		t.Errorf("%s's Claim must not say the ticket can be submitted directly — it is submitted after the acceptance and the analysis checks pass (polyforge#49 AC3)", w152Fragment)
+		t.Errorf("%s's Claim must not say the ticket can be submitted directly — it is submitted after the acceptance check and the plan review (polyforge#49 AC3)", w152Fragment)
 	}
-	for _, want := range []string{"Acceptance at creation", "wrap", "evidence", "`## Acceptance`", "pre-submit analysis"} {
+	for _, want := range []string{"Acceptance at creation", "wrap", "evidence", "`## Acceptance`", "its plan is reviewed too"} {
 		if !strings.Contains(claim, want) {
 			t.Errorf("%s's Claim must carry %q — a claimed item whose completion standard the wrap's evidence settles is filed with `## Acceptance` at creation (verbs/file.md, \"Acceptance at creation\")", w152Fragment, want)
 		}

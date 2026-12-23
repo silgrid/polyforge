@@ -33,8 +33,8 @@ closes its last child (or that moves it into ready), summing its children
 up in the close's note.
 
 Its status says where it stands, one of ten: in preparation — `draft`
-(being written), `needs_owner` (waits for the maintainer: an unconfirmed
-analysis, a gate), `ready` (claimable); held by a session — `running`,
+(being written), `needs_owner` (waits for the maintainer: a reviewed
+plan to confirm, a gate), `ready` (claimable); held by a session — `running`,
 `paused`, `wrapping` (the run finished, its close still holds the
 session); `parked` (the run stopped and waits for a person, who resumes
 it for another round, sends it back to `draft` for a new direction, or
@@ -45,27 +45,19 @@ came from (`source`: `human`, `ai` or `butler`; older rows may say
 `schedule:<name>`), and its
 relations name `fixes` and `follows_up` beside `blocks`.
 
-Before it runs, an execution ticket on a lane that requires acceptance
-is prepared: the daemon's analysis task writes the ticket's `## 分析`
-report (scope and size, each acceptance criterion as an action, an exact
-command and an observable result, what a small prototype settled, and
-only the questions that need a person — a conflict with a ruling, a
-product-behaviour change, deleting data or writing outward, credentials
-or permissions, or an unclear acceptance), and the daemon decides the
-ticket from it mechanically — always into waiting on a person
-(`needs_owner`), never directly ready: the comment first gives three plain
-lines (what it does, why, what changes when it is done) and 「等你确认」,
-then the questions if any, and the owner confirms every recommendation
-(`pf file analysis confirm`) or answers to update the plan
-(`pf file analysis answer`, after which the update round waits for
-confirmation again). `pf submit` counts as confirmation too, used only
-when the owner says to run the ticket. For a change of more than 20 files
-or 3+ components an independent review of the report's plan runs first; a
-ticket an AI started also waits for a maintainer's approval. A lane that
-requires no acceptance (integrate, release) becomes ready when the lane is
-bound, with no analysis and nothing to confirm. A change of
-scope belongs in the ticket and a new analysis, not a silent change to a
-running step's brief.
+Before it runs, an execution ticket on a lane that requires acceptance is
+talked through in a session, and its plan is reviewed there: the session's own
+read-only sub-agent looks for holes against the newest code (a harness without
+sub-agents checks itself by the same list), and `pf file review` checks the
+ticket and records the conclusion in its `## 方案审查` section. A passed review,
+or the owner's word to skip it, puts the ticket in `needs_owner` with three
+plain lines (what it does, why, what changes when it is done) and 「等你确认」;
+otherwise it stays `draft`. `pf submit`, or 「确认并开跑」 on the page, is the
+owner's confirmation; a ticket an AI started needs a maintainer's approval with
+it. The host prepares no ticket by itself. A lane that requires no acceptance
+(integrate, release) becomes ready when the lane is bound. A change of scope
+belongs in the ticket and a new review, not a silent change to a running
+step's brief.
 
 A work item the owner chooses to work by hand in a session stays in the
 same lifecycle: `pf submit <id> --session` claims it for that session
@@ -126,9 +118,8 @@ written with `pf file followup` (one row per item of a project, every work
 item that reported it a source). When the ticket butler closes a ticket, after
 `pf run wrap` and before `--accept`, it checks the ledger: when 10 or more
 items are unclaimed it files one cleanup ticket (attr `followup_cleanup=yes`)
-claiming all of them, left as a draft with no lane and no automatic analysis —
-the owner or a session fills it in and binds a lane when they want to handle
-it; the ticket butler never confirms or submits it by itself. While that ticket
+claiming all of them, left as a draft with no lane — it is talked
+through and reviewed when the owner wants to handle it; the ticket butler never confirms or submits it by itself. While that ticket
 waits in draft or for confirmation, newly unclaimed items join it only when
 they again reach 10; while it
 is confirmed, running or parked it is left alone; if it is canceled or

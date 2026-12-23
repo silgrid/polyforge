@@ -66,8 +66,8 @@ pf queue --project demo
 ```
 
 Use a `smoke.md` with a goal and a concrete `## Acceptance` criterion.
-Filing can start preparation analysis. Check the report and answer any
-questions before submitting the ticket for execution.
+The ticket starts as a draft. Talk it through and have its plan reviewed in a
+session (`ticket-talk`) before submitting it for execution.
 
 **6. Run it.** Running a work item also needs what getting started,
 step 5, lists: the project's repositories registered (step 4 above

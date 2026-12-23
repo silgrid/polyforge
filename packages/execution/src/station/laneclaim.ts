@@ -90,7 +90,7 @@ export function laneClaims(options: LaneClaimOptions) {
     });
     if (!adopted && header.acceptance !== 'none') {
       const facts = options.contentFactsOf(item.content ?? '');
-      const issue = !facts.acceptance ? 'missing acceptance' : !facts.analysis ? 'missing analysis' : facts.analysis_unconfirmed ? 'unconfirmed analysis' : '';
+      const issue = !facts.acceptance ? 'missing acceptance' : !facts.analysis ? 'missing analysis' : '';
       if (issue) throw new PfError(ERROR_CODES.ErrDaemonBadInput, `${item.slug || item.id}: ${issue}`);
     }
     return { header, pin };

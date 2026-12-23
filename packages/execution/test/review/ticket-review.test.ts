@@ -38,7 +38,8 @@ const missing: [name: string, problem: RegExp, over: Partial<Ticket>][] = [
   ['组件', /缺「组件：/, { content: body({ scope: without('组件') }) }],
   ['底层', /缺「底层：/, { content: body({ scope: without('底层') }) }],
   ['本机可用的绑定工作流', /绑定的工作流 gone 在本机不可用/, { bundle: 'gone' }],
-  ['没有失败的前置票', /前置票 proj#7 是 failed/, { waitingFor: [{ slug: 'proj#7', status: 'failed' }, { slug: 'proj#8', status: 'running' }] }],
+  ['没有失败的前置票', /前置票 proj#7 是 failed/, { blockers: [{ slug: 'proj#7', status: 'failed' }, { slug: 'proj#8', status: 'running' },
+    { slug: 'proj#9', status: 'canceled', kind: 'follows_up' }] }],
 ];
 for (const [name, problem, over] of missing) {
   test(`缺${name}：只报这一项，正文和状态不变`, T, async t => {
@@ -70,6 +71,15 @@ test('工作流不适用这次改动的路径：报出路径；路径对了就�
   assert.match(refused.json.extra.problems.join('\n'), /^工作流 docs 不适用：app:src\/a\.ts/);
   ticket({ bundle: 'docs', content: body().replace('app:src/a.ts', 'app:docs/a.md') });
   assert.equal((await review({ content: conclusion('通过') })).code, 200);
+});
+
+test('前置票取消了：草稿、等你确认和就绪的票都报出来', T, async t => {
+  const { ticket, review, writes } = await world(t);
+  for (const status of ['draft', 'needs_owner', 'ready']) {
+    ticket({ status, blockers: [{ slug: 'proj#7', status: 'canceled' }] });
+    assert.match((await review({ skip: '不用审' })).json.detail, /前置票 proj#7 是 canceled/, status);
+  }
+  assert.deepEqual(writes(), []);
 });
 
 test('一次报出所有没过的检查', T, async t => {

@@ -17,6 +17,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { compareStream } from './compare.ts';
 import { FakeEngine, type SeenRequest } from './engine.ts';
+import { hostPauseExpectation } from './host-pause-expectations.ts';
 import type { GoldenTest, ReqRec, RunRec, TreeEntry } from './golden.ts';
 import { applyAfterDelta, applyTreeDelta, checkWrites, readBack, syncTree, treeSockets } from './tree.ts';
 import { fill, norm, stampsIn, type Layout } from './normalize.ts';
@@ -135,6 +136,7 @@ export function resolvePf(pf: string, hostPath: string): string {
 
 /** Replays one test. */
 export async function replayTest(g: GoldenTest, opt: ReplayOptions, facts: TestFacts = {}, onRun?: OnRun): Promise<TestResult> {
+  g = { ...g, runs: g.runs.map(hostPauseExpectation) };
   const started = Date.now();
   const notes: string[] = [];
   if (facts.unreplayable) {

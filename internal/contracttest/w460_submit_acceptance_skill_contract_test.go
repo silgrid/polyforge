@@ -10,7 +10,7 @@ package test
 // ticket-talk skill. The chat rules — facts checked by the agent, trade-offs
 // asked in one round with a recommendation each, the clarity standard, the
 // three-sentence brief and the acceptance, and the owner's explicit 「可以跑」
-// (small tickets too, one round) — live once in skills/ticket-talk/SKILL.md.
+// (small tickets too) — live once in skills/ticket-talk/SKILL.md.
 // `pf submit`'s own refusal (AC2) is the mechanical backstop; this test pins
 // the prompt text, the only mechanical contract a session agent's skill has
 // (the w205/w202 convention).
@@ -81,15 +81,13 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 	}
 	submitFlat := strings.Join(strings.Fields(submit), " ")
 	for _, want := range []string{
-		"waiting on a person in `needs_owner`",
-		"each item is its own subsection headed `### <n>. <标题>`",
+		"waiting on the owner (`needs_owner`)",
+		"A `draft` on a lane that requires acceptance is refused",
 		"Submitting counts as the owner's confirmation",
 		"Present → the check passes.",
-		"Pass the ticket's lane again in the same edit",
-		"Then the owner confirms",
 	} {
 		if !strings.Contains(submitFlat, want) {
-			t.Errorf("%s must carry %q — the analysis waits in needs_owner, the report items are ### subsections, submitting equals the owner's confirmation, and a draft is decided when its lane is passed again", submitRel, want)
+			t.Errorf("%s must carry %q — a reviewed ticket waits in needs_owner, an unreviewed draft is refused, and submitting equals the owner's confirmation", submitRel, want)
 		}
 	}
 	// No-compat: the old sentence calling a ticket without the section legal
@@ -104,7 +102,7 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 	talkRel := filepath.Join("skills", "ticket-talk", "SKILL.md")
 	talk := read(talkRel)
 	for _, want := range []string{
-		"按顺序走：问清 → 写成方案 → 拆分 → 用户说可以跑 → 就绪",
+		"按顺序走：问清 → 写成方案 → 拆分 → 建票 → 审方案 → 用户说可以跑 → 提交",
 		"事实由你查",
 		"取舍问用户",
 		"要读很多文件时派只读子代理",
@@ -117,29 +115,33 @@ func TestSubmitAcceptanceSkillContract(t *testing.T) {
 		"每个改变行为的地方都知道怎么验证",
 		"没有「先这样，做的时候再看」",
 		"你用三句话复述，用户认可",
-		"小票也要用户说「可以跑」，只问一轮：查完事实，给出三句说明和验收，直接问「可以跑吗？」",
+		"小票也走完这几步，只是问得少",
+		"用户说了「不用审」才跳过审查，你不主动提议跳过",
 		"**做什么：**",
 		"**为什么：**",
 		"**做完后：**",
 		"proof: <命令>, run in <目录>; expect: <可观察的结果>",
 		"— carried by <步骤>",
-		"9 项格式",
-		"第 8 项只留还没定的",
+		"component=",
+		"把这一节原样留着",
 		"执行表",
 		"同一波里的单元不改同一个文件",
 		"依赖写到单元",
 		"needs_owner",
 		"没有设置就用 `develop`",
 		"会话建的票记为 AI 发起，需要加 `--approve`",
-		"否则票会一直停在草稿",
+		"停在草稿，等审查",
+		"不是维护者，会被拒",
 		"不要求验收的车道，绑定的那一刻就会就绪",
-		"用户明确同意才转就绪",
+		"用户明确同意才提交",
 		"看起来不错",
 		"先这样",
 		"pf file analysis confirm",
 		"提交就等于确认",
 		"没有用户的同意不能用它",
-		"pf file analysis answer",
+		"同意后直接执行 `pf submit <票>`",
+		"没绑车道的，先审一次",
+		"正文没有 `## 分析` 的，补上这一节，也先审一次",
 		"整理存量票",
 		"pf cancel",
 	} {

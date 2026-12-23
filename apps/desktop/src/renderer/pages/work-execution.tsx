@@ -69,6 +69,5 @@ export function WorkExecution({ item, models, phone, asks, onAskJump, renderStep
   return <LiveRun hub={item.profile} wi={item.id} project={item.project} read={read} renderStep={renderStep}
     labels={labels ?? workLabels} catalogs={models?.catalogs} phone={phone} asks={asks} onAskJump={onAskJump}
     useSettings={target => useJobRunSettings({ ...target, workspace: item.workspace }, models)}
-    ticketButler={ticketButler} takingOver={takingOver}
-    absent="本机没有此工单的运行记录，没有可读的执行步骤。" />;
+    ticketButler={ticketButler} takingOver={takingOver} />;
 }

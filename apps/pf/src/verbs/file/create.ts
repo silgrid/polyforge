@@ -1,12 +1,12 @@
 import type { Plan } from '@polyforge/settings';
-import { laneOfCreate } from '../../shared/lanes.ts';
+import { laneOf } from '@polyforge/workflow';
 import type { CreateWorkItemRequest } from '@polyforge/hub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/hub';
 import { candidates, type CwdCandidate } from '@polyforge/settings';
 import { GoRawJSON } from '@polyforge/kernel';
 import { cli as clic, decode, encodeDocument, OrderedObject, wistatus } from '@polyforge/contract/host';
 import { WrappedError } from '@polyforge/kernel';
-import { SuggestLaneAttr, SuggestLaneValue, trimSpace } from '@polyforge/contract/host';
+import { trimSpace } from '@polyforge/contract/host';
 import type { CliContext } from '../../kernel/context.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
@@ -15,7 +15,7 @@ import { finishRead } from '../../render/index.ts';
 import { rawMembers } from '@polyforge/contract/host';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { checkPlacementProject, unboundProjectRequired } from '@polyforge/workspace';
-import { cutoffMilestone, fileCreate, scheduleAnalysis } from '@polyforge/workitem';
+import { cutoffMilestone, fileCreate, fileReadyExempt } from '@polyforge/workitem';
 import { isButler } from '@polyforge/execution';
 import { renderWIDetail } from './render.ts';
 
@@ -150,28 +150,16 @@ export function attrsFromFlags(attrs: readonly { key: string; value: string }[])
   return root;
 }
 /** The acceptance-carrier advisory's line (Go warnAcceptanceCarrier): "" when the lane has no steps or requires no acceptance. */
-export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof laneOfCreate>>): string {
+export function carrierAdvisory(bundle: string, lane: Awaited<ReturnType<typeof laneOf>>): string {
   if (lane === null || lane.steps.length === 0 || lane.acceptance === 'none') return '';
   return `file create: bundle steps: ${bundle} = ${lane.steps.map((s) => s.id).join(' -> ')}; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n`;
 }
 
-/**
- * The preparation of a ticket just bound to a lane: on a lane that needs none the draft moves to ready (warn only);
- * on one that requires acceptance the draft waits for its review. The rule itself is the workitem package's (scheduleAnalysis); this renders its result.
- */
-export async function scheduleAnalysisNotice(cli: CliContext, ctx: OpContext, req: CreateWorkItemRequest, wiID: string, status: string, verb = 'file create'): Promise<void> {
-  const suggest = (req.attrs as Record<string, unknown> | undefined)?.[SuggestLaneAttr] === SuggestLaneValue;
-  const project = req.project ?? '';
-  const bundle = req.bundle_name ?? '';
-  const r = await scheduleAnalysis({
-    ctx, wiID, status,
-    project,
-    bundle,
-    suggest,
-    butler: isButler(cli.env),
-    needsAnalysis: () => cli.needsAnalysis(project, bundle),
-  });
-  if (r.kind === 'ready_failed') cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${r.error}\n`);
+/** A draft just bound to a lane that requires no acceptance moves to ready; a failed move is a warning. The butler's filing stays as filed. */
+export async function readyExempt(cli: CliContext, ctx: OpContext, wi: { id: string; status: string; project: string; bundle: string }, verb: string): Promise<void> {
+  if (wi.id === '' || wi.bundle === '' || isButler(cli.env)) return;
+  const failed = await fileReadyExempt(ctx, { ref: wi.id, status: wi.status, requiresAcceptance: () => cli.requiresAcceptance(wi.project, wi.bundle, null) });
+  if (failed !== '') cli.stderr.write(`${verb}: the work item stays draft — moving it to ready failed (\`pf submit\` still runs it): ${failed}\n`);
 }
 
 /** The created work item's id, decoded from the answer itself (--json runs no human renderer). */
@@ -185,7 +173,7 @@ function createdID(raw: RawJSON): { id: string; status: string } {
   }
 }
 
-/** `pf file create`: the body from flags or --stdin, placed, checked, filed, rendered; then the analysis notice. */
+/** `pf file create`: the body from flags or --stdin, placed, checked, filed, rendered; then readied when its lane has nothing to review. */
 export async function runCreate(cli: CliContext, args: string[]): Promise<void> {
   const f = subFlags(cli, 'file create');
   const project = f.string('project', '', 'project name (required; a bound Cell validates it against its [workspace] mapping, an unbound Cell leaves it to aihub)');
@@ -201,7 +189,6 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   const after = new StringList();
   const relations = new StringList();
   const useStdin = f.bool('stdin', false, 'read the full create-body JSON from stdin');
-  const suggestLane = f.bool('suggest-lane', false, "no lane yet: the pre-submit analysis suggests one, and a person confirms it (pf file analysis confirm); not with --bundle");
   const afterCutoff = f.bool('after-cutoff', false, "file it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
   f.var(repos, 'repo', 'project repo this work item works in (repeatable; only these are cloned at claim)');
   f.var(after, 'after', 'execution ticket (id or slug) that must be DONE before this one is claimed (repeatable; a blocks edge, written atomically with the create)');
@@ -265,13 +252,9 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   if (after.items.length > 0) req.after = [...(req.after ?? []), ...after.items];
   if (rels.length > 0) req.relations = [...(req.relations ?? []), ...rels];
   if (attrs.items.length > 0) req.attrs = attrsFromFlags(attrs.items);
-  if (suggestLane.value) {
-    if (req.bundle_name) throw new Error('file create: --suggest-lane leaves the lane to the analysis; it does not go with --bundle');
-    req.attrs = { ...(req.attrs ?? {}), [SuggestLaneAttr]: SuggestLaneValue };
-  }
 
   if (req.bundle_name && !butler) {
-    const advisory = carrierAdvisory(req.bundle_name, await laneOfCreate(cli, req.project, req.bundle_name));
+    const advisory = carrierAdvisory(req.bundle_name, await laneOf(cli, req.project, req.bundle_name));
     if (advisory !== '') cli.stderr.write(advisory);
   }
   const ctx = await cli.opContext();
@@ -287,6 +270,5 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
     cli.stdout.write('\n');
     renderWIDetail(cli.stdout, wi);
   });
-  const made = createdID(raw);
-  await scheduleAnalysisNotice(cli, ctx, req, made.id, made.status);
+  await readyExempt(cli, ctx, { ...createdID(raw), project: req.project ?? '', bundle: req.bundle_name ?? '' }, 'file create');
 }

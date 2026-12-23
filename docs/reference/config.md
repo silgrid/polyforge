@@ -167,7 +167,7 @@ keeps its last in-memory values.
 
 | Key | Meaning |
 | --- | --- |
-| `default_workflow` | Workflow bound to a ticket that names none at an ordinary `pf submit`. A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
+| `default_workflow` | Workflow bound to a ticket that names none when its plan review passes or is waived (`pf file review`). A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
 | `butler.auto_run` | Whether ready tickets start automatically on this project. |
 | `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The lane's ready-filing permission is still a repository rule. |
@@ -190,7 +190,10 @@ project settings, validation refuses the whole legacy project settings
 object, so none of them are imported. Set them again on the project page,
 with step settings under `workflows.<lane>.step.<id>`.
 
-A ticket in preparation with no `bundle_name` is bound at an ordinary `pf submit` to the project's `default_workflow`, or the built-in `develop` when the key is omitted; `--session`, `--adopt-capsule`, version tickets and `--suggest-lane` tickets waiting for confirmation keep their own behavior. Unreadable or invalid project settings refuse the submit without changing the ticket, and a bound workflow this host does not have is refused naming it, never replaced with `develop`. If the bound lane requires analysis and the ticket carries none (and `--allow-no-analysis` is not given), the same ticket write also returns it to `draft` and schedules the analysis; the submit stops without moving it to ready or claiming it.
+A passed or waived `pf file review` binds a ticket with no workflow to the
+project's `default_workflow`, or the built-in `develop` when the key is omitted.
+Unreadable or invalid project settings, or a workflow this host does not have,
+refuse the review without changing the ticket. `pf submit` binds nothing.
 
 A project's `max_running` stays a project column changed with `PATCH
 /api/v1/projects/{id}`; every other project preference is this settings object.
@@ -416,8 +419,8 @@ with `pf step run`. A declaration alone is not evidence of execution.
 | `release_check` | `<name>\|<glob>[,<glob>…]\|<command>` | Repeatable: a check the repository otherwise runs only for a release, registered by the paths that reach it. A changed path an `exclude=` match has not removed that matches one of its globs adds `<command>` to a scoped report (the light tier included) once, named `<name>`, phase `scoped`, source `release`, after the `scoped_command` lines; This is a scoped check; the release kit also checks its declared inputs. `<name>` has the `check` name shape and no conf command shares it, so `check_requires_env`, `check_requires_cmd` and `check_timeout` bind to it. It runs on the host in the repository checkout, not wrapped in the verification container; a plan with no container command adds no image build. `check_capability` binds it to host capabilities: the planner probes the selected checks' capabilities, leaves a check missing any out of `commands`, and lists it in `deferred` (`{name, repo, missing}`) instead of marking it red; a check whose capabilities are met runs and is red when it fails. A malformed or repeated declaration is diagnosed, naming the line, and fails the conf closed. |
 | `env_umask` | octal umask | Repository convention for the verification environment. |
 | `env_tool` | `<name>[ <name>…]` | Tool name to record when comparing environments. |
-| `component` | `<name>\|<path>[,<path>…]` | Named component and repository paths for analysis. |
-| `epic_components` | positive integer | Component threshold; the pre-submit analysis no longer reads it. The owner-confirmed split's filing steps are the routing skill's file verb's. |
+| `component` | `<name>\|<path>[,<path>…]` | Named component and repository paths; a ticket's `组件：` line takes its names from here. |
+| `epic_components` | positive integer | Component threshold; the plan review does not read it. The owner-confirmed split's filing steps are the routing skill's file verb's. |
 | `epic_units` | positive integer | Unit-count threshold; not an automatic split. |
 | `epic_files` | positive integer | File-count threshold; not an automatic split. |
 | `handoff_rule` | `<family>\|<name>\|<scope>\|<regex>` | Repository review convention. This is not a format 1 handoff validator. |

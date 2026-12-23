@@ -7,7 +7,6 @@ import { ListNote, SidePanelTabs, sidePanelTabId } from '@polyforge/ui/kit/compo
 import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
-import type { PrepLanes } from './PrepReady.tsx';
 import type { RunSettingsHook, RunTicketButler } from './RunView.tsx';
 import { ProjectFeed, useInboxRefresh } from './LivePanels.tsx';
 import { answerButler, butlerStateLabels, kilo, readButlers, restartButler, runAsks, type ButlerPending, type ButlerRow, type ButlerSession, type ButlerView } from './butler-client.ts';
@@ -46,7 +45,7 @@ const title = (card: RunCard) => card.kind === 'task'
 const ref = (card: RunCard) => card.kind === 'task' ? '任务' : (card.row.slug ?? card.row.wi ?? card.row.key).replace(/^.*(#\d+)$/, '$1');
 const projectOf = (card: RunCard) => card.row.project;
 const cardLabel = (card: RunCard) => card.kind === 'task' ? `任务 ${card.row.taskId ?? card.row.key}`
-  : card.row.status === 'awaiting_analysis' ? `分析 ${cardRef(card)}` : card.row.slug ?? card.row.wi ?? card.row.key;
+  : card.row.slug ?? card.row.wi ?? card.row.key;
 const runCard = (row: CardRow): RunCard => row.taskId !== undefined && row.wi === undefined ? { kind: 'task', row } : { kind: 'ticket', row };
 
 function sessionName(row: ButlerRow, labels: WorkLabels, catalogs?: SettingsHarnessCatalogs) {
@@ -142,8 +141,6 @@ type Props = {
   onOpenModelSettings?: (cwd: string) => void;
   /** The work-item display vocabulary (ui/workitem's labels), injected by the shell: see WorkLabels. */
   labels: WorkLabels;
-  /** The lanes a person may bind from an analysis card, injected by the shell. */
-  lanes?: PrepLanes;
   /** The butler's session in the shell's own session component (its composer kept by App, like a conversation tab's). */
   renderButler: (session: Session, row: ButlerRow) => ReactNode;
   /** A Step session's record view, rendered by the app's record-mode SessionPanel. */
@@ -156,7 +153,7 @@ type Props = {
  * 「运行态」: the project tabs sit above the three card groups and the selected butler's conversation.
  */
 export function RunPane({ connectionKey, transport, open, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, catalogs, useSettings, ticketButler,
-  closeIcon, onOpenAIHubSettings, onOpenModelSettings, labels, lanes, renderButler, renderStep, renderButlerPast }: Props) {
+  closeIcon, onOpenAIHubSettings, onOpenModelSettings, labels, renderButler, renderStep, renderButlerPast }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
@@ -241,7 +238,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
       onClick={() => setSelected(key === selected ? undefined : key)}>
       <span className="run-card-head">
         {withHeading && item.kind !== 'task' && <b title={ref(item)}>{ref(item)}</b>}
-        <small className="run-card-tag">{item.kind === 'task' ? '任务' : row.status === 'awaiting_analysis' ? '分析' : '工单'}</small>
+        <small className="run-card-tag">{item.kind === 'task' ? '任务' : '工单'}</small>
       </span>
       <span className="run-card-title">{title(item)}</span>
       <span className="run-card-meta">
@@ -374,7 +371,7 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, card
         </section>
       </>}
     </div>
-    {open && card && <RunFlyout card={card} anchor={pane} phone={phone} catalogs={catalogs} useSettings={useSettings} ticketButler={ticketButler} renderStep={renderStep} lanes={lanes} onClose={() => setSelected(undefined)}
+    {open && card && <RunFlyout card={card} anchor={pane} phone={phone} catalogs={catalogs} useSettings={useSettings} ticketButler={ticketButler} renderStep={renderStep} onClose={() => setSelected(undefined)}
       onDecided={cards.reload}
       onOpenWorkItem={onOpenWorkItem} onOpenTask={onOpenTask} labels={labels}
       asks={card.kind === 'ticket' ? runAsks(butlers.view?.rows, card.row.profile, projectOf(card), [card.row.wi, card.row.slug]) : undefined}

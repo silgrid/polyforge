@@ -54,10 +54,10 @@ type Props = {
    */
   runView?: (item: WorkRow, workspace: string | undefined) => ReactNode;
   /**
-   * A needs_owner item's decision (待人回答 or 确认发版, ui/execution's components), one render callback for the same
-   * reason; the callback picks by the item's own fields. Undefined shows no decision.
+   * What an item asks of a person before it runs (ui/execution's components), one render callback for the same reason;
+   * the callback picks by the item's own fields. `chat`: the page's 「在会话里聊」, absent without onFileInSession.
    */
-  decide?: (item: WorkRow, workspace: string | undefined, onDecided: () => void) => ReactNode;
+  decide?: (item: WorkRow, workspace: string | undefined, onDecided: () => void, chat?: ReactNode) => ReactNode;
   /** The lanes offered by 建工单's 工作流 field, injected: this host's own list (availableLanes). */
   lanes?: (workspace: string, project: string, signal: AbortSignal) => Promise<LaneEntry[]>;
   /** 建工单's project settings read for its default workflow, injected like lanes. */
@@ -65,7 +65,7 @@ type Props = {
 };
 type Section = 'work-items' | 'tasks';
 export type WorkItemFocus = { wi: string } | { task: string; profile: string };
-type Read<T> = { value: T; error?: never } | { error: string; value?: never };
+type Read<T> = { value?: T; error?: string };
 /** A page alert the owner acts on; receipts are toasts. */
 type Notice = { text: string; refresh?: true };
 
@@ -157,7 +157,10 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
   }
 }
 
-/** One read of `path`, again on retry and whenever `basis` (e.g. the scope's params) is a new object. */
+/**
+ * One read of `path`, again on retry and whenever `basis` (e.g. the scope's params) is a new object. While it reads again,
+ * and when that fails, the value read before stays: what a person opened, typed or was told is not taken away.
+ */
 function useRead<T>(path: string | undefined, load: (path: string, signal: AbortSignal) => Promise<T>, basis?: object) {
   const [version, setVersion] = useState(0);
   const [result, setResult] = useState<{ path: string; version: number; read: Read<T> }>();
@@ -167,7 +170,7 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
     if (!path) return;
     const controller = new AbortController();
     const finish = (read: Read<T>) => {
-      if (!controller.signal.aborted) setResult({ path, version, read });
+      if (!controller.signal.aborted) setResult(previous => ({ path, version, read: previous?.path === path ? { value: previous.read.value, ...read } : read }));
     };
     void load(path, controller.signal).then(value => finish({ value }), error => {
       if (connectionLost(error)) { if (!controller.signal.aborted) outage.lost(); }
@@ -175,8 +178,9 @@ function useRead<T>(path: string | undefined, load: (path: string, signal: Abort
     });
     return () => controller.abort();
   }, [load, path, version, basis, outage.again]);
-  const current = result && result.path === path && result.version === version ? result : undefined;
-  return { read: current?.read, retry: () => setVersion(value => value + 1) };
+  const last = result?.path === path ? result : undefined;
+  const read = last?.version === version ? last.read : last?.read.value !== undefined ? { value: last.read.value } : undefined;
+  return { read, retry: () => setVersion(value => value + 1) };
 }
 
 function Icon({ name }: { name: 'search' | 'terminal' | 'plus' }) {
@@ -217,9 +221,54 @@ function rowMeta(row: WorkRow, task: boolean) {
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
 
-function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, runView, decide }: {
+/**
+ * 「在会话里建」 and 「在会话里聊」: `start` opens the session, `notes` says why none opened or offers the workspaces.
+ * `draft`: the session's first words as they stand when it opens, a workspace picked later included.
+ */
+function useSessionOpening(open: Props['onFileInSession'], label: string, draft: string) {
+  const closed = useClosed();
+  const words = useRef(draft);
+  words.current = draft;
+  /** The start being answered; a reset leaves an earlier one unanswered. */
+  const asked = useRef(0);
+  const [state, setState] = useState<{ reading?: true; choices?: Workspace[]; project?: string; note?: string }>({});
+  const openAt = (path: string) => { setState({}); open?.(path, words.current); };
+  /**
+   * The workspaces of this host that map the AIHub·项目, read now (a binding may have changed since the page read them):
+   * none says so and opens nothing, one opens at once, several are offered.
+   */
+  async function start(profile: string, project: string) {
+    const ask = ++asked.current;
+    const gone = () => closed.current || ask !== asked.current;
+    setState({ reading: true });
+    let found: Workspace[];
+    try {
+      found = (await readIndex(new AbortController().signal)).workspaces
+        .filter(row => row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
+    } catch (error) {
+      if (!gone()) setState({ note: `无法读取这台主机的工作空间：${errorText(error)}` });
+      return;
+    }
+    if (gone()) return;
+    if (!found.length) setState({ note: `项目 ${project} 还没有绑定到这台主机的工作空间，请先在「设置 › 工作空间」里绑定，再${label}。` });
+    else if (found.length === 1) openAt(found[0].path);
+    else setState({ choices: found, project });
+  }
+  const notes = <>
+    {state.note && <p className="work-create-chat-note" role="alert">{state.note}</p>}
+    {state.choices && <div className="work-create-chat-choices" role="group" aria-label="选择在哪个工作空间开会话">
+      <p>项目 {state.project} 绑定在这台主机的多个工作空间，选一个开会话：</p>
+      {state.choices.map(row => <Button key={row.path} size="small" title={row.path} onClick={() => openAt(row.path)}>{row.name}</Button>)}
+    </div>}
+  </>;
+  return { start, notes, reading: Boolean(state.reading), reset: () => { asked.current++; setState({}); } };
+}
+
+function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, catalogs, runView, decide, onFileInSession }: {
   section: Section; row: WorkRow; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
-  catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide'];
+  /** The item as the detail read it: its row in the list follows. */
+  onRead: (item: WorkRow) => void;
+  catalogs?: SettingsHarnessCatalogs; runView?: Props['runView']; decide?: Props['decide']; onFileInSession?: Props['onFileInSession'];
 }) {
   // A phone's detail replaces the page's head: 「← #1 标题」 is its one title row.
   // Off a phone the detail beside the list has 关闭详情, one in the list's place (a narrow page) 返回列表; the stylesheet
@@ -228,6 +277,14 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
   const item = read?.value ?? row;
+  useEffect(() => { if (read?.value) onRead(read.value); }, [read?.value]); // eslint-disable-line react-hooks/exhaustive-deps
+  const session = useSessionOpening(onFileInSession, '在会话里聊',
+    `请按 ticket-talk 技能和我聊工单 ${item.slug ?? item.id}（AIHub ${item.profile}）：${item.goal}\n先读正文、评论和方案审查，再和我把它聊清楚。\n\n我想说的：`);
+  const chat = onFileInSession && <>
+    <Button size="small" className="work-prep-chat" disabled={session.reading} onClick={() => void session.start(item.profile, item.project)}>
+      {session.reading ? '正在查找工作空间…' : '在会话里聊'}</Button>
+    {session.notes}
+  </>;
   const profile = row.profile;
   const task = section === 'tasks';
   const watchable = !task && validWorkItem(item.id);
@@ -252,7 +309,6 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
         <dt>项目</dt><dd>{item.project || '未指定'}</dd>
         {profile && <><dt>AIHub</dt><dd>{profile}</dd></>}
         {!task && item.bundle && <><dt>工作流</dt><dd>{item.bundle}</dd></>}
-        {!task && !item.bundle && item.suggestLane && <><dt>工作流</dt><dd>{item.suggestedLane ? `分析建议 ${item.suggestedLane}，待确认` : '待分析建议'}</dd></>}
         {!task && item.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(item.currentStep)}</dd></>}
         {task && item.model && <><dt>模型</dt><dd title={item.model}>{candidateLabel(item.model, catalogs)}</dd></>}
         {task && elapsed !== undefined && <><dt>用时</dt><dd>{formatDuration(elapsed)}{runningTask(item.status) && '（运行中）'}</dd></>}
@@ -261,7 +317,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
         </dd></>}
       </dl>
       {report && <p className="work-callout work-prose">{report}</p>}
-      {!task && item.status === 'needs_owner' && watchable && read?.value && decide?.(item, workspace, retry)}
+      {watchable && read?.value && decide?.(item, workspace, retry, chat)}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">
         <strong>前置被搁置</strong>前置工单 {item.blockerParked.join('、')} 停下来在等人处理；它恢复并完成之前，这张工单不会开始执行。</p>}
       {!read ? <Note kind="loading">正在读取{task ? '任务' : '工单'}详情…</Note> : read.error
@@ -281,7 +337,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
       {/* The run ledger's view (ui#21): one data source, live through the run topic; a work item this host holds no
           run of says so inside the view. */}
       {!watchable ? <Note>暂无执行步骤</Note>
-        : read?.error ? <Note>读取工单详情后才能查看执行步骤。</Note>
+        : read?.error && !read.value ? <Note>读取工单详情后才能查看执行步骤。</Note>
           : runView ? <div className="work-execution-body">{runView(item, workspace)}</div> : <Note>暂无执行步骤</Note>}
     </section>}
     {!task && (item.notes || item.notesError) && <WorkRunNotes notes={item.notes} error={item.notesError} retry={retry} />}
@@ -294,7 +350,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
  * The design's 建工单: the Cell·项目 of the workspace, title and goal, both required. The title is pf's one-line --goal
  * and the goal text the ticket body (what to deliver and how to accept it). The 工作流 (the lane) defaults to the project's
  * default workflow; when its settings cannot be read or that workflow is unavailable on this host, nothing is
- * preselected: pf then files a registration ticket the daemon never claims (「登记」); a lane queues it to run (「加入队列」). The lanes offered
+ * preselected, and the ticket stays a draft. The lanes offered
  * (GET /api/lanes), one list: the built-in ones (a development host's), the public workflows the chosen project
  * installed (the host pins the installed version when it files the work item; one whose author deleted it is not
  * offered), then the workspace's local lanes — only a host mapping this workspace runs those, which the field's hint
@@ -302,9 +358,6 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, catalogs, 
  * ×, Esc and 取消 close it at any time; a create under way goes on, and a toast says how it ended
  * (`closed` in onCreated; onUnknown when it may have made the work item).
  */
-/** The 工作流 choice 「由分析建议」: no lane name starts with '@' (bundleName). */
-const suggestOption = '@suggest';
-
 function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSettings: readSettings, onClose, onCreated, onUnknown, onFileInSession }: {
   workspace: string; pairs: readonly ScopeOption[]; initial: string; lanes?: Props['lanes'];
   projectSettings?: Props['projectSettings'];
@@ -358,41 +411,15 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   }, [laneChosen, lanes.value, boundSettings]);
   // Nothing to run a work item on yet: the entry says where a lane comes from.
   const noLanes = Boolean(lanes.value) && !builtin.length && !locals.length;
-  const suggest = lane === suggestOption;
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
   const locked = Boolean(state.sending || state.unknown);
   const close = () => onClose(Boolean(state.unknown));
-  const [chat, setChat] = useState<{ reading?: true; choices?: Workspace[]; note?: string }>({});
 
   /** The new session's message box: the project, how the session files the work item, and what the form holds so far. */
   const opening = (project: string, profile: string) => `我要在项目 ${project}（AIHub ${profile}）下建一张工单。请按 ticket-talk 技能聊清楚再建票；`
     + `建好后给出票号（${project}#编号）。\n\n想做的事：${[goal.trim(), content.trim()].filter(Boolean).join('\n')}`;
-  const openChat = (path: string) => {
-    if (!pair?.project || !onFileInSession) return;
-    onFileInSession(path, opening(pair.project, pair.profile));
-    onClose(false);
-  };
-  /**
-   * The workspaces of this host that map the chosen AIHub·项目, read now (a binding may have changed since the page
-   * read them): none says so and opens nothing, one opens at once, several are offered.
-   */
-  async function fileInSession() {
-    if (!pair?.project) return;
-    const { profile, project } = pair;
-    setChat({ reading: true });
-    let found: Workspace[];
-    try {
-      found = (await readIndex(new AbortController().signal)).workspaces
-        .filter(row => row.bindings.some(binding => binding.profile === profile && binding.projects.includes(project)));
-    } catch (error) {
-      if (!closed.current) setChat({ note: `无法读取这台主机的工作空间：${errorText(error)}` });
-      return;
-    }
-    if (closed.current) return;
-    if (!found.length) setChat({ note: `项目 ${project} 还没有绑定到这台主机的工作空间，请先在「设置 › 工作空间」里绑定，再在会话里建。` });
-    else if (found.length === 1) openChat(found[0].path);
-    else setChat({ choices: found });
-  }
+  const session = useSessionOpening(onFileInSession && ((path, draft) => { onFileInSession(path, draft); onClose(false); }), '在会话里建',
+    pair?.project ? opening(pair.project, pair.profile) : '');
   const unknownText = '无法确认工单是否已创建，请核对列表，勿重复创建。';
 
   async function create() {
@@ -402,7 +429,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
     let data: Record<string, unknown>;
     try {
       data = await request(`${api}/work-items`, { body: {
-        workspace, profile: pair.profile, project: pair.project, goal: goal.trim(), content, ...(suggest ? { suggest: true } : lane ? { bundle: lane } : {}),
+        workspace, profile: pair.profile, project: pair.project, goal: goal.trim(), content, ...(lane ? { bundle: lane } : {}),
       } });
     } catch (error) {
       if (!closed.current) {
@@ -430,12 +457,12 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
 
   return <Dialog title="建工单" onClose={close} onSubmit={() => { if (valid && !locked) void create(); }} footer={<>
     <Button onClick={close}>{state.unknown ? '关闭并刷新列表' : '取消'}</Button>
-    {onFileInSession && <Button className="work-create-chat" disabled={pair?.project === undefined || locked || Boolean(chat.reading)}
-      onClick={() => void fileInSession()}>{chat.reading ? '正在查找工作空间…' : '在会话里建'}</Button>}
-    <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : suggest ? '建票并分析' : lane ? '加入队列' : '登记'}</Button>
+    {onFileInSession && <Button className="work-create-chat" disabled={pair?.project === undefined || locked || session.reading}
+      onClick={() => { if (pair?.project) void session.start(pair.profile, pair.project); }}>{session.reading ? '正在查找工作空间…' : '在会话里建'}</Button>}
+    <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : lane ? '建工单' : '存为草稿'}</Button>
   </>}>
     <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
-      onChange={event => { setPairKey(event.target.value); setLane(''); setLaneChosen(false); setChat({}); }}>
+      onChange={event => { setPairKey(event.target.value); setLane(''); setLaneChosen(false); session.reset(); }}>
       {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></Field>
     <Field label="标题"><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
@@ -443,29 +470,23 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
     <Field label="工作流" hint={local ? '本地工作流仅本主机可执行：工单被别的主机认领时找不到它，会卡在队列里。' : undefined}>
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => { setLaneChosen(true); setLane(event.target.value); }}>
-        <option value="">不执行，只登记</option>
-        <option value={suggestOption}>由分析建议</option>
+        <option value="">先不选，存为草稿</option>
         {builtin.length + locals.length > 0 && <optgroup label="工作流">
           {builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 已安装`}</option>)}
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
     {boundUnavailable && <p className="desktop-field-hint" role="note">{boundLabel} {bound} 在本机不可用。</p>}
     {current?.error && <p className="desktop-field-hint" role="note">
-      无法读取项目设置，未预选默认工作流：{current.error}。仍可手动选择工作流或只登记。</p>}
+      无法读取项目设置，未预选默认工作流：{current.error}。仍可手动选择工作流，或先存为草稿。</p>}
     {pairId && readSettings && !current && <p className="desktop-field-hint" role="status">正在读取项目设置…</p>}
     {noLanes && <div className="work-create-no-lanes" role="note">
       <p>这个项目还没有可用的工作流：在「工作流」页新建一条，或从内置安装入口重装一条。</p>
     </div>}
-    {suggest && <p className="desktop-field-hint">分析会按每个工作流声明的适用范围建议一个，你一键确认后才绑定并加入队列。</p>}
     {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}
-    {lanes.error && <ErrorDetail detail={lanes.error}>无法读取工作流，现在只能登记。</ErrorDetail>}
+    {lanes.error && <ErrorDetail detail={lanes.error}>无法读取工作流，现在只能存为草稿。</ErrorDetail>}
     {lanes.error && <Button size="small" className="work-create-lanes-retry" onClick={() => setLanesRead(value => value + 1)}>重新读取工作流</Button>}
     {state.error && <ErrorDetail className="desktop-form-error" detail={state.detail}>{state.error}</ErrorDetail>}
-    {chat.note && <p className="work-create-chat-note" role="alert">{chat.note}</p>}
-    {chat.choices && <div className="work-create-chat-choices" role="group" aria-label="选择在哪个工作空间开会话">
-      <p>项目 {pair?.project} 绑定在这台主机的多个工作空间，选一个开会话：</p>
-      {chat.choices.map(row => <Button key={row.path} size="small" title={row.path} onClick={() => openChat(row.path)}>{row.name}</Button>)}
-    </div>}
+    {session.notes}
   </Dialog>;
 }
 
@@ -490,7 +511,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   catalogs?: SettingsHarnessCatalogs;
   /** The step view of a work item this host runs (ui#21): see Props. */
   runView?: Props['runView'];
-  /** A needs_owner item's decision (待人回答 or 确认发版): see Props. */
+  /** What an item asks of a person before it runs: see Props. */
   decide?: Props['decide'];
   /** The lanes offered by 建工单's 工作流 field: see Props. */
   lanes?: Props['lanes'];
@@ -501,7 +522,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const phone = usePhone();
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string>();
-  /** A work item a link named that the loaded pages do not list, read on its own. */
+  /** The opened work item's row, kept so the detail stays open when a new list read omits it. */
   const [linked, setLinked] = useState<WorkRow>();
   const [creating, setCreating] = useState<string>();
   const [notice, setNotice] = useState<Notice>();
@@ -517,7 +538,12 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const paged = usePagedRead(path, readListing, rowKey, range.params);
   const read = paged.first;
   const listing = read?.value;
-  const rows = paged.rows;
+  /** The opened items as their details read them since this list was read: their rows show the same status. */
+  const [seen, setSeen] = useState<{ items: ReadonlyMap<string, WorkRow>; listing?: WorkListing }>();
+  const rows = paged.rows.map(row => {
+    const item = seen?.listing === listing ? seen?.items.get(rowKey(row)) : undefined;
+    return item ? { ...row, status: item.status, displayStatus: item.displayStatus } : row;
+  });
   const partials = paged.partials;
   const retry = paged.retry;
   /** A create may have made the work item: read the list again, and keep a way to read it once more. */
@@ -534,7 +560,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
     [row.id, row.slug, row.goal, row.project].some(value => value?.toLocaleLowerCase().includes(search)));
   // The types to pick: the known ones, then any other lane the rows read so far run (a workspace's own lane).
   const typeOptions = [...types, ...[...new Set(rows.map(workType))].filter(value => !types.includes(value)).sort((a, b) => a.localeCompare(b))];
-  const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected ? linked : undefined);
+  const inScope = (row: WorkRow) => (range.option ? [range.option] : range.options).some(({ profile, project }) =>
+    profile === row.profile && (project === undefined || project === row.project));
+  const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected && inScope(linked) ? linked : undefined);
   const detailRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const listPane = useRef<HTMLElement>(null);
@@ -662,11 +690,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
         <section className="work-card work-list" ref={listPane} aria-label={`${label}列表`}>
           {visible.length > 0 ? <ul ref={listRef}>{visible.map(row => <li key={rowKey(row)}>
             <button className="work-row" type="button" data-id={row.id} aria-pressed={selection?.id === row.id}
-              onClick={() => setSelected(row.id)}>
+              onClick={() => { setLinked(row); setSelected(row.id); }}>
               {task ? <span className="work-row-icon"><Icon name="terminal" /></span>
                 : <span className="work-ref" title={row.slug}>{displayRef(row)}</span>}
               <span className="work-row-text"><strong className="work-row-title" title={titleOf(row)}>{!task && <TypeTag row={row} />}{titleOf(row)}</strong>
-                {!task && row.brief && <BriefLines brief={row.brief} />}
+                {row.status === 'needs_owner' && row.brief && <BriefLines brief={row.brief} />}
                 <small>{rowMeta(row, task).filter(Boolean).join(' · ')}</small></span>
               <WorkStatus value={rowStatus(row, task)} />
             </button>
@@ -681,7 +709,8 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
         {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
-          onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide}
+          onOpenRunning={onOpenRunning} catalogs={catalogs} runView={runView} decide={decide} onFileInSession={onFileInSession}
+          onRead={item => setSeen(last => ({ listing, items: new Map([...(last && last.listing === listing ? last.items : []), [rowKey(item), item]]) }))}
           onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>

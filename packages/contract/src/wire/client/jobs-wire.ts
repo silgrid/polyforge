@@ -137,17 +137,12 @@ export type WorkRow = {
   source?: string;
   /** Its confirm needs a maintainer's approval (the host applies pf's rule to its source and executor). */
   approval?: true;
-  /** Filed without a lane for its analysis to suggest one; `suggestedLane` the lane the analysis named, absent: none yet. */
-  suggestLane?: true;
-  suggestedLane?: string;
   /** A milestone's version ticket: the milestone it releases (its confirmation is a maintainer's release confirmation). */
   version?: string;
   /** A work item waiting on a person: the three plain-language lines its body carries. */
   brief?: TicketBrief;
   /** A draft or a work item waiting on a person: the plan review its body carries. */
   review?: TicketReview;
-  /** A work item waiting on a person: the questions its analysis put to them (item 8), each naming its trigger. */
-  prepAsks?: { trigger: string; text: string }[];
   /** 「前置被搁置」: the dependency blockers parked for a person (the slugs). */
   blockerParked?: string[];
   /** A work item's detail: its comments in time order (the host's `comments`); absent: none. */
@@ -219,7 +214,7 @@ function workNotes(value: unknown): WorkNote[] | undefined {
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
   const { id, project, goal, status, displayStatus, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    childCount, comments, source, approval, notes, notesError, suggestLane, suggestedLane, brief, review, prepAsks, blockerParked, version } = record(value);
+    childCount, comments, source, approval, notes, notesError, brief, review, blockerParked, version } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -244,15 +239,9 @@ export function workRow(value: unknown, task: boolean): WorkRow {
     ...(!task && approval === true ? { approval: true as const } : {}),
     ...(recorded ? { notes: recorded } : {}),
     ...(!task && optionalText(notesError) ? { notesError: notesError as string } : {}),
-    ...(!task && suggestLane === true ? { suggestLane: true as const } : {}),
     ...(!task && optionalText(version) ? { version: version as string } : {}),
-    ...(!task && suggestLane === true && optionalText(suggestedLane) ? { suggestedLane: suggestedLane as string } : {}),
     ...(!task && workBrief(brief) ? { brief: workBrief(brief) } : {}),
     ...(!task && workReview(review) ? { review: workReview(review) } : {}),
-    ...(!task && Array.isArray(prepAsks) && prepAsks.length ? { prepAsks: prepAsks.flatMap(entry => {
-      const { trigger, text } = record(entry);
-      return typeof trigger === 'string' && trigger && typeof text === 'string' && text ? [{ trigger, text }] : [];
-    }) } : {}),
     ...(!task && Array.isArray(blockerParked) && blockerParked.some(slug => typeof slug === 'string' && slug)
       ? { blockerParked: blockerParked.filter((slug): slug is string => typeof slug === 'string' && slug !== '') } : {}),
   };
