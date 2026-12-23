@@ -1,4 +1,4 @@
-// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/ButlerHandbook.tsx, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/session/SessionModelControls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
+// carries: packages/ui/src/execution/RunPane.tsx, packages/ui/src/execution/RunFlyout.tsx, packages/ui/src/execution/run-client.ts, packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/execution/ButlerHandbook.tsx, packages/ui/src/execution/butler-client.ts, packages/ui/src/execution/run-pane.css, packages/ui/src/kit/model-controls.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/test/butler-fixture.mjs, packages/ui/src/workitem/WorkItemParts.tsx
 // 运行态 on a desktop: the top bar's count of what waits for the owner, the running cards, the run detail beside the
 // panel (lane graph, step settings, rounds, the step agent, the log) and one tab per project's butler with its
 // questions and its session. The fake host answers the butler and run routes (test/butler-fixture.mjs).
@@ -194,6 +194,22 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   const narrow = (await detail.boundingBox())!;
   expect(narrow.x).toBeGreaterThanOrEqual(12);
   expect(narrow.x + narrow.width).toBeLessThanOrEqual(650 - 12);
+});
+
+test('step model and effort menus keep a row of height and stay in the viewport', async ({ page }) => {
+  await openPane(page);
+  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
+  const review = flyout(page).getByRole('region', { name: '步骤设置' }).locator('tr[data-step="review"]');
+  for (const name of ['选择模型', '选择 Effort']) {
+    await review.getByRole('button', { name }).click();
+    const menu = page.locator('.session-option-menu');
+    await expect(menu).toBeVisible();
+    const box = (await menu.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(28);
+    await expect(menu.getByRole('option').first()).toBeInViewport();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+  }
 });
 
 test('a question without choices accepts a written owner reply in the panel', async ({ page }) => {

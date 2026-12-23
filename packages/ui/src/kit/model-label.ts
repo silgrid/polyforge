@@ -29,7 +29,7 @@ export function claudeModelName(id: string): string | undefined {
 }
 
 /**
- * How a reply's model reads (the composer's model chip rule, SessionModelControls): its catalog name when the session's
+ * How a reply's model reads (the composer's model chip rule, ModelControls): its catalog name when the session's
  * catalog is already loaded — this never reads it — else Claude's family and version, else its ID. `title` names the
  * provider by its connection name when the catalog knows it.
  */

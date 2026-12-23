@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionModelControls.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/useSessionOptions.ts, packages/ui/src/session/session-model-controls.css, packages/contract/src/harness-options.ts
+// carries: packages/ui/src/kit/model-controls.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/useSessionOptions.ts, packages/ui/src/kit/model-controls.css, packages/contract/src/harness-options.ts
 import { test, expect } from '@playwright/test';
 import type { HarnessOptions, HarnessPicks } from '@polyforge/contract';
 

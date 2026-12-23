@@ -10,7 +10,7 @@ import { LiveRun, runClient, type AskJump, type ButlerPending } from '@polyforge
 import { StepSettings } from '@polyforge/ui/workspace';
 import type { StepModels } from '@polyforge/ui/workspace';
 import { dispatchClient, stepLabel } from '@polyforge/ui';
-import { SessionModelControls } from '@polyforge/ui/session/pane';
+import { ModelControls } from '@polyforge/ui/kit/components';
 import { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { candidateHarnesses, isCandidateParts } from '@polyforge/contract';
 import { candidateName, candidateText, connectedModels } from '@polyforge/ui/kit/state';
@@ -81,7 +81,7 @@ export function WorkExecution({ item, models, phone, asks, onAskJump, renderStep
     <LiveRun hub={item.profile} wi={item.id} read={read} renderStep={renderStep}
       asks={asks} onAskJump={onAskJump} absent="本机没有此工单的运行记录，没有可读的执行步骤。" />
     {held && <StepSettings client={client} models={models} current={item.currentStep} readOnly={phone} refresh={0}
-      controls={SessionModelControls} stepLabel={stepLabel} />}
+      controls={ModelControls} stepLabel={stepLabel} />}
   </>;
 }
 
@@ -90,5 +90,5 @@ export function stepSettingsView(models: StepModels | undefined) {
   return (row: JobRow, phone: boolean) => <StepSettings
     client={dispatchClient(row.wi, row.profile, undefined)}
     models={models} current={row.currentStep} readOnly={phone} refresh={0}
-    controls={SessionModelControls} stepLabel={stepLabel} />;
+    controls={ModelControls} stepLabel={stepLabel} />;
 }

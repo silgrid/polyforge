@@ -1,5 +1,4 @@
 export * from '../PanePicker.tsx';
-export * from '../SessionModelControls.tsx';
 export * from '../SessionPanes.tsx';
 export * from '../SessionRows.tsx';
 export * from '../SessionTools.tsx';

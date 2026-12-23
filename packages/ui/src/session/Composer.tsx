@@ -6,7 +6,7 @@ import { SessionPermissionPicker } from './SessionPermissions.tsx';
 import { SessionBackground, SessionState } from './SessionRunningList.tsx';
 import { runningWork } from './session-running.ts';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
-import { SessionModelControls } from './SessionModelControls.tsx';
+import { ModelControls } from '../kit/model-controls.tsx';
 import { SendQueueList } from './SendQueueList.tsx';
 import type { useSessionPane } from './useSessionPane.tsx';
 
@@ -90,7 +90,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
             onAdd={files => void addAttachments(files)}
             onRemove={index => updateComposer(current => ({ ...current, attachments: current.attachments.filter((_, position) => position !== index) }))}
             field={textarea} actions={actions} tools={<>
-              <SessionModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
+              <ModelControls options={sessionOptions} harness={harness} harnessId={session.harness} onManageConnections={onManageConnections}
                 harnessChoice={unstarted ? harnessChoice : undefined}
                 disabled={!canOperate || forkPhase === 'submitting' || Boolean(sessionOptions.value?.locked)} />
               {session.kind !== 'workflow' && <SessionPermissionPicker permissions={permissions} harness={harness} running={status.running}
