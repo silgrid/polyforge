@@ -11,7 +11,9 @@ const bundle = (code: string) => buildSync({
   write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
   stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
     import { createRoot } from 'react-dom/client';
+    import { useState } from 'react';
     import { Advanced, HelpTip, PageBody, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '../src/kit/settings/layout.tsx';
+    import { InlineField, InlineSwitch } from '../src/kit/settings/inline.tsx';
     const root = createRoot(document.querySelector('#app'));
     ${code}` },
 }).outputFiles[0].text;
@@ -170,6 +172,48 @@ test('? opens on hover and toggles by state, without changing the control name; 
   await expect(tooltip).toBeHidden();
 });
 
+test('clicking ? keeps the focused field draft instead of blurring and reverting it', async ({ page }) => {
+  await mount(page, `shell((() => {
+    const [value, setValue] = useState('原值');
+    return <PageBody>
+      <SettingsSection title="密钥">
+        <SettingRow label="密钥" help="这是一段说明。">
+          <InlineField label="密钥" layout="bare" value={value} onSave={async next => { setValue(next); }} />
+        </SettingRow>
+      </SettingsSection>
+    </PageBody>;
+  })())`);
+  const field = page.getByRole('textbox', { name: '密钥', exact: true });
+  await field.fill('新草稿');
+  await field.focus();
+  await page.getByRole('button', { name: '说明：这是一段说明。', exact: true }).click();
+  await page.waitForTimeout(100);
+  await expect(field).toHaveValue('新草稿');
+  await expect(field).toBeFocused();
+  await expect(page.locator('[role="tooltip"]')).toBeVisible();
+});
+
+test('a row names its control with one htmlFor: clicking the label toggles the switch and ? is aria-describedby', async ({ page }) => {
+  await mount(page, `shell((() => {
+    const [on, setOn] = useState(false);
+    return <PageBody>
+      <SettingsSection title="管家">
+        <SettingRow label="就绪工单自动开跑" help="有就绪工单时，管家自动启动它们。">
+          <InlineSwitch label="就绪工单自动开跑" layout="bare" checked={on} onChange={async value => { setOn(value); }} />
+        </SettingRow>
+      </SettingsSection>
+    </PageBody>;
+  })())`);
+  const tooltipId = await page.locator('[role="tooltip"]').getAttribute('id');
+  expect(tooltipId).toBeTruthy();
+  const toggle = page.getByRole('checkbox', { name: '就绪工单自动开跑', exact: true });
+  // The accessible name stays the label, not the explanation.
+  await expect(toggle).not.toBeChecked();
+  expect((await toggle.getAttribute('aria-describedby'))?.split(' ')).toContain(tooltipId!);
+  await page.getByText('就绪工单自动开跑', { exact: true }).click();
+  await expect(toggle).toBeChecked();
+});
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 800 }, hasTouch: true, isMobile: true });
   test('? has a 44px tap target and opens and closes on tap', async ({ page }) => {
@@ -191,6 +235,17 @@ test.describe('on a phone', () => {
     await expect(tooltip).toBeVisible();
     await trigger.tap();
     await expect(tooltip).toBeHidden();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  });
+
+  test('a pf-set-link button keeps a 44px tap target', async ({ page }) => {
+    await mount(page, `shell(<PageBody>
+      <SettingsSection title="管家">
+        <SettingRow label="模型"><button type="button" className="pf-set-link">单独设置</button></SettingRow>
+      </SettingsSection>
+    </PageBody>)`, { width: 390, phone: true });
+    const target = await box(page.getByRole('button', { name: '单独设置', exact: true }));
+    expect(target.height).toBeGreaterThanOrEqual(44);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   });
 });

@@ -13,7 +13,7 @@ import type { TerminalThemeChoice } from '@polyforge/ui/kit/state';
 import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
 import type { Theme } from '@polyforge/ui/kit/theme';
 import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from '@polyforge/ui/kit/components';
-import { Button, choices, Icon, PageHead, Row, Section, SettingRow, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, choices, Icon, PageBody, PageHead, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
 // opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
@@ -21,17 +21,22 @@ import { Button, choices, Icon, PageHead, Row, Section, SettingRow, StatusBadge 
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
+const SegmentedRow = ({ label, help, children }: { label: string; help?: string; children: ReactNode }) =>
+  <div role="group" aria-label={label}><SettingRow label={label} help={help}>{children}</SettingRow></div>;
 const daysProblem = (value: string) =>
   /^\d+$/.test(value) && recentDays(Number(value)) !== undefined ? undefined : `请填写 0–${maxRecentDays} 的整数天数。`;
 
 /** The sidebar's session filter, each value saved in place (see ../session-filter.ts). */
 function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: SettingsViewProps['onChangeSessionFilter'] }) {
   return <>
-    <InlineField label="隐藏规则" multiline mono value={filter.hideRules.join('\n')} placeholder="例如 Execute the pinned skill entry"
-      description="每行一个关键词（Shift+Enter 换行），命中名称或首条消息的会话不在侧栏显示。"
-      onSave={onChange && (value => onChange({ hideRules: hideRules(value.split('\n')) }))} />
-    <InlineSwitch label="显示已过滤的会话" description="仍列出被隐藏规则命中的会话。" checked={filter.showFiltered}
-      onChange={onChange && (showFiltered => onChange({ showFiltered }))} />
+    <SettingRow label="隐藏规则" help="每行一个关键词（Shift+Enter 换行），命中名称或首条消息的会话不在侧栏显示。">
+      <InlineField label="隐藏规则" layout="bare" multiline mono value={filter.hideRules.join('\n')} placeholder="例如 Execute the pinned skill entry"
+        onSave={onChange && (value => onChange({ hideRules: hideRules(value.split('\n')) }))} />
+    </SettingRow>
+    <SettingRow label="显示已过滤的会话" help="仍列出被隐藏规则命中的会话。">
+      <InlineSwitch label="显示已过滤的会话" layout="bare" checked={filter.showFiltered}
+        onChange={onChange && (showFiltered => onChange({ showFiltered }))} />
+    </SettingRow>
     <SettingRow className="pf-recent-days" label="只显示最近 N 天" help="按最近活动算，0 为不限；已打开的会话总会显示。">
       <InlineField label="只显示最近 N 天" layout="bare" value={String(filter.recentDays)} inputMode="numeric" validate={daysProblem}
         onSave={onChange && (value => onChange({ recentDays: Number(value) }))} />
@@ -87,29 +92,35 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
   const { prefs, save, when, range } = usePreferences(props);
   const highDpi = useHighDpi();
   const phone = usePhone();
-  return <>
+  return <PageBody>
     <PageHead title="外观" />
-    <Section title="主题" scope="host">
-      <ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} />
-    </Section>
-    <Section title="字号" scope="host">
+    <SettingsSection title="主题">
+      <SettingRow label="主题"><ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} /></SettingRow>
+    </SettingsSection>
+    <SettingsSection title="字号">
       {/* One value for each kind of screen: the one this window is on shows, and the slider follows it to another. */}
-      <InlineRange key={uiFontSizeKey(highDpi)} label="界面字号" {...range(uiFontSizeKey(highDpi))}
-        description={`侧栏、设置等界面文字；当前为${highDpi ? '高清屏' : '普通屏'}，两类屏幕分别记住。`} />
-      <InlineRange label="对话字号" {...range('chatFontSize')} />
-    </Section>
-    <Section title="布局" scope="host">
+      <SettingRow label="界面字号" help={`侧栏、设置等界面文字；当前为${highDpi ? '高清屏' : '普通屏'}，两类屏幕分别记住。`}>
+        <InlineRange layout="bare" key={uiFontSizeKey(highDpi)} label="界面字号" {...range(uiFontSizeKey(highDpi))} />
+      </SettingRow>
+      <SettingRow label="对话字号"><InlineRange layout="bare" label="对话字号" {...range('chatFontSize')} /></SettingRow>
+    </SettingsSection>
+    <SettingsSection title="布局">
       {/* A phone's session is the screen's width, and it has no split panes. */}
       {!phone && <>
-        <InlineRadio label="会话宽度" className="pf-settings-row" value={prefs?.chatContentWidth} options={widths}
-          onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
-        <InlineRange label="窗格最小宽度" description="桌面分屏放不下时可左右滚动。" {...range('paneMinWidth')} />
+        <SegmentedRow label="会话宽度">
+          <InlineRadio label="" value={prefs?.chatContentWidth} options={widths}
+            onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
+        </SegmentedRow>
+        <SettingRow label="窗格最小宽度" help="桌面分屏放不下时可左右滚动。">
+          <InlineRange layout="bare" label="窗格最小宽度" {...range('paneMinWidth')} />
+        </SettingRow>
       </>}
-      <InlineSwitch label="紧凑列表" description={phone ? '抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。' : '缩小侧栏的行高，一屏显示更多。'}
-        checked={prefs?.compact ?? false}
-        onChange={when('compact', (compact: boolean) => save!({ compact }))} />
-    </Section>
-  </>;
+      <SettingRow label="紧凑列表" help={phone ? '抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。' : '缩小侧栏的行高，一屏显示更多。'}>
+        <InlineSwitch label="紧凑列表" layout="bare" checked={prefs?.compact ?? false}
+          onChange={when('compact', (compact: boolean) => save!({ compact }))} />
+      </SettingRow>
+    </SettingsSection>
+  </PageBody>;
 }
 
 /** 入门's steps, in order: what each is, where it goes, and its button. */
@@ -129,36 +140,39 @@ function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: N
     workstation: () => navigate('workstation'), connection: () => navigate('models', { section: 'auth' }),
     session: onNewSession && (() => void onNewSession()),
   };
-  return <Section title="入门">
-    {onboardingSteps.map(({ id, title, hint, action }, index) => <Row key={id}
+  return <SettingsSection title="入门">
+    {onboardingSteps.map(({ id, title, hint, action }, index) => <SettingRow key={id}
       label={<>{index + 1}. {title}{done?.[id] && <> <StatusBadge label="已完成" tone="green" /></>}</>}
       // Why the last step cannot start, when it cannot: there is no host to start it on yet.
       help={go[id] || done?.workstation ? hint : '连接主机后才能新建会话。'}>
       <Button size="small" icon={<Icon name="arrow" />} disabled={!go[id]} onClick={go[id]}>{action}</Button>
-    </Row>)}
-  </Section>;
+    </SettingRow>)}
+  </SettingsSection>;
 }
 
 export function PreferencesPage({ props, navigate, updateChannel }: {
   props: SettingsViewProps; navigate: Navigate; updateChannel?: ReactNode;
 }) {
   const { prefs, save, when } = usePreferences(props);
-  return <>
+  return <PageBody>
     <PageHead title="使用偏好" />
-    <Section title="对话" scope="host">
+    <SettingsSection title="对话">
       {/* The desktop's: a phone always breaks the line on Enter and sends with the button (owner 2026-12-05). */}
-      <InlineRadio label="发送快捷键" className="pf-settings-row" description="手机上回车总是换行，用发送按钮发送。"
-        value={prefs?.chatSendKey} options={shortcuts}
-        onChange={when('chatSendKey', (value: string) => save!({ chatSendKey: value as SettingsPreferences['chatSendKey'] }))} />
-      <InlineSwitch label="显示思考过程" description="在回复上方显示模型的思考摘要；关闭后只显示「思考中」。" checked={prefs?.chatShowThinking ?? true}
-        onChange={when('chatShowThinking', (chatShowThinking: boolean) => save!({ chatShowThinking }))} />
-    </Section>
-    {props.sessionFilter && <Section title="侧栏" scope="host">
+      <SegmentedRow label="发送快捷键" help="手机上回车总是换行，用发送按钮发送。">
+        <InlineRadio label="" value={prefs?.chatSendKey} options={shortcuts}
+          onChange={when('chatSendKey', (value: string) => save!({ chatSendKey: value as SettingsPreferences['chatSendKey'] }))} />
+      </SegmentedRow>
+      <SettingRow label="显示思考过程" help="在回复上方显示模型的思考摘要；关闭后只显示「思考中」。">
+        <InlineSwitch label="显示思考过程" layout="bare" checked={prefs?.chatShowThinking ?? true}
+          onChange={when('chatShowThinking', (chatShowThinking: boolean) => save!({ chatShowThinking }))} />
+      </SettingRow>
+    </SettingsSection>
+    {props.sessionFilter && <SettingsSection title="侧栏">
       <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />
-    </Section>}
+    </SettingsSection>}
     {updateChannel}
     <Onboarding props={props} navigate={navigate} />
-  </>;
+  </PageBody>;
 }
 
 const cursorStyles = choices([['block', '方块'], ['bar', '竖线'], ['underline', '下划线']]);
@@ -172,8 +186,8 @@ function TerminalThemeOptions({ value, page, onChange }: {
 }) {
   const instant = useInstant(value, onChange && ((next?: TerminalThemeChoice) => onChange(next ?? 'default')));
   const name = useId();
-  return <fieldset className="pf-inline-choice pf-settings-row pf-terminal-themes" disabled={!instant.enabled}>
-    <legend>主题<InlineStatus phase={instant.phase} /></legend>
+  return <fieldset className="pf-inline-choice pf-terminal-themes" disabled={!instant.enabled}>
+    <legend className="pf-settings-sr">主题<InlineStatus phase={instant.phase} /></legend>
     <div className="pf-terminal-theme-options">
       {terminalThemeChoices.map(([choice, label]) => {
         const { colors } = terminalTheme(choice, page);
@@ -190,7 +204,6 @@ function TerminalThemeOptions({ value, page, onChange }: {
         </label>;
       })}
     </div>
-    <small className="pf-inline-description">跟随界面：浅色、雾青界面用 GitHub Light，深色界面用默认。</small>
     {instant.error && <p className="pf-settings-error pf-inline-error" role="alert">{instant.error}</p>}
   </fieldset>;
 }
@@ -204,25 +217,37 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const { prefs, save } = usePreferences(props);
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;
   const page = useResolvedTheme(prefs?.theme ?? 'system');
-  return <>
+  return <PageBody>
     <PageHead title="终端" />
-    <Section title="终端面板" scope="host">
-      <InlineField label="历史行数" description={`每个终端保留 ${scrollbackRange.min}–${scrollbackRange.max} 行`}
-        value={String(prefs?.terminalScrollback ?? '')} inputMode="numeric" validate={scrollbackProblem}
-        onSave={write && (value => write({ terminalScrollback: Number(value) }))} />
-      <InlineRadio label="光标样式" className="pf-settings-row" value={prefs?.terminalCursorStyle} options={cursorStyles}
-        onChange={write && (value => write({ terminalCursorStyle: value as SettingsPreferences['terminalCursorStyle'] }))} />
-      <InlineSwitch label="光标闪烁" checked={prefs?.terminalCursorBlink ?? false}
-        onChange={write && (terminalCursorBlink => write({ terminalCursorBlink }))} />
-      <InlineSelect label="字体" value={prefs?.terminalFont} options={fonts}
-        onChange={write && (value => write({ terminalFont: value as TerminalFont }))} />
-      {prefs?.terminalFont === 'custom' && <InlineField label="自定义字体" layout="stack" mono value={prefs.terminalFontCustom ?? ''}
-        description="多个字体用逗号分隔；这台电脑没有的字体会退回系统等宽字体。"
-        placeholder={'"Iosevka Term", Menlo'} maxLength={200} validate={fontStackProblem}
-        onSave={write && (value => write({ terminalFontCustom: value }))} />}
-      <InlineRange label="字号" {...terminalFontSizes} step={1} reset={defaultPreferences.terminalFontSize} value={prefs?.terminalFontSize}
-        onChange={write && (value => write({ terminalFontSize: value }))} />
-      <TerminalThemeOptions value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
-    </Section>
-  </>;
+    <SettingsSection title="终端面板">
+      <SettingRow label="历史行数" help={`每个终端保留 ${scrollbackRange.min}–${scrollbackRange.max} 行`}>
+        <InlineField label="历史行数" layout="bare" value={String(prefs?.terminalScrollback ?? '')} inputMode="numeric" validate={scrollbackProblem}
+          onSave={write && (value => write({ terminalScrollback: Number(value) }))} />
+      </SettingRow>
+      <SegmentedRow label="光标样式">
+        <InlineRadio label="" value={prefs?.terminalCursorStyle} options={cursorStyles}
+          onChange={write && (value => write({ terminalCursorStyle: value as SettingsPreferences['terminalCursorStyle'] }))} />
+      </SegmentedRow>
+      <SettingRow label="光标闪烁">
+        <InlineSwitch label="光标闪烁" layout="bare" checked={prefs?.terminalCursorBlink ?? false}
+          onChange={write && (terminalCursorBlink => write({ terminalCursorBlink }))} />
+      </SettingRow>
+      <SettingRow label="字体">
+        <InlineSelect label="字体" layout="bare" value={prefs?.terminalFont} options={fonts}
+          onChange={write && (value => write({ terminalFont: value as TerminalFont }))} />
+      </SettingRow>
+      {prefs?.terminalFont === 'custom' && <SettingRow label="自定义字体" help="多个字体用逗号分隔；这台电脑没有的字体会退回系统等宽字体。">
+        <InlineField label="自定义字体" layout="bare" mono value={prefs.terminalFontCustom ?? ''}
+          placeholder={'"Iosevka Term", Menlo'} maxLength={200} validate={fontStackProblem}
+          onSave={write && (value => write({ terminalFontCustom: value }))} />
+      </SettingRow>}
+      <SettingRow label="字号">
+        <InlineRange layout="bare" label="字号" {...terminalFontSizes} step={1} reset={defaultPreferences.terminalFontSize} value={prefs?.terminalFontSize}
+          onChange={write && (value => write({ terminalFontSize: value }))} />
+      </SettingRow>
+      <SettingRow label="主题" help="跟随界面：浅色、雾青界面用 GitHub Light，深色界面用默认。">
+        <TerminalThemeOptions value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
+      </SettingRow>
+    </SettingsSection>
+  </PageBody>;
 }

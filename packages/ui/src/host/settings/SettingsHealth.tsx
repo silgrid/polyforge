@@ -11,7 +11,7 @@ import type { HealthRun } from './health-client.ts';
 import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-view.ts';
 import type { HealthAction, HealthPart, HealthRow, HealthStatus, LinuxSandboxHealth } from './health-view.ts';
 import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
-import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, Empty, failureDetail, Icon, PageBody, PageHead, ReadState, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-health.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -69,7 +69,7 @@ function PartItem({ part, phone, onAct, desktopOnly }: { part: HealthPart; phone
 }
 
 function HealthItem({ row, phone, onAct, desktopOnly }: { row: HealthRow; phone: boolean; onAct: Act; desktopOnly: DesktopOnly }) {
-  return <li className="pf-settings-card pf-settings-health-row" role="group" aria-label={row.title} data-status={row.status}>
+  return <li className="pf-set-card pf-settings-health-row" role="group" aria-label={row.title} data-status={row.status}>
     <div className="pf-settings-health-head">
       <StatusBadge label={healthStatusText[row.status]} tone={tones[row.status]} />
       <strong>{row.title}</strong>
@@ -171,7 +171,7 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
   const counts = healthCounts(rows);
   const listed = phone ? phoneRows(rows) : [];
 
-  return <section className="pf-settings-health" aria-label="健康检查">
+  return <PageBody><section className="pf-settings-health" aria-label="健康检查">
     <PageHead title="健康检查" description="检查此主机的服务、工具、磁盘和下载源。"
       actions={connected && read === 'done' ? running
         ? <Button size="small" disabled={pending === 'cancel'} onClick={() => void cancel()}>取消</Button>
@@ -198,5 +198,5 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
       {!phone && healthSections(rows).map(section => <HealthClass key={`${run?.id}:${section.group}`} title={section.title} rows={section.rows}
         counts={section.counts} open={section.open} onAct={act} desktopOnly={desktopOnly} />)}
     </>}
-  </section>;
+  </section></PageBody>;
 }

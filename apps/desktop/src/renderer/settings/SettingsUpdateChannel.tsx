@@ -7,7 +7,7 @@ import { UPDATE_CHANNEL_LABELS } from '../../shared/client-app-bridge.ts';
 import type { ChannelName } from '../../shared/client-app-bridge.ts';
 import { clientApp } from '../client-workstations.ts';
 import { InlineRadio } from '@polyforge/ui/kit/components';
-import { Section } from '@polyforge/ui/kit/components';
+import { SettingRow, SettingsSection, ScopeTag } from '@polyforge/ui/kit/components';
 
 export function SettingsUpdateChannel() {
   const bridge = clientApp()?.updateChannel;
@@ -20,16 +20,18 @@ export function SettingsUpdateChannel() {
   if (!bridge) return null;
   const options = (state?.choices ?? []).map(value => ({ value, label: UPDATE_CHANNEL_LABELS[value] }));
   const fixed = state?.choices.length === 1 && state.choices[0] === 'dev';
-  return <Section title="Mac 应用" scope="device">
-    <InlineRadio label="更新频道" className="pf-settings-row" value={state?.channel} options={options}
-      disabled={fixed}
-      description={fixed ? '开发版固定用开发频道。'
-        : '应用更新、新建主机和 AIHub 升级都从这个频道取最新版，只升不降。'}
-      onChange={state === undefined || fixed ? undefined : async value => {
-        const next = value as ChannelName;
-        const result = await bridge.set(next);
-        if (!result.ok) throw new Error(result.message);
-        setState({ ...state, channel: next });
-      }} />
-  </Section>;
+  return <SettingsSection title="Mac 应用" actions={<ScopeTag scope="device" />}>
+    <div role="group" aria-label="更新频道">
+      <SettingRow label="更新频道" help={fixed ? '开发版固定用开发频道。'
+        : '应用更新、新建主机和 AIHub 升级都从这个频道取最新版，只升不降。'}>
+        <InlineRadio label="" value={state?.channel} options={options} disabled={fixed}
+          onChange={state === undefined || fixed ? undefined : async value => {
+            const next = value as ChannelName;
+            const result = await bridge.set(next);
+            if (!result.ok) throw new Error(result.message);
+            setState({ ...state, channel: next });
+          }} />
+      </SettingRow>
+    </div>
+  </SettingsSection>;
 }

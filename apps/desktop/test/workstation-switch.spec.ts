@@ -225,7 +225,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   // Its tabs: 连接 first, then 资源与安装 with the version and the capacity.
   await expect(dialog.getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab')).toHaveText(['连接', '资源与安装']);
   await hostTab(page, '资源与安装').click();
-  await expect(dialog.getByRole('region', { name: '版本', exact: true }).locator('.pf-settings-row-label')).toHaveText(['Bundle 版本', 'Harness']);
+  await expect(dialog.getByRole('region', { name: '版本', exact: true }).locator('.pf-set-row-label > span:first-child')).toHaveText(['Bundle 版本', 'Harness']);
   await expect(dialog.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   // 此主机 lists no other host: each is reached from its row of the host menu (「管理…」).
   await expect(dialog.getByText('实验室')).toHaveCount(0);
@@ -296,7 +296,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await key.fill('wrong-key');
   await key.press('Enter');
   // `has` is matched inside each row, so it starts from the page.
-  await expect(link.locator('.pf-inline-row').filter({ has: page.getByLabel('主机密钥', { exact: true }) }).getByRole('alert'))
+  await expect(link.locator('.pf-set-row').filter({ has: page.getByLabel('主机密钥', { exact: true }) }).getByRole('alert'))
     .toHaveText('实验室 拒绝了密钥，请更新密钥。');
   await expect(link.getByRole('alert')).toHaveCount(1);
   await expect(key).toHaveAttribute('aria-invalid', 'true');

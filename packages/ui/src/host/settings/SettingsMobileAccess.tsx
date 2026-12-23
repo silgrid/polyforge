@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { encode } from 'uqr';
 import { usePoll } from '@polyforge/ui/kit/browser';
-import { Button, ErrorDetail, InlineField, InlineSwitch, LearnMore, SectionHead, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, ErrorDetail, HelpTip, InlineField, InlineSwitch, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 
 /*
@@ -67,10 +67,8 @@ function CertQr({ value, label, className }: { value: string; label: string; cla
 
 /** The iPhone install steps with the certificate's download QR code; the page has its host's own certificate. */
 export function IphoneCertInstall({ url }: { url: string }) {
-  return <section className="pf-settings-group" aria-label="在 iPhone 上安装证书">
-    <SectionHead title="在 iPhone 上安装证书" scope="host" />
-    <p className="pf-settings-note" role="note">此主机的 HTTPS 证书是自签的：iPhone 要先安装并信任它，Safari 才能打开。</p>
-    <div className="pf-settings-devices-scan" role="group" aria-label="证书下载">
+  return <SettingsSection title="在 iPhone 上安装证书" actions={<HelpTip label="安装证书说明">此主机的 HTTPS 证书是自签的：iPhone 要先安装并信任它，Safari 才能打开。</HelpTip>}>
+    <SettingBlock><div className="pf-settings-devices-scan" role="group" aria-label="证书下载">
       <div className="pf-settings-devices-code"><CertQr className="pf-settings-devices-qr" value={url} label="证书下载地址二维码" /></div>
       <div className="pf-settings-devices-scan-text">
         <p>1. 用 iPhone 相机扫左侧二维码（或访问 <a href={url}>下载证书</a>，地址 <code>{url}</code>），点「允许」下载。</p>
@@ -78,8 +76,8 @@ export function IphoneCertInstall({ url }: { url: string }) {
         <p>3. 设置 › 通用 › 关于本机 › 证书信任设置，打开此证书的「完全信任」。</p>
         <p>之后扫「添加手机」的配对二维码，把主机添加到主屏幕。</p>
       </div>
-    </div>
-  </section>;
+    </div></SettingBlock>
+  </SettingsSection>;
 }
 
 export function SettingsMobileAccess() {
@@ -127,28 +125,28 @@ export function SettingsMobileAccess() {
   }
   return <>
     {certUrl && <IphoneCertInstall url={certUrl} />}
-    {bridge && local && state && view && <section className="pf-settings-group" aria-label="手机的网络">
-      <SectionHead title="手机的网络（内置 Tailscale 节点）" scope="host" />
-      <InlineSwitch label="允许手机连接" checked={state.enabled} description="关闭后手机连不上此主机。"
-        onChange={on => run(() => bridge.setEnabled(on))} />
-      <p className="pf-settings-note" role="note"><StatusBadge label={state.phase === 'serving' ? '正常' : '提醒'} tone={view.tone} />{view.text}</p>
+    {bridge && local && state && view && <SettingsSection title="手机的网络（内置 Tailscale 节点）"
+      actions={<HelpTip label="手机网络说明">手机经主机的 ts.net 地址访问本主机：先在此登录内置 Tailscale 节点，再在下方「添加手机」生成配对二维码，手机登录同一 Tailscale 后扫码。</HelpTip>}>
+      <SettingRow label="允许手机连接" help="关闭后手机连不上此主机。">
+        <InlineSwitch label="允许手机连接" layout="bare" checked={state.enabled} onChange={on => run(() => bridge.setEnabled(on))} />
+      </SettingRow>
+      <SettingBlock><p className="pf-settings-note" role="note"><StatusBadge label={state.phase === 'serving' ? '正常' : '提醒'} tone={view.tone} />{view.text}</p></SettingBlock>
       {state.enabled && <>
-        {state.phase === 'no-certificate' && <p className="pf-settings-note">请在后台 DNS 页开启（开启后重新登录重试）：
-          <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer noopener">https://login.tailscale.com/admin/dns</a></p>}
-        {(state.phase === 'signed-out' || state.phase === 'not-running') && <div className="pf-settings-actions">
-          <InlineField label="节点名" value={nodeName ?? state.hostName} onSave={setNodeName} validate={value =>
-            value && !/^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(value) ? '节点名只能以字母或数字开头，后接字母、数字和连字符。' : undefined} />
-          <Button size="small" kind="primary" disabled={loggingIn} onClick={() => void run(() => bridge.login(nodeName ?? ''))}>
-            {loggingIn ? '登录中…' : '登录 Tailscale'}</Button>
-        </div>}
-        {state.phase === 'wait-login' && state.loginUrl && <div className="pf-settings-actions">
+        {state.phase === 'no-certificate' && <SettingBlock><p className="pf-settings-note">请在后台 DNS 页开启（开启后重新登录重试）：
+          <a href="https://login.tailscale.com/admin/dns" target="_blank" rel="noreferrer noopener">https://login.tailscale.com/admin/dns</a></p></SettingBlock>}
+        {(state.phase === 'signed-out' || state.phase === 'not-running') && <>
+          <SettingRow label="节点名">
+            <InlineField label="节点名" layout="bare" value={nodeName ?? state.hostName} onSave={setNodeName} validate={value =>
+              value && !/^[A-Za-z0-9][A-Za-z0-9-]{0,62}$/.test(value) ? '节点名只能以字母或数字开头，后接字母、数字和连字符。' : undefined} />
+          </SettingRow>
+          <SettingBlock><Button size="small" kind="primary" disabled={loggingIn} onClick={() => void run(() => bridge.login(nodeName ?? ''))}>
+            {loggingIn ? '登录中…' : '登录 Tailscale'}</Button></SettingBlock>
+        </>}
+        {state.phase === 'wait-login' && state.loginUrl && <SettingBlock>
           <a className="desktop-button" data-kind="secondary" data-size="small" href={state.loginUrl} target="_blank" rel="noreferrer noopener">重新打开登录页</a>
-        </div>}
-        <LearnMore>
-          <p>手机经主机的 ts.net 地址访问本主机：先在此登录内置 Tailscale 节点，再在下方「添加手机」生成配对二维码，手机登录同一 Tailscale 后扫码。</p>
-        </LearnMore>
+        </SettingBlock>}
       </>}
-      {failure && <ErrorDetail className="pf-settings-error">{failure}</ErrorDetail>}
-    </section>}
+      {failure && <SettingBlock><ErrorDetail className="pf-settings-error">{failure}</ErrorDetail></SettingBlock>}
+    </SettingsSection>}
   </>;
 }

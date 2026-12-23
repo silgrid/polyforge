@@ -123,7 +123,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(settings(page).getByRole('region', { name: '对外访问设置', exact: true }).getByRole('heading', { level: 3 }))
     .toHaveText(['手机']);
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toHaveAttribute('href', 'https://polyforge.silgrid.ai/#android');
-  const advanced = settings(page).locator('.pf-settings-remote-advanced');
+  const advanced = settings(page).locator('.pf-settings-remote-advanced details');
   await expect(advanced).toHaveJSProperty('open', false);
   await advanced.locator('summary').click();
   await expect(advanced.getByRole('group', { name: '安卓 App' })).toContainText('签名证书 SHA-256尚未发布');
@@ -139,8 +139,12 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(panel(page).getByRole('timer', { name: '剩余有效时间' })).toHaveText(/^(5:00|4:5\d) 后失效$/);
   await expect(panel(page).getByText(lan, { exact: true })).toBeVisible();
   await expect(panel(page).getByText('明文', { exact: true })).toBeVisible();
-  // One sentence (T-P1); what can be seen on the network under 「了解更多」.
-  await expect(panel(page).getByRole('note')).toHaveText(/^明文连接只在可信网络用；手机浏览器要用主机的 ts.net 地址。了解更多二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到/);
+  // One sentence (T-P1); what can be seen on the network behind 「?」.
+  const warning = panel(page).getByRole('note');
+  await expect(warning).toContainText('明文连接只在可信网络用；手机浏览器要用主机的 ts.net 地址。');
+  await warning.getByRole('button', { name: '明文说明', exact: true }).click();
+  await expect(panel(page).locator('[role="tooltip"]:visible')).toContainText('二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到');
+  await warning.getByRole('button', { name: '明文说明', exact: true }).click();
   await expect(block(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
   // The countdown moves.
   const first = await panel(page).getByRole('timer').textContent();
@@ -239,7 +243,8 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
     devices: [row('0011223344556677', 'iPhone · 主屏幕', { platform: 'web' }), row('8899aabbccddeeff', 'Pixel 7')] });
   const ways = block(page).getByRole('list', { name: '两种添加方式' });
   await expect(ways).toBeHidden();
-  await block(page).getByText('了解更多', { exact: true }).click();
+  await block(page).getByRole('button', { name: '添加手机说明', exact: true }).click();
+  await expect(ways).toBeVisible();
   await expect(ways.getByRole('listitem')).toHaveText([
     'Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。',
     'iPhone 与其他手机浏览器：远程主机先装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后扫码。',
