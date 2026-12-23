@@ -139,12 +139,14 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return opening;
     }
     async function readBooks() {
+      let unread = false;
       const [parts, projectText] = await Promise.all([
         Promise.all(butlerHandbookPreface[roleKey].map(part => source.handbook.read(part).catch(() => undefined))),
-        station.handbook?.read(pair, roleKey).catch(() => undefined),
+        station.handbook?.read(pair, roleKey).catch(() => { unread = true; return undefined; }),
       ]);
       const handbooks = [...parts, projectText?.text].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
-      const book = createHash('sha256').update(handbooks).digest('hex');
+      // A failed read is not a handbook change: without a hash the session keeps the one it has.
+      const book = unread ? undefined : createHash('sha256').update(handbooks).digest('hex');
       return { handbooks, book };
     }
     async function open() {
@@ -166,8 +168,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
       token = tokens.mint({ kind: 'butler', cell: hub, project, wi: wi ?? '', step: '', spawnN: expectedGeneration, round: 0 });
       const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
-      const lifecycle = lifecycleFor(handbooks, book, resuming && previous!.butler!.book !== book);
-      const butlerKey = { cell: hub, project, generation: expectedGeneration, ...(wi !== undefined && { wi }), book };
+      const lifecycle = lifecycleFor(handbooks, book, resuming && book !== undefined && previous!.butler!.book !== book);
+      const butlerKey = { cell: hub, project, generation: expectedGeneration, ...(wi !== undefined && { wi }), ...(book !== undefined && { book }) };
       const session = resuming ? await sessions.resume(owner, { id: previous!.id, profile, lifecycle }, abort.signal) :
         await sessions.start(owner, { ...pick, cwd, profile, lifecycle, butler: butlerKey }, abort.signal);
       id = session.id;
@@ -197,7 +199,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         ready.then(finish, finish);
       });
     }
-    function lifecycleFor(handbooks: string, book: string, changed: boolean): SessionLifecycle {
+    function lifecycleFor(handbooks: string, book: string | undefined, changed: boolean): SessionLifecycle {
       const current = changed && handbooks ? `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbooks}` : handbooks;
       return {
         async prepare() {
@@ -207,7 +209,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         },
         consumed() {
           const session = changed && id ? sessions.store.sessions.get(id) : undefined;
-          if (session) sessions.store.update(session, { butler: { ...session.butler!, book } });
+          if (session) sessions.store.update(session, { butler: { ...session.butler!, book: book! } });
           if (!consumingHandover) return;
           consumingHandover = false;
           pendingHandover = undefined;

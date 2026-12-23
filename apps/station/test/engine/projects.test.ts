@@ -884,6 +884,47 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
   assert.equal(row.view().sessionId, id);
   assert.match(prompts[2]!, /项目管家手册 新版/);
   assert.doesNotMatch(prompts[2]!, /手册已更新/);
+  // A failed read of the project handbook is no change.
+  const newBook = book();
+  const read = t.mock.method(station.handbook!, 'read', async () => { throw new Error('AIHub timeout'); });
+  await row.restart();
+  await admit('unread');
+  assert.doesNotMatch(prompts[3]!, /手册已更新/);
+  assert.equal(book(), newBook);
+  read.mock.restore();
+  // A session stored without a hash resumes and is told once.
+  delete station.sessions.store.sessions.get(id)!.butler!.book;
+  await row.restart();
+  await admit('no hash');
+  assert.equal(row.view().sessionId, id);
+  assert.match(prompts[4]!, /^手册已更新/);
+  assert.equal(book(), newBook);
+});
+
+test('a failed write keeps the handbook change announced for the next input', async t => {
+  let fail = false;
+  const { row, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { failWrite: () => fail });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const id = row.view().sessionId!;
+  const book = () => station.sessions.store.sessions.get(id)?.butler?.book;
+  const oldBook = book();
+  writeFileSync(join(root, '_butler', 'project.md'), '项目管家手册 新版');
+  await row.restart();
+  fail = true;
+  const failed = station.sessions.admit({ id, text: 'lost', source: 'agent' });
+  assert.equal(failed instanceof Promise, false);
+  if (failed instanceof Promise || failed.outcome !== 'accepted') return assert.fail('admit not accepted');
+  await Promise.all([assert.rejects(failed.turn.submitted), assert.rejects(failed.turn.done)]);
+  assert.equal(book(), oldBook);
+  fail = false;
+  await row.restart();
+  const retried = station.sessions.admit({ id, text: 'retry', source: 'agent' });
+  assert.equal(retried instanceof Promise, false);
+  if (retried instanceof Promise || retried.outcome !== 'accepted') return assert.fail('admit not accepted');
+  await retried.turn.submitted;
+  await retried.turn.done;
+  assert.match(prompts.at(-1)!, /^手册已更新/);
+  assert.notEqual(book(), oldBook);
 });
 
 test('running-ticket mail stays out of the project migrate and resolves to the ticket butler once it is up', async t => {

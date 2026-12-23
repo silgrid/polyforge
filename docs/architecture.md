@@ -245,8 +245,8 @@ process start, including for workflow-system input, while a non-butler
 workflow-system input gets only its handover), retains a failed switch's
 handover for the next attach, and a stopped or retired butler session starts
 only through its bound butler attach profile. A handbook change keeps the
-session: its next first input carries the new handbooks and says that they
-replace the earlier ones. No model turn runs at attach.
+session: the first input after the next process start carries the new
+handbooks and says that they replace the earlier ones. No model turn runs at attach.
 
 Stored sessions distinguish their kind. Ordinary sessions have none; a `butler`
 session binds a project generation with an optional ticket id and handbook hash,
