@@ -132,9 +132,9 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
     </SettingRow>
     {!target && <SettingBlock><p className="pf-settings-muted" role="note">{copy.ssh.none}</p></SettingBlock>}
     {target && <SettingRow label={copy.row.version} error={checkError?.message}>
+      {check && <code className="pf-set-mono">{containers.length > 1 ? copy.row.several(containers.length) : copy.row.current(now ?? '')}</code>}
       {(checking || check) && <span className="pf-set-value" role="status">
         {checking ? copy.row.checking : !check!.arch || !latest ? copy.row.noLatest : !newer ? copy.row.upToDate : copy.row.latest(latest)}</span>}
-      {check && <code className="pf-set-mono">{containers.length > 1 ? copy.row.several(containers.length) : copy.row.current(now ?? '')}</code>}
       <Button size="small" disabled={checking} aria-busy={checking || undefined} onClick={() => void runCheck()}>{copy.row.check}</Button>
       {(running || current) && <Button size="small" onClick={() => setUpgrading('follow')}>{copy.row.follow}</Button>}
       {!current && newer && !found && <Button size="small" kind="primary" onClick={() => setUpgrading('new')}>{copy.row.upgrade}</Button>}
