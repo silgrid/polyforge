@@ -140,8 +140,7 @@ test('at 390 wide 只显示最近 N 天 keeps its unit and input on one line', a
   expect(field!.y).toBeLessThanOrEqual(unit!.y);
   expect(field!.y + field!.height).toBeGreaterThanOrEqual(unit!.y + unit!.height);
   expect(unit!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
-  const content = settings(page).locator('.pf-settings-content');
-  expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ that saves on the host', async ({ page }) => {
