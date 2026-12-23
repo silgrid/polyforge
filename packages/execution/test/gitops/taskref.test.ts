@@ -412,7 +412,7 @@ test('TestIsNonFastForwardOnRealGitOutput', { timeout: 60_000 }, async (t) => {
   assert.ok(r.err.message.includes('[rejected]'), `git did not run under the C locale: ${r.err.message}`);
   assert.equal(isNonFastForward(new Error('git push: Could not resolve host'), ''), false, 'an unreachable remote is not a non-fast-forward');
   // The carrier-absent answer is the ls-remote exit code, locale-free.
-  const o: Opts = { workItemID: 'wi_loc', capsuleDir: '', gitDir: '', remoteURL: bare, username: 'u', secret: 's' };
+  const o: Opts = { workItemID: 'wi_loc', capsuleDir: '', gitDir: bare, remoteURL: bare, username: 'u', secret: 's' };
   assert.equal(await fetchTaskRef(null, o, b, 'nothing'), '', 'absent carrier under a foreign locale');
 });
 

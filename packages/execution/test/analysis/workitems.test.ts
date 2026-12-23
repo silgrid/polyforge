@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { T, World, waitFor } from './fixtures.ts';
 
@@ -150,6 +150,146 @@ test('an analysis task is prompted with a clone of the default branch head in it
     assert.ok(prompt.indexOf('# 默认分支的只读副本') < prompt.indexOf('# 工单'), 'the clones come before the ticket');
     assert.equal(git(dir, 'rev-parse', 'HEAD'), mainHead);
     assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature', 'the workspace clone is untouched');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('refresh head: a new analysis clone follows the remote default branch and leaves the workspace clone alone', T, async () => {
+  const w = await new World().start();
+  try {
+    const up = join(w.root, 'upstream');
+    mkdirSync(up);
+    git(up, 'init', '-q');
+    writeFileSync(join(up, 'f.txt'), 'main A\n');
+    git(up, 'add', '.');
+    git(up, 'commit', '-qm', 'main A');
+    const a = git(up, 'rev-parse', 'HEAD');
+    mkdirSync(join(w.ws, '.repo'), { recursive: true });
+    git(join(w.ws, '.repo'), 'clone', '-q', up, 'app');
+    const local = join(w.ws, '.repo', 'app');
+    git(local, 'checkout', '-qb', 'feature');
+    writeFileSync(join(local, 'f.txt'), 'feature F\n');
+    git(local, 'commit', '-qam', 'feature F');
+    const feature = git(local, 'rev-parse', 'HEAD');
+    // uncommitted work in the workspace clone must survive the refresh untouched
+    writeFileSync(join(local, 'f.txt'), 'dirty worktree\n');
+    writeFileSync(join(local, 'untracked.txt'), 'keep me\n');
+    const before = {
+      branch: git(local, 'symbolic-ref', '--short', 'HEAD'),
+      head: git(local, 'rev-parse', 'HEAD'),
+      roots: git(local, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'),
+      index: git(local, 'ls-files', '--stage'),
+      status: git(local, 'status', '--porcelain=v1'),
+      dirty: readFileSync(join(local, 'f.txt'), 'utf8'),
+      untracked: readFileSync(join(local, 'untracked.txt'), 'utf8'),
+      originHead: git(local, 'symbolic-ref', 'refs/remotes/origin/HEAD'),
+    };
+    writeFileSync(join(up, 'f.txt'), 'main B\n');
+    git(up, 'commit', '-qam', 'main B');
+    const b = git(up, 'rev-parse', 'HEAD');
+    assert.notEqual(b, a);
+    w.hub.projectRepos.set('proj', ['app']);
+    const id = await runningTask(w);
+    const dir = join(w.ws, 'scratch', 'tasks', id, 'head', 'app');
+    await waitFor('the prompt', () => w.runner.specOf(id) !== undefined);
+    const prompt = w.runner.specOf(id)!.prompt;
+    const appLine = prompt.split('\n').find((l) => l.startsWith('- `app`')) ?? '';
+    assert.ok(appLine.includes(`（main @ ${b.slice(0, 12)}）`), prompt.slice(-800));
+    assert.ok(!appLine.includes('未能刷新'), appLine);
+    assert.equal(git(dir, 'rev-parse', 'HEAD'), b);
+    assert.notEqual(git(dir, 'rev-parse', 'HEAD'), a);
+    assert.notEqual(git(dir, 'rev-parse', 'HEAD'), feature);
+    assert.equal(git(local, 'rev-parse', 'refs/remotes/origin/main'), b);
+    assert.equal(git(local, 'symbolic-ref', '--short', 'HEAD'), before.branch);
+    assert.equal(git(local, 'rev-parse', 'HEAD'), before.head);
+    assert.equal(git(local, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads'), before.roots);
+    assert.equal(git(local, 'ls-files', '--stage'), before.index);
+    assert.equal(git(local, 'status', '--porcelain=v1'), before.status);
+    assert.equal(readFileSync(join(local, 'f.txt'), 'utf8'), before.dirty);
+    assert.equal(readFileSync(join(local, 'untracked.txt'), 'utf8'), before.untracked);
+    assert.equal(git(local, 'symbolic-ref', 'refs/remotes/origin/HEAD'), before.originHead);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('refresh head: a renamed remote default branch is followed without refreshing the old branch', T, async () => {
+  const w = await new World().start();
+  try {
+    const up = join(w.root, 'upstream');
+    mkdirSync(up);
+    git(up, 'init', '-q');
+    writeFileSync(join(up, 'f.txt'), 'main A\n');
+    git(up, 'add', '.');
+    git(up, 'commit', '-qm', 'main A');
+    const a = git(up, 'rev-parse', 'HEAD');
+    mkdirSync(join(w.ws, '.repo'), { recursive: true });
+    git(join(w.ws, '.repo'), 'clone', '-q', up, 'app');
+    const local = join(w.ws, '.repo', 'app');
+    git(local, 'checkout', '-qb', 'feature');
+    writeFileSync(join(local, 'f.txt'), 'feature F\n');
+    git(local, 'commit', '-qam', 'feature F');
+    git(up, 'checkout', '-qb', 'trunk');
+    writeFileSync(join(up, 'f.txt'), 'trunk T\n');
+    git(up, 'commit', '-qam', 'trunk T');
+    const trunkHead = git(up, 'rev-parse', 'HEAD');
+    git(up, 'checkout', '-q', 'main');
+    writeFileSync(join(up, 'f.txt'), 'main C\n');
+    git(up, 'commit', '-qam', 'main C');
+    const mainAdvanced = git(up, 'rev-parse', 'HEAD');
+    git(up, 'symbolic-ref', 'HEAD', 'refs/heads/trunk');
+    w.hub.projectRepos.set('proj', ['app']);
+    const id = await runningTask(w);
+    const dir = join(w.ws, 'scratch', 'tasks', id, 'head', 'app');
+    await waitFor('the prompt', () => w.runner.specOf(id) !== undefined);
+    const prompt = w.runner.specOf(id)!.prompt;
+    const appLine = prompt.split('\n').find((l) => l.startsWith('- `app`')) ?? '';
+    assert.ok(appLine.includes(`（trunk @ ${trunkHead.slice(0, 12)}）`), prompt.slice(-800));
+    assert.ok(!appLine.includes('main @'), appLine);
+    assert.equal(git(dir, 'rev-parse', 'HEAD'), trunkHead);
+    assert.equal(git(local, 'rev-parse', 'refs/remotes/origin/trunk'), trunkHead);
+    assert.equal(git(local, 'rev-parse', 'refs/remotes/origin/main'), a, 'the old branch must not be refreshed');
+    assert.notEqual(git(local, 'rev-parse', 'refs/remotes/origin/main'), mainAdvanced);
+    assert.equal(git(local, 'symbolic-ref', 'refs/remotes/origin/HEAD'), 'refs/remotes/origin/main', 'origin/HEAD is not rewritten');
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('fallback head: a failed refresh keeps the cached default-branch head and marks it in the prompt', T, async () => {
+  const w = await new World().start();
+  try {
+    const up = join(w.root, 'upstream');
+    mkdirSync(up);
+    git(up, 'init', '-q');
+    writeFileSync(join(up, 'f.txt'), 'main A\n');
+    git(up, 'add', '.');
+    git(up, 'commit', '-qm', 'main A');
+    const a = git(up, 'rev-parse', 'HEAD');
+    mkdirSync(join(w.ws, '.repo'), { recursive: true });
+    git(join(w.ws, '.repo'), 'clone', '-q', up, 'app');
+    const local = join(w.ws, '.repo', 'app');
+    git(local, 'checkout', '-qb', 'feature');
+    writeFileSync(join(local, 'f.txt'), 'feature F\n');
+    git(local, 'commit', '-qam', 'feature F');
+    const feature = git(local, 'rev-parse', 'HEAD');
+    git(local, 'remote', 'set-url', 'origin', join(w.root, 'missing-origin'));
+    w.hub.projectRepos.set('proj', ['app']);
+    const id = await runningTask(w);
+    const dir = join(w.ws, 'scratch', 'tasks', id, 'head', 'app');
+    await waitFor('the prompt', () => w.runner.specOf(id) !== undefined);
+    const prompt = w.runner.specOf(id)!.prompt;
+    assert.ok(prompt.includes('# 默认分支的只读副本'), prompt.slice(-800));
+    const appLine = prompt.split('\n').find((l) => l.startsWith('- `app`')) ?? '';
+    assert.ok(appLine.includes(`（main @ ${a.slice(0, 12)}；未能刷新，可能不是最新）`), prompt.slice(-800));
+    assert.equal(git(dir, 'rev-parse', 'HEAD'), a);
+    assert.notEqual(git(dir, 'rev-parse', 'HEAD'), feature);
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature');
+    const failures = w.logs.filter((l) => l.includes(id) && l.includes('app: default branch refresh failed'));
+    assert.equal(failures.length, 1, w.logs.join('\n'));
+    assert.ok(!w.logs.some((l) => l.includes(id) && l.includes('no head clone of app')), w.logs.join('\n'));
   } finally {
     await w.dispose();
   }
