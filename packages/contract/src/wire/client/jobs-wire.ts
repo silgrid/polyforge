@@ -98,7 +98,7 @@ export type TicketBrief = { what: string; why: string; after: string };
  * item (`slug`, `bundle` its lane, `currentStep`, `childCount`) or a task (`summary`, `model`, its times).
  */
 export type WorkRow = {
-  id: string; project: string; goal: string; status: string; profile: string; slug?: string;
+  id: string; project: string; goal: string; status: string; displayStatus?: WorkItemDisplayStatus; profile: string; slug?: string;
   /** The work item's lane (the wire's `bundle_name`). */
   bundle?: string;
   summary?: string; content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string;

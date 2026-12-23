@@ -9,7 +9,7 @@ import { viteHarness } from './vite-harness.ts';
 
 // The host's list rows (packages/workitem/src/work-items.ts): the AIHub's status.
 type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
-  currentStep?: string; readonly updatedAt?: string;
+  currentStep?: string; readonly updatedAt?: string; displayStatus?: string; version?: string;
   /** The AIHub summary row's child_count: a work item with children is an epic. */
   childCount?: number;
   /** The three plain-language lines a needs_owner row carries. */
@@ -84,9 +84,13 @@ test.afterAll(async () => { await vite?.close(); });
  * The host's status views (work-items.ts viewStatuses): `active` the unfinished statuses, `all`, or a comma-separated
  * list of AIHub statuses read as one list.
  */
-const unfinished = ['draft', 'needs_owner', 'ready', 'running', 'paused', 'parked', 'wrapping'];
-const inView = (view: string, row: ListRow) => view === 'all' || (view === 'active' ? unfinished.includes(row.status)
-  : view.split(',').includes(row.status));
+const terminalDisplay = ['done', 'canceled', 'failed'];
+const displayOf = (row: ListRow) => row.displayStatus ?? (row.status === 'needs_owner'
+  ? row.version ? 'awaiting_release' : 'awaiting_analysis' : row.status);
+const inView = (view: string, row: ListRow) => {
+  const status = displayOf(row);
+  return view === 'all' || (view === 'active' ? !terminalDisplay.includes(status) : view.split(',').includes(status));
+};
 /** A project with a long name and a work item with a long title (option `long`): the toolbar and the row's two lines. */
 const longProject = 'polyforge-client-desktop-and-workstation-shell';
 const longGoal = '把工作站客户端的工单页、记忆页与右侧运行工单栏统一到同一套筛选条与列表布局，并核对窄屏、深色主题和读屏的表现，' +
@@ -142,6 +146,8 @@ async function mock(page: Page, options: {
   ownerAsk?: boolean;
   /** wi_286's ticket butler: running (status and restart) or ended (archived session only). */
   ticketButler?: 'running' | 'ended';
+  /** Rows covering every display status the host can send (`displayStatus`). */
+  displayStatuses?: boolean;
 } = {}) {
   /** The host's watch answer of a work item other than wi_286 (default `{ status: null }`); setWatch changes it. */
   const watches = new Map<string, unknown>();
@@ -158,7 +164,23 @@ async function mock(page: Page, options: {
     ...(options.version ? [{ id: 'wi_293', slug: 'polyforge#293', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '发版 v2',
       updatedAt: at, version: 'v2', source: 'schedule:release-ticket' }] : []),
     ...(options.parkedBlocker ? [{ id: 'wi_292', slug: 'polyforge#292', project: 'polyforge', profile: 'public', status: 'ready', goal: '接着做发布说明',
-      bundle_name: 'develop', updatedAt: at, blockerParked: ['polyforge#290'] }] : [])];
+      bundle_name: 'develop', updatedAt: at, blockerParked: ['polyforge#290'] }] : []),
+    ...(options.displayStatuses ? [
+      { id: 'wi_301', slug: 'polyforge#301', project: 'polyforge', profile: 'public', status: 'paused', displayStatus: 'awaiting_answer', goal: '等你回答的票', bundle_name: 'develop' },
+      { id: 'wi_302', slug: 'polyforge#302', project: 'polyforge', profile: 'public', status: 'paused', displayStatus: 'paused', goal: '手动暂停的票', bundle_name: 'develop' },
+      { id: 'wi_303', slug: 'polyforge#303', project: 'polyforge', profile: 'public', status: 'running', displayStatus: 'awaiting_acceptance', goal: '等管家验收的票', bundle_name: 'develop' },
+      { id: 'wi_304', slug: 'polyforge#304', project: 'polyforge', profile: 'public', status: 'wrapping', displayStatus: 'running', goal: '收尾中仍运行的票', bundle_name: 'develop' },
+      { id: 'wi_305', slug: 'polyforge#305', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'analyzing', goal: '分析中的票', bundle_name: 'develop' },
+      { id: 'wi_306', slug: 'polyforge#306', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'awaiting_analysis', goal: '等确认分析的票', bundle_name: 'develop' },
+      { id: 'wi_307', slug: 'polyforge#307', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'awaiting_release', goal: '等确认发布的票', version: 'v3' },
+      { id: 'wi_308', slug: 'polyforge#308', project: 'polyforge', profile: 'public', status: 'ready', displayStatus: 'queued', goal: '排队中的票', bundle_name: 'develop' },
+      { id: 'wi_309', slug: 'polyforge#309', project: 'polyforge', profile: 'public', status: 'ready', displayStatus: 'ready', goal: '就绪的票', bundle_name: 'develop' },
+      { id: 'wi_310', slug: 'polyforge#310', project: 'polyforge', profile: 'public', status: 'parked', displayStatus: 'parked', goal: '出错搁置的票', bundle_name: 'develop' },
+      { id: 'wi_311', slug: 'polyforge#311', project: 'polyforge', profile: 'public', status: 'draft', displayStatus: 'draft', goal: '草稿的票', bundle_name: 'develop' },
+      { id: 'wi_312', slug: 'polyforge#312', project: 'polyforge', profile: 'public', status: 'done', displayStatus: 'done', goal: '完成的票', bundle_name: 'develop' },
+      { id: 'wi_313', slug: 'polyforge#313', project: 'polyforge', profile: 'public', status: 'canceled', displayStatus: 'canceled', goal: '取消的票', bundle_name: 'develop' },
+      { id: 'wi_314', slug: 'polyforge#314', project: 'polyforge', profile: 'public', status: 'failed', displayStatus: 'failed', goal: '失败的票', bundle_name: 'develop' },
+    ] : [])];
   const preps: unknown[] = [];
   const acks: unknown[] = [];
   const restarts: unknown[] = [];
@@ -235,7 +257,7 @@ async function mock(page: Page, options: {
       }
       // pf files a new work item as a draft, a lane or none: preparation makes it ready.
       const item = { id: 'wi_287', slug: `${input.project}#287`, project: input.project, profile: input.profile, status: 'draft',
-        goal: input.goal, bundle_name: input.bundle, ...(input.suggest ? { suggestLane: true } : {}) };
+        displayStatus: 'draft', goal: input.goal, bundle_name: input.bundle, ...(input.suggest ? { suggestLane: true } : {}) };
       queue.unshift(item);
       if (options.create === 'unknown') return send({ ok: false, outcome: 'unknown', error: '无法确认工单是否已创建，请刷新核对，勿重复提交。' }, 502);
       if (options.create === 'garbled') return send({ ok: true, item: { id: item.id } });
@@ -363,9 +385,10 @@ async function mock(page: Page, options: {
         return send({ items: [], pairs: [], unavailable: '无法读取工单。', reason: 'public·polyforge：pf 未在 65 秒内返回。', detail: 'public·polyforge' });
       }
       const next = from + pageSize < listed.length ? { nextCursor: `p${from + pageSize}` } : {};
+      const pageRows = listed.slice(from, from + pageSize).map(row => ({ ...row, displayStatus: displayOf(row) }));
       // One pair unreadable: the others' rows come with the failure named.
-      if (options.partialList) return send({ items: listed.slice(from, from + pageSize), pairs: [], ...next, unavailable: '无法读取 lab · sandbox 的工单。' });
-      return send({ items: listed.slice(from, from + pageSize), pairs: [], ...next });
+      if (options.partialList) return send({ items: pageRows, pairs: [], ...next, unavailable: '无法读取 lab · sandbox 的工单。' });
+      return send({ items: pageRows, pairs: [], ...next });
     }
     if (pathname === '/api/polyforge/tasks') return send(options.tasksUnavailable
       ? { tasks: [], unavailable: '无法读取任务。' } : { tasks: tasks.filter(row => inScope(searchParams, row)), pairs: [] });
@@ -398,7 +421,7 @@ async function mock(page: Page, options: {
       // The host reads a work item by its wi_ ID or its slug.
       const row = queue.find(item => item.id === id || item.slug === id);
       return row && row.profile === searchParams.get('profile') && inScope(searchParams, row)
-        ? send({ item: { ...row, content: options.bodies?.[row.id] ?? (options.longDetail ? longBody : '工单正文由主机返回。'),
+        ? send({ item: { ...row, displayStatus: displayOf(row), content: options.bodies?.[row.id] ?? (options.longDetail ? longBody : '工单正文由主机返回。'),
           ...(options.comments?.[row.id] ? { comments: options.comments[row.id] } : {}),
           ...(typeof options.notes?.[row.id] === 'string' ? { notesError: options.notes[row.id] } : options.notes?.[row.id] ? { notes: options.notes[row.id] } : {}) } })
         : send({}, 404);
@@ -1516,7 +1539,8 @@ async function pickStatuses(page: Page, labels: string[]) {
   }
   await page.keyboard.press('Escape');
 }
-const statusNames = ['草稿', '待人回答', '就绪', '运行中', '已暂停', '搁置', '收尾中', '已完成', '已取消', '失败'];
+const statusNames = ['等你回答', '等确认分析', '出错搁置', '运行中', '分析中', '等管家验收', '收尾中', '已暂停', '排队中',
+  '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
 /** Picks a preset of the status dropdown (全部, 进行中) and closes it with Esc. */
 async function pickPreset(page: Page, name: '全部' | '进行中') {
   if (await statusButton(page).getAttribute('aria-expanded') !== 'true') await statusButton(page).click();
@@ -1587,7 +1611,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/, /#284/]);
   // Without 草稿: the other unfinished statuses in one list.
   await group.getByRole('checkbox', { name: '草稿', exact: true }).uncheck();
-  await expect(button).toHaveText('6 项');
+  await expect(button).toHaveText('11 项');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/]);
   await pickStatuses(page, ['运行中']);
   await expect(button).toHaveText('运行中');
@@ -1613,10 +1637,10 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await page.keyboard.press('Enter');
   await expect(group.getByRole('checkbox', { name: '进行中', exact: true })).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(group.getByRole('checkbox', { name: '草稿', exact: true })).toBeFocused();
+  await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).toBeFocused();
   await page.keyboard.press('Space');
-  await expect(group.getByRole('checkbox', { name: '草稿', exact: true })).not.toBeChecked();
-  await expect(button).toHaveText('9 项');
+  await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).not.toBeChecked();
+  await expect(button).toHaveText('14 项');
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
   // A press outside closes it too.
@@ -1626,9 +1650,73 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group).toHaveCount(0);
   const statuses = pageReads(requests).map(line => new URL(line.slice(4), 'http://x').searchParams.get('status'));
   // One read per distinct list.
-  expect(statuses).toEqual(['all', 'active', 'needs_owner,ready,running,paused,parked,wrapping', 'ready,running,paused,parked,wrapping',
-    'running,paused,parked,wrapping', 'running,parked,wrapping', 'running,wrapping', 'running', 'running,done', 'done', 'all',
-    'needs_owner,ready,running,paused,parked,wrapping,done,canceled,failed']);
+  expect(statuses).toEqual(['all', 'active',
+    'awaiting_answer,awaiting_analysis,parked,running,analyzing,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
+    'awaiting_analysis,parked,running,analyzing,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
+    'parked,running,analyzing,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
+    'running,analyzing,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
+    'running,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release',
+    'running,wrapping,paused,queued,ready,awaiting_release', 'running,paused,queued,ready,awaiting_release',
+    'running,queued,ready,awaiting_release', 'running,ready,awaiting_release', 'running,awaiting_release', 'running',
+    'running,done', 'done', 'all',
+    'awaiting_analysis,parked,running,analyzing,awaiting_acceptance,wrapping,paused,queued,ready,awaiting_release,draft,done,canceled,failed']);
+});
+
+test('工单行和详情显示主机给的显示状态，状态筛选项是新名字并按显示状态向主机读取', async ({ page }, testInfo) => {
+  const { requests } = await mock(page, { displayStatuses: true });
+  await page.goto(url);
+  const expected = new Map([
+    ['301', 'awaiting_answer'], ['302', 'paused'], ['303', 'awaiting_acceptance'], ['305', 'analyzing'],
+    ['306', 'awaiting_analysis'], ['307', 'awaiting_release'], ['308', 'queued'], ['309', 'ready'],
+    ['310', 'parked'], ['311', 'draft'], ['312', 'done'], ['313', 'canceled'], ['314', 'failed'],
+  ]);
+  const labels = new Map([
+    ['awaiting_answer', '等你回答'], ['paused', '已暂停'], ['awaiting_acceptance', '等管家验收'], ['analyzing', '分析中'],
+    ['awaiting_analysis', '等确认分析'], ['awaiting_release', '等确认发布'], ['queued', '排队中'], ['ready', '就绪'],
+    ['parked', '出错搁置'], ['draft', '草稿'], ['done', '已完成'], ['canceled', '已取消'], ['failed', '失败'],
+  ]);
+  for (const [id, value] of expected) {
+    const badge = list(page).getByRole('button', { name: new RegExp(`#${id}`) }).locator('.work-status');
+    await expect(badge).toHaveText(labels.get(value)!);
+    await expect(badge).toHaveAttribute('data-status', value);
+  }
+  await list(page).getByRole('button', { name: /#301/ }).click();
+  await expect(detail(page).locator('.work-status')).toHaveText('等你回答');
+  await expect(detail(page).locator('.work-status')).toHaveAttribute('data-status', 'awaiting_answer');
+  await list(page).getByRole('button', { name: /#307/ }).click();
+  await expect(detail(page).locator('.work-status')).toHaveText('等确认发布');
+  await expect(detail(page).getByRole('group', { name: '确认发版' })).toContainText('版本 v3 在等维护者确认发版');
+  for (const [value, label] of labels) {
+    await pickStatuses(page, [label]);
+    const status = new URL(pageReads(requests).at(-1)!.slice(4), 'http://x').searchParams.get('status');
+    expect(status, label).toBe(value);
+    await expect(list(page).getByRole('button').first().locator('.work-status')).toHaveText(label);
+  }
+  await pickStatuses(page, ['运行中']);
+  await expect(list(page).getByRole('button')).toHaveText([/#286.*运行中$/, /#280.*运行中$/, /#304.*运行中$/]);
+  await pickStatuses(page, ['等你回答', '已暂停']);
+  await expect(list(page).getByRole('button')).toHaveText([/#301/, /#302/]);
+  expect(new URL(pageReads(requests).at(-1)!.slice(4), 'http://x').searchParams.get('status')).toBe('awaiting_answer,paused');
+});
+
+test('手机 390 宽打开状态筛选菜单不溢出且菜单可滚动', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mock(page, { displayStatuses: true });
+  await page.goto(url);
+  await statusButton(page).click();
+  const group = statusGroup(page);
+  await expect(group).toBeVisible();
+  await expect(statusButton(page)).toHaveAttribute('aria-expanded', 'true');
+  await noOverflow(page, '.work-workspace');
+  const popup = await group.boundingBox();
+  expect(popup!.x).toBeGreaterThanOrEqual(0);
+  expect(popup!.x + popup!.width).toBeLessThanOrEqual(390);
+  expect(popup!.y).toBeGreaterThanOrEqual(0);
+  expect(popup!.y + popup!.height).toBeLessThanOrEqual(844);
+  const scroll = await group.evaluate(element => ({ height: element.clientHeight, content: element.scrollHeight }));
+  expect(scroll.content).toBeGreaterThan(scroll.height);
+  await page.mouse.move(1, 1);
+  await page.screenshot({ path: testInfo.outputPath('client-phone-work-status-dropdown-390x844.png') });
 });
 
 test('工单行标题最多两行，超出以省略号收尾，完整标题在悬停提示中', async ({ page }, testInfo) => {
@@ -2303,7 +2391,7 @@ test('工单分页与状态筛选组合：每种选择各自翻页，换选择�
   const of = (status: string) => reads.filter(line => new URL(line.slice(4), 'http://x').searchParams.get('status') === status)
     .map(line => new URL(line.slice(4), 'http://x').searchParams.get('cursor'));
   expect(of('ready')).toEqual([null, 'p30', 'p60']);
-  expect(of('ready,running')).toEqual([null, 'p30', 'p60']);
+  expect(of('running,ready')).toEqual([null, 'p30', 'p60']);
   expect(of('all')).toEqual([null, null, 'p30', 'p60']);
 });
 
@@ -2884,6 +2972,7 @@ test('版本票在等维护者确认发版：「确认发版」只发一次确�
   const { preps } = await mock(page, { version: 'ok' });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#293/ }).click();
+  await expect(detail(page).locator('.work-status')).toHaveText('等确认发布');
   const box = detail(page).getByRole('group', { name: '确认发版' });
   await expect(box).toContainText('版本 v2 在等维护者确认发版');
   await expect(detail(page).getByRole('group', { name: '待人回答' })).toHaveCount(0);
