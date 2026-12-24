@@ -120,6 +120,7 @@ test('ordinary mail to a busy interactive session stays pending and retries thro
   const sent = await user.send({ to: `agent:${id}@localhost`, text: 'later' });
   assert.equal(sent.state, 'pending');
   assert.deepEqual(prompts, ['hold']);
+  assert.deepEqual(station.directory.list(owner).map(member => member.state), ['running']);
   gate.resolve();
   await running;
   for (let i = 0; i < 50 && (await user.status(sent.id)).state !== 'delivered'; i++) await new Promise(resolve => setTimeout(resolve, 10));
