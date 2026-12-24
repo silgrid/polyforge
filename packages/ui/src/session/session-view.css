@@ -913,6 +913,10 @@
     max-width: max-content;
   }
 
+  .session-process-toggle:not(:only-child) .session-wake-label > span:first-child:not(:empty) {
+    min-width: 2.5em;
+  }
+
   .session-wake-now {
     flex: 0 1 auto;
     max-width: none;
