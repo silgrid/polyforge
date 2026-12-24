@@ -63,6 +63,7 @@ export async function sshServer(options: ServerOptions = {}) {
   const authorized = join(dir, 'root-ssh', 'authorized_keys');
   const execs: Exec[] = [];
   const connections = new Set<{ end(): void }>();
+  let logins = 0;
   const methods = options.methods ?? ['publickey', 'password'];
   const keys = options.hostKeys ?? [hostKey()];
   const server = new ssh2.Server({ hostKeys: keys }, (client: any) => {
@@ -83,6 +84,7 @@ export async function sshServer(options: ServerOptions = {}) {
       if (!ctx.signature) return ctx.accept();
       return ssh2.utils.parseKey(line).verify(ctx.blob, ctx.signature, ctx.hashAlgo) ? ctx.accept() : ctx.reject(methods);
     });
+    client.on('ready', () => { logins++; });
     client.on('ready', () => client.on('session', (acceptSession: () => any) => {
       acceptSession().on('exec', (accept: () => any, _reject: unknown, info: { command: string }) => {
         const stream = accept();
@@ -140,6 +142,8 @@ export async function sshServer(options: ServerOptions = {}) {
     target: { host: '127.0.0.1', port, user: 'root' },
     /** The SSH connections open now. */
     get open() { return connections.size; },
+    /** Every login the server has accepted. */
+    get logins() { return logins; },
     /** Ends every SSH connection, as a network drop would. */
     drop() { for (const connection of connections) connection.end(); },
     close() {
