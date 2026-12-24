@@ -1,15 +1,12 @@
 // carries: packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/notice-card.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { chooseTheme } from './theme-mist-fixture.ts';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 
 // A notice of background work that ended is a one-line card in the tool cards' look: what the work was (its call's
 // description), how it ended and how long it took, 「定位」 to its call's card; open, the whole command. Words no rule
-// reads stay one line until opened. PANEL_SHOTS=<dir> also takes its screenshots, light and dark.
+// reads stay one line until opened.
 
 const command = 'cd /workspace/scratch; umask 022; export PATH=$HOME/.local/bin:$PATH; bash tools/post-merge.sh pm-b8 apps/desktop > logs/pm.txt 2>&1; echo "pm=$?"';
 const key = '00000000-0000-4000-8000-000000000384';
@@ -76,19 +73,4 @@ test('a failed command says its exit code; words no rule reads stay one line unt
   await expect(raw.locator('.session-notice-body')).toHaveText(unknown);
   await expect(compaction.locator('.session-notice-title')).toHaveText('上下文：上下文已压缩');
   await expect(compaction.locator('.session-notice-toggle')).toBeDisabled();
-});
-
-test('notice card shots, light and dark', async ({ page }) => {
-  test.skip(!process.env.PANEL_SHOTS, 'PANEL_SHOTS names no directory');
-  const dir = process.env.PANEL_SHOTS!;
-  mkdirSync(dir, { recursive: true });
-  await show(page, [['n1', `Background task \`bq4wuq12r\` completed\ncommand: ${command} · duration 516.9s`],
-    ['n2', 'Background task `x1` failed\ncommand: npm run build · exit code 2 · duration 8.2s · log: /tmp/x1.log']]);
-  await thread(page).locator('.session-notice-row').first().locator('.session-notice-toggle').click();
-  for (const theme of ['light', 'dark'] as const) {
-    if (theme === 'dark') await chooseTheme(page, '深色');
-    await page.mouse.move(1, 1);
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: resolve(dir, `notice-${theme}.png`), animations: 'disabled', caret: 'hide' });
-  }
 });

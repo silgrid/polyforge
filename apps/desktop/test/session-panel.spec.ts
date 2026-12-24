@@ -468,19 +468,3 @@ test('步骤浮框在手机上占满屏，后面的页面点不到，按钮高 4
   await expect(flyout(page)).toHaveCount(0);
   await expect(step(page, '构建')).toBeFocused();
 });
-
-test('步骤浮框截图', async ({ page }) => {
-  test.skip(!process.env.CHECK_SHOTS, 'only with CHECK_SHOTS=<dir>');
-  for (const theme of ['mist', 'light', 'dark']) for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 800 });
-    await openFlyoutPage(page, `&back=1&theme=${theme}`);
-    await step(page, '构建').click();
-    await expect(flyout(page).getByText('会话 step-build-2')).toBeVisible();
-    await page.screenshot({ path: `${process.env.CHECK_SHOTS}/step-flyout-${width}-${theme}.png` });
-    await flyout(page).locator('summary', { hasText: '下次模型' }).click();
-    await page.screenshot({ path: `${process.env.CHECK_SHOTS}/step-flyout-settings-${width}-${theme}.png` });
-    await openFlyoutPage(page, `&theme=${theme}`);
-    await step(page, '同步').click();
-    await page.screenshot({ path: `${process.env.CHECK_SHOTS}/step-flyout-program-${width}-${theme}.png` });
-  }
-});

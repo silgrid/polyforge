@@ -26,12 +26,6 @@ export const actions = (page: Page, value: string) => message(page, value).getBy
 export const body = (page: Page, value: string) => message(page, value).locator('.session-message-body');
 export const buttons = (page: Page, value: string) => actions(page, value).getByRole('button');
 
-/** The phone app's bridge (playwright.config.ts phone-*): `android` or `ios` marks <html data-shell>. */
-export async function phoneApp(page: Page, platform: 'android' | 'ios') {
-  await page.addInitScript(value => Object.defineProperty(window, 'polyforgeClient', {
-    value: Object.freeze({ platform: value, version: '0.1.0-test', onBack() { return () => {}; } }) }), platform);
-}
-
 async function signIn(page: Page) {
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();

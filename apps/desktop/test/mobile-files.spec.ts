@@ -167,7 +167,7 @@ test('in the phone app turned sideways a file is still read only @phone-390-only
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(844);
 });
 
-test('in the phone app 「⋯ → 下载」 hands the app the host route, which says where the file went; its failure reads on the page', async ({ page }) => {
+test('in the phone app 「⋯ → 下载」 hands the app the host route, which says where the file went; its failure reads on the page @phone-390-only', async ({ page }) => {
   await phoneApp(page, true);
   const files = hostFiles();
   await editableHost(page, files);

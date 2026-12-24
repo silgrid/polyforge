@@ -545,33 +545,6 @@ test('a connection delete closed while it runs and refused after its card left s
   });
 });
 
-test('the Harness page in light and dark', async ({ page }, info) => {
-  await page.setViewportSize({ width: 1280, height: 860 });
-  for (const theme of ['light', 'dark'] as const) await withFixture(async ({ origin, gateway }) => {
-    const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
-    const form = auth.getByRole('group', { name: '添加连接', exact: true });
-    await page.goto(origin);
-    // The fixture has no preferences: the page's root carries the theme, as App's does.
-    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
-    await auth.getByRole('button', { name: '添加连接', exact: true }).click();
-    await form.getByLabel('显示名称').fill('团队网关');
-    await form.getByLabel('接口地址').fill(`${gateway}/v1`);
-    await form.getByLabel('API Key', { exact: true }).fill('fixture-pi-browser-secret');
-    await form.getByLabel('显示名称').scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath(`harness-add-connection-${theme}.png`) });
-    await form.getByLabel('显示名称').press('Enter');
-    await expect(form).toHaveCount(0);
-    const card = auth.getByRole('region', { name: '连接 团队网关' });
-    await harnessTab(page, '安装与登录');
-    await card.getByRole('button', { name: '团队网关' }).first().click();
-    await card.getByLabel('接口地址').fill(`${gateway}/v2`);
-    await card.scrollIntoViewIfNeeded();
-    await page.screenshot({ path: info.outputPath(`harness-connection-editing-${theme}.png`) });
-    await card.getByLabel('接口地址').press('Escape');
-    await expect(card.getByLabel('接口地址')).toHaveValue(`${gateway}/v1`);
-  });
-});
-
 test('a delete the host refuses while its confirmation is open: the reason stays in it, with the way to where the model is used', async ({ page }) => {
   await withFixture(async ({ origin, piDir }) => {
     const provider = 'polyforge-44444444-4444-4444-8444-444444444444';

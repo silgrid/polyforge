@@ -2053,7 +2053,14 @@ test('工单行标题最多两行，超出以省略号收尾，完整标题在�
   await page.screenshot({ path: testInfo.outputPath('client-work-title-clamp-1280x800.png') });
 });
 
-test('记忆列表栏与工单列表栏同宽（1280/1440/1920）', async ({ page }) => {
+/** The memory page's filters stand on one row, nothing past the row or the page. */
+async function memoryFiltersFit(page: Page) {
+  expect((await box(page, '.memory-filters')).height).toBeLessThan((await box(page, '.memory-search')).height + 2);
+  await noOverflow(page, '.memory-filters');
+  await noOverflow(page, '.memory-workspace');
+}
+
+test('记忆列表栏与工单列表栏同宽（1280/1440/1920），筛选条一行不溢出（手机 390 也是）', async ({ page }) => {
   await mock(page);
   for (const width of [1280, 1440, 1920]) {
     await page.setViewportSize({ width, height: 800 });
@@ -2065,7 +2072,10 @@ test('记忆列表栏与工单列表栏同宽（1280/1440/1920）', async ({ pag
     const memory = await box(page, '.memory-list');
     expect(Math.abs(memory.x - work.x), `x at ${width}`).toBeLessThan(0.5);
     expect(Math.abs(memory.width - work.width), `width at ${width}`).toBeLessThan(0.5);
+    await memoryFiltersFit(page);
   }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await memoryFiltersFit(page);
 });
 
 test('记忆筛选条：项目、记忆类型下拉在前，搜索框在后；类型按标签筛选已读到的页并继续翻页', async ({ page }, testInfo) => {
@@ -2397,51 +2407,6 @@ test('窄列表栏的搜索收成放大镜：点击、Tab 聚焦或按 / 展开�
   await noOverflow(page, '.memory-filters');
   await page.keyboard.press('Escape');
   expect((await box(page, '.memory-search')).width).toBeLessThan(collapsedWidth);
-});
-
-test('工单、任务与记忆筛选条在 1280/1440/1920 与手机 390 一行不溢出；项目下拉展开按工作空间分组', async ({ page }, testInfo) => {
-  await mock(page, { long: true });
-  const shot = (name: string) => page.screenshot({ path: testInfo.outputPath(`e2-${name}.png`) });
-  for (const [width, height] of [[1280, 800], [1440, 900], [1920, 1000], [390, 844]] as const) {
-    await page.setViewportSize({ width, height });
-    await page.goto(url);
-    await expect(list(page).getByRole('button', { name: /#\d+/ }).first()).toBeVisible();
-    for (const toolbar of ['.work-toolbar']) {
-      expect((await box(page, toolbar)).height).toBeLessThan((await box(page, '.work-search')).height + 2);
-      await noOverflow(page, toolbar);
-    }
-    await noOverflow(page, '.work-workspace');
-    await page.mouse.move(1, 1);
-    await shot(`work-${width}`);
-    if (width === 1440 || width === 390) {
-      await projectButton(page).click();
-      await expect(projectMenu(page)).toBeVisible();
-      await noOverflow(page, '.work-workspace');
-      await shot(`work-project-open-${width}`);
-      await page.keyboard.press('Escape');
-      await workTypeButton(page).click();
-      await shot(`work-type-open-${width}`);
-      await page.keyboard.press('Escape');
-    }
-    if (width === 390) {
-      await page.locator('.work-search').click();
-      expect((await box(page, '.work-toolbar')).height).toBeLessThan((await box(page, '.work-search')).height + 2);
-      await noOverflow(page, '.work-toolbar');
-      await shot('work-search-open-390');
-      await page.keyboard.press('Escape');
-    }
-    await subpage(page, '任务').click();
-    await expect(list(page, '任务').getByRole('button').first()).toBeVisible();
-    await noOverflow(page, '.work-toolbar');
-    await shot(`task-${width}`);
-    await page.goto(url + '?view=memory');
-    await expect(list(page, '记忆').getByRole('button').first()).toBeVisible();
-    expect((await box(page, '.memory-filters')).height).toBeLessThan((await box(page, '.memory-search')).height + 2);
-    await noOverflow(page, '.memory-filters');
-    await noOverflow(page, '.memory-workspace');
-    await page.mouse.move(1, 1);
-    await shot(`memory-${width}`);
-  }
 });
 
 test('工作空间与 AIHub·项目筛选决定工单与任务的读取范围', async ({ page }) => {

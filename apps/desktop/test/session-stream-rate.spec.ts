@@ -1,16 +1,11 @@
 // carries: packages/ui/src/session/stream-token-rate.ts, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/kit/SessionIcon.tsx, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
 // While a reply streams, its turn's head shows the reply's estimated output tokens and, after half a second, its tokens
 // per second, in one of four colours; both go when the reply ends (pi-web MessageView.tsx:740-825). The page's clock is
-// held, so each 300 ms tick runs when the test says and the rate is exact. TPS_SHOTS=<dir> also photographs the head in
-// each theme and rate colour.
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
+// held, so each 300 ms tick runs when the test says and the rate is exact.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { openLookSession, scrollThread } from './session-look-fixture.ts';
 import { pickTheme, settingsDialog } from './theme-mist-fixture.ts';
 
-const shots = process.env.TPS_SHOTS;
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const streamingRow = (page: Page) => thread(page).locator('article[data-streaming]');
 const head = (page: Page) => thread(page).locator('.session-turn-head').last();
@@ -280,59 +275,4 @@ test('the four rate colours tell apart at a glance and read clearly in each them
       }
     }
   }
-});
-
-test.describe('stream rate shots', () => {
-  test.skip(!shots, 'TPS_SHOTS names the screenshot directory');
-
-  test('three themes, four rate colours', async ({ page, request }) => {
-  test.setTimeout(120_000);
-    await page.setViewportSize({ width: 1100, height: 740 });
-    await page.clock.install();
-    await openLookSession(page, request);
-    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
-    await page.getByLabel('消息', { exact: true }).fill('再核对一下 R/vm 有没有被改动。');
-    await page.getByLabel('消息', { exact: true }).press('Enter');
-    await expect(streamingRow(page)).toContainText('流式');
-    await page.clock.runFor(300);
-    // About 109 tokens over the first 0.9 s: fast, then good, fair and slow as the steps below wait.
-    await delta(request, 'seed-pi', '，已读完 Caddyfile 模板，正在核对 R/vm 的改动：vm/ 下没有未提交的修改，'.repeat(4));
-    await page.clock.runFor(900);
-    await expect(tps(page)).toBeVisible();
-    mkdirSync(shots!, { recursive: true });
-    const shoot = async (name: string) => {
-      await scrollThread(page, 'bottom');
-      await page.mouse.move(1, 1);
-      await page.screenshot({ path: resolve(shots!, `${name}.png`), animations: 'disabled', caret: 'hide' });
-    };
-    const crop = (name: string) => head(page).screenshot({ path: resolve(shots!, `${name}.png`), animations: 'disabled' });
-    const themes = [['light', () => page.emulateMedia({ colorScheme: 'light' })], ['dark', () => page.emulateMedia({ colorScheme: 'dark' })],
-      ['mist', async () => {
-        await page.emulateMedia({ colorScheme: 'light' });
-        await pickTheme(page, '雾青');
-        await settingsDialog(page).press('Escape');
-        await expect(settingsDialog(page)).toHaveCount(0);
-      }]] as const;
-    // The rate falls as nothing more streams; each theme photographs the same four steps.
-    const tiers = [['fast', 0], ['good', 1_500], ['fair', 3_000], ['slow', 6_000]] as const;
-    for (const [theme, apply] of themes) {
-      await apply();
-      await shoot(`tps-${theme}`);
-      for (const [tier, wait] of tiers) {
-        await page.clock.runFor(wait);
-        await expect(tps(page)).toHaveAttribute('data-tier', tier);
-        await crop(`tps-${theme}-${tier}`);
-      }
-      // The next reply of the turn, about 99 tokens: its rate starts fast again.
-      const text = (await streamingRow(page).textContent()) ?? '';
-      await emit(request, 'seed-pi', { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text }] } });
-      await emit(request, 'seed-pi', { type: 'message_start', message: { role: 'assistant', content: [{ type: 'text', text: '好的，' }],
-        timestamp: Date.now() } });
-      await expect(streamingRow(page)).toHaveText('好的，');
-      await page.clock.runFor(300);
-      await delta(request, 'seed-pi', '正在核对 R/vm 的改动，vm/ 下没有未提交的修改。'.repeat(5));
-      await page.clock.runFor(900);
-    }
-    await release(request, 'seed-pi');
-  });
 });

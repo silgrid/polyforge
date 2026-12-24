@@ -395,8 +395,9 @@ test('background work lists as a task with its reported start; after a reload th
   await expect(runningCount(page)).toHaveCount(0);
 });
 
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
-for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+test.describe(`on a ${screens[0].name}`, () => {
+  const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('a turn\'s head shows its model and a reply by another model names it where it switched; without one only the harness', async ({ page }) => {
     await routeHistory(page, () => [

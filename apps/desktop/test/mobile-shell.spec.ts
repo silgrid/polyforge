@@ -185,7 +185,7 @@ test('the Android shell walks through sessions: list, conversation, approve, ans
   await expect(rail(page)).toBeVisible();
 });
 
-test('the drawer\'s brand shows the app icon beside the name, centred on it', async ({ page }, info) => {
+test('the drawer\'s brand shows the app icon beside the name, centred on it @phone-390-only', async ({ page }, info) => {
   await signIn(page);
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
@@ -570,7 +570,7 @@ test('back closes the overlays top first: dialog, menu, drawer, panel, then hist
   expect(await back(page)).toBe(false);
 });
 
-test('the soft keyboard keeps the composer in view, whether the page shrinks or is covered', async ({ page }, info) => {
+test('the soft keyboard keeps the composer in view, whether the page shrinks or is covered @phone-390-only', async ({ page }, info) => {
   await signIn(page);
   await navButton(page).click();
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();

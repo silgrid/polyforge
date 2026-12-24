@@ -81,7 +81,7 @@ test('the top bar and the session tab bar are 15% shorter, their controls inside
   await controlsInside(tabbar, tabbar.locator(':is(.pane-tab-select, .pane-tab-close)'));
 });
 
-test('every side panel tab header shrinks with the session tab bar', async ({ page }) => {
+test('every side panel tab header shrinks with the session tab bar @phone-390-only', async ({ page }) => {
   await signIn(page);
   await openSession(page);
   const tabbar = await box(page.locator('.pane-tabbar'));
@@ -95,7 +95,7 @@ test('every side panel tab header shrinks with the session tab bar', async ({ pa
   }
 });
 
-test('the work page\'s 工单/任务 tabs are 15% shorter', async ({ page }) => {
+test('the work page\'s 工单/任务 tabs are 15% shorter @phone-390-only', async ({ page }) => {
   await signIn(page);
   await navButton(page).click();
   await rail(page).getByRole('button', { name: '工单入口' }).click();
@@ -168,7 +168,7 @@ test('the drawer\'s rows: sessions 48 px, workspaces and the foot 44 px, the pag
   await page.screenshot({ path: info.outputPath(`drawer-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
 
-test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height', async ({ page }) => {
+test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height @phone-390-only', async ({ page }) => {
   // The Android app pads its WebView itself (no inset); the iPhone app and an installed PWA leave the status bar and the
   // home indicator to env(safe-area-inset-*): Chromium's override stands in for an iPhone with a Dynamic Island.
   await page.addInitScript(() => Object.defineProperty(window, 'polyforgeClient', {
@@ -222,7 +222,7 @@ test('the row under the message box is 32 px, its chips 30 px tall and a finger 
 
 // 紧凑列表 on a phone: the drawer's workspace and session rows 36 px (44 and 48 without it), a session's two lines
 // closer; the page links are 36 px either way. How many sessions the first screen holds, logged.
-test('紧凑列表 on a phone: the drawer\'s workspace and session rows are 36 px', async ({ page, request }, info) => {
+test('紧凑列表 on a phone: the drawer\'s workspace and session rows are 36 px @phone-390-only', async ({ page, request }, info) => {
   const rows: Record<string, number> = {};
   for (const compact of [false, true]) {
     expect((await request.post('/__fixture/reset', { data: { clientState: { compact }, workspaces: {

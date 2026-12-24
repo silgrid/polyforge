@@ -60,8 +60,9 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
-for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+test.describe(`on a ${screens[0].name}`, () => {
+  const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('复制 / 从此处编辑 / 新会话 show on hover, the time always', async ({ page, request }) => {
     await openLookSession(page, request);

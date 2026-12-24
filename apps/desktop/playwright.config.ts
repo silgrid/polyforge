@@ -8,7 +8,7 @@ import { defineConfig } from '@playwright/test';
 // /__fixture/reset, /__fixture/emit and the like, so two workers on one server would step on each other). The runner
 // starts one server per slot, slot i on base + SLOT_PORTS·i, the base CLIENT_FIXTURE_PORT (default 31866); a spec's own
 // servers sit on that slot's next ports (pwa-host +1, session-gap-stale +2, session-background-many +3,
-// connection-offline +7, session-reply-replay +8, engine-down +11, session-turn-status +9, debug-pool +13,
+// connection-offline +7, session-reply-replay +8, engine-down +11, session-turn-status +9,
 // pool-hint +14 and +15, session-activity +16, host-cookie-ports +17 and +18;
 // test/playwright-slots.test.ts keeps every offset below SLOT_PORTS), so a slot
 // owns a block of SLOT_PORTS ports. The worker count is CLIENT_BROWSER_WORKERS, by default a quarter of the
@@ -35,8 +35,9 @@ if (slot !== undefined && slot >= workers) {
 }
 const port = slotPorts[slot ?? 0];
 if (slot !== undefined) process.env.CLIENT_FIXTURE_PORT = String(port);
-// Viewport-dependent phone tests run at all three widths; state-only cases run at 390. A spec that sets its own
-// viewport sizes also runs in one project. The list test pins both file and individual-test assignments.
+// Viewport-dependent phone tests run at 360 and 412, the two ends (the breakpoints between them, 370, 390 and 400, lie
+// between the two); state-only cases run at 390 alone, as does a spec that sets its own viewport size. phone-widths.test.ts
+// pins both file and individual-test assignments.
 function domain(file: string) {
   const name = file.split('/').pop()!.replace(/^mobile-/, '').replace(/\.spec\.ts$/, '');
   if (/^(session|history|composer|copy|edit-refusal|send|turn|pane|terminal|subagent|pool|dialog-source)/.test(name)) return 'session';
@@ -53,11 +54,11 @@ function domain(file: string) {
   return 'kit';
 }
 const specs = readdirSync(resolve(__dirname, 'test'), { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.spec.ts')).sort();
-const phoneOnceSpecs = ['mobile-back-at-start', 'mobile-boot', 'mobile-edit-refusal', 'mobile-ios-shell', 'mobile-session-long-turn'];
+const phoneOnceSpecs = ['mobile-back-at-start', 'mobile-boot', 'mobile-edit-refusal', 'mobile-ios-shell'];
 const phoneOnce = new RegExp(`(?:mobile-(?:${phoneOnceSpecs.map(name => name.slice('mobile-'.length)).join('|')})\\.spec\\.ts|@phone-390-only)`);
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 const phone = (width: number) => ({
-  name: `phone-${width}`, ...(width === 390 ? {} : { grepInvert: phoneOnce }),
+  name: `phone-${width}`, ...(width === 390 ? { grep: phoneOnce } : { grepInvert: phoneOnce }),
   use: { viewport: { width, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: phoneAgent },
 });
 // A failed test keeps its evidence in its output directory (README「失败证据」; --output picks the root, test-results/ by

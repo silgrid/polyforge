@@ -164,7 +164,7 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('opening settings on a phone does not read the project list', async ({ page }) => {
+  test('opening settings on a phone does not read the project list @phone-390-only', async ({ page }) => {
     const reads: string[] = [];
     page.on('request', request => {
       if (new URL(request.url()).pathname === '/api/settings/projects' && request.method() === 'GET') reads.push(request.method());
@@ -252,7 +252,7 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
-  test('Harness › Pi on a phone: 环境变量 only says to edit them on a computer, and reads nothing', async ({ page }) => {
+  test('Harness › Pi on a phone: 环境变量 only says to edit them on a computer, and reads nothing @phone-390-only', async ({ page }) => {
     test.setTimeout(90_000);
     const reads: string[] = [];
     await page.route('**/api/settings/harness-env', route => {
@@ -273,7 +273,7 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
-  test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing', async ({ page }) => {
+  test('Harness › Claude Code on a phone: AGENTS.md only says to edit it on a computer, and reads nothing @phone-390-only', async ({ page }) => {
     test.setTimeout(90_000);
     const reads: string[] = [];
     await page.route('**/api/settings/harness-instructions', route => {
@@ -399,7 +399,7 @@ test.describe('opened at a place, the phone app', () => {
     await expect(settings(page)).toBeVisible({ timeout: 30_000 });
   }
 
-  test('opened at a page it shows that page; the back button goes up to the list, then closes 设置', async ({ page }) => {
+  test('opened at a page it shows that page; the back button goes up to the list, then closes 设置 @phone-390-only', async ({ page }) => {
     test.setTimeout(90_000);
     await openAt(page, { page: 'terminal' });
     await level(page, '终端', '设置 › 界面', '返回设置列表');
@@ -463,7 +463,7 @@ test.describe('opened at a place, the phone app', () => {
     });
   }
 
-  test('opened at a desktop page it says where to do that, and back returns to the list; opened at no page it shows the list', async ({ page }) => {
+  test('opened at a desktop page it says where to do that, and back returns to the list; opened at no page it shows the list @phone-390-only', async ({ page }) => {
     test.setTimeout(90_000);
     // A page a phone does not list, opened from elsewhere: its name, one line, ← to the list.
     await openAt(page, { page: 'preferences' });

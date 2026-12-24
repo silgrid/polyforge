@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import { subagentWaiting } from './session-quiet.ts';
 
 // A sub-agent that ended its turn to wait on background commands of its own stays in the running list, waiting, and its
-// panel lists what it waits on (mobile-session-quiet.spec.ts on a phone).
+// panel lists what it waits on.
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
