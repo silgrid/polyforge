@@ -66,8 +66,8 @@ function fixtureServer(requests: Wire[]) {
     if (!toolsOf(request).includes('Agent')) return say(`child on ${request.model} with ${toolsOf(request).sort().join(',')}`);
     if (last?.role === 'tool') return say(`tool said: ${textOf(last).slice(0, 600)}`);
     const prompt = textOf(messages.findLast(message => message.role === 'user'));
-    if (prompt === 'sa3 type') return call('Agent', { description: 'review', prompt: 'child type', subagent_type: 'reviewer' });
-    if (prompt === 'sa3 unknown') return call('Agent', { description: 'x', prompt: 'child type', subagent_type: 'nobody' });
+    if (prompt === 'sa3 type') return call('Agent', { description: 'review', prompt: 'child type', subagent_type: 'reviewer', run_in_background: false });
+    if (prompt === 'sa3 unknown') return call('Agent', { description: 'x', prompt: 'child type', subagent_type: 'nobody', run_in_background: false });
     return say('hello');
   });
 }

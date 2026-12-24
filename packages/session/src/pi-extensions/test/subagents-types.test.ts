@@ -56,7 +56,9 @@ async function setup(t: Context, registry?: { find?(provider: string, id: string
   });
   await fake.emit('session_start', ctx);
   let calls = 0;
-  const call = (params: Record<string, unknown>) => fake.tools.get('Agent')!.execute(`tool-${++calls}`, params, undefined, undefined, ctx);
+  // In the foreground unless the test asks for the background.
+  const call = (params: Record<string, unknown>) =>
+    fake.tools.get('Agent')!.execute(`tool-${++calls}`, { run_in_background: false, ...params }, undefined, undefined, ctx);
   const argvOf = (agentId: string) => JSON.parse(readFileSync(join(root, 'subagents', 'session-1', agentId, 'argv.json'), 'utf8')) as string[];
   const startsOf = (agentId: string) => readFileSync(join(root, 'subagents', 'session-1', agentId, 'argv.log'), 'utf8').trim().split('\n')
     .map(line => JSON.parse(line) as string[]);
