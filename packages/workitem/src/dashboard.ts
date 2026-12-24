@@ -38,8 +38,7 @@ type DashboardInput = {
 //
 // What runs where — a row's step, round, harness, model and its rate-limit backoff
 // — is AIHub's live view (`pf fleet live`, every reporting host's heartbeat summary), one read every 10 s at most shared
-// by every route, and GET /api/dashboard/live hands it to the page whole. An AIHub that predates the view leaves those
-// parts empty (`live: 'unsupported'`); nothing else is read in their place.
+// by every route, and GET /api/dashboard/live hands it to the page whole.
 
 const pageSize = 25;
 /** pf queue's largest --limit: a count reads at most this many work items of one status. */
@@ -79,7 +78,6 @@ const text = {
   stopped: '内置 AIHub 未运行。',
   keyRejected: 'AIHub 拒绝了此主机保存的密钥。',
   unsupported: '此 AIHub 版本过旧，不支持大盘，请联系 AIHub 管理员升级。',
-  mineUnsupported: '此 AIHub 版本过旧，不支持「只看我的」，请切换到运维视角，或联系 AIHub 管理员升级。',
   unreadable: '无法读取此 AIHub 的工单。',
   itemMissing: '未找到此工单，或此 AIHub 的密钥无权读取它。',
   itemUnavailable: '无法读取此工单。',
@@ -100,8 +98,6 @@ type Listed = { rows: Row[]; next: string };
 /** One `pf queue` read; `mine`: AIHub's own filter by the key's user (`--mine any`, lens=mine). */
 type ListQuery = { status: DashboardStatus | ''; project: string; bundle: string; summary: boolean; limit: number; after: string; mine: boolean };
 type LocalJob = { id: string; slug: string; project: string };
-/** AIHub's live view, or `unsupported`: an AIHub before it (`/fleet/live` answers CORE-404). */
-type LiveView = { unsupported: true; live?: undefined } | { unsupported?: undefined; live: api.FleetLive };
 /** The live view by work item and machine; `versions`: the machines' versions, when the key may read the machine list. */
 type LiveIndex = { jobs: Map<string, DashboardLiveJob>; machines: Set<string>; versions?: Map<string, string> };
 type Verify = () => void;
@@ -212,10 +208,10 @@ function liveOf(live: api.FleetLive): { machines: DashboardLiveMachine[]; jobs: 
   return { machines, jobs };
 }
 
-/** The live view by work item and by machine (undefined: none to show — the read failed or the AIHub predates it). */
-function liveIndex(view: Read<LiveView> | undefined, versions?: Map<string, string>): LiveIndex | undefined {
-  if (!view?.value?.live) return;
-  const { machines, jobs } = liveOf(view.value.live);
+/** The live view by work item and by machine (undefined: the read failed). */
+function liveIndex(view: Read<api.FleetLive> | undefined, versions?: Map<string, string>): LiveIndex | undefined {
+  if (!view?.value) return;
+  const { machines, jobs } = liveOf(view.value);
   return { jobs: new Map(jobs.map(job => [job.wi, job])), machines: new Set(machines.map(machine => machine.id)), ...(versions ? { versions } : {}) };
 }
 
@@ -260,26 +256,22 @@ function gapOf(failures: readonly ReadFailure[]): DashboardGap {
   return { unavailable: `无法读取${parts.join('、')}。`, ...failureReport(failures, '大盘有部分内容读取失败：', 'dashboard') };
 }
 
-/** pf's refusal of a `--mine` read whose answer does not echo it: an AIHub before dev.31 (it ignores `mine=`). */
-const mineIgnored = (failure: ReadFailure) => failure.op === 'queue' && !failure.refusal?.code && Boolean(failure.refusal?.detail.startsWith('queue --mine:'));
-
 /**
  * Why nothing could be read, when one of the failures says so of the whole AIHub: a refused key (any *-401) or an
- * AIHub that predates the summary list, whoami or the `mine` filter (只看我的). With `whole`, any failure is an issue
- * (`unavailable` otherwise).
+ * AIHub that predates the summary list. With `whole`, any failure is an issue (`unavailable` otherwise).
  */
 function issueOf(failures: readonly ReadFailure[], whole: boolean): DashboardIssue | undefined {
   if (!failures.length) return;
   const rejected = failures.find(failure => /^[A-Z]+-401$/.test(failure.refusal?.code ?? ''));
-  const old = failures.find(failure => (failure.op === 'whoami' && failure.refusal?.code === 'HTTP-404') ||
-    (failure.op === 'queue' && failure.refusal?.code === 'CORE-404' && failure.refusal.detail.startsWith('queue --summary:')) || mineIgnored(failure));
+  const old = failures.find(failure =>
+    failure.op === 'queue' && failure.refusal?.code === 'CORE-404' && failure.refusal.detail.startsWith('queue --summary:'));
   if (!rejected && !old && !whole) return;
   const { reason, detail } = failureReport(failures, '大盘读取失败：', 'dashboard');
   const named = rejected ?? old ?? failures.find(failure => failure.refusal?.code);
   const code = named?.refusal?.code;
   return {
-    reason: rejected ? 'keyRejected' : old ? (mineIgnored(old) ? 'mineUnsupported' : 'unsupported') : 'unavailable',
-    error: rejected ? text.keyRejected : old ? (mineIgnored(old) ? text.mineUnsupported : text.unsupported)
+    reason: rejected ? 'keyRejected' : old ? 'unsupported' : 'unavailable',
+    error: rejected ? text.keyRejected : old ? text.unsupported
       : `${text.unreadable}${reason ? `（${reason.replace(/。$/, '')}）` : ''}`,
     ...(code ? { code } : {}), ...(detail ? { detail } : {}),
   };
@@ -389,16 +381,12 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     return { value: jobs };
   });
 
-  /** AIHub's live view of the fleet (`pf fleet live`): with lens=mine its own filter (mine=any); `unsupported` before it. */
+  /** AIHub's live view of the fleet (`pf fleet live`): with lens=mine its own filter (mine=any). */
   const liveRead = (profile: string, project: string, lens: DashboardLens, machine = '') =>
-    shared(['fleet live', profile, project, lens, machine], keptMs, async (): Promise<Read<LiveView>> => {
+    shared(['fleet live', profile, project, lens, machine], keptMs, async (): Promise<Read<api.FleetLive>> => {
       const result = await source.live(at(profile), { project, mine: lens === 'mine' ? 'any' : '', machine });
-      if (result instanceof PfRefusal) {
-        // an AIHub before the live view: its parts stay empty, nothing is read in their place
-        if (result.code === 'CORE-404' && result.detail.startsWith('fleet live:')) return { value: { unsupported: true } };
-        return { failure: readFailure('机群实时数据', '读取机群实时数据', 'fleet live', at(profile), readTimeoutMs, result, '机群实时数据') };
-      }
-      return { value: { live: result } };
+      return result instanceof PfRefusal
+        ? { failure: readFailure('机群实时数据', '读取机群实时数据', 'fleet live', at(profile), readTimeoutMs, result, '机群实时数据') } : { value: result };
     });
 
   /** The AIHub's machines (`pf machines list`, an admin's read); `forbidden` when the key may not read them (AUTH-403). */
@@ -492,7 +480,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       ready: sized('ready'),
       throttled: liveJobs ? liveJobs.filter(job => job.throttled).length : null, capped };
     // an admin's unscoped key: the slots of the machines reporting fresh summaries, and what stale ones still hold
-    const liveMachines = live.value?.live?.admin_view ? liveOf(live.value.live).machines : undefined;
+    const liveMachines = live.value?.admin_view ? liveOf(live.value).machines : undefined;
     const slots = liveMachines ? liveMachines.reduce((sum, machine) => machine.stale
       ? { ...sum, staleJobs: sum.staleJobs + (liveJobs ?? []).filter(job => job.machine === machine.id).length }
       : { ...sum, busy: sum.busy + (machine.slots?.busy ?? 0), max: sum.max + (machine.slots?.max ?? 0) }, { busy: 0, max: 0, staleJobs: 0 }) : undefined;
@@ -532,7 +520,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
       a.status !== b.status ? (a.status === 'active' ? -1 : 1) : a.name.localeCompare(b.name));
     return {
       profile, lens, readAt, ...(me ? { me } : {}), ...(projects ? { projects } : {}), counts, ...(slots ? { slots } : {}),
-      ...(live.value?.unsupported ? { live: 'unsupported' as const } : {}), ...(lens === 'ops' && queueWait ? { queueWait } : {}),
+      ...(lens === 'ops' && queueWait ? { queueWait } : {}),
       ...(stale ? { stale } : {}), byProject, attention: attention.slice(0, attentionShown), attentionTotal: attention.length,
       ...(recent ? { recent } : {}), ...gapOf(failures),
     };
@@ -601,8 +589,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const failures = [wide.failure, local.failure, live.failure].flatMap(failure => failure ? [failure] : []);
     if (!wide.value) return { ...base, issue: issueOf(failures, true) };
     const items = wide.value.rows.map(withJobs(new Map(local.value?.map(job => [job.id, job])), liveIndex(live, versions)));
-    return { ...base, items, ...(wide.value.next ? { capped: true as const } : {}), ...(live.value?.unsupported ? { live: 'unsupported' as const } : {}),
-      ...gapOf(failures) };
+    return { ...base, items, ...(wide.value.next ? { capped: true as const } : {}), ...gapOf(failures) };
   }
 
   async function item(target: Target, wi: string, verify: Verify): Promise<DashboardItem> {
@@ -690,7 +677,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
         liveRead(profile, '', 'ops')]);
       verify();
       const slugs = new Map([...running.value?.rows ?? [], ...paused.value?.rows ?? []].map(row => [row.id, row.slug]));
-      const reported = new Map(live.value?.live ? liveOf(live.value.live).machines.flatMap(machine =>
+      const reported = new Map(live.value ? liveOf(live.value).machines.flatMap(machine =>
         machine.slots ? [[machine.id, { slots: machine.slots, drain: machine.drain ?? '' }] as const] : []) : []);
       const rows = (listed.value.machines as unknown[]).flatMap((value): DashboardMachine[] => {
         const machine = record(value);
@@ -709,7 +696,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
           stale: machine.stale === true, items, ...(reported.has(id) ? { live: reported.get(id)! } : {}) }];
       });
       const staleAfter = count(listed.value.stale_after_seconds) ?? 0;
-      return { ...base, admin: true, machines: rows, staleAfter, ...(live.value?.unsupported ? { live: 'unsupported' as const } : {}),
+      return { ...base, admin: true, machines: rows, staleAfter,
         ...gapOf([...failures, ...[running.failure, paused.failure, live.failure].flatMap(f => f ? [f] : [])]) };
     }
     if (listed?.failure && listed.failure.refusal?.code !== 'AUTH-403') failures.push(listed.failure);
@@ -734,8 +721,7 @@ export function createDashboardService({ source, cwd, scope, builtin, now = Date
     const read = await liveRead(target.profile, q.project, q.lens, q.machine);
     verify();
     if (read.failure) return { ...base, issue: issueOf([read.failure], true) };
-    if (read.value.unsupported) return { ...base, unsupported: true };
-    const live = read.value.live;
+    const live = read.value;
     return { ...base, asOf: live.as_of, admin: live.admin_view === true, staleAfter: count(live.stale_after_seconds) ?? 0, ...liveOf(live) };
   }
 

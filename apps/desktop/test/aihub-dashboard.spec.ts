@@ -468,14 +468,8 @@ test('whole-read states: a refused key, an old AIHub, a failed read with 复制�
   await dash(page).getByRole('button', { name: '刷新' }).click();
   await expect(dash(page).getByText('此 AIHub 版本过旧，不支持大盘。请联系 AIHub 管理员升级。')).toBeVisible();
   await expect(dash(page).getByRole('button', { name: /^去设置/ })).toHaveCount(0);
-  // 只看我的 on an AIHub before the mine filter: its own sentence and the way back to 运维视角
-  state.issue = { reason: 'mineUnsupported', error: 'old mine' };
-  await dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '只看我的' }).click();
-  await expect(dash(page).getByText('此 AIHub 版本过旧，不支持「只看我的」。请切换到运维视角，或联系 AIHub 管理员升级。')).toBeVisible();
-  await expect(dash(page).getByRole('button', { name: /^去设置/ })).toHaveCount(0);
   state.issue = undefined;
-  await dash(page).getByRole('button', { name: '切换到运维视角' }).click();
-  await expect(dash(page).getByRole('group', { name: '视角' }).getByRole('button', { name: '运维视角' })).toHaveAttribute('aria-pressed', 'true');
+  await dash(page).getByRole('button', { name: '刷新' }).click();
   await expect(metric(page, '运行中').locator('.dash-metric-value')).toHaveText('112');
   state.issue = { reason: 'unavailable', error: 'default：pf 返回 CORE-503：hub busy', detail: 'queue --readable --summary --status running' };
   await dash(page).getByRole('button', { name: '刷新' }).click();
@@ -588,19 +582,6 @@ test('dev.31 模型与 harness · 现在在跑: per model, its running and rate-
   await expect(tab(page, '执行')).toHaveAttribute('aria-current', 'page');
   await expect(dash(page).getByRole('combobox', { name: '模型' })).toHaveValue('Claude Code · claude-opus-5-5');
   await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: 'Claude Code · claude-opus-5-5' })).toHaveCount(0);
-});
-
-test('dev.31 an AIHub before the live view: running\'s step and model columns read — and say why, its numbers too; nothing made up', async ({ page }) => {
-  await openDashboard(page, dashState({ oldHub: true }));
-  await expect(metric(page, '限流中').locator('.dash-metric-value')).toHaveText('—');
-  await expect(metric(page, '限流中')).toContainText('此 AIHub 版本不提供');
-  await expect(metric(page, '运行中')).toContainText('槽位此 AIHub 版本不提供');
-  await tab(page, '执行').click();
-  await expect(dash(page).locator('.dash-banner')).toContainText('此 AIHub 版本不提供实时数据');
-  await expect(list(page).locator('td[data-label="harness · 模型"]').filter({ hasNotText: /^—$/ })).toHaveCount(0);
-  await expect(list(page).locator('td[data-label="步骤"]').first()).toContainText('此 AIHub 版本不提供实时数据');
-  await tab(page, '模型与 harness').click();
-  await expect(dash(page).getByRole('region', { name: '现在在跑' })).toContainText('此 AIHub 版本不提供实时数据');
 });
 
 // Owner 2026-12-24: the title was squeezed to one character a line. With long titles, machine and step names it keeps a

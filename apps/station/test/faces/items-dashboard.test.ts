@@ -1,7 +1,7 @@
 // carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/station/src/assemble.ts packages/hub/src/verbs/fleet/ops.ts
 // The AIHub 大盘's host routes (design v2 §13/§15) on the in-process station (test/station-fake.ts) and a fake AIHub
 // that pages its work items the way AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary rows
-// without the full row's body; `mine=` filters by the key's user and is echoed, an `oldHub` ignores it.
+// without the full row's body; `mine=` filters by the key's user and is echoed.
 // The assertions read the AIHub requests the station's pf made.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
@@ -43,8 +43,6 @@ type World = {
   me: Item; projects: Item[]; items: Item[]; machines?: Item[]; jobs?: Item[]; watch?: Record<string, Item>;
   /** an AIHub request's answer replaced: `me`, `projects`, `project`, `item`, `machines`, `list:<status>`, `summary:<status>` */
   faults?: Record<string, FakeReply>;
-  /** an older AIHub: it ignores `mine=` and echoes nothing, and has no live view (`/fleet/live`) */
-  oldHub?: true;
   /** AIHub's live view: the reporting machines, each with its live summary's jobs (`project`, `slug` as AIHub adds them) */
   fleet?: Item[];
 };
@@ -73,7 +71,7 @@ async function fixture(t: TestContext, world: World,
     if (faulted) return faulted;
     const after = q.get('after');
     const from = after ? Buffer.from(after, 'base64url').toString('utf8').split('|') : undefined;
-    const mine = world.oldHub ? null : q.get('mine');
+    const mine = q.get('mine');
     if (mine && !['any', 'reported', 'assigned', 'ran'].includes(mine)) return refuse('CORE-400', `invalid mine ${mine}`);
     const operated = new Set((world.machines ?? []).filter(machine => machine.operator_id === world.me.id).map(machine => machine.id));
     const owned = (item: Item) => !mine ||
@@ -93,7 +91,6 @@ async function fixture(t: TestContext, world: World,
   // the live view: an admin's unscoped key sees every machine with operator, slots and drain, anyone else only the
   // machines running a job and of each its id and age; mine and project as AIHub applies them
   s.hub('GET', '/api/v1/fleet/live', req => {
-    if (world.oldHub) return refuse('CORE-404', 'no such route');
     const faulted = fault('fleet');
     if (faulted) return faulted;
     const q = req.query;
@@ -234,27 +231,6 @@ test('只看我的 pages at the AIHub: 25 a page, its cursor passed through as i
   // a cursor of another shape is refused before any read
   assert.equal((await f.get('/api/dashboard/active?profile=public&lens=mine&status=paused&cursor=-bad')).status, 400);
   assert.deepEqual(f.hubCalls(), []);
-});
-
-test('an AIHub before dev.31 does not echo mine: 只看我的 says it is too old and shows nothing; 运维视角 still reads', async t => {
-  const f = await fixture(t, { me, projects: projects(), items: [wi('running', { reporter: 'usr_lin' }), wi('running'), wi('ready')], oldHub: true });
-  const overview = (await f.get('/api/dashboard?profile=public&lens=mine')).body;
-  assert.equal(overview.issue.reason, 'mineUnsupported');
-  assert.equal(overview.issue.error, '此 AIHub 版本过旧，不支持「只看我的」，请切换到运维视角，或联系 AIHub 管理员升级。');
-  assert.match(overview.issue.detail, /queue --mine: this AIHub does not filter the list by owner/);
-  assert.match(overview.issue.detail, /AIHub 版本过旧，不支持按我筛选，请升级 AIHub/);
-  assert.deepEqual(overview.counts, { running: null, paused: null, parked: null, ready: null,
-    throttled: null, capped: [] });
-  assert.equal(overview.attention.length, 0);
-  const page = (await f.get('/api/dashboard/active?profile=public&lens=mine&status=running')).body;
-  assert.equal(page.issue.reason, 'mineUnsupported');
-  assert.equal('items' in page, false);
-  const ops = (await f.get('/api/dashboard?profile=public&lens=ops')).body;
-  assert.equal(ops.issue, undefined);
-  // 运维视角 still reads; the live view's numbers are absent and say why (the AIHub has none)
-  assert.deepEqual(ops.counts, { running: 2, paused: 0, parked: 0, ready: 1, throttled: null, capped: [] });
-  assert.equal(ops.live, 'unsupported');
-  for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.equal(JSON.stringify([overview.issue.error, page.issue.error]).includes(word), false, word);
 });
 
 test('执行 asks AIHub for one page: status, bundle, after and limit=25, no project; the cursor goes through unchanged', async t => {
@@ -570,22 +546,8 @@ test('dev.31 执行 at running: every running work item at once with its live su
   assert.equal(f.s.seen.some(line => line.includes('/watch')), false);
 });
 
-test('dev.31 an AIHub before the live view: the live parts say unsupported and stay empty; nothing else is read for them', async t => {
-  const run = wi('running', { session_machine: 'm-a' });
-  const f = await fixture(t, { me: admin, projects: projects(), items: [run], machines: [{ id: 'm-a', runtime_version: '0.3.0-dev.31' }],
-    faults: { fleet: refuse('CORE-404', 'no such route') } });
-  const live = (await f.get('/api/dashboard/live?profile=public')).body;
-  assert.equal(live.unsupported, true);
-  assert.deepEqual([live.machines, live.jobs, 'issue' in live], [[], [], false]);
-  const overview = (await f.get('/api/dashboard?profile=public')).body;
-  assert.equal(overview.live, 'unsupported');
-  assert.deepEqual([overview.counts.throttled, 'slots' in overview, 'unavailable' in overview], [null, false, false]);
-  const page = (await f.get('/api/dashboard/active?profile=public&status=running')).body;
-  assert.equal(page.live, 'unsupported');
-  assert.deepEqual([page.items[0].slug, 'live' in page.items[0], 'unreported' in page.items[0]], [run.slug, false, false]);
-  assert.equal((await f.get('/api/dashboard/machines?profile=public')).body.live, 'unsupported');
-  // a fleet read that fails otherwise is a gap, not an issue: the rest reads
-  const failing = await fixture(t, { me, projects: projects(), items: [run], faults: { fleet: refuse('CORE-500', 'database is locked') } });
+test('a live view that cannot be read is a gap, not an issue: the rest reads', async t => {
+  const failing = await fixture(t, { me, projects: projects(), items: [wi('running')], faults: { fleet: refuse('CORE-500', 'database is locked') } });
   const gap = (await failing.get('/api/dashboard?profile=public')).body;
   assert.equal(gap.issue, undefined);
   assert.equal(gap.counts.running, 1);

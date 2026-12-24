@@ -105,16 +105,12 @@ function Recent({ rows, now, onItem }: { rows: Row[]; now: number; onItem: (row:
   </section>;
 }
 
-/** The words of a number the live view gives, when the AIHub has none (it predates the view). */
-const liveMissing = '此 AIHub 版本不提供';
-
 export function OverviewPage({ phone = false, overview, aihub, now, onActive, onItem }: Props) {
   const { counts, me, stale, queueWait, slots } = overview;
   const capped = (status: DashboardStatus) => counts.capped.includes(status);
   const admin = Boolean(me?.admin && !me.projectScope);
   const onMore = () => onActive('running');
-  const unsupported = overview.live === 'unsupported';
-  const throttled = <Metric label="限流中" value={countText(counts.throttled)} caption={unsupported ? liveMissing : '当前派发在等限流退避'}
+  const throttled = <Metric label="限流中" value={countText(counts.throttled)} caption="当前派发在等限流退避"
     tone={counts.throttled ? 'red' : undefined} to={counts.throttled ? () => onActive('running', { kind: 'throttled' }) : undefined} />;
   if (overview.lens === 'mine') {
     return <div className="dash-overview">
@@ -142,7 +138,7 @@ export function OverviewPage({ phone = false, overview, aihub, now, onActive, on
     <div className="dash-metrics">
       <Metric label="运行中" value={countText(counts.running, capped('running'))} caption={admin ? slots
         ? `已用 / 总槽位 ${slots.busy}/${slots.max}${slots.staleJobs ? ` · 失联机器另持有 ${slots.staleJobs} 张` : ''}`
-        : `运行中的工单${unsupported ? `；槽位${liveMissing}` : ''}` : '运行中（你可读的项目）· 槽位仅 AIHub 管理员可见'}
+        : '运行中的工单' : '运行中（你可读的项目）· 槽位仅 AIHub 管理员可见'}
         to={() => onActive('running')} />
       <Metric label="排队深度" value={countText(counts.ready, capped('ready'))} caption="可执行、等待认领" to={() => onActive('ready')} />
       <Metric label="排队已等待" value={queueWait ? `p50 ${formatDuration(queueWait.p50 * 1000, true)}` : '—'}

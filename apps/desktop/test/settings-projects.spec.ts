@@ -230,23 +230,9 @@ test('the last maintainer can be neither removed nor demoted, and AIHub\'s own r
   await expectRole(roleSelect(page, '张三'), '维护者');
 });
 
-test('an old AIHub says it cannot manage projects; a non-serving one says it is not running', async ({ page }) => {
-  await openProjects(page, { cells: [
-    { profile: 'legacy', state: 'serving', server: 'https://old.example.test', me: 'usr_root', old: true, projects: [
-      { name: 'polyforge', members: [['usr_me', 'maintainer']] }] },
-    { profile: 'stopped', state: 'invalid', me: 'usr_me', projects: [] },
-  ] });
-  await expect(group(page).getByRole('status')).toContainText('AIHub 版本过旧，不支持项目管理。');
-  await expect(group(page).getByRole('button', { name: '新建项目', exact: true })).toBeDisabled();
-  await showGroup(page, 'stopped');
+test('an AIHub that is not serving says it is not running', async ({ page }) => {
+  await openProjects(page, { cells: [{ profile: 'stopped', state: 'invalid', me: 'usr_me', projects: [] }] });
   await expect(group(page).getByRole('status')).toContainText('此 AIHub 当前未运行，无法读取项目。');
-  // The old AIHub's admin still reads its projects, read-only and by user id.
-  await pickProject(page, 'polyforge', 'legacy');
-  await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
-  await expect(detail(page).locator('.pf-project-readonly')).toHaveCount(0);
-  await showMembers(page);
-  await expect(memberList(page).getByRole('combobox')).toHaveCount(0);
-  await expect(member(page, 'usr_me')).toContainText('usr_me类型未知');
 });
 
 test('lists a project\'s repos; a maintainer adds one in place, re-points it and deletes one after a confirmation', async ({ page }) => {

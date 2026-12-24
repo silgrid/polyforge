@@ -59,17 +59,15 @@ const registryRows = (...rows: [string, string][]) => rows.map(([profile, state]
 
 test('lists each Cell\'s projects with my role, member count and rights; pf reads each serving Cell through its own AIHub', async t => {
   const f = await fixture(t, {
-    cells: registryRows(['public', 'serving'], ['team', 'degraded'], ['broken', 'invalid'], ['legacy', 'serving'], ['legacy-admin', 'serving']),
+    cells: registryRows(['public', 'serving'], ['team', 'degraded'], ['broken', 'invalid']),
     hubs: {
       public: hub('usr_zhang'),
       team: hub('usr_admin'),
-      legacy: hub('usr_zhang', { old: true }),
-      'legacy-admin': hub('usr_admin', { old: true }),
     },
   });
   const { status, body } = await f.get(api);
   assert.equal(status, 200);
-  const [pub, team, broken, legacy, legacyAdmin] = body.cells;
+  const [pub, team, broken] = body.cells;
 
   assert.deepEqual(pub.me, { id: 'usr_zhang', displayName: '张三', kind: 'human', admin: false });
   assert.equal(pub.server, 'https://public.example.com');
@@ -89,19 +87,6 @@ test('lists each Cell\'s projects with my role, member count and rights; pf read
 
   assert.deepEqual(broken, { profile: 'broken', state: 'invalid', server: 'https://broken.example.com', canCreate: false,
     createBlock: '此 AIHub 当前未运行，无法读取项目。', issue: { reason: 'inactive', error: '此 AIHub 当前未运行，无法读取项目。' } });
-
-  // An AIHub without project management: no /api/v1/me, and a member's list is refused.
-  // Transition: to be deleted with projects.ts's old-AIHub reading. Its reason names the missing
-  // whoami, as the team-messages page words it (projects.ts whoamiUnsupported).
-  assert.equal(legacy.issue.reason, 'unsupported');
-  assert.equal(legacy.issue.error, '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。');
-  assert.equal(legacy.issue.code, 'HTTP-404');
-  assert.equal(legacy.canCreate, false);
-  assert.equal(legacy.projects, undefined);
-  // Its admin still reads the list, shown read-only.
-  assert.equal(legacyAdmin.issue.reason, 'unsupported');
-  assert.deepEqual(legacyAdmin.projects.map((row: any) => [row.name, row.canManage, row.memberCount]),
-    [['polyforge', false, 3], ['secret', false, 1], ['workbench', false, 3], ['archive', false, 1]]);
 
   const all = await f.calls();
   for (const call of all) assert.notEqual(call.profile, 'broken', 'a Cell that is not serving is not asked');
@@ -128,8 +113,8 @@ test('who may create a project: a human with an unscoped key; a machine or a sco
 
 test('a project\'s detail: members with display name, type and role, and what the page may offer by my role', async t => {
   const f = await fixture(t, {
-    cells: registryRows(['public', 'serving'], ['legacy', 'serving']),
-    hubs: { public: hub('usr_zhang'), legacy: hub('usr_admin', { old: true }) },
+    cells: registryRows(['public', 'serving']),
+    hubs: { public: hub('usr_zhang') },
   });
   const detail = (profile: string, name: string) => f.get(`${api}/detail?profile=${profile}&project=${name}`);
 
@@ -154,13 +139,6 @@ test('a project\'s detail: members with display name, type and role, and what th
   assert.equal(outsider.body.error, '项目不存在，或你已不是该项目的成员。');
   assert.equal(outsider.body.code, 'CORE-404');
 
-  // An old AIHub: rows without names, read-only, and the reason.
-  const old = await detail('legacy', 'polyforge');
-  assert.equal(old.status, 200);
-  assert.equal(old.body.project.canManage, false);
-  assert.equal(old.body.issue.reason, 'unsupported');
-  assert.deepEqual(old.body.members[0], { id: 'usr_zhang', displayName: 'usr_zhang', kind: 'unknown', role: 'maintainer', me: false });
-
   for (const query of ['', '?profile=public', '?profile=public&project=a&x=1', '?profile=BAD&project=a', '?profile=public&project=-x']) {
     assert.equal((await f.get(`${api}/detail${query}`)).status, 400, query);
   }
@@ -168,8 +146,8 @@ test('a project\'s detail: members with display name, type and role, and what th
 
 test('creates a project whose creator is its maintainer; names and rights are checked, refusals worded', async t => {
   const f = await fixture(t, {
-    cells: registryRows(['public', 'serving'], ['machine', 'serving'], ['legacy', 'serving']),
-    hubs: { public: hub('usr_li'), machine: hub('usr_bot'), legacy: hub('usr_li', { old: true }) },
+    cells: registryRows(['public', 'serving'], ['machine', 'serving']),
+    hubs: { public: hub('usr_li'), machine: hub('usr_bot') },
   });
   const created = await f.post({ action: 'create', profile: 'public', name: 'demo', description: '  试验项目 ' });
   assert.equal(created.status, 200);
@@ -186,9 +164,6 @@ test('creates a project whose creator is its maintainer; names and rights are ch
   const machine = await f.post({ action: 'create', profile: 'machine', name: 'bots' });
   assert.deepEqual([machine.status, machine.body.error, machine.body.outcome],
     [403, '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。', 'refused']);
-
-  const legacy = await f.post({ action: 'create', profile: 'legacy', name: 'old-one' });
-  assert.equal(legacy.status, 403);
 
   const before = (await f.calls()).length;
   for (const body of [
@@ -262,10 +237,10 @@ test('adds a member, changes a role and removes one; only a maintainer or admin 
   ]) assert.equal((await f.post(body)).status, 400, JSON.stringify(body));
 });
 
-test('searches people by display name for the picker; a non-maintainer and an old AIHub are told why not', async t => {
+test('searches people by display name for the picker; a non-maintainer is told why not', async t => {
   const f = await fixture(t, {
-    cells: registryRows(['public', 'serving'], ['writer', 'serving'], ['legacy', 'serving']),
-    hubs: { public: hub('usr_zhang'), writer: hub('usr_li'), legacy: hub('usr_admin', { old: true }) },
+    cells: registryRows(['public', 'serving'], ['writer', 'serving']),
+    hubs: { public: hub('usr_zhang'), writer: hub('usr_li') },
   });
   const found = await f.get(`${api}/users?profile=public&q=${encodeURIComponent(' 李 ')}`);
   assert.equal(found.status, 200);
@@ -278,8 +253,6 @@ test('searches people by display name for the picker; a non-maintainer and an ol
 
   const writer = await f.get(`${api}/users?profile=writer&q=a`);
   assert.deepEqual([writer.status, writer.body.error], [403, '只有项目维护者或管理员能搜索用户。']);
-  const legacy = await f.get(`${api}/users?profile=legacy&q=a`);
-  assert.deepEqual([legacy.status, legacy.body.error, legacy.body.unsupported], [501, 'AIHub 版本过旧，不支持项目管理。', true]);
   for (const q of ['', '%20', '---', 'x'.repeat(65)]) assert.equal((await f.get(`${api}/users?profile=public&q=${q}`)).status, 400, q);
 });
 
@@ -311,6 +284,9 @@ test('pf failures: a daemon or pf that cannot answer, a write whose outcome is u
   assert.equal(listed.issue.error, '无法连接 Polyforge 服务（pf daemon），请稍后重试。');
   assert.equal(listed.canCreate, false);
   assert.ok(listed.projects.every((row: any) => row.canManage === false));
+  // So does one whose whoami finds no route (a wrong server address): it is not told to upgrade its AIHub.
+  await f.change(world => { world.faults = { 'public/whoami': { refuse: 'HTTP-404', detail: '404 page not found' } }; });
+  assert.equal((await f.get(api)).body.cells[0].issue.reason, 'unavailable');
 
   await f.change(world => { world.faults = {}; });
   const before = (await f.calls()).length;

@@ -11,15 +11,10 @@ export type ProjectRole = 'viewer' | 'writer' | 'maintainer';
 /** The calling key's user on one AIHub; `projectScope` is the project id a scoped key is limited to. */
 export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'machine'; admin: boolean; projectScope?: string };
 /**
- * Why a Cell's projects (or a part of them) cannot be shown or changed: `unsupported` an AIHub without project
- * management (no /api/v1/me), `unavailable` pf or AIHub failed, `inactive` a Cell that is not serving, `stopped` the
- * host's built-in AIHub is not running.
- *
- * Transition: `unsupported` keeps an AIHub without project management readable (the host's projects.ts says what goes
- * with it). Delete it at the v0.3.0 release (v0.3.0 正式版发布时删除), together with the other compat code of the
- * v0.3.0 release list.
+ * Why a Cell's projects (or a part of them) cannot be shown or changed: `unavailable` pf or AIHub failed, `inactive` a
+ * Cell that is not serving, `stopped` the host's built-in AIHub is not running.
  */
-export type ProjectsIssue = { reason: 'unsupported' | 'unavailable' | 'inactive' | 'stopped'; error: string; code?: string; detail?: string };
+export type ProjectsIssue = { reason: 'unavailable' | 'inactive' | 'stopped'; error: string; code?: string; detail?: string };
 export type ProjectRow = {
   id: string; name: string; status: 'active' | 'deactivated'; description?: string;
   /** null: not a member (an admin sees every project). */

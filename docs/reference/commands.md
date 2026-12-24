@@ -611,12 +611,7 @@ operator); `ran` — its current session is on a machine they operate (a
 session's machine is cleared when it ends, so only running, paused or
 wrapping work items); `any` — one of the three. The condition holds together with the
 read gate and the other filters. The answer echoes the value it applied,
-`{items, total, next_cursor, mine}` (`--json` shows it as is). An AIHub
-before dev.31 ignores the unknown parameter and answers every work item
-without `mine`; the verb then fails, exit 1, nothing on stdout — `queue
---mine: this AIHub does not filter the list by owner (its answer does not
-echo mine=<value>: the AIHub predates the filter) — upgrade the AIHub, or
-list without --mine` — and never shows that list as the caller's. Another
+`{items, total, next_cursor, mine}` (`--json` shows it as is). Another
 value, an empty one, or `--ready` beside it is refused before anything is
 sent (`queue: --mine must be any, reported, assigned or ran (got "x")`,
 `queue: --mine cannot be combined with --ready …`); `--mine` without a
@@ -823,11 +818,6 @@ the admin view (`MACHINE OPERATOR SLOTS PENDING TASKS DRAIN AGE`) and one
 row per job (`WORK ITEM PROJECT MACHINE STATE STEP MODEL STEP AGE NOTE`;
 the note names `throttled` and a stale machine).
 
-An AIHub that predates the view answers `CORE-404` and the verb fails
-`fleet live: this AIHub has no live fleet view (…: the AIHub predates it)
-— upgrade the AIHub`; with `--mine`, an answer that does not echo it (an
-older AIHub ignores the parameter) is refused, exit 1, rather than shown
-unfiltered (`fleet live --mine: this AIHub does not filter by "mine" …`).
 A host whose version sends no summary is not listed. Inside a workflow
 step or a task agent the verb is refused `DAEMON-403` like every
 data-plane verb, and the station's `/aihub` proxy refuses a step or task

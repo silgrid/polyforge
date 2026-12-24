@@ -2,7 +2,7 @@ import { api, jsonOf, PfRefusal, settled, wire, type Pf } from '@polyforge/contr
 import { PfError } from '@polyforge/kernel';
 import { alertsList, projectsGet, whoami } from '@polyforge/hub';
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend } from '@polyforge/messaging';
-import { hubRows, readRegistry, whoamiOf, whoamiUnsupported } from '@polyforge/hub/host';
+import { hubRows, readRegistry, whoamiOf } from '@polyforge/hub/host';
 import { issue, preview } from '@polyforge/host';
 import { resolveHost } from '@polyforge/settings';
 import { createFeedback, createGitIdentity, debug, resources, type createGitHub, type createHostHealth,
@@ -24,7 +24,7 @@ export function teamHub(pf: Pf, profile: string, remember?: (entry: TeamSendReme
   return {
     async who(target) {
       const result = whoamiOf(await call(target, 'whoami', async ctx => jsonOf(await whoami(ctx))));
-      return 'me' in result ? { owner: result.me.id } : { reason: 'missing' in result ? whoamiUnsupported : undefined };
+      return 'me' in result ? { owner: result.me.id } : {};
     },
     contacts: target => call(target, 'msg contacts', async (ctx, cli) =>
       wire(api.ProjectMemberContacts, await msgContacts(ctx, { projects: target.projects.length > 0

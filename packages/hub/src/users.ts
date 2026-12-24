@@ -7,7 +7,7 @@ import type { AihubUser, Principal, UserWrite } from '@polyforge/contract';
 import { jsonOf, PfRefusal, settled } from '@polyforge/contract/host';
 import { rejected } from './service/accounts.ts';
 import { failure as problem, line } from '@polyforge/kernel';
-import { readWhoami, userIdPattern, whoamiOf, whoamiUnsupported } from './projects.ts';
+import { readWhoami, userIdPattern, whoamiOf } from './projects.ts';
 import { apiKeysList, apiKeysRevoke, machinesList, machinesPrimary } from './verbs/admin/ops.ts';
 
 const readTimeoutMs = 15_000;
@@ -89,7 +89,6 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
       const result = await readWhoami(pf, { profile, cwd }, readTimeoutMs);
       const who = whoamiOf(result);
       if ('me' in who) return { ...base, me: { id: who.me.id, displayName: who.me.displayName, kind: who.me.kind, admin: who.me.admin } };
-      if ('missing' in who) return { ...base, issue: { error: whoamiUnsupported } };
       return { ...base, issue: result instanceof PfRefusal ? { error: failure(result, false).detail, ...(result.code ? { code: result.code } : {}),
         detail: result.reason() } : { error: '无法识别此 AIHub 返回的账号信息。' } };
     }));

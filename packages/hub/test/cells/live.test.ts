@@ -1,5 +1,5 @@
 // live.test.ts — the heartbeat's live summary (ARCH-TELEMETRY §2.2, §6 acceptance
-// 4 and 5): negotiated by the receipt's telemetry_version (an AIHub without it never gets `live`), carried by every
+// 4 and 5): negotiated by the receipt's telemetry_version, carried by every
 // beat once negotiated, brought forward by a change of a job's state, step or harness — debounced and never sooner
 // than the debounce after the previous beat — and never holding the liveness beat back. The Cell runs on fake ports
 // (harness.ts) with a short cadence; the projection of the /status rows is pinned in ../engine/live.test.ts.
@@ -43,16 +43,6 @@ const job = (wi: string, state: string, step = ''): api.MachineLiveJob => {
   if (step !== '') j.step = step;
   return j;
 };
-
-test('an AIHub whose receipt carries no telemetry_version never gets live: no beat carries it, the summary is never read', T, async (t) => {
-  const c = liveHub(t, 20, 5, 2);
-  c.box.tv = undefined;
-  c.rt.liveJobs = [job('wi_a', 'running', 'build')];
-  c.start();
-  await waitFor('several beats', 3_000, () => c.hub.beats.length >= 6);
-  for (const b of c.hub.beats) assert.equal(b.live, undefined, 'a beat to an AIHub that takes no live summary carries none');
-  assert.equal(c.rt.liveReads, 0, 'nothing is projected for an AIHub that takes none');
-});
 
 test('negotiated: the first beat carries no live, the receipt\'s telemetry_version brings the next beat forward with the summary', T, async (t) => {
   const c = liveHub(t, 60_000, 40, 5);

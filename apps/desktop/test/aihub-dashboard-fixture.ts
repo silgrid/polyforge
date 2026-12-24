@@ -3,7 +3,7 @@
 // fixture (fixture.mjs). Ten machines' worth of work: 112 running, 3 paused, 6 blocked, 37 queued on AIHub `default`;
 // 只看我的 keeps what the AIHub's mine=any would (filed by or assigned to 林): 40 running, 1 paused, 1 blocked, 8 queued.
 // dev.31: every running row on a reporting machine carries its live summary (ci-1, ci-2, gcp-a and this host's dev-1);
-// mac-test runs dev.29 and reports none. `oldHub` is an AIHub before the live view.
+// mac-test runs dev.29 and reports none.
 import type { Page } from '@playwright/test';
 import type {
   AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardLive, DashboardMachines, DashboardOverview, DashboardProject, DashboardStatus, Row,
@@ -85,8 +85,6 @@ export type DashState = {
   gap?: DashboardGap;
   /** The key reads no project (a member of none). */
   noProjects?: boolean;
-  /** An AIHub before the live view (dev.31): no live summaries, the live parts unsupported. */
-  oldHub?: boolean;
   rows: Record<DashboardStatus, Row[]>;
 };
 
@@ -124,21 +122,21 @@ function overview(state: DashState, url: URL): DashboardOverview {
       parked: of('parked').filter(row => row.project === name).length, ready: of('ready').filter(row => row.project === name).length };
   }
   const rows = state.rows.running;
-  const live = state.oldHub ? [] : of('running').filter(row => row.live);
+  const live = of('running').filter(row => row.live);
   const attention = ([
     { ...rows[2], goal: '团队指标周报导出', reasons: ['stale'] },
     { ...state.rows.paused[0], machine: 'mac-test', reasons: ['stale', 'paused'] },
     { ...state.rows.parked[0], reasons: ['parked'] },
-    ...state.oldHub || rows.length < 14 ? [] : [{ ...rows[13]!, reasons: ['throttled'] }] satisfies AttentionRow[],
+    ...rows.length < 14 ? [] : [{ ...rows[13]!, reasons: ['throttled'] }] satisfies AttentionRow[],
     { ...state.rows.paused[1], reasons: ['paused'] },
-  ] satisfies AttentionRow[]).filter(keep).map((row): AttentionRow => state.oldHub ? { ...row, live: undefined } : row);
+  ] satisfies AttentionRow[]).filter(keep);
   const stale = state.admin && !state.projectScope ? { machines: staleMachines,
     items: rows.filter(row => staleMachines.includes(row.machine ?? '')).map(row => row.id) } : undefined;
   return {
     profile, lens, readAt, me: answerMe, projects: projectRows(state),
     counts: { running: of('running').length, paused: of('paused').length, parked: of('parked').length, ready: of('ready').length,
-      throttled: state.oldHub ? null : live.filter(row => row.live?.throttled).length, capped: [] },
-    ...(state.oldHub ? { live: 'unsupported' as const } : state.admin && !state.projectScope ? { slots: { busy: 98, max: 126, staleJobs: 28 } } : {}),
+      throttled: live.filter(row => row.live?.throttled).length, capped: [] },
+    ...(state.admin && !state.projectScope ? { slots: { busy: 98, max: 126, staleJobs: 28 } } : {}),
     ...(lens === 'ops' && of('ready').length ? { queueWait: { p50: 39 * 60, p95: 2 * 3600 + 34 * 60 } } : {}),
     ...(stale ? { stale } : {}), byProject, attention, attentionTotal: attention.length + (lens === 'ops' ? 7 : 0),
     ...(lens === 'mine' ? { recent: of('running').slice(0, 8) } : {}), ...state.gap,
@@ -158,9 +156,8 @@ function active(state: DashState, url: URL): DashboardActive {
   const bundle = url.searchParams.get('bundle');
   const rows = state.rows[status].filter(row => (!project || row.project === project) && (!bundle || row.bundle === bundle)
     && (!state.projectScope || row.project === state.projectScope) && (lens === 'ops' || mine(row)));
-  // dev.31: running is every running work item at once, with its live summary (none on an AIHub before the view)
-  if (status === 'running') return { profile, status, lens, readAt, items: state.oldHub ? rows.map(({ live: _l, unreported: _u, ...row }) => row) : rows,
-    ...(state.oldHub ? { live: 'unsupported' as const } : {}) };
+  // dev.31: running is every running work item at once, with its live summary
+  if (status === 'running') return { profile, status, lens, readAt, items: rows };
   const from = fromCursor(url.searchParams.get('cursor'));
   const items = rows.slice(from, from + 25);
   return { profile, status, lens, readAt, items, ...(from + 25 < rows.length ? { nextCursor: cursorOf(from + 25) } : {}) };
@@ -171,8 +168,8 @@ function machinesOf(state: DashState, url: URL): DashboardMachines {
   const readAt = new Date().toISOString();
   const held = (machine: string) => state.rows.running.filter(row => row.machine === machine).map(row => row.slug);
   if (!state.admin) return { profile, readAt, admin: false, holders: ['ci-1', 'gcp-a'].map(machine => ({ machine, items: held(machine).slice(0, 3) })) };
-  const live = (busy: number, max: number, drain = '') => state.oldHub ? {} : { live: { slots: { busy, max, pending: busy === max ? 2 : 0, tasksBusy: 0, tasksMax: 2 }, drain } };
-  return { profile, readAt, admin: true, staleAfter: 300, ...(state.oldHub ? { live: 'unsupported' as const } : {}), machines: [
+  const live = (busy: number, max: number, drain = '') => ({ live: { slots: { busy, max, pending: busy === max ? 2 : 0, tasksBusy: 0, tasksMax: 2 }, drain } });
+  return { profile, readAt, admin: true, staleAfter: 300, machines: [
     { id: 'dev-1', operator: 'usr_lin', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.31', heartbeatAgeSeconds: 12, stale: false, items: held('dev-1'),
       ...live(1, 4) },
     { id: 'mac-test', operator: 'usr_chen', role: 'interactive', launcher: 'workstation', version: '0.3.0-dev.29', heartbeatAgeSeconds: 18 * 60, stale: true, items: held('mac-test') },
@@ -186,7 +183,6 @@ function liveOfState(state: DashState, url: URL): DashboardLive {
   const profile = url.searchParams.get('profile')!;
   const lens = url.searchParams.get('lens') === 'mine' ? 'mine' : 'ops';
   const base = { profile, lens, readAt: new Date().toISOString(), machines: [], jobs: [] } as DashboardLive;
-  if (state.oldHub) return { ...base, unsupported: true };
   const jobs = state.rows.running.filter(row => row.live && (lens === 'ops' || mine(row)))
     .map(row => ({ ...row.live!, wi: row.id, slug: row.slug, project: row.project, machine: row.machine! }));
   return { ...base, asOf: new Date().toISOString(), admin: state.admin, staleAfter: 120, jobs,

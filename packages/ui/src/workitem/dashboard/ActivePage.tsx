@@ -5,14 +5,14 @@
 // summary — step, harness and model, a rate-limit backoff — filtered by step, harness, model and
 // machine and grouped over all of them here, 25 a page shown. 已运行 turns amber with 「本步已超过 60 分钟」 once the
 // current step — when its live summary names its start — has run longer than stepOverdueMinutes. A row without a live
-// summary says why: its machine's version sends none, or the AIHub predates the view.
+// summary says why: its machine's version sends none.
 import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/contract';
 import { statusLabel, stepLabel } from '../labels.tsx';
 import { Button } from '@polyforge/ui/kit/components';
 import { ItemDetail } from './ItemDetail.tsx';
 import {
-  activeStatuses, countText, filtered, groupings, groupPage, groupValue, liveGroupings, liveUnsupportedText, machineLabel, modelText, rangeText, sinceText,
+  activeStatuses, countText, filtered, groupings, groupPage, groupValue, liveGroupings, machineLabel, modelText, rangeText, sinceText,
   sortPage, stepOverdue, stepOverdueMinutes, stepText, tagged, unreportedText,
 } from './model.ts';
 import type { ActiveTag, Grouping, LiveFilter } from './model.ts';
@@ -92,7 +92,6 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
   const total = running ? countText(shown.length, answer?.capped === true) : view.bundle ? undefined : count(view.status);
   const staleRow = (row: Row) => Boolean((row.machine && stale?.machines.includes(row.machine)) || stale?.items.includes(row.id));
   const overdueText = `本步已超过 ${stepOverdueMinutes} 分钟`;
-  const unsupported = answer?.live === 'unsupported';
   const columns = queued ? ['工单', '项目 · 工作流', '等待依赖', '落地锁排位', '已排队（近似）']
     : ['工单', '项目 · 工作流', '机器', '已运行', '步骤', 'harness · 模型', '标记'];
   const choices = [...new Set([...bundles, ...(view.bundle ? [view.bundle] : [])])].sort((a, b) => a.localeCompare(b));
@@ -101,7 +100,6 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
   const tagText = view.tag?.kind === 'stale' ? '持有机器已失联' : view.tag?.kind === 'machine' ? `机器：${view.tag.machine}`
     : view.tag?.kind === 'throttled' ? '限流中' : '';
   const scope = running ? '' : '（本页）';
-  const whyNoLive = (row: Row) => unreportedText(row) ?? (unsupported && row.status === 'running' ? '此 AIHub 版本不提供实时数据' : undefined);
   const body = !answer ? read.error ? <ReadError error={read.error} retry={read.refresh} what="无法读取执行列表" /> : <Loading what="执行列表" />
     : answer.issue ? <ReadError error={new HostError(answer.issue.error, { detail: answer.issue.detail })} retry={read.refresh} />
       : !answer.items ? <p className="dash-empty">没有读到这一页。</p>
@@ -142,7 +140,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
                     {stepOverdue(row, now) && <small>{overdueText}</small>}</td>
                   <td data-label="步骤">{row.live && stepText(row.live, stepLabel) ? <>{stepText(row.live, stepLabel)}
                     {row.live.stepStartedAt && <small>本步 {sinceText(row.live.stepStartedAt, now)}</small>}</>
-                    : <>—{whyNoLive(row) && <small>{whyNoLive(row)}</small>}</>}</td>
+                    : <>—{unreportedText(row) && <small>{unreportedText(row)}</small>}</>}</td>
                   <td data-label="harness · 模型">{modelText(row.live) ?? '—'}</td>
                   <td data-label="标记"><span className="dash-row-tags">
                     {row.live?.throttled && <Tag tone="red">限流中</Tag>}
@@ -174,7 +172,6 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
         {view.tag && <span className="dash-chip">仅看：{tagText}{scope}
           <button type="button" aria-label={`清除「仅看：${tagText}」`} onClick={() => set({ tag: undefined })}>✕</button></span>}
       </div>
-      {running && unsupported && <p className="dash-banner" data-tone="note">{liveUnsupportedText}。</p>}
       {answer && <GapNote gap={answer} retry={read.refresh} />}
       {read.error && answer && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}
       <div className="dash-card dash-table-card">{body}</div>

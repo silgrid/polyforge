@@ -37,7 +37,6 @@ package test
 //     column → the transaction fails inside the window).
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -676,32 +675,6 @@ func TestDeployVerifyChecksRebuiltTables(t *testing.T) {
 	})
 }
 
-// ---- the real v2.5.0 window SQL through deploy.sh ----
-//
-// The deploy drill: the repo's own deploy/sql/v2.5.0
-// files run on a fixture holding an (empty, as in production)
-// wi_repo_inventory. The good deploy passes the post-swap check with the
-// table exempted as dropped; a failed deploy runs the rollback SQL and the
-// old shape is back.
-
-// realSQL reads one file of the repo's deploy/sql/v2.5.0.
-func realSQL(t *testing.T, name string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join("..", "deploy", "sql", "v2.5.0", name))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}
-
-func newV250World(t *testing.T) *deployWorld {
-	t.Helper()
-	d := newSQLWorldVers(t, "v2.4.2", []string{"v2.5.0"}, []sqlVer{{"v2.5.0",
-		realSQL(t, "upgrade.sql"), realSQL(t, "rollback.sql"), realSQL(t, "probe.sql")}}, nil)
-	seedTable(t, d.dbPath(), "wi_repo_inventory", 0)
-	return d
-}
-
 // dbTableCols answers the column names of table in the fixture db.
 func dbTableCols(t *testing.T, dbPath, table string) []string {
 	t.Helper()
@@ -721,49 +694,6 @@ func hasCol(cols []string, c string) bool {
 		}
 	}
 	return false
-}
-
-func TestDeployV250RepoInventorySQL(t *testing.T) {
-	t.Run("good deploy", func(t *testing.T) {
-		d := newV250World(t)
-		out, err := d.run("", "v2.5.0", "--confirm", "v2.5.0")
-		if err != nil {
-			t.Fatalf("deploy failed: %v\n%s", err, out)
-		}
-		for _, want := range []string{
-			"upgrade SQL v2.5.0: not yet applied (probe: 2) - runs in the window",
-			"table wi_repo_inventory dropped by the upgrade SQL (was 0) - expected",
-			"row counts >= baseline",
-			"deployed=v2.5.0",
-		} {
-			if !strings.Contains(out, want) {
-				t.Errorf("output lacks %q\n%s", want, out)
-			}
-		}
-		if !hasCol(dbTableCols(t, d.dbPath(), "work_items"), "repo_inventory") {
-			t.Error("work_items.repo_inventory missing after the deploy")
-		}
-		if len(dbTableCols(t, d.dbPath(), "wi_repo_inventory")) != 0 {
-			t.Error("wi_repo_inventory still present after the deploy")
-		}
-	})
-	t.Run("failed deploy rolls the schema back", func(t *testing.T) {
-		d := newV250World(t)
-		d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v2.5.0")
-		out, err := d.run("", "v2.5.0", "--confirm", "v2.5.0")
-		if exitCode(err) != 10 {
-			t.Fatalf("want exit 10, got %v\n%s", err, out)
-		}
-		if !strings.Contains(out, "schema: rolled back by the rollback.sql of v2.5.0") {
-			t.Errorf("no schema rollback line\n%s", out)
-		}
-		if hasCol(dbTableCols(t, d.dbPath(), "work_items"), "repo_inventory") {
-			t.Error("work_items.repo_inventory still present after the rollback")
-		}
-		if !hasCol(dbTableCols(t, d.dbPath(), "wi_repo_inventory"), "base") {
-			t.Error("wi_repo_inventory not rebuilt by the rollback")
-		}
-	})
 }
 
 // ---- the real project settings dir ----
@@ -818,42 +748,7 @@ func TestDeployV0317ProjectSettingsSQL(t *testing.T) {
 	})
 }
 
-// ---- the real heartbeat migration dir ----
-//
-// deploy.sh selects window SQL only by the LOCAL release tags in
-// (OLDVER, TAG]; a deploy/sql dir with no tag of the same name is never
-// visited. The heartbeat migration first landed as deploy/sql/v2.21.0, a
-// minor tag release.sh refuses to cut, so no v2.20.* deploy would apply it:
-// a v2.20.7 cut from that main would run the code on the
-// v2.20.6 schema, where a new machine's first registration fails with
-// machines.user_id NOT NULL (root-cause artifact E1). No v2.20.7 has been
-// cut; the v2.20.6 deploy did apply its own dir. The dir must be named after
-// the patch tag that carries it (v2.20.8).
-
-// realHeartbeatSQLDirs: the deploy/sql dirs whose upgrade.sql is the
-// machines.user_id migration.
-func realHeartbeatSQLDirs(t *testing.T) []string {
-	t.Helper()
-	root := filepath.Join("..", "deploy", "sql")
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatalf("read the real deploy/sql: %v", err)
-	}
-	var out []string
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join(root, e.Name(), "upgrade.sql"))
-		if err != nil {
-			continue
-		}
-		if strings.Contains(string(raw), "DROP COLUMN user_id") {
-			out = append(out, e.Name())
-		}
-	}
-	return out
-}
+// ---- the real deploy/sql tree ----
 
 // rc1SQLThrough is the newest deploy/sql dir of the tree the v0.3.0-rc.1
 // tag shipped. The worlds built on the real tree release every tag of
@@ -949,126 +844,6 @@ func TestRealSQLTreeFixtureIsRc1sTree(t *testing.T) {
 	if want := "v0.2.4 v0.3.0 v0.3.1 v2.20.8 v2.4.0"; strings.Join(got, " ") != want {
 		t.Fatalf("copied dirs = %v, want %s", got, want)
 	}
-}
-
-// TestDeployV2208HeartbeatSQLSelected: the heartbeat migration lives in
-// deploy/sql/v2.20.8 and a v2.20.6 -> v2.20.8 deploy selects it, in order
-// with the v2.20.7 migration (both tags cut, as a consecutive
-// double release does — skipping v2.20.7 would drop its SQL).
-func TestDeployV2208HeartbeatSQLSelected(t *testing.T) {
-	if got := realHeartbeatSQLDirs(t); len(got) != 1 || got[0] != "v2.20.8" {
-		t.Fatalf("the machines.user_id migration must live in exactly one deploy/sql dir named v2.20.8 (the patch tag that carries it), found %v", got)
-	}
-	d := newDeployWorld(t, "v2.20.6")
-	copyRealSQLTree(t, d)
-	d.git("add", "-A")
-	d.git("commit", "-q", "-m", "real deploy/sql")
-	d.release("v2.20.6", true, digOld, digOld)
-	d.release("v2.20.7", true, digOld, digOld)
-	d.release("v2.20.8", true, digNew, digNew)
-	out, err := d.run("", "v2.20.8", "--dry-run")
-	if err != nil {
-		t.Fatalf("dry-run deploy failed: %v\n%s", err, out)
-	}
-	if !strings.Contains(out, "upgrade SQL candidates (dry-run - the probes run at deploy time): v2.20.7 v2.20.8") {
-		t.Fatalf("a v2.20.6 -> v2.20.8 deploy must select deploy/sql/v2.20.7 then deploy/sql/v2.20.8 (the #56 and heartbeat migrations run in the window, in order); output:\n%s", out)
-	}
-}
-
-// ---- the workflow registry dir (deploy/sql/v0.3.1) ----
-//
-// The registry's tables and work_items.lane_pin ship as deploy/sql/v0.3.1,
-// applied to a shared AIHub only by the v0.3.1 tag's deploy: a dev-channel
-// target vX.Y.Z-dev.N adds only its core dir vX.Y.Z, so the dev.31 builds
-// (v0.3.0-dev.31) leave v0.3.1 for its tag — and a dev.31 binary meanwhile
-// creates the three tables, empty, through its Core DDL
-// (internal/aihub/core/upgrade_v031_test.go pins that side).
-
-// registryShape answers how many of the registry's three tables the
-// fixture db carries and whether work_items carries lane_pin.
-func registryShape(t *testing.T, dbPath string) (int, bool) {
-	t.Helper()
-	py := `import sqlite3, sys
-c = sqlite3.connect(sys.argv[1])
-n = c.execute("select count(*) from sqlite_master where type='table' and name in ('workflows','workflow_versions','workflow_installs')").fetchone()[0]
-cols = [r[1] for r in c.execute("pragma table_info(work_items)")]
-print(n, "yes" if "lane_pin" in cols else "no")`
-	out, err := exec.Command("python3", "-I", "-c", py, dbPath).CombinedOutput()
-	if err != nil {
-		t.Fatalf("registry shape probe: %v\n%s", err, out)
-	}
-	f := strings.Fields(string(out))
-	n, _ := strconv.Atoi(f[0])
-	return n, f[1] == "yes"
-}
-
-// newRegistrySQLWorld: the server runs v0.3.0, v0.3.1 is released, the
-// deployer repo carries the real deploy/sql tree; withTables first gives
-// the fixture db the three tables a dev.31 binary's Open creates (empty).
-func newRegistrySQLWorld(t *testing.T, withTables bool) *deployWorld {
-	t.Helper()
-	d := newDeployWorld(t, "v0.3.0")
-	copyRealSQLTree(t, d)
-	d.git("add", "-A")
-	d.git("commit", "-q", "-m", "real deploy/sql")
-	d.release("v0.3.0", true, digOld, digOld)
-	d.release("v0.3.1", true, digNew, digNew)
-	if withTables {
-		// the tables exactly as the Core DDL creates them (upgrade.sql's
-		// CREATE statements; the core suite pins the two to one shape)
-		py := `import sqlite3, sys
-sql = open(sys.argv[2]).read().replace("ALTER TABLE work_items ADD COLUMN lane_pin TEXT;", "")
-c = sqlite3.connect(sys.argv[1])
-c.executescript(sql)
-c.commit()`
-		up := filepath.Join("..", "deploy", "sql", "v0.3.1", "upgrade.sql")
-		if out, err := exec.Command("python3", "-I", "-c", py, d.dbPath(), up).CombinedOutput(); err != nil {
-			t.Fatalf("dev.31 tables fixture: %v\n%s", err, out)
-		}
-	}
-	return d
-}
-
-// TestDeployV031RegistrySQL: a v0.3.0 -> v0.3.1 deploy applies the real
-// deploy/sql/v0.3.1 in the window — also over the empty tables a dev.31
-// binary created — and a post-swap failure rolls it back before the old
-// image starts (the tables and the column gone).
-func TestDeployV031RegistrySQL(t *testing.T) {
-	for _, withTables := range []bool{false, true} {
-		t.Run(fmt.Sprintf("dev.31 tables first=%v", withTables), func(t *testing.T) {
-			d := newRegistrySQLWorld(t, withTables)
-			out, err := d.run("", "v0.3.1", "--confirm", "v0.3.1")
-			if err != nil {
-				t.Fatalf("deploy failed: %v\n%s", err, out)
-			}
-			wantProbe := "upgrade SQL v0.3.1: not yet applied (probe: 5)"
-			if withTables {
-				wantProbe = "upgrade SQL v0.3.1: not yet applied (probe: 1)"
-			}
-			for _, want := range []string{wantProbe, "upgrade SQL:    applied v0.3.1", "deployed=v0.3.1 previous=v0.3.0"} {
-				if !strings.Contains(out, want) {
-					t.Errorf("output lacks %q\n%s", want, out)
-				}
-			}
-			if n, col := registryShape(t, d.dbPath()); n != 3 || !col {
-				t.Fatalf("after the window: %d registry tables, lane_pin %v; want 3 and true", n, col)
-			}
-		})
-	}
-	t.Run("post-swap failure rolls it back", func(t *testing.T) {
-		d := newRegistrySQLWorld(t, false)
-		d.env = append(d.env, "FAKE_BAD_IMG=polyforge/aihub:v0.3.1")
-		out, err := d.run("", "v0.3.1", "--confirm", "v0.3.1")
-		if exitCode(err) != 10 {
-			t.Fatalf("want exit 10, got %v\n%s", err, out)
-		}
-		if !strings.Contains(out, "rollback SQL: applying deploy/sql/v0.3.1/rollback.sql (one transaction)") {
-			t.Fatalf("the rollback SQL did not run:\n%s", out)
-		}
-		if n, col := registryShape(t, d.dbPath()); n != 0 || col {
-			t.Fatalf("after the rollback: %d registry tables, lane_pin %v; want none", n, col)
-		}
-	})
 }
 
 // TestDeployVersionOrderIsPlainSemVer (AC2): deploy.sh

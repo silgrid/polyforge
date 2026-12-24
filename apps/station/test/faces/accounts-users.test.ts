@@ -58,17 +58,16 @@ test('management views keep metadata, enforce origin and pass through AIHub refu
   assert.equal((await view('keys')).body.keys[0].revoked_at, '2026-01-02');
 });
 
-test('who the key is on each serving Cell: an admin, a writer, an old AIHub without whoami; a Cell not running is not asked', { timeout: 30_000 }, async t => {
+test('who the key is on each serving Cell: an admin, a writer; a Cell not running is not asked', { timeout: 30_000 }, async t => {
   const f = await fixture(t, {
-    cells: registryRows(['team', 'serving'], ['public', 'degraded'], ['broken', 'invalid'], ['legacy', 'serving']),
-    hubs: { team: hub('usr_admin'), public: hub('usr_zhang'), legacy: hub('usr_admin', { old: true }) },
+    cells: registryRows(['team', 'serving'], ['public', 'degraded'], ['broken', 'invalid']),
+    hubs: { team: hub('usr_admin'), public: hub('usr_zhang') },
   });
   const { status, body } = await f.get(api);
   assert.equal(status, 200);
   assert.deepEqual(body.cells, [
     { profile: 'team', me: { id: 'usr_admin', displayName: '管理员甲', kind: 'human', admin: true } },
     { profile: 'public', me: { id: 'usr_zhang', displayName: '张三', kind: 'human', admin: false } },
-    { profile: 'legacy', issue: { error: '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。' } },
   ]);
   assert.equal(f.hubs.calls().some(call => call.profile === 'broken'), false);
 });

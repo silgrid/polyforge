@@ -84,10 +84,7 @@ filter by the key's user, sent as `?mine=` in every list form (with
 claiming machine's operator), `ran` = its session is on a machine they
 operate (running, paused or wrapping only), `any` = one of the three. The value is
 required (`--mine` alone is a flag error) and is refused with `--ready`.
-aihub echoes the value in its answer (`"mine"`); an AIHub that predates
-the filter ignores it and answers every work item, so an answer without
-the echo fails the verb (exit 1, nothing shown) instead of passing the
-whole list off as the user's. Use `--mine any` for "my tickets"; pick
+aihub echoes the value in its answer (`"mine"`). Use `--mine any` for "my tickets"; pick
 `reported` / `assigned` / `ran` only when the asker narrows it that way.
 
 `--summary` (polyforge#286) reads aihub's summary list (`GET
@@ -271,7 +268,6 @@ fixed, not a judgment call.
 | (no code) `queue: --after needs --project` / `queue: --after cannot be combined with --ready` | `--after` without `--project` or `--readable`, or with `--ready` | Nothing was sent — a cursor continues one project's list or the `--readable` list; add the flag of the page it came from, or drop `--ready`. |
 | (no code) `queue: --readable cannot be combined with --project` / `… with --ready` | `--readable` beside `--project` or `--ready` | Nothing was sent — `--readable` is every readable project in one list; drop one of the two. |
 | (no code) `queue: --mine must be any, reported, assigned or ran (got "…")` / `queue: --mine cannot be combined with --ready` | A `--mine` value outside the four (an empty one included), or `--mine` with `--ready` | Nothing was sent — pass one of the four values (`any` for "my tickets"), or drop `--ready`. |
-| (no code) `queue --mine: this AIHub does not filter the list by owner …` | `--mine` against an AIHub that predates the filter: its answer does not echo `mine` | Nothing was shown — the AIHub ignored the filter and answered every work item. The AIHub needs upgrading; until then list without `--mine` and say the rows are not narrowed to the user. |
 | `CORE-400` `invalid cursor: pass the next_cursor of a previous page` | An `--after` value the AIHub did not issue | Pass a previous page's `next_cursor` verbatim, or drop `--after` to start from the newest. |
 | (no code) `queue --after: this AIHub does not page the work-item list …` | `--after` against an AIHub that predates paging | The AIHub needs upgrading; the first page was not shown as the next one. |
 | (no code) `queue: project P: ...` | A per-project fetch failed in merged mode | The verb fails naming the failing project — fake coverage is worse than none; retry or scope with `--project`. |

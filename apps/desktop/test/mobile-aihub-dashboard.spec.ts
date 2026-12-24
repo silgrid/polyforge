@@ -198,13 +198,6 @@ test('a refused key in the app: 「去设置 › AIHub（更换密钥）」 open
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeVisible();
 });
 
-test('an AIHub before 只看我的 says to look on a computer or a tablet, and offers no ops view @phone-390-only', async ({ page }) => {
-  await openInApp(page, dashState({ issue: { reason: 'mineUnsupported', error: 'old mine' } }));
-  await expect(dash(page).getByText('此 AIHub 版本过旧，不支持「只看我的」。请在电脑或平板上用运维视角查看，或联系 AIHub 管理员升级。')).toBeVisible();
-  await expect(dash(page).getByRole('button', { name: '切换到运维视角' })).toHaveCount(0);
-  await noOverflow(page);
-});
-
 // A phone's browser (a touch screen up to 700 px wide, no app around the page): the same drawer entry, the same menu.
 test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ → 管理 AIHub 连接」 opens 设置 at that AIHub @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
@@ -246,14 +239,4 @@ test('a phone saves neither its sub-page nor its lens, and a computer\'s saved o
   const state = (await (await page.request.get('/api/client-state')).json()).state;
   expect([state.dashboardTab, state.dashboardLens]).toEqual(['pools', 'ops']);
   expect(new Set(lenses)).toEqual(new Set(['mine']));
-});
-
-test('dev.31 on a phone: running from the live view as cards; an AIHub before the view reads them — with why', async ({ page }, info) => {
-  test.setTimeout(60_000);
-  await openInApp(page, dashState({ oldHub: true }));
-  await tabs(page).getByRole('button', { name: '我的工单', exact: true }).click();
-  await expect(dash(page).locator('.dash-banner')).toContainText('此 AIHub 版本不提供实时数据');
-  await expect(cards(page).first()).toBeVisible();
-  await noOverflow(page);
-  await page.screenshot({ path: info.outputPath(`aihub-phone-old-${page.viewportSize()!.width}.png`), fullPage: true });
 });

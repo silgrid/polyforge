@@ -17,8 +17,8 @@ export type Accounts = {
   builtin?: () => Promise<DefaultHub>;
 };
 
-export function rejected(result: PfRefusal, detail: string, options: { write: boolean; extra: Data; status?: number }) {
-  return failure(options.status ?? pfStatus(result), detail, {
+export function rejected(result: PfRefusal, detail: string, options: { write: boolean; extra: Data }) {
+  return failure(pfStatus(result), detail, {
     ...options.extra, ...(result.code && { code: result.code }),
     ...(options.write && { ok: false, outcome: result.declined ? 'refused' : 'unknown' }),
   });
