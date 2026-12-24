@@ -474,7 +474,7 @@ const saveButler = (state: ProjectSettingsState, patch: Partial<NonNullable<Proj
 
 /** What the host does for the project by itself: starting ready tickets, filing tickets by rule. */
 function AutomationSections({ state, canManage }: { state: ProjectSettingsState; canManage: boolean }) {
-  const butler = state.record?.settings.butler ?? {};
+  const butler = state.record?.settings?.butler ?? {};
   const rules = butler.file ?? [];
   const save = (patch: Parameters<typeof saveButler>[1]) => saveButler(state, patch);
   return <>
@@ -538,7 +538,7 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces
 }) {
   if (state.loading && !state.record) return <ReadState loading what="项目设置" />;
   if (state.error && !state.record) return <ReadState error={state.error} detail={state.detail} what="项目设置" onRetry={state.reload} />;
-  if (state.record?.problems) return <Empty>先修好上面写的问题，才能看和改这一页。</Empty>;
+  if (state.record?.problems) return tab === 'overview' ? null : <Empty>先修好上面写的问题，才能看和改这一页。</Empty>;
   return <div className="pf-project-settings-tab" data-tab={tab}>
     {state.error && state.record && <ErrorDetail className="pf-settings-error" detail={state.detail}>{state.error}</ErrorDetail>}
     {tab === 'workflows' && <><WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels}

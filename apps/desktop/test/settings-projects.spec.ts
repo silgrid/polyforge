@@ -1622,7 +1622,7 @@ test('a known key with an invalid value is named without a button; a plain membe
   await expect(problem(page).getByRole('listitem')).toHaveText(['old']);
   await expect(clearKeys(page)).toHaveCount(0);
   await shotAt(page, 'settings-invalid-1280');
-  await clickProject(page, 'workbench');
+  await pickProject(page, 'workbench');
   await expect(problem(page).getByRole('listitem')).toHaveText(['butler.project', 'old']);
   await expect(clearKeys(page)).toHaveCount(0);
   await expect(detail(page).locator('.pf-project-readonly')).toBeVisible();
