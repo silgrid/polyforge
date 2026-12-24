@@ -19,9 +19,14 @@ export function registerRefreshParticipant(p: RefreshParticipant): () => void {
 function dirtyOf(p: RefreshParticipant): boolean {
   try { return p.dirty(); } catch { return true; }
 }
-const labelOf = (id: string) => id.startsWith('workflow-copy') ? '工作流副本有未保存改动' : id.startsWith('workflow-session') ? '工作流会话回复中' : id.startsWith('files') || id === '文件栏' ? '文件栏' : id.startsWith('composer') || id.startsWith('session') || id === '普通会话输入' ? '会话输入' : '页面内容';
+const labelOf = (id: string) => id.startsWith('workflow-copy') ? '工作流副本有未保存改动' : id.startsWith('workflow-session') ? '工作流会话回复中' : id.startsWith('files') || id === '文件栏' ? '文件栏' : id.startsWith('composer') || id.startsWith('session') || id === '普通会话输入' ? '会话输入' : id === '团队消息' ? id : '页面内容';
 
-async function runPrepare(): Promise<{ ok: true } | { ok: false; reason: string }> {
+const labelsOf = (rows: readonly RefreshParticipant[]) => [...new Set(rows.map(p => labelOf(p.id)))];
+
+/** `parts`: what a refresh now would lose or cut off, as the page names it. */
+export type RefreshReady = { ok: true } | { ok: false; reason: string; parts: string[] };
+
+async function runPrepare(): Promise<RefreshReady> {
   const attempted = new Map<string, RefreshParticipant>();
   const failures: RefreshParticipant[] = [];
   for (;;) {
@@ -34,18 +39,18 @@ async function runPrepare(): Promise<{ ok: true } | { ok: false; reason: string 
     if (!saved) failures.push(next);
   }
   const failed = failures.filter(p => participants.get(p.id) === p);
-  if (failed.length) {
-    return { ok: false, reason: `无法保存${[...new Set(failed.map(p => labelOf(p.id)))].join('、')}，未刷新，请手动刷新。` };
-  }
   const dirty = [...participants.values()].filter(dirtyOf);
+  if (failed.length) {
+    return { ok: false, reason: `无法保存${labelsOf(failed).join('、')}，未刷新，请手动刷新。`, parts: labelsOf([...failed, ...dirty]) };
+  }
   if (dirty.length) {
-    return { ok: false, reason: `以下内容影响刷新：${[...new Set(dirty.map(p => labelOf(p.id)))].join('、')}，未刷新，请手动刷新。` };
+    return { ok: false, reason: `以下内容影响刷新：${labelsOf(dirty).join('、')}，未刷新，请手动刷新。`, parts: labelsOf(dirty) };
   }
   return { ok: true };
 }
 
 /** Flushes saveable dirty participants, then blocks if anything still has unsaved changes. */
-export function prepareRefresh(): Promise<{ ok: true } | { ok: false; reason: string }> {
+export function prepareRefresh(): Promise<RefreshReady> {
   const run = queue.then(runPrepare, runPrepare);
   queue = run.catch(() => {});
   return run;

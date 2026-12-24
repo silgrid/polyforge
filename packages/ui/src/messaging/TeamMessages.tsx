@@ -52,6 +52,8 @@ type Props = {
   icon: PanelIcon;
   onClose: () => void;
   onUnread: (count: number) => void;
+  /** Whether a tab's boxes hold a message not sent, which only this panel keeps. */
+  onDraft?: (tab: 'team' | 'local', unsent: boolean) => void;
   quoteTarget?: string;
   insertion?: TeamQuoteInsertion;
   onQuote: (text: string) => symbol | undefined;
@@ -319,15 +321,25 @@ function useLocalMail(enabled: boolean) {
     read: (ids: string[]) => setData(current => ({ ...current, mail: current.mail.map(message => ids.includes(message.id) ? { ...message, read: true } : message) })) };
 }
 
+/** Reports a tab's unsent message until it is sent, cleared or gone with the tab. */
+function useDraft(tab: 'team' | 'local', unsent: boolean, report: Props['onDraft']) {
+  useEffect(() => {
+    if (!unsent) return;
+    report?.(tab, true);
+    return () => report?.(tab, false);
+  }, [tab, unsent, report]);
+}
+
 /** 本机: the reminders, the letters of steps and ticket butlers, and the sessions that run or the owner has written with. */
-function LocalMessages({ open, local, listWidth, onOpenWorkItem }: {
-  open: boolean; local: ReturnType<typeof useLocalMail>; listWidth: number; onOpenWorkItem?: (id: string) => void;
+function LocalMessages({ open, local, listWidth, onDraft, onOpenWorkItem }: Pick<Props, 'onDraft' | 'onOpenWorkItem'> & {
+  open: boolean; local: ReturnType<typeof useLocalMail>; listWidth: number;
 }) {
   const { agents, self, mail, notices, loading } = local;
   const [sent, setSent] = useState<LocalMail[]>([]);
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
+  useDraft('local', Boolean(draft.trim()), onDraft);
   const [replyTo, setReplyTo] = useState<LocalMail>();
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
@@ -541,19 +553,20 @@ export function TeamMessages({ scope, workspaceRevision, local = true, ...props 
               : <p className="team-messages-note" role="status">{status.message}</p>}
       </div>
       {local && <div className="team-messages-body" hidden={tab !== 'local'}>
-        <LocalMessages open={open && tab === 'local'} local={localMail} listWidth={list.width} onOpenWorkItem={props.onOpenWorkItem} />
+        <LocalMessages open={open && tab === 'local'} local={localMail} listWidth={list.width} onDraft={props.onDraft} onOpenWorkItem={props.onOpenWorkItem} />
       </div>}
     </>}
   </aside>;
 }
 
-function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, insertion, onQuote, onOpenWorkItem, list: { width, min, max },
+function TeamInbox({ params, refreshSlot, open, icon, onUnread, onDraft, quoteTarget, insertion, onQuote, onOpenWorkItem, list: { width, min, max },
   onContactsWidth }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision' | 'contactsWidth'> & { params: Params; refreshSlot: HTMLElement | null; list: ListWidth }) {
   const [listing, setListing] = useState<Listing>();
   // A contact keeps its draft/attempt key when the workstation first assigns it a conversation ID.
   const [bindings, setBindings] = useState(() => new Map<string, string>());
   const [selected, setSelected] = useState<string>();
   const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  useDraft('team', [...drafts.values()].some(text => text.trim()), onDraft);
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
   const [histories, setHistories] = useState(() => new Map<string, Message[]>());
   const [confirmed, setConfirmed] = useState(() => new Map<string, Message[]>());

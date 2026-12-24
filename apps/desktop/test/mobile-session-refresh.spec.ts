@@ -194,5 +194,60 @@ test('刷新页面 in the drawer\'s brand loads the page again, once, on the sam
   await refresh.focus();
   await page.keyboard.press('Enter');
   await expect.poll(() => loads.length, { timeout: 20_000 }).toBe(2);
-  await expect(page.getByRole('button', { name: '会话导航', exact: true })).toBeVisible();
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole('navigation', { name: '工作分类' })).toBeVisible();
+});
+
+test('a phone\'s page loaded again whole comes back to the page it showed, 设置 to its list or its page; a later visit starts at the conversation @phone-390-only', async ({ page, request }) => {
+  await streamingReply(page, request);
+  const drawer = page.getByRole('complementary', { name: '会话导航' });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const title = settings.locator('.pf-settings-head').getByRole('heading', { level: 2 });
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await drawer.getByRole('button', { name: '记忆', exact: true }).click();
+  const memory = page.getByRole('main', { name: '记忆', exact: true });
+  await expect(memory).toBeVisible();
+  // 设置 covers the drawer, so its reload is the browser's or the app's own.
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await drawer.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(title).toHaveText('设置');
+  await page.reload();
+  await expect(title).toHaveText('设置', { timeout: 20_000 });
+  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '外观' }).click();
+  await expect(title).toHaveText('外观');
+  await page.reload();
+  await expect(title).toHaveText('外观', { timeout: 20_000 });
+  await settings.getByRole('button', { name: '返回设置列表', exact: true }).click();
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(memory).toBeVisible();
+  // A new visit is no reload.
+  await page.goto('about:blank');
+  await page.goto('/');
+  await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
+  await expect(memory).toHaveCount(0);
+});
+
+test('刷新页面 asks before it loses an unsent message: 取消 keeps it, 仍要刷新 loads the page @phone-390-only', async ({ page, request }) => {
+  await streamingReply(page, request);
+  const loads: string[] = [];
+  page.on('load', () => { loads.push(page.url()); });
+  const box = page.getByLabel('消息', { exact: true });
+  await box.fill('还没发出的话');
+  const drawer = page.getByRole('complementary', { name: '会话导航' });
+  const refresh = drawer.getByRole('button', { name: '刷新页面', exact: true });
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await refresh.tap();
+  const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+  await expect(ask).toContainText('还没发出或保存，刷新后会丢：会话输入。');
+  await ask.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(ask).toHaveCount(0);
+  await page.getByRole('button', { name: '关闭会话导航', exact: true }).click({ position: { x: 380, y: 400 } });
+  await expect(box).toHaveValue('还没发出的话');
+  expect(loads).toEqual([]);
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await refresh.tap();
+  await ask.getByRole('button', { name: '仍要刷新', exact: true }).click();
+  await expect.poll(() => loads.length, { timeout: 20_000 }).toBe(1);
+  await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
+  await expect(ask).toHaveCount(0);
 });

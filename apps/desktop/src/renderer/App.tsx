@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
@@ -119,6 +119,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
   composerRef.current = state.composers;
   // Each ticket's butler session as last opened: a butler may change while nobody looks at its ticket.
   const ticketSessions = useRef(new Map<string, string>());
+  // The panel's boxes with a message not sent: 团队's, 本机's.
+  const teamDrafts = useRef(new Set<string>());
+  const onTeamDraft = useCallback((box: string, unsent: boolean) => {
+    if (unsent) teamDrafts.current.add(box);
+    else teamDrafts.current.delete(box);
+  }, []);
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
     const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => {
@@ -129,7 +135,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
       }
       return false;
     } });
-    return () => { offFiles(); offComposer(); };
+    const offTeam = registerRefreshParticipant({ id: '团队消息', dirty: () => teamDrafts.current.size > 0 });
+    return () => { offFiles(); offComposer(); offTeam(); };
   }, []);
   // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
@@ -384,7 +391,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           }} />}
         <TeamMessages key={JSON.stringify(['messages', connection?.key])}
           open={panelOpen && panel === 'messages'} blocked={dataBlocked} local={!connection?.device} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
-          onClose={closePanel} onUnread={reportTeamUnread}
+          onClose={closePanel} onUnread={reportTeamUnread} onDraft={onTeamDraft}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem} />
         {/* 调试 (@polyforge/ui/host/debug) reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}

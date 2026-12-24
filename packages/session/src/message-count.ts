@@ -77,8 +77,11 @@ export class MessageCounts {
           last = to === count.size;
         }
       });
-    } catch {
-      count.total = undefined;
+    } catch (error) {
+      // A read the system refused (too many open files, say) goes again with the next list; a row that does not parse
+      // never will, so its file waits for a change.
+      if (typeof (error as NodeJS.ErrnoException).errno === 'number') count.mtime = -1;
+      else count.total = undefined;
       return true;
     }
     if (last) count.total = count.messages;

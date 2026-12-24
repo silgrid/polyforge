@@ -50,8 +50,11 @@ test('a row shows under its title the time of its latest message, relative and e
   const time = item(page, 'Pi 历史 Pi').locator('time');
   await expect(time).toHaveText('5分钟前');
   await expect(time).toHaveAttribute('title', /^最新消息：\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/);
-  await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveText('5分钟前 · 128 条消息 · pi');
-  await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toHaveText('3天前 · 12345 条消息 · Claude Code');
+  await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveText('5分钟前 · 128 条 · pi');
+  // Its tooltip and what a screen reader hears of the row say it whole.
+  await expect(item(page, 'Pi 历史 Pi').locator('.shell-session-meta')).toHaveAttribute('title', '5分钟前 · 128 条消息 · pi');
+  await expect(row(page, 'Pi 历史 Pi')).toHaveAccessibleDescription('5分钟前 · 128 条消息 · pi');
+  await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toHaveText('3天前 · 12345 条 · Claude Code');
   await expect(item(page, '未知会话 未知').locator('.shell-session-meta')).toHaveText('2小时前 · 未知');
   // One line however long, cut at the row's end.
   for (const meta of await rail(page).locator('.shell-session-meta').all()) {
@@ -235,12 +238,12 @@ test('a running session shows a spinner before its title and cannot be archived,
   const patches = sessionPatches(page);
   const claude = item(page, 'Claude 历史 Claude Code');
   await expect(claude.locator('[data-activity]')).toHaveCount(0);
-  await expect(claude.locator('.shell-session-meta')).toHaveText('2小时前 · 2 条消息 · Claude Code');
+  await expect(claude.locator('.shell-session-meta')).toHaveText('2小时前 · 2 条 · Claude Code');
   // Another window starts a run: the sidebar's list read picks it up.
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: { type: 'agent_start' } } })).ok()).toBe(true);
   await page.clock.runFor(5_000);
   await expect(claude.locator('[data-activity="running"]')).toBeVisible({ timeout: 12_000 });
-  await expect(row(page, 'Claude 历史 Claude Code')).toHaveAccessibleDescription('运行中');
+  await expect(row(page, 'Claude 历史 Claude Code')).toHaveAccessibleDescription('2小时前 · 2 条消息 · Claude Code · 运行中');
   const options = await menu(page, 'Claude 历史');
   await expect(options.getByRole('menuitem', { name: '归档', exact: true })).toBeDisabled();
   await expect(options.getByRole('menuitem', { name: '删除', exact: true })).toBeEnabled();
@@ -252,8 +255,8 @@ test('a running session shows a spinner before its title and cannot be archived,
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   await page.clock.runFor(5_000);
   await expect(claude.locator('[data-activity="unread"]')).toBeVisible({ timeout: 12_000 });
-  await expect(row(page, 'Claude 历史 Claude Code')).toHaveAccessibleDescription('有新消息');
-  await expect(claude.locator('.shell-session-meta')).toHaveText('刚刚 · 3 条消息 · Claude Code');
+  await expect(row(page, 'Claude 历史 Claude Code')).toHaveAccessibleDescription('刚刚 · 3 条消息 · Claude Code · 有新消息');
+  await expect(claude.locator('.shell-session-meta')).toHaveText('刚刚 · 3 条 · Claude Code');
   expect(patches).toEqual([]);
 
   // Viewing it clears the dot; the host keeps how far it was seen, so a reload shows none either.
@@ -265,7 +268,7 @@ test('a running session shows a spinner before its title and cannot be archived,
   await page.reload();
   await expect(row(page, 'Claude 历史 Claude Code')).toBeVisible();
   await expect(item(page, 'Claude 历史 Claude Code').locator('[data-activity]')).toHaveCount(0);
-  await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toContainText('3 条消息');
+  await expect(item(page, 'Claude 历史 Claude Code').locator('.shell-session-meta')).toContainText('3 条');
 
   // A session in view gets no dot: its new messages are seen as they arrive.
   await row(page, 'Pi 历史 Pi').click();

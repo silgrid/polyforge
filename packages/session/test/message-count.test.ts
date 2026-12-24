@@ -121,3 +121,41 @@ test('a history cut by 从此处编辑 is counted again, and one with a broken r
   await sleep(100);
   assert.equal(store.messageCount(broken), undefined);
 });
+
+test('a history that could not be read is read again with the next list, one with a broken row is not', async t => {
+  const { store, session, file } = await fixture(t);
+  await writeFile(file, talk(10));
+  const open = fs.openSync;
+  let refusals = 0;
+  let opens = 0;
+  const mock = t.mock.method(fs, 'openSync', ((...args: Parameters<typeof open>) => {
+    opens++;
+    if (refusals) {
+      refusals--;
+      throw Object.assign(new Error('EMFILE: too many open files'), { code: 'EMFILE', errno: -24, syscall: 'open' });
+    }
+    return open(...args);
+  }) as typeof open);
+  syncBuiltinESMExports();
+  t.after(() => { mock.mock.restore(); syncBuiltinESMExports(); });
+  // The first count, then the few new rows of a counted history: each fails once, its file unchanged after it.
+  refusals = 1;
+  assert.equal(store.messageCount(session), undefined);
+  while (!opens) await sleep(5);
+  assert.equal(await counted(store, session.id), 10);
+  await appendFile(file, say('new', 'user', '再来'));
+  refusals = 1;
+  assert.equal(store.messageCount(session), 10);
+  assert.equal(store.messageCount(session), 11);
+
+  const broken = store.create('claude', '/work');
+  await writeFile(join(file, '..', '..', broken.id, 'history.jsonl'), '{"id":"b","message":{"role":"user",\n');
+  opens = 0;
+  assert.equal(store.messageCount(broken), undefined);
+  while (!opens) await sleep(5);
+  for (let list = 0; list < 5; list++) {
+    assert.equal(store.messageCount(broken), undefined);
+    await sleep(5);
+  }
+  assert.equal(opens, 1);
+});

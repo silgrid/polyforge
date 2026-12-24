@@ -18,6 +18,8 @@ import type { ComposerState } from '@polyforge/ui/session/pane';
 import { useSessionList } from '@polyforge/ui/session/list';
 import { useWorkspaceRead } from '@polyforge/ui/workspace';
 import { useWorkstationSettings } from './SettingsView.tsx';
+import { reloadPlace, useReloadPlace } from './reload-place.ts';
+import type { CenterPage } from './reload-place.ts';
 import { useWorkstationSessionDefaults } from '@polyforge/ui/settings/read';
 import { useUsersAccess } from '@polyforge/ui/hub';
 import { useWorkstationConnections } from '@polyforge/ui/settings/read';
@@ -43,7 +45,6 @@ import { setAppThemeSource, toast, useDocumentTheme } from '@polyforge/ui/kit/co
 import { sendQueue } from '@polyforge/ui/session/model';
 const autoSignInKey = 'polyforge.signInAgain';
 
-type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub';
 type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
@@ -152,7 +153,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [addPath, setAddPath] = useState<string>();
   const dialogPane = useRef(0);
   /** Where 设置 is open; closed while undefined. */
-  const [settings, setSettings] = useState<SettingsPlace>();
+  const [settings, setSettings] = useState<SettingsPlace | undefined>(reloadPlace?.settings);
+  const [settingsShown, setSettingsShown] = useState(settings?.page);
   const phone = usePhone();
   const [clientState, clientStore] = useClientState();
   const { theme, chatFontSize, uiFontSizeStandard, uiFontSizeHighDpi, chatContentWidth, chatSendKey, paneMinWidth, compact, chatShowThinking } = clientState;
@@ -205,7 +207,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     conversation: clientState.conversationPanel, memory: clientState.memoryPanel, 'work-items': clientState.workItemsPanel,
     workflows: clientState.workflowsPanel, aihub: clientState.dashboardPanel,
   };
-  const [centerPage, setCenterPageState] = useState<CenterPage>('conversation');
+  const [centerPage, setCenterPageState] = useState<CenterPage>(reloadPlace?.page ?? 'conversation');
+  useReloadPlace({ page: centerPage, ...(settings && { settings: { page: settingsShown } }) });
   async function setCenterPage(next: CenterPage) { setCenterPageState(next); return true; }
   const conversations = useRef<HTMLDivElement>(null);
   const focusNewSession = useRef<string>(undefined);
@@ -1026,7 +1029,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     archiveSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, adoptWorkspaces,
-    setSettings, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
+    setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,
     composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasingSession,

@@ -159,6 +159,8 @@ export type SettingsViewProps = {
   place?: SettingsPlace;
   /** Each page the dialog goes to, to open on it next time (S17). */
   onNavigate?: (page: SettingsPage) => void;
+  /** The page on screen, none on a phone's list: what a reload of the whole page comes back to. */
+  onShown?: (page: SettingsPage | undefined) => void;
   /** 设置 › 主机 › 调试 on a phone: App's 调试 panel, `active` while the page shows (debug/DebugPanel.tsx). */
   debugPanel?: (active: boolean) => ReactNode;
   workstation?: SettingsWorkstation;

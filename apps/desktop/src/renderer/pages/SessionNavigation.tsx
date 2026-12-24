@@ -1,12 +1,14 @@
+import { useState } from 'react';
 import type { CSSProperties } from 'react';
 import type { Session } from '@polyforge/contract';
 import { BrandVersion } from '../BrandVersion.tsx';
+import { prepareRefresh } from '../refresh-check.ts';
 import { SettingsVersionPopover } from '../settings/SettingsVersionPopover.tsx';
 import { PortsButton, PortsPopover } from '@polyforge/ui/files/shell';
 import { RailMenu } from '@polyforge/ui/kit/components';
 import { SessionRow } from '@polyforge/ui/session/pane';
 import { RailFlyout } from '@polyforge/ui/kit/components';
-import { BackIcon } from '@polyforge/ui/kit/components';
+import { BackIcon, ConfirmDialog } from '@polyforge/ui/kit/components';
 import brandMark from '../pwa/favicon.svg';
 import { Icon } from './ShellIcon.tsx';
 import { type useDesktop, workspaceKey, deletedKey, directoryKey, directoryLabel, workspaceTags } from '../useDesktop.tsx';
@@ -22,6 +24,13 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
     archiveSession, pulledRefresh, listPull, newSession } = state;
+  /** What 刷新页面 would lose, while it asks. */
+  const [losing, setLosing] = useState<readonly string[]>();
+  async function refreshPage() {
+    const ready = await prepareRefresh();
+    if (ready.ok) location.reload();
+    else setLosing(ready.parts);
+  }
   function renderSessionRows(rows: Session[], readOnly = false) {
     return rows.map(row => {
       const busy = running.has(row.id) || awaiting.has(row.id) ? '会话运行中，停止后才能归档。' : undefined;
@@ -100,7 +109,9 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
         : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}
         {/* The whole page, as the desktop app's 刷新主机界面 (⌘R) does; a phone has no other way to it. */}
         {phone && <button type="button" className="shell-button shell-icon-button shell-brand-refresh" aria-label="刷新页面" title="刷新页面"
-          onClick={() => location.reload()}><Icon name="refresh" /></button>}</div>
+          onClick={() => void refreshPage()}><Icon name="refresh" /></button>}</div>
+      {losing && <ConfirmDialog title="刷新页面？" message={`还没发出或保存，刷新后会丢：${losing.join('、')}。`} confirmLabel="仍要刷新" danger
+        onCancel={() => setLosing(undefined)} onConfirm={() => location.reload()} />}
       {/* The folded strip's three cards (a desktop's only): each opens its flyout beside the strip. */}
       {railFolded && <div className="shell-fold-strip">
         <RailFlyout label="polyforge" icon={<Icon name="grid" />}>{close => <>
