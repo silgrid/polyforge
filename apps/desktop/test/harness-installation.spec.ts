@@ -49,7 +49,8 @@ async function openHarnessSettings(page: Page) {
 }
 
 async function finish(page: Page, harness: 'pi' | 'claude', error?: string, version?: string, detail?: string) {
-  expect((await page.request.post('/__fixture/harness-finish', { data: { harness, error, version, detail } })).ok()).toBe(true);
+  // The page says 安装中… as soon as the button is pressed; the host finishes only what its request started.
+  await expect.poll(async () => (await page.request.post('/__fixture/harness-finish', { data: { harness, error, version, detail } })).ok()).toBe(true);
 }
 
 /** The npm registry select sits on the install line left of its button: about 8px apart, centred on one line. */

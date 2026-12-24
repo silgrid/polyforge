@@ -8,6 +8,9 @@ test('install argv works for either install account', () => {
   assert.deepEqual(parseCli(install), { kind: 'install', id: 'test', to: '0.3.0-rc.5', client: 'fixture', resume: false });
   assert.equal(accountPaths({ uid: 0, name: 'root', home: '/root' }).install, '/opt/polyforge');
   assert.equal(accountPaths({ uid: 1000, name: 'installer', home: '/home/installer' }).install, '/home/installer/.local/lib/polyforge');
+  // A Mac's account name; nothing a shell would read as more than a name.
+  assert.equal(accountPaths({ uid: 501, name: 'John.Doe', home: '/Users/John.Doe' }).install, '/Users/John.Doe/.local/lib/polyforge');
+  for (const name of ['a b', 'a$b', '-a', '']) assert.throws(() => accountPaths({ uid: 501, name, home: '/Users/a' }), /hostop-account-invalid/);
 });
 
 test('an install names an AIHub port apart from the page and preview ports; no port number is reserved', () => {

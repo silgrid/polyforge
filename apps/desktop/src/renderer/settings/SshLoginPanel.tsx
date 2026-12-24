@@ -37,11 +37,13 @@ export type SshLoginPanelProps = {
   onSettled?(): void;
   allowPassword?: boolean;
   className?: string;
+  /** Logs in with the app's key as soon as it shows; the form shows only when that fails. */
+  autoConnect?: boolean;
 };
 
 export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustLabel, cancelLabel, onCancel, backLabel,
   onBack, hint, disabled = false, pendingLabel, onConnected, onError, onPending, onSettled, allowPassword = chooseAccount,
-  className }: SshLoginPanelProps) {
+  className, autoConnect = false }: SshLoginPanelProps) {
   const [host, setHost] = useState(initial?.host ?? '');
   const [port, setPort] = useState(initial ? String(initial.port) : '22');
   const [user, setUser] = useState(initial?.user ?? 'root');
@@ -62,6 +64,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
   const shownTarget: SshTarget = { host: target.ok ? target.host : host, port: target.ok ? target.port : 22,
     user: chooseAccount ? (target.ok ? target.user : user) : 'root' };
   const pending = action.isBusy('connect');
+  const [automatic, setAutomatic] = useState(autoConnect && target.ok && !!ssh);
 
   useEffect(() => () => {
     const id = attempt.current;
@@ -100,6 +103,10 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     onSettled?.();
   }
 
+  useEffect(() => {
+    if (automatic) void login().finally(() => setAutomatic(false));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- Once, for the target the panel opened with.
+
   async function loadIdentity() {
     if (!ssh || identity) return;
     await action.run(async () => {
@@ -118,6 +125,7 @@ export function SshLoginPanel({ ssh, initial, chooseAccount, submitLabel, trustL
     setProblem('');
   }
 
+  if (automatic) return <p role="status">{pendingLabel}</p>;
   return <section className={className ? `native-wizard-body ${className}` : 'native-wizard-body'}>
     <div className="native-wizard-row2">
       <Field label={labels.host} className="native-wizard-grow">

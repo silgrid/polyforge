@@ -152,10 +152,18 @@ export function runTools(options: ToolOptions) {
     const handler = handlers[path] as unknown as (body: ToolInputs[K], p: ToolPrincipal, signal?: AbortSignal) => ReturnType<typeof handlers[K]>;
     return await handler(input, principal, signal);
   }
+  /** Records the owner's decision on a run just stopped; a step the butler started in between is stopped as well. */
+  async function decideStopped(run: Run, decision: { action: 'park' | 'fail'; why: string }) {
+    for (let left = 5; ; left--) {
+      try { return (await decide({ wi: run.wi, ...decision, expect: run })).run; }
+      catch (error) { if (!left || !guard.get(run.wi).session) throw error; }
+      run = await life.stop({ wi: run.wi });
+    }
+  }
   async function pause(wi: string) {
     const run = await life.stop({ wi });
     if (run.status === 'needs_owner') return run;
-    return (await handlers['/run/decide']({ wi, action: 'park', why: 'owner 暂停', expect: run })).run;
+    return decideStopped(run, { action: 'park', why: 'owner 暂停' });
   }
   /**
    * The owner's `pf wrap` registers first and closes after: an error means it is not closed and may be run again,
@@ -179,7 +187,7 @@ export function runTools(options: ToolOptions) {
     if (run.status === 'fail') return run;
     if (run.status === 'done' || run.tool) throw new Error('Cannot cancel this run');
     await options.cancel(wi);
-    return (await handlers['/run/decide']({ wi, action: 'fail', why: 'owner 取消', expect: run })).run;
+    return decideStopped(run, { action: 'fail', why: 'owner 取消' });
   }
   if (options.progress) guard.onProgress(run => options.progress!(run, returnedToDraft(run) ? draftReason(guard.ledger(run.wi)) : undefined));
   return { call, stepCall: stepServices(options), pause, resume, cancel, ownerWrap, ended: life.ended, close: life.close,
