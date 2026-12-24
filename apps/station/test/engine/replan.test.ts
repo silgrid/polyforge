@@ -42,7 +42,8 @@ test('a replan releases only its claim and a fresh claim keeps the original deci
   await writeFile(join(factory, 'sample', 'review.md'), 'review');
   await writeFile(config, `[hub.default]\nserver = "${hub.url}"\n[workspace."${root}"]\nname = "ws"\nproject.demo.hub = "default"\n`, { mode: 0o600 });
   const launch = parseEngineArgs(['--config', config, '--server', hub.url, '--api-key', 'fixture', '--socket', join(root, 'station.sock'),
-    '--machine-id', 'fixture', '--data-dir', join(root, 'data'), '--workflows-dir', factory, '--git-remote-base', root, '--heartbeat-every', '0']);
+    '--machine-id', 'fixture', '--data-dir', join(root, 'data'), '--workflows-dir', factory, '--git-remote-base', root, '--heartbeat-every', '0',
+    '--pi-bin', '/nonexistent/pi']);
   const start = () => createEngine(launch, { cwd: root, home: root, env, log() {} });
   let engine = await start();
   t.after(async () => { await engine.shutdown('test'); await rm(root, { recursive: true, force: true }); });

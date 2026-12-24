@@ -16,7 +16,7 @@
   },
   "scripts": {
     "test": "npm run test:unit",
-    "test:unit": "node --conditions=source --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\" && node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 --test-force-exit src/adapters/*.test.ts src/pi-extensions/test/*.test.ts",
+    "test:unit": "node --conditions=source --import=../../tools/unit-env.mjs --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\" && node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import=../../tools/unit-env.mjs --test --test-timeout=60000 --test-force-exit src/adapters/*.test.ts src/pi-extensions/test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {

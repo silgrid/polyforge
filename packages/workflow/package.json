@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test:unit": "node --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\"",
+    "test:unit": "node --import=../../tools/unit-env.mjs --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json"
   },
   "exports": {

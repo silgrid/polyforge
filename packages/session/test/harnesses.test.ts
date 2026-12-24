@@ -457,7 +457,9 @@ test('an internal Antigravity version probe carries the managed switches and ign
 printf '%s|%s|%s\\n' "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" "$AGY_CLI_DISABLE_AUTO_UPDATE" "$HOME" >> ${JSON.stringify(log)}
 printf 'agy 1.5.31\\n'
 `, { mode: 0o755 });
-  t.after(() => rm(root, { recursive: true, force: true }));
+  const restore = restoreEnv(['PF_STATION_AGY']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_AGY;
   const harnesses = createHarnesses({ workspace }, undefined, undefined, home, { env: { PATH: process.env.PATH } });
   t.after(() => harnesses.close());
   assert.equal((await harnesses.antigravity.status()).state, 'ready');

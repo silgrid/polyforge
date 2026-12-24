@@ -11,7 +11,7 @@
   },
   "scripts": {
     "test": "npm run test:unit",
-    "test:unit": "node --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\"",
+    "test:unit": "node --import=../../tools/unit-env.mjs --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
     "gen:contract": "node scripts/gen-contract.ts",
     "check:contract": "node scripts/gen-contract.ts --check"

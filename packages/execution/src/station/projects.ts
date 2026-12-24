@@ -49,6 +49,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   const tickets = new Map<string, Map<string, ReturnType<typeof createTicket>>>();
   const ticketOwners = new Map<string, string>();
   const unread = new Map<string, UnreadProject>();
+  /** The ends under way of the butlers whose ticket is gone. */
+  const ending = new Set<Promise<unknown>>();
   let closed = false;
   // A session restart or project settings change doesn't lift a refusal on this hub connection.
   const denied = new Set<string>();
@@ -114,7 +116,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     let id = saved?.cwd === cwd ? saved.id : undefined;
     let token: string | undefined;
     let state = 'starting', reason: string | undefined, lastHandoverAt: string | undefined;
-    let opening: Promise<string> | undefined, retry: NodeJS.Timeout | undefined;
+    let opening: Promise<string> | undefined, coming: Promise<unknown> | undefined, retry: NodeJS.Timeout | undefined;
     let unwatch: (() => void) | undefined, failures = 0;
     let switching: Promise<void> | undefined;
     let pendingHandover: string | undefined;
@@ -208,8 +210,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: expectedGeneration, round: 0 });
       const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
       const butlerKey = { cell: hub, project, wi, generation: expectedGeneration };
-      const session = resuming ? await sessions.resume(owner, { id: previous!.id, profile, lifecycle: lifecycle() }, abort.signal) :
-        await sessions.start(owner, { ...pick, cwd, profile, lifecycle: lifecycle(), butler: butlerKey }, abort.signal);
+      const started = resuming ? sessions.resume(owner, { id: previous!.id, profile, lifecycle: lifecycle() }, abort.signal) :
+        sessions.start(owner, { ...pick, cwd, profile, lifecycle: lifecycle(), butler: butlerKey }, abort.signal);
+      coming = started;
+      const session = await started;
       id = session.id;
       generation = session.butler!.generation;
       tokens.bindSession(token, id);
@@ -335,20 +339,24 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           throw error;
         }
       }, onError });
+    /** Resolves once its session has ended, one still starting included. */
+    function end() {
+      clearTimeout(retry); retry = undefined;
+      abort.abort();
+      driver.stop();
+      return Promise.all([detach(), coming?.catch(() => {})]);
+    }
     function finishRemove() {
       if (removed) return;
       removed = true;
       pendingRemoval = false;
-      clearTimeout(retry); retry = undefined;
-      abort.abort();
-      driver.stop();
-      const stopped = detach();
+      const ended = end().catch(onError).finally(() => ending.delete(ended));
+      ending.add(ended);
       for (const session of allMatching()) {
         if (!session.archived) sessions.store.update(session, { archived: true });
       }
       onRemoved();
       bus.publish(topics.run(hub, wi), 'ticket.removed', { wi });
-      if (stopped instanceof Promise) void stopped.catch(onError);
     }
     function requestRemove(force = false) {
       if (removed || (pendingRemoval && !force)) return;
@@ -368,7 +376,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         await detach();
         await attach();
       },
-      stop() { clearTimeout(retry); abort.abort(); driver.stop(); return detach(); },
+      stop: end,
       remove: (force = false) => requestRemove(force),
       /** Goes once the turn in progress ends. */
       get leaving() { return pendingRemoval; },
@@ -490,7 +498,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     tickets.clear();
     ticketOwners.clear();
     unread.clear();
-    await Promise.all(stopping);
+    await Promise.all([...stopping, ...ending]);
   }
   async function checkStuck() {
     for (const row of [...tickets.values()].flatMap(map => [...map.values()])) await row.checkStuck();
