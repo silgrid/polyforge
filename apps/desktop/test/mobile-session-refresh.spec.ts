@@ -5,7 +5,7 @@
 // history's bottom (its top loads older rows), so a finger pulling up there, released past 64 px, watches again, reads
 // the history and the status: the reply that went on meanwhile shows as the host has it, and the text streams on with
 // nothing lost or doubled. A pull let go short does nothing. A network back online, or a page shown again from the
-// back-forward cache, watches again by itself.
+// back-forward cache, watches again by itself. The drawer's 刷新页面 loads the whole page again.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, CDPSession, Page, Route } from '@playwright/test';
 
@@ -164,4 +164,124 @@ test('back online, or shown again from the back-forward cache, the page watches 
   await expect(streaming(page)).not.toContainText('（缓存里）');
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await expect(streaming(page)).toContainText('（离线时）（缓存里）', { timeout: 10_000 });
+});
+
+test('刷新页面 in the drawer\'s brand loads the page again, once, on the same host and session, whose run goes on @phone-390-only', async ({ page, request }) => {
+  await streamingReply(page, request);
+  const drawer = page.getByRole('complementary', { name: '会话导航' });
+  const refresh = drawer.getByRole('button', { name: '刷新页面', exact: true });
+  const loads: string[] = [];
+  const commands: string[] = [];
+  page.on('load', () => { loads.push(page.url()); });
+  page.on('request', sent => { if (sent.method() === 'POST' && sent.url().endsWith('/api/agent/seed-pi')) commands.push(sent.postDataJSON().type); });
+  const url = page.url();
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await refresh.tap();
+  await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
+  await expect(drawer).toBeHidden();
+  await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'seed-pi');
+  await fixture(request, 'emit', { id: 'seed-pi', event: delta('（第二段）') });
+  await expect(streaming(page)).toContainText('（第一段）（第二段）');
+  expect(loads).toEqual([url]);
+  // The session was read, not sent to and not stopped.
+  expect(commands.filter(type => !type.startsWith('get_'))).toEqual([]);
+
+  // From another page too, by the keyboard.
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await drawer.getByRole('button', { name: '工单入口' }).click();
+  await expect(page.getByRole('navigation', { name: '工作分类' })).toBeVisible();
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await refresh.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => loads.length, { timeout: 20_000 }).toBe(2);
+  await expect(drawer).toBeHidden();
+  await expect(page.getByRole('navigation', { name: '工作分类' })).toBeVisible();
+});
+
+test('a phone\'s page loaded again whole comes back to the page it showed, 设置 to its list or its page; a later visit starts at the conversation @phone-390-only', async ({ page, request }) => {
+  await streamingReply(page, request);
+  const drawer = page.getByRole('complementary', { name: '会话导航' });
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  const title = settings.locator('.pf-settings-head').getByRole('heading', { level: 2 });
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await drawer.getByRole('button', { name: '记忆', exact: true }).click();
+  const memory = page.getByRole('main', { name: '记忆', exact: true });
+  await expect(memory).toBeVisible();
+  // 设置 covers the drawer, so its reload is the browser's or the app's own.
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await drawer.getByRole('button', { name: '设置', exact: true }).click();
+  await expect(title).toHaveText('设置');
+  await page.reload();
+  await expect(title).toHaveText('设置', { timeout: 20_000 });
+  await settings.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '外观' }).click();
+  await expect(title).toHaveText('外观');
+  await page.reload();
+  await expect(title).toHaveText('外观', { timeout: 20_000 });
+  await settings.getByRole('button', { name: '返回设置列表', exact: true }).click();
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(memory).toBeVisible();
+  // A new visit is no reload.
+  await page.goto('about:blank');
+  await page.goto('/');
+  await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
+  await expect(memory).toHaveCount(0);
+});
+
+test('刷新页面 asks before it loses an unsent message: 取消 keeps it, 仍要刷新 loads the page @phone-390-only', async ({ page, request }) => {
+  await streamingReply(page, request);
+  const loads: string[] = [];
+  page.on('load', () => { loads.push(page.url()); });
+  const box = page.getByLabel('消息', { exact: true });
+  await box.fill('还没发出的话');
+  const drawer = page.getByRole('complementary', { name: '会话导航' });
+  const refresh = drawer.getByRole('button', { name: '刷新页面', exact: true });
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await refresh.tap();
+  const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+  await expect(ask).toContainText('还没发出或保存，刷新后会丢：会话输入。');
+  await ask.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(ask).toHaveCount(0);
+  await page.getByRole('button', { name: '关闭会话导航', exact: true }).click({ position: { x: 380, y: 400 } });
+  await expect(box).toHaveValue('还没发出的话');
+  expect(loads).toEqual([]);
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await refresh.tap();
+  await ask.getByRole('button', { name: '仍要刷新', exact: true }).click();
+  await expect.poll(() => loads.length, { timeout: 20_000 }).toBe(1);
+  await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
+  await expect(ask).toHaveCount(0);
+});
+
+test('刷新页面 asks before it loses a message that did not go or may not have gone @phone-390-only', async ({ page, request }) => {
+  await fixture(request, 'reset', {});
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  const drawer = page.getByRole('complementary', { name: '会话导航' });
+  const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+  for (const [name, session, status, body, words] of [
+    ['Pi 历史', 'seed-pi', 409, { accepted: false, error: '主机拒绝了。' }, '未送达：'],
+    ['Claude 历史', 'seed-claude', 502, { outcome: 'unknown', error: '回执丢失' }, '发送结果未知'],
+  ] as const) {
+    await page.route(url => url.pathname === `/api/agent/${session}`, route => route.request().postDataJSON()?.type === 'prompt'
+      ? route.fulfill({ status, json: body }) : route.fallback());
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await drawer.getByTitle(name, { exact: true }).click();
+    await expect(thread(page).getByText(`${name}回答`)).toBeVisible();
+    await page.getByLabel('消息', { exact: true }).fill('这一句没送到');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    const sent = thread(page).locator('article[data-pending]').filter({ hasText: '这一句没送到' });
+    await expect(sent.getByRole('alert')).toContainText(words);
+    await expect(page.getByLabel('消息', { exact: true })).toHaveValue('');
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await drawer.getByRole('button', { name: '刷新页面', exact: true }).tap();
+    await expect(ask).toContainText('还没发出或保存，刷新后会丢：会话输入。');
+    await ask.getByRole('button', { name: '仍要刷新', exact: true }).click();
+    // The page loaded again holds neither: the next round starts clean.
+    await expect(sent).toHaveCount(0, { timeout: 20_000 });
+    await expect(drawer).toBeHidden();
+    await expect(page.getByLabel('消息', { exact: true })).toBeEnabled({ timeout: 20_000 });
+  }
 });

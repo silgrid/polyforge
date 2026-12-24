@@ -968,6 +968,46 @@ test('a tab keeps its draft and its open conversation, and 团队 its unread cou
   await expect(localThread(page).getByRole('textbox')).toHaveValue('本机草稿');
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('刷新页面 asks before it loses an unsent team or local message, and no more once the box is empty', async ({ page }) => {
+    await signIn(page);
+    const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+    const refreshPage = async () => {
+      await page.getByRole('button', { name: '会话导航', exact: true }).click();
+      await rail(page).getByRole('button', { name: '刷新页面', exact: true }).click();
+    };
+    const asked = async () => {
+      await refreshPage();
+      await expect(ask).toContainText('还没发出或保存，刷新后会丢：团队消息。');
+      await ask.getByRole('button', { name: '取消', exact: true }).click();
+      await page.keyboard.press('Escape');
+      await expect(rail(page)).toBeHidden();
+    };
+    await toggle(page).click();
+    await openRow(page, '陈嘉');
+    await reply(page, '陈嘉').fill('团队草稿');
+    // Another conversation is open by now, and the panel is closed: the draft is still there to lose.
+    await openRow(page, '周遥');
+    await toggle(page).click();
+    await asked();
+    await toggle(page).click();
+    await openRow(page, '陈嘉');
+    await reply(page, '陈嘉').fill('');
+    await localTab(page).click();
+    await localSessions(page).nth(1).click();
+    await localThread(page).getByRole('textbox').fill('本机草稿');
+    await toggle(page).click();
+    await asked();
+    await toggle(page).click();
+    await localThread(page).getByRole('textbox').fill('');
+    await toggle(page).click();
+    const loaded = page.waitForEvent('load');
+    await refreshPage();
+    await loaded;
+  });
+});
+
 /** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
 async function setVisibility(page: Page, state: 'hidden' | 'visible') {
   await page.evaluate(value => {

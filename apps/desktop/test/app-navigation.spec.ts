@@ -327,8 +327,10 @@ test.describe(`on a ${screens[0].name}`, () => {
       expect(await page.locator('.conversation-pane').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width))))
         .toEqual([1980, 1980]);
       await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
-      // Two lines since the time line under the title (D24): compact keeps them tight.
-      expect((await row.boundingBox())!.height).toBeLessThanOrEqual(32 * screen.scale);
+      // Two lines, told apart yet tighter than the 44 px without it.
+      const height = (await row.boundingBox())!.height;
+      expect(height).toBeGreaterThanOrEqual(36);
+      expect(height).toBeLessThanOrEqual(38 * screen.scale);
     };
     await expectApplied();
     await expect.poll(() => savedState(page)).toMatchObject({

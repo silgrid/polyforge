@@ -91,14 +91,15 @@ export function lastLineStarting(fd: number, prefix: Buffer, end: number): numbe
 }
 
 /**
- * Visits, in order, the complete lines between byte `from` (a line's start) and byte `to` (a line's end) that contain
- * `marker`, found by searching the bytes for it, not by splitting them into lines.
+ * Visits, in order, the complete lines between byte `from` (a line's start) and byte `to` that contain
+ * `marker`, found by searching the bytes for it, not by splitting them into lines. Answers where those complete lines end.
  */
-export function linesWith(fd: number, from: number, to: number, marker: Buffer, visit: (line: Buffer) => void): void {
+export function linesWith(fd: number, from: number, to: number, marker: Buffer, visit: (line: Buffer) => void): number {
   let carry = Buffer.alloc(0);
-  for (let position = from; position < to;) {
+  let position = from;
+  while (position < to) {
     const buffer = readAt(fd, Math.min(block, to - position), position);
-    if (!buffer.length) return;
+    if (!buffer.length) break;
     position += buffer.length;
     const data = carry.length ? Buffer.concat([carry, buffer]) : buffer;
     // Only whole lines: the part after the last newline waits for the next block.
@@ -112,4 +113,5 @@ export function linesWith(fd: number, from: number, to: number, marker: Buffer, 
     }
     carry = Buffer.from(data.subarray(whole));
   }
+  return position - carry.length;
 }

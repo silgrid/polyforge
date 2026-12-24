@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import type { ClientWorkstation } from '../shared/client-app-bridge.ts';
 import type { Connection, Session, WorkRow, Workspace } from '@polyforge/contract';
 import { harnessLabel } from '@polyforge/contract';
@@ -34,6 +34,8 @@ import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
 import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/browser';
+import { UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
+import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
@@ -119,6 +121,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
   composerRef.current = state.composers;
   // Each ticket's butler session as last opened: a butler may change while nobody looks at its ticket.
   const ticketSessions = useRef(new Map<string, string>());
+  const unsentDrafts = useRef(new Map<string, UnsentKind>());
+  const onUnsentDraft = useCallback((box: string, kind?: UnsentKind) => {
+    if (kind) unsentDrafts.current.set(box, kind);
+    else unsentDrafts.current.delete(box);
+  }, []);
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
     const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => {
@@ -126,10 +133,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
       if (!current) return false;
       for (const composer of current.sessions.values()) {
         if (composer.draft.trim() || composer.attachments.length || composer.references.length) return true;
+        // A message that did not go, or may not have, is on this page alone.
+        if (composer.pending?.phase === 'failed' || composer.pending?.phase === 'unknown') return true;
       }
       return false;
     } });
-    return () => { offFiles(); offComposer(); };
+    const offDrafts = unsentKinds.map(kind =>
+      registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
+    return () => { offFiles(); offComposer(); for (const off of offDrafts) off(); };
   }, []);
   // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
@@ -211,7 +222,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onManageConnections: () => openSettings('models', { section: 'auth' }),
       } : {})} />,
   } : undefined;
-  return <FeedbackProvider enabled={Boolean(connection)}
+  return <UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     // The Mac app's own version, else the host's page, which is the Bundle's.
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
@@ -466,5 +477,5 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </>}
       </>} />}
     <HostMemoryNotice onHostNotice={onHostNotice} />
-  </div></FeedbackProvider>;
+  </div></FeedbackProvider></UnsentDraftContext.Provider>;
 }

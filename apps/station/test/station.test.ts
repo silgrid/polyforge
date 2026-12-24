@@ -2803,6 +2803,9 @@ test('the sidebar renames, archives and restores a session, records what was see
   await fs.utimes(file(used.id, 'history.jsonl'), new Date(earlier), new Date(earlier));
   let row = (await rows()).get(used.id)!;
   assert.deepEqual([row.name, row.archived, row.lastMessageAt, row.seenAt], ['你好', false, earlier, earlier]);
+  // Its prompt and the reply; the first count runs behind the answers.
+  for (const until = Date.now() + 5_000; row.messageCount === undefined && Date.now() < until;) row = (await rows()).get(used.id)!;
+  assert.equal(row.messageCount, 2);
 
   // 重命名: trimmed; a metadata write leaves the latest message time alone; '' names it by its first message again.
   assert.equal(await api.updateSession(used.id, { name: '  发布检查  ' }), '发布检查');

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
+import { useUnsentDraft } from '../kit/unsent-draft.ts';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { ReactNode } from 'react';
 import type { ButlerPending } from './butler-client.ts';
@@ -30,6 +31,7 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, in
 }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   const [text, draft] = useState('');
+  useUnsentDraft('工单的答复', answered === undefined && Boolean(text.trim()));
   const submit = async (option: { id: string; label: string }) => {
     setState({ busy: true });
     try { await onAnswer(option); setState({}); } catch (error) {

@@ -95,7 +95,7 @@ type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<
  */
 function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) {
   const { landingPage, navPage, settingsPageOf, visibleNav } = nav;
-  const { onClose, onNavigate, workstation } = props;
+  const { onClose, onNavigate, onShown, workstation } = props;
   // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
   const phone = usePhone();
@@ -158,6 +158,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
 
   // Each page shown, the one this dialog opens on included, is the one it opens on next time (S17); a phone's list is
   // no page, and neither is a page not remembered (调试).
+  useEffect(() => { onShown?.(listing ? undefined : at.page); }, [listing, at.page]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (!listing && !desktopOnly && row.remember !== false) onNavigate?.(row.id); }, [row.id, listing, desktopOnly]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useLayoutEffect(() => {

@@ -11,6 +11,7 @@ import type { Data } from './errors.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
+import { MessageCounts } from './message-count.ts';
 import { matchesMime } from '@polyforge/contract/host';
 import { allowAll, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
@@ -213,6 +214,11 @@ export class SessionStore {
   private readonly prepared = new Set<string>();
   /** The bytes each session's kept images take, read from its directory at its first image (imagesUsed). */
   private readonly imageUse = new Map<string, number>();
+  /** What the user and the AI said: a reply of thinking alone is part of the turn's work, as a tool call is. */
+  private readonly messageCounts = new MessageCounts('"message":{"role":"', line => {
+    const row = parseRow(line);
+    return 'message' in row && row.message.role !== 'notice' && spoken(row.message).length > 0;
+  });
 
   constructor(state: string) {
     this.root = join(state, 'sessions');
@@ -356,6 +362,7 @@ export class SessionStore {
     this.sessions.delete(id);
     this.prepared.delete(id);
     this.imageUse.delete(id);
+    this.messageCounts.forget(this.historyFile(id));
     try { rmSync(trash, { recursive: true, force: true }); }
     catch { /* The next start removes the hidden leftover; the session is already gone. */ }
   }
@@ -376,6 +383,11 @@ export class SessionStore {
   lastMessageAt(session: Session): number {
     try { return Math.floor(statSync(this.historyFile(session.id)).mtimeMs); }
     catch { return session.createdAt; }
+  }
+
+  /** The messages of the session, tool calls and notices aside; undefined while they are not counted (message-count.ts). */
+  messageCount(session: Session): number | undefined {
+    return this.messageCounts.of(this.historyFile(session.id));
   }
 
   private historyFile(id: string): string { return join(this.root, id, 'history.jsonl'); }
@@ -544,6 +556,7 @@ export class SessionStore {
     rmSync(tmp, { force: true });
     writeFileSync(tmp, kept.map(row => `${JSON.stringify(row)}\n`).join(''), { mode: 0o600, flag: 'wx' });
     renameSync(tmp, this.historyFile(id));
+    this.messageCounts.forget(this.historyFile(id));
     this.prepared.delete(id);
     return kept.some(row => 'message' in row && row.message.role === 'user');
   }

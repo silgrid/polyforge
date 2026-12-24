@@ -106,13 +106,13 @@ test('the work page\'s 工单/任务 tabs are 15% shorter @phone-390-only', asyn
 });
 
 // The drawer's rows at a finger's size: a session
-// row 48 px with no gap between rows, a workspace row and the foot's 设置 and 端口 icons 44 px; the page links at the top 36 px,
+// row with no gap between rows, a workspace row and the foot's 设置 and 端口 icons 44 px; the page links at the top 36 px,
 // a fifth less, below the touch floor; the workspace's name 14 px bold, a session's title 13 px in the regular weight; the
-// brand block stays 52 px. Every row stays clickable across its whole width and an icon button in it is 44 px wide.
+// brand block stays 52 px, 刷新页面 at its right end a finger's target. Every row stays clickable across its whole width and an icon button in it is 44 px wide.
 const drawerTarget = 44;
 const linkRow = 36;
-const sessionRow = 48;
-test('the drawer\'s rows: sessions 48 px, workspaces and the foot 44 px, the page links 36 px', async ({ page }, info) => {
+const sessionRow = 44;
+test('the drawer\'s rows: sessions, workspaces and the foot 44 px, the page links 36 px', async ({ page }, info) => {
   await signIn(page);
   await navButton(page).click();
   const drawer = rail(page);
@@ -134,6 +134,8 @@ test('the drawer\'s rows: sessions 48 px, workspaces and the foot 44 px, the pag
   expect(await top(heading) - (await box(links.at(-1)!)).bottom).toBe(5);
   // 设置 and 端口 as icons side by side at the drawer's foot's right end, each a 44 px square target, named and titled.
   const footer = drawer.locator('.shell-rail-footer');
+  const refresh = drawer.locator('.shell-brand').getByRole('button', { name: '刷新页面', exact: true });
+  await expect(refresh).toHaveAttribute('title', '刷新页面');
   const foot = ['设置', '端口'].map(name => footer.getByRole('button', { name, exact: true }));
   await expect(footer.getByRole('button')).toHaveText(['', '']);
   const rect = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
@@ -142,6 +144,13 @@ test('the drawer\'s rows: sessions 48 px, workspaces and the foot 44 px, the pag
     expect([Math.round(width), Math.round(height)], `${at}`).toEqual([drawerTarget, drawerTarget]);
     await expect(button).toHaveAttribute('title', ['设置', '端口'][at]);
   }
+  const reload = await rect(refresh);
+  expect([Math.round(reload.width), Math.round(reload.height)]).toEqual([drawerTarget, drawerTarget]);
+  // Beside the name and version, neither of them cut, inside the drawer.
+  const name = drawer.locator('.shell-brand-button');
+  expect((await rect(name)).right).toBeLessThanOrEqual(reload.left);
+  expect(await name.locator('.shell-brand-text').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  expect(reload.right).toBeLessThanOrEqual((await rect(drawer)).right);
   expect(await top(foot[1])).toBe(await top(foot[0]));
   const end = await footer.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
   const [settings, ports] = [await rect(foot[0]), await rect(foot[1])];
@@ -220,7 +229,7 @@ test('the row under the message box is 32 px, its chips 30 px tall and a finger 
   }
 });
 
-// 紧凑列表 on a phone: the drawer's workspace and session rows 36 px (44 and 48 without it), a session's two lines
+// 紧凑列表 on a phone: the drawer's workspace and session rows 36 px (44 without it), a session's two lines
 // closer; the page links are 36 px either way. How many sessions the first screen holds, logged.
 test('紧凑列表 on a phone: the drawer\'s workspace and session rows are 36 px @phone-390-only', async ({ page, request }, info) => {
   const rows: Record<string, number> = {};
