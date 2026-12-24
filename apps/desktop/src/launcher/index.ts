@@ -216,8 +216,7 @@ function renderHosts() {
     if (row.local) {
       button.dataset.local = 'true';
       button.textContent = copy.localHost.action[row.localPhase ?? 'running'];
-      const localKind = row.localPhase === 'absent' ? 'install' : 'start';
-      button.dataset.actionKey = `local:${localKind}`;
+      button.dataset.actionKey = row.localPhase === 'absent' ? 'local:install' : row.localPhase === 'stopped' ? 'local:start' : `open:${row.id}`;
     } else {
       button.dataset.actionKey = `open:${row.id}`;
     }

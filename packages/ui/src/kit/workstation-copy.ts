@@ -1,7 +1,7 @@
 // Every sentence about switching between and adding hosts, for the page, the launcher and the main process. The
 // host preload never imports it. Each name for a host comes from TERM, so a rename changes TERM only. The install and
-// busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind: packages/ui may not import
-// the host package, so there is no satisfies here: the pages that index the tables by those keys fail the typecheck.
+// busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind, which packages/ui may not
+// import: a missing kind fails the pages' typecheck, a missing step apps/hostop/test/step-names.test.mjs.
 import type { SshFailureCode, WorkstationStatus } from './page-bridge.ts';
 
 

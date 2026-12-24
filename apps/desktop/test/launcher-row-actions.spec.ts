@@ -428,8 +428,8 @@ test('the row of a host being opened turns a spinner from the click until the op
     const noop = () => {};
     const row = (id: string, name: string) => ({ id, local: false, name, origin: `https://${name}.example.com:8443`, status: 'online' });
     Object.assign(window, { polyforgeLauncher: { dark: false, onTheme: noop, onLocalOp: noop, onWorkstations: noop, onStatus: noop,
-      workstations: async () => [row('r-box', 'box'), row('r-lab', 'lab')], importOffer: async () => ({ available: false }),
-      openWorkstation: () => new Promise(resolve => { Object.assign(window, { answerOpen: resolve }); }) } });
+      workstations: async () => [{ ...row('local', '本机'), local: true, localPhase: 'running' }, row('r-box', 'box'), row('r-lab', 'lab')],
+      importOffer: async () => ({ available: false }), openWorkstation: () => new Promise(resolve => { Object.assign(window, { answerOpen: resolve }); }) } });
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   const box = page.locator('.host[data-id="r-box"]'), lab = page.locator('.host[data-id="r-lab"]');
@@ -447,6 +447,10 @@ test('the row of a host being opened turns a spinner from the click until the op
   await expect(page.locator('#status')).toHaveText('box 当前离线。');
   expect(await box.evaluate(turning)).toEqual(['none', 'none']);
   await expect(box).toBeEnabled();
+  // This Mac's own running host turns too.
+  const own = page.locator('.host[data-id="local"]');
+  await own.click();
+  expect(await own.evaluate(turning)).toEqual(['launcher-button-spin', 'solid']);
 });
 
 test('a saved row\'s 检查 starts the host and opens it once the services are ready', async ({ page }) => {
@@ -697,6 +701,14 @@ test('the check window gives each state its verdict, mark and action, and the ke
   await expect(near.getByRole('tabpanel')).toHaveText('supervisor tail');
   await page.keyboard.press('Escape');
   await expect(near).toHaveCount(0);
+  // A second check that fails takes the first one's verdict away.
+  await answer({ ok: true, status: up });
+  await open('near');
+  await expect(verdict).toContainText('主机运行正常');
+  await answer({ ok: false, code: 'auth-rejected', message: '服务器拒绝了登录。' });
+  await near.getByRole('button', { name: '重新检查', exact: true }).click();
+  await expect(verdict).toHaveText('–需要登录服务器才能检查服务器拒绝了登录。');
+  await page.keyboard.press('Escape');
   // A login that failed says why above the login panel.
   await answer({ ok: false, code: 'auth-rejected', message: '服务器拒绝了登录。' });
   await open('near');

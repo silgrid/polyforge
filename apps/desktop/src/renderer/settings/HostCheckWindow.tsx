@@ -119,7 +119,6 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
   const [checkedAt, setCheckedAt] = useState(0);
   const [logs, setLogs] = useState<{ open?: boolean; tab?: keyof HostStatus['logs'] }>({});
   const now = useNow();
-  const [needLogin, setNeedLogin] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startProblem, setStartProblem] = useState<StartProblem>();
   const [copied, setCopied] = useState('');
@@ -139,26 +138,26 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     if (!live()) return undefined;
     if (!result.ok) {
       if (source.kind === 'saved' && result.code === 'not-found') {
-        setNeedLogin(true); setStatus(undefined); setUnavailable(undefined); setError('');
+        setStatus(undefined); setUnavailable(undefined); setError('');
         return undefined;
       }
       if (result.reason === 'not-installed' || result.reason === 'root-install') {
-        setCheckedAt(Date.now()); setUnavailable(result.reason); setStatus(undefined); setError(''); setNeedLogin(false);
+        setCheckedAt(Date.now()); setUnavailable(result.reason); setStatus(undefined); setError('');
         return result.reason;
       }
       throw new Error(result.message);
     }
     if (result.status === undefined) throw new Error(copy.failed);
-    setCheckedAt(Date.now()); setStatus(result.status); setUnavailable(undefined); setError(''); setNeedLogin(false);
+    setCheckedAt(Date.now()); setStatus(result.status); setUnavailable(undefined); setError('');
     return result.status;
   }, [bridge]);
   useEffect(() => {
     active.current = true;
-    if (savedHostId === undefined) { setNeedLogin(true); setLoading(undefined); return; }
+    if (savedHostId === undefined) { setLoading(undefined); return; }
     setLoading('check');
     void (async () => {
       try { await callStatus({ kind: 'saved', id: savedHostId }); }
-      catch (failed) { if (active.current) { setError(failedOf(failed)); setNeedLogin(true); } }
+      catch (failed) { if (active.current) setError(failedOf(failed)); }
       finally { if (active.current) setLoading(undefined); }
     })();
     return () => { active.current = false; statusSeq.current++; startingRef.current = false; };
@@ -174,9 +173,11 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     try {
       if (session !== undefined) await callStatus({ kind: 'session', id: session, ...(savedHostId !== undefined && { hostId: savedHostId }) });
       else if (savedHostId !== undefined) await callStatus({ kind: 'saved', id: savedHostId });
-      else setNeedLogin(true);
     } catch (failed) {
-      if (active.current) setError(failedOf(failed));
+      if (!active.current) return;
+      setError(failedOf(failed));
+      // The last answer no longer speaks for the host; a missed poll of a start keeps it.
+      if (announceLoading) setStatus(undefined);
     } finally {
       if (active.current && announceLoading) setLoading(undefined);
     }
@@ -203,7 +204,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
           ? await settleRemote(() => bridge.check(savedHostId, { action: 'start-host' }))
           : undefined;
       if (!active.current) return;
-      if (result === undefined) { setNeedLogin(true); return; }
+      if (result === undefined) return;
       if (!result.ok) { setError(result.message); return; }
       const start = result.start;
       if (start === undefined) return;

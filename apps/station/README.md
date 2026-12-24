@@ -1,6 +1,6 @@
 # Polyforge 主机 v0.3.0
 
-Linux 原生包由主机包自带的看管进程启动并看管 AIHub 和 station：客户端经 SSH 从 `current` 拉起 `hostop supervise`，`hostop status`/`start-host` 供「检查 › 启动」读取状态和拉起看管进程，不依赖 systemd、不写 sudoers，普通账户不需要 sudo；运行目录、看管进程文件、回环端口和就绪探针见 [station 服务说明](service.md#native-linux-bundle) 与 [配置参考](../../docs/reference/config.md#native-linux-station)。服务器重启后主机不会自己起来：打开已保存主机或向导「连接已有主机」时客户端经 SSH 自动启动（在跑则报端口映射/防火墙），手机连不上只报连不上；客户端「检查」窗口仍可查看状态并手动「启动」。主机升级期间使用 `pf pause --host` 和 `pf resume --host` 管理接活，不改变工单暂停状态。
+Linux 原生包由主机包自带的看管进程启动并看管 AIHub 和 station：客户端经 SSH 从 `current` 拉起 `hostop supervise`，`hostop status`/`start-host` 供「检查 › 启动」读取状态和拉起看管进程，不依赖 systemd、不写 sudoers，普通账户不需要 sudo；运行目录、看管进程文件、回环端口和就绪探针见 [station 服务说明](service.md#native-linux-bundle) 与 [配置参考](../../docs/reference/config.md#native-linux-station)。服务器重启后主机不会自己起来：打开已保存主机，或在「添加远程主机」的「通过 SSH」里登录并点「连接这台主机」时，客户端经 SSH 自动启动（在跑则报端口映射/防火墙），手机连不上只报连不上；客户端「检查」窗口仍可查看状态并手动「启动」。主机升级期间使用 `pf pause --host` 和 `pf resume --host` 管理接活，不改变工单暂停状态。
 
 Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../desktop/README.md)）；同一个 hostop 在 Mac 上做本账户的安装、升级、回滚和卸载：停/起服务 = 建/删 `<状态>/host/hold` 并等应用停掉或起来，`station.env` 写 `LANG=en_US.UTF-8`；卸载只删 `pf` 入口和安装目录，`<状态>` 由应用在用户勾选时最后删除，工作空间永不删。
 

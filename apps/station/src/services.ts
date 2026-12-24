@@ -524,7 +524,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       return outcome === 'delivered' ? 'delivered' : outcome === 'resume' ? 'pending' : 'failed';
     },
     async failed(record) {
-      await mailbox.ingest({ id: `failure:reply:${record.profile}:${record.owner}:${record.replyId}`, from: 'user:owner@localhost',
+      await mailbox.ingest({ id: `failure:reply:${record.profile}:${record.owner}:${record.replyId}`, from: record.agent,
         to: 'user:owner@localhost', text: `自动回投失败：${record.agent} 不可用`, at: record.at,
         read: false, status: 'delivered', source: 'system', notice: true });
     } });

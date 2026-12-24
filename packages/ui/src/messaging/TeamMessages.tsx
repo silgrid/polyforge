@@ -148,7 +148,7 @@ function ListRow({ name, title, at, sub, unread = 0, pressed, onSelect, ref }: {
 }) {
   return <button ref={ref} type="button" className="shell-button team-messages-row" aria-label={name} title={title}
     aria-description={unreadText(unread)} aria-pressed={pressed} onClick={onSelect}>
-    <strong title={name}>{name}</strong>
+    <strong title={title ? `${name} · ${title}` : name}>{name}</strong>
     {at && <time dateTime={at} title={at}>{timeLabel(at, true)}</time>}
     {sub && <small>{sub}</small>}
     {unread > 0 && <Unread count={unread} />}
