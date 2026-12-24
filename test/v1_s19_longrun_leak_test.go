@@ -190,7 +190,8 @@ func s19AssertEventsLogClean(t *testing.T, dataDir string, wis []string) {
 	}
 	for _, dir := range dirs {
 		wi := dir.Name()
-		if !dir.IsDir() || wi == ".claims" || wi == ".members" || wi == ".submitted" {
+		// A ticket's entry links to its capsule in the workspace.
+		if dir.Type()&os.ModeSymlink == 0 {
 			continue
 		}
 		if !run[wi] {
