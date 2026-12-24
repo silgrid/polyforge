@@ -1,6 +1,7 @@
 // The launcher's saved-row repairs: the 「⋯」 menu's repin flow over a real host-unknown/host-changed SSH handshake,
-// the offline reason sentences and repair buttons, the edit dialog, and the local host's interrupted record.
-import { expect, test } from '@playwright/test';
+// the offline reason sentences and repair buttons, the edit dialog, the local host's interrupted record, its unfinished
+// install and an open that finds it down, and the row that takes a press anywhere.
+import { expect, test, type Page } from '@playwright/test';
 import { launcherHarness } from './vite-harness.ts';
 
 const launcher = launcherHarness();
@@ -311,12 +312,6 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
   await expect(page.locator('#action-feedback')).toContainText('正在续跑…');
   expect(await page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['local', 'resume']);
   await page.evaluate(() => (Reflect.get(window, 'releaseResume') as () => void)());
-  await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)({
-    kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'host-files',
-    interrupted: { id: 'op-2', kind: 'install', step: 'host-files', startedAt: '2026-12-16T00:00:00.000Z', resumable: false },
-  }));
-  await expect(page.getByText('这条中断记录不能续跑；请清理记录后重试。')).toBeVisible();
-  await expect(row.getByRole('button', { name: '续跑' })).toHaveCount(0);
   await row.getByRole('button', { name: '清理记录' }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['local', 'clean']);
   await expect(page.getByText('已清理中断记录。')).toBeVisible();
@@ -336,6 +331,86 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
   await page.getByRole('button', { name: '打开' }).click();
   await expect(page.locator('#status')).toHaveText('本机主机未在运行');
   await expect(page.locator('#status')).toHaveClass(/error/);
+});
+
+/** The launcher with this Mac's host in `phase` and one saved host; opens and local actions land in `rowCalls`. */
+async function openRows(page: Page, phase: 'running' | 'unfinished', openResult: object = { ok: true }) {
+  await page.addInitScript(({ phase, openResult }) => {
+    const noop = () => {};
+    const calls: unknown[] = [];
+    let emit: (view: unknown) => void = noop;
+    Object.assign(window, { rowCalls: calls, emitLocalOp: (view: unknown) => emit(view), polyforgeLauncher: {
+      dark: false, onTheme: noop, onStatus: noop, onWorkstations: noop, onQuit: noop,
+      onLocalOp: (listener: (view: unknown) => void) => { emit = listener; },
+      importOffer: async () => ({ available: false }),
+      workstations: async () => [
+        { id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', status: 'online', localPhase: phase },
+        { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.20:8443', status: 'online' }],
+      openWorkstation: async (id: string) => { calls.push(['open', id]); return openResult; },
+      localAction: async (action: string) => { calls.push(['local', action]); return { ok: true }; },
+    } });
+  }, { phase, openResult });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await expect(page.locator('#hosts li')).toHaveCount(2);
+}
+const rowCalls = (page: Page) => page.evaluate(() => Reflect.get(window, 'rowCalls') as unknown[][]);
+const emitLocalOp = (page: Page, view: object) => page.evaluate(view => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)(view), view);
+
+test('an install that did not finish says why and offers only 重新安装', async ({ page }, info) => {
+  // No colour transition half way through a screenshot.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await openRows(page, 'unfinished');
+  await emitLocalOp(page, { kind: 'install', startedAt: '2026-12-24T08:00:00.000Z',
+    interrupted: { id: 'op-2', kind: 'install', step: 'host-files', startedAt: '2026-12-24T08:00:00.000Z', to: '0.3.0-rc.5', resumable: false,
+      code: 'hostop-readiness-timeout' },
+    log: 'pf daemon: refusing to start: the lock is held' });
+  const row = page.locator('#hosts li').first();
+  await expect(row.getByText('安装没有完成', { exact: true })).toBeVisible();
+  await expect(row.getByText('原因：主机启动后迟迟没有就绪。', { exact: false })).toBeVisible();
+  await expect(row.getByText('the lock is held')).toBeVisible();
+  await expect(row.getByRole('button')).toHaveText(['重新安装']);
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    await page.screenshot({ path: info.outputPath(`unfinished-${theme}.png`) });
+  }
+  await row.getByRole('button', { name: '重新安装' }).click();
+  await expect.poll(() => rowCalls(page), { timeout: 20_000 }).toEqual([['local', 'install']]);
+});
+
+test('a press held anywhere on a row opens it, this Mac\'s and a saved host\'s alike', async ({ page }) => {
+  await openRows(page, 'running');
+  for (const [index, id] of [[0, 'local'], [1, 'r-box']] as const) {
+    const row = page.locator('#hosts li').nth(index);
+    const press = async (x: number, y: number) => {
+      const before = (await rowCalls(page)).length;
+      await expect(row.locator('.host')).toBeEnabled();
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.waitForTimeout(150);
+      const pressed = await row.evaluate(item => getComputedStyle(item).transform);
+      await page.mouse.up();
+      await expect.poll(async () => (await rowCalls(page)).slice(before), { timeout: 20_000 }).toEqual([['open', id]]);
+      expect.soft(pressed, 'the whole row sinks').toBe('matrix(1, 0, 0, 1, 0, 1)');
+    };
+    const name = (await row.locator('.host').boundingBox())!, hint = (await row.locator('.host-hint').boundingBox())!, whole = (await row.boundingBox())!;
+    await press(name.x + 6, name.y + name.height / 2);
+    await press(hint.x + 6, hint.y + hint.height / 2);
+    // A saved row ends in its 「⋯」 button: the edge beside it still belongs to the row.
+    await press(whole.x + whole.width - 4, whole.y + whole.height / 2);
+  }
+});
+
+test('opening this Mac\'s host while it is down says so with its log, until the next try', async ({ page }) => {
+  await openRows(page, 'running', { ok: false, code: 'unreachable', message: '本机主机没有启动成功。', log: 'pf daemon: refusing to start: the lock is held' });
+  await page.getByRole('button', { name: '打开' }).click();
+  await expect(page.locator('#status')).toHaveText('本机主机没有启动成功。');
+  const log = page.locator('#hosts li').first().locator('.local-op-log');
+  await expect(log).toContainText('主机日志（末尾）：');
+  await expect(log.locator('pre')).toHaveText('pf daemon: refusing to start: the lock is held');
+  await page.evaluate(() => { (Reflect.get(window, 'polyforgeLauncher') as Record<string, unknown>).openWorkstation = async () => ({ ok: true }); });
+  await page.getByRole('button', { name: '打开' }).click();
+  await expect(log).toHaveCount(0);
+  await expect(page.locator('#status')).toHaveText('');
 });
 
 test('the main SSH entry presses down, goes busy at once, shows slow text, blocks a second click and recovers on failure', async ({ page }) => {

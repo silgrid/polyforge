@@ -10,9 +10,9 @@ import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '
 import { CLIENT_MOBILE_ACCESS } from '../shared/client-app-bridge.ts';
 import { isDevVersion } from '@polyforge/contract';
 import {
-  darwinMenuItems, darwinTailscaleCli, darwinHostLogDir, hostBusy, hostLogTail, hostPort, hostTailscaleEnabled,
+  darwinMenuItems, darwinTailscaleCli, darwinHostLogDir, hostBusy, hostLogTail, hostOpFailCode, hostPort, hostTailscaleEnabled,
   macHostName, powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached,
-  stationLogExcerpt, startDarwinHost, type DarwinHostPaths, type DarwinMenuState,
+  stationLogExcerpt, startDarwinHost, stuckHostOp, type DarwinHostPaths, type DarwinMenuState,
 } from './darwin-host.ts';
 import {
   currentRelease, darwinOp, darwinReaddress, localHostOffer, prepareDarwinRelease,
@@ -161,7 +161,9 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
 
   function render() {
     state.openAtLogin = !!readLoginItem(deps.login, deps.platform)?.openAtLogin;
-    if (operating || existsSync(paths.hostOp)) state.phase = 'operating';
+    if (operating) state.phase = 'operating';
+    else if (unfinished()) state.phase = 'unfinished';
+    else if (existsSync(paths.hostOp)) state.phase = 'operating';
     else if (!supervisor) state.phase = 'absent';
     else if (state.phase !== 'crashing') state.phase = 'running';
     const appName = deps.appName ?? 'Polyforge';
@@ -216,6 +218,23 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   }
 
   const localKinds = new Set<LocalOpView['kind']>(['install', 'upgrade', 'rollback', 'uninstall']);
+
+  /** The local operation that stopped halfway, which only installing again goes on from. A readdress is none: the host runs without it. */
+  function unfinished(): HostOpState | undefined {
+    const record = stuckHostOp(paths);
+    return record && localKinds.has(record.kind as LocalOpView['kind']) ? record : undefined;
+  }
+
+  /** The operation under way or just ended; one that left the install unfinished shows as that, with its own reason and log. */
+  function currentView(): LocalOpView | undefined {
+    const left = !opView || opView.done === 'failed' ? unfinished() : undefined;
+    if (!left) return opView;
+    const { id, step, startedAt, from, to } = left;
+    const kind = left.kind as LocalOpView['kind'];
+    const code = opView?.code ?? hostOpFailCode(paths, id);
+    return { kind, startedAt, ...(opView?.log && { log: opView.log }),
+      interrupted: { id, kind, step, startedAt, ...(from !== undefined && { from }), ...(to !== undefined && { to }), resumable: false, ...(code && { code }) } };
+  }
 
   /** The dead owner's local host-op record (if any) that resume may take over: no record, a live owner, a stuck
    * record or a non-local kind is refused. */
@@ -330,17 +349,21 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       void (async () => {
         try {
           const offer = await refreshOffer();
-          if (!offer) {
+          const current = await currentRelease(paths);
+          // A stuck record gives way to an install only; with nothing newer in the channel that is the installed version again.
+          const stuck = stuckHostOp(paths) !== undefined;
+          const version = offer?.version ?? (stuck ? current : '');
+          if (!version) {
             // The row's own progress area carries the reason; a system notification would repeat on every refresh.
             const reason = '没有可安装的本机主机版本。';
             opView = { ...opView!, done: 'failed', code: reason };
             render();
             return;
           }
-          opView = { ...opView!, version: offer.version };
+          opView = { ...opView!, version };
           render();
-          await prepareDarwinRelease(paths, offer, downloadFetch);
-          await operate(await currentRelease(paths) ? 'upgrade' : 'install', offer.version);
+          if (offer) await prepareDarwinRelease(paths, offer, downloadFetch);
+          await operate(current && !stuck ? 'upgrade' : 'install', version);
         } catch (error) {
           const message = error instanceof Error ? error.message : '本机主机操作失败。';
           opView = { ...opView!, done: 'failed', code: message };
@@ -399,6 +422,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       render();
     },
     get running() { return !!supervisor; },
+    /** Whether an operation stopped halfway: the host's page and row then offer 重新安装 instead of 打开. */
+    get unfinished() { return unfinished() !== undefined; },
     /** Stops both services; refuses (false) while a host operation runs. */
     async quit(): Promise<boolean> {
       if (!supervisor) return true;
@@ -424,8 +449,8 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       }
     },
     hostKey: () => readFile(join(paths.hostDir, 'host-key'), 'utf8').then(text => text.trim()),
-    /** The operation under way (or just finished) as the launcher's local row shows it; undefined when none. */
-    op: () => opView,
+    /** The operation under way, just finished or left unfinished, as the launcher's local row shows it; undefined when none. */
+    op: currentView,
     /** The launcher has shown the view's end (main sends it once): consumed here, a reopened page does not repeat it. */
     clearOp() { opView = undefined; },
     /** Starts the installed host's supervisor (the boot path): a no-op while it runs or nothing is installed. */

@@ -511,18 +511,21 @@ export const WORKSTATION_COPY = {
   },
   localHost: {
     /** By `localPhase`: the mark in the host menu and on this host's page, then the button on that page and the launcher. */
-    phase: { absent: '未安装', stopped: '未启动' },
-    action: { absent: '安装', stopped: '启动', running: '打开' },
+    phase: { absent: '未安装', unfinished: '安装没有完成', stopped: '未启动' },
+    action: { absent: '安装', unfinished: '重新安装', stopped: '启动', running: '打开' },
     actionFailed: '无法操作本机主机，请重试。',
     notRunning: '本机主机未在运行',
     startInterrupted: '上次本机主机操作中断；请选择续跑或清理记录。',
     interruptedTitle: '上次操作中断，没有完成',
+    /** Under 「安装没有完成」: the last failure, in the launcher's own words. */
+    unfinishedReason: (reason: string) => `原因：${reason}。重新安装会接着装完，数据保留。`,
     resume: '续跑',
     clean: '清理记录',
     cannotResume: '这条中断记录不能续跑；请清理记录后重试。',
-    cannotResumeHint: '这条中断记录不能续跑；请清理记录后重试。',
     cleanDone: '已清理中断记录。',
     notReady: '本机主机还没有就绪，请稍后再试。',
+    /** Nothing answers at the host's address while the app supervises it. */
+    notStarted: '本机主机没有启动成功。刚打开应用的话，请等几秒再试。',
     pendingResume: '正在续跑…',
     pendingClean: '正在清理记录…',
   },

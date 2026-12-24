@@ -15,7 +15,7 @@ import {
 import { darwinLocalHost, type DarwinAppDeps } from '../src/main/darwin-host-app.ts';
 import { darwinReaddress, localHostOffer, startDarwinOp, type OpChild } from '../src/main/darwin-host-release.ts';
 import { ErrDirSync } from '@polyforge/kernel';
-import type { TailscaleCli } from '@polyforge/host';
+import { currentOwner, type TailscaleCli } from '@polyforge/host';
 import { pickOffer } from '../src/shared/native-remote.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
@@ -199,6 +199,8 @@ test('the menu offers open, pause or resume, install or update, login at startup
   assert.deepEqual(calls, ['open', 'pause:false', 'install', 'rollback', 'uninstall', 'login:false', 'quit']);
   const busy = darwinMenuItems({ phase: 'operating', paused: false, openAtLogin: false, step: 'migrate', offer: B }, actions);
   assert.deepEqual(labels(busy), ['主机操作进行中：migrate', '打开 Polyforge', '-', '开机自启', '-', '退出（停止本机主机）']);
+  const unfinished = darwinMenuItems({ phase: 'unfinished', paused: false, openAtLogin: false, offer: B, previous: A }, actions);
+  assert.deepEqual(labels(unfinished), ['本机主机安装没有完成', '打开 Polyforge', '-', '重新安装本机主机', '开机自启', '-', '退出（停止本机主机）']);
   const dev = darwinMenuItems({ phase: 'absent', paused: false, openAtLogin: false }, actions, 'Polyforge Dev');
   assert.deepEqual(labels(dev), ['本机主机未安装', '打开 Polyforge Dev', '-', '安装本机主机', '开机自启', '-', '退出（停止本机主机）']);
 });
@@ -917,10 +919,92 @@ test('resume refuses a stuck record and an absent record without starting anythi
   });
   t.after(() => host.quit());
   assert.equal(host.actions.resume(), false);
-  assert.equal(host.op(), undefined);
+  assert.equal(host.op()?.interrupted?.resumable, false);
   assert.equal(launched, 0);
   rmSync(paths.hostOp, { force: true });
   assert.equal(host.actions.resume(), false);
   assert.equal(host.op(), undefined);
   assert.equal(launched, 0);
+});
+
+/** This Mac with an operation a failed run left stuck; `ends` is what each launched hostop leaves behind. */
+function stuckHost(t: TestContext, { offer, ends, record = {} }: { offer?: string; ends: 'committed' | 'failed'; record?: object }) {
+  const paths = home(t);
+  release(paths, A, 'a');
+  release(paths, B, 'b');
+  symlinkSync(`releases/${A}`, paths.current);
+  writeFileSync(join(paths.hostDir, 'host.json'), JSON.stringify({ port: 30143, aihubPort: 8420 }));
+  mkdirSync(join(paths.hostDir, 'ops'), { recursive: true });
+  const event = (ev: string, code?: string) => `${JSON.stringify({ t: 'now', attempt: 1, step: 'verify', ev, code })}\n`;
+  writeFileSync(paths.hostOp, interruptedOp({ kind: 'install', from: undefined, to: A, phase: 'stuck', ...record }));
+  writeFileSync(join(paths.hostDir, 'ops', 'op_1.jsonl'), event('fail', 'hostop-app-stop-timeout') + event('failed', 'hostop-app-stop-timeout'));
+  const menus: MenuItemConstructorOptions[][] = [];
+  const launched: (readonly string[])[] = [];
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const done = Promise.withResolvers<void>();
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: () => done.resolve(), confirm: async () => true,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
+    channel: async () => offer ? { version: offer, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } } : undefined,
+    start: async () => ({ quit: async () => true }), wait: async () => {},
+    launch(argv) {
+      launched.push(argv);
+      writeFileSync(join(paths.hostDir, 'ops', `${argv[4]}.jsonl`), ends === 'committed' ? event('committed') : event('failed', 'hostop-readiness-timeout'));
+      if (ends === 'committed') rmSync(paths.hostOp);
+      else writeFileSync(paths.hostOp, interruptedOp({ id: argv[4], kind: 'install', from: A, to: A, phase: 'stuck' }));
+    },
+  });
+  t.after(() => host.quit());
+  /** The menu settles a moment after the operation's notification. */
+  const menu = async (head: string) => {
+    await t.waitFor(() => assert.equal(labels(menus.at(-1)!)[0], head), { timeout: 20_000 });
+    return labels(menus.at(-1)!);
+  };
+  return { paths, host, launched, menu, done: done.promise };
+}
+
+test('an install that did not finish says so with its reason, and 重新安装 runs an install that takes it over', async t => {
+  // The channel has a newer host: it is installed. Without one, the installed version is installed again.
+  for (const [offer, version] of [[B, B], [undefined, A]] as const) {
+    const f = stuckHost(t, { offer, ends: 'committed' });
+    await f.host.boot();
+    assert.equal(f.host.unfinished, true);
+    assert.deepEqual(f.host.op()?.interrupted, { id: 'op_1', kind: 'install', step: 'host-files', startedAt: '2026-12-16T00:00:00.000Z',
+      to: A, resumable: false, code: 'hostop-app-stop-timeout' });
+    assert.equal((await f.menu('本机主机安装没有完成')).includes('重新安装本机主机'), true);
+    f.host.actions.install();
+    await f.done;
+    assert.equal(f.launched.length, 1);
+    assert.equal(f.launched[0][1], join(f.paths.releases, version, 'hostop/hostop.mjs'));
+    assert.equal(f.launched[0][2], 'install');
+    assert.equal(f.launched[0][f.launched[0].indexOf('--to') + 1], version);
+    await f.menu('本机主机运行中');
+    assert.equal(f.host.unfinished, false);
+    assert.equal(f.host.op()?.done, 'committed');
+  }
+});
+
+test('an install that stops again shows its own reason and the station log in place of the old one', async t => {
+  const f = stuckHost(t, { ends: 'failed' });
+  mkdirSync(join(f.paths.hostDir, 'logs'), { recursive: true });
+  writeFileSync(join(f.paths.hostDir, 'logs/station.log'), 'pf daemon: refusing to start: the lock is held\n');
+  await f.host.boot();
+  f.host.actions.install();
+  await f.done;
+  await f.menu('本机主机安装没有完成');
+  const view = f.host.op();
+  assert.deepEqual([view?.done, view?.interrupted?.resumable, view?.interrupted?.code], [undefined, false, 'hostop-readiness-timeout']);
+  assert.match(view?.log ?? '', /the lock is held/);
+});
+
+test('only a stuck local operation whose process is gone is an unfinished install', async t => {
+  for (const record of [{ phase: 'running' }, { kind: 'readdress' }]) {
+    const f = stuckHost(t, { ends: 'committed', record });
+    assert.equal(f.host.unfinished, false);
+    assert.equal(f.host.op(), undefined);
+  }
+  const owner = currentOwner();
+  assert.equal(stuckHost(t, { ends: 'committed', record: owner }).host.unfinished, false);
 });

@@ -46,10 +46,11 @@ export type ClientWorkstation = {
    */
   proxy?: 'system' | 'direct';
   /**
-   * This Mac's own host row: 'absent' (not installed), 'stopped' (installed, the supervisor not running) or 'running'.
-   * Present whenever the list names this Mac's host; the launcher and that host's page offer 安装/启动/打开 by it. An older page ignores it.
+   * This Mac's own host row: 'absent' (not installed), 'unfinished' (an operation stopped halfway: only installing again
+   * goes on), 'stopped' (installed, the supervisor not running) or 'running'. Present whenever the list names this Mac's
+   * host; the launcher and that host's page offer 安装/重新安装/启动/打开 by it. An older page ignores it.
    */
-  localPhase?: 'absent' | 'stopped' | 'running';
+  localPhase?: 'absent' | 'unfinished' | 'stopped' | 'running';
   /**
    * A saved host on a tailnet (*.ts.net): this app has no node that reaches it, so the row only says it needs
    * migrating and offers its removal, never an open. Absent for every other host.
@@ -75,6 +76,8 @@ export type WorkstationFailure = {
   retryAfter?: number;
   /** code === 'tls' 时：服务器叶证书，供用户核对后回传 cert 重试/添加。 */
   certificate?: { pem: string; fingerprint256: string; validTo?: string };
+  /** This Mac's own host did not start: the end of its station log. */
+  log?: string;
 };
 export type WorkstationResult<T extends object = object> = ({ ok: true } & T) | WorkstationFailure;
 
@@ -112,7 +115,7 @@ export type ClientWorkstations = {
   /** Shows `id` in the app's window, signing in with its saved key first; the calling page is detached and kept. */
   open(id: WorkstationId): Promise<WorkstationResult>;
   /**
-   * This Mac's own host only: starts the launcher's 安装 or 启动 and shows the launcher in place of the calling page; its
+   * This Mac's own host only: starts the launcher's 安装 (重新安装 as well) or 启动 and shows the launcher in place of the calling page; its
    * row there has the progress, the failure and 重试. Absent in an older Mac app.
    */
   localAction?(action: 'install' | 'start'): Promise<WorkstationResult>;

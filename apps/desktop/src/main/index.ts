@@ -32,7 +32,7 @@ import { menuBarIcon } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, channelChoices, channelOf, readChannelChoice, saveChannelChoice, selectedChannel, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
-import { cleanupInterruptedOp, darwinHostPaths } from './darwin-host.ts';
+import { cleanupInterruptedOp, darwinHostPaths, stationLogExcerpt } from './darwin-host.ts';
 import { parseHostOpState } from './hostop-transport.ts';
 import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
@@ -316,11 +316,11 @@ function certView(cert: string | undefined): { fingerprint256: string; validTo?:
 /** Every host as `viewer`'s page sees it: this Mac's own always named first, then the remote ones in the order added. */
 function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
   // This Mac's own row is always there, whether it is installed and running or not: the launcher offers its
-  // 安装/启动/打开 by `localPhase`.
+  // 安装/重新安装/启动/打开 by `localPhase`.
   const rows: ClientWorkstation[] = supportsLocal ? [{
     id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID,
     status: darwinLocal?.running ? 'online' : 'offline',
-    localPhase: existsSync(darwinPaths.current) ? darwinLocal?.running ? 'running' : 'stopped' : 'absent',
+    localPhase: darwinLocal?.unfinished ? 'unfinished' : existsSync(darwinPaths.current) ? darwinLocal?.running ? 'running' : 'stopped' : 'absent',
   }] : [];
   for (const row of remotes.list()) {
     const saved = statuses.get(row.id);
@@ -355,16 +355,16 @@ function launcherForeground() {
 }
 
 const localKinds = new Set(['install', 'upgrade', 'rollback', 'uninstall']);
-/** The dead-owner host-op record under darwinPaths.hostOp, read as the launcher's interrupted view. */
+/** The dead-owner host-op record that waits for resume or clean, as the launcher's view; a stuck one is darwinLocal.op()'s. */
 function localHostInterrupted(): LocalOpView | null {
   if (!existsSync(darwinPaths.hostOp)) return null;
   try {
     const state = parseHostOpState(readFileSync(darwinPaths.hostOp, 'utf8'));
-    if (isHostOpOwnerAlive(state) || !localKinds.has(state.kind)) return null;
+    if (state.phase === 'stuck' || isHostOpOwnerAlive(state) || !localKinds.has(state.kind)) return null;
     const kind = state.kind as NonNullable<LocalOpView['interrupted']>['kind'];
     const info = { id: state.id, kind, step: state.step, startedAt: state.startedAt,
       ...(state.from !== undefined && { from: state.from }), ...(state.to !== undefined && { to: state.to }),
-      resumable: state.phase !== 'stuck' };
+      resumable: true };
     return { kind, startedAt: state.startedAt, step: state.step, interrupted: info };
   } catch { return null; }
 }
@@ -844,7 +844,8 @@ async function openNativeLocal(): Promise<WorkstationResult> {
     session: () => host.contents.session });
   if (!signedIn.ok) {
     dropHost(host);
-    return signedIn;
+    const log = signedIn.code === 'unreachable' ? stationLogExcerpt(darwinPaths) : '';
+    return { ...signedIn, ...(log && { log }) };
   }
   const loaded = await loadHost(host);
   if (loaded.ok) present(host);
@@ -902,7 +903,11 @@ async function startUp() {
   const tell = (message: string, busy = false) => { if (active()) contents.send(STATUS, message, busy); };
   await page.ready.catch(() => {});
   if (invalid) tell(WORKSTATION_COPY.launcher.invalidList(basename(invalid)));
-  if (!target) return;
+  if (!target) {
+    // The local row's operation view reaches the page only through announce.
+    announce();
+    return;
+  }
   const row = remotes.get(target)!;
   let done = false;
   const reveal = setTimeout(() => {
@@ -1609,7 +1614,11 @@ void app.whenReady().then(() => {
         });
         return response === 1 ? { deleteData: checkboxChecked } : undefined;
       },
-      open: () => { if (darwinLocal?.running) void openHost(LOCAL_ID); else openWindow(); },
+      open: () => {
+        if (darwinLocal?.unfinished) showLauncher();
+        else if (darwinLocal?.running) void openHost(LOCAL_ID);
+        else openWindow();
+      },
       quitApp: () => app.quit(),
       login: app,
       blocker: powerSaveBlocker,

@@ -36,11 +36,11 @@ test('a dead owner record is the launcher interrupted view; alive or absent reco
       from: '0.3.0-rc.4', to: '0.3.0-rc.5', resumable: true } });
   assert.equal(interruptedFactory(true)(), null);
   assert.equal(interruptedFactory(false, false)(), null);
-  // A stuck record cannot be resumed automatically.
+  // A stuck record is an unfinished install (darwin-host-app.ts), never one to resume or clean.
   const stuck = new Function('existsSync', 'darwinPaths', 'parseHostOpState', 'readFileSync', 'isHostOpOwnerAlive', 'localKinds',
     `${stripTypeScriptTypes(named('localHostInterrupted').getText(source))}\nreturn localHostInterrupted;`)(
     () => true, paths, () => ({ ...state, phase: 'stuck' }), () => '{}', () => false, new Set(['install']));
-  assert.equal(stuck().interrupted.resumable, false);
+  assert.equal(stuck(), null);
 });
 
 function actionFactory(opts: { present?: boolean; alive?: boolean; resume?: boolean; cleanError?: string } = {}) {

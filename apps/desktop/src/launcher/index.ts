@@ -30,6 +30,8 @@ let rows: LauncherWorkstation[] = [];
 let busy = false;
 // The local row's operation (LOCAL_OP): the step line while it runs, its end states under the row's button.
 let localOp: LocalOpView | null = null;
+// The end of the local host's log, shown under its row after an open found nothing answering there.
+let openLog: string | undefined;
 let opTicker: number | undefined;
 let openMenu: string | undefined;
 
@@ -151,8 +153,22 @@ function localOpText(): string {
   }
   if (view.done === 'committed') return text.committed;
   if (view.done === 'rolled-back') return text.rolledBack;
-  const reason = view.code ? text.fail[view.code as keyof typeof text.fail] ?? view.code : text.unknownFail;
-  return text.failed(reason);
+  return text.failed(failReason(view.code));
+}
+
+/** Why a local operation failed, from its hostop code. */
+function failReason(code: string | undefined): string {
+  const text = copy.launcher.localOp;
+  return code ? text.fail[code as keyof typeof text.fail] ?? code : text.unknownFail;
+}
+
+/** A log's end under the local row: the engine's own verdict and the tail, like the remote dialog. */
+function logBlock(log: string) {
+  const block = document.createElement('div');
+  block.className = 'local-op-log';
+  block.append(Object.assign(document.createElement('span'), { textContent: copy.launcher.localOp.logTitle }));
+  block.append(Object.assign(document.createElement('pre'), { textContent: log, tabIndex: 0 }));
+  return block;
 }
 
 /** The local row's own progress area: the step line while the operation runs, its reason and 重试 when it failed. */
@@ -168,45 +184,42 @@ function renderLocalOp(row: LauncherWorkstation, described: string[]) {
     op.append(retry);
   }
   described.push(line.id);
-  const area = document.createDocumentFragment();
-  area.append(op);
-  // A failed or rolled-back operation shows its log excerpt too: the engine's own verdict and the tail, like the
-  // remote dialog.
-  if (localOp!.log) {
-    const block = document.createElement('div');
-    block.className = 'local-op-log';
-    block.append(Object.assign(document.createElement('span'), { textContent: copy.launcher.localOp.logTitle }));
-    block.append(Object.assign(document.createElement('pre'), { textContent: localOp!.log, tabIndex: 0 }));
-    area.append(block);
-  }
-  return area;
+  return op;
 }
 
-/** The dead-owner host-op record: resume when it can, clean always; a stuck record says why it cannot resume. */
+/** The dead-owner host-op record: resume or clean it; an install that did not finish says why, and the row's own button installs again. */
 function renderInterrupted(interrupted: NonNullable<LocalOpView['interrupted']>, described: string[]) {
   const box = document.createElement('div');
   box.className = 'local-interrupted';
-  const title = Object.assign(document.createElement('strong'), { textContent: copy.localHost.interruptedTitle });
+  const title = Object.assign(document.createElement('strong'), { textContent: interrupted.resumable ? copy.localHost.interruptedTitle : copy.localHost.phase.unfinished });
+  const target = interrupted.to ?? interrupted.from;
+  const steps = WORKSTATION_COPY.install.step;
+  // A stuck record's step is where a retry would go on, not where it failed: the reason says that.
+  const where = interrupted.resumable ? ` · ${steps[interrupted.step as keyof typeof steps] ?? interrupted.step}` : '';
   const meta = Object.assign(document.createElement('span'), { className: 'local-interrupted-meta',
-    textContent: `${copy.busy.kind[interrupted.kind]}${interrupted.to ?? interrupted.from ? ` ${interrupted.to ?? interrupted.from}` : ''} · ${WORKSTATION_COPY.install.step[interrupted.step as keyof typeof WORKSTATION_COPY.install.step] ?? interrupted.step} · ${interrupted.startedAt}` });
-  box.append(title, meta);
-  if (!interrupted.resumable) box.append(Object.assign(document.createElement('span'), { className: 'hint', textContent: copy.localHost.cannotResumeHint }));
-  const tools = Object.assign(document.createElement('span'), { className: 'local-op-actions' });
-  if (interrupted.resumable) {
-    const resume = Object.assign(document.createElement('button'), { type: 'button', className: 'local-op-retry', textContent: copy.localHost.resume });
-    resume.dataset.actionKey = 'local:resume';
-    resume.addEventListener('click', () => { void localAction(rows.find(row => row.local)!, 'resume'); });
-    tools.append(resume);
+    textContent: `${copy.busy.kind[interrupted.kind]}${target ? ` ${target}` : ''}${where} · ${interrupted.startedAt}` });
+  if (!interrupted.resumable) {
+    const reason = Object.assign(document.createElement('span'), { id: 'local-op-line', textContent: copy.localHost.unfinishedReason(failReason(interrupted.code)) });
+    described.push(reason.id);
+    box.append(title, reason, meta);
+    return box;
   }
+  box.append(title, meta);
+  const tools = Object.assign(document.createElement('span'), { className: 'local-op-actions' });
+  const resume = Object.assign(document.createElement('button'), { type: 'button', className: 'local-op-retry', textContent: copy.localHost.resume });
+  resume.dataset.actionKey = 'local:resume';
+  resume.addEventListener('click', () => { void localAction(rows.find(row => row.local)!, 'resume'); });
   const clean = Object.assign(document.createElement('button'), { type: 'button', className: 'local-op-retry', textContent: copy.localHost.clean });
   clean.dataset.actionKey = 'local:clean';
   clean.addEventListener('click', () => { void localAction(rows.find(row => row.local)!, 'clean'); });
-  tools.append(clean, Object.assign(document.createElement('span'), { className: 'action-feedback', role: 'status' }));
+  tools.append(resume, clean, Object.assign(document.createElement('span'), { className: 'action-feedback', role: 'status' }));
   (tools.lastElementChild as HTMLElement).dataset.actionFeedback = 'local:clean';
   box.append(tools);
-  described.push();
   return box;
 }
+
+/** This Mac's host is not there or its install did not finish: the row's button installs. */
+const installs = (row: LauncherWorkstation) => row.localPhase === 'absent' || row.localPhase === 'unfinished';
 
 function renderHosts() {
   hostList.replaceChildren(...rows.map(row => {
@@ -216,7 +229,7 @@ function renderHosts() {
     if (row.local) {
       button.dataset.local = 'true';
       button.textContent = copy.localHost.action[row.localPhase ?? 'running'];
-      button.dataset.actionKey = row.localPhase === 'absent' ? 'local:install' : row.localPhase === 'stopped' ? 'local:start' : `open:${row.id}`;
+      button.dataset.actionKey = installs(row) ? 'local:install' : row.localPhase === 'stopped' ? 'local:start' : `open:${row.id}`;
     } else {
       button.dataset.actionKey = `open:${row.id}`;
     }
@@ -252,6 +265,8 @@ function renderHosts() {
       if (localOp.interrupted) item.append(renderInterrupted(localOp.interrupted, described));
       else item.append(renderLocalOp(row, described));
     }
+    const log = row.local ? localOp?.log ?? openLog : undefined;
+    if (log) item.append(logBlock(log));
     if (row.legacy) {
       // A tailnet host: the row cannot be opened, so the name is inert and the badge column holds the mark with
       // the only thing this Mac can still do with the entry — remove it.
@@ -387,6 +402,7 @@ async function runAction(key: string, slow: string | undefined, work: () => Prom
   // Another action owns the page: leave its status/error alone and do not start a second one.
   if (actions.getSnapshot().busy) return;
   showStatus('');
+  if (openLog !== undefined) { openLog = undefined; renderHosts(); }
   await actions.run(async () => {
     try { await work(); }
     catch (error) {
@@ -400,14 +416,15 @@ async function open(row: LauncherWorkstation) {
     try {
       const result = await window.polyforgeLauncher.openWorkstation(row.id);
       showStatus(result.ok ? '' : result.message);
+      if (!result.ok && result.log) { openLog = result.log; renderHosts(); }
     } catch {
       showStatus(`无法打开${TERM.host}，请重试。`);
     }
   });
 }
 
-/** The local row's 安装/启动/续跑/清理: the menu bar item's own operations, so both places behave the same. */
-async function localAction(row: LauncherWorkstation, action: 'install' | 'start' | 'resume' | 'clean' = row.localPhase === 'absent' ? 'install' : 'start') {
+/** The local row's 安装/重新安装/启动/续跑/清理: the menu bar item's own operations, so both places behave the same. */
+async function localAction(row: LauncherWorkstation, action: 'install' | 'start' | 'resume' | 'clean' = installs(row) ? 'install' : 'start') {
   const slow = action === 'install' ? copy.launcher.installing : action === 'start' ? copy.launcher.starting
     : action === 'resume' ? copy.localHost.pendingResume : copy.localHost.pendingClean;
   await runAction(`local:${action}`, slow, async () => {

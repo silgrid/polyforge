@@ -136,7 +136,8 @@ input:focus-visible { outline-offset: -1px; }
 .host-remove,
 .local-op-retry,
 .host-more,
-.host-menu-item {
+.host-menu-item,
+#hosts li {
   transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease, opacity 100ms ease, transform 100ms ease;
 }
 .button {
@@ -175,7 +176,6 @@ input:focus-visible { outline-offset: -1px; }
   background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
   color: var(--text);
 }
-.host:not(:disabled):active,
 .host-remove:not(:disabled):active,
 .local-op-retry:not(:disabled):active,
 .host-more:not(:disabled):active,
@@ -208,7 +208,7 @@ input:focus-visible { outline-offset: -1px; }
 }
 @keyframes launcher-button-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
-  .button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item { transition: none; }
+  .button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item, #hosts li { transition: none; }
   :is(.button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item):is([data-busy='true'], [aria-busy='true'])::before { animation-duration: 2.4s; }
 }
 
@@ -228,6 +228,11 @@ input:focus-visible { outline-offset: -1px; }
   background: var(--surface);
 }
 #hosts li:has(.host:hover:not(:disabled)) { background: var(--hover); }
+/* The whole row sinks: a transform on .host itself would shrink its row-wide ::after to the button, and the release would miss it. */
+#hosts li:has(.host:not(:disabled):active) {
+  transform: translateY(1px);
+  background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
+}
 .host {
   grid-area: name;
   padding: 0;
@@ -299,7 +304,7 @@ input:focus-visible { outline-offset: -1px; }
 .host-menu-item:hover:not(:disabled) { background: var(--hover); }
 .host-menu-item:disabled { opacity: .55; }
 .host-tools { flex-wrap: wrap; justify-content: flex-end; }
-.local-interrupted { position: relative; z-index: 1; grid-area: op; display: grid; gap: 4px; align-items: start; color: var(--text); font-size: 12px; }
+.local-interrupted { grid-area: op; display: grid; gap: 4px; align-items: start; color: var(--text); font-size: 12px; }
 .local-interrupted-meta { color: var(--muted); }
 .local-op-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .action-feedback { color: var(--muted); font-size: 12px; }
