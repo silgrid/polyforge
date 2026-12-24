@@ -17,7 +17,7 @@
   "scripts": {
     "build": "node scripts/build.mjs",
     "test": "npm run test:unit",
-    "test:unit": "node --conditions=source --test \"test/**/*.test.ts\"",
+    "test:unit": "node --conditions=source --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {

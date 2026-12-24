@@ -10,7 +10,7 @@
     "start": "node --conditions=source --disable-warning=ExperimentalWarning src/src.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test": "npm run test:unit",
-    "test:unit": "node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 \"test/**/*.test.ts\""
+    "test:unit": "node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\""
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",
