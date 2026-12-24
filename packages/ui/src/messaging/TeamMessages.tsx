@@ -366,7 +366,7 @@ function LocalMessages({ open, local, listWidth, onOpenWorkItem }: {
     .sort((a, b) => Number(running(b)) - Number(running(a)) || (talkWith(b).at(-1)?.at ?? '').localeCompare(talkWith(a).at(-1)?.at ?? ''));
   const sessionLine = (row: LocalAgent) => {
     const last = talkWith(row).at(-1);
-    return running(row) ? '运行中' : last ? `${mine(last) ? '你：' : ''}${last.text}` : row.mailed ? '有过来往' : '尚未开始会话';
+    return running(row) ? '运行中' : last ? `${mine(last) ? '你：' : ''}${last.text}` : row.mailed ? '有过来往' : '还没有消息';
   };
   const newest = (rows: LocalMail[]) => [...rows].sort(byTime).at(-1)?.at;
   const unreadOf = (rows: LocalMail[]) => rows.filter(message => !message.read).length;

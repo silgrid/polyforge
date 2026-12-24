@@ -24,7 +24,7 @@
 /* SidebarResize's handle (app-shell.css .shell-resize) drawn as this panel's grip: no full-height bar, the focus ring kept. */
 .shell-resize.team-messages-divider::after { content: none; }
 .shell-resize.team-messages-divider:focus-visible { outline: 2px solid var(--blue); outline-offset: -1px; }
-.team-messages-contacts { grid-area: 1 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-inline-start: 1px solid var(--line); }
+.team-messages-contacts { container-type: inline-size; grid-area: 1 / 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-inline-start: 1px solid var(--line); }
 .team-messages-contacts-head { flex: none; display: flex; justify-content: space-between; align-items: center;
   padding-inline-start: 8px; min-height: 36px; border-bottom: 1px solid var(--line); }
 .team-messages-contacts-head h3 { font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
@@ -44,6 +44,8 @@
 .team-messages-row > strong { grid-column: 1; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
 .team-messages-row > small { grid-column: 1; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .team-messages-row > time { align-self: baseline; }
+/* A list dragged this narrow gives the names the times' room. */
+@container (max-width: 130px) { .team-messages-row > time { display: none; } }
 .team-messages-row > .team-messages-unread { grid-column: 2; justify-self: end; }
 .team-messages :is(.team-messages-row, .team-messages-card) time { color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-variant-numeric: tabular-nums; }
 .team-messages-unread, .team-messages-tool-unread { display: inline-grid; flex: none; place-items: center; min-width: 15px; height: 16px;
