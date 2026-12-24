@@ -535,6 +535,42 @@ test('a long wake read back folds once the page holds its notice, and does not r
   await expect.poll(() => reads.filter(Boolean).length).toBeGreaterThan(own);
 });
 
+for (const opening of [0, 60]) test(`a wake of 80 steps watched to its end, after a turn of ${opening}, stays one line under the answer, with no page read for it`, async ({ page, request }) => {
+  const reads: string[] = [];
+  const work = steps(80);
+  let rows = asked.slice(0, 2);
+  await routePages(page, () => rows, reads);
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  const first = Array.from({ length: opening }, (_, n): Row => [`o${n}`, call(600 + n, 'Read', { file_path: `first-${n}.md` })]);
+  for (const n of first.keys()) await runCall(request, 'seed-claude', 600 + n, 'Read', { file_path: `first-${n}.md` });
+  const turn = [asked[0]!, ...first, ...asked.slice(1)];
+  rows = turn;
+  await release(request, 'seed-claude', asked[2]![1], 'w2');
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  rows = [...turn, agentDone];
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await expect(wakeLine(page)).toHaveCount(1);
+  for (const n of work.keys()) await runCall(request, 'seed-claude', 1000 + n, 'Read', { file_path: `part-${n}.md` });
+  await expect(thread(page).locator('.session-wake-now')).toContainText('已 80 步');
+  const thought = { role: 'assistant', content: [{ type: 'thinking', thinking: '等检查跑完。' }] };
+  rows = [...turn, agentDone, ...work, ['l80', thought]];
+  const before = reads.length;
+  await release(request, 'seed-claude', thought, 'l80');
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect.poll(() => reads.length).toBeGreaterThan(before);
+  await settledReads(page, reads);
+  await expect(article(page, reportText)).toBeVisible();
+  if (!opening) await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake']);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 80 次工具调用$/);
+  expect(reads.filter(Boolean)).toEqual([]);
+  // Every step is there once, in its order.
+  await wakeLine(page).click();
+  await expect(thread(page).locator('.session-process[data-wake] details.session-tool .session-tool-subject')).toHaveText(work.map((_, n) => `part-${n}.md`));
+});
+
 test('what a wake says stays beside its line until it answers; the answer before it stays as it was, the calls after it too', async ({ page, request }) => {
   // The turn ended on starting the sub-agent, with no word after it.
   const before: Row[] = [asked[0]!, ['r0', call(47, 'Read', { file_path: 'plan.md' })], asked[2]!, agentCall];

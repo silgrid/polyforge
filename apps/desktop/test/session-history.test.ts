@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { History, HistoryNotice, HistoryTool, Message } from '@polyforge/contract';
-import { historyBefore, keepLoadedHistory } from '@polyforge/ui/session/model';
+import { historyBefore, keepLoadedHistory, keepWake } from '@polyforge/ui/session/model';
 
 const message = (entryId: string | undefined, text = entryId ?? 'live'): Message =>
   ({ role: 'user', text, ...(entryId === undefined ? {} : { entryId }) });
@@ -82,6 +82,34 @@ test('notices missing on either side read as none once a tail is merged', { time
   const fromShown = keepLoadedHistory(history(['a', 'b'], { hasMore: true, before: 'a', noticeIds: ['a', 'b'] }),
     history(['b'], { hasMore: true, before: 'b' }));
   assert.deepEqual(ids(fromShown.notices), ['a']);
+});
+
+test('a wake longer than the tail keeps its notice and the answer before it, then what came live, then the tail', { timeout: 10_000 }, () => {
+  const reply = (entryId: string): Message => ({ role: 'assistant', text: entryId, entryId });
+  const shown: History = { entryIds: ['u', 'a', 'n1', 't1', 'b', 'n2'], messages: [message('u'), reply('a'), reply('b')], tools: [tool('t1')],
+    notices: [notice('n1'), notice('n2')], hasMore: true, before: 'u' };
+  const live = (id: string) => ({ tool: { key: `call-${id}`, name: 'bash', status: 'success' as const } });
+  const heard = [live('x1'), { message: { ...reply('m1'), entryId: 'm1' } }, live('x2'), live('x3')];
+  const tail = history([], { hasMore: true, before: 'x2' });
+  Object.assign(tail, { entryIds: ['x2', 'x3'], tools: [tool('x2'), tool('x3')] });
+  // From the round whose answer the last wake came after; earlier rows are one page back, under a cursor of their own.
+  const kept = keepWake(shown, heard, tail, false);
+  assert.deepEqual(kept.entryIds, ['n1', 't1', 'b', 'n2', 'heard-call-x1', 'm1', 'x2', 'x3']);
+  assert.deepEqual([kept.before, kept.hasMore], ['n1', true]);
+  assert.deepEqual(kept.tools.map(item => item.key), ['call-t1', 'call-x1', 'call-x2', 'call-x3']);
+  assert.deepEqual([ids(kept.messages), ids(kept.notices)], [['b', 'm1'], ['n1', 'n2']]);
+  // With earlier pages read, all of them; the first wake keeps the turn from its user message.
+  assert.deepEqual(keepWake(shown, heard, tail, true).entryIds.slice(0, 3), ['u', 'a', 'n1']);
+  const first = { ...shown, entryIds: ['u', 'a', 'n1'], messages: [message('u'), reply('a')], tools: [], notices: [notice('n1')] };
+  assert.equal(keepWake(first, heard, tail, false).entryIds[0], 'u');
+  // Read again, what was kept meets the next tail.
+  assert.deepEqual(keepWake(kept, [], history(['x3'], { hasMore: true, before: 'x3' }), false).entryIds, [...kept.entryIds]);
+  // Nothing in common (a session rewritten, rows missed), the whole session, or no wake: the tail as it is.
+  const moved = history(['y', 'z'], { hasMore: true, before: 'y' }), whole = history(['u', 'a']);
+  assert.equal(keepWake(shown, heard, moved, false), moved);
+  assert.equal(keepWake(shown, heard, whole, false), whole);
+  assert.equal(keepWake({ ...shown, notices: [] }, heard, tail, false), tail);
+  assert.equal(keepWake({ ...shown, entryIds: [...shown.entryIds, 'v'], messages: [...shown.messages, message('v')] }, heard, tail, false), tail);
 });
 
 test('「从此处编辑」 shows the rows before the edited one, under the same cursor', { timeout: 10_000 }, () => {

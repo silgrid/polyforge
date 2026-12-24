@@ -19,7 +19,8 @@ import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
-import { historyBefore, keepLoadedHistory } from './session-history.ts';
+import { historyBefore, keepLoadedHistory, keepWake } from './session-history.ts';
+import type { HeardRow } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
@@ -267,6 +268,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     };
   }, [reply, activity]);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
+  const toolRuns = useRef(tools);
+  toolRuns.current = tools;
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
   const [leaseKnown, setLeaseKnown] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -460,6 +463,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     // A remembered history may hold earlier pages, which a read of the latest rows keeps.
     let paged = Boolean(cached);
     let historyShown = Boolean(cached);
+    // The rows that came live since the history was last read, a call by its key: none missing between them and that read.
+    let heardRows: (string | (Message & { entryId: string }))[] = [];
     let pagePending = false;
     let lastSync = 0;
     let recordEnded = false;
@@ -580,6 +585,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     async function readHistory(recovering = false) {
       const revision = ++historyRead;
       const seen = arrival.current;
+      const heardBefore = new Set(heardRows);
       try {
         const value = await call(transport, 'history', historyShown ? address : { ...address, tail: firstPage });
         if (closed || historyRead !== revision) return false;
@@ -587,8 +593,16 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         historyStale = false;
         historyShown = true;
         setReadFailure(undefined);
-        const loaded = paged ? keepLoadedHistory(historyView, value) : value;
+        const runs = new Map([...toolRuns.current.previous, ...toolRuns.current.current.values()].map(run => [run.key, run]));
+        const woken = keepWake(historyView, heardRows.flatMap((row): HeardRow[] => {
+          if (typeof row !== 'string') return [{ message: row }];
+          const run = runs.get(row);
+          return run ? [{ tool: { ...run, status: run.status === 'running' ? 'unknown' as const : run.status } }] : [];
+        }), value, paged);
+        const loaded = woken === value && paged ? keepLoadedHistory(historyView, value) : woken;
         if (loaded === value) paged = false;
+        const heldRows = new Set([...loaded.entryIds, ...loaded.tools.map(tool => tool.key)]);
+        heardRows = heardRows.filter(row => !heardBefore.has(row) && !heldRows.has(typeof row === 'string' ? row : row.entryId));
         // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
         historyView = reuseHistory(historyView, loaded);
         setHistory(historyView);
@@ -878,6 +892,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           // It asked to catch up and the host keeps none of what it missed: what the view showed running may have ended.
           const gap = resumeToken !== undefined && !event.resumed;
           resumeToken = undefined;
+          if (!event.resumed) heardRows = [];
           streamFailed = false;
           setStreamError('');
           if (!event.resumed) activity.clear();
@@ -977,6 +992,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           // A read that ran ahead of the stream holds it already: it shows there, once.
           if (event.message.entryId === undefined || !historyView.entryIds.includes(event.message.entryId)) {
             arrivals.current.set(event.message, ++arrival.current);
+            if (event.message.entryId !== undefined) heardRows.push({ ...event.message, entryId: event.message.entryId });
             setLive(messages => [...messages, event.message]);
           }
           if (event.message.role === 'user') heard(undefined, event.message);
@@ -984,7 +1000,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         case 'tool': {
           modelHeard();
           const seq = ++arrival.current;
-          if (event.phase === 'start') activity.endCall(event.toolCallId);
+          if (event.phase === 'start') {
+            activity.endCall(event.toolCallId);
+            if (event.toolKey !== undefined && !heardRows.includes(event.toolKey)) heardRows.push(event.toolKey);
+          }
           dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
           if (event.phase === 'end') {
             notify.current.onToolEnd?.({ toolCallId: event.toolCallId, toolName: event.toolName, isError: Boolean(event.isError),
@@ -1138,6 +1157,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (editOf !== undefined) {
         ++historyRead;
         historyView = historyBefore(historyView, editOf);
+        heardRows = [];
         setHistory(historyView);
         setLive([]);
       }

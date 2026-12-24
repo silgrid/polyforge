@@ -1,4 +1,4 @@
-import type { History } from '@polyforge/contract';
+import type { History, HistoryTool, Message } from '@polyforge/contract';
 
 /**
  * A history read again (its tail) while the page also shows earlier pages: the shown rows before the tail's first row,
@@ -20,15 +20,68 @@ export function keepLoadedHistory(previous: History, tail: History): History {
   };
 }
 
+/** A row the page saw live since its last read, in order: the history will hold it as a message or a call. */
+export type HeardRow = { message: Message & { entryId: string } } | { tool: Omit<HistoryTool, 'entryId'> };
+
+/**
+ * A history read again while the page shows a turn that background work woke: a wake longer than the tail would push its
+ * own notice and the answer before it off the page. The shown rows from that answer's round on stay (all of them with
+ * `all`: the page has read earlier ones), then the rows heard live before the tail's first, then the tail. A tail that
+ * holds all of it, or meets neither a shown nor a heard row (a session rewritten meanwhile), is returned as it is.
+ */
+export function keepWake(previous: History, heard: readonly HeardRow[], tail: History, all: boolean): History {
+  const start = wakeStart(previous);
+  if (start === undefined || !tail.hasMore) return tail;
+  const from = all ? 0 : start;
+  const overlap = previous.entryIds.indexOf(tail.entryIds[0] ?? '');
+  if (overlap >= 0 && overlap <= from) return tail;
+  const held = new Set([...tail.entryIds, ...tail.tools.map(tool => tool.key)]);
+  const between = overlap >= 0 ? 0 : heard.findIndex(row => held.has('tool' in row ? row.tool.key : row.message.entryId));
+  if (between < 0) return tail;
+  const kept = keepRows(previous, overlap < 0 ? previous.entryIds.length : overlap, from);
+  const gap = heard.slice(0, between);
+  // A call's own row is not known to the page: its key stands for it.
+  const tools = gap.flatMap(row => 'tool' in row ? [{ ...row.tool, entryId: `heard-${row.tool.key}` }] : []);
+  return {
+    entryIds: [...kept.entryIds, ...gap.map(row => 'tool' in row ? `heard-${row.tool.key}` : row.message.entryId), ...tail.entryIds],
+    messages: [...kept.messages, ...gap.flatMap(row => 'message' in row ? [row.message] : []), ...tail.messages],
+    tools: [...kept.tools, ...tools, ...tail.tools],
+    notices: [...kept.notices ?? [], ...tail.notices ?? []],
+    hasMore: from > 0 || previous.hasMore, before: from > 0 ? previous.entryIds[from] : previous.before,
+  };
+}
+
+/** Where the round opens whose answer the last wakes came after; undefined when no wake followed the last user message. */
+function wakeStart({ entryIds, messages, tools, notices = [] }: History): number | undefined {
+  const rows = new Map<string, 'user' | 'reply' | 'call' | 'wake'>();
+  for (const message of messages) {
+    if (message.entryId && (message.role === 'user' || message.text.trim())) rows.set(message.entryId, message.role === 'user' ? 'user' : 'reply');
+  }
+  for (const tool of tools) rows.set(tool.entryId, 'call');
+  for (const notice of notices) if (notice.source !== 'compaction') rows.set(notice.entryId, 'wake');
+  const user = entryIds.findLastIndex(id => rows.get(id) === 'user');
+  let opener = Math.max(0, user), start: number | undefined, last: string | undefined;
+  for (let at = user + 1; at < entryIds.length; at++) {
+    const row = rows.get(entryIds[at]!);
+    if (!row) continue;
+    if (row === 'wake' && last !== 'wake') {
+      if (start === undefined || last === 'reply') start = opener;
+      opener = at;
+    }
+    last = row;
+  }
+  return start;
+}
+
 /** The history before row `entryId` (「从此处编辑」 shows the session as it continues). */
 export function historyBefore(history: History, entryId: string): History {
   const at = history.entryIds.indexOf(entryId);
   return at < 0 ? history : { ...history, ...keepRows(history, at) };
 }
 
-/** The first `count` rows of `history`, each message, call and notice as its own object; a message without a row goes. */
-function keepRows(history: History, count: number): Pick<History, 'entryIds' | 'messages' | 'tools' | 'notices'> {
-  const entryIds = history.entryIds.slice(0, count);
+/** Rows `from` to `end` of `history`, each message, call and notice as its own object; a message without a row goes. */
+function keepRows(history: History, end: number, from = 0): Pick<History, 'entryIds' | 'messages' | 'tools' | 'notices'> {
+  const entryIds = history.entryIds.slice(from, end);
   const kept = new Set(entryIds);
   return {
     entryIds,
