@@ -116,7 +116,7 @@ test('queueItems: every mapped project, a deactivated one skipped, rows marked t
   let factsReads = 0;
   const items = await queueItems(ctx, mapping, { summary: true }, async () => {
     factsReads++;
-    return { reachable: false, workflowsDir: '' };
+    return { reachable: false, laneRoots: null };
   });
   assert.deepEqual(hubSeen, ['GET /api/v1/projects/p', 'GET /api/v1/work-items/summary?project=p', 'GET /api/v1/projects/gone']);
   assert.equal(factsReads, 1);
@@ -166,7 +166,7 @@ test('queueItems --mine: every mapped project\'s query carries it; a project who
     'GET /api/v1/work-items?mine=assigned&project=p': { body: minePage('assigned') },
     'GET /api/v1/work-items?mine=assigned&project=q': { body: minePage(null) },
   });
-  const facts = async () => ({ reachable: false, workflowsDir: '' });
+  const facts = async () => ({ reachable: false, laneRoots: null });
   await assert.rejects(queueItems(ctx, mapping, { mine: 'assigned' }, facts), /^WrappedError: queue: project q: queue --mine: this AIHub does not filter the list by owner/);
   assert.deepEqual(hubSeen.filter((k) => k.includes('/work-items')), ['GET /api/v1/work-items?mine=assigned&project=p', 'GET /api/v1/work-items?mine=assigned&project=q']);
 });

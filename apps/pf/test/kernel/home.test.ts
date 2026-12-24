@@ -104,8 +104,7 @@ test('run: an in-process invocation reads the HOME, XDG and socket env it is giv
     for (const r of runs) assert.ok(!(r.stdout + r.stderr).includes(sentinel) && !(r.stdout + r.stderr).includes('sentinel'), `${r.argv.join(' ')}: ${r.stdout}${r.stderr}`);
     assert.equal(runs[0]!.code, 0, runs[0]!.stderr);
     const listing = JSON.parse(runs[0]!.stdout);
-    assert.equal(listing.workspace, ws.workspace);
-    assert.deepEqual(listing.projects, ['alpha']);
+    assert.equal(listing.daemon_reachable, false);
     for (const r of runs.slice(1)) {
       assert.equal(r.code, 1, r.stderr);
       assert.ok(r.stderr.includes(join(good, '.local', 'share', 'polyforge', 'daemon.sock')), r.stderr);

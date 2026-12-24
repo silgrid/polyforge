@@ -198,7 +198,7 @@ const extensionPoints: readonly [string, string][] = [
   ['config.toml [workspace."<path>".project.<p>] hub', 'Workspace mapping'],
   ['config.toml [host]', 'Daemon knobs'],
   ['config.toml [host] claude_bin, packages/host/src/agy-install.ts', 'Harness installations and Step rules'],
-  ['workflows dir <bundle>/LANE.md, steps/<id>.md', 'Custom workflow bundles'],
+  ['custom-workflows/<lane>/LANE.md, steps/<id>.md', 'Custom workflow bundles'],
 ];
 
 /** cli.go printExtensions. */

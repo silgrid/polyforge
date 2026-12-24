@@ -21,7 +21,7 @@ import { extensionsPointer, type Verb } from '../../kernel/command.ts';
 import { stationToken } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../transport/index.ts';
 import { callEngine } from '@polyforge/execution';
-import { inspectLanes, laneHeaders, missingLanes, missingLanesText, projectLaneSets } from '@polyforge/workflow';
+import { inspectLanes, laneHeaders, missingLanes, missingLanesText } from '@polyforge/workflow';
 import { workItems } from '../../shared/response.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';
@@ -101,8 +101,8 @@ export const doctorVerb: Verb = {
       configPath: cli.configPath, env: cli.env, extensionsPointer,
       laneInspect: inspectLanes,
       laneHeaders,
-      laneMissingText: async (root, mapping, items) => {
-        const rows = await missingLanes(projectLaneSets(root, mapping), items);
+      laneMissingText: async (roots, items) => {
+        const rows = await missingLanes(roots, items);
         return rows === null ? null : missingLanesText(rows);
       },
       workItems,

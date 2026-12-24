@@ -34,12 +34,12 @@ const waitingViaChild = 'child';
  * acceptance (a lane that cannot be read does), the acceptance and
  * analysis marks; child_failed and blocker_parked off the waiting_for list.
  */
-export async function markNeedsInteraction(items: WIView[], laneOf: (project: string, bundle: string) => Promise<Lane | null> | null): Promise<void> {
+export async function markNeedsInteraction(items: WIView[], laneOf: (bundle: string) => Promise<Lane | null> | null): Promise<void> {
   for (const it of items) {
     const facts = contentFacts(it);
     const bundle = it.bundle_name;
     const laneRequires = wistatus.PrepStatuses.includes(it.status ?? '') && bundle !== null && bundle !== undefined && trimSpace(bundle) !== '' &&
-      requiresAcceptance(await laneOf(it.project ?? '', bundle));
+      requiresAcceptance(await laneOf(bundle));
     it.acceptance_missing = laneRequires && !facts.acceptance;
     it.analysis_missing = laneRequires && !facts.analysis;
     it.child_failed = false;
