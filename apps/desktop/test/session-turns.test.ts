@@ -398,5 +398,7 @@ test('the wakes\' line names what woke the turn and how it ended, apart from wha
   assert.equal(line([task('合入检查', '失败（退出码 1）')]), '合入检查 · 后台任务失败（退出码 1）');
   assert.equal(line([agent, task('合入检查', '已完成')], ['a', 'b']), '合入检查 等 2 项 · 已完成 · 2 个后台任务已启动');
   assert.equal(line([agent, task('合入检查', '失败'), task('部署', '已完成')]), '部署 等 3 项 · 2 项已完成、1 项失败');
+  // One whose words say no state is not counted as done.
+  assert.equal(line([agent, { title: '某项通知' }]), '某项通知 等 2 项 · 1 项已完成');
   assert.equal(line([], [], 12), '12 次工具调用');
 });

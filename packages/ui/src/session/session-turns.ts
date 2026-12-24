@@ -278,7 +278,8 @@ export function wakeLabel({ causes, started, tools }: { causes: readonly WakeCau
   const [title, ...rest] = [
     only ? only.title : causes.length ? `${causes.at(-1)!.title} 等 ${causes.length} 项` : '',
     only ? `${only.kind ?? ''}${only.state ?? ''}`
-      : states.length > 1 ? states.map(state => `${causes.filter(cause => cause.state === state).length} 项${state}`).join('、') : states[0] ?? '',
+      : causes.every(cause => cause.state === states[0]) ? states[0] ?? ''
+      : states.map(state => `${causes.filter(cause => cause.state === state).length} 项${state}`).join('、'),
     started.length > 1 ? `${started.length} 个后台任务已启动` : started.length ? `${started[0]} 已启动` : '',
     tools ? `${tools} 次工具调用` : '',
   ].filter(Boolean);
