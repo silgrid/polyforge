@@ -699,6 +699,9 @@ test('a project whose settings cannot be used is listed with the reason, and a p
   await c.reconcile();
   assert.ok(c.projects.rows.get('p'), 'its running ticket keeps the driver');
   assert.equal((await row())[0].unread.invalid, 'butler.auto_run');
+  settings = repaired;
+  await c.reconcile();
+  assert.deepEqual((await row()).map((item: { unread?: unknown }) => item.unread), [undefined]);
 });
 
 test('returned-to-draft ticket shows one taking card again after resubmission', T, async t => {

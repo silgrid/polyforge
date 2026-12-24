@@ -219,7 +219,9 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
       const wrong = [...unknown.length ? [`有不认识的项 ${unknown.join('、')}`] : [], ...invalid === undefined ? [] : [`${invalid} 没有写或值不合法`]];
       return <p key={rowKey(item)} className="run-unread" role="status">
         {nameOf(item)}：{wrong.length ? `项目设置里${wrong.join('，')}` : reason}。修好之前它的工单不会开跑。
-        {wrong.length > 0 && onOpenProjectSettings && <button type="button" className="run-link" onClick={() => onOpenProjectSettings(item.cell, item.project)}>打开项目设置</button>}
+        {/* A phone has no project settings page. */}
+        {phone && unknown.length > 0 && invalid === undefined && '请在电脑上打开项目设置清掉。'}
+        {!phone && wrong.length > 0 && onOpenProjectSettings && <button type="button" className="run-link" onClick={() => onOpenProjectSettings(item.cell, item.project)}>打开项目设置</button>}
       </p>;
     })}
   </>;

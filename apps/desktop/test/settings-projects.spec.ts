@@ -1634,9 +1634,26 @@ test('unknown keys are not cleared over another writer: the refusal reads the se
   expect(puts[1]).toEqual({ settings: { butler: {}, default_workflow: 'epic' }, expected_rev: 7 });
 });
 
+test('someone else cleared the keys meanwhile: the refused write leaves the normal page and no line that asks to try again', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  expect((await seedProject(page, brokenSettings, 2)).ok()).toBe(true);
+  const puts = settingsPuts(page);
+  await pickProject(page, 'polyforge');
+  await projectSettingsTabs(page).getByRole('tab', { name: '记忆', exact: true }).click();
+  await expect(clearKeys(page)).toBeVisible();
+  expect((await seedProject(page, { memory_policy: { record: ['bug'] } }, 3)).ok()).toBe(true);
+  await clearKeys(page).click();
+  await expect(detail(page).getByLabel('记忆记录', { exact: true })).toHaveValue('bug');
+  await expect(problem(page)).toHaveCount(0);
+  await detail(page).getByLabel('记忆记录', { exact: true }).fill('bug\nfact');
+  await detail(page).getByLabel('记忆记录', { exact: true }).press('Enter');
+  await expect.poll(() => puts.map(put => put.expected_rev)).toEqual([2, 3]);
+  await expect(detail(page).getByText('项目设置已被他人修改')).toHaveCount(0);
+});
+
 test('a known key with an invalid value is named without a button; a plain member reads the unknown keys and gets no button', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork });
-  expect((await seedProject(page, { old: 1, butler: { auto_run: 'yes' } }, 2)).ok()).toBe(true);
+  expect((await seedProject(page, { butler: { auto_run: 'yes' }, old: 1 }, 2)).ok()).toBe(true);
   expect((await seedProject(page, brokenSettings, 2, 4, 'workbench')).ok()).toBe(true);
   await pickProject(page, 'polyforge');
   await expect(problem(page)).toContainText('没有写或值不合法：butler.auto_run。这一项改好之后，才能清掉不认识的项。');

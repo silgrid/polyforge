@@ -57,6 +57,9 @@ test('settingsProblems drops a step or memory policy that held only unknown keys
   assert.deepEqual(settingsProblems({ memory_policy: { keep: [] }, butler: { project: {} }, workflows: { develop: { step: { build: { wait: 5 } } } } }),
     { unknown: ['memory_policy.keep', 'butler.project', 'workflows.develop.step.build.wait'], rest: { butler: {}, workflows: { develop: { step: {} } } } });
   assert.deepEqual(settingsProblems({ old: 1, butler: { auto_run: 'yes' } }), { unknown: ['old'], invalid: 'butler.auto_run' });
+  assert.deepEqual(settingsProblems({ butler: { auto_run: 'yes', project: {}, file: ['x', { old: 1 }], ticket: { old: 1 } }, workflows: 1, old: 1 }),
+    { unknown: ['butler.project', 'butler.file[1].old', 'butler.ticket.old', 'old'], invalid: 'butler.auto_run' });
+  assert.deepEqual(settingsProblems([]), { unknown: [], invalid: 'settings' });
   assert.deepEqual(settingsProblems({ butler: { ticket: {} } }), { unknown: [], invalid: 'butler.ticket.models' });
   assert.deepEqual(settingsProblems({ memory_policy: {} }), { unknown: [], invalid: 'memory_policy' });
 });

@@ -86,7 +86,7 @@
 .run-pane[data-phone] .run-strip > li { width: auto; max-width: 180px; }
 .run-pane[data-phone] .run-group + .run-group { margin-top: 12px; }
 .run-pane[data-phone] .run-project-tab { padding-inline: 14px; }
-:is(.run-pane, .run-flyout)[data-phone] :is(.run-project-tab, .run-unread .run-link, .run-retry button, .butler-ask-options button) { min-height: 44px; }
+:is(.run-pane, .run-flyout)[data-phone] :is(.run-project-tab, .run-retry button, .butler-ask-options button) { min-height: 44px; }
 .run-pane[data-phone] .butler-ask-options textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
 .run-flyout[data-phone] .run-flyout-close { min-height: 44px; min-width: 44px; }
 .run-flyout[data-phone] .run-flyout-open { min-height: 44px; }

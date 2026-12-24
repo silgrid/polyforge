@@ -79,15 +79,14 @@ export function useProjectSettings(profile: string, project: string) {
 export type ProjectSettingsState = ReturnType<typeof useProjectSettings>;
 
 /** Why this project's settings cannot be read, and the button that writes them back without the keys nobody knows. */
-export function SettingsProblem({ state, canManage }: { state: ProjectSettingsState; canManage: boolean }) {
+export function SettingsProblem({ problems: { unknown, invalid, rest }, state, canManage }: {
+  problems: NonNullable<ProjectSettingsRecord['problems']>; state: ProjectSettingsState; canManage: boolean;
+}) {
   const [error, setError] = useState<string>();
-  const problems = state.record?.problems;
   async function clear(rest: ProjectSettings) {
     setError(undefined);
     try { await state.save(rest); } catch (failure) { setError(errorText(failure)); }
   }
-  if (!problems) return error ? <ErrorDetail className="pf-settings-error">{error}</ErrorDetail> : null;
-  const { unknown, invalid, rest } = problems;
   return <section className="pf-project-problem" aria-label="项目设置有问题">
     <p>项目设置有问题，修好之前这个项目的工单不会开跑。</p>
     {unknown.length > 0 && <>

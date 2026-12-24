@@ -301,7 +301,7 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
     {!project.canManage && !issue && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
-    <SettingsProblem state={settingsState} canManage={canManage} />
+    {settingsState.record?.problems && <SettingsProblem problems={settingsState.record.problems} state={settingsState} canManage={canManage} />}
     <PageTabs className="pf-projects-tabs" label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'overview'}>
       <SettingsSection title="运行" id="overview">
