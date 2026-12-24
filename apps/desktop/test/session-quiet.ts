@@ -28,7 +28,9 @@ const noticesAt = (rows: Row[], from: number) => {
 };
 
 export const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
-export const fold = (page: Page) => thread(page).locator('.session-process-toggle');
+export const fold = (page: Page) => thread(page).locator('.session-process:not([data-wake]) > .session-process-toggle');
+/** The line the rounds woken since the last answer fold under. */
+export const wakeLine = (page: Page) => thread(page).locator('.session-process[data-wake] .session-process-toggle');
 
 /** Answers the session's history from `rows()`, read on every request; `hasMore`: older rows the read leaves out. */
 export async function routeHistory(page: Page, id: string, rows: () => Row[], hasMore = () => false) {
@@ -63,11 +65,11 @@ export async function emitRow(request: APIRequestContext, id: string, row: Recor
   } else await emit(request, id, { type: 'message_end', message: { ...row, ...(entryId ? { entryId } : {}) } });
 }
 
-/** The transcript in document order: `user`, `say:<text>`, `tool`, `notice`, `fold`, `head`, `working`. */
+/** The transcript in document order: `user`, `say:<text>`, `tool`, `notice`, `fold`, `wake` (its line), `head`, `working`. */
 export async function order(page: Page) {
   return thread(page).locator('.session-tools').evaluate(root =>
     [...root.querySelectorAll('.session-turn-head, article.session-message, details.session-tool, .session-notice-row, .session-process-toggle, .session-working')]
-      .map(node => node.matches('.session-turn-head') ? 'head' : node.matches('.session-process-toggle') ? 'fold'
+      .map(node => node.matches('.session-turn-head') ? 'head' : node.matches('.session-process-toggle') ? node.closest('[data-wake]') ? 'wake' : 'fold'
         : node.matches('.session-working') ? 'working' : node.matches('details') ? 'tool' : node.matches('.session-notice-row') ? 'notice'
         : node.getAttribute('data-role') === 'user' ? 'user' : `say:${/回复 \d+/.exec(node.textContent ?? '')?.[0] ?? ''}`));
 }
@@ -81,20 +83,16 @@ export const endedLabel = /^过程详情：\s*已唤醒 27 次 · 5 条消息 ·
 /** How the transcript reads `rows`: a notice, but a `wake` mark, which shows nothing. */
 const read = (rows: Row[]) => rows.flatMap(([, row]) => kind(row) === 'tool' ? ['tool'] : kind(row) === 'notice'
   ? row.source === 'wake' ? [] : ['notice'] : [`say:${(row.content as { text: string }[])[0].text}`]);
-/** Its last round open after the rounds before, folded: running (the at-work line after it), or stopped before its answer. */
-export const lastRoundOrder = (rows: Row[]) => ['user', 'fold', 'head', ...shownReplies, ...read(rows.slice(lastRoundOf(rows), -1))];
-/**
- * Read back stopped before its answer, where nothing marks the stop: it ended on a call, so its last round's last reply is
- * the answer and the calls after it show under it.
- */
-export const stoppedReadBackOrder = (rows: Row[]) => {
-  const stopped = rows.slice(0, -1);
-  const answer = stopped.findLastIndex(([, row]) => kind(row) === 'assistant');
-  return ['user', 'fold', 'head', ...shownReplies, ...read(stopped.slice(answer))];
-};
-/** Running its last round, which the page joined as it started: that round's notices, calls and reply open after them. */
-export const runningOrder = [...lastRoundOrder(replay), 'working'];
-export const runningLabel = /^过程详情：\s*已唤醒 27 次 · 4 条消息 · 110 次工具调用$/;
+/** Its last wake under one line after the rounds before, what it said last beside it; `opened`, its rows in order. */
+const said = (rows: Row[]) => read(rows.slice(lastRoundOf(rows), -1)).findLast(item => item.startsWith('say:'))!;
+export const wakeOrder = (rows: Row[]) => ['user', 'fold', 'head', ...shownReplies, 'wake', said(rows)];
+export const openedWakeOrder = (rows: Row[]) => ['user', 'fold', 'head', ...shownReplies, 'wake', ...read(rows.slice(lastRoundOf(rows), -1))];
+/** Running its last round, which the page joined as it started: what it is at stands on the line. */
+export const runningOrder = (rows: Row[]) => [...wakeOrder(rows).slice(0, -1), 'working', said(rows)];
+/** The last wake's line: how many of its notices the page names, and no call of it as done. */
+export const wakeLabel = /^过程详情：\s*lane 74 等 2 项 · 已完成$/;
+/** The turn before its last wake keeps its line as it had ended. */
+export const runningLabel = /^过程详情：\s*已唤醒 26 次 · 4 条消息 · 110 次工具调用 · 耗时 35 分 38 秒$/;
 
 /**
  * The page joins the turn as its 27th wake starts (the history holds every row up to its notices), and the round runs

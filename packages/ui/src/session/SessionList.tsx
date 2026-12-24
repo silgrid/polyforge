@@ -23,7 +23,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel, ticketInputs, members,
-    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, measureDistance,
+    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
     jumpToLatest, messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn } = state;
   const words = useContext(TicketWordsContext);
@@ -73,7 +73,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           <FileLinkProvider value={fileLinks.open}>
           <HistoryImageSession.Provider value={id}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
-            replying={replying}
+            replying={replying} speaking={speaking}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
             // A prompt the Harness has not echoed yet stands after the transcript: the at-work line goes under it.

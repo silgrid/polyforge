@@ -19,7 +19,8 @@ import type { Blocks, MessageActions } from './SessionMessage.tsx';
 import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
-import { historyBefore, keepLoadedHistory } from './session-history.ts';
+import { HeardRows, historyBefore, keepLoadedHistory, keepWake } from './session-history.ts';
+import type { HeardRow } from './session-history.ts';
 import { cachedHistory, keepHistory } from './history-cache.ts';
 import { useSessionPermissions } from './SessionPermissions.tsx';
 import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
@@ -56,6 +57,8 @@ const stableStreamMs = 15_000;
 // The first read of a session shown from nothing holds fewer rows, so it shows sooner; the earlier ones follow as the
 // thread scrolls up, and later reads hold the host's default.
 const firstPage = 20;
+/** What a row takes in the thread, on the high side: a tool card's line and the gap after it. */
+const foldedRowHeight = 48;
 /** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
 const wakeAfterMs = 20_000;
 export const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
@@ -240,6 +243,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [reply] = useState(() => new StreamedReply());
   const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
+  // It has text, not thinking alone.
+  const [speaking, setSpeaking] = useState(false);
   // A prompt this page sent that the host took, the model silent since: when it was taken. The at-work line counts from
   // it (TurnActivity.tsx). `heardModel`: the model has answered the latest prompt with a frame of its own (or the turn
   // ended), so a late answer from the host starts no wait.
@@ -263,6 +268,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     };
   }, [reply, activity]);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
+  const toolRuns = useRef(tools);
+  toolRuns.current = tools;
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
   const [leaseKnown, setLeaseKnown] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -456,6 +463,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     // A remembered history may hold earlier pages, which a read of the latest rows keeps.
     let paged = Boolean(cached);
     let historyShown = Boolean(cached);
+    const heardRows = new HeardRows();
     let pagePending = false;
     let lastSync = 0;
     let recordEnded = false;
@@ -500,8 +508,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
-    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) =>
+    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) => {
       setStreaming(reply.update(next, stamp, thoughts));
+      setSpeaking(reply.text !== '');
+    };
 
     /** The host showed the message: it leaves the end of the conversation, and the send queue if it waited there. */
     function shown(requestId: string) {
@@ -574,6 +584,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     async function readHistory(recovering = false) {
       const revision = ++historyRead;
       const seen = arrival.current;
+      const heardRead = heardRows.read();
       try {
         const value = await call(transport, 'history', historyShown ? address : { ...address, tail: firstPage });
         if (closed || historyRead !== revision) return false;
@@ -581,8 +592,15 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         historyStale = false;
         historyShown = true;
         setReadFailure(undefined);
-        const loaded = paged ? keepLoadedHistory(historyView, value) : value;
+        const runs = new Map([...toolRuns.current.previous, ...toolRuns.current.current.values()].map(run => [run.key, run]));
+        const woken = keepWake(historyView, heardRows.following.flatMap((row): HeardRow[] => {
+          if (typeof row !== 'string') return [{ message: row }];
+          const run = runs.get(row);
+          return run ? [{ tool: { ...run, status: run.status === 'running' ? 'unknown' as const : run.status } }] : [];
+        }), value, paged);
+        const loaded = woken === value && paged ? keepLoadedHistory(historyView, value) : woken;
         if (loaded === value) paged = false;
+        heardRead(loaded);
         // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
         historyView = reuseHistory(historyView, loaded);
         setHistory(historyView);
@@ -872,6 +890,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           // It asked to catch up and the host keeps none of what it missed: what the view showed running may have ended.
           const gap = resumeToken !== undefined && !event.resumed;
           resumeToken = undefined;
+          if (!event.resumed) heardRows.lose();
           streamFailed = false;
           setStreamError('');
           if (!event.resumed) activity.clear();
@@ -971,6 +990,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           // A read that ran ahead of the stream holds it already: it shows there, once.
           if (event.message.entryId === undefined || !historyView.entryIds.includes(event.message.entryId)) {
             arrivals.current.set(event.message, ++arrival.current);
+            if (event.message.entryId !== undefined) heardRows.add({ ...event.message, entryId: event.message.entryId });
             setLive(messages => [...messages, event.message]);
           }
           if (event.message.role === 'user') heard(undefined, event.message);
@@ -978,7 +998,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
         case 'tool': {
           modelHeard();
           const seq = ++arrival.current;
-          if (event.phase === 'start') activity.endCall(event.toolCallId);
+          if (event.phase === 'start') {
+            activity.endCall(event.toolCallId);
+            if (event.toolKey !== undefined) heardRows.add(event.toolKey);
+          }
           dispatchTools(event.phase === 'start' ? { ...event, seenAt: Date.now(), seq } : { ...event, seq });
           if (event.phase === 'end') {
             notify.current.onToolEnd?.({ toolCallId: event.toolCallId, toolName: event.toolName, isError: Boolean(event.isError),
@@ -1132,6 +1155,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       if (editOf !== undefined) {
         ++historyRead;
         historyView = historyBefore(historyView, editOf);
+        heardRows.lose();
         setHistory(historyView);
         setLive([]);
       }
@@ -1628,11 +1652,26 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useEffect(() => {
     const root = thread.current;
     if (!olderSentinel || !root) return;
+    let near = false;
+    const read = () => {
+      if (!near) return;
+      // Rows folded under a wake's line keep the top as far as if they showed: a page that folds into one line does not
+      // read on by itself. A reader who scrolls up from the bottom reads on as ever.
+      const away = root.scrollHeight - root.scrollTop - root.clientHeight >= 80;
+      const folded = [...root.querySelectorAll<HTMLElement>('.session-process[data-wake]')].reduce((rows, line) => rows + Number(line.dataset.wake), 0);
+      const distance = root.getBoundingClientRect().top - olderSentinel.getBoundingClientRect().bottom + folded * foldedRowHeight;
+      if (away || distance < root.clientHeight * 1.5) void api.current?.older();
+    };
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) void api.current?.older();
+      near = entries.at(-1)!.isIntersecting;
+      read();
     }, { root, rootMargin: '150% 0px 0px 0px' });
     observer.observe(olderSentinel);
-    return () => observer.disconnect();
+    root.addEventListener('scroll', read);
+    return () => {
+      observer.disconnect();
+      root.removeEventListener('scroll', read);
+    };
     // `paging` renews the observer when a page read ends, so a sentinel still in reach asks for the next one.
   }, [olderSentinel, history, paging]);
 
@@ -1860,7 +1899,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel,
-    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, measureDistance,
+    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
     jumpToLatest, messages, pendingMessage, harness, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, attachments, references, attaching, editing, sending, stopPending, stopOverdue,

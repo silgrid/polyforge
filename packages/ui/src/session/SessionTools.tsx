@@ -1,4 +1,4 @@
-import { createContext, Fragment, memo, useContext, useId, useLayoutEffect, useState } from 'react';
+import { createContext, Fragment, memo, useContext, useEffect, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { ModelRef, SubagentRun, ToolArgs } from '@polyforge/contract';
 import type { History, HistoryNotice, Message } from '@polyforge/contract';
@@ -9,12 +9,13 @@ import { HistoryImages } from './HistoryImages.tsx';
 import { noticeState, noticeTime, parseNotice } from './notice-card.ts';
 import { isRecord } from '@polyforge/contract';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
-import { WorkingLine } from './TurnActivity.tsx';
+import { atWork, WorkingLine } from './TurnActivity.tsx';
 import type { TurnActivity } from './TurnActivity.tsx';
 import { CardWorktree } from './SubagentWorktree.tsx';
 import { ShowThinking } from './SessionMessage.tsx';
 import { RowView, type RowRenderers } from '@polyforge/ui/session';
-import { isAnchor, layoutTurns, processLabel } from './session-turns.ts';
+import { isAnchor, layoutTurns, processLabel, wakeLabel } from './session-turns.ts';
+import type { WakeCause } from './session-turns.ts';
 import type { ToolRun, ToolRuns } from './tool-runs.ts';
 import './session-tools.css';
 
@@ -272,9 +273,13 @@ const richCard = (run: ToolRun) => Boolean(run.agent || run.diff || planItems(ru
 // live reply keeps.
 const foldStates = new Map<string, boolean>();
 
-/** A finished turn's process under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
-function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
-  id: string; label: string; defaultOpen: boolean;
+/** A finished turn's process, or a wake's, under one line (pi-web ProcessDetailsGroup); folded, its rows are not mounted. */
+function ProcessFold({ id, label, wake, now, defaultOpen, reveal, children, after }: {
+  id: string; label: ReactNode; defaultOpen: boolean;
+  /** A wake's line: how many rows it hides folded. */
+  wake?: number;
+  /** What a wake still running is at, on its line. */
+  now?: ReactNode;
   /** A card inside is to be shown (the running list): the fold opens, as pi-web's does for a search hit. */
   reveal: boolean;
   children: ReactNode;
@@ -288,24 +293,28 @@ function ProcessFold({ id, label, defaultOpen, reveal, children, after }: {
     foldStates.set(id, true);
     setOpen(true);
   }, [reveal, id]);
-  return <><div className="session-process" data-open={open || undefined}>
-    <button type="button" className="session-process-toggle" aria-expanded={open} aria-controls={open ? bodyId : undefined}
-      title={open ? '收起过程' : '展开过程'} onClick={() => {
-        foldStates.set(id, !open);
-        setOpen(!open);
-      }}>
-      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
-        aria-hidden="true"><polyline points="4 2.5 7.5 6 4 9.5" /></svg>
-      <span><span className="session-sr-only">过程详情：</span>{label}</span>
-    </button>
+  // A wake's line keeps its place while earlier rows of it are read, which names it anew.
+  useEffect(() => { if (open !== defaultOpen) foldStates.set(id, open); }, [id]); // eslint-disable-line react-hooks/exhaustive-deps -- the name alone changed
+  const toggle = <button type="button" className="session-process-toggle" aria-expanded={open} aria-controls={open ? bodyId : undefined}
+    title={open ? '收起过程' : '展开过程'} onClick={() => {
+      foldStates.set(id, !open);
+      setOpen(!open);
+    }}>
+    <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true"><polyline points="4 2.5 7.5 6 4 9.5" /></svg>
+    <span><span className="session-sr-only">过程详情：</span>{label}</span>
+  </button>;
+  return <><div className="session-process" data-wake={wake && !open ? wake : wake && ''} data-open={open || undefined}>
+    {wake ? <div className="session-wake-line">{toggle}{now}</div> : toggle}
     {open && <div id={bodyId} className="session-process-body">{children}</div>}
   </div>{after(open)}</>;
 }
 
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
-  node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; role?: Message['role'] | 'notice'; key?: string;
+  node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; notice?: HistoryNotice; role?: Message['role'] | 'notice'; key?: string;
   timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; silent?: boolean; thinking?: boolean;
+  pending?: boolean; failed?: boolean;
 };
 
 /**
@@ -335,14 +344,25 @@ const noticeSource = { background_task: '后台任务', subagent: '子 Agent', c
 /** The card that started background work `id`: the one whose sub-agent has that id, or whose result names it. */
 export type NoticeTarget = (id: string) => ToolRun | undefined;
 
+const noticeFailed = ({ text }: HistoryNotice) => {
+  const parsed = parseNotice(text);
+  return parsed?.kind !== 'compaction' && parsed?.status === 'failed';
+};
+
+/** What a notice's work is called: its call's description, else the notice's own words for it; `card`: that call's. */
+function noticeTitle(text: string, target?: NoticeTarget): { title: string; label?: string; card?: ToolRun } {
+  const parsed = parseNotice(text);
+  if (!parsed || parsed.kind === 'compaction') { const title = parsed ? '上下文已压缩' : text.split('\n', 1)[0]!; return { title, label: title }; }
+  const card = parsed.id.length >= 4 ? target?.(parsed.id) : undefined;
+  const label = argText(card?.args, 'description') ?? parsed.label;
+  return { card, label, title: label ?? (parsed.command ? oneLine(parsed.command, 120) : parsed.id) };
+}
+
 function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target?: NoticeTarget; onLocate?: (key: string) => void }) {
   const [open, setOpen] = useState(false);
   const parsed = parseNotice(notice.text);
   const work = parsed && parsed.kind !== 'compaction' ? parsed : undefined;
-  const card = work && work.id.length >= 4 ? target?.(work.id) : undefined;
-  const described = argText(card?.args, 'description');
-  const title = parsed?.kind === 'compaction' ? '上下文已压缩'
-    : work ? described ?? work.label ?? (work.command ? oneLine(work.command, 120) : work.id) : notice.text.split('\n', 1)[0];
+  const { title, card } = noticeTitle(notice.text, target);
   const raw = !parsed && notice.text.includes('\n');
   const body = work ? Boolean(work.command || work.output || work.more || work.reason || work.signal) : raw;
   const state = work?.status;
@@ -394,8 +414,12 @@ function noticed(run: ToolRun, status: SubagentRun['status']): ToolRun {
   return value;
 }
 
-export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, replying = false, runtimeModel, working = false, activity,
-  waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, onLocate }: {
+/** A call that started work the turn does not wait for. */
+const launches = (run: ToolRun) => run.name === 'bg_run' || run.name === 'Monitor' || run.args?.run_in_background === true || run.agent?.background === true
+  || /^Command [^\n]*background/.test(run.result ?? ''); // Claude moved a running command there
+
+export function SessionTools({ runs, history, live, arrivals, renderMessage, renderHead, streamed, replying = false, speaking = false, runtimeModel,
+  working = false, activity, waitingSince, running = false, interrupted = false, foldKey = '', reveal, background, onLocate }: {
   runs: ToolRuns;
   history: History;
   live: Message[];
@@ -408,6 +432,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   streamed?: ReactNode;
   /** The model writes a reply, shown or not (thinking it hides, a call's arguments): the last turn's head has its rate. */
   replying?: boolean;
+  /** The reply still streaming has text, not thinking alone. */
+  speaking?: boolean;
   /** The model the runtime runs with: it heads the turn in progress until a reply records its own. */
   runtimeModel?: ModelRef;
   /** The turn in progress has nothing streaming and no call of its own running: a line says it is at work. */
@@ -469,15 +495,18 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   // The workstation reports sub-agents for calls of the turn in progress, and background ones while their runtime reports
   // them running. Any other sub-agent saved as running cannot report its end.
   // Background work's id is in the result of the call that started it (Claude's 「…with ID: <id>」, Pi's 「Started … <id>」)
-  // or is its sub-agent's own; the first such card is the one that started it, a later read of its output names it too.
+  // or is its sub-agent's own. A read of its output or a list of tasks names it too, and is not the one that started it.
+  const names = (run: ToolRun, id: string) =>
+    run.agent?.agentId === id || run.worktree?.agentId === id || (launches(run) && (run.result ?? run.partial ?? '').includes(id));
+  let starters: ToolRun[] | undefined;
   const noticeTarget: NoticeTarget = id => {
-    for (const run of cards.values()) {
-      if (run.agent?.agentId === id || run.worktree?.agentId === id || (run.result ?? run.partial ?? '').includes(id)) return run;
-    }
+    starters ??= [...cards.values()].filter(run => run.agent?.agentId || run.worktree || launches(run));
+    return starters.find(run => names(run, id));
   };
   const showThinking = useContext(ShowThinking);
   const reporting = new Set([...runs.live ? Array.from(runs.current.values(), run => run.key) : [], ...background ?? []]);
-  const toolRow = (run: ToolRun): Row => ({ run, tool: true });
+  const failed = (run: ToolRun) => run.status === 'error' || run.agent?.status === 'failed' || Boolean(parseCheck(run.result));
+  const toolRow = (run: ToolRun): Row => ({ run, tool: true, ...(failed(run) ? { failed: true } : {}) });
   const messageRow = (message: Message, index: number): Row => ({
     message: { value: message, index }, role: message.role, timestamp: message.timestamp, key: message.entryId ?? `index-${index}`,
     ...(message.role === 'assistant' && !message.text.trim() && !message.images?.length ? { silent: true } : {}),
@@ -500,7 +529,8 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
       return at === undefined ? [] : [{ at, row: {
         // A `wake` mark only starts a round (session-turns.ts): nothing of it shows.
         node: <RowView key={`notice:${notice.entryId}`} row={{ kind: 'notice', notice }} render={savedRows} />,
-        role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
+        notice, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
+        ...(noticeFailed(notice) ? { failed: true } : {}),
         ...(notice.source === 'compaction' ? { compaction: true } : {}),
       } }];
     }),
@@ -525,7 +555,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   ].sort((a, b) => a.seq - b.seq);
   for (const { row } of pending) rows.push(row);
   // A reply that shows nothing yet still heads its turn, for its rate.
-  if (streamed || replying) rows.push({ node: streamed, role: 'assistant' });
+  if (streamed || replying) rows.push({ node: streamed, role: 'assistant', pending: !speaking });
 
   const latestPlan = rows.findLast(row => row.run && planItems(row.run))?.run?.key;
   const card = (run: ToolRun, inline: boolean) =>
@@ -571,6 +601,36 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     return nodes;
   }
 
+  /** A wake's line, and, on the turn in progress, what it is at now. */
+  function wakeLine(list: Row[], inProgress: boolean) {
+    const notices = list.flatMap(({ notice, compaction }) => notice && !compaction ? [notice] : []);
+    const noted = notices.filter(notice => notice.source !== 'wake');
+    const causes = noted.map((notice): WakeCause => {
+      const work = parseNotice(notice.text);
+      // Its call not on the page and no name in its own words: the line says what it was, not a command's text.
+      const { title, label, card } = noticeTitle(notice.text, noticeTarget);
+      return { title: label ?? (card && title),
+        ...(work && work.kind !== 'compaction' ? { kind: work.kind === 'agent' ? '子 Agent ' : '后台任务', state: noticeState(work) } : {}) };
+    });
+    // Work whose end its card or a notice tells is not named among the started.
+    const over = (run: ToolRun) => (run.agent && run.agent.status !== 'running') || history.notices?.some(({ text }) => {
+      const work = parseNotice(text);
+      return work && work.kind !== 'compaction' && work.id.length >= 4 && names(run, work.id);
+    });
+    const calls = list.flatMap(row => row.run ?? []);
+    const started = calls.filter(run => launches(run) && run.status === 'success' && !over(run))
+      .map(run => argText(run.args, 'description') ?? oneLine(argText(run.args, 'command') ?? run.name, 40));
+    const { title, state, rest } = wakeLabel({ causes: causes.length || !notices.length ? causes : [{ title: '后台唤醒' }], started,
+      tools: inProgress ? 0 : calls.length });
+    const call = calls.findLast(run => run.status === 'running' && !run.ended);
+    return { label: <span className="session-wake-label"><span>{title}</span><span>{state}</span><span>{rest}</span></span>,
+      now: inProgress ? <div className="session-wake-now">
+        {calls.length > 0 && <span className="session-wake-steps">已 {calls.length} 步</span>}
+        {call || speaking ? <span className="session-working"><span>{call ? toolTitle(call.name, call.args) : '正在回复'}</span>{atWork}</span>
+          : <WorkingLine activity={activity} working={working || Boolean(streamed)} waitingSince={waitingSince} />}
+      </div> : undefined };
+  }
+
   const turns = layoutTurns(rows, { running, interrupted, runtimeModel });
   const nodes = turns.flatMap((turn, index) => {
     const anchor = turn.kind === 'flat' ? (isAnchor(turn.rows[0]) ? turn.rows[0] : undefined) : turn.anchor;
@@ -583,35 +643,47 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     // A wake or a compaction re-keys it too: the reply shown of the round before is not counted in `messages`.
     const rounds = `${turn.woken ? `:${turn.woken}` : ''}${turn.compacted ? `:c${turn.compacted}` : ''}`;
     const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}${rounds}` : 'open'}`;
-    const { final, shown, current, after } = turn;
+    const { final, shown, current, after, wake } = turn;
+    const last = index === turns.length - 1;
+    const line = wake && wake.rows.length > wake.shown.length ? wakeLine(wake.rows, last && running) : undefined;
     // The answer's thinking ends the fold, its text alone shows under it.
     const thought = final?.thinking && final.message
       ? renderMessage(answerView(final.message.value).thought, final.message.index, { switched: false, final: false }) : null;
+    // A refused completion says why the ticket went on: folded, it shows where it came among those replies.
+    const folded = (open: boolean) => [head, ...(open ? [] : renderRows(
+      turn.process.filter(row => shown.includes(row) || (row.run && parseCheck(row.run.result))), { switched: turn.switchedFolded }))];
     return [
       ...(turn.anchor ? renderRows([turn.anchor]) : []),
       // Re-keyed when the answer arrives, as pi-web does: a turn first shown unanswered folds once it is answered, and
       // a turn a wake-up continued folds again under its new answer.
-      <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={turn.open}
+      // A page that starts inside a wake has only the wake's line.
+      turn.process.length || final?.thinking || !wake ? <ProcessFold key={`process:${id}`} id={id} label={processLabel(turn)} defaultOpen={turn.open}
         reveal={reveal !== undefined && turn.process.some(row => row.run?.key === reveal)}
         // The head comes after the fold line and the open process, right over the answer, as pi-web's model label sits
         // over its reply.
         // Folded, the last reply of each earlier round shows after the head, then the round in progress or the
         // answer, and the calls after it of a turn that stopped on one; each shows its model when that is not the one
         // shown before it.
-        after={open => [head,
-          // A refused completion says why the ticket went on: folded, it shows where it came among those replies.
-          ...(open ? [] : renderRows(turn.process.filter(row => shown.includes(row) || (row.run && parseCheck(row.run.result))),
-            { switched: turn.switchedFolded })),
+        after={open => [...folded(open),
           ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
           ...(final ? renderRows([final, ...after], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
         {renderRows(turn.process, turn)}
         {thought}
-      </ProcessFold>,
+      </ProcessFold> : [...folded(false), ...(final ? renderRows([final, ...after], { final, switched: turn.switchedFolded }) : [])],
+      ...(wake && !line ? renderRows(wake.rows, turn) : []),
+      ...(wake && line ? [<ProcessFold key={`wake:${last ? 'last' : id}`} id={`${foldKey}:wake:${wake.rows[0]!.key ?? wake.rows[0]!.run?.key}`}
+        wake={wake.rows.length - wake.shown.length} label={line.label} now={line.now} defaultOpen={false}
+        reveal={reveal !== undefined && wake.rows.some(row => row.run?.key === reveal)}
+        after={open => open ? null : renderRows(wake.shown, { switched: turn.switchedFolded })}>
+        {renderRows(wake.rows, turn)}
+      </ProcessFold>] : []),
     ];
   });
+  const latestTurn = turns.at(-1);
+  const waking = running && latestTurn?.kind === 'turn' && latestTurn.wake && latestTurn.wake.rows.length > latestTurn.wake.shown.length;
   return <section className="session-tools" aria-label="工具活动">
     {nodes}
-    {/* The at-work line continues the turn under its head, or stands for the reply to come. */}
-    <WorkingLine activity={activity} working={working} waitingSince={waitingSince} />
+    {/* The at-work line continues the turn under its head, or stands for the reply to come; a wake's own line has it. */}
+    {!waking && <WorkingLine activity={activity} working={working} waitingSince={waitingSince} />}
   </section>;
 }

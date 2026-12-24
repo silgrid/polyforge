@@ -1,13 +1,13 @@
 // carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/contract/src/wire/client/wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, hostReplay, joinLastRound, lastRound, lastRoundOrder, open, order, replay,
-  routeHistory, runningLabel, runningOrder, stoppedReadBackOrder, thread } from './session-quiet.ts';
+import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, hostReplay, joinLastRound, lastRound, open, openedWakeOrder, order, replay,
+  routeHistory, runningLabel, runningOrder, thread, wakeLabel, wakeLine, wakeOrder } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
 
-// A turn the agent was woken in many times by background work does not fill the page. While it runs only the
-// round since the last wake is open; the rounds before fold under one line 「已唤醒 N 次 · …」, each still showing its last
-// reply. Ended, the turn folds as one with those replies shown. The live page and the page read back after a reload
+// A turn the agent was woken in many times by background work does not fill the page. While it runs the
+// round since the last wake is one line that says what it is at; the rounds before fold under 「已唤醒 N 次 · …」, each still
+// showing its last reply. Ended, the turn folds as one with those replies shown. The live page and the page read back after a reload
 // read the same, at a desktop's width and a phone's (mobile-session-quiet.spec.ts on the phones). The replayed turn is a
 // real integrator session's (session-quiet.ts).
 
@@ -15,15 +15,16 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('woken 27 times, a running turn opens only the round since the last wake; ended, live and read back, desktop and phone, it reads the same', async ({ page, request }) => {
+test('woken 27 times, a running turn shows the round since the last wake as one line; ended, live and read back, desktop and phone, it reads the same', async ({ page, request }) => {
   test.setTimeout(120_000);
   const rows = await joinLastRound(page, request);
-  await expect.poll(() => order(page)).toEqual(runningOrder);
+  await expect.poll(() => order(page)).toEqual(runningOrder(replay));
+  await expect(wakeLine(page)).toHaveAccessibleName(wakeLabel);
   await expect(fold(page)).toHaveAccessibleName(runningLabel);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
-  // Opened, the rounds before show whole, in order: every row of them, then the head and the round in progress.
+  // Opened, the rounds before show whole, in order: every row of them, then the head and the wake's line.
   await fold(page).click();
-  await expect.poll(async () => (await order(page)).length).toBe(2 + (lastRound - 1) + 1 + (replay.length - 1 - lastRound) + 1);
+  await expect.poll(async () => (await order(page)).length).toBe(2 + (lastRound - 1) + 1 + 3);
   await fold(page).click();
 
   await endTurn(page, request, rows);
@@ -90,7 +91,7 @@ test('as the host writes it now — a wake with nothing to note marked, not show
   // Six of its wakes were an agent waiting on its own work, or carried only a sub-agent's own command: the host marks
   // them (source wake), so each still starts a round and the round before keeps its last reply in view.
   const rows = await joinLastRound(page, request, hostReplay);
-  await expect.poll(() => order(page)).toEqual([...lastRoundOrder(hostReplay), 'working']);
+  await expect.poll(() => order(page)).toEqual(runningOrder(hostReplay));
   await expect(fold(page)).toHaveAccessibleName(runningLabel);
   await endTurn(page, request, rows, hostReplay);
   for (const pass of ['live', 'reload']) {
@@ -104,21 +105,22 @@ test('as the host writes it now — a wake with nothing to note marked, not show
   }
 });
 
-test('stopped in its last round before an answer, the turn reads as it ran — the rounds before folded, the last one open; read back, it ended on a call', async ({ page, request }) => {
+test('stopped in its last round before an answer, the turn reads as it ran — the rounds before folded, the last one under its line — live and read back', async ({ page, request }) => {
   test.setTimeout(120_000);
   const rows = await joinLastRound(page, request, hostReplay);
-  await expect.poll(() => order(page)).toEqual([...lastRoundOrder(hostReplay), 'working']);
+  await expect.poll(() => order(page)).toEqual(runningOrder(hostReplay));
   await page.getByRole('button', { name: '停止', exact: true }).click();
   rows.now = hostReplay.slice(0, -1);
   await expect(page.locator('.session-state')).not.toHaveText('运行中');
-  await expect.poll(() => order(page)).toEqual(lastRoundOrder(hostReplay));
-  await expect(fold(page)).toHaveAccessibleName(runningLabel);
-  await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
-  // A reload does not know of the stop: the turn ended on a call, folded under its last reply (pi-web).
-  await reopen(page);
-  await expect.poll(() => order(page)).toEqual(stoppedReadBackOrder(hostReplay));
-  await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 27 次 · 4 条消息 · 117 次工具调用 · 耗时 37 分 6 秒$/);
-  await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') await reopen(page);
+    await expect.poll(() => order(page), { message: pass }).toEqual(wakeOrder(hostReplay));
+    await expect(fold(page)).toHaveAccessibleName(runningLabel);
+    await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
+    await wakeLine(page).click();
+    await expect.poll(() => order(page), { message: pass }).toEqual(openedWakeOrder(hostReplay));
+    await wakeLine(page).click();
+  }
 });
 
 test('with the host\'s pages of 50 rows (20 for a first read), a turn of 60 calls that just ended reads the same live and read back, its first calls before the page', async ({ page, request }) => {
