@@ -16,7 +16,7 @@ function row(id: string, heldBy = '', capabilities: string[] = []) {
 
 const scope = { hub: 'local', project: 'toy' };
 const lane = { project: scope.project, header: { lane: 'tiny', steps: [{ id: 'probe', run: 'session' }] } };
-const tick = async (t: TestContext, ms = 20_000) => {
+const tick = async (t: TestContext, ms = 1_000) => {
   await setImmediate();
   t.mock.timers.tick(ms);
   await setImmediate();
@@ -135,12 +135,12 @@ test('busy ticket work drains as one later event batch and a failed delivery ret
   await tick(t);
   assert.equal(x.turns.length, 1);
   failed('two');
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   gate.resolve();
   await setImmediate();
   await tick(t, 0);
   assert.equal(x.turns.length, 2);
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   assert.equal(x.turns.length, 3);
   assert.deepEqual(x.turns[2].events.map(e => (e.data as { step: string }).step), ['two']);
   assert.equal(x.errors.length, 1);
@@ -571,7 +571,7 @@ test('member.failed wakes the ticket butler for every step in the same window', 
   const run = (kind: string, data: Record<string, unknown>) => x.notify('run/local/a', kind, { wi: 'a', ...data });
   run('member.failed', { step: 'probe', session: 's1', reason: 'no-model' });
   run('member.failed', { step: 'other', session: 's2', reason: 'exit_other' });
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   const events = x.turns.slice(before)[0]!.events.filter(e => e.kind === 'member.failed');
   assert.deepEqual(events.map(e => (e.data as { step: string }).step).sort(), ['other', 'probe']);
   assert.deepEqual(events.map(e => (e.data as { reason: string }).reason).sort(), ['exit_other', 'no-model']);
@@ -605,7 +605,7 @@ test('ticket butler reports recovered interrupted members once at startup and a 
   const butler = ticketButler({ ...options, wi: 'w' });
   t.after(() => butler.stop());
   await butler.start();
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   const reported = turns.flatMap(turn => turn.events).filter(event => event.kind === 'member.failed');
   assert.equal(reported.length, 1);
   assert.equal((reported[0]!.data as { step: string }).step, 'beta');
@@ -613,7 +613,7 @@ test('ticket butler reports recovered interrupted members once at startup and a 
   assert.equal(guard.interruptedMembers().length, 0);
   butler.stop();
   await butler.start();
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   assert.equal(turns.flatMap(turn => turn.events).filter(event => event.kind === 'member.failed').length, 1);
   await guard.close();
 });

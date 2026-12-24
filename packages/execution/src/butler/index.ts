@@ -50,7 +50,7 @@ type QueueOptions = {
   hub: string; project: string; root: string;
   turn(input: ButlerTurn): Promise<void>; onError(error: unknown): void;
 };
-const wakeWindowMs = 20_000;
+const wakeWindowMs = 1_000;
 function wakeQueue(options: QueueOptions) {
   const { hub, project, root } = options;
   const onError = (error: unknown) => options.onError(error);

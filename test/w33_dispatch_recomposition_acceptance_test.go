@@ -254,7 +254,32 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	wi := inst.newWI(t, "Keep the accepted fix across a configuration repair", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 12000}, w222Env("review"),
 	}, nil)
-	dir := submitGatePlan(t, d, wi)
+	// The scripted butler must not jump from the fix hand-off to review
+	// while the configuration is broken. Its next step after fix is an
+	// unknown id, so the guard refuses that decision and the operator's
+	// checkpoint below stays the one in charge; the answer then starts
+	// review directly, and review's hand-off closes the run.
+	prepareSessionPlan(t, inst, wi)
+	rawPlan, err := os.ReadFile(filepath.Join(inst.planDir, wi+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan map[string]json.RawMessage
+	if err := json.Unmarshal(rawPlan, &plan); err != nil {
+		t.Fatal(err)
+	}
+	plan["project_steps"] = json.RawMessage(`["fix","unknown-step","review"]`)
+	if rawPlan, err = json.Marshal(plan); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(inst.planDir, wi+".json"), rawPlan, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.start()
+	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
+		t.Fatalf("submit: %s", out)
+	}
+	dir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
 	firstDispatch(t, dir, a)
 	cfg := d.configPath()
 	valid := string(w22Read(t, cfg))

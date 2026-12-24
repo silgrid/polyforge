@@ -703,7 +703,7 @@ func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
 	// ledger entry — the parked run stays parked.
 	parked := len(ledger)
 	dispatches := len(w159Spawns(t, dir, "fakepi.jsonl"))
-	time.Sleep(25 * time.Second)
+	time.Sleep(2 * time.Second)
 	if again := butlerLoopLedger(t, dir); len(again) != parked {
 		t.Fatalf("the parked run advanced: %v", butlerLoopMoves(again))
 	} else if run := butlerLoopRunState(t, dir); run.Status != "needs_owner" || run.Awaiting != "owner" {
