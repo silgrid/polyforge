@@ -1,7 +1,55 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, truncateSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { write } from '@polyforge/kernel';
+import { CapsulesDir } from '@polyforge/workspace';
+import { CapsuleJSON } from '../gitops/layout.ts';
 import type { LedgerEntry, Run } from './model.ts';
+
+/** A ticket's capsule by its real path: where its entry under `root` links to, which can be gone, or that entry itself when it is a directory. */
+export function capsuleDir(root: string, wi: string): string {
+  const entry = join(root, wi);
+  return lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink() ? readlinkSync(entry) : entry;
+}
+
+/** Whether a ticket without an entry may take a directory of the workspace: an unused one, or the one its killed placement left. */
+function free(dir: string, wi: string): boolean {
+  const found = lstatSync(dir, { throwIfNoEntry: false });
+  if (!found) return true;
+  if (!found.isDirectory()) return false;
+  let owner: string | undefined;
+  try { owner = JSON.parse(readFileSync(join(dir, CapsuleJSON), 'utf8')).work_item_id; } catch { /* none yet, or cut off while it was written */ }
+  // A former run's claim.json would bind the next run to a claim that has ended.
+  if (owner) return owner === wi && !existsSync(join(dir, 'claim.json'));
+  return readdirSync(dir).every(name => name === CapsuleJSON);
+}
+
+/** Makes the ticket's capsule in its project's workspace and its entry under `root`, before anything is written into it; one that has a capsule keeps it. */
+export function placeCapsule(root: string, workspace: string, { id, project, seq }: { id: string; project: string; seq: number }): string {
+  let dir = capsuleDir(root, id);
+  const placed = existsSync(dir);
+  if (!placed) {
+    const name = join(workspace, CapsulesDir, `${project}-${seq}`);
+    dir = name;
+    for (let n = 2; !free(dir, id); n++) dir = `${name}-${n}`;
+    mkdirSync(dir, { recursive: true });
+  }
+  const identity = join(dir, CapsuleJSON);
+  if (!placed || !existsSync(identity)) writeFileSync(identity, JSON.stringify({ work_item_id: id, project }));
+  // The link comes last: without it a killed placement starts over and finds its directory by the identity.
+  if (!placed) {
+    rmSync(join(root, id), { force: true });
+    symlinkSync(dir, join(root, id));
+  }
+  return dir;
+}
+
+/** Moves a capsule out of the next checkout's way, beside where it was: `root` can be on another mount. Answers its new path. */
+export function quarantineCapsule(root: string, wi: string): string {
+  const dir = capsuleDir(root, wi), aside = `${dir}.quarantined.${Date.now()}`;
+  if (existsSync(dir)) renameSync(dir, aside);
+  rmSync(join(root, wi), { force: true });
+  return aside;
+}
 
 export class Store {
   readonly #root: string;
@@ -11,12 +59,12 @@ export class Store {
   }
 
   dir(wi: string): string {
-    return join(this.#root, wi);
+    return capsuleDir(this.#root, wi);
   }
 
   tickets(): string[] {
     return readdirSync(this.#root, { withFileTypes: true })
-      .filter(e => e.isDirectory() && !e.name.includes('.quarantined.')).map(e => e.name);
+      .filter(e => (e.isDirectory() || e.isSymbolicLink()) && !e.name.includes('.quarantined.')).map(e => e.name);
   }
 
   ledger(wi: string): LedgerEntry[] {

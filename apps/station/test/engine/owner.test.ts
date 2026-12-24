@@ -99,7 +99,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const queued = await call('/jobs/demo%231/claim', {});
   assert.equal(queued.work_item_id, item.id);
   assert.equal(queued.machine_id, 'fixture');
-  assert.equal(queued.capsule_path, join(root, 'data/cells/default/capsules', item.id));
+  assert.equal(queued.capsule_path, join(root, 'capsules/demo-1'));
   assert.deepEqual(queued.missing_repos, ['missing']);
   assert.equal(queued.state, 'queued');
   assert.equal(hub.seen.some(r => r.uri.endsWith('/claim')), false);
@@ -213,7 +213,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(git('-C', repo, 'diff', '--cached', '--name-only'), '');
   assert.ok(claims().length > issued);
   assert.notEqual(claims().at(-1), claims()[0]);
-  const old = (await readdir(join(dir, '..'))).find(name => name.startsWith(`${item.id}.quarantined.`));
+  const old = (await readdir(join(dir, '..'))).find(name => name.startsWith('demo-1.quarantined.'));
   assert.ok(old);
   assert.equal(await readFile(join(dir, '..', old, 'local-only'), 'utf8'), 'keep');
   assert.ok(!(await readdir(dir)).includes('local-only'));

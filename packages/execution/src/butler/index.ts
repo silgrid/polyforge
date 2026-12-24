@@ -7,7 +7,7 @@ import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
 import { errorText } from '@polyforge/kernel';
 import { refusalWords } from '@polyforge/workitem';
-import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
+import { capsuleDir, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { consumeOwnerAnswer, pendingOwnerAnswers } from '../station/owner-answers.ts';
 import { claimHeld, type TicketStarts } from '../station/starts.ts';
 import { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './stuck.ts';
@@ -98,7 +98,7 @@ function wakeQueue(options: QueueOptions) {
       const events = [...batch.values()];
       const tickets = new Set(events.map(e => e.wi));
       const lanes = [...tickets].filter((wi): wi is string => !!wi && existsSync(join(root, wi, 'lane', 'LANE.md')))
-        .map(wi => `# ${wi} — ${join(root, wi, 'lane', 'LANE.md')}`);
+        .map(wi => `# ${wi} — ${join(capsuleDir(root, wi), 'lane', 'LANE.md')}`);
       const answers = [...tickets].filter((wi): wi is string => !!wi).flatMap(wi => pendingOwnerAnswers(root, wi));
       const answerLines = answers.map(answer => `# 正式答复 ${answer.wi} — ${answer.id}\n${answer.text}\n冻结车道：${JSON.stringify(answer.frozenLane ?? null)}`);
       const prompt = [JSON.stringify({ hub, project, events }), ...lanes, ...answerLines].filter(Boolean).join('\n\n');

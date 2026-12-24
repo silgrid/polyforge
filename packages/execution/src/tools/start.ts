@@ -7,7 +7,7 @@ import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailDispatch, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
 import { errorText, PfError, write } from '@polyforge/kernel';
-import { memberSteps, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
+import { capsuleDir, memberSteps, returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { ticketAddressBook } from '../addressbook.ts';
 import { CapsuleJSON } from '../gitops/layout.ts';
 import { EventTaskWIPNotApplied } from '../gitops/index.ts';
@@ -220,18 +220,19 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (open) return open as Run & { lane: Snapshot };
     try {
       if (!options.claim || !options.snapshot || !options.pin) throw new Error('Claim service unavailable');
-      const dir = join(root, wi);
-      mkdirSync(join(dir, 'artifacts'), { recursive: true });
-      const file = join(dir, 'claim.json');
+      const claimed = join(root, wi, 'claim.json');
       let frozen: { lane: Snapshot; settings: ProjectSettings };
-      if (existsSync(file)) {
-        frozen = JSON.parse(readFileSync(file, 'utf8'));
+      if (existsSync(claimed)) {
+        frozen = JSON.parse(readFileSync(claimed, 'utf8'));
         await options.pin(wi, frozen.lane.lane_pin);
       } else {
         // A stop can cut a clone off, and its half stays unusable. No step has run before the ledger's first entry.
-        if (!guard.ledger(wi).length) rmSync(join(dir, 'repos'), { recursive: true, force: true });
+        if (!guard.ledger(wi).length) rmSync(join(root, wi, 'repos'), { recursive: true, force: true });
         const claim = await options.claim(wi, signal);
-        const { header, pin } = await options.snapshot(claim.lane, join(dir, 'lane'), claim.pin);
+        // The claim places the capsule, so its real path is known only now.
+        const dir = capsuleDir(root, wi), file = join(dir, 'claim.json');
+        mkdirSync(join(dir, 'artifacts'), { recursive: true });
+        const { header, pin } = await options.snapshot(claim.lane, join(root, wi, 'lane'), claim.pin);
         const checkout = await guard.checkout(wi, signal);
         try {
           const previous = checkout?.run && frozenLane(checkout.run.lane);
@@ -340,7 +341,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const { header } = frozenLane(run.lane);
     const spec = header.steps.find(s => s.id === step);
     if (!spec?.brief || !['session', 'tool:sync'].includes(spec.run)) throw new Error(`Unknown session step: ${step}`);
-    const cwd = join(root, run.wi), lane = join(cwd, 'lane');
+    const cwd = capsuleDir(root, run.wi), lane = join(cwd, 'lane');
     const settings = (run.settings as ProjectSettings).step?.[step];
     const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
     return { header, spec, cwd, lane, settings, params };

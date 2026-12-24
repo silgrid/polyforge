@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { append, stamp, type Evidence } from './records.ts';
 import { frozenLane, heads } from './snapshot.ts';
 import { activeStep } from './step.ts';
+import { capsuleDir } from '../guard/index.ts';
 import type { ToolPrincipal, ToolOptions } from './index.ts';
 
 export type CommandInput = {
@@ -24,7 +25,7 @@ export function commands(options: ToolOptions) {
   }
   async function command(input: CommandInput, p: ToolPrincipal, signal?: AbortSignal) {
     const run = activeStep(options, p);
-    const dir = join(root, run.wi);
+    const dir = capsuleDir(root, run.wi);
     const key = (id: string) => `${hub}/${run.wi}/${id}`;
     if (input.phase === 'begin') {
       const { repo, label, unit, expect, argv, heavy } = input;

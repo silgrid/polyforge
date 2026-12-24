@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
+import { ownerAnswers, type Connection } from '@polyforge/execution';
 import { formatLane } from '@polyforge/workflow';
 import { readConfig } from '@polyforge/settings/service';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 
-test('losing a frozen brief isolates just its holder before replay and reclaim checks the original pin', async t => {
+async function fixture(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'recover-brief-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const factory = join(root, 'lanes'), remote = join(root, 'remote');
-  const capsules = join(root, 'data/cells/default/capsules');
+  const index = join(root, 'data/cells/default/capsules'), capsules = join(root, 'capsules');
   const brief = join(factory, 'sample', 'work.md');
   mkdirSync(join(factory, 'sample'), { recursive: true });
   writeFileSync(join(factory, 'sample', 'LANE.md'), formatLane({ format: 1, lane: 'sample', summary: 'fixture', acceptance: 'none',
@@ -28,7 +29,8 @@ test('losing a frozen brief isolates just its holder before replay and reclaim c
     const json = (data: unknown) => ({ status: 200, body: JSON.stringify(data) });
     const id = tickets.find(wi => uri.includes(wi));
     if (!id) return json({ items: [], machines: [] });
-    const item = () => ({ id, status: 'ready', project: 'demo', bundle_name: 'sample', goal: 'test', lane_pin: pins.get(id) });
+    const seq = tickets.indexOf(id) + 1;
+    const item = () => ({ id, seq, slug: `demo#${seq}`, status: 'ready', project: 'demo', bundle_name: 'sample', goal: 'test', lane_pin: pins.get(id) });
     if (uri.endsWith('/claim')) {
       pins.set(id, JSON.parse(body.toString()).lane_pin);
       return json({ claim: { repos: [] }, work_item: item() });
@@ -52,12 +54,18 @@ test('losing a frozen brief isolates just its holder before replay and reclaim c
     await station.start();
     return station;
   };
+  return { tickets, index, capsules, brief, pins, ended, start };
+}
+const user = { kind: 'user' } as const;
+
+test('losing a frozen brief isolates just its holder before replay and reclaim checks the original pin', async t => {
+  const { tickets, index, capsules, brief, pins, ended, start } = await fixture(t);
   const initial = await start();
   try {
     for (const wi of tickets) await initial.services.hub('default').tools.call({ kind: 'user' }, '/run/start', { wi });
   } finally { await initial.close(); }
-  const missing = join(capsules, 'wi_first/lane/work.md');
-  writeFileSync(join(capsules, 'wi_first/artifacts/work.txt'), 'not yet pushed');
+  const missing = join(capsules, 'demo-1/lane/work.md');
+  writeFileSync(join(capsules, 'demo-1/artifacts/work.txt'), 'not yet pushed');
   rmSync(missing);
   const restarted = await start();
   try {
@@ -66,13 +74,92 @@ test('losing a frozen brief isolates just its holder before replay and reclaim c
     assert.equal(ended.length, 1);
     assert.match(ended[0]!, /^wi_first parked /);
     assert.ok(ended[0]!.includes(missing));
-    assert.ok(!existsSync(join(capsules, '.claims/wi_first')));
-    assert.ok(readdirSync(capsules).some(name => name.startsWith('wi_first.quarantined.')));
+    assert.ok(!existsSync(join(index, '.claims/wi_first')));
+    assert.ok(readdirSync(capsules).some(name => name.startsWith('demo-1.quarantined.')));
     const reclaim = () => tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_first' });
     writeFileSync(brief, 'changed');
     await reclaim();
     assert.equal(readFileSync(missing, 'utf8'), 'step');
-    assert.equal(readFileSync(join(capsules, 'wi_first/artifacts/work.txt'), 'utf8'), 'not yet pushed');
+    assert.equal(readFileSync(join(capsules, 'demo-1/artifacts/work.txt'), 'utf8'), 'not yet pushed');
     assert.deepEqual(guard.get('wi_first').lane.lane_pin, pins.get('wi_first'));
   } finally { await restarted.close(); }
+});
+
+test('a started ticket works in the workspace, found by its id through a link; a restart goes on with it and with one in the data directory', async t => {
+  const { index, capsules, start } = await fixture(t);
+  const initial = await start();
+  try {
+    const { tools } = initial.services.hub('default');
+    for (const wi of ['wi_first', 'wi_other']) await tools.call(user, '/run/start', { wi });
+  } finally { await initial.close(); }
+  for (const [wi, name] of [['wi_first', 'demo-1'], ['wi_other', 'demo-2']] as const) {
+    const dir = join(capsules, name);
+    assert.equal(readlinkSync(join(index, wi)), dir);
+    assert.deepEqual(['capsule.json', 'lane/work.md', 'ledger.jsonl', 'artifacts'].filter(path => !existsSync(join(dir, path))), []);
+    assert.equal(JSON.parse(readFileSync(join(dir, 'capsule.json'), 'utf8')).bundle_name, 'sample');
+  }
+  // Where every capsule was before the workspace held them.
+  rmSync(join(index, 'wi_other'));
+  renameSync(join(capsules, 'demo-2'), join(index, 'wi_other'));
+  const restarted = await start();
+  try {
+    const { guard } = restarted.services.hub('default');
+    assert.deepEqual(guard.list().map(run => [run.wi, run.status]).sort(), [['wi_first', 'active'], ['wi_other', 'active']]);
+    assert.ok(lstatSync(join(index, 'wi_other')).isDirectory());
+    assert.deepEqual(readdirSync(capsules), ['demo-1']);
+  } finally { await restarted.close(); }
+});
+
+test('a capsule whose directory is gone parks only its own ticket and names that directory; the ticket starts again in a new one', async t => {
+  const { index, capsules, ended, start } = await fixture(t), dir = join(capsules, 'demo-1');
+  const initial = await start();
+  try {
+    for (const wi of ['wi_first', 'wi_other']) await initial.services.hub('default').tools.call(user, '/run/start', { wi });
+  } finally { await initial.close(); }
+  rmSync(dir, { recursive: true });
+  const restarted = await start();
+  try {
+    const { guard, tools } = restarted.services.hub('default');
+    assert.deepEqual(guard.list().map(run => run.wi), ['wi_other']);
+    assert.deepEqual(ended, [`wi_first parked capsule missing: ${dir}`]);
+    assert.equal(lstatSync(join(index, 'wi_first'), { throwIfNoEntry: false }), undefined);
+    await tools.call(user, '/run/start', { wi: 'wi_first' });
+    assert.equal(readlinkSync(join(index, 'wi_first')), dir);
+    assert.ok(existsSync(join(dir, 'ledger.jsonl')));
+  } finally { await restarted.close(); }
+});
+
+test('a ticket submitted again after its claim was released keeps its directory, and the former scene stays beside it', async t => {
+  const { index, capsules, start } = await fixture(t), dir = join(capsules, 'demo-1'), wi = 'wi_first';
+  const station = await start();
+  try {
+    const connection = station.services.hub('default') as Connection, { guard, tools } = connection;
+    const { step, round } = await tools.call(user, '/run/start', { wi }) as { step: string; round: number };
+    writeFileSync(join(dir, 'artifacts/former.txt'), 'former');
+    await tools.call(user, '/run/decide', { wi, action: 'park', why: 'engine: disk full', expect: { step, round } });
+    assert.equal((await connection.submit(wi)).capsule_path, dir);
+    const aside = readdirSync(capsules).find(name => /^demo-1\.quarantined\.\d+$/.test(name));
+    assert.ok(aside, readdirSync(capsules).join());
+    assert.equal(readFileSync(join(capsules, aside, 'artifacts/former.txt'), 'utf8'), 'former');
+    assert.ok(existsSync(join(capsules, aside, 'ledger.jsonl')) && existsSync(join(capsules, aside, 'capsule.json')));
+    await tools.call(user, '/run/start', { wi });
+    assert.equal(guard.get(wi).status, 'active');
+    assert.equal(readlinkSync(join(index, wi)), dir);
+    assert.equal(JSON.parse(readFileSync(join(dir, 'capsule.json'), 'utf8')).work_item_id, wi);
+    assert.deepEqual(readdirSync(capsules).sort(), ['demo-1', aside]);
+  } finally { await station.close(); }
+});
+
+test("an owner's answer kept before its ticket has run here makes the capsule the run then uses", async t => {
+  const { index, capsules, start } = await fixture(t), dir = join(capsules, 'demo-1'), wi = 'wi_first';
+  const station = await start();
+  try {
+    const scope = { hub: 'default', project: 'demo' };
+    await station.services.replyOwnerAnswer({ scope, text: 'go on',
+      mail: { id: 'asked', from: 'butler:default/demo', to: 'owner', text: '?', at: new Date().toISOString(), read: false, ref: { wi } } });
+    assert.equal(readlinkSync(join(index, wi)), dir);
+    assert.deepEqual(ownerAnswers(index, wi).map(answer => answer.text), ['go on']);
+    await station.services.hub('default').tools.call(user, '/run/start', { wi });
+    assert.ok(existsSync(join(dir, 'ledger.jsonl')) && existsSync(join(dir, 'owner-answers.jsonl')));
+  } finally { await station.close(); }
 });

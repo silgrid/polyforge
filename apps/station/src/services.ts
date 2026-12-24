@@ -15,6 +15,8 @@ export const owner = { kind: 'user' } as const;
 export type FormalCell = {
   root: string;
   guard?: { list(): Array<{ wi: string; lane?: unknown }>; ledger?(wi: string): LedgerEntry[] };
+  /** Makes the ticket's capsule when this host has none. */
+  placeCapsule?(wi: string): Promise<void>;
   ownerAnswerRecorded?(wi: string): void;
 };
 export interface Connected {
@@ -36,6 +38,8 @@ export interface Connected {
   projectOf(session: string, machine?: string): string | undefined;
   directory(): DirectoryContribution;
   memberMailbox?: MemberMailboxPort;
+  /** Makes the ticket's capsule when this host has none. */
+  placeCapsule?(wi: string): Promise<void>;
   ownerAnswerRecorded?(wi: string): void;
   reconcile(): Promise<void>;
   stop(): Promise<void>;
@@ -269,7 +273,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (!wi || !root) return undefined;
     return ownerAnswers(root, wi).find(answer => answer.id === message.id)?.state;
   }
-  function persistFormal(input: { scope: Project; message: Message; run?: { wi: string; lane?: unknown }; reason?: string }) {
+  async function persistFormal(input: { scope: Project; message: Message; run?: { wi: string; lane?: unknown }; reason?: string }) {
     const { scope, message, run, reason } = input;
     const cell = cellFor(scope.hub);
     const root = cell?.root;
@@ -280,6 +284,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     }
     const found = run ?? cell?.guard?.list().find(row => row.wi === wi);
     const opened = !found && cell?.guard?.ledger?.(wi)[0]?.change;
+    await cell.placeCapsule?.(wi);
     const written = recordOwnerAnswer(root, wi, { id: message.id, wi, project: message.project ?? scope.project,
       text: message.text, ...(message.by && { by: message.by }), at: message.at,
       ...(message.step && { step: message.step }),
@@ -327,9 +332,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const session = run.session ? service.store.sessions.get(run.session) : undefined;
       return run.status === 'active' && session?.dispatch === 'step' ? 'direct' : 'execution';
     },
-    recordFormal({ scope, message, run, reason }) {
+    async recordFormal({ scope, message, run, reason }) {
       if (!formalRoot(scope)) throw new PfError('CORE-409', 'Execution cell is not ready.');
-      persistFormal({ scope, message, ...(run ? { run } : {}), ...(reason ? { reason } : {}) });
+      await persistFormal({ scope, message, ...(run ? { run } : {}), ...(reason ? { reason } : {}) });
     },
     formalState({ scope, message }) {
       return formalState(scope, message);
@@ -571,7 +576,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         read: true, status: 'delivered', hub: scope.hub, project: scope.project, scope, source: 'user',
         ...(mail.ref && { ref: mail.ref }), ...(mail.ref?.wi && { workItem: mail.ref.wi }),
         ...(mail.ref?.step && { step: mail.ref.step }) };
-      persistFormal({ scope, message });
+      await persistFormal({ scope, message });
       await mailbox.ingest(message);
       return { id };
     },

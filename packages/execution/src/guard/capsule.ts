@@ -24,9 +24,9 @@ export class Capsule {
   readonly #options: CapsuleOptions;
   readonly #git: gitops.Opts;
   #retryMs = syncMs;
-  constructor(root: string, wi: string, options: CapsuleOptions, eventSink: gitops.EventSink) {
+  constructor(root: string, capsuleDir: string, wi: string, options: CapsuleOptions, eventSink: gitops.EventSink) {
     this.#options = options;
-    this.#git = { workItemID: wi, username: wi, secret: '', capsuleDir: join(root, wi),
+    this.#git = { workItemID: wi, username: wi, secret: '', capsuleDir,
       gitDir: join(dirname(root), 'git', wi + '.git'), remoteURL: `${options.remoteBase.replace(/\/$/, '')}/${wi}.git`,
       carrierAlerts: new gitops.CarrierAlerts(), eventSink };
   }
