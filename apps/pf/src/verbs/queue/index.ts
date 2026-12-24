@@ -18,9 +18,8 @@ import { emit, finishRead, finishLine, memoryHits, out, renderMemories } from '.
 import { stationClient } from '@polyforge/execution';
 import { socket } from '@polyforge/contract';
 import { errnoText } from '../../transport/uds.ts';
-import { laneResolver, type LaneMissing, missingLanesText } from '@polyforge/workflow';
+import { laneFor, missingLanes, missingLanesText, type LaneMissing } from '@polyforge/workflow';
 import { readHostFacts, type FactsReader } from '@polyforge/execution';
-import { missingLanes, projectLaneSets } from '@polyforge/workflow';
 import { text, workItems } from '../../shared/response.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '@polyforge/workspace';
@@ -31,15 +30,25 @@ import {
 } from '@polyforge/memory';
 import { markNeedsInteraction, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
-import { queueMissingLanes } from './lanes.ts';
 import type { OpContext } from '@polyforge/execution';
 
 export { readMemory, recall } from '@polyforge/memory';
 
 export async function queueItems(ctx: OpContext, plan: Plan, input: QueueInput, facts: FactsReader): Promise<WIView[]> {
   const items = await mappedItems(ctx, plan, input);
-  await markNeedsInteraction(items, laneResolver(await facts(), plan));
+  await markLanes(items, facts);
   return items;
+}
+
+async function markLanes(items: WIView[], facts: FactsReader): Promise<void> {
+  const { laneRoots } = await facts();
+  await markNeedsInteraction(items, (bundle) => laneFor(laneRoots, bundle));
+}
+
+/** The WFC-123 rows of items; null when the station does not answer (its lanes are unknown) or none is. */
+async function queueMissingLanes(facts: FactsReader, items: readonly WIView[]): Promise<LaneMissing[] | null> {
+  const { laneRoots } = await facts();
+  return laneRoots && missingLanes(laneRoots, items);
 }
 
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
@@ -136,7 +145,7 @@ const queueVerb: Verb = {
       return queueMerged(cli, plan, input);
     }
     // exactly one query: an explicit --project passes through to aihub unvalidated; --readable names no
-    // project and aihub narrows the list to the key (the mapping only resolves the marks' lanes below)
+    // project and aihub narrows the list to the key
     const raw = await queue(await cli.opContext(), input);
     if (cli.json) {
       emit(cli, raw);
@@ -150,18 +159,18 @@ const queueVerb: Verb = {
       return;
     }
     const facts = cliFacts(cli);
-    await markNeedsInteraction(items, laneResolver(await facts(), plan));
+    await markLanes(items, facts);
     cli.stdout.write(`${items.length} work item(s)\n`);
     renderWITable(cli.stdout, items);
-    await renderMissingLanes(cli, facts, plan, items);
+    await renderMissingLanes(cli, facts, items);
     const next = pageCursor(raw);
     if (next !== undefined && next !== '') cli.stdout.write(`\nmore work items: --after ${next}\n`);
   },
 };
 
 /** The WFC-123 line under the human queue table. */
-async function renderMissingLanes(cli: CliContext, facts: FactsReader, m: Plan, items: readonly WIView[]): Promise<void> {
-  const rows = await queueMissingLanes(facts, m, items);
+async function renderMissingLanes(cli: CliContext, facts: FactsReader, items: readonly WIView[]): Promise<void> {
+  const rows = await queueMissingLanes(facts, items);
   if (rows !== null && rows.length > 0) cli.stdout.write(`\n${missingLanesText(rows)}\n`);
 }
 
@@ -189,19 +198,19 @@ function queueDoc(items: WIView[], missing: LaneMissing[] | null, summary: boole
 /**
  * queueMerged: queue without --project over a non-empty mapping — one
  * presentation of every mapped project's list (PROJECT column; --json one
- * merged items array with lanes_missing, the queued items whose lane is
- * outside their workspace's lane set).
+ * merged items array with lanes_missing, the queued items whose lane this
+ * host does not have).
  */
 async function queueMerged(cli: CliContext, m: Plan, input: QueueInput): Promise<void> {
   const facts = cliFacts(cli);
   const items = await queueItems(await cli.opContext(), m, input, facts);
   if (cli.json) {
-    out(cli, queueDoc(items, await queueMissingLanes(facts, m, items), input.summary === true));
+    out(cli, queueDoc(items, await queueMissingLanes(facts, items), input.summary === true));
     return;
   }
   cli.stdout.write(`${items.length} work item(s)\n`);
   renderWITable(cli.stdout, items);
-  await renderMissingLanes(cli, facts, m, items);
+  await renderMissingLanes(cli, facts, items);
 }
 
 /**
@@ -231,7 +240,7 @@ async function queueAcrossCells(cli: CliContext, cells: readonly string[], input
     }
     for (const it of got) it.cell = profile;
     items.push(...got);
-    missing.push(...((await queueMissingLanes(facts, m, got)) ?? []));
+    missing.push(...((await queueMissingLanes(facts, got)) ?? []));
   }
   if (cli.json) {
     out(cli, queueDoc(items, missing.length > 0 ? missing : null, input.summary === true));

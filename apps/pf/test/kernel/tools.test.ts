@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-import { initializeWorkspace, workflow } from '@polyforge/workflow';
 import { fakeStation, runPf } from '../verbs-step/station.ts';
 
 const step = { PF_WI_ID: 'w', PF_DAEMON_ID: 's', PF_STEP_TOKEN: 'step-test' };
@@ -98,7 +97,7 @@ test('host drain and watch use aggregate status; resume and cancel route to the 
 
 test('submit checks acceptance and analysis against the current header before requesting work', async t => {
   const ticket = { id: 'w', project: 'demo', status: 'ready', bundle_name: 'demo', content: '' };
-  const st = await fakeStation(r => ({ body: JSON.stringify(r.url === '/status' ? { workflows_dir: dirname(st.sock) } : r.url.startsWith('/aihub/') ? ticket : { accepted: true }) }));
+  const st = await fakeStation(r => ({ body: JSON.stringify(r.url === '/status' ? { workflows_dir: dirname(st.sock), custom_workflows_dir: join(dirname(st.sock), 'custom-workflows') } : r.url.startsWith('/aihub/') ? ticket : { accepted: true }) }));
   t.after(() => st.close());
   const factory = dirname(st.sock);
   const dir = join(factory, 'demo');
@@ -106,15 +105,11 @@ test('submit checks acceptance and analysis against the current header before re
   const header = (mode: string) => writeFileSync(join(dir, 'LANE.md'), `---\nformat: 1\nlane: demo\nsummary: test\nacceptance: ${mode}\nsteps: [{id: sync, run: tool:sync}]\n---\n`);
   const submit = () => runPf(['submit', 'w'], { PF_DAEMON_SOCKET: st.sock, PF_PROFILE: 'default' });
   header('required');
-  await initializeWorkspace(factory, factory);
   assert.match((await submit()).stderr, /no acceptance section/);
   ticket.content = '## Acceptance\n\n- AC1 yes\n';
   assert.match((await submit()).stderr, /no analysis section/);
   assert.ok(!st.seen.some(r => r.method === 'POST'));
   header('none');
-  const lanes = workflow({ factory, workspace: factory, version: 1 }).lanes;
-  const seed = (await lanes.seeds()).find(s => s.name === 'demo')!;
-  await lanes.installBuiltin('demo', { seedHash: seed.hash, expect: 'installed', ifHash: seed.installedHash! });
   const result = await submit();
   assert.equal(result.code, 0, result.stderr);
   assert.equal(st.seen.at(-1)!.url, '/jobs/w/claim');

@@ -1,9 +1,9 @@
-// Only installed and user lanes participate; a doctor probe must never fetch lanes from AIHub.
+// Only the host's own lanes participate; a doctor probe must never fetch lanes from AIHub.
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { doctorJSON, fakeStation, find, initializeLanes, machine, settingsHub, Temps, writeLane } from './helpers.ts';
+import { doctorJSON, fakeStation, find, laneDirs, machine, settingsHub, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 afterEach(() => t.cleanup());
@@ -16,15 +16,14 @@ async function setup() {
   const settings: Record<string, Record<string, unknown>> = { polyforge: {} };
   const hub = settingsHub(settings, new Set(['polyforge']));
   const st = await fakeStation(t, {
-    status: () => JSON.stringify({ machine_id: 'm-r4', workflows_dir: root, step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
+    status: () => JSON.stringify({ machine_id: 'm-r4', ...laneDirs(root), step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
     hub: req => { seen.push(req.path); return hub(req); },
   });
   const m = machine(t, st.socket, ['polyforge']);
-  initializeLanes(m.ws.polyforge!, root);
   return { m, seen, settings };
 }
 
-test('the doctor\'s workspace yaml row: a step no installed or user lane declares is a stale key', T, async () => {
+test('the doctor\'s workspace yaml row: a step no lane of the host declares is a stale key', T, async () => {
   const { m, seen, settings } = await setup();
   const before = readFileSync(m.cfgPath);
   settings.polyforge = { workflows: { good: { step: { fix: { models: ['pi:b'] }, triage: { models: ['pi:t'] } } } } };

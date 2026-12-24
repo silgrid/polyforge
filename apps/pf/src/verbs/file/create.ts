@@ -254,7 +254,7 @@ export async function runCreate(cli: CliContext, args: string[]): Promise<void> 
   if (attrs.items.length > 0) req.attrs = attrsFromFlags(attrs.items);
 
   if (req.bundle_name && !butler) {
-    const advisory = carrierAdvisory(req.bundle_name, await laneOf(cli, req.project, req.bundle_name));
+    const advisory = carrierAdvisory(req.bundle_name, await laneOf(cli, req.bundle_name));
     if (advisory !== '') cli.stderr.write(advisory);
   }
   const ctx = await cli.opContext();

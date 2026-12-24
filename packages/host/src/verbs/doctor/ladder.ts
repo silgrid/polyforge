@@ -29,18 +29,21 @@ import { lanesAvailableCheck, workflowLanesCheck } from './lanes.ts';
 
 const configName = healthChecks.doctor[0]!.name;
 
+/** The built-in workflows of the host package and the directory of the host's custom ones. */
+export type LaneRoots = { factory: string; custom: string };
+
 export interface DoctorPorts {
   env: Env;
   configPath: string;
   extensionsPointer: string;
   proxy(socket: string, profile: string, timeoutMs: number): AihubClient;
   status(socket: string, profile: string, timeoutMs: number, harnesses: boolean): Promise<Uint8Array>;
-  /** One lane set's entries with each lane's header or its contract errors (the workflow package's inspectLanes). */
-  laneInspect(root: string, workspace?: string): Promise<readonly { source: string; header: import('@polyforge/contract').LaneHeader | null; errors: string[] }[]>;
-  /** The headers of every lane of one set that loads (the workflow package's laneHeaders). */
-  laneHeaders(root: string, workspace: string): Promise<import('@polyforge/contract').LaneHeader[]>;
-  /** The queued work items in preparation on a lane outside their workspace's set: the WFC-123 text (null = none). */
-  laneMissingText(root: string, mapping: Plan, items: readonly Partial<cli.WIView>[]): Promise<string | null>;
+  /** Every lane of the host with its header or its contract errors (the workflow package's inspectLanes). */
+  laneInspect(roots: LaneRoots): Promise<readonly { name: string; builtin?: boolean; sameNameAsBuiltin?: boolean; errors: string[] }[]>;
+  /** The headers of every lane that loads (the workflow package's laneHeaders). */
+  laneHeaders(roots: LaneRoots): Promise<import('@polyforge/contract').LaneHeader[]>;
+  /** The queued work items in preparation on a lane this host does not have: the WFC-123 text (null = none). */
+  laneMissingText(roots: LaneRoots, items: readonly Partial<cli.WIView>[]): Promise<string | null>;
   /** The AIHub's work-item list rows as the CLI decodes them (a row that does not decode is a loud failure). */
   workItems(source: string): cli.WIView[];
 }
@@ -50,7 +53,8 @@ export type Env = Readonly<Record<string, string | undefined>>;
 /** The station's GET /status facts the rows read (a zero value when it does not answer). */
 export interface Status {
   machine_id: string;
-  workflows_dir: string;
+  /** null: the station reports no workflow directories */
+  lane_roots: LaneRoots | null;
   step_path: string;
   jobs: { work_item_id: string }[];
   reload: cli.ReloadStatus | null;
@@ -58,7 +62,7 @@ export interface Status {
   execution_disabled: string;
 }
 
-export const zeroStatus = (): Status => ({ machine_id: '', workflows_dir: '', step_path: '', jobs: [], reload: null, harnesses: null, execution_disabled: '' });
+export const zeroStatus = (): Status => ({ machine_id: '', lane_roots: null, step_path: '', jobs: [], reload: null, harnesses: null, execution_disabled: '' });
 
 /** The default hub is labelled "default" but sends no X-PF-Profile header. */
 export interface DoctorRun {
@@ -276,8 +280,9 @@ export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]>
 export function parseStatus(raw: Uint8Array): Status {
   try {
     const st = decode(cli.StatusResponse, Buffer.from(raw).toString('utf8'));
+    const { workflows_dir: factory, custom_workflows_dir: custom } = st;
     return {
-      machine_id: st.machine_id, workflows_dir: st.workflows_dir ?? '', step_path: st.step_path ?? '',
+      machine_id: st.machine_id, lane_roots: factory && custom ? { factory, custom } : null, step_path: st.step_path ?? '',
       jobs: st.jobs?.map(j => ({ work_item_id: j.work_item_id })) ?? [], reload: st.reload ?? null,
       harnesses: st.harnesses ?? null, execution_disabled: st.execution_disabled ?? '',
     };

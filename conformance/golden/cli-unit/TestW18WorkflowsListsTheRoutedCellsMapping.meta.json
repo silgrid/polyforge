@@ -1,7 +1,0 @@
-{
-  "commit": "c47ce9700f86da9e0752f6b1ee6c591dc02e824c",
-  "describe": "v0.3.0-rc.5-267-gc47ce9700",
-  "pf_under_test": "workflow local installs",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW18ValidateJudgesTheRoutedCellsLaneSet,TestW18WorkflowsListsTheRoutedCellsMapping,TestW286WorkflowsEffectiveChainsReadTheHostCatalog,TestW286WorkflowsShowBuiltinMirrorAndRefusals,TestW291CwdReadsAnswerTheUnion,TestW36ConfigWritesTheByLeaf,TestW433ValidateJudgesTheWorkspaceLaneSet,TestW521ConfigSetSkip,TestW521WorkflowsReportSkippableAndSkip,TestW78ConfigWorkflowsParams,TestWorkflowValidateJudgesLanes,TestWorkflowsReadListsBundlesAndSteps,TestWorkflowsReadReportsWriteGate",
-  "recorded_at": "2026-12-18T02:12:37.043Z"
-}

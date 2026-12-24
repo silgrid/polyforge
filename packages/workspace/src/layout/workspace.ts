@@ -8,9 +8,7 @@
 //	                    a workspace without AGENTS.md keeps them in CLAUDE.md (notes)
 //	  .repo/<repo>/     clones for humans and interactive agents
 //	  capsules/<wi>/    work item workspaces (daemon-managed)
-//	  .polyforge/       polyforge-generated files only (no documents) —
-//	                    workflows/<lane>/ user lanes; underscore entries
-//	                    under workflows/ are station-managed
+//	  .polyforge/       polyforge-generated files only (no documents)
 //	  scratch/          disposable output in fixed categories:
 //	                    raw/ (raw data, 3 days), tasks/ (background
 //	                    tasks, 14 days), sessions/ (sessions, 14 days);
@@ -91,8 +89,9 @@ const rootAllowed: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * generatedAllowed are the entries tolerated under .polyforge/: the user
- * lanes (workflows/) and the v1 artifacts nothing generates.
+ * generatedAllowed are the entries tolerated under .polyforge/ that nothing
+ * generates: the workspace's own lanes of an earlier version (workflows/) and
+ * the v1 artifacts.
  */
 const generatedAllowed: ReadonlySet<string> = new Set(['workflows', 'repo-map', 'watchers']);
 
@@ -202,9 +201,7 @@ const LAYOUT_BLOCK = [
   '  one folder each with its files beside it; the host serves',
   '  `www/<folder>/` at `/files/<workspace>/<folder>/` (`<workspace>` is',
   '  this folder\'s name); nothing cleans it;',
-  '- `.polyforge/` — polyforge-generated files only, and',
-  '  `.polyforge/workflows/<lane>/` — this workspace\'s own workflow lanes (user lanes);',
-  '  underscore entries under `.polyforge/workflows/` are station-managed.',
+  '- `.polyforge/` — polyforge-generated files only.',
   '',
   'Never write documents into the workspace root or `.polyforge/`;',
   '`pf doctor` warns about anything else found there.',

@@ -11,7 +11,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { configFile } from '@polyforge/settings';
 import { join } from 'node:path';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { deadSocket, doctorJSON, fakeStation, find, runPf, Temps, twoHubs, writeLane, type DoctorDoc } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, laneDirs, runPf, Temps, twoHubs, writeLane, type DoctorDoc } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -58,7 +58,7 @@ async function w85Host() {
   const rootOf = (p: string) => join(data, 'cells', p);
   const body = (profile: string, piCred: string, token: string, credFile: string, extra: Record<string, unknown> = {}) =>
     JSON.stringify({
-      machine_id: 'm-w85-' + profile, workflows_dir: wf, command_path: bin, step_path: bin, env_names: ['HOME', 'PATH'], jobs: [],
+      machine_id: 'm-w85-' + profile, ...laneDirs(wf), command_path: bin, step_path: bin, env_names: ['HOME', 'PATH'], jobs: [],
       queue: { pending: 0, running: 0, max_concurrent: 1 }, reload: {},
       harnesses: harnessFacts(join(rootOf(profile), 'step-agent'), operatorClaude, piCred, token, credFile), ...extra,
     });
@@ -174,7 +174,7 @@ async function dualCell() {
   const bin = join(root, 'bin');
   mkdirSync(bin);
   for (const tool of ['pf', 'git']) writeFileSync(join(bin, tool), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  const status = (p: string) => JSON.stringify({ machine_id: 'm-w20' + (p || 'd'), workflows_dir: wf, step_path: bin, command_path: bin, jobs: [], queue: {}, reload: {} });
+  const status = (p: string) => JSON.stringify({ machine_id: 'm-w20' + (p || 'd'), ...laneDirs(wf), step_path: bin, command_path: bin, jobs: [], queue: {}, reload: {} });
   const st = await fakeStation(t, {
     status: (p) => (p === '' || p === 'alpha' ? status(p) : undefined),
     hub: ({ path }) => {

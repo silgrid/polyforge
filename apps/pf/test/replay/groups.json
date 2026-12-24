@@ -321,9 +321,7 @@
   "TestW18MsgContactsReadTheRoutedCellsMapping",
   "TestW18QueueEmptyMappingNamesTheRoutedFile",
   "TestW18QueueMergesTheRoutedCellsMapping",
-  "TestW18SubmitAcceptanceCheckReadsTheRoutedMapping",
-  "TestW18ValidateJudgesTheRoutedCellsLaneSet",
-  "TestW18WorkflowsListsTheRoutedCellsMapping"
+  "TestW18SubmitAcceptanceCheckReadsTheRoutedMapping"
  ],
  "w20_doctor_cells": [
   "TestW20DoctorCellSocketFromEnv",
@@ -371,7 +369,6 @@
  ],
  "w291_shared_workspace": [
   "TestW291ContactsAndTasksListEveryCell",
-  "TestW291CwdReadsAnswerTheUnion",
   "TestW291QueueListsEveryCellOfTheDirectory"
  ],
  "w30_queue_submit": [
