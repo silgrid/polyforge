@@ -93,11 +93,9 @@ test('every kind presses down in light and dark, and the launcher colour tokens 
       await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
       const hover = await button.evaluate(el => getComputedStyle(el).backgroundColor);
       await page.mouse.down();
-      await page.waitForTimeout(120);
-      const pressed = await button.evaluate(el => ({ transform: getComputedStyle(el).transform,
-        background: getComputedStyle(el).backgroundColor, transition: getComputedStyle(el).transitionDuration }));
+      await expect(button).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 1)');
+      const pressed = await button.evaluate(el => ({ background: getComputedStyle(el).backgroundColor, transition: getComputedStyle(el).transitionDuration }));
       await page.mouse.up();
-      expect(pressed.transform).toBe('matrix(1, 0, 0, 1, 0, 1)');
       expect(pressed.background).not.toBe(hover);
       expect(pressed.transition).toContain('0.1s');
     }

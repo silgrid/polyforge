@@ -299,7 +299,7 @@ VERIFY_LANES=(test-browser segfetch-test 'bundle-test site-test')
 # VERIFY_PARALLEL=0, when only one lane has checks, or when the 1-minute load average is above
 # VERIFY_PARALLEL_MAX_LOAD (default 3/4 of the CPUs) still after up to 2 minutes of waiting for it to drop (the load a
 # gate's previous group leaves decays within that; a machine busy with other work stays above it). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS
-# (default 4 beside the other lanes).
+# (default 8 beside the other lanes).
 verify_items_run() {
   local src=$1 work=$2 name load max lock lane picked
   shift 2
@@ -329,11 +329,11 @@ verify_items_run() {
   local shown
   shown=$(printf '%s | ' "${lanes[@]}")
   shown=${shown% | }
-  shown=${shown/test-browser/test-browser（Playwright workers ${VERIFY_BROWSER_WORKERS:-4}）}
+  shown=${shown/test-browser/test-browser（Playwright workers ${VERIFY_BROWSER_WORKERS:-8}）}
   if dry; then
     note "${#lanes[@]} 路并行（负载 $load ≤ $max），一次拿重任务锁 $HEAVY_LOCK：$shown"
     for lane in "${lanes[@]}"; do
-      for name in $lane; do VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-4} verify_item "$name" "$src" "$work"; done
+      for name in $lane; do VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-8} verify_item "$name" "$src" "$work"; done
     done
     return 0
   fi
@@ -341,7 +341,7 @@ verify_items_run() {
   exec {lock}>> "$HEAVY_LOCK"
   flock "$lock"
   for lane in "${lanes[@]}"; do
-    ( for name in $lane; do VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-4} verify_item "$name" "$src" "$work"; done ) &
+    ( for name in $lane; do VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-8} verify_item "$name" "$src" "$work"; done ) &
     pids+=($!)
   done
   wait "${pids[@]}"

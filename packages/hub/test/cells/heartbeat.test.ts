@@ -185,8 +185,9 @@ test('a missing-machine refusal brings one heartbeat forward without waiting out
   assert.equal(tc.hub.beats.length, attempts + 1, 'only one immediate beat while it is in flight');
   hold.resolve();
   hold = undefined;
-  await waitFor('the immediate beat succeeds', 1_000, () => ok >= 2);
-  assert.equal(heartbeatSnapshot(tc.core).last, 'ok');
+  // The loop records the outcome after the hub's answer, so the record is what is waited for.
+  await waitFor('the immediate beat succeeds', 1_000, () => heartbeatSnapshot(tc.core).last === 'ok');
+  assert.equal(ok, 2);
   const after = tc.hub.beats.length;
   await sleep(80);
   assert.equal(tc.hub.beats.length, after, 'the next beat waits for the base cadence');
