@@ -188,12 +188,10 @@
 /* Running sub-agents above the composer (pi-web's running list; design: spark icon, blue 运行中). */
 .session-running {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(260px, 100%), 1fr));
   gap: 4px;
-  max-height: 80px;
   margin: 0;
   padding: 0;
-  overflow: auto;
   list-style: none;
 }
 

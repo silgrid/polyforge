@@ -331,7 +331,7 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
   const [height, setHeight] = useState(storedHeight);
   const drag = useRef<{ pointer: number; y: number; from: number }>(undefined);
   const clamp = (value: number) => {
-    const room = root.current?.parentElement?.clientHeight;
+    const room = parseFloat(root.current?.style.getPropertyValue('--frame-height') ?? '');
     return Math.round(Math.max(minHeight, room ? Math.min(value, room - 8) : value));
   };
   const resize = (value: number) => {
@@ -370,11 +370,21 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
   };
 }
 
+// Gives the CSS the edges of the panel's room: the transcript's frame, down to the open running list, whose other rows
+// stay in reach; a list that would leave less than 60% of the frame is covered in part.
+function placeDetail(box: HTMLElement, list?: Element | null) {
+  const frame = box.parentElement!.getBoundingClientRect();
+  const over = list?.matches(':popover-open') ? list.getBoundingClientRect().top : frame.bottom;
+  const foot = Math.min(frame.bottom, Math.max(over, frame.top + frame.height * .6));
+  const edges = { left: frame.left, right: window.innerWidth - frame.right, bottom: window.innerHeight - foot, width: frame.width, height: foot - frame.top };
+  for (const [name, value] of Object.entries(edges)) box.style.setProperty(`--frame-${name}`, `${value}px`);
+}
+
 /**
  * The detail panel of a session's background work and sub-agents, opened from the running list or a sub-agent's card
  * (pi-web's subagent and task panels): it floats over the foot of the transcript, right above the running list and the
  * composer, one at a time. Its head: kind or profile, name, the status line — state, time, a task's 「停止」 (asked twice)
- * and 「定位」 (its card) at its right — and 「关闭」. A press outside it or a Tab out of it closes it. A task's body is its log; a sub-agent's its task, process and result, with the 插话 box
+ * and 「定位」 (its card) at its right — and 「关闭」. A press outside it and the list or a Tab out of it closes it. A task's body is its log; a sub-agent's its task, process and result, with the 插话 box
  * at its foot (disabled, with why, when the host cannot steer it). It re-reads while the
  * work runs and follows its reports, so work that ends while it is open stays shown with how it ended. Its top edge
  * drags its height (the arrow keys move it too; kept on this device). Non-modal: Esc or 「关闭」 closes it, and focus
@@ -423,6 +433,14 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     setEndedAt(undefined);
   }, [running]);
 
+  useLayoutEffect(() => {
+    const box = root.current!;
+    const list = box.closest('.session-view')?.querySelector('.session-running-popover');
+    box.showPopover();
+    const resize = new ResizeObserver(() => placeDetail(box, list)); // Reports first before the panel is painted.
+    for (const edge of [box.parentElement, list]) if (edge) resize.observe(edge);
+    return () => resize.disconnect();
+  }, []);
   // Focus moves into the drawer when it opens and back to the opener when it closes, or to the session's composer once
   // the opener is gone (the 后台 button goes with the last running work) — unless a press or the focus went elsewhere,
   // which keeps the focus where the reader put it.
@@ -432,13 +450,15 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     const view = root.current?.closest('.session-view');
     root.current?.focus({ preventScroll: true });
     return () => {
-      if (keepFocus.current) return;
+      if (keepFocus.current || document.activeElement?.closest('.session-running')) return; // On the row that switches it.
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
-      else view?.querySelector<HTMLElement>('.session-composer textarea')?.focus({ preventScroll: true });
+      // A row goes with its work: the open list's button (it comes first), for the next Esc to close the list.
+      else view?.querySelector<HTMLElement>('.session-background[aria-expanded="true"], .session-composer textarea')?.focus({ preventScroll: true });
     };
   }, []);
   const latest = useRef({ onClose, confirming });
   useLayoutEffect(() => { latest.current = { onClose, confirming }; });
+  const inList = (target: unknown) => target instanceof Element && target.closest('.session-running-popover') !== null;
   const dismiss = () => {
     keepFocus.current = true;
     latest.current.onClose();
@@ -448,11 +468,21 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     const press = (event: globalThis.PointerEvent) => {
       const target = event.target;
       if (!(target instanceof Element) || root.current?.contains(target) || latest.current.confirming) return;
-      if (target.closest('.session-running')) return;
+      if (inList(target)) return;
       dismiss();
     };
-    document.addEventListener('pointerdown', press, true);
-    return () => document.removeEventListener('pointerdown', press, true);
+    // It lies over the list: Esc closes it first, also with the focus in the list or nowhere.
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.target !== document.body && !inList(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      root.current?.focus({ preventScroll: true }); // React would keep a focus that stays in the page.
+      latest.current.onClose();
+    };
+    const gone = new AbortController();
+    document.addEventListener('pointerdown', press, { capture: true, signal: gone.signal });
+    document.addEventListener('keydown', escape, { capture: true, signal: gone.signal });
+    return () => gone.abort();
   }, []);
 
   async function confirmStop() {
@@ -481,12 +511,11 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
   const jump = task.toolKey && onOpenCard ? task.toolKey : undefined;
   // pi-web's panel head: the kind (a sub-agent's profile), the name, the status line — the state (pulsing while it runs),
   // the time, a task's 停止 and 定位 — and 关闭. A sub-agent's is one line; a task's status line goes under its command.
-  return <section ref={root} className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
+  return <section ref={root} popover="manual" className="session-running-detail" role="dialog" aria-label={agent ? '子 Agent 详情' : '后台任务详情'}
     data-kind={task.kind} data-status={task.status} tabIndex={-1} style={panel.style} onBlur={event => {
-      // The focus left for another control (Tab out of it, the running list's next item too: a click there opens that
-      // one): it closes. A press without a control to focus is the pointer's to judge.
+      // The focus left for a control outside it and the list (Tab): it closes. A press without one is the pointer's to judge.
       const next = event.relatedTarget;
-      if (next instanceof Element && !event.currentTarget.contains(next) && !confirming) dismiss();
+      if (next instanceof Element && !event.currentTarget.contains(next) && !inList(next) && !confirming) dismiss();
     }} onKeyDown={(event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return;
       event.preventDefault();

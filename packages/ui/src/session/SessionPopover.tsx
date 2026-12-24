@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 import './session-running-detail.css';
 
@@ -17,6 +17,10 @@ export type SessionPopoverProps = {
   maxHeight?: number;
   /** Places the popover itself instead of above the trigger; the caller sets its position and size. */
   place?: (box: HTMLElement) => void;
+  /** As wide as the row the trigger stands in, at the row's edges, instead of as its content; maxWidth still bounds it. */
+  wide?: boolean;
+  /** A selector of the panel its rows open over it: a press there leaves it open, one elsewhere closes it. */
+  under?: string;
   /** Rendered only while open; close closes it, focusToggle puts focus back on the trigger. */
   children: (api: { close: () => void; focusToggle: () => void }) => ReactNode;
   /** Takes the focus the trigger or popover held when both unmount. */
@@ -25,7 +29,7 @@ export type SessionPopoverProps = {
 
 /** A trigger and its top-layer popover over the button, bounded by the session pane and the screen. */
 export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover',
-  maxWidth = 420, maxHeight = 360, place: placeCustom, children, onGone }: SessionPopoverProps) {
+  maxWidth = 420, maxHeight = 360, place: placeCustom, wide, under, children, onGone }: SessionPopoverProps) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -48,12 +52,14 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
       if (placeCustom) { placeCustom(box); return; }
       const bounds = pane?.getBoundingClientRect() ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
       const button = anchor.getBoundingClientRect();
+      const row = wide && anchor.parentElement!.getBoundingClientRect();
       const left = Math.max(0, bounds.left) + 8;
       const right = Math.min(window.innerWidth, bounds.right) - 8;
       box.style.maxWidth = `${Math.max(0, Math.min(maxWidth, right - left))}px`;
       box.style.bottom = `${window.innerHeight - button.top + 6}px`;
       box.style.maxHeight = `${Math.max(0, Math.min(maxHeight, button.top - Math.max(0, bounds.top) - 12))}px`;
-      box.style.left = `${Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth))}px`;
+      if (row) box.style.width = `${row.width}px`;
+      box.style.left = `${row ? row.left : Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth))}px`;
     };
     box.showPopover();
     place();
@@ -69,12 +75,24 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
       window.removeEventListener('resize', place);
       if (box.matches(':popover-open')) box.hidePopover();
     };
-  }, [open, maxWidth, maxHeight, placeCustom]);
+  }, [open, maxWidth, maxHeight, placeCustom, wide]);
+  useEffect(() => {
+    if (!open || !under) return;
+    const press = ({ target }: PointerEvent) => {
+      if (target instanceof Element && !popup.current?.contains(target) && !toggle.current?.contains(target) && !target.closest(under)) setOpen(false);
+    };
+    // On neither the trigger nor a row (a press beside the rows, a row that went with its work), Esc comes from the page.
+    const escape = (event: globalThis.KeyboardEvent) => { if (event.target === document.body) closeOnEscape(event); };
+    const closed = new AbortController();
+    document.addEventListener('pointerdown', press, { capture: true, signal: closed.signal });
+    document.addEventListener('keydown', escape, { signal: closed.signal });
+    return () => closed.abort();
+  }, [open, under]);
   const close = () => setOpen(false);
   const focusToggle = () => toggle.current?.focus();
   // Esc closes this layer while it is open: it must not reach an enclosing flyout. A closed trigger lets Esc
   // continue to the page, as an ordinary button does.
-  const closeOnEscape = (event: KeyboardEvent<HTMLElement>) => {
+  const closeOnEscape = (event: KeyboardEvent<HTMLElement> | globalThis.KeyboardEvent) => {
     if (event.key !== 'Escape') return;
     event.preventDefault();
     event.stopPropagation();
@@ -88,7 +106,7 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
       onClick={event => { event.preventDefault(); setOpen(!open); }}>
       {buttonContent}
     </button>
-    <div ref={popup} id={popupId} className={popoverClassName} popover="auto"
+    <div ref={popup} id={popupId} className={popoverClassName} popover={under ? 'manual' : 'auto'}
       onToggle={event => { if (event.currentTarget === event.target && event.newState === 'closed') close(); }}
       onKeyDown={closeOnEscape}>
       {open && children({ close, focusToggle })}

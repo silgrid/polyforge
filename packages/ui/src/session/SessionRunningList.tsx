@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { elapsed } from './session-running.ts';
 import { useNow } from '../kit/session-time.ts';
@@ -12,9 +13,8 @@ const kindLabel = { agent: '子 Agent', bash: '后台命令', monitor: '监视' 
  * terminal icon, its 任务 badge and teal (session-running-detail.css). Each opens its card in the transcript, or — Pi
  * background work with a detail of its own — the detail drawer.
  */
-function RunningItems({ items, onOpen, onDetail }: {
-  items: RunningItem[]; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
-}) {
+function RunningItems({ items, reveal, onOpen, onDetail, close }: Omit<BackgroundProps, 'onGone'> & { close: () => void }) {
+  useEffect(() => { if (reveal) close(); }, [reveal, close]); // The list would cover the card.
   const now = useNow(1_000, items.some(item => item.startedAt !== undefined || item.waiting));
   return <ul className="session-running" aria-label="运行中的子 Agent 和任务">
     {items.map(item => {
@@ -25,7 +25,10 @@ function RunningItems({ items, onOpen, onDetail }: {
       return <li key={item.key} data-kind={item.kind} data-waiting={item.waiting ? '' : undefined}>
         <button type="button" title={`${kindLabel[item.kind]} · ${item.name} · ${state}${action ? `，${action}` : ''}`}
           aria-haspopup={detail ? 'dialog' : undefined} disabled={!action}
-          onClick={() => detail ? onDetail?.(detail) : item.target && onOpen(item.target)}>
+          onClick={event => {
+            event.currentTarget.focus(); // WebKit's click does not; the detail's close puts the focus back here.
+            if (detail) onDetail?.(detail); else if (item.target) onOpen(item.target);
+          }}>
           <SessionIcon name={item.kind === 'agent' ? 'spark' : 'terminal'} />
           {item.kind !== 'agent' && <span className="session-running-kind">任务</span>}
           <span className="session-running-name">{item.name}</span>
@@ -44,24 +47,23 @@ export function SessionState({ word, tone }: { word: string; tone?: string }) {
 
 type BackgroundProps = {
   items: RunningItem[]; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
+  reveal?: { key: string }; // The card the transcript is asked to show.
   /** Takes the focus the button or its popover held when the last item ends and both go. */
   onGone: () => void;
 };
 
 /**
- * 「后台 N」 beside the state, only while sub-agents or tasks run: it opens their list in a popover over it. A press
- * outside, Esc or a row's press closes it (Esc puts the focus back on the button).
+ * 「后台 N」 beside the state, only while sub-agents or tasks run: it opens their list over the row, as wide as the message
+ * box. A press outside, Esc or a card shown in the transcript closes it; a row's detail opens over it and leaves it open.
  */
 export function SessionBackground(props: BackgroundProps) {
   return props.items.length > 0 ? <BackgroundButton {...props} /> : null;
 }
 
-function BackgroundButton({ items, onOpen, onDetail, onGone }: BackgroundProps) {
+function BackgroundButton({ items, onGone, ...list }: BackgroundProps) {
   return <SessionPopover label={`后台：${items.length} 个子 Agent 或任务在运行`} buttonClassName="session-background"
-    buttonContent={<>后台 {items.length}</>} popoverClassName="session-running-popover session-popover" onGone={onGone}>
-    {/* A row's detail drawer takes the button for its opener, where its Esc puts the focus back (the row goes). */}
-    {({ close, focusToggle }) => <RunningItems items={items}
-      onDetail={onDetail && (taskId => { close(); focusToggle(); onDetail(taskId); })}
-      onOpen={key => { close(); onOpen(key); }} />}
+    buttonContent={<>后台 {items.length}</>} popoverClassName="session-running-popover session-popover" onGone={onGone}
+    wide maxWidth={Infinity} under=".session-running-detail">
+    {({ close }) => <RunningItems items={items} {...list} close={close} />}
   </SessionPopover>;
 }
