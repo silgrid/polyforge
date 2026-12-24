@@ -303,9 +303,14 @@ section and review the plan. One that already ran is past this check.
 `pf submit` is the owner's confirmation, run only when the owner has said so: a
 `needs_owner` ticket that passes gets its `after #N` dependency edges, moves to
 `ready` and is claimed. Refused before the move, the ticket is unchanged, save
-edges already written (a rerun writes them to no effect); refused after it (a
-blocker is not done, the engine is not running), it is `ready` and the same
-command tries again. A `needs_owner` ticket that needs approval (source `ai`,
+edges already written (a rerun writes them to no effect); refused after it (the
+engine is not running, say), it is `ready` and the same command tries again.
+A blocker that is not done or another ticket's hold is no refusal: the host
+takes the submission, the `queued:` line names what it waits for, and the
+ticket starts by itself once that is gone. Only a ticket that runs on its
+executor's primary host alone is refused elsewhere (`CLAIM_HELD`), once its
+predecessors are done. `--session`
+queues nothing: either one refuses it. A `needs_owner` ticket that needs approval (source `ai`,
 or the butler's) is refused without `--approve`, and `--approve` from anyone
 but a maintainer or an admin is refused too. The page's 「确认并开跑」 is the same
 operation.
@@ -331,8 +336,8 @@ parent waiting for a failed or canceled child — which never releases
 it — has `<status> (需要交互：子票失败)` beside any other mark; the merged
 `--json` document carries `"child_failed": true` on it. The way out is
 detaching the child, `pf file edit <child> --parent ""` (a running child is
-refused `CHILD_RUNNING`); a refused `pf submit` of such a parent names the
-same command beside `pf file dep rm` for an edge.
+refused `CHILD_RUNNING`); a refused `pf submit --session` of such a parent
+names the same command beside `pf file dep rm` for an edge.
 A row whose dependency blocker (an entry without `via`) is parked, waiting
 for a person, has `<status> (前置被搁置)`: nothing runs the blocker until
 someone resumes it, so the row waits too; the merged `--json` document
@@ -711,7 +716,9 @@ registered, until they name another. Any other host's claim, automatic
 or by `pf submit`, is refused `CORE-409 CLAIM_HELD` ("waits for
 the primary host <m> of its executor <name> (<usr>)"), and while the
 primary host is offline the work item waits. A user who registered no
-machine holds nothing: their work items go to any host.
+machine holds nothing: their work items go to any host. A work item with an
+unfinished predecessor is judged once that is done: until then `pf submit` on
+any host takes it in, and afterwards its card there names the host it runs on.
 
 - `pf file edit <id> --assignee <usr_id>` makes that user the executor;
   `--assignee ""` clears it (back to the reporter). AIHub takes it only on

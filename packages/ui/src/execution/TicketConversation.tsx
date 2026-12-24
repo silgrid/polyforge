@@ -69,7 +69,7 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
   </>;
 }
 
-/** The questions put to the owner, after the last message: the answered ones greyed where they stood. */
+/** The questions put to the owner, after the last message: of an answered one the owner's words, where it stood. */
 function Asks({ answers, labels, alone, reveal, onSpeak }: {
   answers: Answers; labels: WorkLabels; alone: boolean;
   /** Bring the first open question into view once: the ticket was just opened with it. */

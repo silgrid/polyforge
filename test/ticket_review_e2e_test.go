@@ -149,16 +149,14 @@ func TestReviewedFactsHoldTheSecondClaim(t *testing.T) {
 
 	dPf(t, d, 0, "submit", first, "--approve")
 	assertSubmitClaim(t, d, first, time.Now().Add(120*time.Second))
-	code, out, errText := pfAs(t, d, "submit", second, "--approve")
-	if said := out + errText; code == 0 || (!strings.Contains(said, "CLAIM_HELD") && !strings.Contains(said, "component demo:core is taken by")) {
-		t.Fatalf("submitting the second while the first runs: exit %d %s, want the component hold", code, said)
-	}
+	out := dPf(t, d, 0, "submit", second, "--approve")
+	assertQueuedTarget(t, d, second, out)
+	assertQueuedBehind(t, out, w161Slug(t, inst, first))
 	if a, b := inst.wiStatus(t, first), inst.wiStatus(t, second); a != "running" || b != "ready" {
 		t.Fatalf("the first is %s and the second %s, want running and ready", a, b)
 	}
 
-	// Once the first is done the same submit goes through.
+	// Once the first is done the second starts without another submit.
 	inst.waitWIStatus(t, first, "done", 180*time.Second)
-	dPf(t, d, 0, "submit", second)
 	inst.waitWIStatus(t, second, "done", 180*time.Second)
 }

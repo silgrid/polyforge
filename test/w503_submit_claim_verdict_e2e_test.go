@@ -122,65 +122,47 @@ func w503PfRun(t *testing.T, d *v1Daemon, args ...string) (string, string, int) 
 	return stdout.String(), stderr.String(), code
 }
 
-// TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot (AC1): a submit
-// whose claim aihub refuses — the work item has an unmerged `blocks`
-// blocker — fails on the spot: exit 1, the refusal code, the blocker's
-// slug and status and what to do, no acceptance or placement line, and
-// nothing left on the daemon's queue the moment pf returns.
-func TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
-	inst := newV1Install(t)
-	d := newSessionDaemon(t, inst)
-	d.start()
-
-	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeVehicle(), nil)
-	wi := inst.newWI(t, "w503 blocked submit", envelopeVehicle(), nil)
+// submitBlocked submits a work item whose blocker is not done and checks the
+// answer: accepted, exit 0, the `queued:` line naming the blocker.
+func submitBlocked(t *testing.T, d *v1Daemon) (blocker, wi string) {
+	t.Helper()
+	inst := d.inst
+	blocker = inst.newWI(t, "a blocker nobody submitted yet", envelopeVehicle(), nil)
+	wi = inst.newWI(t, "submitted behind its blocker", envelopeVehicle(), nil)
+	prepareSessionPlan(t, inst, blocker)
+	prepareSessionPlan(t, inst, wi)
 	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
 		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
 	}
-	blockerSlug := w161Slug(t, inst, blocker)
-
 	stdout, stderr, code := w503PfRun(t, d, "submit", wi)
-	out := stdout + stderr
-	t.Logf("pf submit (refused) exit %d\nstdout:\n%s\nstderr:\n%s", code, stdout, stderr)
-
-	// Right after pf returned, with no wait: settle-before-answer means
-	// the entry has already left the queue.
-	st := d.status(t)
-	if st.Queue.Pending != 0 || st.Queue.Running != 0 {
-		t.Fatalf("a refused submit leaves the daemon queue empty, got pending %d running %d", st.Queue.Pending, st.Queue.Running)
+	if code != 0 {
+		t.Fatalf("submit behind a blocker exits %d (stdout %q, stderr %q)", code, stdout, stderr)
 	}
-	for _, j := range st.Jobs {
-		if j.WorkItemID == wi {
-			t.Fatalf("a refused submit leaves no job row, got %+v", j)
+	assertQueuedTarget(t, d, wi, stdout)
+	assertQueuedBehind(t, stdout, w161Slug(t, inst, blocker))
+	return blocker, wi
+}
+
+func assertQueuedBehind(t *testing.T, out, slug string) {
+	t.Helper()
+	for line := range strings.Lines(out) {
+		if strings.HasPrefix(line, "queued: ") && strings.Contains(line, slug) {
+			return
 		}
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(submitCapsule(d, wi)), ".claims", wi)); !os.IsNotExist(err) {
-		t.Fatalf("expected no persisted claim intent after refusal: %v", err)
-	}
-	if status, _ := w140View(t, inst, wi)["status"].(string); status != "ready" {
-		t.Fatalf("a refused submit leaves the work item ready on aihub, got %q", status)
-	}
+	t.Fatalf("no queued line names %s: %q", slug, out)
+}
 
-	if code != 1 {
-		t.Fatalf("a refused submit exits 1, got %d (output %q)", code, out)
+func TestSubmitBehindAnUnfinishedBlockerIsQueuedUnclaimed(t *testing.T) {
+	inst := newV1Install(t)
+	d := newSessionDaemon(t, inst)
+	d.start()
+	_, wi := submitBlocked(t, d)
+	if inst.wiStatus(t, wi) != "ready" || pf468Claimer(t, inst, wi) != "" {
+		t.Fatalf("%s behind an unfinished blocker is %s, claimed by %q", wi, inst.wiStatus(t, wi), pf468Claimer(t, inst, wi))
 	}
-	if !strings.Contains(out, "CORE-409") {
-		t.Fatalf("a refused submit prints aihub's refusal code CORE-409 (output %q)", out)
-	}
-	if strings.Contains(out, "accepted") {
-		t.Fatalf("a refused submit prints no acceptance (output %q)", out)
-	}
-	if strings.Contains(out, "placement:") {
-		t.Fatalf("a refused submit prints no placement line (output %q)", out)
-	}
-	if !strings.Contains(out, blockerSlug) {
-		t.Fatalf("a refused submit names the unmerged blocker %s (output %q)", blockerSlug, out)
-	}
-	if want := blockerSlug + " (ready)"; !strings.Contains(out, want) {
-		t.Fatalf("a refused submit names the blocker with its status, %q (output %q)", want, out)
-	}
-	if !strings.Contains(out, "pf file dep rm") {
-		t.Fatalf("a refused submit says how to drop the edge: pf file dep rm (output %q)", out)
+	if _, err := os.Stat(filepath.Join(filepath.Dir(submitCapsule(d, wi)), ".claims", wi)); !os.IsNotExist(err) {
+		t.Fatalf("a queued submit staged a claim: %v", err)
 	}
 }
 
@@ -260,40 +242,12 @@ func TestSubmitQueuedWhenSlotsFullAndLaterRefusalRecorded(t *testing.T) {
 	}
 }
 
-// TestRefusalHeardOnTheSpotStillRecordsSubmitRejected (review r1#1): a
-// refusal the submitting caller heard on the spot is still the work item's
-// durable submit_rejected event — what `pf watch` shows and the owner's
-// decision feed surfaces — carrying aihub's CORE-409.
-func TestRefusalHeardOnTheSpotStillRecordsSubmitRejected(t *testing.T) {
+func TestBlockedSubmitStartsByItselfOnceTheBlockerIsDone(t *testing.T) {
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
 	d.start()
-
-	blocker := inst.newWI(t, "w503 blocker, never submitted", envelopeVehicle(), nil)
-	wi := inst.newWI(t, "w503 blocked submit, refusal recorded", envelopeVehicle(), nil)
-	if _, err := inst.client.AddDependency(blocker, wi, "blocks"); err != nil {
-		t.Fatalf("add blocks edge %s -> %s: %v", blocker, wi, err)
-	}
-
-	stdout, stderr, code := w503PfRun(t, d, "submit", wi)
-	if code != 1 {
-		t.Fatalf("a refused submit exits 1, got %d (stdout %q, stderr %q)", code, stdout, stderr)
-	}
-
-	var rejected *protocol.EventEntry
-	waitDeadline(t, 25*time.Second, func() string {
-		return fmt.Sprintf("no submit_rejected event for %s after a refusal heard on the spot (kinds %v)", wi, d.eventKinds(t, wi))
-	}, func() bool {
-		for _, e := range d.eventsOf(t, wi) {
-			if e.Kind == "submit_rejected" {
-				e := e
-				rejected = &e
-				return true
-			}
-		}
-		return false
-	})
-	if !strings.Contains(string(rejected.Body), "CORE-409") {
-		t.Fatalf("the on-the-spot refusal's submit_rejected carries aihub's CORE-409, got %s", rejected.Body)
-	}
+	blocker, wi := submitBlocked(t, d)
+	d.pf(t, "submit", blocker)
+	inst.waitWIStatus(t, blocker, "done", 180*time.Second)
+	pf468WaitDoneOn(t, inst, wi, d.machineID)
 }

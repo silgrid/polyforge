@@ -180,7 +180,7 @@ test('a ticket held elsewhere waits with the reason and starts once it is free; 
   await tick(t, 60_000);
   assert.equal(x.reads.length, 2);
   assert.deepEqual(x.opened, []);
-  assert.deepEqual(x.store().list().map(({ wi, slug, waiting, reason }) => [wi, slug, waiting, reason]), [['a', 'toy#a', false, '还轮不到这张票，等占着的票放开后才能开跑（claim_for）'],
+  assert.deepEqual(x.store().list().map(({ wi, slug, waiting, reason }) => [wi, slug, waiting, reason]), [['a', 'toy#a', false, 'claim_for'],
     ['c', 'toy#c', false, 'it needs the capability "unknown", which no repository of the project declares']]);
   x.set(row('a'));
   x.notify('wi/local/toy', 'landings.changed');
@@ -265,7 +265,7 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
   const x = setup(t);
   x.set(row('a'));
   x.submit('a');
-  for (const [error, reason] of [[refused('CLAIM_HELD'), '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'], [new AihubTransportError('connect refused')],
+  for (const [error, reason] of [[refused('CLAIM_HELD'), 'CLAIM_HELD'], [new AihubTransportError('connect refused')],
     [new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]] as const) {
     x.world.open = async () => { throw error; };
     const b = await x.start();
@@ -341,7 +341,7 @@ test('a submission outside the queue goes only when its ticket is no longer read
   x.status.set('gone', 'canceled'); x.status.set('claimed', 'running');
   await x.start();
   assert.deepEqual(x.store().kept('toy').sort(), ['blocked', 'claimed']);
-  assert.match(x.store().reason('blocked')!, /前置票还没完成/);
+  assert.match(x.store().reason('blocked')!, /前置票还没完成，或它的仓库/);
   assert.deepEqual(x.reads, [['toy', 'a'], ['blocked'], ['gone']]);
 });
 
@@ -375,6 +375,40 @@ test('auto_run keeps away from a ticket being claimed for a session; one somebod
   x.submit('a');
   await b.refresh();
   assert.deepEqual(x.opened, ['b', 'a']);
+});
+
+test('the last read says of each ready ticket nobody submitted what holds it, and with auto_run why it has not started', async t => {
+  const x = setup(t), taken = 'component toy:core is taken by toy#9 (running)';
+  x.options.settings = { auto_run: true };
+  x.world.paused = true;
+  x.world.open = () => Promise.reject(refused('CLAIM_HELD'));
+  x.set(row('held', taken), row('next'), row('run'), row('asked', taken));
+  await x.open('run');
+  x.submit('asked');
+  const b = await x.start();
+  assert.deepEqual(b.queue(), { tickets: [{ wi: 'held', reason: '等 toy#9 做完：都改 core' }, { wi: 'next', reason: '主机已暂停，到「管理主机」恢复后才能开跑' }] });
+  assert.deepEqual(x.store().list().map(entry => entry.wi), ['asked'], 'only what was submitted is in the line');
+  x.world.paused = false;
+  await b.refresh();
+  await setImmediate();
+  assert.deepEqual(b.queue().tickets.at(-1), { wi: 'next', reason: 'CLAIM_HELD' });
+  const ready = x.options.queue.ready;
+  x.options.queue.ready = async () => { throw new Error('offline'); };
+  await b.refresh();
+  assert.deepEqual([b.queue().unread, b.queue().tickets.length], ['offline', 2], 'a read that failed keeps the one before it');
+  x.options.queue.ready = async () => undefined;
+  await b.refresh();
+  assert.deepEqual(b.queue(), { unread: '没有权限读这个项目的就绪队列', tickets: [] });
+  x.options.queue.ready = ready;
+  x.set(row('held'));
+  x.world.open = x.open;
+  await b.refresh();
+  await setImmediate();
+  assert.deepEqual([x.opened, b.queue()], [['next', 'held'], { tickets: [] }]);
+  b.stop();
+  x.options.settings = { auto_run: false };
+  x.set(row('later', taken), row('free'));
+  assert.deepEqual((await x.start()).queue(), { tickets: [{ wi: 'later', reason: '等 toy#9 做完：都改 core' }, { wi: 'free' }] });
 });
 
 test('turning auto_run off takes the unclaimed tickets nobody submitted out of the line', async t => {

@@ -205,7 +205,7 @@ test('a reminder names the ticket and the reason apart, is not sent again after 
   await first.program.driver.refresh();
   const [notice, ...more] = await reminders(first);
   assert.equal(more.length, 0);
-  assert.deepEqual([notice!.ref, notice!.slug, notice!.reason, notice!.read], [{ wi: 'wi_7' }, 'demo#7', '还轮不到这张票，等占着的票放开后才能开跑（held）', false]);
+  assert.deepEqual([notice!.ref, notice!.slug, notice!.reason, notice!.read], [{ wi: 'wi_7' }, 'demo#7', 'held', false]);
   assert.equal(notice!.text, `demo#7 就绪超过 30 分钟还没开跑：${notice!.reason}`);
   const second = await setup(t, [], false, { auto_run: false }, { ...options, ownerBox: first.ownerBox });
   t.mock.timers.tick(31 * 60_000);
