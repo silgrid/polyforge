@@ -60,7 +60,10 @@ test('one group of the menu is open at a time, the shown page\'s first; closing 
   await expect(nav(page).locator('[data-level]')).toHaveCount(0);
   await expect(settingsPage(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   // No arrow: the only icons are the two ＋.
-  await expect(nav(page).locator('.pf-menu svg')).toHaveCount(2);
+  for (const group of heads) await expect(settingsHead(page, group).locator('svg'), group).toHaveCount(1);
+  await settingsHead(page, '主机').click();
+  await expect(nav(page).locator('[data-level] svg')).toHaveCount(0);
+  await settingsHead(page, '主机').click();
   // 帮助与反馈 has nothing under it: it is its page, and leaves no group open.
   await goToSettings(page, '终端');
   await goToSettings(page, '帮助与反馈');

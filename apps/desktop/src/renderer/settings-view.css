@@ -689,17 +689,21 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings:not([data-phone]) .pf-settings-switch { width: 36px; height: 21px; border-color: transparent; background: color-mix(in srgb, var(--muted) 60%, var(--surface)); color: #fff; }
 .pf-settings:not([data-phone]) .pf-settings-switch:checked { border-color: transparent; background: var(--blue); color: var(--surface); }
 
-/* The desktop's menu (settings/DesktopMenu.tsx): groups, the open one's objects indented under it, projects under theirs. */
-.pf-menu { display: grid; align-content: start; }
-.pf-menu [role='group'] { display: grid; gap: 1px; margin-top: 2px; }
+/* The desktop's menu (settings/DesktopMenu.tsx): the groups bold with an icon; the open one's objects quieter, off a
+   guide line under that icon, projects a step further in; only the shown page is blue. */
+.pf-menu { display: grid; align-content: start; gap: 4px; }
+.pf-menu [role='group'] { position: relative; display: grid; gap: 1px; }
+.pf-menu [role='group']:has(> [data-level])::before { content: ''; position: absolute; inset: 35px auto 3px 17px; width: 1px; background: var(--line); }
+.pf-menu [role='group']:has(> [data-level]):not(:last-child) { padding-block-end: 6px; }
 .pf-menu-head { display: flex; }
-.pf-settings-categories .pf-menu-row { width: 100%; min-width: 0; min-height: 32px; padding: 4px 10px; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.pf-menu-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pf-menu-head > .pf-menu-row { font-weight: var(--pf-ui-medium, 600); }
-.pf-menu-head > .pf-menu-row[aria-expanded='true'] { color: var(--blue); }
-.pf-settings-categories .pf-menu-row[data-level='1'] { padding-inline-start: 24px; }
-.pf-settings-categories .pf-menu-row[data-level='2'] { padding-inline-start: 40px; }
-.pf-settings-categories .pf-menu-row[data-level='2']:not([aria-current]) { color: var(--muted); }
+.pf-settings-categories .pf-menu-row { min-width: 0; min-height: 32px; padding: 4px 10px; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-menu-row > span:not(.pf-menu-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-menu-head > .pf-menu-row { flex: 1; gap: 8px; font-weight: var(--pf-ui-bold, 650); }
+.pf-menu-head > .pf-menu-row > .pf-settings-icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
+.pf-settings-categories .pf-menu-row[data-level] { min-height: 30px; margin-inline-start: 26px; }
+.pf-settings-categories .pf-menu-row[data-level='2'] { margin-inline-start: 40px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-settings-categories .pf-menu-row[data-level]:not([aria-current]) { color: var(--muted); }
+.pf-settings .pf-menu [aria-current] { background: color-mix(in srgb, var(--blue) 14%, var(--sub)); font-weight: var(--pf-ui-bold, 650); }
 .pf-menu-row[data-dim] { opacity: .55; }
 .pf-menu-dot { flex: none; width: 6px; height: 6px; margin-inline-start: auto; border-radius: 50%; background: var(--red); }
 .pf-settings-categories .pf-menu-add { flex: none; justify-content: center; width: 30px; padding: 0; border-radius: 6px; color: var(--muted); }

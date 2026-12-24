@@ -1,5 +1,5 @@
 import { Fragment, useId, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { harnessLabel } from '@polyforge/contract';
 import { Icon } from '@polyforge/ui/kit/components';
 import { builtinName } from '@polyforge/ui/kit/browser';
@@ -38,6 +38,8 @@ export type DesktopMenuData = {
 };
 
 const unregistered = 'unregistered';
+/** Each group's icon, before its name. */
+const groupIcons: Record<string, ComponentProps<typeof Icon>['name']> = { interface: 'moon', host: 'computer', agents: 'spark', aihub: 'grid', workspaces: 'folder', feedback: 'bug' };
 
 export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavGroup[], projects: ProjectList, target: SettingsTarget,
   hosts: ClientHosts | undefined): DesktopMenuData {
@@ -165,9 +167,9 @@ export function DesktopMenu({ menu, page, target, pick, onAddWorkspace }: {
         return <div key={id} role="group" aria-label={label}>
           <div className="pf-menu-head">
             {alone ? <button type="button" className="pf-menu-row" data-settings-page={alone} onClick={() => { pick(alone); setUnfolded(false); }}
-              aria-current={page === alone && target.section !== 'add' ? 'page' : undefined}>{label}</button>
+              aria-current={page === alone && target.section !== 'add' ? 'page' : undefined}><Icon name={groupIcons[id]} /><span>{label}</span></button>
               : <button type="button" className="pf-menu-row" aria-expanded={expanded} aria-describedby={dot ? `${baseId}-dot` : undefined}
-                onClick={() => setOpen({ at: current, group: expanded ? '' : id })}><span>{label}</span>{dot && <Dot />}</button>}
+                onClick={() => setOpen({ at: current, group: expanded ? '' : id })}><Icon name={groupIcons[id]} /><span>{label}</span>{dot && <Dot />}</button>}
             {id === 'aihub' && add('添加 AIHub', () => pick('cells', { ...target.cell && { cell: target.cell }, section: 'add' }), 'cells/+', !menu.canAddHub)}
             {id === 'workspaces' && onAddWorkspace && add('添加工作空间', onAddWorkspace)}
           </div>
