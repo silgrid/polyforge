@@ -128,7 +128,7 @@ test('no workspace: 记忆 offers 添加工作空间 on a phone too, 工作流 l
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toHaveCount(0);
   await fromDrawer(page, '工作流');
-  await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^demo/ })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^develop/ })).toBeVisible();
 });
 
 // The phone app wider than a phone (turned sideways, a tablet): still a phone — one pane under its tab bar — while the
