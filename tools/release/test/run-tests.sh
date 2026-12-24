@@ -2117,8 +2117,7 @@ no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant 
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
 PV=$T/pv
 mkdir -p "$PV/desktop/src" "$PV/desktop/out"
-cp -a "$VMS/out/." "$PV/desktop/out/" && cp "$VMS/package.json" "$PV/desktop/package.json"
-sed -i '/^autoUpdater$/d; $ a 检查更新…' "$PV/desktop/out/main/index.js"
+cp -a "$VMD/out/." "$PV/desktop/out/" && cp "$VMS/package.json" "$PV/desktop/package.json"   # VMD: copied before the breaks above
 PC_OUT=$(env PF_RELEASE_CONFIG="$T/release.env" bash "$KIT/precheck.sh" --product-root "$PV" --work "$T/pc" 2>&1)
 PC_RC=$?
 ok 'precheck.sh：冻结前对 V 跑两项检查，一项失败另一项照跑，退出码 1' bash -c '
