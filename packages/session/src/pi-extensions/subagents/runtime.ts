@@ -126,7 +126,7 @@ export interface AgentParams {
   description: string;
   prompt: string;
   subagent_type?: string;
-  /** Absent: true in a session. A workflow step ignores it: its agents all run in the foreground. */
+  /** Absent: true. */
   run_in_background?: boolean;
   /** The id of an ended agent of this session to continue (./resume.ts). */
   resume?: string;
@@ -304,7 +304,7 @@ export interface SteerInput {
 }
 
 export interface Subagents {
-  /** Runs one Agent call: returns at once for a background agent (a session's default), waits for a foreground one. */
+  /** Runs one Agent call: returns at once for a background agent (the default), waits for a foreground one. */
   execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined,
     onUpdate: ((partial: ToolResult) => void) | undefined, ctx: PiContext): Promise<ToolResult>;
   sessionStart(ctx: PiContext): void;
@@ -761,7 +761,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
   }
 
   function limitText(running: number, limit: number): string {
-    return `This session already runs ${running} subagents (limit ${limit}, set in Polyforge's Harness settings); start or resume another ${step ? 'after one of them returns' : 'when the notification of one that finished arrives, do not wait or poll for it'}.`;
+    return `This session already runs ${running} subagents (limit ${limit}, set in Polyforge's Harness settings); start or resume another when the notification of one that finished arrives, do not wait or poll for it.`;
   }
 
   return {
@@ -771,8 +771,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       if (target.disposed) throw new Error('The session is shutting down; no agent can start.');
       target.ctx = ctx;
       const params = parseAgentParams(rawParams);
-      // A step session ends with its turn, so an agent left running behind it would be cut off: a step always waits.
-      const background = !step && params.run_in_background !== false;
+      const background = params.run_in_background !== false;
       const sessionId = sessionIdOf(ctx);
       // From here to start() nothing awaits: parallel Agent calls cannot both pass the limit.
       // SA3: the built-ins and the custom types of <data root>/agents/, read on each call (profiles.ts).

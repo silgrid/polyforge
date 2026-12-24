@@ -19,7 +19,7 @@
     `-e <pi-extensions/policy/index.ts>`，环境里放 `PF_PI_POLICY` 与 `PF_PI_POLICY_NONCE`（§12）。必须收到策略扩展的启动证明；
     **启动失败（包括策略或 Bundle 扩展加载失败）就是本会话失败，不退回不带扩展启动**（Bundle 扩展的失败照样记进自检，之后的会话不再带它们，但仍带策略）。
   - 主机自己的环境里即使有 `PF_PI_POLICY`/`PF_PI_POLICY_NONCE` 也会被删掉：只有软约束点的启动才设置它们。
-- 工作项步骤的 Pi（pf 自己的 agent 目录，环境里有 `PF_STEP`）只加载 `subagents`，不加载 `bg-tasks`；它的 `Agent` 一律前台（§5.1）。
+- 工作项步骤的 Pi（pf 自己的 agent 目录，环境里有 `PF_STEP`）只加载 `subagents`，不加载 `bg-tasks`。
 - 终端里的 `pi` 不加载：加载点只有主机原生会话（`adapters/pi.ts` 的 `nativeArgs`）、步骤会话，以及策略下的子代理（§8、§12.5）。
 - 环境变量 `POLYFORGE_SUBAGENT=1` 时 `subagents` 什么都不注册、不发握手：子 Pi 的环境带着它（§8），
   所以子代理即使在 bash 里自己跑 `pi -e …/subagents/index.ts` 也起不了子代理。主机自检与原生会话不带它。
@@ -177,13 +177,9 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 
 ### 5.1 前台还是后台
 
-| 会话 | `run_in_background` 不写 | `true` | `false` |
-|---|---|---|---|
-| 普通会话（含票管家） | 后台 | 后台 | 前台：这一轮等到它结束 |
-| 工作流步骤（环境里有 `PF_STEP`） | 前台 | 前台（不起作用） | 前台 |
-
-普通会话派完就结束这一轮，每个 agent 结束时的通知（§6）各开新的一轮；没有阻塞等结果的工具。步骤会话在一轮结束时就收场，
-留在后台的 agent 会被一起停掉，所以步骤里总是等结果；要并行就在一条回复里调用几次 `Agent`。两种会话的工具说明各按这个写。
+`run_in_background` 不写就是后台；`false` 是前台：这一轮等到它结束。会话和工作流步骤同一条规则。派完就结束这一轮，每个 agent
+结束时的通知（§6）各开新的一轮；没有阻塞等结果的工具。步骤的一轮结束后，还有后台 agent 在跑就不收场：进程留着，中途来的信照常
+开一轮处理，最后一个 agent 结束、它唤醒的那一轮也做完，步骤才收场（`packages/session/index.ts` 的 `finish`）。
 
 ### 5.2 `steer_subagent`
 

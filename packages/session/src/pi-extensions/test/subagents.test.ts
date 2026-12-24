@@ -341,33 +341,22 @@ test('agents that end while the session stays busy are queued as follow-ups once
   assert.deepEqual(wakesOf(fake).sort(), ['one', 'two'].map(name => [SUBAGENT_NOTIFICATION_TYPE, name, 'followUp', true]));
 });
 
-test('in a workflow step an Agent call always waits for the result, run_in_background or not, and nothing wakes the step', async t => {
+test('a workflow step\'s Agent calls default to the background too, and its tools say the same as a session\'s', async t => {
   const { agent, fake, agents } = await setup(t, 2_000, { hostEnv: { PF_STEP: 'build' } });
-  for (const background of [{}, { run_in_background: true }, { run_in_background: false }]) {
-    const result = await agent({ description: 'unit', prompt: 'ok', ...background });
-    assert.equal(statusOf(result), 'completed');
-    assert.equal((result.details as any).background, false);
-    assert.equal(result.content[0].text, 'child result for ok');
-  }
+  const result = await agent({ description: 'unit', prompt: 'ok' });
+  assert.equal(statusOf(result), 'running');
   await agents.settled();
-  assert.deepEqual(fake.messages, []);
-});
-
-test('what the tools say: a session dispatches and ends its turn, a step waits; neither offers a blocking read', async t => {
-  const wordsOf = async (hostEnv: NodeJS.ProcessEnv) => {
-    const { fake } = await setup(t, 2_000, { hostEnv });
-    const tool = fake.tools.get('Agent')!;
-    const result = fake.tools.get('get_subagent_result')!;
-    return { agent: [tool.description, ...tool.promptGuidelines ?? [], (tool.parameters as any).properties.run_in_background.description].join('\n'),
-      all: JSON.stringify([tool, result]) };
-  };
-  const session = await wordsOf({});
-  assert.match(session.agent, /in the background by default/);
-  assert.match(session.agent, /end your turn/);
-  const step = await wordsOf({ PF_STEP: 'build' });
-  assert.match(step.agent, /no effect in a workflow step/);
-  assert.doesNotMatch(step.agent, /end your turn|by default: the tool returns/);
-  for (const { all } of [session, step]) assert.doesNotMatch(all, /timeout_seconds|With wait|with wait/);
+  assert.deepEqual(wakesOf(fake), [[SUBAGENT_NOTIFICATION_TYPE, 'unit', 'followUp', true]]);
+  assert.equal(statusOf(await agent({ description: 'unit', prompt: 'ok', run_in_background: false })), 'completed');
+  const session = (await setup(t)).fake;
+  const words = (from: typeof fake) => ['Agent', 'get_subagent_result'].map(name => {
+    const tool = from.tools.get(name)!;
+    // The list of types differs: a step has no custom ones to manage.
+    return JSON.stringify([tool.description.split('Available subagent_type')[0], tool.promptGuidelines, tool.parameters]);
+  });
+  assert.deepEqual(words(fake), words(session));
+  assert.match(words(fake)[0], /in the background by default[\s\S]*end your turn/);
+  assert.doesNotMatch(words(fake).join(), /timeout_seconds|[Ww]ith wait/);
 });
 
 test('the host stops a background Agent with SIGTERM to its guard: stopped entry and a wake', async t => {

@@ -48,8 +48,7 @@ export function registerSubagents(pi: PiApi, options: Omit<SubagentsOptions, 'pi
   if (hostEnv[SUBAGENT_ENV] === '1') return undefined;
   const env = rest.env ?? hostEnv;
   const agents = createSubagents({ ...rest, pi, env });
-  const step = env.PF_STEP !== undefined;
-  const types = typeLines(dirname(agents.agentsDir), step);
+  const types = typeLines(dirname(agents.agentsDir), env.PF_STEP !== undefined);
 
   pi.registerTool({
     name: AGENT_TOOL_NAME,
@@ -58,8 +57,7 @@ export function registerSubagents(pi: PiApi, options: Omit<SubagentsOptions, 'pi
       'Launch a subagent to handle a self-contained task in a separate Pi process with a fresh context.',
       'The subagent sees only the prompt you write, so include every path, constraint and expected output it needs.',
       'It cannot ask questions; it works until done and its final message comes back to you.',
-      step ? 'The tool waits for the result. To run several agents at once, make several Agent calls in one reply.'
-        : 'It runs in the background by default: the tool returns at once, and when the agent finishes a notification with its result opens a new turn. With run_in_background: false the tool waits for the result.',
+      'It runs in the background by default: the tool returns at once, and when the agent finishes a notification with its result opens a new turn. With run_in_background: false the tool waits for the result.',
       'A session runs a limited number of subagents at once (set by the user in Polyforge); a call past the limit fails until one ends.',
       `With resume (the agent_id of an agent of this session that has ended) the same subagent continues with its whole history; the prompt is what to do next. ${RESULT_TOOL_NAME} reads an agent's status and result.`,
       `While it runs you can send it more instructions with ${STEER_TOOL_NAME}.`,
@@ -70,7 +68,7 @@ export function registerSubagents(pi: PiApi, options: Omit<SubagentsOptions, 'pi
     promptSnippet: 'Delegate self-contained tasks to a subagent with a fresh context',
     promptGuidelines: [
       'Use Agent for broad searches or independent multi-step work whose details the main conversation does not need; give it a complete prompt.',
-      ...(step ? [] : ['After dispatching background agents, go on with other work or end your turn: each one\'s notification opens a new turn with its result. Do not wait for them or poll them. Pass run_in_background: false only when this turn cannot go on without the result.']),
+      'After dispatching background agents, go on with other work or end your turn: each one\'s notification opens a new turn with its result. Do not wait for them or poll them. Pass run_in_background: false only when this turn cannot go on without the result.',
       'To follow up on an agent that has finished (more work, a correction, a question about what it did), resume it instead of starting a new one that lacks its context.',
     ],
     executionMode: 'parallel',
@@ -83,9 +81,7 @@ export function registerSubagents(pi: PiApi, options: Omit<SubagentsOptions, 'pi
           type: 'string', minLength: 1, maxLength: 64,
           description: `The profile to run: a built-in or a custom type listed above. Default: ${DEFAULT_PROFILE}.`,
         },
-        run_in_background: { type: 'boolean', description: step
-          ? 'Has no effect in a workflow step: the tool always waits for the result.'
-          : 'Default true: return at once and be notified when the agent finishes. false: hold this turn until it finishes.' },
+        run_in_background: { type: 'boolean', description: 'Default true: return at once and be notified when the agent finishes. false: hold this turn until it finishes.' },
         resume: {
           type: 'string', minLength: 1, maxLength: 128,
           description: 'The agent_id of an ended agent of this session to continue with its history; subagent_type must be omitted or the same.',
@@ -150,8 +146,7 @@ export function registerSubagents(pi: PiApi, options: Omit<SubagentsOptions, 'pi
     ].join('\n'),
     promptSnippet: 'Read the status or result of a subagent',
     promptGuidelines: [
-      step ? 'An Agent call returns its result itself; use get_subagent_result only to read that of an earlier agent again.'
-        : 'Background agents announce their result when they finish; use get_subagent_result only to look at the progress of one or read a result again, never to wait for one.',
+      'Background agents announce their result when they finish; use get_subagent_result only to look at the progress of one or read a result again, never to wait for one.',
     ],
     executionMode: 'parallel',
     parameters: {
