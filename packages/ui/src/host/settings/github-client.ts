@@ -5,8 +5,7 @@ import { hostJson } from '@polyforge/ui/kit/browser';
 
 /**
  * GitHub's device-code page, which the login's 「打开 github.com/login/device」 opens; the host's own answer names the
- * same address. Keep in step with packages/host/src/github.ts deviceUrl and the desktop's githubDeviceUrl (the page
- * bundle imports neither).
+ * same address. Keep in step with packages/host/src/github.ts deviceUrl (the page bundle does not import it).
  */
 export const githubDeviceUrl = 'https://github.com/login/device';
 

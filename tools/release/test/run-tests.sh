@@ -2022,9 +2022,10 @@ VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/packag
 VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
 # PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
-# here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
+# here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/
+# and /files/, one window for each address the host page opens (previewWindows);
 # PORTS: where else it may go is previewExit's — the host's own page to its window (showHost), a new
-# window for another site to the system browser at most once a second. verify-mac lets that one window be a
+# window for another site, the host page's own too, to the system browser at most once a second (openInBrowser). verify-mac lets that one window be a
 # BrowserWindow, locked so, and no other; and a subframe of a host page goes only to the 网页 tab's pages on the host's
 # preview origin (another origin than the page, whose window holds the app's bridges).
 VMP=$T/vmp
@@ -2059,23 +2060,28 @@ function previewExit(origin, address, how) {
   if (allowsAppNavigation(origin, address)) return "host";
   return how === "window" && isExternalWebPage(origin, address) ? "browser" : "refuse";
 }
+function oncePerSecond(open, now = Date.now) {
+  let last = -Infinity;
+  return (address) => {
+    if (now() - last < 1e3) return;
+    last = now();
+    open(address);
+  };
+}
+const openInBrowser = oncePerSecond((url) => void electron.shell.openExternal(url));
 function openPreview(origin, profile, url, showHost) {
   const window = new electron.BrowserWindow({
     width: 1200,
     height: 800,
-    title: "端口",
+    title: "网页",
     autoHideMenuBar: true,
     webPreferences: { ...isolatedPreferences, session: profile }
   });
   const contents = window.webContents;
-  let handedOut = 0;
   const leave = (next, how) => {
     const where = previewExit(origin, next, how);
     if (where === "host") showHost();
-    if (where === "browser" && Date.now() - handedOut >= 1e3) {
-      handedOut = Date.now();
-      void electron.shell.openExternal(next);
-    }
+    if (where === "browser") openInBrowser(next);
     return where;
   };
   contents.setWindowOpenHandler(({ url: next }) => {
@@ -2090,8 +2096,11 @@ function openPreview(origin, profile, url, showHost) {
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
   void window.loadURL(url);
+  return window;
 }
-    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
+    if (isPreviewPage(origin, url)) previewWindows.open(origin, url, () => openPreview(origin, contents.session, url, showHost));
+    else if (isExternalWebPage(origin, url)) openInBrowser(url);
+    return { action: "deny" };
 JS
 ok 'verify-mac.py --static：预览窗口（openPreview：主机页的会话、无 preload、只留在同源 /preview/）是唯一另一个 BrowserWindow → 0' \
   python3 -I "$LIB/smoke/verify-mac.py" --static "$VMP/out" "$VMS/package.json"
@@ -2102,7 +2111,7 @@ vmp_variant() {   # vmp_variant NAME SED: a copy of VMP's build with one edit; v
 no 'verify-mac.py --static：预览窗口带 preload → 失败' vmp_variant preload 's|webPreferences: { ...isolatedPreferences, session: profile }|webPreferences: { ...isolatedPreferences, session: profile, preload: "/x.js" }|'
 no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ → 失败' vmp_variant navigate 's|    if (leave(event.url, "navigate") !== "preview") event.preventDefault();|    leave(event.url, "navigate");|'
 no 'verify-mac.py --static：页面自己跳到别的网站也交给系统浏览器 → 失败' vmp_variant navigate-out 's|  return how === "window" \&\& isExternalWebPage(origin, address)|  return isExternalWebPage(origin, address)|'
-no 'verify-mac.py --static：交给系统浏览器不再限速 → 失败' vmp_variant unthrottled 's| \&\& Date.now() - handedOut >= 1e3||'
+no 'verify-mac.py --static：交给系统浏览器不再限速 → 失败' vmp_variant unthrottled '/if (now() - last < 1e3) return;/d'
 no 'verify-mac.py --static：isExternalWebPage 放行带账号密码的地址 → 失败' vmp_variant credentials 's/url.username || url.password || url.protocol/url.protocol/'
 no 'verify-mac.py --static：主机页的子框架任意导航（开发页挨着应用桥）→ 失败' vmp_variant subframe 's#: isWebTabFrame(origin, event.url))) event.preventDefault();#: true)) event.preventDefault();#'
 no 'verify-mac.py --static：主机页的子框架可以重定向到任意地址 → 失败' vmp_variant subframe-redirect 's#    if (event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url)) return;#    if (!event.isMainFrame || allowsAppNavigation(origin, event.url)) return;#'
@@ -2111,7 +2120,8 @@ no 'verify-mac.py --static：onHostName 不再比主机名 → 失败' vmp_varia
 no 'verify-mac.py --static：预览窗口放行任意新窗口 → 失败' vmp_variant open 's|    return { action: "deny" };|    return { action: "allow" };|'
 no 'verify-mac.py --static：isPreviewPage 不再限于主机名 → 失败' vmp_variant origin 's/return !!url \&\& onHostName(origin, url) \&\& (previewPath(url) || filesPath(url));/return !!url \&\& (previewPath(url) || filesPath(url));/'
 no 'verify-mac.py --static：/files/ 页面不再限于 /files/<工作空间>/ → 失败' vmp_variant files 's|^const filesPath = (url) => /^\\/files\\/\[^/\]+\\//.test(url.pathname)|const filesPath = (url) => /^\\//.test(url.pathname)|'
-no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);|    openPreview(origin, contents.session, url, showHost);|'
+no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) previewWindows|    previewWindows|'
+no 'verify-mac.py --static：主机页把任何地址都交给系统浏览器 → 失败' vmp_variant host-out 's|    else if (isExternalWebPage(origin, url)) openInBrowser(url);|    else openInBrowser(url);|'
 no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V

@@ -14,14 +14,13 @@ import {
   QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, LocalOpView, QuitView } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
-  githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isDevVersion, isUpdateChannel } from '@polyforge/contract';
 import type {
   ClientWorkstation, SshTarget, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { pageName, TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { isHostOpOwnerAlive, parseHostCert } from '@polyforge/host';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { appDisplayName, applicationMenu, nameApp } from './app-menu.ts';
@@ -60,7 +59,8 @@ import {
   windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
-import { allowsAppNavigation, allowsPermission, isFeedbackIssuePage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
+import { createPreviewWindows, oncePerSecond } from './preview-windows.ts';
+import { allowsAppNavigation, allowsPermission, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
   // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
@@ -103,26 +103,27 @@ function lockImageWindow(window: Electron.BrowserWindow, url: string) {
   window.webContents.on('will-attach-webview', event => event.preventDefault());
 }
 
+/** The windows of the previews host pages opened, one for each address. */
+const previewWindows = createPreviewWindows();
+/** Links off a host, from its page (网页 tabs among it) and from preview windows alike. */
+const openInBrowser = oncePerSecond(url => void shell.openExternal(url));
+
 /**
- * A host's preview (renderer preview-link.ts, PreviewDialog.tsx: a port's 新窗口 or a ⌘-click beside its 网页 tab) in
- * a window of its own: the host page's session, so its login reaches /preview/<port>/, and no preload, so
- * the dev server's page gets no bridge. It stays on that host name's /preview/ pages (its own origin's or its preview
+ * A host's preview or static page (renderer preview-link.ts, WebTab.tsx: 新窗口 or a ⌘-click beside its 网页 tab) in
+ * a window of its own: the host page's session, so its login reaches /preview/<port>/ and /files/, and no preload, so
+ * the page there gets no bridge. It stays on that host name's such pages (its own origin's or its preview
  * origin's); a new window it asks for opens the same way. Where else it may go is previewExit's (B3): the host's own page
- * brings that host's app window to the front (`showHost`), a new window for another site opens in the system browser —
- * at most one a second, so a script that opens them in a loop opens one — and anything else is refused.
+ * brings that host's app window to the front (`showHost`), a new window for another site opens in the system browser
+ * (openInBrowser), and anything else is refused.
  */
 function openPreview(origin: string, profile: Electron.Session, url: string, showHost: () => void) {
-  const window = new BrowserWindow({ width: 1200, height: 800, title: '端口', autoHideMenuBar: true,
+  const window = new BrowserWindow({ width: 1200, height: 800, title: '网页', autoHideMenuBar: true,
     webPreferences: { ...isolatedPreferences, session: profile } });
   const contents = window.webContents;
-  let handedOut = 0;
   const leave = (next: string, how: 'navigate' | 'window') => {
     const where = previewExit(origin, next, how);
     if (where === 'host') showHost();
-    if (where === 'browser' && Date.now() - handedOut >= 1_000) {
-      handedOut = Date.now();
-      void shell.openExternal(next);
-    }
+    if (where === 'browser') openInBrowser(next);
     return where;
   };
   contents.setWindowOpenHandler(({ url: next }) => {
@@ -134,7 +135,10 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
   });
   contents.on('will-redirect', event => { if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault(); });
   contents.on('will-attach-webview', event => event.preventDefault());
+  // The page's own title replaces it; a page without one changes nothing.
+  contents.on('did-navigate', (_event, address) => window.setTitle(pageName(URL.parse(address)?.pathname ?? '') ?? '网页'));
   void window.loadURL(url);
+  return window;
 }
 const supportsLocal = app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64';
 const darwinPaths = darwinHostPaths(app.getPath('home'));
@@ -652,13 +656,12 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
   };
 
   contents.setWindowOpenHandler(({ url }) => {
-    // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
-    // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 ›
-    // 手机) to the Android app's download page, 反馈 to isFeedbackIssuePage's two; nothing else leaves.
+    // An image of the page in a window of its own (imageWindow).
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
-    // A dev server's preview on this host (/preview/<port>/): the browser has no login there, so it opens in the app.
-    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
-    if (url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url) || isFeedbackIssuePage(url)) void shell.openExternal(url);
+    // A preview or static page of this host: the browser has no login there, so it opens in the app. A web page off the
+    // host, from the page itself or a 网页 tab in it, opens in the browser; anything else goes nowhere.
+    if (isPreviewPage(origin, url)) previewWindows.open(origin, url, () => openPreview(origin, contents.session, url, showHost));
+    else if (isExternalWebPage(origin, url)) openInBrowser(url);
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));
