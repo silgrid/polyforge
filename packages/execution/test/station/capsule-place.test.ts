@@ -2,7 +2,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
 import { type api } from '@polyforge/contract/host';
 import { Guard, Slots, laneClaims, revalidation, type LaneClaimOptions } from '../../src/index.ts';
@@ -51,22 +51,24 @@ test('a submitted ticket has its capsule in the workspace under its project and 
 test('a directory that holds something else keeps its name and content; the ticket takes the next free one', async t => {
   const { root, capsules, claims } = fixture(t);
   for (const [name, file, text] of [['alpha-3', 'capsule.json', '{"work_item_id":"wi_other"}'], ['alpha-3-2', 'notes.md', 'mine'],
-    // A former run whose link is gone: its claim.json would bind the next run to a claim that has ended.
-    ['alpha-4', 'capsule.json', '{"work_item_id":"wi_b"}'], ['alpha-4', 'claim.json', '{}']] as const) {
-    mkdirSync(join(capsules, name), { recursive: true });
+    // A former scene of the same ticket that no link names: its checkouts can hold work nothing else has.
+    ['alpha-4', 'capsule.json', '{"work_item_id":"wi_b"}'], ['alpha-4', 'repos/r/kept.txt', 'work'],
+    ['alpha-4-2', 'capsule.json', '{"work_']] as const) {
+    mkdirSync(dirname(join(capsules, name, file)), { recursive: true });
     writeFileSync(join(capsules, name, file), text);
   }
   for (const wi of ['wi_a', 'wi_a', 'wi_b']) await claims.submit(wi);
   assert.equal(readlinkSync(join(root, 'wi_a')), join(capsules, 'alpha-3-3'));
-  assert.equal(readlinkSync(join(root, 'wi_b')), join(capsules, 'alpha-4-2'));
+  assert.equal(readlinkSync(join(root, 'wi_b')), join(capsules, 'alpha-4-3'));
+  assert.deepEqual(readdirSync(join(capsules, 'alpha-4')).sort(), ['capsule.json', 'repos']);
   assert.deepEqual(readdirSync(join(capsules, 'alpha-3')), ['capsule.json']);
   assert.equal(identity(join(capsules, 'alpha-3')).work_item_id, 'wi_other');
   assert.equal(readFileSync(join(capsules, 'alpha-3-2/notes.md'), 'utf8'), 'mine');
-  assert.deepEqual(readdirSync(capsules).sort(), ['alpha-3', 'alpha-3-2', 'alpha-3-3', 'alpha-4', 'alpha-4-2']);
+  assert.deepEqual(readdirSync(capsules).sort(), ['alpha-3', 'alpha-3-2', 'alpha-3-3', 'alpha-4', 'alpha-4-2', 'alpha-4-3']);
 });
 
 test('a placement killed at any point goes on with the same directory', async t => {
-  for (const left of [undefined, '', '{"work_item_id":"wi_a","project":"alpha"}']) {
+  for (const left of [undefined, '{"work_item_id":"wi_a","project":"alpha"}']) {
     const { root, capsules, claims } = fixture(t), dir = join(capsules, 'alpha-3');
     mkdirSync(dir, { recursive: true });
     if (left !== undefined) writeFileSync(join(dir, 'capsule.json'), left);

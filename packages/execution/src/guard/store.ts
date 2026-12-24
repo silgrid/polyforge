@@ -11,16 +11,15 @@ export function capsuleDir(root: string, wi: string): string {
   return lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink() ? readlinkSync(entry) : entry;
 }
 
-/** Whether a ticket without an entry may take a directory of the workspace: an unused one, or the one its killed placement left. */
+/** Whether a ticket without an entry may take a directory of the workspace: a missing one, or what its killed placement left. Anything more, its own former scene included, can hold work with no other copy. */
 function free(dir: string, wi: string): boolean {
   const found = lstatSync(dir, { throwIfNoEntry: false });
   if (!found) return true;
   if (!found.isDirectory()) return false;
-  let owner: string | undefined;
-  try { owner = JSON.parse(readFileSync(join(dir, CapsuleJSON), 'utf8')).work_item_id; } catch { /* none yet, or cut off while it was written */ }
-  // A former run's claim.json would bind the next run to a claim that has ended.
-  if (owner) return owner === wi && !existsSync(join(dir, 'claim.json'));
-  return readdirSync(dir).every(name => name === CapsuleJSON);
+  const names = readdirSync(dir);
+  if (!names.length) return true;
+  if (names.length > 1 || names[0] !== CapsuleJSON) return false;
+  try { return JSON.parse(readFileSync(join(dir, CapsuleJSON), 'utf8')).work_item_id === wi; } catch { return false; }
 }
 
 /** Makes the ticket's capsule in its project's workspace and its entry under `root`, before anything is written into it; one that has a capsule keeps it. */

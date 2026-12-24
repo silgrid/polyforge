@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { ownerAnswers, type Connection } from '@polyforge/execution';
 import { formatLane } from '@polyforge/workflow';
@@ -164,4 +164,25 @@ test("an owner's answer kept before its ticket has run here makes the capsule th
     await station.services.hub('default').tools.call(user, '/run/start', { wi });
     assert.ok(existsSync(join(dir, 'ledger.jsonl')) && existsSync(join(dir, 'owner-answers.jsonl')));
   } finally { await station.close(); }
+});
+
+test('a directory an earlier engine left for the same ticket is untouched by a submit and a run, which take the next name', async t => {
+  const { index, capsules, start } = await fixture(t), old = join(capsules, 'demo-1'), wi = 'wi_first';
+  for (const [file, text] of Object.entries({ 'capsule.json': JSON.stringify({ work_item_id: wi, project: 'demo' }),
+    'repos/app/unpushed.txt': 'work', 'repos/lanes/x/.git': 'gitdir: /elsewhere', 'artifacts/plan.md': 'plan', 'lane/LANE.md': 'old', 'ledger.jsonl': '' })) {
+    mkdirSync(dirname(join(old, file)), { recursive: true });
+    writeFileSync(join(old, file), text);
+  }
+  const scene = () => readdirSync(old, { recursive: true, withFileTypes: true }).map(e => join(e.parentPath, e.name)).sort()
+    .map(path => { const s = lstatSync(path); return [path, s.ino, s.mtimeMs, s.isFile() ? readFileSync(path, 'utf8') : '']; });
+  const before = scene();
+  const station = await start();
+  try {
+    const connection = station.services.hub('default') as Connection, dir = join(capsules, 'demo-1-2');
+    assert.equal((await connection.submit(wi)).capsule_path, dir);
+    await connection.tools.call(user, '/run/start', { wi });
+    assert.equal(readlinkSync(join(index, wi)), dir);
+    assert.ok(existsSync(join(dir, 'ledger.jsonl')));
+  } finally { await station.close(); }
+  assert.deepEqual(scene(), before);
 });
