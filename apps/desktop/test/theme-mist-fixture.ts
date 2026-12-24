@@ -64,7 +64,8 @@ export async function pickTheme(page: Page, label: string) {
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   if (phone) await settingsDialog(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '外观', exact: true }).click();
   const theme = settingsDialog(page).getByRole('group', { name: /^主题/ });
-  await theme.getByText(label, { exact: true }).click();
+  // A phone's swatches cover their radios; a desktop's segments are the radios.
+  await (phone ? theme.getByText(label, { exact: true }).click() : theme.getByRole('radio', { name: label, exact: true }).check());
   await expect(theme.getByRole('radio', { name: label })).toBeChecked();
   return theme;
 }

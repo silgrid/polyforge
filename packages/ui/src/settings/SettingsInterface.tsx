@@ -12,12 +12,13 @@ import { ansiKeys, terminalTheme, terminalThemeChoices } from '@polyforge/ui/kit
 import type { TerminalThemeChoice } from '@polyforge/ui/kit/state';
 import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
 import type { Theme } from '@polyforge/ui/kit/theme';
-import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from '@polyforge/ui/kit/components';
-import { Button, choices, HelpTip, Icon, ObjectPage, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
+import { AddLine, GroupField, InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, RemoveButton, useInstant } from '@polyforge/ui/kit/components';
+import { Button, choices, HelpTip, Icon, ObjectPage, ScrollList, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import './settings-interface.css';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
 // opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
-// options are segments, font sizes and widths are sliders, a long list (fonts) a drop-down (inventory C10).
+// options are segments, the interface's font sizes sliders, a long list (fonts) a drop-down.
 
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
@@ -26,22 +27,27 @@ const SegmentedRow = ({ label, help, ...radio }: { label: string; help?: string 
 const daysProblem = (value: string) =>
   /^\d+$/.test(value) && recentDays(Number(value)) !== undefined ? undefined : `请填写 0–${maxRecentDays} 的整数天数。`;
 
+const wholeIn = ({ min, max, step = 1 }: { min: number; max: number; step?: number }) => (value: string) =>
+  /^\d+$/.test(value) && +value >= min && +value <= max && (+value - min) % step === 0 ? undefined : `请填写 ${min}–${max} 的整${step === 10 ? '十' : ''}数。`;
+
 /** The sidebar's session filter, each value saved in place (see ../session-filter.ts). */
 function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: SettingsViewProps['onChangeSessionFilter'] }) {
+  const rules = filter.hideRules;
   return <>
-    <SettingRow label="隐藏规则" help="每行一个关键词（Shift+Enter 换行），命中名称或首条消息的会话不在侧栏显示。">
-      <InlineField label="隐藏规则" layout="bare" multiline mono value={filter.hideRules.join('\n')} placeholder="例如 Execute the pinned skill entry"
-        onSave={onChange && (value => onChange({ hideRules: hideRules(value.split('\n')) }))} />
+    <SettingRow className="pf-recent-days" label="只显示最近几天">
+      <InlineField label="只显示最近几天" layout="bare" value={filter.recentDays ? String(filter.recentDays) : ''} placeholder="不限" inputMode="numeric"
+        validate={value => value ? daysProblem(value) : undefined} onSave={onChange && (value => onChange({ recentDays: Number(value) }))} />
     </SettingRow>
-    <SettingRow label="显示已过滤的会话" help="仍列出被隐藏规则命中的会话。">
-      <InlineSwitch label="显示已过滤的会话" layout="bare" checked={filter.showFiltered}
+    <SettingRow label="显示已隐藏的会话">
+      <InlineSwitch label="显示已隐藏的会话" layout="bare" checked={filter.showFiltered}
         onChange={onChange && (showFiltered => onChange({ showFiltered }))} />
     </SettingRow>
-    <SettingRow className="pf-recent-days" label="只显示最近 N 天" help="按最近活动算，0 为不限；已打开的会话总会显示。">
-      <InlineField label="只显示最近 N 天" layout="bare" value={String(filter.recentDays)} inputMode="numeric" validate={daysProblem}
-        onSave={onChange && (value => onChange({ recentDays: Number(value) }))} />
-      <span className="pf-set-value">天</span>
-    </SettingRow>
+    {rules.length > 0 && <ScrollList>{rules.map(rule => <SettingRow key={rule} label={`隐藏含「${rule}」的会话`}>
+      {onChange && <RemoveButton label={`删除规则 ${rule}`} onClick={() => void onChange({ hideRules: rules.filter(item => item !== rule) })} />}
+    </SettingRow>)}</ScrollList>}
+    {onChange && <AddLine label="添加隐藏规则" values={{ word: '' }} onSave={({ word }) => onChange({ hideRules: hideRules([...rules, word]) })}>
+      <GroupField name="word" label="关键词" layout="bare" placeholder="关键词" validate={word => !word.trim() ? '填关键词' : hideRules([...rules, word]).length > rules.length ? undefined : '已有这条规则，或规则已满'} />
+    </AddLine>}
   </>;
 }
 const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '平铺']]);
@@ -93,26 +99,29 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
   const highDpi = useHighDpi();
   const phone = usePhone();
   return <ObjectPage title="外观">
-    <SettingsSection title="主题">
+    {phone && <SettingsSection title="主题">
       <SettingBlock><ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} /></SettingBlock>
-    </SettingsSection>
-    <SettingsSection title="字号">
+    </SettingsSection>}
+    <SettingsSection title={phone ? '字号' : '主题与字号'} className="pf-set-untitled">
+      {!phone && <SegmentedRow label="主题" value={prefs?.theme} options={choices(themeChoices)}
+        onChange={save && (theme => save({ theme: theme as ThemeChoice }))} />}
       {/* One value for each kind of screen: the one this window is on shows, and the slider follows it to another. */}
-      <SettingRow label="界面字号" help={`侧栏、设置等界面文字；当前为${highDpi ? '高清屏' : '普通屏'}，两类屏幕分别记住。`}>
+      <SettingRow label="界面字号" help={phone && `侧栏、设置等界面文字；当前为${highDpi ? '高清屏' : '普通屏'}，两类屏幕分别记住。`}>
         <InlineRange layout="bare" key={uiFontSizeKey(highDpi)} label="界面字号" {...range(uiFontSizeKey(highDpi))} />
       </SettingRow>
       <SettingRow label="对话字号"><InlineRange layout="bare" label="对话字号" {...range('chatFontSize')} /></SettingRow>
     </SettingsSection>
-    <SettingsSection title="布局">
+    <SettingsSection title="布局" className="pf-set-untitled">
       {/* A phone's session is the screen's width, and it has no split panes. */}
       {!phone && <>
         <SegmentedRow label="会话宽度" value={prefs?.chatContentWidth} options={widths}
           onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
-        <SettingRow label="窗格最小宽度" help="桌面分屏放不下时可左右滚动。">
-          <InlineRange layout="bare" label="窗格最小宽度" {...range('paneMinWidth')} />
+        <SettingRow label="窗格最小宽度">
+          <InlineField label="窗格最小宽度" layout="bare" value={prefs?.paneMinWidth ?? ''} inputMode="numeric" validate={wholeIn(rangePreferences.paneMinWidth)}
+            onSave={when('paneMinWidth', (value: string) => save!({ paneMinWidth: value as SettingsPreferences['paneMinWidth'] }))} />
         </SettingRow>
       </>}
-      <SettingRow label="紧凑列表" help={phone ? '抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。' : '缩小侧栏的行高，一屏显示更多。'}>
+      <SettingRow label="紧凑列表" help={phone && '抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。'}>
         <InlineSwitch label="紧凑列表" layout="bare" checked={prefs?.compact ?? false}
           onChange={when('compact', (compact: boolean) => save!({ compact }))} />
       </SettingRow>
@@ -120,16 +129,16 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
   </ObjectPage>;
 }
 
-/** 入门's steps, in order: what each is, where it goes, and its button. */
+/** 入门's steps, in order: what each is and its button. */
 const onboardingSteps = [
-  { id: 'workstation', title: '连接主机', hint: '在本机或远程主机运行 Agent，凭据留在所选主机。', action: '添加或切换主机' },
-  { id: 'connection', title: '连接账号或 API', hint: '为 Pi 或 Claude Code 准备一个可用的连接。', action: '管理连接' },
-  { id: 'session', title: '打开第一个会话', hint: '选择项目、Agent 和模型，检查能否开始对话。', action: '新建会话' },
-] as const satisfies readonly { id: SettingsOnboardingStep; title: string; hint: string; action: string }[];
+  { id: 'workstation', title: '连接主机', action: '添加或切换主机' },
+  { id: 'connection', title: '连接账号或 API', action: '管理连接' },
+  { id: 'session', title: '打开第一个会话', action: '新建会话' },
+] as const satisfies readonly { id: SettingsOnboardingStep; title: string; action: string }[];
 
 /**
- * 入门 (inventory S2): the three steps to a first session (then 初始化车道 on a connected host, LanesStep), each a row with its state and its way there. The first two
- * go to their page in 设置; the last closes 设置 and starts a session. A step App knows is done says 已完成.
+ * 入门: the steps to a first session not done yet, each a row with its way there; none left, no section. The first two
+ * go to their page in 设置; the last closes 设置 and starts a session, once a host is connected.
  */
 function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: Navigate }) {
   const { onboarding: done, onNewSession } = props;
@@ -137,16 +146,11 @@ function Onboarding({ props, navigate }: { props: SettingsViewProps; navigate: N
     workstation: () => navigate('workstation'), connection: () => navigate('models', { section: 'auth' }),
     session: onNewSession && (() => void onNewSession()),
   };
-  return <SettingsSection title="入门">
-    {onboardingSteps.map(({ id, title, hint, action }, index) => {
-      const disabledReason = go[id] || done?.workstation ? undefined : '连接主机后才能新建会话。';
-      return <SettingRow key={id}
-        label={<>{index + 1}. {title}{done?.[id] && <> <StatusBadge label="已完成" tone="green" /></>}</>}
-        help={hint}>
-        {disabledReason && <span className="pf-set-value">{disabledReason}</span>}
-        <Button size="small" icon={<Icon name="arrow" />} disabled={!go[id]} onClick={go[id]}>{action}</Button>
-      </SettingRow>;
-    })}
+  const left = onboardingSteps.filter(step => !done?.[step.id]);
+  return left.length > 0 && <SettingsSection title="入门">
+    {left.map(({ id, title, action }) => <SettingRow key={id} label={title}>
+      <Button size="small" icon={<Icon name="arrow" />} disabled={!go[id]} onClick={go[id]}>{action}</Button>
+    </SettingRow>)}
   </SettingsSection>;
 }
 
@@ -156,10 +160,9 @@ export function PreferencesPage({ props, navigate, updateChannel }: {
   const { prefs, save, when } = usePreferences(props);
   return <ObjectPage title="使用偏好">
     <SettingsSection title="对话">
-      {/* The desktop's: a phone always breaks the line on Enter and sends with the button (owner 2026-12-05). */}
-      <SegmentedRow label="发送快捷键" help="手机上回车总是换行，用发送按钮发送。" value={prefs?.chatSendKey} options={shortcuts}
+      <SegmentedRow label="发送" value={prefs?.chatSendKey} options={shortcuts}
         onChange={when('chatSendKey', (value: string) => save!({ chatSendKey: value as SettingsPreferences['chatSendKey'] }))} />
-      <SettingRow label="显示思考过程" help="在回复上方显示模型的思考摘要；关闭后只显示「思考中」。">
+      <SettingRow label="显示思考过程">
         <InlineSwitch label="显示思考过程" layout="bare" checked={prefs?.chatShowThinking ?? true}
           onChange={when('chatShowThinking', (chatShowThinking: boolean) => save!({ chatShowThinking }))} />
       </SettingRow>
@@ -205,6 +208,17 @@ function TerminalThemeOptions({ value, page, onChange, id }: {
     {instant.error && <p className="pf-settings-error pf-inline-error" role="alert">{instant.error}</p>}
   </fieldset>;
 }
+
+/** How a terminal looks with the values above: its colours, font, size and cursor. */
+function TerminalPreview({ prefs, page }: { prefs: SettingsPreferences; page: Theme }) {
+  const { colors } = terminalTheme(prefs.terminalTheme ?? 'default', page);
+  const font = prefs.terminalFont ?? 'system';
+  return <pre className="pf-terminal-preview" aria-hidden="true" style={{ background: colors.background, color: colors.foreground,
+    fontFamily: font === 'custom' ? prefs.terminalFontCustom : terminalFonts[font][1], fontSize: prefs.terminalFontSize }}>
+    <span style={{ color: colors.green }}>~/app</span> $ ls{'\n'}<span style={{ color: colors.blue }}>src/</span>  README.md{'\n'}<span style={{ color: colors.green }}>~/app</span> $ <i
+      data-cursor={prefs.terminalCursorStyle} data-blink={prefs.terminalCursorBlink || undefined} style={{ color: colors.cursor }} />
+  </pre>;
+}
 const fonts = [...Object.entries(terminalFonts).map(([value, [label]]) => ({ value, label })), { value: 'custom', label: '自定义' }];
 
 /**
@@ -216,18 +230,22 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;
   const page = useResolvedTheme(prefs?.theme ?? 'system');
   const themeId = useId();
+  const phone = usePhone();
+  const history = <SettingRow label="历史行数" help={phone && `每个终端保留 ${scrollbackRange.min}–${scrollbackRange.max} 行`}>
+    <InlineField label="历史行数" layout="bare" value={String(prefs?.terminalScrollback ?? '')} inputMode="numeric" validate={scrollbackProblem}
+      onSave={write && (value => write({ terminalScrollback: Number(value) }))} />
+  </SettingRow>;
+  const cursor = <>
+    <SegmentedRow label={phone ? '光标样式' : '光标'} value={prefs?.terminalCursorStyle} options={cursorStyles}
+      onChange={write && (value => write({ terminalCursorStyle: value as SettingsPreferences['terminalCursorStyle'] }))} />
+    <SettingRow label="光标闪烁">
+      <InlineSwitch label="光标闪烁" layout="bare" checked={prefs?.terminalCursorBlink ?? false}
+        onChange={write && (terminalCursorBlink => write({ terminalCursorBlink }))} />
+    </SettingRow>
+  </>;
   return <ObjectPage title="终端">
-    <SettingsSection title="终端面板">
-      <SettingRow label="历史行数" help={`每个终端保留 ${scrollbackRange.min}–${scrollbackRange.max} 行`}>
-        <InlineField label="历史行数" layout="bare" value={String(prefs?.terminalScrollback ?? '')} inputMode="numeric" validate={scrollbackProblem}
-          onSave={write && (value => write({ terminalScrollback: Number(value) }))} />
-      </SettingRow>
-      <SegmentedRow label="光标样式" value={prefs?.terminalCursorStyle} options={cursorStyles}
-        onChange={write && (value => write({ terminalCursorStyle: value as SettingsPreferences['terminalCursorStyle'] }))} />
-      <SettingRow label="光标闪烁">
-        <InlineSwitch label="光标闪烁" layout="bare" checked={prefs?.terminalCursorBlink ?? false}
-          onChange={write && (terminalCursorBlink => write({ terminalCursorBlink }))} />
-      </SettingRow>
+    <SettingsSection title="终端面板" className="pf-set-untitled">
+      {phone && <>{history}{cursor}</>}
       <SettingRow label="字体">
         <InlineSelect label="字体" layout="bare" value={prefs?.terminalFont} options={fonts}
           onChange={write && (value => write({ terminalFont: value as TerminalFont }))} />
@@ -238,13 +256,20 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
           onSave={write && (value => write({ terminalFontCustom: value }))} />
       </SettingRow>}
       <SettingRow label="字号">
-        <InlineRange layout="bare" label="字号" {...terminalFontSizes} step={1} reset={defaultPreferences.terminalFontSize} value={prefs?.terminalFontSize}
+        {phone ? <InlineRange layout="bare" label="字号" {...terminalFontSizes} step={1} reset={defaultPreferences.terminalFontSize} value={prefs?.terminalFontSize}
           onChange={write && (value => write({ terminalFontSize: value }))} />
+          : <InlineField label="字号" layout="bare" value={String(prefs?.terminalFontSize ?? '')} inputMode="numeric" validate={wholeIn(terminalFontSizes)}
+            onSave={write && (value => write({ terminalFontSize: Number(value) }))} />}
       </SettingRow>
-      <SettingBlock className="pf-terminal-themes-block">
+      {phone ? <SettingBlock className="pf-terminal-themes-block">
         <div className="pf-set-row-label"><span>主题</span><HelpTip controlId={themeId}>跟随界面：浅色、雾青界面用 GitHub Light，深色界面用默认。</HelpTip></div>
         <TerminalThemeOptions id={themeId} value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
-      </SettingBlock>
+      </SettingBlock> : <>
+        {cursor}{history}
+        <SettingRow label="主题"><InlineSelect label="主题" layout="bare" value={prefs?.terminalTheme} options={choices(terminalThemeChoices)}
+          onChange={write && (value => write({ terminalTheme: value as TerminalThemeChoice }))} /></SettingRow>
+      </>}
     </SettingsSection>
+    {!phone && prefs && <TerminalPreview prefs={prefs} page={page} />}
   </ObjectPage>;
 }

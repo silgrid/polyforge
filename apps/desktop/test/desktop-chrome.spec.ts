@@ -328,7 +328,7 @@ test('the theme follows the system until Settings picks light or dark, and follo
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings.getByRole('radio', { name: '跟随系统' })).toBeChecked();
-  await settings.getByText('深色', { exact: true }).click();
+  await settings.getByRole('radio', { name: '深色', exact: true }).check();
   await expect(html).toHaveAttribute('data-theme', 'dark');
   await expect(settings).toHaveAttribute('data-theme', 'dark');
   await page.emulateMedia({ colorScheme: 'light' });
@@ -336,7 +336,7 @@ test('the theme follows the system until Settings picks light or dark, and follo
   await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.theme).toBe('dark');
   expect(await themeSources(page)).toEqual(['system', 'dark']);
 
-  await settings.getByText('跟随系统', { exact: true }).click();
+  await settings.getByRole('radio', { name: '跟随系统', exact: true }).check();
   await expect(html).toHaveAttribute('data-theme', 'light');
   await expect(settings).toHaveAttribute('data-theme', 'light');
   await page.emulateMedia({ colorScheme: 'dark' });
