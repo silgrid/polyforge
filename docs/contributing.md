@@ -228,7 +228,8 @@ command heavy. Each such command, not the whole session, occupies a slot.
   `tools/gate/gate.sh` directly when the host creates mount and network
   namespaces, otherwise in a temporary container copied from the current
   container's image and mounts, and passes arguments and the exit code
-  through. `gate.sh` runs the groups of `tools/gate/groups.tsv`, including
+  through; run by hand, it then files a draft ticket for each flaky test.
+  `gate.sh` runs the groups of `tools/gate/groups.tsv`, including
   the Go unit packages (`G0.go-units`, whose inner `go list` carries its own
   `GOWORK=off`), the acceptance harness (`G2.e2e`, which needs the root
   `npm ci` and runs `test/e2e-parallel.sh`; `E2E_SKIP` and `E2E_RUN` apply
@@ -310,7 +311,12 @@ command heavy. Each such command, not the whole session, occupies a slot.
   scenarios). A red scenario blocks release unless the owner explicitly
   authorizes it in their own words. Groups that allow reuse take
   earlier green results on the same inputs and toolchain; package units
-  include their transitive architecture dependencies. It writes one record per commit and signs a
+  include their transitive architecture dependencies. A red browser,
+  service, unit or acceptance test is rerun alone 20 times in the same run:
+  if it passes every time, its item is recorded as `flaky` and an ordinary
+  gate passes; a `--release` gate, and the check of a release's result,
+  refuse it. More than five red tests in one item, or a log that does not
+  account for every test, are red without a rerun. It writes one record per commit and signs a
   result of it with the release signing key; `tools/gate/post.sh` puts
   that result on the pushed commit (a commit comment and the `pf-gate`
   status). `tools/gate/README.md` has the groups, the record and the
