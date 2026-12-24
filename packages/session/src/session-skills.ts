@@ -12,7 +12,7 @@ export type SkillLink = {
   /** `~/.claude/skills/polyforge` (Claude Code) or `~/.pi/agent/skills/polyforge` (Pi's default agent directory). */
   target: string;
   /**
-   * linked: created, or moved here from another Bundle release or a target that no longer exists; current: already this
+   * linked: created, or moved here from another Bundle release or a missing target; current: already this
    * one; kept: the operator's own entry (a directory, a file or a link that resolves elsewhere), left untouched;
    * failed: not written.
    */
