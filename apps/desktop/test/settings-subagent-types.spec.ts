@@ -93,6 +93,8 @@ test('custom types: list with where the files live, invalid files with their err
   await expect(typesSection(page).getByRole('tooltip')).toHaveText(`两个 Harness 共用，文件在 ${dir}`);
   await page.keyboard.press('Escape');
   await expect(types(page).getByText('内置', { exact: true })).toHaveCount(2);
+  // Beside a long description the badge keeps its one line.
+  for (const badge of await types(page).getByText('内置', { exact: true }).all()) expect((await badge.boundingBox())!.height).toBeLessThan(24);
   const broken = typeRow(page, 'broken');
   await expect(broken.getByText('无效', { exact: true })).toBeVisible();
   await expect(broken).toContainText('子代理不能再派子代理');

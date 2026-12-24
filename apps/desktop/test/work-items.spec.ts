@@ -1635,6 +1635,21 @@ test('点到别的工作空间的工单：工单页切到那个工作空间并�
   await expect(page.locator('.work-notice')).toHaveCount(0);
 });
 
+test('点到列表里还没读到的旧工单：列表自己往下读到那一行，高亮并滚到眼前', async ({ page }) => {
+  await mock(page, { more: 120, team: { aboutWi: 'polyforge#890', text: '请看 polyforge#890。' } });
+  await page.goto(url + '?app=1');
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '团队消息', exact: true }).click();
+  const team = page.getByRole('complementary', { name: '团队消息', exact: true });
+  await team.getByRole('button', { name: '周遥', exact: true }).click();
+  await team.locator('.team-messages-actions').getByRole('button', { name: 'polyforge#890', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { name: /批量工单 890/ })).toBeVisible();
+  const row = list(page).getByRole('button', { name: /批量工单 890/ });
+  await expect(row).toHaveAttribute('aria-pressed', 'true');
+  await expect(row).toBeInViewport();
+  const [box, pane] = [(await row.boundingBox())!, (await list(page).boundingBox())!];
+  expect(Math.abs(box.y + box.height / 2 - pane.y - pane.height / 2)).toBeLessThan(box.height);
+});
+
 test('其他项目或不在此主机的工单链接给出提示，映射项目的链接照常选中', async ({ page }) => {
   await mock(page, { team: { aboutWi: 'other#7', text: '请看 wi_zz9 和 polyforge#286。' } });
   await page.goto(url + '?app=1');

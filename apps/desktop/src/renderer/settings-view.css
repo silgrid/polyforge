@@ -222,7 +222,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings-tile { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 6px; background: var(--blue-bg); color: var(--blue); }
 .pf-settings-tile[data-tone='neutral'] { background: var(--hover); color: var(--dim); }
-.pf-settings-badge { display: inline-block; border-radius: 5px; padding: 2px 7px; color: var(--muted); background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.pf-settings-badge { display: inline-block; flex: none; white-space: nowrap; border-radius: 5px; padding: 2px 7px; color: var(--muted); background: var(--sub); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .pf-settings-badge[data-tone='blue'] { color: var(--blue); background: var(--blue-bg); }
 .pf-settings-badge[data-tone='green'] { color: var(--green); background: var(--green-bg); }
 .pf-settings-badge[data-tone='amber'] { color: var(--amber); background: var(--amber-bg); }

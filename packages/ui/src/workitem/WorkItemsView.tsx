@@ -529,6 +529,11 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   const inScope = (row: WorkRow) => (range.option ? [range.option] : range.options).some(({ profile, project }) =>
     profile === row.profile && (project === undefined || project === row.project));
   const selection = visible.find(row => row.id === selected) ?? (linked && linked.id === selected && inScope(linked) ? linked : undefined);
+  const listed = visible.some(row => row.id === selection?.id);
+  // A link's work item further down the list: the list reads on to its row, unless the filter leaves it out.
+  const reaching = linked !== undefined && selection?.id === linked.id && !task && !rows.some(row => row.id === linked.id) &&
+    (every || filter.includes(statusLabel(rowStatus(linked, task))));
+  useEffect(() => { if (reaching && paged.end === 'more') paged.more(); }, [reaching, paged.end, paged.more]);
   const detailRef = useRef<HTMLElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const listPane = useRef<HTMLElement>(null);
@@ -539,18 +544,22 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   useLayoutEffect(() => { if (listPane.current) listPane.current.scrollTop = 0; }, [path]);
   useLayoutEffect(() => {
     if (detailRef.current) detailRef.current.scrollTop = 0;
-    if (selection) {
-      // A link's work item may lie further down the list: its row comes into view beside the detail.
-      const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button[data-id]') ?? []).find(button => button.dataset.id === selection.id);
-      if (row?.checkVisibility()) row.scrollIntoView({ block: 'nearest' });
-      detailRef.current?.querySelector('h2')?.focus();
-    }
+    if (selection) detailRef.current?.querySelector('h2')?.focus();
     else if (returnFocus.current) {
       const row = Array.from(listRef.current?.querySelectorAll('button') ?? []).find(button => button.dataset.id === returnFocus.current);
       row?.focus();
       returnFocus.current = undefined;
     }
   }, [selection?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A link's work item may lie further down the list: its row comes to the list's middle beside the detail once it is read.
+  useLayoutEffect(() => {
+    if (!listed) return;
+    const row = Array.from(listRef.current?.querySelectorAll<HTMLElement>('button[data-id]') ?? []).find(button => button.dataset.id === selection?.id);
+    const pane = listPane.current?.getBoundingClientRect();
+    if (!row?.checkVisibility() || !pane) return;
+    const { top, bottom } = row.getBoundingClientRect();
+    if (top < Math.max(pane.top, 0) || bottom > Math.min(pane.bottom, window.innerHeight)) row.scrollIntoView({ block: 'center' });
+  }, [selection?.id, listed]); // eslint-disable-line react-hooks/exhaustive-deps
   const request = referenced ?? focus;
   const handled = () => { if (referenced) setReferenced(undefined); else onFocused(); };
   useEffect(() => {
