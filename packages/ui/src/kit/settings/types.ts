@@ -9,8 +9,8 @@ import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelP
 import type { SettingsChoice } from './inline.tsx';
 
 /**
- * A 设置 page: a row of the navigation (nav.tsx). `users` is AIHub › 用户, listed only for an AIHub admin; an opening
- * at it otherwise lands on AIHub › 连接.
+ * A 设置 page: a row of the navigation (nav.tsx). `users` is the 用户 tab of an AIHub whose key is an admin's; without one,
+ * an opening at it lands on the first AIHub.
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
@@ -29,7 +29,8 @@ export type SettingsFocus = 'key' | 'pair' | 'name' | 'enabled';
  * Where on its page 设置 opens (openSettings' second argument). Each is a selection the page starts on: `host` one of the
  * Mac app's hosts (on 此主机: the shown one, or another whose own page then shows there), `cell` an AIHub (连接, 项目), `project` one of its projects (项目, with `cell`), `workspace` a
  * workspace (工作空间), `harness` a Harness (Harness, its 子代理 tab too). `focus` puts the caret in that field of the selection;
- * `section` scrolls to the Section of that id (ui.tsx Section `id`; 'image' is 此主机's image row).
+ * `section` shows the tab holding the section of that id (ui.tsx PageTab) and scrolls to it; 'add' on 连接 is the form
+ * adding an AIHub.
  */
 export type SettingsTarget = {
   host?: string;
