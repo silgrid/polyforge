@@ -618,3 +618,25 @@ test('dev.31 an AIHub before the live view: running\'s step and model columns re
   await tab(page, '模型与 harness').click();
   await expect(dash(page).getByRole('region', { name: '现在在跑' })).toContainText('此 AIHub 版本不提供实时数据');
 });
+
+// Owner 2026-12-24: the title was squeezed to one character a line. It keeps a readable width with and without a detail
+// beside the list, no title takes over three lines, and nothing is cut off at the list's right.
+test('执行: a work item\'s title stays readable beside the other columns and beside a detail', async ({ page }, info) => {
+  await openDashboard(page);
+  await tab(page, '执行').click();
+  const titles = list(page).locator('tbody .dash-title');
+  const card = dash(page).locator('.dash-table-card');
+  const readable = async (width: number, what: string) => {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(listRows(page)).toHaveCount(25);
+    for (const title of (await titles.all()).slice(0, 8)) expect(await lines(title), `${what} at ${width}`).toBeLessThanOrEqual(3);
+    expect(await card.evaluate(element => element.scrollWidth - element.clientWidth), `${what} at ${width}`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath(`aihub-active-${width}-${what.replaceAll(' ', '-')}.png`) });
+  };
+  for (const width of [1920, 1440, 1280]) await readable(width, 'the list');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await listRows(page).first().getByRole('button').first().click();
+  await expect(dash(page).getByRole('region', { name: '工单详情' })).toBeVisible();
+  // 1280 has no room for both: there the detail takes the list's place.
+  for (const width of [1920, 1440]) await readable(width, 'beside the detail');
+});

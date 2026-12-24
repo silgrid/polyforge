@@ -187,7 +187,6 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
       {running && answer?.capped && <p className="dash-foot">只读了前 200 张运行中的工单。</p>}
     </div>
     {selected ? <ItemDetail key={selected.id} phone={phone} profile={profile} row={selected} now={now} project={projectOf(selected.project)}
-      onBack={() => onSelect(undefined)} onOpenWorkItem={onOpenWorkItem} />
-      : !phone && <p className="dash-detail-empty">点一张工单查看只读详情。</p>}
+      onBack={() => onSelect(undefined)} onOpenWorkItem={onOpenWorkItem} /> : null}
   </div>;
 }
