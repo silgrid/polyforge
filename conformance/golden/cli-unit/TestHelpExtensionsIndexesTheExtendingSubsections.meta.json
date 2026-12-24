@@ -1,7 +1,7 @@
 {
-  "commit": "b8e86150a3650f3fe40c5cd82892915b1647645f",
-  "describe": "v0.3.0-rc.5-472-gb8e86150a",
-  "pf_under_test": "extending index 10 subsections",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpExtensionsIndexesTheExtendingSubsections",
-  "recorded_at": "2026-12-20T11:40:28.031Z"
+  "commit": "d355c3aecd1b4250dfad60e46b1c5f2fc09a6cdb",
+  "describe": "v0.3.0-dev.20261223.3-4-gd355c3aec",
+  "pf_under_test": "this tree's pf: one lane set per host (custom_workflows_dir), pf workflows without --cwd and --workspace",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --drop <file> --only TestFileCreateAcceptanceCarrierAdvisory,TestFileCreateAcceptanceCarrierJSONOutputUnchanged,TestPF27QueueAnalysisMarkFollowsTheLaneAcceptance,TestPF27SubmitAnalysisCheck,TestQueueListsWorkItemsOnMissingLanes,TestW17AcceptanceCarrierAdvisoryOnTheNamedCell,TestW18MsgContactsReadTheRoutedCellsMapping,TestW18QueueEmptyMappingNamesTheRoutedFile,TestW18QueueMergesTheRoutedCellsMapping,TestW18SubmitAcceptanceCheckReadsTheRoutedMapping,TestW18ValidateJudgesTheRoutedCellsLaneSet,TestW18WorkflowsListsTheRoutedCellsMapping,TestW286ShowAnUnreadableLaneFile,TestW286ShowFileKindsAreOneLevel,TestW286ValidateJudgesADraftMirrorAsAUserLane,TestW286WorkflowsShowBuiltinMirrorAndRefusals,TestW286WorkflowsShowUserLane,TestW291CwdReadsAnswerTheUnion,TestW433ValidateJudgesTheWorkspaceLaneSet,TestW433ValidateRefusesANonLaneUnderTheUserLaneRoot,TestW460SubmitAcceptanceCheck,TestW516FileCreateCarrierHintFollowsTheLaneAcceptance,TestW516QueueFollowsTheLaneAcceptance,TestW516ShippedLanesAcceptance,TestW516SubmitFollowsTheLaneAcceptance,TestW72FileCreateSkipsAnalysisWhenExempt,TestWorkflowValidateJudgesLanes,TestWorkflowsReadDegradesOneBrokenBundle,TestWorkflowsReadListsLaneFacts,TestWorkflowsReadDaemonUnreachable,TestHelpExtensionsIndexesTheExtendingSubsections,TestWorkflowsUsageGlobalJSONBeforeVerb",
+  "recorded_at": "2026-12-24T02:26:37.034Z"
 }
