@@ -155,7 +155,10 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   assert.deepEqual([seed.builtin, seed.readonly], [true, true]);
   const copy = await lanes.openCopy({ kind: 'new', name: 'demo', summary: 'demo lane' });
   assert.match(copy.id, /^wf_[0-9a-f]{16}$/);
-  assert.ok((await lanes.readCopy(copy.id)).errors.length > 0);
+  // A copy with no steps yet reads without errors, and is not saved.
+  assert.deepEqual((await lanes.readCopy(copy.id)).errors, []);
+  const unfinished = await request('POST', `/api/lanes/copies/${copy.id}/save`, {}, cookie);
+  assert.deepEqual([unfinished.status, unfinished.body.code, unfinished.body.error], [422, 'lane-invalid', 'LANE.md 格式错误：steps']);
   let written = await lanes.writeCopy(copy.id, { ifHash: copy.hash, path: 'LANE.md', content: files['LANE.md']! });
   written = await lanes.writeCopy(copy.id, { ifHash: written.hash, path: 'do.md', content: files['do.md']! });
   const staleCopy = await request('PUT', `/api/lanes/copies/${copy.id}`, { ifHash: copy.hash, path: 'do.md', content: 'stale' }, cookie);
