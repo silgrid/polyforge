@@ -46,6 +46,8 @@ test('健康检查 follows 此主机 in 主机\'s list; only 需要处理 and �
   await nav(page).getByRole('button', { name: '健康检查', exact: true }).click();
   await expect(settings(page).locator('.pf-settings-head h2')).toHaveText('健康检查');
   await expect(settings(page).locator('.pf-settings-head small')).toHaveText('设置 › 主机');
+  // The head's button holds its words.
+  expect(await settings(page).locator('.pf-settings-head-actions button').evaluateAll(all => all.every(button => button.scrollWidth <= button.clientWidth))).toBe(true);
   health.splice(0, 1, { run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 3000, doctor: report,
     skills: [{ skill: 'output-format', place: '~/.pi/agent/skills', outcome: 'kept' }] } });
   await headAction(page, '开始检查').click();
