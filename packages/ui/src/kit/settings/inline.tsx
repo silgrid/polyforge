@@ -164,6 +164,8 @@ export type InlineGroupProps<V extends Values> = {
   /** A new item (InlineAdd): it can always be saved, and Esc, × or leaving it calls onCancel. */
   adding?: boolean;
   onCancel?: (left: boolean) => void;
+  /** The focus leaving it keeps the draft: a form with a 取消 of its own. */
+  keepOnLeave?: boolean;
   autoFocus?: boolean;
   /** Shown beside × while there is a change; defaults to 「Enter 保存」. */
   hint?: string;
@@ -179,7 +181,7 @@ export type InlineGroupProps<V extends Values> = {
  * reading useInlineGroup(). Enter in any field (not a button) saves the group; Esc or × reverts it; focus leaving the group
  * cancels.
  */
-export function InlineGroup<V extends Values>({ label, values, onSave, validate, adding = false, onCancel, autoFocus, hint,
+export function InlineGroup<V extends Values>({ label, values, onSave, validate, adding = false, onCancel, keepOnLeave, autoFocus, hint,
   layout = 'stack', className, children, single }: InlineGroupProps<V>) {
   const [draft, setDraft] = useState<V>();
   // What a save sent shows until the saved values change, so a reply that lands a moment later does not flicker.
@@ -260,6 +262,7 @@ export function InlineGroup<V extends Values>({ label, values, onSave, validate,
   }
 
   function leave(event: FocusEvent<HTMLDivElement>) {
+    if (keepOnLeave) return;
     const target = event.currentTarget;
     if (event.relatedTarget instanceof Node && target.contains(event.relatedTarget)) return;
     // Switching windows keeps the focused element (document.activeElement): only focus moving elsewhere in the page cancels.

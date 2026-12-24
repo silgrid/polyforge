@@ -468,7 +468,7 @@ export function SettingsModels({ props, active, harness: initial, place, claudeP
           {sessionDefaultsRead?.error && <SettingBlock>
             <ErrorDetail className="pf-settings-error" detail={sessionDefaultsRead.error}>无法读取会话默认值。</ErrorDetail>
           </SettingBlock>}
-          {defaults ? <HarnessDefaults values={defaults}
+          {defaults ? <HarnessDefaults key={harness} values={defaults}
             disabled={disabled || Boolean(sessionDefaultsRead?.loading || sessionDefaultsRead?.error)}
             onChange={onChangeHarnessDefault && (async change => {
               await onChangeHarnessDefault(change);
@@ -836,8 +836,6 @@ function ModelMetadata({ model, configured, onSave }: {
 function ModelValues({ model, configured, disabled, onSave }: {
   model: SettingsModel; configured: SettingsModel; disabled: boolean; onSave: (metadata: SettingsModelMetadata) => Promise<void>;
 }) {
-  // A level is written with the connection's version, which the one before it changes: one at a time.
-  const [saving, setSaving] = useState(false);
   const number = (field: MetadataNumber, label: string, placeholder = '未知') => <InlineField layout="bare" label={label} placeholder={placeholder}
     value={configured[field]?.toString() ?? ''} inputMode="decimal" validate={numberCheck(field)}
     onSave={disabled ? undefined : value => onSave({ [field]: value === '' ? null : Number(value) })} />;
@@ -846,12 +844,9 @@ function ModelValues({ model, configured, disabled, onSave }: {
     <SettingRow label="上下文长度">{number('contextTokens', '上下文长度', model.contextTokens && `Pi 当前 ${model.contextTokens.toLocaleString('zh-CN')}` || undefined)}</SettingRow>
     <SettingRow label="图片"><InlineRadio layout="bare" label="图片" options={imageOptions} disabled={disabled}
       value={configured.imageInput === undefined ? '' : String(configured.imageInput)} onChange={value => onSave({ imageInput: value ? value === 'true' : null })} /></SettingRow>
-    <SettingRow label="思考档位" help="先确认网关支持思考参数。"><InlineChecks className="pf-levels" label="思考档位" values={levels} disabled={disabled || saving}
+    <SettingRow label="思考档位" help="先确认网关支持思考参数。"><InlineChecks className="pf-levels" label="思考档位" values={levels} disabled={disabled}
       options={[{ value: 'default', label: '默认' }, ...piEffortOrder.map(value => ({ value, label: effortLabel(value) }))]}
-      onChange={async next => {
-        setSaving(true);
-        try { await onSave({ efforts: next.includes('default') && levels[0] !== 'default' ? null : next.filter(level => level !== 'default') }); } finally { setSaving(false); }
-      }} /></SettingRow>
+      onChange={next => onSave({ efforts: next.includes('default') && levels[0] !== 'default' ? null : next.filter(level => level !== 'default') })} /></SettingRow>
     <SettingRow label="价格（美元／百万 tokens）"><span className="pf-set-value">输入</span>{number('inputPrice', '输入价格')}
       <span className="pf-set-value">输出</span>{number('outputPrice', '输出价格')}</SettingRow>
   </>;

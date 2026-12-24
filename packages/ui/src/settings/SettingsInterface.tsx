@@ -13,7 +13,7 @@ import type { TerminalThemeChoice } from '@polyforge/ui/kit/state';
 import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
 import type { Theme } from '@polyforge/ui/kit/theme';
 import { AddRow, GroupField, InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, RemoveButton, useInstant } from '@polyforge/ui/kit/components';
-import { Button, choices, HelpTip, Icon, ObjectPage, ScrollList, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { Button, choices, HelpTip, Icon, ObjectPage, ScrollList, SettingBlock, SettingRow, SettingsSection, useSettingsAction } from '@polyforge/ui/kit/components';
 import './settings-interface.css';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
@@ -33,6 +33,7 @@ const wholeIn = ({ min, max, step = 1 }: { min: number; max: number; step?: numb
 /** The sidebar's session filter, each value saved in place (see ../session-filter.ts). */
 function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter; onChange?: SettingsViewProps['onChangeSessionFilter'] }) {
   const rules = filter.hideRules;
+  const removing = useSettingsAction();
   return <>
     <SettingRow className="pf-recent-days" label="只显示最近几天">
       <InlineField label="只显示最近几天" layout="bare" value={filter.recentDays ? String(filter.recentDays) : ''} placeholder="不限" inputMode="numeric"
@@ -43,8 +44,10 @@ function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter
         onChange={onChange && (showFiltered => onChange({ showFiltered }))} />
     </SettingRow>
     {rules.length > 0 && <ScrollList>{rules.map(rule => <SettingRow key={rule} label={`隐藏含「${rule}」的会话`}>
-      {onChange && <RemoveButton label={`删除规则 ${rule}`} onClick={() => void onChange({ hideRules: rules.filter(item => item !== rule) })} />}
+      {onChange && <RemoveButton label={`删除规则 ${rule}`} disabled={removing.pending}
+        onClick={() => void removing.run(async () => { await onChange({ hideRules: rules.filter(item => item !== rule) }); })} />}
     </SettingRow>)}</ScrollList>}
+    {removing.error && <SettingBlock><p className="pf-settings-error" role="alert">{removing.error}</p></SettingBlock>}
     {onChange && <AddRow label="添加隐藏规则" values={{ word: '' }} onSave={({ word }) => onChange({ hideRules: hideRules([...rules, word]) })}>
       <GroupField name="word" label="关键词" layout="bare" placeholder="关键词" validate={word => !word.trim() ? '填关键词' : hideRules([...rules, word]).length > rules.length ? undefined : '已有这条规则，或规则已满'} />
     </AddRow>}

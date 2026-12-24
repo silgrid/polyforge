@@ -216,6 +216,28 @@ test('the type editor and the delete confirmation close on 取消 or Esc while t
   await expect(typeRow(page, 'critic')).toBeVisible();
 });
 
+test('a type being edited stays open as another is opened; one not changed gives way', async ({ page }) => {
+  const items = ['critic', 'reviewer', 'scribe'].map(name => itemOf({ name, description: name, prompt: 'x', model: 'inherit', piTools: ['read'] }));
+  await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(items) }));
+  await openHarness(page);
+  const toggle = (name: string) => typeRow(page, name).getByRole('button', { name: new RegExp(`^${name}`) }).click();
+  const prompt = (name: string) => typeRow(page, name).getByLabel('系统提示词');
+  await toggle('critic');
+  await toggle('reviewer');
+  await expect(prompt('critic')).toHaveCount(0);
+  await prompt('reviewer').fill('Half a prompt');
+  await toggle('scribe');
+  await expect(prompt('scribe')).toBeVisible();
+  await expect(prompt('reviewer')).toHaveValue('Half a prompt');
+  // Its own name does not drop it either; 取消 does.
+  await toggle('reviewer');
+  await expect(prompt('reviewer')).toHaveValue('Half a prompt');
+  await typeRow(page, 'reviewer').getByRole('button', { name: '取消', exact: true }).click();
+  await expect(prompt('reviewer')).toHaveCount(0);
+  await toggle('reviewer');
+  await expect(prompt('reviewer')).toHaveValue('x');
+});
+
 test('read only (outdated host): types are listed without create, edit or delete', async ({ page }) => {
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(
     [itemOf({ name: 'scribe', description: 'Writes', piTools: ['read'], model: 'parent', prompt: 'x' })],

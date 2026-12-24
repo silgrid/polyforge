@@ -37,6 +37,11 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
   const [revision, setRevision] = useState(0);
   const epoch = useRef(0);
   const connectionScope = useRef<AbortController>(undefined);
+  /** What the last write answered. */
+  const written = useRef<EditableConnection[]>([]);
+  const turn = useRef<Promise<void>>(Promise.resolve());
+  /** The versions this page's own changes replaced, each with the one after it. */
+  const replaced = useRef(new Map<string, string>());
   useEffect(() => {
     const controller = new AbortController();
     connectionScope.current = controller;
@@ -48,7 +53,9 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     const signal = AbortSignal.any([controller.signal, connectionScope.current.signal]);
     const before = epoch.current;
     readConnections(signal).then(rows => {
-      if (!signal.aborted && before === epoch.current) setLoad({ scope, rows });
+      if (signal.aborted || before !== epoch.current) return;
+      for (const row of rows) replaced.current.delete(row.version);
+      setLoad({ scope, rows });
     }, failure => {
       if (!signal.aborted && before === epoch.current) setLoad(previous => ({
         scope, rows: previous?.scope === scope ? previous.rows : undefined,
@@ -64,7 +71,24 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     const before = ++epoch.current;
     const rows = await readConnections(signal, input);
     if (signal.aborted) throw new Error('当前主机已切换。');
+    written.current = rows;
     if (before === epoch.current) setLoad({ scope, rows });
+  }
+  /** A model's change goes out after the page's one before it, on the version that one left: only someone else's change refuses it. */
+  function inTurn(input: ConnectionRef, action: string) {
+    const signal = connectionScope.current?.signal;
+    const write = turn.current.then(async () => {
+      if (signal?.aborted) throw new Error('当前主机已切换。');
+      let { version } = input;
+      while (replaced.current.has(version)) version = replaced.current.get(version)!;
+      await update({ ...input, version, action });
+      const now = written.current.find(row => row.id === input.id)?.version;
+      if (!now || now === version) return;
+      replaced.current.delete(now);
+      replaced.current.set(version, now);
+    });
+    turn.current = write.catch(() => undefined);
+    return write;
   }
   const canEdit = Boolean(scope && active && current?.rows && !current.error);
   const onAddConnection: SettingsViewProps['onAddConnection'] = canEdit ? (draft: ConnectionDraft) => update({ ...draft, action: 'add' }) : undefined;
@@ -79,9 +103,9 @@ export function useWorkstationConnections(scope: string | undefined, active: boo
     return probeModels(signal, input);
   } : undefined;
   const onSetModelMetadata: SettingsViewProps['onSetModelMetadata'] = canEdit ? input =>
-    update({ ...input, action: 'set-model-metadata' }) : undefined;
+    inTurn(input, 'set-model-metadata') : undefined;
   const onSetModelEnabled: SettingsViewProps['onSetModelEnabled'] = canEdit ? input =>
-    update({ ...input, action: 'set-model-enabled' }) : undefined;
+    inTurn(input, 'set-model-enabled') : undefined;
   // The key travels once in the request body. Errors never include it.
   const onSetProviderKey: SettingsViewProps['onSetProviderKey'] = canEdit ? input => update({ ...input, action: 'set-provider-key' }) : undefined;
   return { rows: current?.rows, error: current?.error, onAddConnection, onEditConnection, onRemoveConnection, onTestConnection, onSetModels, onProbeModels,

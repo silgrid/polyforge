@@ -121,6 +121,13 @@ test('「＋」 on AIHub and 工作空间 opens their add forms; Esc goes back t
   await expect(page.getByRole('dialog')).toHaveCount(1);
 });
 
+test('a host that reports no advanced settings says so on 高级', async ({ page }) => {
+  await open(page);
+  await pickSettings(page, '主机', '此主机');
+  await settingsTab(page, '高级').click();
+  await expect(settingsPage(page).getByText('主机没有报告高级设置。', { exact: true })).toBeVisible();
+});
+
 test('the menu works from the keyboard: a closed group\'s objects are no stop, and the row used keeps the focus', async ({ page }) => {
   await open(page);
   const focused = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent);

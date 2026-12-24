@@ -80,6 +80,7 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   await expect(env.locator('.pf-set-row').first()).toBeVisible();
   await expect(env.locator('[data-env]')).toHaveCount(3);
   await expect(env.getByRole('button', { name: /^说明：/ })).toHaveCount(0);
+  await expect(settingsPage(page).getByText('对新会话生效，运行中的会话要重开。', { exact: true })).toBeVisible();
   // The gateway's pair: named, owned by 授权状态, neither shown nor deletable here.
   const token = env.locator('[data-env="ANTHROPIC_AUTH_TOKEN"]');
   await expect(token).toContainText('由「授权状态」的网关管理');
