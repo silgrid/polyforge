@@ -83,24 +83,16 @@ test('Pi\'s 子代理 section: 启用子代理, 子代理数量 within its bound
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理']);
   await expect(section(page).locator('.pf-settings-scope-tag')).toHaveCount(0);
   expect(gets).toBe(1);
-  const enabled = section(page).getByRole('switch', { name: /启用子代理/ });
-  const limit = section(page).getByRole('textbox', { name: '子代理数量', exact: true });
-  const model = section(page).getByRole('combobox', { name: '子代理模型', exact: true });
+  const enabled = section(page).getByRole('switch', { name: '启用', exact: true });
+  const limit = section(page).getByRole('textbox', { name: '同时跑几个', exact: true });
+  const model = section(page).getByRole('combobox', { name: '模型', exact: true });
   await expect(enabled).toBeChecked();
   await expect(limit).toHaveValue('20');
   await expect(model).toHaveValue('parent');
-  // Ordinary explanations sit behind 「?」 and open on demand; the effective model stays visible.
+  // The labels say it all: no help, and what the model resolves to only where the choice does not say it.
   await expect(section(page).locator('.pf-set-row')).toHaveCount(3);
-  await expect(section(page)).toContainText('子代理用父会话当前的模型和思考档位。');
-  await section(page).getByRole('button', { name: '说明：每个会话同时运行的上限，1–32，默认 20；每个约 110 MB。', exact: true }).click();
-  const limitTip = section(page).getByRole('tooltip');
-  await expect(limitTip).toHaveText('每个会话同时运行的上限，1–32，默认 20；每个约 110 MB。');
-  expect((await limit.getAttribute('aria-describedby'))?.split(' ')).toContain((await limitTip.getAttribute('id'))!);
-  await page.keyboard.press('Escape');
-  await section(page).getByRole('button', { name: '说明：关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。', exact: true }).click();
-  await expect(section(page).getByRole('tooltip')).toHaveText('关闭后新会话没有 Agent 工具，运行中的会话不再派新子代理。');
-  expect((await enabled.getAttribute('aria-describedby'))?.split(' ')).toContain((await section(page).getByRole('tooltip').getAttribute('id'))!);
-  await page.keyboard.press('Escape');
+  await expect(section(page).getByRole('button', { name: /^说明/ })).toHaveCount(0);
+  await expect(section(page).locator('[data-effective]')).toHaveCount(0);
 
   // 子代理数量: outside 1–32 or not a whole number says why and sends nothing; a valid one is saved.
   for (const value of ['0', '33', '2.5', 'abc']) {
@@ -159,21 +151,15 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   });
   await openHarness(page, 'Claude Code');
   const claudeSection = section(page);
-  const enabled = claudeSection.getByRole('switch', { name: /启用子代理/ });
-  const limit = claudeSection.getByRole('textbox', { name: '子代理数量', exact: true });
-  const model = claudeSection.getByRole('combobox', { name: '子代理模型', exact: true });
+  const enabled = claudeSection.getByRole('switch', { name: '启用', exact: true });
+  const limit = claudeSection.getByRole('textbox', { name: '同时跑几个', exact: true });
+  const model = claudeSection.getByRole('combobox', { name: '模型', exact: true });
   await expect(enabled).toBeChecked();
   await expect(limit).toHaveValue('');
   await expect(limit).toHaveAttribute('placeholder', '默认（20）');
   await expect(model).toHaveValue('native');
-  await expect(claudeSection).toContainText('按 Claude 规则：调用指定 > 类型定义 > 父会话。');
-  // The limit help carries the limit, nesting and future-session rules behind 「?」.
-  const limitHelp = claudeSection.getByRole('button', { name: /^说明：每个会话同时运行的上限，1–32；留空用默认 20。/ });
-  await expect(claudeSection.getByRole('tooltip')).toHaveCount(0);
-  await limitHelp.click();
-  await expect(claudeSection.getByRole('tooltip')).toContainText('子代理不能再派子代理');
-  await expect(claudeSection.getByRole('tooltip')).toContainText('留空用默认 20');
-  await page.keyboard.press('Escape');
+  await expect(claudeSection.locator('[data-effective]')).toHaveCount(0);
+  await expect(claudeSection.getByRole('button', { name: /^说明/ })).toHaveCount(0);
 
   for (const value of ['0', '33', 'x']) {
     await limit.fill(value);
@@ -233,7 +219,7 @@ test('the page says it is reading, and a failed read says why under 「详情」
   await expect(section(page).getByRole('alert')).toContainText('主机暂时无法读取子代理设置。');
   fail = false;
   await section(page).getByRole('button', { name: '重试', exact: true }).click();
-  await expect(section(page).getByRole('switch', { name: /启用子代理/ })).toBeChecked();
+  await expect(section(page).getByRole('switch', { name: '启用', exact: true })).toBeChecked();
   await expect(section(page).getByRole('alert')).toHaveCount(0);
 });
 
@@ -243,8 +229,8 @@ test('an outdated app or image: the host\'s reason shows and the settings are re
   await openHarness(page);
   // The reason shows once, atop the tab.
   await expect(section(page).getByRole('note')).toHaveText('当前主机版本不支持修改子代理设置，请先升级主机。');
-  await expect(section(page).getByRole('switch', { name: /启用子代理/ })).toBeDisabled();
-  await expect(section(page).getByRole('combobox', { name: '子代理模型', exact: true })).toBeDisabled();
+  await expect(section(page).getByRole('switch', { name: '启用', exact: true })).toBeDisabled();
+  await expect(section(page).getByRole('combobox', { name: '模型', exact: true })).toBeDisabled();
   await section(page).screenshot({ path: test.info().outputPath('pi-readonly.png') });
 });
 
@@ -255,11 +241,11 @@ test('openSettings(\'models\', { harness, section: \'subagents\' }) shows that H
     return route.fulfill({ json: snapshot({ enabled: true, limit: 12, model: 'parent' }, { enabled: false, limit: 4, model: 'parent' }) });
   });
   await openHarness(page);
-  await expect(section(page).getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('12');
+  await expect(section(page).getByRole('textbox', { name: '同时跑几个', exact: true })).toHaveValue('12');
   await pickSettings(page, 'Harness', 'Claude Code');
   await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(section(page).getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('4');
-  await expect(section(page).getByRole('switch', { name: /启用子代理/ })).not.toBeChecked();
+  await expect(section(page).getByRole('textbox', { name: '同时跑几个', exact: true })).toHaveValue('4');
+  await expect(section(page).getByRole('switch', { name: '启用', exact: true })).not.toBeChecked();
   expect(gets).toBe(1);
   // No first-level row of its own.
   await expect(settings(page).getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '子代理', exact: true })).toHaveCount(0);

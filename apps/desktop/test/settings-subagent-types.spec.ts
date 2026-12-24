@@ -12,7 +12,10 @@ const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: '子代理', exact: true });
 const typesSection = (page: Page) => detail(page).getByRole('region', { name: '可用类型', exact: true });
 const types = (page: Page) => typesSection(page).getByTestId('subagent-types');
-const editor = (page: Page) => page.getByRole('dialog', { name: /自定义类型|编辑类型/ });
+const editor = (page: Page) => types(page).getByRole('form', { name: /新建类型|编辑类型/ });
+const typeRow = (page: Page, name: string) => types(page).getByRole('group', { name, exact: true });
+/** The types' names, top to bottom. */
+const listed = (page: Page) => types(page).locator('.pf-fold-name').evaluateAll(names => names.map(name => name.firstChild?.textContent));
 
 const dir = '/home/station/.pi/agent/polyforge/agents';
 type Item = { file: string; name: string; valid: boolean; errors: string[]; fields: Record<string, unknown>; harnesses?: Record<string, unknown> };
@@ -85,29 +88,25 @@ test('custom types: list with where the files live, invalid files with their err
   await expect(types(page)).toBeVisible();
   // The types Pi can use are a section of its 子代理 tab, after its settings; a custom type is one file both share.
   await expect(detail(page).getByRole('heading', { level: 3 })).toHaveText(['子代理', '可用类型']);
-  // The shared-type and file-location rules sit behind 「?」.
-  const typesHelp = typesSection(page).getByRole('button', { name: /^说明：两个 Harness 共用这些类型/ });
-  await typesHelp.click();
-  const tip = typesSection(page).getByRole('tooltip');
-  await expect(tip).toContainText('两个 Harness 共用这些类型，对新启动的子代理生效。');
-  await expect(tip).toContainText(dir);
+  // That both Harnesses share them, and where they are, sits behind 「?」.
+  await typesSection(page).getByRole('button', { name: /^说明：两个 Harness 共用/ }).click();
+  await expect(typesSection(page).getByRole('tooltip')).toHaveText(`两个 Harness 共用，文件在 ${dir}`);
   await page.keyboard.press('Escape');
-  await expect(types(page).locator('[data-builtin]')).toHaveCount(2);
-  const broken = types(page).locator('[data-type="broken"]');
-  await expect(broken).toHaveAttribute('data-valid', 'false');
-  await expect(broken.getByRole('alert', { name: 'broken 的问题' })).toContainText('子代理不能再派子代理');
-  await expect(broken).toContainText('broken.md');
-  await expect(broken).not.toContainText(dir);
+  await expect(types(page).getByText('内置', { exact: true })).toHaveCount(2);
+  const broken = typeRow(page, 'broken');
+  await expect(broken.getByText('无效', { exact: true })).toBeVisible();
+  await expect(broken).toContainText('子代理不能再派子代理');
 
-  // 「＋ 新建类型」 at the list's end, under the last type.
+  // 「新建类型」 at the list's end, under the last type.
   const create = types(page).getByRole('button', { name: '新建类型', exact: true });
-  const lastType = await types(page).locator('.pf-subagent-type').last().boundingBox();
-  expect((await create.boundingBox())!.y).toBeGreaterThan(lastType!.y + lastType!.height);
-  await expect(create).toHaveClass(/pf-inline-add-button/);
+  const list = (await types(page).locator('.pf-set-scroll').boundingBox())!;
+  expect((await create.boundingBox())!.y).toBeGreaterThanOrEqual(list.y + list.height);
 
-  // Create: the host's per-field errors show next to the fields; the dialog stays open with what was typed.
+  // Create: the host's per-field errors show next to the fields; the form stays open with what was typed.
   await create.click();
   await expect(editor(page)).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  await expect(editor(page).getByLabel('名称')).toBeFocused();
   await editor(page).getByLabel('名称').fill('explore');
   await editor(page).getByLabel('说明').fill('Reviews changes');
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
@@ -130,12 +129,12 @@ test('custom types: list with where the files live, invalid files with their err
     name: 'reviewer', description: 'Reviews changes', prompt: 'You review code.', model: 'default',
     piTools: ['read', 'grep', 'ls'], claudeTools: ['Read', 'Grep'],
   } });
-  const reviewer = types(page).locator('[data-type="reviewer"]');
-  await expect(reviewer).toContainText('Pi · 主机默认回退链 → fixture/swift');
-  await expect(reviewer).toContainText('Claude Code · 主机默认回退链 → fixture/swift');
+  const reviewer = typeRow(page, 'reviewer');
+  await expect(reviewer).toContainText('Reviews changes');
 
-  // Edit: the fields come back; turning Claude off and renaming sends `previous`.
-  await reviewer.getByRole('button', { name: '编辑', exact: true }).click();
+  // Edit, under its row: the fields come back; turning Claude off and renaming sends `previous`.
+  await reviewer.getByRole('button', { name: /^reviewer/ }).click();
+  await expect(reviewer.getByRole('form', { name: '编辑类型 reviewer', exact: true })).toBeVisible();
   await expect(editor(page).getByLabel('名称')).toHaveValue('reviewer');
   await expect(editor(page).getByLabel('Claude Code 工具')).toHaveValue('Read, Grep');
   await editor(page).getByLabel('给 Claude Code 用').uncheck();
@@ -144,8 +143,8 @@ test('custom types: list with where the files live, invalid files with their err
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor(page)).toHaveCount(0);
   expect(posts.at(-1)).toMatchObject({ action: 'save', previous: 'reviewer', type: { name: 'critic', claudeTools: null, piThinking: 'high' } });
-  await expect(types(page).locator('[data-type="critic"]')).toContainText('Pi · 主机默认回退链');
-  await expect(types(page).locator('[data-type="reviewer"]')).toHaveCount(0);
+  await expect(typeRow(page, 'critic')).toBeVisible();
+  await expect(reviewer).toHaveCount(0);
 
   // Delete asks first.
   await broken.getByRole('button', { name: '删除类型 broken', exact: true }).click();
@@ -154,11 +153,11 @@ test('custom types: list with where the files live, invalid files with their err
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm).toHaveCount(0);
   expect(posts.at(-1)).toEqual({ action: 'delete', name: 'broken' });
-  await expect(types(page).locator('[data-type="broken"]')).toHaveCount(0);
+  await expect(broken).toHaveCount(0);
   await typesSection(page).screenshot({ path: test.info().outputPath('types.png') });
 });
 
-test('the type editor and the delete confirmation close on ×, 取消 or Esc while they save: the save finishes behind them and a toast says how it ended', async ({ page }) => {
+test('the type editor and the delete confirmation close on 取消 or Esc while they save: the save finishes behind them and a toast says how it ended', async ({ page }) => {
   const items: Item[] = [itemOf({ name: 'critic', description: 'Critiques', prompt: 'You critique.', model: 'inherit', piTools: ['read'] })];
   const gates = [Promise.withResolvers<void>(), Promise.withResolvers<void>(), Promise.withResolvers<void>()];
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(items) }));
@@ -175,7 +174,7 @@ test('the type editor and the delete confirmation close on ×, 取消 or Esc whi
   await openHarness(page);
   const toast = page.locator('.desktop-toast');
 
-  // A new type being saved goes on after ×: listed, and a toast says it was saved.
+  // A new type being saved goes on after Esc (the settings stay open): listed, and a toast says it was saved.
   await types(page).getByRole('button', { name: '新建类型', exact: true }).click();
   await editor(page).getByLabel('名称').fill('reviewer');
   await editor(page).getByLabel('说明').fill('Reviews changes');
@@ -184,15 +183,16 @@ test('the type editor and the delete confirmation close on ×, 取消 or Esc whi
   await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
   await expect(editor(page).getByRole('button', { name: '取消' })).toBeEnabled();
   await page.screenshot({ path: test.info().outputPath('type-editor-pending.png') });
-  await editor(page).getByRole('button', { name: '关闭', exact: true }).click();
+  await editor(page).getByLabel('名称').press('Escape');
+  await expect(settings(page)).toBeVisible();
   await expect(editor(page)).toHaveCount(0);
   gates[0].resolve();
   await expect(toast).toHaveText('类型 reviewer 已保存');
-  await expect(types(page).locator('[data-type="reviewer"]')).toBeVisible();
+  await expect(typeRow(page, 'reviewer')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('type-editor-closed.png') });
 
   // An edit the host refuses, closed with 取消 meanwhile: the reason comes as a toast.
-  await types(page).locator('[data-type="critic"]').getByRole('button', { name: '编辑', exact: true }).click();
+  await typeRow(page, 'critic').getByRole('button', { name: /^critic/ }).click();
   await editor(page).getByLabel('名称').fill('critic2');
   await editor(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(editor(page).getByRole('button', { name: '保存', exact: true })).toBeDisabled();
@@ -203,7 +203,7 @@ test('the type editor and the delete confirmation close on ×, 取消 or Esc whi
   await expect(editor(page)).toHaveCount(0);
 
   // A delete the host refuses, closed with Esc meanwhile: a toast, and the confirmation does not come back.
-  await types(page).locator('[data-type="critic"]').getByRole('button', { name: '删除类型 critic', exact: true }).click();
+  await typeRow(page, 'critic').getByRole('button', { name: '删除类型 critic', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '删除类型 critic？' });
   await confirm.getByRole('button', { name: '删除', exact: true }).click();
   await expect(confirm.getByRole('button', { name: '删除', exact: true })).toBeDisabled();
@@ -213,7 +213,7 @@ test('the type editor and the delete confirmation close on ×, 取消 or Esc whi
   gates[2].resolve();
   await expect(page.getByRole('alert').filter({ hasText: '删除类型 critic 出错' })).toHaveText('删除类型 critic 出错：类型 critic 正被一个运行中的子代理使用。');
   await expect(confirm).toHaveCount(0);
-  await expect(types(page).locator('[data-type="critic"]')).toBeVisible();
+  await expect(typeRow(page, 'critic')).toBeVisible();
 });
 
 test('read only (outdated host): types are listed without create, edit or delete', async ({ page }) => {
@@ -221,15 +221,15 @@ test('read only (outdated host): types are listed without create, edit or delete
     [itemOf({ name: 'scribe', description: 'Writes', piTools: ['read'], model: 'parent', prompt: 'x' })],
     '当前主机版本不支持修改子代理设置，请先升级主机。') }));
   await openHarness(page);
-  await expect(types(page).locator('[data-type="scribe"]')).toContainText('Pi · 父会话的模型');
+  await expect(typeRow(page, 'scribe')).toContainText('Writes');
   await expect(types(page).getByRole('button', { name: '新建类型' })).toHaveCount(0);
-  await expect(types(page).getByRole('button', { name: '编辑' })).toHaveCount(0);
+  await expect(types(page).getByRole('button')).toHaveCount(0);
 });
 
 test('a host from before SA3 sends no types: the 子代理 section shows without the types section', async ({ page }) => {
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: { ...snapshot([]), types: undefined } }));
   await openHarness(page);
-  await expect(section(page).getByRole('combobox', { name: '子代理模型', exact: true })).toBeVisible();
+  await expect(section(page).getByRole('combobox', { name: '模型', exact: true })).toBeVisible();
   await expect(typesSection(page)).toHaveCount(0);
 });
 
@@ -241,13 +241,11 @@ test('each Harness lists the types it can use: Pi its built-in ones and those wi
     { file: `${dir}/broken.md`, name: 'broken', valid: false, errors: ['description 不能为空。'], fields: { name: 'broken' } },
   ];
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: snapshot(items) }));
-  const listed = () => types(page).locator('.pf-subagent-type').evaluateAll(cards =>
-    cards.map(card => card.querySelector('.pf-subagent-type-name')?.textContent));
   await openHarness(page);
-  await expect.poll(listed).toEqual(['general-purpose', 'explore', 'pi-only', 'both', 'broken']);
+  await expect.poll(() => listed(page)).toEqual(['general-purpose', 'explore', 'pi-only', 'both', 'broken']);
   await pickSettings(page, 'Harness', 'Claude Code');
   await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect.poll(listed).toEqual(['both', 'claude-only', 'broken']);
+  await expect.poll(() => listed(page)).toEqual(['both', 'claude-only', 'broken']);
   await types(page).getByRole('button', { name: '新建类型', exact: true }).click();
   await expect(editor(page).getByLabel('给 Claude Code 用')).toBeChecked();
   await expect(editor(page).getByLabel('给 Pi 用')).not.toBeChecked();
