@@ -1,7 +1,7 @@
 {
-  "commit": "64abcfc04475557b4412adce706bad91751946ad",
-  "describe": "v0.3.0-dev.20261221.3-395-g64abcfc04",
-  "pf_under_test": "polyforge#637: shipped lanes with done",
+  "commit": "4b82e715694351b112b7bca1cc46737bbd97364f",
+  "describe": "v0.3.0-dev.20261224.3-15-g4b82e7156",
+  "pf_under_test": "polyforge#666: the integrate full gate files flaky tests",
   "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-23T19:03:15.241Z"
+  "recorded_at": "2026-12-24T15:22:16.495Z"
 }
