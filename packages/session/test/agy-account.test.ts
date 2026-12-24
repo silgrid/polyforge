@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { later } from '../../../test/fixtures/teardown.ts';
 import { AgyAccount } from '../src/agy-account.ts';
 
 const link = 'https://antigravity.google/oauth/authorize?response_type=code&client_id=fixture&redirect_uri=https%3A%2F%2Fantigravity.google%2Fcallback&state=fixture-state&code_challenge=fixture';
@@ -31,7 +32,7 @@ async function fixture(t: TestContext, mode = '') {
   };
   const previous = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
   Object.assign(process.env, env);
-  t.after(async () => {
+  later(t, async () => {
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
@@ -58,7 +59,7 @@ const accountFor = (binary: string | undefined, ownerActive: (owner: string) => 
 test('status uses the login exit code, projects no output, and keeps the shared HOME clean of station secrets', async t => {
   const fx = await fixture(t);
   const account = accountFor(fx.binary);
-  t.after(() => account.close());
+  later(t, () => account.close());
   assert.deepEqual(await account.status(), { available: true, loggedIn: false });
   await writeFile(join(fx.root, 'state'), 'signed-in\n');
   assert.deepEqual(await account.status(), { available: true, loggedIn: true });
@@ -76,18 +77,18 @@ test('status uses the login exit code, projects no output, and keeps the shared 
   }
   assert.equal(await readFile(fx.tokenFile, 'utf8'), `{"token":"${secret}"}\n`);
   const missing = accountFor(undefined);
-  t.after(() => missing.close());
+  later(t, () => missing.close());
   assert.deepEqual(await missing.status(), { available: false, loggedIn: null, reason: '主机未找到可用的 Antigravity。' });
 });
 
 test('login shows only the official URL, accepts one private code, refreshes status and logs out', async t => {
   const fx = await fixture(t);
   const account = accountFor(fx.binary, owner => owner === 'owner');
-  t.after(() => account.close());
+  later(t, () => account.close());
   const logged: string[] = [];
   const saved = [console.log, console.error, console.warn];
   console.log = console.error = console.warn = (...parts: unknown[]) => { logged.push(parts.map(String).join(' ')); };
-  t.after(() => { [console.log, console.error, console.warn] = saved; });
+  later(t, () => { [console.log, console.error, console.warn] = saved; });
   assert.equal((await account.status()).loggedIn, false);
   await assert.rejects(() => account.action('owner', { action: 'start', argv: ['--help'] }), /不支持的字段/);
   const first = await account.action('owner', { action: 'start' });
@@ -125,7 +126,7 @@ test('login shows only the official URL, accepts one private code, refreshes sta
 test('chunked login output waits for the complete official URL without exposing a truncated link', async t => {
   const fx = await fixture(t, 'split-url');
   const account = accountFor(fx.binary, owner => owner === 'owner');
-  t.after(() => account.close());
+  later(t, () => account.close());
   const started = await account.action('owner', { action: 'start' });
   const prompted = await waitFor(async () => account.get('owner', started.id), current => String(current.output).includes(link));
   assert.equal(prompted.output, `请打开 Antigravity 官方链接，把授权码粘贴到这里。\n${link}\n`);
@@ -137,7 +138,7 @@ test('chunked login output waits for the complete official URL without exposing 
 test('logout rejects a concurrent login, clears the finished login id and keeps status fresh', { timeout: 15_000 }, async t => {
   const fx = await fixture(t);
   const account = accountFor(fx.binary, () => true);
-  t.after(() => account.close());
+  later(t, () => account.close());
   await writeFile(join(fx.root, 'state'), 'signed-in\n');
   const done = await account.action('owner', { action: 'start' });
   await waitFor(async () => account.get('owner', done.id), current => String(current.output).includes(link));
@@ -159,7 +160,7 @@ test('logout rejects a concurrent login, clears the finished login id and keeps 
 test('logout invalidates an in-flight status so it cannot return the previous signed-in state', async t => {
   const fx = await fixture(t);
   const account = accountFor(fx.binary);
-  t.after(() => account.close());
+  later(t, () => account.close());
   await writeFile(join(fx.root, 'state'), 'signed-in\n');
   fx.mode('status-stale');
   const pending = account.status();
@@ -194,7 +195,7 @@ test('cancel, owner, shutdown, deadline, output limit and startup failure settle
   const fx = await fixture(t);
   let active = true;
   const account = accountFor(fx.binary, () => active);
-  t.after(() => account.close());
+  later(t, () => account.close());
   const started = await account.action('owner', { action: 'start' });
   await waitFor(async () => account.get('owner', started.id), current => String(current.output).includes(link));
   const cancelledPid = await fx.pid();
@@ -221,7 +222,7 @@ test('cancel, owner, shutdown, deadline, output limit and startup failure settle
   await gone(closedPid);
 
   const short = accountFor(fx.binary, () => true, 500);
-  t.after(() => short.close());
+  later(t, () => short.close());
   const timed = await short.action('owner', { action: 'start' });
   await waitFor(async () => short.get('owner', timed.id), current => String(current.output).includes(link));
   const timeoutPid = await fx.pid();
@@ -232,13 +233,13 @@ test('cancel, owner, shutdown, deadline, output limit and startup failure settle
 
   fx.mode('flood');
   const floodAccount = accountFor(fx.binary);
-  t.after(() => floodAccount.close());
+  later(t, () => floodAccount.close());
   const flood = await floodAccount.action('owner', { action: 'start' });
   const limited = await waitFor(async () => floodAccount.get('owner', flood.id), current => current.state === 'failed');
   assert.equal(limited.output, 'Antigravity 登录输出超出上限。');
 
   const missing = accountFor(join(fx.root, 'absent'));
-  t.after(() => missing.close());
+  later(t, () => missing.close());
   const failedStart = await missing.action('owner', { action: 'start' });
   const missingState = await waitFor(async () => missing.get('owner', failedStart.id), current => current.state === 'failed');
   assert.equal(missingState.output, '无法启动 Antigravity 登录。');
@@ -246,7 +247,7 @@ test('cancel, owner, shutdown, deadline, output limit and startup failure settle
 
   fx.mode('startup-fail');
   const exits = accountFor(fx.binary);
-  t.after(() => exits.close());
+  later(t, () => exits.close());
   const exitStart = await exits.action('owner', { action: 'start' });
   const exitState = await waitFor(async () => exits.get('owner', exitStart.id), current => current.state === 'failed');
   assert.equal(exitState.output, 'Antigravity 登录失败。');

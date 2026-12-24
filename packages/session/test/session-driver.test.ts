@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import { PfError } from '@polyforge/kernel';
 import { createClaudeAdapter, createPiAdapter, sessions, type SessionOptions, type Sessions } from '@polyforge/session/service';
+import { later } from '../../../test/fixtures/teardown.ts';
 
 const principal = { kind: 'butler' };
 const select = () => join(import.meta.dirname, 'fixtures/session-script.mjs');
@@ -16,10 +17,10 @@ function fixture(t: TestContext) {
   const home = process.env.HOME;
   process.env.HOME = cwd;
   process.env.SESSION_TEST_ONLY = 'inherited';
-  t.after(() => {
+  later(t, () => {
     delete process.env.SESSION_TEST_ONLY;
     process.env.HOME = home;
-    rmSync(cwd, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true, maxRetries: 5 });
   });
   const events: string[] = [];
   const options: SessionOptions = {
@@ -206,7 +207,7 @@ test('the step deadline counts time before delivery for silence but not for a li
   options.limits = { silenceWindowMs: 2000, toolWindowMs: 2000, stepTimeoutMs: 0 };
   const service = sessions(options);
   const { id } = await service.start(principal, { harness: 'pi', cwd, profile });
-  t.after(() => service.stop(principal, { id }));
+  later(t, () => service.stop(principal, { id }));
   t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
   await service.deliver(principal, { id, text: 'hold' });
   t.mock.timers.tick(1750);
@@ -391,13 +392,13 @@ test('SIGKILL during a real child turn keeps the partial record and a fresh serv
 
 test('a delayed Pi settlement admits the waiting turn without a busy refusal', { timeout }, async t => {
   const state = mkdtempSync(join(tmpdir(), 'session-pi-delay-'));
-  t.after(() => rmSync(state, { recursive: true, force: true }));
+  later(t, () => rmSync(state, { recursive: true, force: true, maxRetries: 5 }));
   const errors: string[] = [];
   const service = sessions({ state, workspace: state, adapters: { pi: createPiAdapter(select), claude: createClaudeAdapter(select) },
     publish: (_topic, kind, data) => { if (kind === 'session.row' && (data as { type?: string }).type === 'prompt_error') errors.push(String(data)); },
   });
   const { id } = await service.start(principal, { harness: 'pi', cwd: state });
-  t.after(() => service.stop(principal, { id }));
+  later(t, () => service.stop(principal, { id }));
   const active = service.admit({ id, text: 'delayed', source: 'user' });
   assert.equal(active instanceof Promise, false);
   if (active instanceof Promise || active.outcome !== 'accepted') return;
@@ -412,7 +413,7 @@ test('a delayed Pi settlement admits the waiting turn without a busy refusal', {
 
 test('a Pi round exposes its usage refresh before the lifecycle threshold check', { timeout }, async t => {
   const state = mkdtempSync(join(tmpdir(), 'session-pi-usage-'));
-  t.after(() => rmSync(state, { recursive: true, force: true }));
+  later(t, () => rmSync(state, { recursive: true, force: true, maxRetries: 5 }));
   const checked = Promise.withResolvers<void>();
   const seen: unknown[] = [];
   const service = sessions({ state, workspace: state, adapters: { pi: createPiAdapter(select), claude: createClaudeAdapter(select) } });
@@ -423,7 +424,7 @@ test('a Pi round exposes its usage refresh before the lifecycle threshold check'
       checked.resolve();
     },
   } });
-  t.after(() => service.stop(principal, { id }));
+  later(t, () => service.stop(principal, { id }));
   await service.turn(principal, { id, text: 'delayed usage', source: 'workflow-system' });
   await checked.promise;
   assert.deepEqual(seen.at(-1), { usedTokens: 900, contextWindow: 1000 });
