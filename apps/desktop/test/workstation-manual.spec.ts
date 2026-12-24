@@ -163,6 +163,12 @@ test('a running host is added in its tab: it shows the certificate, ticks it and
 });
 
 test('the two ways are tabs of one dialog: typed text stays, a running login or check locks them, a login hides them', async ({ page }, info) => {
+  const hold = () => page.evaluate(() => {
+    const win = window as unknown as { __hold?: Promise<void>; __release?: () => void };
+    win.__hold = new Promise(resolve => { win.__release = () => { win.__hold = undefined; resolve(); }; });
+  });
+  const release = () => page.evaluate(() => (window as unknown as { __release: () => void }).__release());
+  await page.setViewportSize({ width: 1280, height: 840 });
   await fakeLauncher(page);
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
   const entry = page.getByRole('button', { name: '添加远程主机' });

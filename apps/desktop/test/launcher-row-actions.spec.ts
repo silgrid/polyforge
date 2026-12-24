@@ -423,37 +423,30 @@ test('the main SSH entry presses down, goes busy at once, shows slow text, block
 });
 
 test('the row of a host being opened turns a spinner from the click until the open fails', async ({ page }, info) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.setViewportSize({ width: 1280, height: 860 });
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const row = (id: string, name: string) => ({ id, local: false, name, origin: `https://${name}.example.com:8443`, status: 'online' });
-      Object.assign(window, { polyforgeLauncher: { dark: false, onTheme: noop, onLocalOp: noop, onWorkstations: noop, onStatus: noop,
-        workstations: async () => [row('r-box', 'box'), row('r-lab', 'lab')], importOffer: async () => ({ available: false }),
-        openWorkstation: () => new Promise(resolve => { Object.assign(window, { answerOpen: resolve }); }) } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    const box = page.locator('.host[data-id="r-box"]'), lab = page.locator('.host[data-id="r-lab"]');
-    await expect(box).toBeEnabled();
-    const turning = (node: HTMLElement) => { const { animationName, borderTopStyle } = getComputedStyle(node, '::before'); return [animationName, borderTopStyle]; };
-    // In the click's own frame, before the 300 ms sentence.
-    expect(await box.evaluate((node: HTMLElement) => { node.click(); return getComputedStyle(node, '::before').animationName; })).toBe('launcher-button-spin');
-    expect(await box.evaluate(turning)).toEqual(['launcher-button-spin', 'solid']);
-    expect(await lab.evaluate(turning)).toEqual(['none', 'none']);
-    await expect(lab).toBeDisabled();
-    // The row keeps its name beside the spinner.
-    await expect(box).toHaveCSS('color', await page.locator('body').evaluate(node => getComputedStyle(node).color));
-    await page.screenshot({ path: info.outputPath('host-opening-launcher.png') });
-    await page.evaluate(() => (Reflect.get(window, 'answerOpen') as (result: unknown) => void)({ ok: false, code: 'unreachable', message: 'box 当前离线。' }));
-    await expect(page.locator('#status')).toHaveText('box 当前离线。');
-    expect(await box.evaluate(turning)).toEqual(['none', 'none']);
-    await expect(box).toBeEnabled();
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const row = (id: string, name: string) => ({ id, local: false, name, origin: `https://${name}.example.com:8443`, status: 'online' });
+    Object.assign(window, { polyforgeLauncher: { dark: false, onTheme: noop, onLocalOp: noop, onWorkstations: noop, onStatus: noop,
+      workstations: async () => [row('r-box', 'box'), row('r-lab', 'lab')], importOffer: async () => ({ available: false }),
+      openWorkstation: () => new Promise(resolve => { Object.assign(window, { answerOpen: resolve }); }) } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  const box = page.locator('.host[data-id="r-box"]'), lab = page.locator('.host[data-id="r-lab"]');
+  await expect(box).toBeEnabled();
+  const turning = (node: HTMLElement) => { const { animationName, borderTopStyle } = getComputedStyle(node, '::before'); return [animationName, borderTopStyle]; };
+  // In the click's own frame, before the 300 ms sentence.
+  expect(await box.evaluate((node: HTMLElement) => { node.click(); return getComputedStyle(node, '::before').animationName; })).toBe('launcher-button-spin');
+  expect(await box.evaluate(turning)).toEqual(['launcher-button-spin', 'solid']);
+  expect(await lab.evaluate(turning)).toEqual(['none', 'none']);
+  await expect(lab).toBeDisabled();
+  // The row keeps its name beside the spinner.
+  await expect(box).toHaveCSS('color', await page.locator('body').evaluate(node => getComputedStyle(node).color));
+  await page.screenshot({ path: info.outputPath('host-opening-launcher.png') });
+  await page.evaluate(() => (Reflect.get(window, 'answerOpen') as (result: unknown) => void)({ ok: false, code: 'unreachable', message: 'box 当前离线。' }));
+  await expect(page.locator('#status')).toHaveText('box 当前离线。');
+  expect(await box.evaluate(turning)).toEqual(['none', 'none']);
+  await expect(box).toBeEnabled();
 });
 
 test('a saved row\'s 检查 starts the host and opens it once the services are ready', async ({ page }) => {
