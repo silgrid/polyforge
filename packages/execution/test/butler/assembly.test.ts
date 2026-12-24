@@ -98,7 +98,7 @@ test('the scoped session gets frozen lane paths on workflow events without handb
     return b;
   };
   async function flush() {
-    t.mock.timers.tick(20_000);
+    t.mock.timers.tick(1_000);
     await turn.promise;
     await setImmediate();
     turn = Promise.withResolvers<void>();

@@ -57,9 +57,11 @@ func TestClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
 		t.Fatalf("claude argv lacks --input-format stream-json: %s", w159Argv(cl[0]))
 	}
 	checkClaudeTeardown(t, capDir, cl)
-	if pids := orphanPIDs(wi); len(pids) != 0 {
-		t.Fatalf("processes still alive after the run: %v", pids)
-	}
+	// The hand-off reply waits for the runtime to close; Pi's close gives its
+	// process tree a bounded grace to exit after the run has reached done.
+	waitUntil(t, 15*time.Second, "processes still alive after the run", func() bool {
+		return len(orphanPIDs(wi)) == 0
+	})
 }
 
 func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) {
@@ -101,9 +103,9 @@ func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) {
 	}
 	// SIGKILL cannot leave an exit line; only the retry should have one.
 	checkClaudeTeardown(t, capDir, cl[1:])
-	if pids := orphanPIDs(wi); len(pids) != 0 {
-		t.Fatalf("processes still alive after the run: %v", pids)
-	}
+	waitUntil(t, 15*time.Second, "processes still alive after the run", func() bool {
+		return len(orphanPIDs(wi)) == 0
+	})
 }
 
 func TestClaudeRefusedEnvelopesTearEveryProcessDown(t *testing.T) {

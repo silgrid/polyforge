@@ -27,7 +27,7 @@ async function setup(t: TestContext) {
       tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) };
   let butler = ticketButler(options);
   t.after(() => butler.stop());
-  async function flush() { for (let i = 0; i < 3; i++) { await setImmediate(); t.mock.timers.tick(20_000); } await setImmediate(); }
+  async function flush() { for (let i = 0; i < 3; i++) { await setImmediate(); t.mock.timers.tick(1_000); } await setImmediate(); }
   async function start() { await butler.start(); await flush(); }
   async function restart() { butler.stop(); butler = ticketButler(options); await start(); }
   /** One minute's check, then whatever turn it woke. */

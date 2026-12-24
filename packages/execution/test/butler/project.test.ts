@@ -16,7 +16,7 @@ function row(id: string, heldBy = '', capabilities: string[] = []) {
 
 const scope = { hub: 'local', project: 'toy' };
 const lane = { project: scope.project, header: { lane: 'tiny', steps: [{ id: 'probe', run: 'session' }] } };
-const tick = async (t: TestContext, ms = 20_000) => {
+const tick = async (t: TestContext, ms = 1_000) => {
   await setImmediate();
   t.mock.timers.tick(ms);
   await setImmediate();
@@ -99,7 +99,7 @@ test('a ticket wake list excludes progress, normal tools, slot churn and heartbe
   x.notify('session/live', 'step.model_wait');
   for (const kind of ['step.handed_off', 'step.ended', 'step.overtime', 'landing.lost', 'run.recovered']) run(kind);
   run('tool.done', { cause: 'station_restart' });
-  await tick(t, 19_999);
+  await tick(t, 999);
   assert.equal(x.turns.length, 0);
   await tick(t, 1);
   assert.deepEqual(x.turns[0].events.map(e => e.kind), [
@@ -135,15 +135,36 @@ test('busy ticket work drains as one later event batch and a failed delivery ret
   await tick(t);
   assert.equal(x.turns.length, 1);
   failed('two');
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   gate.resolve();
   await setImmediate();
   await tick(t, 0);
   assert.equal(x.turns.length, 2);
-  await tick(t, 20_000);
+  await tick(t, 10_000);
   assert.equal(x.turns.length, 3);
   assert.deepEqual(x.turns[2].events.map(e => (e.data as { step: string }).step), ['two']);
   assert.equal(x.errors.length, 1);
+});
+
+test('a failed turn retries after ten seconds', async t => {
+  const x = setup(t);
+  await x.open('a');
+  await x.guard.apply('a', { kind: 'step.started', session: 'live', step: 'probe' });
+  let fails = 1;
+  x.ticket.turn = async input => {
+    x.turns.push(input);
+    if (fails-- > 0) throw new Error('offline');
+  };
+  await x.startTicket('a');
+  x.notify('run/local/a', 'member.failed', { wi: 'a', step: 'probe' });
+  await tick(t);
+  assert.equal(x.turns.length, 1);
+  assert.equal(x.errors.length, 1);
+  await tick(t, 9_999);
+  assert.equal(x.turns.length, 1);
+  await tick(t, 1);
+  assert.equal(x.turns.length, 2);
+  assert.deepEqual(x.turns[1].events.map(e => (e.data as { step: string }).step), ['probe']);
 });
 
 test('a ticket held elsewhere waits with the reason and starts once it is free; reads follow landings and the minute, never a model', async t => {
@@ -545,7 +566,7 @@ test('pending owner answers wake once through the recovery event with frozen lan
   assert.equal(ownerAnswers(x.root, 'a').find(answer => answer.id === 'ans-3')?.state, 'pending');
   x.ticket.turn = turn;
   b.ownerReady();
-  await tick(t);
+  await tick(t, 10_000);
   assert.equal(ownerAnswers(x.root, 'a').find(answer => answer.id === 'ans-3')?.state, 'consumed');
   assert.match(x.turns.at(-1)!.prompt, /RETRY_ANSWER/);
 });
@@ -571,7 +592,7 @@ test('member.failed wakes the ticket butler for every step in the same window', 
   const run = (kind: string, data: Record<string, unknown>) => x.notify('run/local/a', kind, { wi: 'a', ...data });
   run('member.failed', { step: 'probe', session: 's1', reason: 'no-model' });
   run('member.failed', { step: 'other', session: 's2', reason: 'exit_other' });
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   const events = x.turns.slice(before)[0]!.events.filter(e => e.kind === 'member.failed');
   assert.deepEqual(events.map(e => (e.data as { step: string }).step).sort(), ['other', 'probe']);
   assert.deepEqual(events.map(e => (e.data as { reason: string }).reason).sort(), ['exit_other', 'no-model']);
@@ -605,7 +626,7 @@ test('ticket butler reports recovered interrupted members once at startup and a 
   const butler = ticketButler({ ...options, wi: 'w' });
   t.after(() => butler.stop());
   await butler.start();
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   const reported = turns.flatMap(turn => turn.events).filter(event => event.kind === 'member.failed');
   assert.equal(reported.length, 1);
   assert.equal((reported[0]!.data as { step: string }).step, 'beta');
@@ -613,7 +634,7 @@ test('ticket butler reports recovered interrupted members once at startup and a 
   assert.equal(guard.interruptedMembers().length, 0);
   butler.stop();
   await butler.start();
-  await tick(t, 20_000);
+  await tick(t, 1_000);
   assert.equal(turns.flatMap(turn => turn.events).filter(event => event.kind === 'member.failed').length, 1);
   await guard.close();
 });
