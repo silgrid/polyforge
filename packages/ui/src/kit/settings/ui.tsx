@@ -1,19 +1,22 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, ReactNode } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { errorText } from '@polyforge/contract';
 import { formatBytes } from '../format.ts';
+import { usePhone } from '../mobile-shell.ts';
 import { Button } from '../ui/Button.tsx';
 import { ErrorDetail, failureDetail } from '../ui/ErrorDetail.tsx';
+import { PageBody } from './layout.tsx';
 import { settingsScopeText } from './terms.ts';
 import type { SettingsScope } from './terms.ts';
+import type { SettingsTarget } from './types.ts';
 
 /*
  * 设置's shared parts (layout rules: settings-inventory §1.3).
  *
- * A page: PageHead (19/500, the object's name and its status badge), then Sections (15/600, 24px above and a rule);
- * rows and cards come from layout.tsx (SettingRow / SettingsSection / SettingsCard). A page's own read shows once, atop
- * it (ReadState); its destructive actions sit in the DangerZone at its end. A panel (.pf-settings-panel) holds a flow in
+ * A page is an ObjectPage: one title line (the object's name, its state badge, its actions), its tabs, then the tab's
+ * TabPanel of cards from layout.tsx (SettingsSection / SettingsCard / SettingRow; a long list in a ScrollList). A page's
+ * own read shows once, atop it (ReadState); its destructive actions sit at its end. A panel (.pf-settings-panel) holds a flow in
  * progress. Errors are the one class .pf-settings-error, under the row that caused them.
  *
  * Buttons (inventory §3.2):
@@ -138,27 +141,31 @@ export function useDetailLevel(title: string | undefined): DetailLevel {
 }
 
 /**
- * A page's (or an object's) title: its name, its state badge, one line under it at most, and its page-wide actions. On
- * a phone, a title its head already shows is left out (its badge, line and actions stay).
+ * A page's title line: its name, its state badge and its page-wide actions. A phone's says where the page writes and one
+ * line more under it, and leaves out a title its head already shows (its badge, line and actions stay).
  */
 export function PageHead({ title, badge, description, actions, object }: {
-  title: string; badge?: { label: ReactNode; tone?: BadgeTone }; description?: string; actions?: ReactNode;
-  /** The head of an object the page lists (a workspace, an AIHub): it says where the page writes only on a phone's
-   * object level, where the page's own head is a level up. */
+  title: string; badge?: { label: ReactNode; tone?: BadgeTone }; actions?: ReactNode;
+  /** A phone's line under the title. */
+  description?: string;
+  /** On a phone, the head of an object the page lists: it says where the page writes only on the object's own level,
+   * where the page's head is a level up. */
   object?: boolean;
 }) {
+  const phone = usePhone();
   const shown = useContext(frameTitle) !== title;
   const head = useContext(frameActions);
   const inHead = !shown && head ? createPortal(actions && <div className="pf-settings-actions">{actions}</div>, head) : undefined;
   const scope = useContext(pageScope);
   const { detail } = useContext(detailFrame);
+  const line = phone ? description : undefined;
   // Said once, unless the title says it already (此主机).
-  const where = scope && (object ? detail : !detail) && settingsScopeText(scope) !== title ? settingsScopeText(scope) : undefined;
-  if (!shown && !badge && !description && (!actions || inHead) && !where) return inHead ?? null;
+  const where = phone && scope && (object ? detail : !detail) && settingsScopeText(scope) !== title ? settingsScopeText(scope) : undefined;
+  if (!shown && !badge && !line && (!actions || inHead) && !where) return inHead ?? null;
   return <header className="pf-settings-page-head">
     <div>{shown ? <h2 tabIndex={-1}>{title}{badge && <StatusBadge {...badge} />}</h2> : badge && <StatusBadge {...badge} />}
       {where && <small className="pf-settings-scope-tag pf-settings-page-scope">{where}</small>}
-      {description && <p>{description}</p>}</div>
+      {line && <p>{line}</p>}</div>
     {inHead ?? (actions && <div className="pf-settings-actions">{actions}</div>)}
   </header>;
 }
@@ -271,24 +278,71 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="pf-settings-empty">{children}</p>;
 }
 
-/** A tab of a page (PageTabs): its name, and the sections it holds (openSettings(page, { section }) opens its tab). */
-export type PageTab<T extends string> = { id: T; label: string; sections?: readonly string[] };
+/**
+ * A tab of an object's page: its name, and the places it holds (openSettings' `section` and `focus`), so an opening at
+ * one of them shows it. `hidden`: this object has no such tab.
+ */
+export type PageTab<T extends string> = { id: T; label: string; sections?: readonly string[]; hidden?: boolean };
 
-/** The tab shown: the one holding `section` when 设置 opened at one, else the first. */
-export function usePageTab<T extends string>(tabs: readonly PageTab<T>[], section?: string) {
-  return useState<T>(() => tabs.find(tab => section !== undefined && tab.sections?.includes(section))?.id ?? tabs[0].id);
-}
+/** The tab each kind of object showed last, while 设置 is open (SettingsView): the next one of that kind shows it too. */
+const tabMemory = createContext(new Map<string, string>());
+export const TabMemory = tabMemory.Provider;
 
 /**
- * A page's tabs (a page with much on it splits into tabs): above its details, each showing a part of it
- * (its panel: `hidden` on the others). A phone shows every part in one run, so a page leaves them out there.
+ * The tab an object's page shows, by its `kind` (hub, project, harness): the one holding the place 设置 opened at, else
+ * the one shown last for that kind, else the first. One this object does not have gives way to the first.
  */
-export function PageTabs<T extends string>({ label, tabs, value, onChange, className }: {
-  label: string; tabs: readonly PageTab<T>[]; value: T; onChange: (tab: T) => void; className?: string;
+export function usePageTab<T extends string>(kind: string, tabs: readonly PageTab<T>[], place: Pick<SettingsTarget, 'section' | 'focus'> = {}) {
+  const memory = useContext(tabMemory);
+  const [picked, pick] = useState<string | undefined>(() => tabs.find(tab =>
+    [place.section, place.focus].some(name => name !== undefined && tab.sections?.includes(name)))?.id ?? memory.get(kind));
+  const listed = tabs.filter(tab => !tab.hidden);
+  const shown = (listed.find(tab => tab.id === picked) ?? listed[0]).id;
+  return [shown, (next: T) => { memory.set(kind, next); pick(next); }] as const;
+}
+
+const shownTab = createContext<string | undefined>(undefined);
+
+/**
+ * A page of 设置, and its one title line and tabs: every object's page is one. On a desktop only the TabPanels of the tab
+ * shown are visible; a phone has no tab bar and shows them all in one run. No `title`: a phone's head says it.
+ */
+export function ObjectPage<T extends string>({ title, badge, description, actions, object, tabs, tab, onTab, className, children }: {
+  title?: string; badge?: { label: ReactNode; tone?: BadgeTone }; actions?: ReactNode;
+  /** A phone's only (PageHead). */
+  description?: string; object?: boolean;
+  tabs?: readonly PageTab<T>[]; tab?: T; onTab?: (tab: T) => void;
+  className?: string; children: ReactNode;
 }) {
-  return <div className={className ? `pf-settings-tabs ${className}` : 'pf-settings-tabs'} role="tablist" aria-label={label}>
-    {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} onClick={() => onChange(tab.id)}>
-      {tab.label}</button>)}
+  const phone = usePhone();
+  return <PageBody className={className}>
+    {title !== undefined && <PageHead title={title} badge={badge} description={description} actions={actions} object={object} />}
+    {!phone && tabs && tab !== undefined && onTab && <PageTabs label={`${title} 设置`} tabs={tabs.filter(row => !row.hidden)} value={tab} onChange={onTab} />}
+    <shownTab.Provider value={phone ? undefined : tab}>{children}</shownTab.Provider>
+  </PageBody>;
+}
+
+/** A tab's part of an ObjectPage. It stays mounted while another tab shows; several may share a tab. */
+export function TabPanel({ id, children }: { id: string; children: ReactNode }) {
+  const shown = useContext(shownTab);
+  return shown === undefined ? <>{children}</> : <div role="tabpanel" hidden={shown !== id}>{children}</div>;
+}
+
+/** The tab bar: one stop for Tab, ← and → go through the tabs. */
+function PageTabs<T extends string>({ label, tabs, value, onChange }: {
+  label: string; tabs: readonly PageTab<T>[]; value: T; onChange: (tab: T) => void;
+}) {
+  function keyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const next = (tabs.findIndex(tab => tab.id === value) + step + tabs.length) % tabs.length;
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next].focus();
+    onChange(tabs[next].id);
+  }
+  return <div className="pf-settings-tabs" role="tablist" aria-label={label} onKeyDown={keyDown}>
+    {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} tabIndex={tab.id === value ? 0 : -1}
+      onClick={() => onChange(tab.id)}>{tab.label}</button>)}
   </div>;
 }
 

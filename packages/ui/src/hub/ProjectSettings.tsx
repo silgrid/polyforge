@@ -14,11 +14,10 @@ import type { ProjectSettingsRecord } from './projects-client.ts';
 
 export const projectTabs = [
   { id: 'overview', label: '概况', sections: ['overview'] },
-  { id: 'workflows', label: '工作流', sections: ['workflows', 'models'] },
-  { id: 'butler', label: '管家', sections: ['butler'] },
+  { id: 'workflows', label: '工作流', sections: ['workflows', 'models', 'butler'] },
   { id: 'memory', label: '记忆', sections: ['memory'] },
+  { id: 'members', label: '成员', sections: ['members'] },
 ] as const satisfies readonly PageTab<string>[];
-export type ProjectTab = typeof projectTabs[number]['id'];
 
 export const PROJECT_READONLY_NOTE = '只读：需要维护者（maintainer）权限才能修改项目设置。';
 
@@ -424,7 +423,7 @@ function RuleEditor({ index, rule, canManage, saving, onSave, onRemove }: {
   </section>;
 }
 
-function ButlerTab({ state, canManage, catalogs, hostModels, profile, project, renderHandbook, onOpenConnections }: {
+function ButlerSections({ state, canManage, catalogs, hostModels, profile, project, renderHandbook, onOpenConnections }: {
   profile: string; project: string; renderHandbook?: SettingsViewProps['renderHandbook'];
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
   hostModels?: readonly string[]; onOpenConnections?: () => void;
@@ -439,7 +438,7 @@ function ButlerTab({ state, canManage, catalogs, hostModels, profile, project, r
   };
   const hostSource: FollowSource = { label: '主机默认链', ...(hostModels !== undefined ? { models: hostModels } : {}) };
   const [handbook, setHandbook] = useState(false);
-  return <PageBody>
+  return <>
     <SettingsSection title="自动开跑">
       <SettingRow label="就绪工单自动开跑" help="有就绪工单时，主机自动启动它们。">
         <InlineSwitch label="就绪工单自动开跑" layout="bare" checked={Boolean(butler.auto_run)} disabled={!canManage}
@@ -468,7 +467,7 @@ function ButlerTab({ state, canManage, catalogs, hostModels, profile, project, r
       </InlineAdd></SettingBlock>}
     </SettingsSection>
     {handbook && renderHandbook?.({ cell: profile, project, onClose: () => setHandbook(false) })}
-  </PageBody>;
+  </>;
 }
 
 function MemoryList({ label, values, canManage, onSave }: {
@@ -496,11 +495,11 @@ function MemoryTab({ state, canManage }: { state: ProjectSettingsState; canManag
   </PageBody>;
 }
 
-/** The four project settings tabs, sharing one read of the project's AIHub settings. */
+/** The project's 工作流 and 记忆 tabs, sharing one read of the project's AIHub settings. */
 export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces, workspacesRead, profile, project, hostModels,
   initialWorkflow, renderHandbook, renderLaneGraph, stepUsesSession, onOpenConnections }: {
   renderHandbook?: SettingsViewProps['renderHandbook'];
-  tab: Exclude<ProjectTab, 'overview'>;
+  tab: 'workflows' | 'memory';
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
   workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
   profile: string; project: string; hostModels?: readonly string[];
@@ -511,10 +510,11 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces
   if (state.error && !state.record) return <ReadState error={state.error} detail={state.detail} what="项目设置" onRetry={state.reload} />;
   return <div className="pf-project-settings-tab" data-tab={tab}>
     {state.error && state.record && <ErrorDetail className="pf-settings-error" detail={state.detail}>{state.error}</ErrorDetail>}
-    {tab === 'workflows' && <WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels}
+    {tab === 'workflows' && <><WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels}
       workspaces={workspaces} workspacesRead={workspacesRead} profile={profile} project={project} initialWorkflow={initialWorkflow}
-      renderLaneGraph={renderLaneGraph} stepUsesSession={stepUsesSession} onOpenConnections={onOpenConnections} />}
-    {tab === 'butler' && <ButlerTab profile={profile} project={project} renderHandbook={renderHandbook} state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
+      renderLaneGraph={renderLaneGraph} stepUsesSession={stepUsesSession} onOpenConnections={onOpenConnections} />
+      <ButlerSections profile={profile} project={project} renderHandbook={renderHandbook} state={state} canManage={canManage}
+        catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} /></>}
     {tab === 'memory' && <MemoryTab state={state} canManage={canManage} />}
   </div>;
 }

@@ -11,7 +11,7 @@ import type { HealthRun } from './health-client.ts';
 import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-view.ts';
 import type { HealthAction, HealthPart, HealthRow, HealthStatus, LinuxSandboxHealth } from './health-view.ts';
 import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
-import { Button, Empty, failureDetail, Icon, PageBody, PageHead, ReadState, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, Empty, failureDetail, Icon, ObjectPage, ReadState, StatusBadge } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-health.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -171,12 +171,12 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
   const counts = healthCounts(rows);
   const listed = phone ? phoneRows(rows) : [];
 
-  return <PageBody><section className="pf-settings-health" aria-label="健康检查">
-    <PageHead title="健康检查" description="检查此主机的服务、工具、磁盘和下载源。"
-      actions={connected && read === 'done' ? running
+  return <ObjectPage title="健康检查" description="检查此主机的服务、工具、磁盘和下载源。"
+    actions={connected && read === 'done' ? running
         ? <Button size="small" disabled={pending === 'cancel'} onClick={() => void cancel()}>取消</Button>
         : <Button size="small" kind="primary" icon={<Icon name="check" />} disabled={Boolean(pending)} aria-busy={pending === 'run' || undefined}
-          onClick={() => void start()}>开始检查</Button> : undefined} />
+          onClick={() => void start()}>开始检查</Button> : undefined}>
+    <section className="pf-settings-health" aria-label="健康检查">
     {!connected && <Empty>未连接主机</Empty>}
     {connected && read === 'loading' && <ReadState loading={!readError} error={readError} what="健康检查" onRetry={() => void load()} />}
     {connected && read === 'absent' && <p className="pf-settings-env-issue" role="note">此主机的版本还没有健康检查，请先更新主机。</p>}
@@ -198,5 +198,5 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
       {!phone && healthSections(rows).map(section => <HealthClass key={`${run?.id}:${section.group}`} title={section.title} rows={section.rows}
         counts={section.counts} open={section.open} onAct={act} desktopOnly={desktopOnly} />)}
     </>}
-  </section></PageBody>;
+  </section></ObjectPage>;
 }

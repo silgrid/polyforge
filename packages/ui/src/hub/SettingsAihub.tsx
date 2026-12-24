@@ -1,10 +1,9 @@
 // 设置 › AIHub › 内置 AIHub (a phone's AIHub › 连接): the host's built-in AIHub, pf's `default` Cell on a loopback
 // address inside the host (its port is per host, so the row names no address). The page names it 「内置 AIHub」， lists it first with the state the workspace index caches, and shows
 // the default Cell's settings. Restoring, deleting and clearing its data are the host management dialog's.
-import type { ReactNode } from 'react';
 import type { BuiltinState } from '@polyforge/contract';
 import { EmptyState } from '@polyforge/ui/kit/components';
-import { Button, Icon, PageHead, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, Icon, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 import { builtinBadge, builtinName } from '../kit/aihub-label.ts';
 import './settings-aihub.css';
 
@@ -26,17 +25,18 @@ export function BuiltinRow({ state, current, projects, onSelect }: {
   </button>;
 }
 
-/** The built-in AIHub's details; `config` is the default Cell's concurrency and timeouts, when pf lists it. */
-export function BuiltinDetails({ state, projects, config }: { state?: BuiltinState; projects?: number; config?: ReactNode }) {
+/** The built-in AIHub's state beside its title. */
+export function builtinBadgeOf(state?: BuiltinState) {
   const badge = builtinBadge(state);
-  return <>
-    <PageHead object title={builtinName} badge={badge && { label: badge.text, tone: badge.tone }} />
-    <SettingsSection title="概况" help="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。">
-      <SettingRow label="地址"><span className="pf-set-value">{builtinAddress}</span></SettingRow>
-      <SettingRow label="已映射项目"><span className="pf-set-value">{projects === undefined ? '未知' : `${projects} 个`}</span></SettingRow>
-    </SettingsSection>
-    {config}
-  </>;
+  return badge && { label: badge.text, tone: badge.tone };
+}
+
+/** What the built-in AIHub is, in place of a connection's rows. */
+export function BuiltinDetails({ projects }: { projects?: number }) {
+  return <SettingsSection title="概况" help="本机自带：个人项目和工单只存本机，不与团队 AIHub 互通。">
+    <SettingRow label="地址"><span className="pf-set-value">{builtinAddress}</span></SettingRow>
+    <SettingRow label="已映射项目"><span className="pf-set-value">{projects === undefined ? '未知' : `${projects} 个`}</span></SettingRow>
+  </SettingsSection>;
 }
 
 /** No AIHub at all: add an external one. */
