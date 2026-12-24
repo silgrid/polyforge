@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/kit/mobile-shell.ts, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css
 // On a phone, once per phone width: the 「后台 N」 button beside the state above the composer, shown while sub-agents or
 // tasks run, takes a finger; its popover, as wide as the message box, stays on the screen, its rows one under another and
 // a finger high, and under a row's detail.
@@ -92,4 +92,28 @@ test('on a phone the list is as wide as the message box, one row a line; a detai
   await expect(rows.nth(3)).toBeFocused();
   await runningButton(page).tap();
   await expect(list).toHaveCount(0);
+});
+
+test('in the app a back press closes the detail first, then the list, then opens the drawer @phone-390-only', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    const own = window as unknown as { back: () => boolean };
+    Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({ platform: 'android', version: '0.1.0-test',
+      onBack(listener: () => boolean) { own.back = listener; return () => undefined; } }) });
+  });
+  await twoInBackground(page, request);
+  const task = { taskId: 'serve', kind: 'bash', label: 'npm run serve', status: 'running', startedAt: Date.now(), detail: 'output' };
+  expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task, log: 'ok\n' } })).ok()).toBe(true);
+  const back = () => page.evaluate(() => (window as unknown as { back: () => boolean }).back());
+  const list = await runningList(page);
+  await list.getByRole('button', { name: /npm run serve/ }).tap();
+  const drawer = page.getByRole('dialog', { name: '后台任务详情' });
+  await expect(drawer).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(drawer).toHaveCount(0);
+  await expect(list).toBeVisible();
+  expect(await back()).toBe(true);
+  await expect(list).toHaveCount(0);
+  await expect(page.locator('.shell-rail.is-open')).toHaveCount(0);
+  expect(await back()).toBe(true);
+  await expect(page.locator('.shell-rail.is-open')).toHaveCount(1);
 });

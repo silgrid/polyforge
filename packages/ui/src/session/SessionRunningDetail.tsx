@@ -15,6 +15,7 @@ import { usePhone } from '../kit/mobile-shell.ts';
 import { usePoll } from '../kit/poll.ts';
 import { useNow } from '../kit/session-time.ts';
 import { call } from '../kit/transport.ts';
+import { clipToPanes } from './SessionPopover.tsx';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
 import { connectionLost } from '../kit/host-login.ts';
@@ -371,13 +372,14 @@ function usePanelHeight(root: { current: HTMLElement | null }) {
 }
 
 // Gives the CSS the edges of the panel's room: the transcript's frame, down to the open running list, whose other rows
-// stay in reach; a list that would leave less than 60% of the frame is covered in part.
+// stay in reach; a list that would leave less than 60% of the frame, or 240 px, is covered.
 function placeDetail(box: HTMLElement, list?: Element | null) {
   const frame = box.parentElement!.getBoundingClientRect();
   const over = list?.matches(':popover-open') ? list.getBoundingClientRect().top : frame.bottom;
-  const foot = Math.min(frame.bottom, Math.max(over, frame.top + frame.height * .6));
+  const foot = Math.min(frame.bottom, Math.max(over, frame.top + Math.max(240, frame.height * .6)));
   const edges = { left: frame.left, right: window.innerWidth - frame.right, bottom: window.innerHeight - foot, width: frame.width, height: foot - frame.top };
   for (const [name, value] of Object.entries(edges)) box.style.setProperty(`--frame-${name}`, `${value}px`);
+  clipToPanes(box);
 }
 
 /**
@@ -437,9 +439,15 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     const box = root.current!;
     const list = box.closest('.session-view')?.querySelector('.session-running-popover');
     box.showPopover();
-    const resize = new ResizeObserver(() => placeDetail(box, list)); // Reports first before the panel is painted.
+    const place = () => placeDetail(box, list);
+    place();
+    const resize = new ResizeObserver(place);
     for (const edge of [box.parentElement, list]) if (edge) resize.observe(edge);
-    return () => resize.disconnect();
+    window.addEventListener('scroll', place, true);
+    return () => {
+      resize.disconnect();
+      window.removeEventListener('scroll', place, true);
+    };
   }, []);
   // Focus moves into the drawer when it opens and back to the opener when it closes, or to the session's composer once
   // the opener is gone (the 后台 button goes with the last running work) — unless a press or the focus went elsewhere,

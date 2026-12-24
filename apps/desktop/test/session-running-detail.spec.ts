@@ -371,6 +371,7 @@ test('by keyboard: rows open their details over the list, Esc closes the detail,
   const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
   const row = (n: number) => list.getByRole('button', { name: new RegExp(`npm run job-${n}`) });
   const drawer = taskDrawer(page);
+  await expect(runningButton(page)).toHaveText('后台 3');
   await runningButton(page).focus();
   await page.keyboard.press('Enter');
   await page.keyboard.press('Tab');
@@ -426,6 +427,84 @@ test('the last task\'s end takes the list and its button, not the open detail; �
   await expect(list).toHaveCount(0);
   await expect(status(drawer)).toHaveText('已完成');
   await expect(drawer).toBeFocused();
+});
+
+test('a question that comes while a detail lies over the list closes the list: its card is in view, the detail stays', async ({ page, request }) => {
+  await openRunning(page);
+  for (const task of jobs(4)) await seed(request, task, { log: 'ok\n' });
+  const list = await runningList(page);
+  await list.getByRole('button').first().click();
+  const drawer = taskDrawer(page);
+  await expect(drawer).toBeFocused();
+  const dialog = { id: 'ask-1', method: 'confirm', title: '要删除旧构建目录吗？', message: '会删 3 个目录' };
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);
+  const title = page.locator('.session-notices').getByText('要删除旧构建目录吗？');
+  await expect(title).toBeVisible();
+  // Nothing lies over it: what is at its middle is the card.
+  await expect.poll(() => title.evaluate(node => {
+    const at = node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2));
+  })).toBe(true);
+  await expect(list).toHaveCount(0);
+  await expect(drawer).toBeFocused();
+  // Asked for again, the list opens beside the question.
+  await runningList(page);
+});
+
+test('in panes scrolled sideways the list and its detail move with their pane and end where the panes end', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1300, height: 800 });
+  await openRunning(page);
+  for (const task of jobs(4)) await seed(request, task, { log: logLines(1, 200) });
+  await page.locator('summary[aria-label="窗格布局"]').first().click();
+  await page.getByRole('button', { name: '左右分屏', exact: true }).first().click();
+  await expect(page.locator('.conversation-pane')).toHaveCount(2);
+  const panes = page.locator('.pane-viewport');
+  const scroll = (left: number) => panes.evaluate((node, to) => { node.scrollLeft = to; return node.scrollLeft; }, left);
+  await scroll(0);
+  await (await runningList(page)).getByRole('button').first().click();
+  const drawer = taskDrawer(page);
+  await expect(drawer).toBeVisible();
+  const before = [await box(drawer), await box(runningPopover(page))];
+  const from = await panes.evaluate(node => node.scrollLeft); // The click may have scrolled its row into view.
+  const by = await scroll(200) - from;
+  expect(by).toBeGreaterThan(50);
+  await expect.poll(async () => [Math.round((await box(drawer)).x), Math.round((await box(runningPopover(page))).x)])
+    .toEqual(before.map(at => Math.round(at.x - by)));
+  const view = await box(panes);
+  for (const layer of [drawer, runningPopover(page)]) {
+    const at = await box(layer);
+    expect(at.x).toBeLessThan(view.x);
+    const hit = (x: number) => layer.evaluate((node, point) => node.contains(document.elementFromPoint(point.x, point.y)), { x, y: at.y + at.height / 2 });
+    expect(await hit(view.x - 4)).toBe(false);
+    expect(await hit(view.x + 12)).toBe(true);
+  }
+});
+
+test('in a short window the detail keeps room to read, over the list', async ({ page, request }) => {
+  await page.setViewportSize({ width: 1100, height: 420 });
+  await openRunning(page);
+  for (const task of jobs(4)) await seed(request, task, { log: logLines(1, 200) });
+  await (await runningList(page)).getByRole('button').first().click();
+  const drawer = taskDrawer(page);
+  await expect(drawer.locator('.session-running-detail-log')).toContainText('line 200');
+  const frame = await box(page.locator('.session-transcript-frame'));
+  expect((await box(drawer)).height).toBeGreaterThanOrEqual(Math.min(228, frame.height - 12) - 1);
+  expect((await box(drawer.locator('.session-running-detail-scroll'))).height).toBeGreaterThan(60);
+});
+
+test('Tab from the list into the message box closes the list; Esc there leaves the focus in the box', async ({ page, request }) => {
+  await openRunning(page);
+  for (const task of jobs(2)) await seed(request, task, { log: 'ok\n' });
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
+  const list = await runningList(page);
+  await list.getByRole('button').last().focus();
+  const message = page.getByLabel('消息', { exact: true });
+  for (let n = 0; n < 8 && !await message.evaluate(node => node === document.activeElement); n++) await page.keyboard.press('Tab');
+  await expect(message).toBeFocused();
+  await expect(list).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(message).toBeFocused();
 });
 
 /** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */

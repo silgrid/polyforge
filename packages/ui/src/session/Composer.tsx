@@ -65,7 +65,7 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone} />
         <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
-          reveal={reveal} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
+          reveal={reveal} asked={dialogs.at(-1)?.dialog.id} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
           onGone={() => (input.current ?? summaryToggle.current)?.focus({ preventScroll: true })} />
         {needsConfirmation && showStop && !session.archived && stopButton}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
