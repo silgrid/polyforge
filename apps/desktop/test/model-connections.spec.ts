@@ -295,7 +295,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     const authPath = join(piDir, 'auth.json');
     await page.goto(origin);
 
-    // Esc drops the form (not the settings); focus leaving it drops it too.
+    // Esc drops the form (not the settings); the focus leaving it keeps it, until 取消.
     await add.click();
     await form.getByLabel('显示名称').fill('草稿网关');
     await page.keyboard.press('Escape');
@@ -305,7 +305,10 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await add.click();
     await expect(form.getByLabel('显示名称')).toHaveValue('');
     await form.getByLabel('接口地址').fill('https://draft.example.invalid/v1');
+    await dialog.getByRole('heading', { name: 'Pi', exact: false, level: 2 }).click();
     await dialog.getByRole('button', { name: '刷新', exact: true }).click();
+    await expect(form.getByLabel('接口地址')).toHaveValue('https://draft.example.invalid/v1');
+    await form.getByRole('button', { name: '取消', exact: true }).click();
     await expect(form).toHaveCount(0);
     // 「添加 API Key」 sits beside 「添加连接」 under the list.
     expect(Math.abs((await addKey.boundingBox())!.y - (await add.boundingBox())!.y)).toBeLessThan(1);

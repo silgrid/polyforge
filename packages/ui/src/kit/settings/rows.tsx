@@ -53,12 +53,12 @@ type FormProps<V extends Record<string, unknown>> = {
   children: ReactNode;
 };
 
-/** The form; `onClose` hears Esc, 「取消」 and (`left`) the focus leaving it. */
+/** The form; only Esc and 「取消」 close it (`onClose`), never the focus leaving it. */
 export function RowForm<V extends Record<string, unknown>>({ label, submit, onClose, children, ...form }: FormProps<V> & {
-  label: string; submit: string; onClose: (left: boolean) => void;
+  label: string; submit: string; onClose: (left: false) => void;
 }) {
   return <div className="pf-set-row pf-set-form" ref={reveal}>
-    <InlineGroup adding autoFocus label={label} onCancel={(left = false) => onClose(left)} {...form}>
+    <InlineGroup adding autoFocus keepOnLeave label={label} onCancel={() => onClose(false)} {...form}>
       {children}<FormKeys submit={submit} onCancel={() => onClose(false)} />
     </InlineGroup>
   </div>;
@@ -86,8 +86,8 @@ export function AddRow<V extends Record<string, unknown>>({ label, groupLabel = 
     if (!open && refocus.current) button.current?.focus();
     refocus.current = false;
   }, [open]);
-  const close = (left: boolean) => { refocus.current = !left; setOpen(false); };
-  return open ? <RowForm {...form} label={groupLabel} submit="添加" onClose={close} onSave={async draft => { await onSave(draft); close(false); }} />
+  const close = () => { refocus.current = true; setOpen(false); };
+  return open ? <RowForm {...form} label={groupLabel} submit="添加" onClose={close} onSave={async draft => { await onSave(draft); close(); }} />
     : <div className="pf-set-row"><button ref={button} type="button" className="pf-set-link" disabled={disabled} onClick={() => setOpen(true)}>{label}</button></div>;
 }
 

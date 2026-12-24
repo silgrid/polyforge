@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Field, toast, useClosed } from '../../kit/ui/index.ts';
-import { FoldRow, RemoveButton, reveal, ScrollList, SettingBlock, StatusBadge, useFold } from '@polyforge/ui/kit/components';
+import { FoldRow, RemoveButton, reveal, ScrollList, SettingBlock, StatusBadge } from '@polyforge/ui/kit/components';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { effortLabel } from '@polyforge/contract';
 import type { SettingsChoice } from '../../kit/settings/inline.tsx';
@@ -93,8 +93,13 @@ export function SubagentTypesSection({ types, harness, save }: {
   const items = types.items.filter(item => !item.valid || item.harnesses?.[harness]);
   const tools = newTypeTools[harness].filter(tool => types.tools[harness].includes(tool));
   const phone = usePhone();
-  // One type is open at a time, the new one among them.
-  const fold = useFold();
+  // One type is open at a time, the new one ('') among them; one with changes stays open until it is saved or 取消.
+  const [open, setOpen] = useState<readonly string[]>([]);
+  const changed = useRef(new Set<string>());
+  const fold = (id: string) => ({ open: open.includes(id), onToggle: () => setOpen(now =>
+    [...now.filter(row => changed.current.has(row)), ...now.includes(id) ? [] : [id]]) });
+  const form = (id: string) => ({ onChange: () => changed.current.add(id),
+    onClose: () => { changed.current.delete(id); setOpen(now => now.filter(row => row !== id)); } });
   const creating = fold('');
   const [deleting, setDeleting] = useState<{ name: string; busy?: boolean; error?: string }>();
   // Whether the delete confirmation is still on screen: closing it never waits for the delete.
@@ -148,18 +153,17 @@ export function SubagentTypesSection({ types, harness, save }: {
     <ScrollList>
       {builtins.map(item => <FoldRow key={item.name} role="group" aria-label={item.name} name={item.name} note={item.description} control={<StatusBadge label="内置" />} />)}
       {items.map(item => {
-        const row = fold(item.file);
-        return <FoldRow key={item.file} {...row} role="group" aria-label={item.name} name={item.name} note={item.valid ? item.fields.description : item.errors.join(' ')}
+        return <FoldRow key={item.file} {...fold(item.file)} role="group" aria-label={item.name} name={item.name} note={item.valid ? item.fields.description : item.errors.join(' ')}
           control={<>{!item.valid && <StatusBadge label="无效" tone="red" />}
             {save && <RemoveButton label={`删除类型 ${item.name}`} disabled={!named(item.name)} onClick={() => setDeleting({ name: item.name })} />}</>}>
           {save && <TypeEditor initial={{ model: 'inherit', ...item.fields, name: item.fields.name ?? item.name }} previous={named(item.name) ? item.name : undefined}
-            types={types} onClose={row.onToggle} save={save} />}
+            types={types} {...form(item.file)} save={save} />}
         </FoldRow>;
       })}
       {(empty || truncated) && <SettingBlock>{empty}{truncated}</SettingBlock>}
     </ScrollList>
     {save && (creating.open ? <div ref={reveal}><TypeEditor initial={{ ...harness === 'pi' ? { piTools: tools } : { claudeTools: tools }, model: 'inherit' }} types={types}
-      onClose={creating.onToggle} save={save} /></div>
+      {...form('')} save={save} /></div>
       : <SettingBlock><button type="button" className="pf-set-link" onClick={creating.onToggle}>新建类型</button></SettingBlock>)}
   {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
     message={<>删除 {deleting.name}.md，两个 Harness 都不能再用它。{deleting.error &&
@@ -172,9 +176,9 @@ export function SubagentTypesSection({ types, harness, save }: {
  * 新建 / 编辑 a type, in place. Esc (the settings stay open) and 取消 close it at any time: a save under way goes on, and
  * a toast says how it ended; a save that ends with the editor open closes it.
  */
-function TypeEditor({ initial, previous, types, onClose, save }: {
+function TypeEditor({ initial, previous, types, onChange, onClose, save }: {
   initial: TypeFields; previous?: string; types: SubagentTypes;
-  onClose(): void; save(input: Record<string, unknown>): Promise<void>;
+  onChange(): void; onClose(): void; save(input: Record<string, unknown>): Promise<void>;
 }) {
   const closed = useClosed();
   const [fields, setFields] = useState<TypeFields>(initial);
@@ -183,6 +187,7 @@ function TypeEditor({ initial, previous, types, onClose, save }: {
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
   const set = (patch: TypeFields) => {
+    onChange();
     setFields(previous => ({ ...previous, ...patch }));
     // An error stays until its field changes.
     setErrors(previous => Object.fromEntries(Object.entries(previous).filter(([key]) => !(key in patch))));

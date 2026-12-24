@@ -89,6 +89,7 @@
 /* A desktop's 模型 tab: its connections and 添加连接 above the card; a level is a chip. */
 .pf-settings .pf-models-bar { margin-bottom: 10px; }
 .pf-settings:not([data-phone]) .pf-models .pf-set-scroll[data-tall] { max-height: max(200px, 100dvh - 520px); }
+.pf-settings:not([data-phone]) .pf-models .pf-set-scroll[data-tall]:has(.pf-set-under) { max-height: none; }
 .pf-settings .pf-levels legend { font-size: 0; }
 .pf-settings .pf-levels .pf-inline-check-options { gap: 4px; }
 .pf-settings .pf-levels label { position: relative; padding: 3px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }

@@ -129,7 +129,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
   const names = new Set(side?.rows.map(row => row.name));
   const full = (side?.rows.length ?? 0) >= maxEntries;
 
-  return <SettingsSection id="env" title="环境变量" className="pf-settings-harness-env pf-set-untitled">
+  return <><SettingsSection id="env" title="环境变量" className="pf-settings-harness-env pf-set-untitled">
     {!load ? <SettingBlock><ReadState loading what="环境变量" /></SettingBlock>
       : load.unsupported ? <SettingBlock><Empty>此主机版本没有环境变量设置，请先升级主机。</Empty></SettingBlock> : <>
         {load.error && <SettingBlock><ReadState error="无法读取环境变量。" detail={load.error} onRetry={retry} /></SettingBlock>}
@@ -172,5 +172,5 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
     {removing && <ConfirmDialog title={`删除 ${removing}？`} danger busy={busy} confirmLabel="删除"
       message={<>删除后，新开的 {label} 会话和步骤不再带这个变量。{removeError && <span className="pf-settings-error" role="alert">{removeError}</span>}</>}
       onConfirm={() => void remove(removing)} onCancel={() => setRemoving(undefined)} />}
-  </SettingsSection>;
+  </SettingsSection><p className="pf-settings-muted" role="note">对新会话生效，运行中的会话要重开。</p></>;
 }

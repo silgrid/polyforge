@@ -184,6 +184,74 @@ test('a failed settings snapshot keeps the connection snapshot\'s Antigravity av
   await expect(menu.getByRole('option', { name: 'pi', exact: true })).toBeEnabled();
 });
 
+const ready = { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } } };
+
+test('a default still saving on Pi, then refused, shows nothing on Claude Code', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: ready })).ok()).toBe(true);
+  const row = (harness: string) => ({ harness, model: 'm', modelOptions: [{ value: 'm', label: 'M' }], effort: 'low',
+    effortOptions: [{ value: 'low', label: '低' }, { value: 'high', label: '高' }] });
+  const answer = Promise.withResolvers<void>();
+  await page.route('**/api/settings/session-defaults', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { harnessDefaults: [row('pi'), row('claude')] } });
+    await answer.promise;
+    await route.fulfill({ status: 409, json: { error: 'Pi 不接受这个档位。' } });
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, 'Harness');
+  await settingsTab(page, '默认值').click();
+  const effort = detail(page).getByRole('combobox', { name: '思考', exact: true });
+  await effort.selectOption('high');
+  await harnessButton(page, 'Claude Code').click();
+  await expect(effort).toHaveValue('low');
+  const refused = page.waitForResponse(response => response.status() === 409);
+  answer.resolve();
+  await refused;
+  await expect(detail(page).getByRole('alert')).toHaveCount(0);
+  await expect(effort).toHaveValue('low');
+});
+
+test('a model\'s values changed one right after the other are all saved; one refused says why in full view', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: ready })).ok()).toBe(true);
+  const models = Array.from({ length: 12 }, (_, index) => ({ id: `m${index}`, name: `Model ${index}` }));
+  const connection = { id: 'polyforge-1', name: 'gateway', harness: 'pi', authentication: 'third-party', version: 'v1', protocol: 'openai-completions',
+    address: 'https://gateway.example.test/v1', hasApiKey: true, models };
+  const writes: Record<string, unknown>[] = [];
+  let refuse = false;
+  await page.route('**/api/settings/connections', async route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: { connections: [connection] } });
+    const write = route.request().postDataJSON();
+    // The host takes a change only on the version it holds now.
+    if (refuse || write.version !== connection.version) return route.fulfill({ status: 409, json: { error: '连接已变，请刷新。' } });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    writes.push(write);
+    connection.version = `v${writes.length + 1}`;
+    await route.fulfill({ json: { connections: [connection] } });
+  });
+  await page.setViewportSize({ width: 900, height: 600 });
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, 'Harness');
+  await settingsTab(page, '模型').click();
+  await detail(page).getByRole('switch', { name: '启用 Model 1', exact: true }).click();
+  await detail(page).getByRole('button', { name: /^Model 0/ }).click();
+  const values = detail(page).getByRole('group', { name: 'Model 0', exact: true });
+  for (const [label, value] of [['输入价格', '1'], ['输出价格', '2']]) {
+    await values.getByLabel(label, { exact: true }).fill(value);
+    await values.getByLabel(label, { exact: true }).press('Enter');
+  }
+  await values.getByRole('checkbox', { name: '低', exact: true }).check();
+  await values.getByRole('checkbox', { name: '高', exact: true }).check();
+  await expect.poll(() => writes.map(({ version }) => version)).toEqual(['v1', 'v2', 'v3', 'v4', 'v5']);
+  expect(writes.slice(1).map(({ inputPrice, outputPrice, efforts }) => inputPrice ?? outputPrice ?? efforts)).toEqual([1, 2, ['low'], ['low', 'high']]);
+  await expect(detail(page).getByRole('alert')).toHaveCount(0);
+  refuse = true;
+  await values.getByLabel('输出价格', { exact: true }).fill('3');
+  await values.getByLabel('输出价格', { exact: true }).press('Enter');
+  await expect(values.getByRole('alert')).toHaveText('连接已变，请刷新。');
+  await expect(values.getByRole('alert')).toBeInViewport({ ratio: 1 });
+});
+
 test('an external Antigravity installation shows its source and offers no managed update', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },

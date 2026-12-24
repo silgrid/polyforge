@@ -122,6 +122,26 @@ test('使用偏好 draws 入门\'s steps left in place: the last closes 设置 a
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('a hide rule typed is kept while the focus is elsewhere; one the host does not take away says why', async ({ page }) => {
+  await signIn(page);
+  await open(page);
+  await go(page, '使用偏好');
+  const rules = section(page, '侧栏');
+  await rules.getByRole('button', { name: '添加隐藏规则', exact: true }).click();
+  await rules.getByLabel('关键词').fill('内部');
+  await shown(page).getByRole('heading', { name: '使用偏好', level: 2 }).click();
+  // Long enough for a form that closes when the focus leaves it.
+  await page.waitForTimeout(200);
+  await expect(rules.getByLabel('关键词')).toHaveValue('内部');
+  await rules.getByRole('button', { name: '添加', exact: true }).click();
+  const remove = rules.getByRole('button', { name: '删除规则 内部', exact: true });
+  await expect(remove).toBeVisible();
+  await page.route('**/api/client-state', route => route.request().method() === 'GET' ? route.fallback()
+    : route.fulfill({ status: 500, json: { error: '磁盘满了。' } }));
+  await remove.click();
+  await expect(rules.getByRole('alert')).toHaveText('未能保存到主机（HTTP 500），下次改动时会再试。');
+});
+
 test('终端 is one card, its 字号 a number that saves on the host, and a preview that follows it', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
