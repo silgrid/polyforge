@@ -423,7 +423,7 @@ func TestConfigAPIKeyWriteOnly(t *testing.T) {
 	}
 }
 
-func TestConfigStepAgentRefused(t *testing.T) {
+func TestConfigStepAgentRefused(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
 	// Use the dispatch's identity in the step process, never the test runner's connection.

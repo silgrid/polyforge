@@ -225,7 +225,7 @@ func TestRotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	r.waitDone(t, r.wi, 60*time.Second)
 }
 
-func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
+func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) { // suite: kill9
 	// the crash ends the holding process: fix's second dispatch holds again
 	before, after := t.TempDir(), t.TempDir()
 	r := newRotdrainRig(t, before, after)
@@ -255,7 +255,7 @@ func TestRotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
 	r.waitReleased(t, 30*time.Second)
 }
 
-func TestRotDrainKill9ReplacedStoreConverges(t *testing.T) {
+func TestRotDrainKill9ReplacedStoreConverges(t *testing.T) { // suite: kill9
 	r := newRotdrainRig(t, t.TempDir(), t.TempDir())
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")

@@ -245,7 +245,7 @@ func pf450Alive(pid int) bool {
 	return syscall.Kill(pid, 0) == nil
 }
 
-func TestEnvDeployKill9MarksInterruptedAndFreesTheLock(t *testing.T) {
+func TestEnvDeployKill9MarksInterruptedAndFreesTheLock(t *testing.T) { // suite: kill9
 	remote := pf450Remote(t)
 	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "app", URL: remote.url}})
 	d := newV1Daemon(t, inst)

@@ -307,7 +307,7 @@ func checkPiDelivery(t *testing.T, d *v1Daemon, wi, dir string) {
 	})
 }
 
-func TestPiInterjectionMidTurn(t *testing.T) {
+func TestPiInterjectionMidTurn(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "v2 6d pi interjection", v26dToolPlan(8000, 3000), nil)
 	t.Cleanup(func() { killOrphans(wi) })
@@ -334,7 +334,7 @@ func TestPiInterjectionMidTurn(t *testing.T) {
 	}
 }
 
-func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
+func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "v2 6d pi crash replay", v26dCrashPlan(), nil)
 	t.Cleanup(func() { killOrphans(wi) })

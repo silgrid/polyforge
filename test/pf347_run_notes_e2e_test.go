@@ -259,7 +259,7 @@ func restartRunWriter(d *v1Daemon) *v1Daemon {
 	return next
 }
 
-func TestRunNotesKill9BetweenMarksAndSessionEnd(t *testing.T) {
+func TestRunNotesKill9BetweenMarksAndSessionEnd(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := runNotesWI(t, inst, "pf347: kill -9 after the seal's marks")
 	d := crashAfterRunWrite(t, inst, wi, "mark")

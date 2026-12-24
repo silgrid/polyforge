@@ -109,7 +109,7 @@ func checkSealedSession(t *testing.T, d *v1Daemon, wi, dir string, bound time.Du
 	return sessions
 }
 
-func TestDefaultInstallSmoke(t *testing.T) {
+func TestDefaultInstallSmoke(t *testing.T) { // suite: kill9
 	inst, remote := newV1InstallTaskRepo(t)
 	wi := inst.newWI(t, "smoke the default install end to end", nil, nil)
 	d := newSessionDaemon(t, inst)

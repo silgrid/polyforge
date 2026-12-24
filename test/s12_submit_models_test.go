@@ -74,7 +74,7 @@ func TestManualModelsBadInputRefused(t *testing.T) {
 
 // TestManualModelsSurviveDaemonRestart: a daemon crash mid-run keeps
 // the manual list (the capsule snapshot), even with the yaml edited.
-func TestManualModelsSurviveDaemonRestart(t *testing.T) {
+func TestManualModelsSurviveDaemonRestart(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst)
 	setFixtureProject(t, d, stepModels("fix", "pi:fixture/s12-y1", "pi:fixture/s12-y2"))
@@ -97,7 +97,7 @@ func TestManualModelsSurviveDaemonRestart(t *testing.T) {
 }
 
 // Losing the local capsule must not lose the station's private claim settings.
-func TestManualModelsSurviveReclaim(t *testing.T) {
+func TestManualModelsSurviveReclaim(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s12 reclaim keeps manual models",
 		[]map[string]any{

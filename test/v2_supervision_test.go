@@ -83,7 +83,7 @@ func TestStepTimeoutLongTaskRelaxesThenBlocks(t *testing.T) {
 	}
 }
 
-func TestDaemonRestartNotCountedSameModel(t *testing.T) {
+func TestDaemonRestartNotCountedSameModel(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "restart: not counted, same model", plan([]map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 60000}, w222Env("fix"),

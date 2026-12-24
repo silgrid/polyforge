@@ -826,7 +826,7 @@ func TestBusinessConnectionOverridesAreRefused(t *testing.T) {
 // Scenario 8 — a step agent cannot drive Cell lifecycle or configuration writes.
 // ---------------------------------------------------------------------------
 
-func TestStepAgentCannotLifecycleOrConfigWrite(t *testing.T) {
+func TestStepAgentCannotLifecycleOrConfigWrite(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	h := w348NewHost(t)
 	h.writeHost(inst.url, inst.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{v1Project}}})
@@ -1297,7 +1297,7 @@ func TestPendingCellMappingDoesNotPreRoute(t *testing.T) {
 // TestStepAgentNamingAnotherCellIsRefused — AC4: a step agent whose Cell
 // is default may not act on alpha, whatever header it sends; no side effect
 // reaches alpha's Hub.
-func TestStepAgentNamingAnotherCellIsRefused(t *testing.T) {
+func TestStepAgentNamingAnotherCellIsRefused(t *testing.T) { // suite: entry
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	h := w348NewHost(t)
@@ -2324,7 +2324,7 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 // Cells, neither Cell sets the other's capsule aside, and each answer by its
 // <project>#<seq> from the shared directory reaches its item, which runs to
 // the end.
-func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) {
+func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	w113EnsureProject(t, alpha, "alpha-only")

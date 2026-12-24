@@ -248,7 +248,7 @@ func TestBusyCellDrainsThenSwitches(t *testing.T) {
 	r.runOne(t, "pf415 after the drain")
 }
 
-func TestKill9AfterIdentityWrittenConverges(t *testing.T) {
+func TestKill9AfterIdentityWrittenConverges(t *testing.T) { // suite: kill9
 	r := newPF415Rig(t)
 	r.h.stationEnv = []string{"PF_CRASH_AT=cell.server-switch.identity-written"}
 	r.launch(t)
@@ -278,7 +278,7 @@ func TestKill9AfterIdentityWrittenConverges(t *testing.T) {
 	r.runOne(t, "pf415 after the crash")
 }
 
-func TestKill9BeforeApplyResumes(t *testing.T) {
+func TestKill9BeforeApplyResumes(t *testing.T) { // suite: kill9
 	r := newPF415Rig(t)
 	r.launch(t)
 	if code, out := r.prepare(t, r.newURL); code != http.StatusOK {

@@ -62,7 +62,7 @@ func TestClaudeInteractiveDispatchEndsByTheDaemon(t *testing.T) {
 	}
 }
 
-func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) {
+func TestClaudeKill9MidTurnStaysExitOther(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	d, ccDir := boundaryStation(t, inst, w159Project)
 	wi := inst.newWI(t, "kill -9 mid-turn", []map[string]any{

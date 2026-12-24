@@ -107,7 +107,7 @@ func TestAnswerRouteErrorsUseStandardEnvelope(t *testing.T) {
 // The runtime unit tests (spawn_test.go, stepagentdir_test.go) pin the
 // env construction and the snapshot; this drive pins the daemon's
 // wiring end to end (flag/config -> start-time sync -> child env).
-func TestStepAgentDedicatedAgentDirectory(t *testing.T) {
+func TestStepAgentDedicatedAgentDirectory(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	home, err := os.UserHomeDir()
 	if err != nil {

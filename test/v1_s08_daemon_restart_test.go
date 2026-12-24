@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestDaemonRestart(t *testing.T) {
+func TestDaemonRestart(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s08: daemon crash mid-run",
 		[]map[string]any{

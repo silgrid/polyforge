@@ -243,7 +243,7 @@ func v3PfCode(t *testing.T, inst *v1Install, sock string, args ...string) (strin
 }
 
 // No engine-selection or executor prompt flag may be needed for recovery.
-func TestDriverLifecycleProductionArgv(t *testing.T) {
+func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	inst, _ := newV1InstallTaskRepo(t)
 	// Ordinals: 1 fix holds until released, taking an owner message
 	// meanwhile; 2 review (delayed envelope — the kill window); 3 review

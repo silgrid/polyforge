@@ -1192,7 +1192,7 @@ func w113CheckHome(t *testing.T, dir, wi string, pid int) {
 	t.Fatal("missing interrupted step in ledger")
 }
 
-func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) {
+func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wsA := filepath.Join(t.TempDir(), "w113wsA")
 	if err := os.MkdirAll(wsA, 0o755); err != nil {

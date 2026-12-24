@@ -14,7 +14,7 @@ import (
 
 // Two provider exits exhaust the chain and require an owner decision. The
 // hour-long quota reminder belongs to a still-live session, not these exits.
-func TestModelWaitSurvivesKill9(t *testing.T) {
+func TestModelWaitSurvivesKill9(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))
 	const a, b = "pi:fixture/mw-a", "pi:fixture/mw-b"

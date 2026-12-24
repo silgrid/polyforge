@@ -91,7 +91,7 @@ func repeatCause(n int, cause string) []string {
 	return result
 }
 
-func TestDaemonRestartRecoveryArchivesTreeHash(t *testing.T) {
+func TestDaemonRestartRecoveryArchivesTreeHash(t *testing.T) { // suite: kill9
 	inst, _ := newV1InstallTaskRepo(t)
 	d := newSessionDaemon(t, inst)
 	const model = "pi:fixture-gateway/model-a"

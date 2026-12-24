@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-func TestHangRecovery(t *testing.T) {
+func TestHangRecovery(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s06: step process dies without delivering (the delayed envelope never lands)",
 		[]map[string]any{

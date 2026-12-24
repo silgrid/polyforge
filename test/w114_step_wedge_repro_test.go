@@ -74,7 +74,7 @@ func TestStepWedgeDetectedWithoutOperator(t *testing.T) {
 	}
 }
 
-func TestStepWedgeOperatorKillRecovers(t *testing.T) {
+func TestStepWedgeOperatorKillRecovers(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "operator kills a wedged dispatch", w114Plan(), nil)
 	d := newSessionDaemon(t, inst, optHostChain())

@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-func TestAgentKill9(t *testing.T) {
+func TestAgentKill9(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s05: agent killed mid-run",
 		[]map[string]any{

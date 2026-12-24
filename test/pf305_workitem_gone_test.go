@@ -142,7 +142,7 @@ func TestPausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	r.slotFrees(t)
 }
 
-func TestKill9WhileReleasingConverges(t *testing.T) {
+func TestKill9WhileReleasingConverges(t *testing.T) { // suite: kill9
 	r := newGoneRig(t)
 	r.restore(t)
 	w348Kill9(t, r.h)

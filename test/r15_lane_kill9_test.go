@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-func TestKill9LaneSaveBetweenVersionAndDirectoryConverges(t *testing.T) {
+func TestKill9LaneSaveBetweenVersionAndDirectoryConverges(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	h := newLaneHost(t, inst, crashpoint.EnvVar+"=lane.version-appended")
 	opened := lanePost(t, h, "/api/lanes/copies", map[string]any{"kind": "new", "name": "crash-lane", "summary": "crash"})
@@ -50,7 +50,7 @@ func TestKill9LaneSaveBetweenVersionAndDirectoryConverges(t *testing.T) {
 		t.Fatalf("saved lane missing from list: HTTP %d %v", code, listed)
 	}
 }
-func TestKill9LaneRenameBetweenNewAndOldDirectoryConverges(t *testing.T) {
+func TestKill9LaneRenameBetweenNewAndOldDirectoryConverges(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	h := newLaneHost(t, inst, crashpoint.EnvVar+"=lane.rename-published")
 	opened := lanePost(t, h, "/api/lanes/copies", map[string]any{"kind": "new", "name": "old-lane", "summary": "rename"})

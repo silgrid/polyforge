@@ -135,7 +135,7 @@ func claimIntent(t *testing.T, d *v1Daemon, wi string) string {
 	return intent.Session
 }
 
-func TestPreClaimCrashJournalReplay(t *testing.T) {
+func TestPreClaimCrashJournalReplay(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "t7: pre-claim crash, journal replay adopts",
 		[]map[string]any{

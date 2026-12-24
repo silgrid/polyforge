@@ -243,7 +243,7 @@ func TestNonMemberRouteMatrixConcealsWorkItem(t *testing.T) {
 // W74-S2: a non-member holding the correct live session secret still sees a
 // missing work item and cannot move it.
 
-func TestLeakedSessionSecretDoesNotHelpNonMember(t *testing.T) {
+func TestLeakedSessionSecretDoesNotHelpNonMember(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	wi := w74NewWI(t, inst, inst.client, v1Project, "w74 leaked secret", strPtr("autopilot"))
 	w74Project(t, inst, "w74-other")

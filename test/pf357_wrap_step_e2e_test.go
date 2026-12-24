@@ -151,7 +151,7 @@ func TestWrapStepRunsWhileWrapping(t *testing.T) {
 	checkDispatches(t, d, wi, "fix,review,wrap")
 }
 
-func TestWrapStepKill9AfterItsHandOff(t *testing.T) {
+func TestWrapStepKill9AfterItsHandOff(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := wrapStepWI(t, inst, "kill -9 after the wrap step's hand-off")
 	d := crashAfterRunWrite(t, inst, wi, "attrs")
@@ -170,7 +170,7 @@ func TestWrapStepKill9AfterItsHandOff(t *testing.T) {
 // host, B claims it, runs
 // the wrap step again from the chain and closes it done — one ledger item,
 // one summary, the notes marked once.
-func TestWrapStepFinishedOnAnotherHost(t *testing.T) {
+func TestWrapStepFinishedOnAnotherHost(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := wrapStepWI(t, inst, "a host dies in the wrap step")
 	crashAfterRunWrite(t, inst, wi, "attrs", optMachineID("m-a"))

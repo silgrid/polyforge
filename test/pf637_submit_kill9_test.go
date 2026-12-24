@@ -89,7 +89,7 @@ func wantOneRun(t *testing.T, d *v1Daemon, wi string) {
 
 // A submission is on disk before pf says accepted, so a host that dies while the ticket waits for a slot runs it after
 // the restart with auto-run off and no second submit.
-func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) {
+func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	hub, claims := claimRecorder(t, inst)
 	hold := t.TempDir()
@@ -126,7 +126,7 @@ func TestSubmittedTicketSurvivesKill9BeforeClaim(t *testing.T) {
 
 // A killed host leaves half a clone and the git that was making it. The restart clones again on the same claim, and that
 // git failing later takes nothing from the step at work.
-func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) {
+func TestClaimedTicketSurvivesKill9DuringTheClone(t *testing.T) { // suite: kill9
 	source := filepath.Join(t.TempDir(), "app")
 	gitRun(t, "", "init", "-q", "-b", "main", source)
 	gitRun(t, source, "commit", "-q", "--allow-empty", "-m", "baseline")

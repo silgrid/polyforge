@@ -94,7 +94,7 @@ func TestSessionClaimToWrap(t *testing.T) {
 	}
 }
 
-func TestSessionClaimKill9BetweenWrappingAndDone(t *testing.T) {
+func TestSessionClaimKill9BetweenWrappingAndDone(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	d := armed(newV1Daemon(t, inst), "session.wrapping")
 	d.start()

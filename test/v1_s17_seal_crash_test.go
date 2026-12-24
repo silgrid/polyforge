@@ -12,7 +12,7 @@ import (
 // The hand-off endpoint stops its caller before returning. Freeze only the
 // harness, leaving its tool free to write the hand-off, then kill the harness
 // in the interval between persistence and completion of teardown.
-func TestSealCrashResume(t *testing.T) {
+func TestSealCrashResume(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	hold := t.TempDir()
 	fix := holdAction("fix", hold)

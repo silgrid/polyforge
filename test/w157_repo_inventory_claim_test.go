@@ -45,9 +45,14 @@ func TestClaimClonesOnlyDeclaredRepos(t *testing.T) {
 
 	d := newSessionDaemon(t, inst)
 	dir := submitSessionPlan(t, d, wi)
-	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-
 	repos := filepath.Join(dir, "repos")
+	waitUntil(t, 60*time.Second, "the claim never opened the run", func() bool {
+		_, err := os.Stat(filepath.Join(dir, "run.json"))
+		return err == nil
+	})
+	if n := strings.Count(string(w22Read(t, d.logPath)), "no local clone under .repo/ for repo(s) demo "); n != 1 {
+		t.Fatalf("the claim logged the missing workspace clone %d times, want once", n)
+	}
 	if _, err := os.Stat(filepath.Join(repos, "demo", ".git")); err != nil {
 		t.Fatalf("the declared repo was not cloned: %v", err)
 	}

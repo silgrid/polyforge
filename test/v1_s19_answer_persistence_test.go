@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-func TestFinalOutcomeReplayedAfterDaemonCrash(t *testing.T) {
+func TestFinalOutcomeReplayedAfterDaemonCrash(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "the terminal outcome replayed after a crash", envelopeVehicle(), nil)
 	t.Cleanup(func() { killOrphans(wi) })

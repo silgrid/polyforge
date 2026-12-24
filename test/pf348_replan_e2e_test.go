@@ -101,7 +101,7 @@ func TestRunningEditGoesBackToDraft(t *testing.T) {
 	}
 }
 
-func TestKill9ReplanCloseConvergesToDraft(t *testing.T) {
+func TestKill9ReplanCloseConvergesToDraft(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	dir := t.TempDir()
 	wi := pf348RunningWI(t, inst, "pf348: kill -9 between the replan and the hub", dir)
