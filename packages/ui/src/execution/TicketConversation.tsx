@@ -8,7 +8,7 @@ import { restartButler, type ButlerPending } from './butler-client.ts';
 import { useRun } from './LivePanels.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
-import type { RunStepView } from './run-steps.ts';
+import { nextRound, type RunStepView } from './run-steps.ts';
 import { cardRef, cardTitle, moveInRow } from './RunCards.tsx';
 import { useRunSteps, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
 import { StepFlyout } from './StepFlyout.tsx';
@@ -52,11 +52,11 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
     <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
       const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
       const note = waiting ? '等你' : step.state === 'skipped' ? '跳过' : back ? `退回 ${step.reworks} 次`
-        : step.durationMs === undefined ? stateWords[step.state] : formatDuration(step.durationMs, true);
+        : step.durationMs === undefined ? nextRound(step) ?? stateWords[step.state] : formatDuration(step.durationMs, true);
       const name = labels.stepLabel(step.id);
       return <button key={step.id} type="button" className="run-step-tab" data-step={step.id} data-state={step.state} data-waiting={waiting ? 'owner' : undefined}
         aria-haspopup="dialog" aria-expanded={step.id === shown}
-        aria-label={[name, waiting ? '停下等你' : stateWords[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
+        aria-label={[name, waiting ? '停下等你' : nextRound(step) ?? stateWords[step.state], step.reworks > 0 && `退回 ${step.reworks} 次`, '看这一步的会话'].filter(Boolean).join('，')}
         onClick={() => onStep(step.id === shown ? undefined : step.id)}>
         <span className="run-step-dot" aria-hidden="true">{waiting ? '!' : stateIcons[step.state]}</span>
         <strong>{name}</strong>

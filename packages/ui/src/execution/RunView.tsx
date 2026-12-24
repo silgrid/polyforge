@@ -8,7 +8,7 @@ import { SessionPopover } from '@polyforge/ui/session/pane';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { butlerStateLabels, readRunSummary, restartButler, type ButlerPending, type RunSummary } from './butler-client.ts';
-import { runSteps, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
+import { nextRound, runSteps, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
@@ -172,9 +172,9 @@ function StepStrip({ view, labels, selectedId, waitingId, onSelect }: {
       const text = waiting ? '停下等你'
         : step.reworks > 0 ? `退回 ${step.reworks} 次`
         : step.state === 'skipped' ? stateText.skipped
-        : step.state === 'pending' ? stateText.pending
+        : step.state === 'pending' ? nextRound(step) ?? stateText.pending
         : step.durationMs === undefined ? stateText[step.state] : formatDuration(step.durationMs);
-      const word = waiting ? '停下等你' : stateText[step.state];
+      const word = waiting ? '停下等你' : nextRound(step) ?? stateText[step.state];
       return <button key={step.id} type="button" role="tab" className="run-step-tab"
         data-state={step.state} data-waiting={waiting ? 'owner' : undefined} aria-selected={selectedId === step.id}
         aria-label={`${label} ${word}`} title={`${label} · ${word}`}
@@ -206,7 +206,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
     <div className="run-step-now">
       <div className="run-step-time">
         <p>
-          {step.state === 'pending' ? <b>{stateText.pending}</b>
+          {step.state === 'pending' ? <b>{nextRound(step) ?? stateText.pending}</b>
             : step.state === 'skipped' ? <b>{stateText.skipped}</b>
             : <>
               {step.state === 'stopped' && <span className="run-step-state-text">{stateText.stopped}</span>}

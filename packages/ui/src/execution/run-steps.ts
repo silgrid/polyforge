@@ -40,6 +40,9 @@ const abnormal = (change: LedgerEntry['change']) =>
   change.kind === 'step.ended' || change.kind === 'step.overtime'
   || ((change.kind === 'step.handed_off' || change.kind === 'tool.done') && Boolean(change.cause));
 
+/** What a step that ran before a rework waits for; undefined for one that never ran. */
+export const nextRound = ({ state, round }: RunStepView) => state === 'pending' && round > 1 ? `等第 ${round} 轮` : undefined;
+
 export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): RunSteps {
   const states = new Map<string, StepState>();
   const stateOf = (id: string): StepState => {
@@ -56,7 +59,6 @@ export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): Run
     if (change.kind === 'step.started' || change.kind === 'tool.started') {
       const step = run.step, state = stateOf(step);
       const model = change.kind === 'step.started' ? change.model : undefined;
-      state.round = 1 + state.reworks;
       state.attempt = { startedAt: at, startMs: ms, open: true, ...(model === undefined ? {} : { model }) };
       if (change.kind === 'step.started') state.sessions.push({ session: change.session, at, round: state.round, ...(model === undefined ? {} : { model }) });
       open = step;
@@ -80,7 +82,7 @@ export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): Run
         const target = change.target!;
         stateOf(target).reworks++;
         const index = header.steps.findIndex(step => step.id === target);
-        if (index >= 0) for (const step of header.steps.slice(index)) { const state = stateOf(step.id); delete state.attempt; state.round = 1; }
+        if (index >= 0) for (const step of header.steps.slice(index)) { const state = stateOf(step.id); if (state.attempt) state.round++; delete state.attempt; }
       }
     }
   }

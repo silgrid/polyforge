@@ -4,7 +4,7 @@ import type { LedgerEntry } from '@polyforge/execution/model';
 import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { WorkLabels } from './ButlerAsk.tsx';
-import type { RunStepView } from './run-steps.ts';
+import { nextRound, type RunStepView } from './run-steps.ts';
 import { stepTool, toolLines } from './step-tool.ts';
 import './run-pane.css';
 import './run-view.css';
@@ -91,7 +91,7 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   const shown = past || !idle ? step.sessions[round - 1] : undefined;
   const model = shown?.model;
   const limit = step.budgetMs === undefined ? '未设上限' : `最多 ${Math.round(step.budgetMs / 60_000)} 分钟`;
-  const facts = past ? '已结束' : [waiting ? '停下等你' : stateText[step.state],
+  const facts = past ? '已结束' : [waiting ? '停下等你' : nextRound(step) ?? stateText[step.state],
     ...(idle || step.durationMs === undefined ? [] : [`用时 ${formatDuration(step.durationMs, true)}`]), limit,
     ...(idle || !step.startedAt ? [] : [`${clock(step.startedAt)} 开始`])].join(' · ');
   const nothing = step.state === 'skipped' ? '这一步跳过了，没有会话。' : started ? '这一轮还没开始，没有会话。' : '这一步还没开始，没有会话。';

@@ -417,7 +417,7 @@ test('步骤浮框：退回过的步骤能换看第几轮，还没重跑的一�
   // Verified before the rework: its next round has not started, the one before can be read.
   await step(page, '验证').click();
   await expect(flyout(page)).toHaveAccessibleName('验证 · 第 2 轮');
-  await expect(facts(page)).toHaveText('还没开始 · 最多 150 分钟');
+  await expect(facts(page)).toHaveText('等第 2 轮 · 最多 150 分钟');
   await expect(flyout(page).getByText('这一轮还没开始，没有会话。')).toBeVisible();
   await rounds.getByRole('button', { name: '第 1 轮' }).click();
   await expect(flyout(page).getByText('会话 step-verify-1')).toBeVisible();

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LaneStep } from '@polyforge/contract';
-import { budgetToMs, runSteps, type RunStepsInput } from '../src/execution/run-steps.ts';
+import { budgetToMs, nextRound, runSteps, type RunStepsInput } from '../src/execution/run-steps.ts';
 
 type LedgerEntry = RunStepsInput['ledger'][number];
 type Change = LedgerEntry['change'];
@@ -25,7 +25,7 @@ const trace = (rows: [string, Change][], options: Options = {}): LedgerEntry[] =
 const viewOf = (rows: [string, Change][], now: string, options: Options = {}) =>
   runSteps({ header: { steps: options.steps ?? steps }, ledger: trace(rows, options), now: Date.parse(t(now)), ...(options.skip ? { skip: options.skip } : {}) });
 
-test('a reworked step runs its second round while later steps return to pending', () => {
+test('a reworked step runs its second round while the later steps that ran wait for theirs', () => {
   const view = viewOf([
     ['10:00:00', start('s1', 'build', 'claude:claude-opus-5-5:high')],
     ['10:30:00', end('s1')],
@@ -40,6 +40,7 @@ test('a reworked step runs its second round while later steps return to pending'
   assert.deepEqual(build!.sessions.map(row => [row.session, row.round]), [['s1', 1], ['s3', 2]]);
   assert.deepEqual([review!.state, review!.sessions.length, verify!.state, view.defaultStep, view.running],
     ['pending', 1, 'pending', 'build', 'build']);
+  assert.deepEqual([build, review, verify].map(row => [row!.round, nextRound(row!)]), [[2, undefined], [2, '等第 2 轮'], [1, undefined]]);
 });
 
 test('an unstarted step is skipped when configured or when a later step has started', () => {

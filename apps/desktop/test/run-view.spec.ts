@@ -747,7 +747,7 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   await expect(detail.getByText('实际模型', { exact: true })).toHaveCount(1);
 });
 
-test('返工后回到未开始的步骤仍能打开它上一次的会话', async ({ page }) => {
+test('返工后跑过的步骤写着等第 2 轮，仍能打开它上一次的会话', async ({ page }) => {
   const reworkHeader = { format: 1, lane: 'develop', summary: '开发', steps: [
     { id: 'build', run: 'session', budget: '60m' },
     { id: 'review', run: 'session', budget: '30m' },
@@ -772,7 +772,8 @@ test('返工后回到未开始的步骤仍能打开它上一次的会话', async
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   await steps.getByRole('tab', { name: /^构建/ }).click();
   const selected = detail.getByRole('region', { name: '选中步骤' });
-  await expect(selected).toContainText('未开始');
+  await expect(selected).toContainText('等第 2 轮');
+  await expect(steps.getByRole('tab', { name: /^审查/ })).toHaveAccessibleName('审查 未开始');
   await selected.getByRole('button', { name: '看会话', exact: true }).click();
   const popover = page.locator('.run-step-popover:visible');
   await expect(popover).toBeVisible();
