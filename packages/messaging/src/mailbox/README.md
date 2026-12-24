@@ -2,7 +2,7 @@
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
 deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
-resolveButler, butlerTicket, ticketOpen, ticketClaimed, formal, formalRoute, recordFormal,
+resolveButler, butlerTicket, ticketOpen, ticketClaimed, ticketSlug, formal, formalRoute, recordFormal,
 formalState, formalUndelivered, machines, members})`. `members` is the ticket
 member-file port: `fixedStep(session)` maps a public Step session to its fixed
 `agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
@@ -98,6 +98,10 @@ Do not expose the service's resume or bus snapshot hooks as step operations.
   publish `msg.status`, and `msg.ack` carries `{id}`. Acknowledge handled messages so
   a reset can pick up outstanding work. The durable source is
   `mailbox/<escaped-address>.jsonl`.
+
+A letter to `user:owner@localhost` about a ticket gets that ticket's `slug` from
+`ticketSlug(scope, wi)` as it is written, when the ticket has a run here; a stored
+letter is not changed.
 
 `service.notices(prefix)` lists the system notices in `user:owner@localhost` whose id
 starts with `prefix`, and `service.retract(id)` takes one back. That appends

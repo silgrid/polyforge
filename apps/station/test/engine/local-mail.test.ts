@@ -290,6 +290,29 @@ test('station local mail keeps a letter for a running ticket until its butler is
 });
 
 
+test('a letter from a step or a ticket butler to the owner names its ticket as its run does; one about a ticket not known here does not', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-slug-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const adapter: Adapter = { available: async () => true, async start() { throw new Error('unexpected session'); } };
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const scope = { hub: 'local', project: 'demo' };
+  const guard = new Guard({ root: state, hub: scope.hub, bus: station.bus, slots: station.slots, stepTimeoutMs: 60_000,
+    async stop() {}, pendingwrites: { async enqueue() {} } });
+  t.after(() => guard.close());
+  await guard.open('wi_a', { project: scope.project, slug: 'demo#7', header: { lane: 'tiny', steps: [{ id: 'work', run: 'session' }] } }, {});
+  station.hubs.set('local', { machine: 'm-local', projects: projects(), guard } as never);
+  const { agents: { work: step }, butler } = guard.members('wi_a');
+  await station.mailbox.for({ kind: 'butler', wi: 'wi_a' }, scope)
+    .send('butler:local/demo', 'butler:local/demo', { text: 'logical butler', ref: { wi: 'wi_a' } });
+  for (const [kind, id, wi] of [['step', step, 'wi_a'], ['butler', butler, 'wi_a'], ['step', step, 'wi_gone']] as const) {
+    await station.mailbox.local({ kind, address: `session:${id}` })
+      .send({ to: 'user:owner@localhost', text: `${kind} ${wi}`, scope, workItem: wi });
+  }
+  assert.deepEqual((await station.mailbox.local({ kind: 'user' }).inbox()).map(m => [m.text, m.slug]), [
+    ['logical butler', 'demo#7'], ['step wi_a', 'demo#7'], ['butler wi_a', 'demo#7'], ['step wi_gone', undefined],
+  ]);
+});
+
 test('station records a parked formal answer for execution without prompting before the wake', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-formal-exec-'));
   const prompts: string[] = [];
