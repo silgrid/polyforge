@@ -10,7 +10,7 @@
 //   node result.mjs payload RECORD                   the payload a record signs to
 //   node result.mjs verify --public-key PEM --commit SHA [--groups TSV] [--release] RESULT
 //   node result.mjs comment RESULT                   the commit comment that carries RESULT (tools/gate/post.sh)
-// Exit 0: done, or verified and every item 0; 1: refused (the reason on stderr); 2: usage.
+// Exit 0: done, or verified and every item 0 (--release: and none flaky); 1: refused (the reason on stderr); 2: usage.
 import { createHash, createPrivateKey, createPublicKey, sign, verify as edVerify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -35,7 +35,7 @@ export function payloadOf(recordText) {
   if (tools.length === 0) fail('record: no toolchain lines');
   const ver = (k) => (tools.find((l) => l.startsWith(`${k}\t`)) ?? '').split('\t')[1] ?? '-';
   const goVersion = (ver('go').match(/go[0-9][^ ]*/) ?? ['-'])[0];
-  const source = (from) => (from === 'run' ? 'run' : `reused ${(from.split('/').pop() ?? '').replace(/\.txt$/, '').slice(0, 12)}`);
+  const source = (from) => (from === 'run' || from === 'flaky' ? from : `reused ${(from.split('/').pop() ?? '').replace(/\.txt$/, '').slice(0, 12)}`);
   const out = [MARKER, `commit ${commit}`, `recorded ${one('recorded')}`, `release ${one('release')}`,
     `toolchain ${createHash('sha256').update(tools.join('\n') + '\n').digest('hex')}`,
     `versions node=${ver('node')} npm=${ver('npm')} go=${goVersion}`];
@@ -67,8 +67,8 @@ export function requiredGroups(groupsTsv, release) {
 
 /**
  * Verifies a result's text: the signature with the public key, the marker, the commit, the required groups, every
- * item 0. Returns { pass, commit, groups, items, reason }; throws ResultError when the text is no valid result of
- * that commit at all (unsigned, tampered, another commit's, malformed).
+ * item 0 and, for a release, none flaky. Returns { pass, commit, groups, items, reason }; throws ResultError when the
+ * text is no valid result of that commit at all (unsigned, tampered, another commit's, malformed).
  */
 export function verifyResult(text, { publicKey, commit, required = [], release = false }) {
   const at = text.lastIndexOf('\nsignature ');
@@ -85,13 +85,15 @@ export function verifyResult(text, { publicKey, commit, required = [], release =
   const got = field('commit');
   if (got !== commit) fail(`the result is of commit ${got || '?'}, not ${commit}`);
   const groups = lines.filter((l) => l.startsWith('group ')).map((l) => l.split(' ')[1]);
-  const items = lines.filter((l) => l.startsWith('item ')).map((l) => { const [, name, rc] = l.split(' '); return { name, rc }; });
+  const items = lines.filter((l) => l.startsWith('item ')).map((l) => { const [, name, rc, from] = l.split(' '); return { name, rc, from }; });
   const reasons = [];
   const failed = items.filter((i) => i.rc !== '0');
   if (failed.length > 0) reasons.push(`failed: ${failed.map((i) => `${i.name}=${i.rc}`).join(' ')}`);
   const missing = required.filter((g) => !groups.includes(g) || !items.some((i) => i.name.startsWith(`${g}.`)));
   if (missing.length > 0) reasons.push(`groups missing: ${missing.join(' ')}`);
   if (release && field('release') !== 'yes') reasons.push('not a release run (gate.sh --release)');
+  const flaky = release ? items.filter((i) => i.from === 'flaky') : [];
+  if (flaky.length > 0) reasons.push(`flaky: ${flaky.map((i) => i.name).join(' ')}`);
   if (!judge(groups, items)) reasons.push('not every item is 0');
   if (field('result') !== 'pass' && reasons.length === 0) reasons.push(`result ${field('result') || '?'}`);
   return { pass: reasons.length === 0, commit: got, groups, items, reason: reasons.join('; ') };

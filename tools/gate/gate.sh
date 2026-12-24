@@ -5,14 +5,15 @@
 # fingerprint an earlier passing run of this host already holds is taken from that run's record. A full run writes
 # one record, GATE_RECORDS/<commit>.txt (the release kit's format: its verify step reuses the G8 checks of it per
 # check), and signs a result of it with the release signing key, GATE_RECORDS/<commit>.result
-# (tools/gate/result.mjs). README.md says what each group runs.
+# (tools/gate/result.mjs). README.md says what each group runs. After the lanes, the red tests of an item are rerun
+# alone (lib/rerun.sh): one that passes 20 times is flaky, 0 for an ordinary gate and a failure for --release.
 # Usage: gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
 #   --release   also the groups marked release (a result the release kit accepts must have them)
 #   --no-reuse  every group runs (and is recorded)
 #   --base REV  the change's base for diff --check (default: the merge base with origin/main, else HEAD^1)
 #   --out DIR   logs and scratch (default SCRATCH/sessions/<UTC>-gate-<commit>)
 #   --groups    only these groups (prep always first): a partial run, no record and no signature
-# Exit 0 when every item of the run is 0.
+# Exit 0 when every item of the run is 0, and with --release none is flaky.
 set -uo pipefail
 GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 # shellcheck source=../release/lib/env-settings.sh
@@ -23,6 +24,8 @@ GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 . "$GATE/lib/groups.sh"
 # shellcheck source=lib/record.sh
 . "$GATE/lib/record.sh"
+# shellcheck source=lib/rerun.sh
+. "$GATE/lib/rerun.sh"
 trap 'gate_stop 130' INT
 trap 'gate_stop 143' TERM
 
@@ -96,7 +99,7 @@ for g in "${groups[@]}"; do
   policy=$(gate_group_field "$g" reuse)
   fp=$(gate_group_fingerprint "$g" "$fp_tools")
   GATE_GROUP_FP[$g]=$fp
-  if [[ $reuse == 1 && $policy != never ]] && from=$(gate_reuse_find "$g" "$fp"); then
+  if [[ $reuse == 1 && $policy != never ]] && from=$(gate_reuse_find "$g" "$fp" "$release"); then
     GATE_REUSE_FROM[$g]=$from
     gate_reuse_stage "$g" "$from"
     say "$g 复用自 $(basename "$from" .txt | cut -c1-12)（指纹相同）"
@@ -104,6 +107,7 @@ for g in "${groups[@]}"; do
 done
 gate_run_plan
 gate_merge_results
+gate_run_job gate_rerun_failed "$commit"
 gate_group_lines_write >> "$grouplines"
 
 if [[ $(git rev-parse HEAD) != "$commit" ]] || ! checkout_clean > /dev/null; then
@@ -122,5 +126,8 @@ if [[ -z $only ]]; then
   gate_sign "$rec" "$GATE_RECORDS/$commit.result" || { echo "gate.sh: signing failed" >&2; exit 1; }
   say "记录 $rec；签名结果 $GATE_RECORDS/$commit.result"
 fi
+[[ ! -f $out/flaky.tsv ]] || say "偶发 $(wc -l < "$out/flaky.tsv") 条：$out/flaky.tsv"
 if [[ -n $failed ]]; then say "门禁 ${commit:0:12}：失败 $failed"; exit 1; fi
-say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项）"
+flaky=$(awk -F '\t' '$4 == "flaky" { printf "%s ", $1 }' "$codes")
+if (( release )) && [[ -n $flaky ]]; then say "门禁 ${commit:0:12}：--release 不收偶发 $flaky"; exit 1; fi
+say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项${flaky:+，其中偶发 ${flaky% }}）"

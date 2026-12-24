@@ -150,13 +150,14 @@ gate_merge_results() {
   done < <(awk -F '\t' '$1 == "item"' "$GATE_TABLE")
 }
 
-# gate_reuse_stage GROUP RECORD: stage GROUP's whole set of item lines of RECORD, in record order, as one file.
+# gate_reuse_stage GROUP RECORD: stage GROUP's whole set of item lines of RECORD, in record order, as one file. A flaky
+# item stays flaky: under the record's name a later release gate would take it for a pass.
 gate_reuse_stage() {
   local g=$1 rec=$2
   mkdir -p "$GATE_OUT/results"
   awk -F '\t' -v g="$1" -v rec="$2" '
     $1 == "item" && index($2, g ".") == 1 {
-      print $2 "\t" $3 "\t" $4 "\t" rec (NF == 6 ? "\t" $6 : "")
+      print $2 "\t" $3 "\t" $4 "\t" ($5 == "flaky" ? $5 : rec) (NF == 6 ? "\t" $6 : "")
     }' "$rec" > "$GATE_OUT/results/.reuse.$g"
 }
 
