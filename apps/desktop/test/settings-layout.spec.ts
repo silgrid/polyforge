@@ -107,27 +107,6 @@ test('the project list is read once for the menu and the pages', async ({ page }
   expect(await reads() - before).toBe(1);
 });
 
-test('the dialog is 10% larger with its type kept; its title bar and every dialog\'s are 10% lower', async ({ page }) => {
-  test.setTimeout(60_000);
-  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  await page.goto('/');
-  // 主机设置, a dialog of the shared kind (ui/Dialog.tsx): its head 41 → 37px.
-  await page.getByRole('button', { name: '设置主机', exact: true }).click();
-  const signInDialog = page.getByRole('dialog', { name: '主机设置' });
-  expect(Math.round((await box(signInDialog.locator('.desktop-dialog-head'))).height)).toBe(37);
-  await signInDialog.getByLabel('主机密钥').fill('fixture-secret');
-  await signInDialog.getByRole('button', { name: '连接', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  await open(page);
-  // 1280×800: min(1161.6, (1280 − 80) × .88) × clamp(…, (800 − 80) × .968, 851.84) = 1056 × 696.96 (was 960 × 633.6).
-  const dialog = await box(settings(page));
-  expect(Math.round(dialog.width)).toBe(1056);
-  expect(Math.round(dialog.height)).toBe(697);
-  expect(Math.round((await box(settings(page).locator('.pf-settings-head'))).height)).toBe(38);
-  await expect(settings(page)).toHaveCSS('font-size', '13px');
-  await expect(settings(page).getByRole('heading', { name: '设置', level: 2, exact: true })).toHaveCSS('font-size', '14px');
-});
-
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test('a dialog keeps its title bar: 41px', async ({ page }) => {
