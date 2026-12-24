@@ -161,6 +161,7 @@ test('each handbook part has one edited copy for the host and falls back to the 
   }
   await handbook.reset('common');
   assert.equal(await handbook.read('common'), 'factory common');
+  assert.deepEqual([handbook.edited('common'), handbook.edited('ticket')], [false, true]);
   assert.equal(await handbook.read('ticket'), 'custom ticket');
   await handbook.reset('ticket');
   await handbook.reset('ticket');

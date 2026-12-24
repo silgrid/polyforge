@@ -63,8 +63,9 @@ export function butlerPages(services: StationServices, state: string, handbook: 
       Promise.all(butlerHandbookParts.map(part => handbook.read(part))),
     ]);
     const [common, ticket] = parts;
-    const part = (text: string) => ({ text, modified: true, factoryUpdated: false });
-    return { ticketMemory: ticketMemory ?? { text: '' }, common: part(common), ticket: part(ticket) };
+    return { ticketMemory: ticketMemory ?? { text: '' },
+      common: { text: common, modified: handbook.edited('common'), factoryUpdated: false },
+      ticket: { text: ticket, modified: handbook.edited('ticket'), factoryUpdated: false } };
   }
   return {
     'GET /api/butler': async call => {
