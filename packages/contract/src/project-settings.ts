@@ -31,8 +31,11 @@ export interface ProjectSettings {
 export type ConfigCheck = (value: unknown, key: string) => void;
 export type ConfigSchema<T> = { [K in keyof T]-?: ConfigCheck };
 
-export function configInvalid(key: string, reason = 'Invalid config.toml', hint = ''): never {
-  throw Object.assign(new Error(`${reason}: ${key}${hint}`), { key });
+/** `unknown`: the key is not one the table may hold, and where it stands. */
+type ConfigError = Error & { key: string; unknown?: { table: Record<string, unknown>; name: string } };
+
+export function configInvalid(key: string, reason = 'Invalid config.toml', hint = '', unknown?: ConfigError['unknown']): never {
+  throw Object.assign(new Error(`${reason}: ${key}${hint}`), { key, ...(unknown && { unknown }) });
 }
 
 export function configRequireValue(ok: boolean, key: string, reason = 'Invalid config.toml'): void {
@@ -49,7 +52,7 @@ export function configFields<T>(schema: ConfigSchema<T>, required: readonly (key
     for (const key of required) configRequireValue(Object.hasOwn(value, key), `${path}.${key}`, reason);
     for (const [key, v] of Object.entries(value)) {
       if (!Object.hasOwn(schema, key)) {
-        configInvalid(`${path}.${key}`, reason, ` (allowed: ${Object.keys(schema).join(', ')})`);
+        configInvalid(`${path}.${key}`, reason, ` (allowed: ${Object.keys(schema).join(', ')})`, { table: value, name: key });
       }
       schema[key as keyof T](v, `${path}.${key}`);
     }
@@ -162,4 +165,40 @@ const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid proje
 export function parseProjectSettings(value: unknown, key = 'settings'): ProjectSettings {
   parse(value, key);
   return value as ProjectSettings;
+}
+
+/** What keeps stored settings from being read: every unknown key found, and the first known key without a valid value. */
+export interface SettingsProblems { unknown: string[]; invalid?: string }
+
+/**
+ * Names what the strict parse refuses. `rest` is the settings without the unknown keys, everything else as it was; a
+ * step or memory policy that held nothing else goes with them, for it may not be empty. No `rest` beside an `invalid`.
+ */
+export function settingsProblems(value: unknown): SettingsProblems & { rest?: ProjectSettings } {
+  const rest = structuredClone(value);
+  const unknown: string[] = [];
+  const emptied = new Map<string, unknown>();
+  const named = (key: string) => key.replace(/^settings\./, '');
+  for (;;) {
+    try { return { unknown, rest: parseProjectSettings(rest) }; }
+    catch (error) {
+      const { key, unknown: found } = error as ConfigError;
+      if (found) {
+        unknown.push(named(key));
+        delete found.table[found.name];
+        if (!Object.keys(found.table).length) emptied.set(key.slice(0, -found.name.length - 1), found.table);
+      } else if (emptied.has(key)) {
+        dropTable(rest, emptied.get(key));
+        emptied.delete(key);
+      } else return { unknown, invalid: named(key) };
+    }
+  }
+}
+
+function dropTable(from: unknown, table: unknown): void {
+  if (!from || typeof from !== 'object') return;
+  for (const [key, value] of Object.entries(from)) {
+    if (value === table) delete (from as Record<string, unknown>)[key];
+    else dropTable(value, table);
+  }
 }

@@ -11,5 +11,7 @@ export async function availableLanes(workspace: string, project: string, signal:
 }
 
 export async function projectSettings(profile: string, project: string, signal: AbortSignal) {
-  return (await readProjectSettings(profile, project, signal)).settings;
+  const { settings } = await readProjectSettings(profile, project, signal);
+  if (!settings) throw new Error('项目设置有问题，先到项目设置里修好。');
+  return settings;
 }
