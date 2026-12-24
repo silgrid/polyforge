@@ -231,8 +231,9 @@ command heavy. Each such command, not the whole session, occupies a slot.
   through. `gate.sh` runs the groups of `tools/gate/groups.tsv`, including
   the Go unit packages (`G0.go-units`, whose inner `go list` carries its own
   `GOWORK=off`), the acceptance harness (`G2.e2e`, which needs the root
-  `npm ci` and takes `E2E_SKIP='^(TestA|TestB)$'`, an extended regexp
-  (`grep -E`, while `E2E_RUN` is a Go regexp) of top-level tests not to run)
+  `npm ci` and runs `test/e2e-parallel.sh`; `E2E_SKIP` and `E2E_RUN` apply
+  only when that harness is run directly, because the gate's `lib/e2e.sh`
+  sets them itself and cannot exclude cases from outside)
   and the upgrade-notes pins (`G0.fragments-composed`). Its forced-full
   paths include `go.mod`,
   `go.sum`, `Makefile`, `.polyforge/` and the `test/` infrastructure;
