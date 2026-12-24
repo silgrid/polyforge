@@ -58,6 +58,26 @@ test('management views keep metadata, enforce origin and pass through AIHub refu
   assert.equal((await view('keys')).body.keys[0].revoked_at, '2026-01-02');
 });
 
+test('machine views use the machines refusal wording; user operations keep theirs', async t => {
+  const f = await fixture(t, {
+    cells: registryRows(['team', 'serving', 'laptop'], ['public', 'serving']),
+    hubs: { team: hub('usr_admin', { primary: 'laptop' }), public: hub('usr_zhang') },
+  });
+  const denied = await f.get(`${api}/list?profile=public&view=machines`);
+  assert.equal(denied.status, 403);
+  assert.equal(denied.body.error, '没有权限管理这个 AIHub 的主机。');
+  assert.equal(denied.body.code, 'AUTH-403');
+  assert.doesNotMatch(denied.body.error, /管理用户/);
+  const primary = await f.post({ profile: 'public', action: 'primary', machine: 'laptop' });
+  assert.deepEqual([primary.status, primary.body.error, primary.body.code], [403, '没有权限管理这个 AIHub 的主机。', 'AUTH-403']);
+  assert.doesNotMatch(primary.body.error, /管理用户/);
+
+  const users = await f.get(`${api}/list?profile=public`);
+  assert.equal(users.body.error, '只有 AIHub 管理员能管理用户。');
+  const write = await f.post({ profile: 'public', action: 'key', user: 'usr_zhang' });
+  assert.equal(write.body.error, '只有 AIHub 管理员能管理用户。');
+});
+
 test('who the key is on each serving Cell: an admin, a writer; a Cell not running is not asked', { timeout: 30_000 }, async t => {
   const f = await fixture(t, {
     cells: registryRows(['team', 'serving'], ['public', 'degraded'], ['broken', 'invalid']),

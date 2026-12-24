@@ -35,7 +35,7 @@ function macHost(t, kind, { crashLoop = false } = {}) {
     pause: async () => true, resume: async () => { assert(await up()); },
     hasData: () => schema !== 'absent', hasInitKey: () => schema !== 'absent', init: async () => { schema = 'old'; },
     snapshotReady: async () => true, snapshot: async () => {}, schema: async v => schema === 'old' && v === B ? 'pending' : 'current',
-    migrate: async () => { schema = 'new'; }, restore: async () => { schema = 'old'; },
+    migrate: async () => { schema = 'new'; }, ensureAdmin: async () => {}, restore: async () => { schema = 'old'; },
     pageReady: up, authReady: up, socketReady: up, hubReady: up,
   });
   const state = { id: 'op_mac', kind, from: kind === 'install' ? undefined : A, to: B, step: 'claim', phase: 'running', startedAt: '2026-12-11T09:30:00Z' };

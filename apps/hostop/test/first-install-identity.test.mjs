@@ -29,7 +29,7 @@ test('a first install signs the default hub in to the new built-in AIHub in a pr
   // The pf call carries the host's own config and socket: the state directory's, never the account's.
   // The aihub subcommand stays bare: bin/pf hands it to the AIHub binary before any CLI dispatch.
   assert.deepEqual(calls, [
-    ['aihub', 'init', '--data-dir', `${state}/data`, '--key-out', `${state}/hostop-init.key`],
+    ['aihub', 'init', '--data-dir', `${state}/data`, '--role', 'admin', '--key-out', `${state}/hostop-init.key`],
   ]);
   const path = join(home, '.local/state/polyforge/station/config/config.toml');
   assert.equal(statSync(dirname(path)).mode & 0o777, 0o700);
@@ -38,6 +38,20 @@ test('a first install signs the default hub in to the new built-in AIHub in a pr
   assert.deepEqual(configFile(path).read().hub.default, { server: 'http://127.0.0.1:8420', user_id: 'usr_Fixture1' });
   assert.equal(calls.flat().includes(key), false);
   assert.equal(existsSync(`${state}/hostop-init.key`), false);
+});
+
+test('ensuring the built-in AIHub administrator calls init with role admin only', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'hostop-ensure-admin-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const calls = [];
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_ensure', kind: 'upgrade' }, async (_file, args, cwd) => {
+    assert.equal(cwd, home);
+    calls.push([...args]);
+    return { code: 0, stdout: 'aihub init: ensured role admin for workstation@polyforge.local\n', stderr: '' };
+  });
+  await p.ensureAdmin(version);
+  const state = `${home}/.local/state/polyforge/station/aihub`;
+  assert.deepEqual(calls, [['aihub', 'init', '--data-dir', `${state}/data`, '--role', 'admin']]);
 });
 
 test('the default hub signs in to the built-in AIHub on the port the host configuration names', async t => {

@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/pages/ConfigSections.tsx, packages/ui/src/settings/config-editors.tsx, packages/ui/src/workspace/workspace-editor.tsx, packages/ui/src/settings/read/workstation-settings-client.ts, packages/ui/src/hub/SettingsAihub.tsx, packages/ui/src/hub/settings-aihub.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/client-state.ts, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add-copy.ts, packages/ui/src/kit/ScopePicker.tsx, packages/ui/src/kit/aihub-label.ts, packages/ui/src/hub/projects-client.ts, packages/contract/src/wire/client/workspace-wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { aihubRows, goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
+import { aihubRows, goToSettings, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
 // 设置 → AIHub with the host's built-in AIHub: its row and details, the empty state, the 项目 tab's group and the
@@ -135,6 +135,37 @@ test('running: the built-in AIHub is first with its details; no token or remove,
   await rows.nth(1).click();
   await expect(detail(page).getByRole('heading', { name: /^public/ })).toBeVisible();
   await expect(detail(page).getByRole('button', { name: '更换', exact: true })).toBeVisible();
+});
+
+test('the built-in AIHub hides 用户 and 主主机 even when its key is an admin, and an unknown workspace state falls back to the connection state', async ({ page }) => {
+  await open(page, {
+    settings: { cells: [builtinCell('serving'), publicCell], canAddCells: true, canWriteCells: true },
+    projects: { cells: [
+      { profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_root', builtin: true, projects: [] },
+      { profile: 'public', state: 'serving', server: 'https://hub.example.test', me: 'usr_me', projects: [] },
+    ] },
+    aihub: { view: running },
+    workspaces: { cells: [
+      { profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' },
+      { profile: 'public', state: 'serving', configHash: 'sha-p' },
+    ] },
+  });
+  const rows = aihubRows(page);
+  await expect(rows.first()).toContainText('内置 AIHub');
+  await expect(rows.first().locator('.pf-menu-dot')).toHaveCount(0);
+  await expect(rows.first()).not.toHaveAttribute('aria-describedby', /dot/);
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
+  const title = detail(page).getByRole('heading', { name: /^内置 AIHub/ });
+  await expect(title).toContainText('运行中');
+  await expect(title).not.toContainText('状态未知');
+  await settingsTab(page, '高级').click();
+  await expect(detail(page).getByRole('combobox', { name: '主主机', exact: true })).toHaveCount(0);
+
+  // An external AIHub keeps 主主机.
+  await rows.nth(1).click();
+  await expect(detail(page).getByRole('heading', { name: /^public/ })).toBeVisible();
+  await settingsTab(page, '高级').click();
+  await expect(detail(page).getByRole('combobox', { name: '主主机', exact: true })).toBeVisible();
 });
 
 // An AIHub whose work items do not run says why on every tab (settings-service.ts executionDisabledReason); a reason the
