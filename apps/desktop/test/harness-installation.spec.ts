@@ -408,7 +408,17 @@ test('a pending read from the previous connection cannot change the new session 
     await staleRead.promise;
     await page.request.post('/__fixture/reset', { data: { harnesses: { pi: 'ready' } } });
     await signOut(page);
+    const releaseFresh = Promise.withResolvers<void>();
+    // Signing in reads the list once itself; the read after it is the new connection's.
+    let reads = 0;
+    await page.route('**/api/harnesses', async route => {
+      if (++reads > 1) await releaseFresh.promise;
+      await route.continue();
+    });
     await signIn(page);
+    // Until the new connection's read is in, no session can be opened.
+    await expect(page.locator('.pane-tab-add')).toBeDisabled();
+    releaseFresh.resolve();
     // The stale read said Pi is installing; the new connection's read says it is ready, so the tab opens with Pi.
     await openNewSession(page);
     await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();

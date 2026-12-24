@@ -257,7 +257,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <OpenWebTabContext.Provider value={webTabs ? openWebTab : undefined}><WorkRefs.Provider value={sessionRefs}>
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
-            onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
+            onOpen={openSession} onAdd={panes.length > 1 ? pane => open('choose', pane) : canCreate ? newSession : undefined}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}
               // A deleted workspace's session is read-only history, shown as an archived one.
               session={placed(row).deletedWorkspace ? { ...row, archived: true } : row}

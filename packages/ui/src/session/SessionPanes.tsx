@@ -28,7 +28,8 @@ type Props = {
   activity: (id: string) => SessionActivity | undefined;
   renderContent: (pane: Pane, session?: Session) => ReactNode;
   onOpen: (session: Session, pane: number) => void;
-  onAdd: (pane: number) => void;
+  /** Absent while no session can be opened (「+」 is disabled). */
+  onAdd?: (pane: number) => void;
 };
 
 function PaneMenu({ button, children, switcher = false }: { button: ReactNode; children: ReactNode; switcher?: boolean }) {
@@ -137,7 +138,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
         })}
       </div>
       <button ref={add} type="button" className="shell-button shell-icon-button pane-tab-add" aria-label={panes.length === 1 ? '新建标签' : '打开会话标签页'}
-        title={panes.length === 1 ? '新建标签' : '打开会话标签页'} disabled={!connected} onClick={() => onAdd(pane.id)}><Icon name="plus" /></button>
+        title={panes.length === 1 ? '新建标签' : '打开会话标签页'} disabled={!connected || !onAdd} onClick={() => onAdd?.(pane.id)}><Icon name="plus" /></button>
       {connected && !phone && (!narrow || canMerge) && <PaneMenu button={<Icon name="grid" />}>
         {!narrow && (['columns', 'rows'] as const).map(axis => <button key={axis} type="button" className="shell-button" disabled={!canSplit}
           title={!canSplit ? `最多 ${maxPanes} 个窗格` : undefined} onClick={() => {
