@@ -1568,7 +1568,7 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await expect(dialog.getByRole('button', { name: /^另有/ })).toHaveCount(0);
   await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveCount(0);
   await goToSettings(page, 'Harness');
-  const skillNote = harnessPanel(page).locator('.pf-settings-page-head + p[role="note"]');
+  const skillNote = harnessPanel(page).locator('p[role="note"]').filter({ hasText: 'skills' });
   await expect(harnessPanel(page).locator('.pf-settings-page-head').getByRole('note')).toHaveCount(0);
   await expect(skillNote).toHaveText('会话用的是你自己的 ~/.claude/skills/polyforge；移走后重启主机即用内置版。');
   await goToSettings(page, '连接');
@@ -1685,7 +1685,8 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   expect((await registered).postDataJSON()).toEqual({ path: '/fixture/legacy' });
   await add.getByRole('button', { name: '完成', exact: true }).click();
   await expect(list.getByRole('button', { name: /^legacy/ })).toBeVisible();
-  // One of the two is left.
+  // Its own page shows; of the two mappings one is left.
+  await list.getByRole('button', { name: '未登记的映射', exact: true }).click();
   await expect(settingsPage(page).locator('.pf-settings-unregistered')).toHaveCount(1);
   await expect(deep).toBeVisible();
 });

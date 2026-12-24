@@ -698,7 +698,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-menu-head > .pf-menu-row { font-weight: var(--pf-ui-medium, 600); }
 .pf-menu-head > .pf-menu-row[aria-expanded='true'] { color: var(--blue); }
 .pf-settings-categories .pf-menu-row[data-level='1'] { padding-inline-start: 24px; }
-.pf-settings-categories .pf-menu-row[data-level='2'] { padding-inline-start: 40px; color: var(--muted); }
+.pf-settings-categories .pf-menu-row[data-level='2'] { padding-inline-start: 40px; }
+.pf-settings-categories .pf-menu-row[data-level='2']:not([aria-current]) { color: var(--muted); }
 .pf-menu-row[data-dim] { opacity: .55; }
 .pf-menu-dot { flex: none; width: 6px; height: 6px; margin-inline-start: auto; border-radius: 50%; background: var(--red); }
 .pf-settings-categories .pf-menu-add { flex: none; justify-content: center; width: 30px; padding: 0; border-radius: 6px; color: var(--muted); }

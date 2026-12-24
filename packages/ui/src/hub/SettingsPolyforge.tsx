@@ -140,7 +140,8 @@ function HubPage({ props, target, navigate, projects, select, onRefresh, version
     { id: 'users', label: '用户', sections: ['users'], hidden: !admin }, { id: 'advanced', label: '高级' },
   ] as const;
   const [tab, setTab] = usePageTab('hub', tabs, target);
-  if (!cell || !profile) return <ObjectPage title="AIHub">
+  const refresh = connected && props.onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={hub.read?.loading} onClick={onRefresh}>刷新</Button>;
+  if (!cell || !profile) return <ObjectPage title="AIHub" actions={refresh}>
     {!connected && <Empty>未连接主机</Empty>}
     {hub.empty ? <AihubEmpty connected={connected} addBlocked={hub.reason} onAdd={() => select('cells', { section: 'add' })} />
       : hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
@@ -149,8 +150,7 @@ function HubPage({ props, target, navigate, projects, select, onRefresh, version
   const badge = builtin ? builtinBadgeOf(props.workspaces?.cells.find(item => item.profile === 'default')?.builtin) : hubState(cell);
   const readOnly = writable ? undefined : readOnlyReason(connected, cell);
   const at = { cell: builtin ? builtinRowId : cell.id };
-  return <ObjectPage title={builtin ? builtinName : cell.name ?? cell.id} badge={badge} tabs={tabs} tab={tab} onTab={setTab}
-    actions={connected && props.onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={hub.read?.loading} onClick={onRefresh}>刷新</Button>}>
+  return <ObjectPage title={builtin ? builtinName : cell.name ?? cell.id} badge={badge} actions={refresh} tabs={tabs} tab={tab} onTab={setTab}>
     {hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
     <TabPanel id="projects">
       <HubProjects projects={projects} profile={profile} connected={connected} navigate={navigate}
