@@ -181,7 +181,7 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 完整验证只在本地门禁（`tools/gate/gate.sh`，说明在 `tools/gate/README.md`）跑；GitHub CI 不跑测试。门禁的 G8 把 HEAD `git archive` 成快照，照 deps 步骤装依赖（`snapshot_deps`：根 `npm ci`、electron 链接与二进制），跑 verify 的 11 项——命令只定义在 `lib/verify-items.sh` 一处，verify 步骤和门禁用的是同一份。门禁每次完整运行都写一份记录 `GATE_RECORDS/<提交>.txt`（默认发布数据目录下的 `gate-records/`，`RELEASE_GATE_RECORDS` 可改），并用发版签名私钥签一份结果 `<提交>.result`；preflight 要求冻结的提交有有效的签名结果。
 
-**批次的顺序**：拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）→ 在 F 的干净 worktree 里 `tools/gate/gate.sh --release`（全部 0，签名）→ 推送 F → `tools/gate/post.sh F`（结果贴到提交上，CI 的 `gate-verify` 据此变绿）→ `dev-release.sh`。发版只认本地的签名结果，不等 CI。
+**批次的顺序**：拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）→ 在 F 的干净 worktree 里 `tools/gate/gate.sh --release`（全部 0，签名；发 dev 版可以有偶发项）→ 推送 F → `tools/gate/post.sh F`（结果贴到提交上，CI 的 `gate-verify` 据此变绿）→ `dev-release.sh`。发版只认本地的签名结果，不等 CI。
 
 记录里与发布有关的：
 

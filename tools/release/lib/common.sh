@@ -1156,12 +1156,15 @@ gate_record_rc() {
 # GATE_PUBKEY: the release signing key's public half as the repository pins it (the local gate's results verify with
 # it; preflight checks its key id under the name dev is DEV_KEY_ID, the key every channel is signed with).
 GATE_PUBKEY=$REPO/tools/gate/release-public.pem
-# gate_result_check COMMIT PUBKEY: the local gate's signed result of COMMIT (GATE_RECORDS/<commit>.result) verifies
-# with PUBKEY, is COMMIT's, has every group a release needs (the --release ones too) and every item 0. Prints why not.
+# gate_result_check COMMIT PUBKEY [VERSION]: the local gate's signed result of COMMIT (GATE_RECORDS/<commit>.result)
+# verifies with PUBKEY, is COMMIT's, has every group a release needs (the --release ones too) and every item 0, none of
+# them flaky unless VERSION is a dev version. Prints why not.
 gate_result_check() {
+  local flaky=()
+  [[ $(node "$LIB/release-version.mjs" kind "${3:-}" 2> /dev/null) != dev ]] || flaky=(--allow-flaky)
   [[ -f $GATE_RECORDS/$1.result ]] ||
     { echo "提交 ${1:0:12} 没有本地门禁的签名结果（$GATE_RECORDS/$1.result）：先在它的 worktree 里跑 tools/gate/gate.sh --release"; return 1; }
-  node "$REPO/tools/gate/result.mjs" verify --public-key "$2" --commit "$1" --groups "$REPO/tools/gate/groups.tsv" --release \
+  node "$REPO/tools/gate/result.mjs" verify --public-key "$2" --commit "$1" --groups "$REPO/tools/gate/groups.tsv" --release "${flaky[@]}" \
     "$GATE_RECORDS/$1.result"
 }
 
