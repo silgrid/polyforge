@@ -8,7 +8,7 @@ import { TokenRegistry } from '@polyforge/identity';
 import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
 import { claudeDispatch } from '../src/driver.ts';
 import { parseCandidate } from '../src/harness/index.ts';
-import { SUBAGENT_ENV } from '../src/pi-extensions/subagents/runtime.ts';
+import { SUBAGENT_ENTRY_TYPE, SUBAGENT_ENV } from '../src/pi-extensions/subagents/runtime.ts';
 import { registerSubagents } from '../src/pi-extensions/subagents/index.ts';
 import { fakePi } from '../src/pi-extensions/test/helpers.ts';
 import { ExecRunner } from '../src/task/index.ts';
@@ -216,7 +216,9 @@ test('Pi managed subagents receive the mapped workspace rules once without HOME 
     try {
       const result = await fake.tools.get('Agent')!.execute('tool-1',
         { description: 'probe', prompt: 'ok', subagent_type: 'explore' }, undefined, undefined, ctx);
-      assert.equal((result.details as { status?: string }).status, 'completed');
+      assert.equal((result.details as { status?: string }).status, 'running');
+      await agents.settled();
+      assert.deepEqual(fake.entriesOf(SUBAGENT_ENTRY_TYPE).map(entry => entry.status), ['running', 'completed']);
     } finally {
       await fake.emit('session_shutdown', ctx);
       await agents.settled();
