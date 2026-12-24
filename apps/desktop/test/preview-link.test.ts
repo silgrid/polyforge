@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Root } from 'mdast';
-import { atPreviewOrigin, filesHref, previewHref, previewList, previewTarget, remarkPreviewLinks, splitPreviewText } from '@polyforge/ui/kit/browser';
+import { contentTypes } from '@polyforge/files';
+import { pageName } from '@polyforge/ui/kit/state';
+import { atPreviewOrigin, baseName, filesHref, previewHref, previewList, previewTarget, readableAddress, remarkPreviewLinks, splitPreviewText, writtenAddress } from '@polyforge/ui/kit/browser';
 
 const T = { timeout: 10_000 };
 
@@ -94,26 +96,26 @@ test('the port list: rows of a port with an optional command and folder; anythin
     { ports: [{ port: 5173, process: 7, cwd: null }] }]) assert.equal(previewPorts(bad), undefined, JSON.stringify(bad));
 });
 
-test('a preview address as a 网页 tab opens it: its port and the path under /preview/<port> (PORTS)', T, () => {
-  assert.deepEqual(previewTarget('/preview/5173/'), { port: 5173, path: '/' });
-  assert.deepEqual(previewTarget('/preview/8080/about?x=1#top'), { port: 8080, path: '/about?x=1#top' });
-  assert.deepEqual(previewTarget('http://localhost:5173/preview/5173/a'), { port: 5173, path: '/a' });
+test('a preview address as a 网页 tab opens it: its port\'s base and the path under it (PORTS)', T, () => {
+  const base = '/preview/5173';
+  assert.deepEqual(previewTarget('/preview/5173/'), { base, path: '/' });
+  assert.deepEqual(previewTarget('/preview/8080/about?x=1#top'), { base: '/preview/8080', path: '/about?x=1#top' });
+  assert.deepEqual(previewTarget('http://localhost:5173/preview/5173/a'), { base, path: '/a' });
   // Dot segments resolve first: a path that stays under the port keeps it, one that leaves it (to another port, the API)
   // names none (review of PORTS: the tab followed /preview/5173/../5174/ to port 5174).
-  assert.deepEqual(previewTarget('/preview/5173/a/../b?x=1'), { port: 5173, path: '/b?x=1' });
-  assert.deepEqual(previewTarget('/preview/5173/a/%2e%2e/c'), { port: 5173, path: '/c' });
+  assert.deepEqual(previewTarget('/preview/5173/a/../b?x=1'), { base, path: '/b?x=1' });
+  assert.deepEqual(previewTarget('/preview/5173/a/%2e%2e/c'), { base, path: '/c' });
   for (const none of ['/preview/0/', '/preview/5173', '/files/a', 'https://example.com/preview/5173/', '/preview/70000/',
-    '/preview/5173/../5174/', '/preview/5173/%2e%2e/5174/', '/preview/5173/%2E%2E/5174/', '/preview/5173/../../api/sessions',
+    '/preview/5173/../5174/', '/preview/5173/../5173', '/preview/5173//evil.test/', '/preview/5173/%2e%2e/5174/', '/preview/5173/%2E%2E/5174/', '/preview/5173/../../api/sessions',
     'http://localhost:5173/preview/5173/../5174/']) {
     assert.equal(previewTarget(none), undefined, none);
   }
 });
 
-test('a static file address /files/<workspace>/… is a link opened in a page of its own (no 网页 tab); a dot segment or an escaped separator is none', T, () => {
+test('a static file address /files/<workspace>/… is a link; a dot segment or an escaped separator is none', T, () => {
   for (const ok of ['/files/acme/report/', '/files/acme/report/index.html?x=1#a', '/files/acme/%E6%8A%A5%E5%91%8A/', '/files/acme/a.b/c']) {
     assert.equal(filesHref(ok), ok, ok);
     assert.equal(previewHref(ok), ok, ok);
-    assert.equal(previewTarget(ok), undefined, ok);
   }
   for (const bad of ['/files/', '/files/acme', '/files//report/', '/files/acme/../../api/web-auth', '/files/acme/%2e%2e/x', '/files/acme/a%2fb',
     '/files/acme/a%5Cb', '/files/acme/re port/', 'http://localhost:5173/files/acme/x', '/filesx/acme/x', '/files/./x/']) {
@@ -123,4 +125,72 @@ test('a static file address /files/<workspace>/… is a link opened in a page of
     { text: '打开 ' }, { href: '/files/acme/report/', text: '/files/acme/report/' }, { text: ' 看看。路径 a/files/b/ 不是。' }]);
   assert.deepEqual(splitPreviewText('/files/acme/../x/'), [{ text: '/files/acme/../x/' }]);
   assert.equal(atPreviewOrigin('/files/acme/report/', 'https://box.example:8443'), 'https://box.example:8443/files/acme/report/');
+});
+
+test('a static page as a 网页 tab opens it: one base for each first folder or file of a www/, and one for its own page', T, () => {
+  const cases: [string, string, string][] = [
+    ['/files/acme/report/', '/files/acme/report', '/'],
+    ['/files/acme/report', '/files/acme/report', ''],
+    ['/files/acme/report/deep/page.html?x=1#a', '/files/acme/report', '/deep/page.html?x=1#a'],
+    ['/files/acme/plan.html', '/files/acme/plan.html', ''],
+    ['/files/acme/plan.html#a', '/files/acme/plan.html', '#a'],
+    ['/files/acme/v1.2/', '/files/acme/v1.2', '/'],
+    // Without its slash a folder's version or date is no file's extension.
+    ['/files/acme/v1.2', '/files/acme/v1.2', ''],
+    ['/files/acme/report-2026.12.24', '/files/acme/report-2026.12.24', ''],
+    ['/files/acme/', '/files/acme', '/'],
+    ['/files/acme/index.html', '/files/acme', '/index.html'],
+    // The same folder name in another workspace is another base.
+    ['/files/other/report/', '/files/other/report', '/'],
+    // A name as the address writes it, escaped; an unescaped one takes the browser's own escapes.
+    ['/files/acme/%E6%8A%A5%E5%91%8A%201/', '/files/acme/%E6%8A%A5%E5%91%8A%201', '/'],
+    ['/files/acme/报告/', '/files/acme/%E6%8A%A5%E5%91%8A', '/'],
+  ];
+  for (const [address, base, path] of cases) assert.deepEqual(previewTarget(address), { base, path }, address);
+  for (const none of ['/files/acme', '/files/acme/../x/', '/files/acme/report/%2e%2e/x/', '/files/acme/report/a%2fb', '/files/acme//report/',
+    '/files/acme/report//x', '/files/acme/a\\..\\..\\..\\api/']) {
+    assert.equal(previewTarget(none), undefined, none);
+  }
+});
+
+test('a page without a title goes by its port, or its folder\'s or file\'s name', T, () => {
+  assert.equal(baseName('/preview/5173'), '端口 5173');
+  assert.equal(baseName('/files/acme/%E6%8A%A5%E5%91%8A%201'), '报告 1');
+  assert.equal(baseName('/files/acme'), 'acme');
+  assert.equal(baseName('/files/acme/%zz'), '%zz');
+  assert.equal(pageName('/files/acme/report/deep/page.html'), 'report');
+  assert.equal(pageName('/files/acme/plan.pdf'), 'plan.pdf');
+  assert.equal(pageName('/files/acme/'), 'acme');
+  assert.equal(pageName('/preview/5173/'), undefined);
+});
+
+test('a 网页 tab takes the pages, texts and pictures of the host\'s type table; other files open in a page of their own', T, () => {
+  for (const [extension, type] of Object.entries(contentTypes)) {
+    const shown = /^(?:text|image)\/|^application\/(?:json|xml)$/.test(type);
+    assert.equal(previewTarget(`/files/acme/report/a${extension}`) !== undefined, shown, `${extension} ${type}`);
+  }
+  assert.ok(previewTarget('/files/acme/A.PNG'));
+  for (const saved of ['data.bin', 'a.tar.gz', 'plan.pdf?x=1.html']) assert.equal(previewTarget(`/files/acme/report/${saved}`), undefined, saved);
+});
+
+test('an address is shown with its escaped words readable, and what is typed or copied is written back as an address', T, () => {
+  const cases: [string, string][] = [
+    ['/files/acme/%E6%80%A7%E8%83%BD%20%E5%AF%B9%E6%AF%94/%E4%B8%80%EF%BC%88a%EF%BC%89.html?q=%E4%B8%AD#%E8%8A%82', '/files/acme/性能 对比/一（a）.html?q=中#节'],
+    // Lowercase escapes name another folder than uppercase ones to the tab: the base stays as it is.
+    ['/files/acme/%e6%80%a7/', '/files/acme/性/'],
+    // What would read as another address, or not at all, stays escaped.
+    ['/files/acme/100%25/a%23b%3Fc%2541/', '/files/acme/100%25/a%23b%3Fc%2541/'],
+    ['/files/acme/a%E2%80%AEb%C2%A0c%0Ad/', '/files/acme/a%E2%80%AEb%C2%A0c%0Ad/'],
+    ['/files/acme/%zz/%E6%80/', '/files/acme/%zz/%E6%80/'],
+    ['/preview/5173/a?b#c', '/preview/5173/a?b#c'],
+  ];
+  for (const [address, shown] of cases) {
+    assert.equal(readableAddress(address), shown);
+    const base = address.split('/').slice(0, 4).join('/');
+    assert.equal(writtenAddress(shown, base), address, shown);
+  }
+  const base = '/files/acme/%E6%80%A7%E8%83%BD%20%E5%AF%B9%E6%AF%94';
+  assert.equal(writtenAddress('/files/acme/性能 对比/第二 页.html', base), `${base}/%E7%AC%AC%E4%BA%8C%20%E9%A1%B5.html`);
+  assert.equal(writtenAddress(`${base}/b.html`, base), `${base}/b.html`);
+  assert.equal(previewTarget(writtenAddress('/files/acme/性能 对比2/', base))?.base, `${base}2`);
 });

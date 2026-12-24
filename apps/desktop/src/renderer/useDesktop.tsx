@@ -26,7 +26,7 @@ import { rightSidebarMax, rightSidebarMin, shownRightSidebarWidth } from '@polyf
 import { openInFilesFailure, probeSessionPath, resolveOpenInFiles, targetLine } from '@polyforge/ui/kit/browser';
 import type { FileReveal, FilesWorkspace, OpenInFiles } from '@polyforge/ui/kit/browser';
 import type { SidebarSide } from '@polyforge/ui/kit/components';
-import { draftWith, initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from '@polyforge/ui/session/model';
+import { draftWith, initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
 import { applyDocumentPreferences, terminalPreferences } from '@polyforge/ui/kit/state';
 import { useHighDpi } from '@polyforge/ui/kit/browser';
 import { useClientState } from '@polyforge/ui/kit/state';
@@ -817,7 +817,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   }
 
   /**
-   * The host's preview origin, as the rail's 端口 reads it with the port list (PreviewDialog.tsx): 网页 tabs load a dev
+   * The host's preview origin, as the rail's 端口 reads it with the port list (PreviewDialog.tsx): 网页 tabs load their
    * page there, another origin than this page, so they open on a desktop — a browser or the Mac app, whose bridges sit
    * on this page's window — when the host names one, never on a phone (web-tab-context.ts).
    */
@@ -825,13 +825,14 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const webTabs = !phone && !!previewOrigin;
 
   /**
-   * 端口 (desktop only): a dev server's page in a 网页 tab (WebTab.tsx) — the port's open tab, else
-   * a new one in the selected pane. A path (a reply's link) moves that tab's page there; none keeps where it is.
+   * A dev server's page or a static one in a 网页 tab (desktop only; web-tab-context.ts OpenWebTab). `stay`: an open tab
+   * keeps the page it is on (a row of 端口, which names the port alone).
    */
-  async function openWebTab(port: number, path?: string) {
-    if (!webTabs || !(await setCenterPage('conversation'))) return;
-    dispatchPanes({ type: 'open', row: webTab(port, path) });
-    if (path !== undefined) dispatchPanes({ type: 'web-page', id: webTabId(port), path });
+  async function openWebTab(address: string, stay = false) {
+    const row = webTab(address);
+    if (!webTabs || !row || !(await setCenterPage('conversation'))) return;
+    dispatchPanes({ type: 'open', row });
+    if (!stay) dispatchPanes({ type: 'web-page', id: row.id, path: row.path, reload: true });
   }
 
   function resizeSidebar(side: SidebarSide, width: number) {

@@ -15,10 +15,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { Script } from 'node:vm';
+import { createContext, Script } from 'node:vm';
 import type { Adapter } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createOrigins } from '@polyforge/identity/host';
+import { frame } from '@polyforge/files';
 import { createStation } from '../../src/station.ts';
 import { later, stop } from '../../../../test/fixtures/teardown.ts';
 import { listener, useTable } from './files-listeners.ts';
@@ -268,7 +269,7 @@ test('the page may frame its preview origin alone (CSP frame-src), and none with
   assert.equal((await send(bare.port, 'GET', `/preview/1234/`, { host: previewHost, cookie: bare.cookie })).status, 403, 'no preview origin, no such Host');
 });
 
-test('the frame page: the host origin may frame it alone, its script reports to that origin, its target stays on one port', T, async t => {
+test('the frame page: the host origin may frame it alone, its script reports to that origin', T, async t => {
   const { at, port } = await station(t);
   const framed = { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' };
   const page = await at('/frame/?to=%2Fpreview%2F5173%2Fa%3Fb%3D1', framed);
@@ -289,4 +290,49 @@ test('the frame page: the host origin may frame it alone, its script reports to 
   assert.equal((await send(port, 'GET', '/frame/?to=%2Fpreview%2F5173%2F', { host: previewHost, ...framed })).status, 401);
   assert.equal((await send(port, 'GET', '/frame/?to=%2Fpreview%2F5173%2F', { host, ...framed })).status, 404);
   assert.equal((await at('/frame/other', framed)).status, 404);
+});
+
+/** The frame page's script run on a page of the preview origin with `to`: what it holds, says and does when told. */
+function framed(to: string) {
+  const listeners = new Map<string, (event?: unknown) => void>();
+  const said: Record<string, unknown>[] = [];
+  const parent = { postMessage: (message: Record<string, unknown>, target: string) => { assert.equal(target, primary); said.push(message); } };
+  const moves: string[] = [];
+  const inner = { src: '', title: '', style: {}, addEventListener() {}, contentWindow: { location: { assign: (next: string) => moves.push(next) } } };
+  const held: unknown[] = [];
+  const element = () => ({ style: {}, append: (child: unknown) => held.push(child) });
+  new Script(frame('/frame/frame.js', new URL(primary)).body).runInContext(createContext({
+    URL, URLSearchParams, parent, setInterval() {}, location: new URL(`${preview}/frame/?to=${encodeURIComponent(to)}`),
+    document: { querySelector: () => ({ content: primary }), documentElement: element(), body: element(), createElement: () => inner },
+    addEventListener: (name: string, listener: (event?: unknown) => void) => listeners.set(name, listener),
+  }));
+  listeners.get('DOMContentLoaded')!();
+  const go = (path: string) => listeners.get('message')!({ source: parent, origin: primary, data: { pf: 'web-tab', command: 'go', path } });
+  return { said: said.map(message => message.kind), src: held.length ? inner.src : undefined, moves, go };
+}
+
+test('the frame page holds a port\'s pages or one static folder or file, and goes nowhere else', T, () => {
+  const inside: [string, string[]][] = [
+    ['/preview/5173/a', ['/preview/5173/', '/preview/5173/b?x=1#c']],
+    ['/files/a/x/', ['/files/a/x/', '/files/a/x', '/files/a/x/deep/b.html?x=1#c']],
+    ['/files/a/x', ['/files/a/x/']],
+    ['/files/a/%E6%8A%A5%201/', ['/files/a/%E6%8A%A5%201/b.html']],
+    ['/files/a/plan.html', ['/files/a/plan.html#c']],
+    ['/files/a/', ['/files/a/index.html']],
+  ];
+  const outside = ['/files/b/x/', '/files/a/y/', '/files/a/xy/', '/files/a/x/../y/', '/files/a/x/%2e%2e/y/', '/files/a/x%2f..%2fy/', '/files/a',
+    '/api/sessions', '/app/', '/frame/', '/preview/5174/', '/preview/5173/../5174/', `${primary}/files/a/x/`, 'https://example.com/files/a/x/', '//example.com/files/a/x/'];
+  for (const [to, targets] of inside) {
+    const page = framed(to);
+    assert.deepEqual([page.said, page.src], [['ready'], to], to);
+    for (const target of targets) page.go(target);
+    assert.deepEqual(page.moves, targets, to);
+    for (const target of outside) page.go(target);
+    assert.deepEqual(page.moves, targets, `${to} left its range`);
+  }
+  for (const to of ['', '/', '/api/sessions', '/app/', '/files/a', '/files//x/', '/files/a//x', '/preview/5173', '/preview/0/', '/files/a/x%2f..%2f..%2f..%2fapi/',
+    'https://example.com/files/a/x/']) {
+    const page = framed(to);
+    assert.deepEqual([page.said, page.src], [['invalid'], undefined], to);
+  }
 });

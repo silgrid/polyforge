@@ -5,7 +5,7 @@ import '../feedback/feedback.css';
 
 /**
  * The signed-in user's own issues on GitHub, where a report's state lives. Keep in step with pf-core feedback MY_ISSUES_URL
- * and the desktop's feedbackMyIssuesUrl (the page bundle imports neither).
+ * (the page bundle does not import it).
  */
 const feedbackMyIssuesUrl = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 
