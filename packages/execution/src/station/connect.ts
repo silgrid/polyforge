@@ -761,7 +761,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
       submitted: pendingStarts().map(({ at: _at, ...row }) => row),
       questions,
-      queues: [...projects.rows.values()].map(({ pair, autoStart, driver }) => ({ project: pair.project, auto: autoStart, ...driver.queue() })),
+      queues: mapped.map(project => {
+        const row = projects.rows.get(project), closed = projects.unread.get(project)?.reason ?? (row ? undefined : starts.refusal(project));
+        return { project, auto: row?.autoStart ?? false, ...(closed && { closed }), ...row?.driver.queue() };
+      }),
     };
   }
   /** The tickets this host is to run and has not opened, less those a person holds by hand. */

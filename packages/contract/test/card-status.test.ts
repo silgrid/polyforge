@@ -41,7 +41,7 @@ test('the three butler statuses have their words and groups, and a filter by one
     for (const read of ['running', 'paused', 'wrapping']) assert.ok(displayStatusReads[status].includes(read), `${status} ${read}`);
   }
 });
-const ready = (over: Partial<NonNullable<CardStatusFacts['ready']>> = {}): CardStatusFacts => ({ aiStatus: 'ready', ready: { workflow: true, auto: false, blockers: [], ...over } });
+const ready = (over: Partial<NonNullable<CardStatusFacts['ready']>> = {}): CardStatusFacts => ({ aiStatus: 'ready', ready: { workflow: true, auto: false, read: true, blockers: [], ...over } });
 test('「开跑」 is offered on a ready ticket alone that nothing blocks where auto_run is off; every other ready one says why not', () => {
   const behind = [{ slug: 'p#9', status: 'running' }], held = { reason: '等 p#7 做完：都改 core' };
   const cases: [CardStatusFacts, string, string | undefined][] = [
@@ -52,6 +52,10 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks where 
     [ready({ auto: true }), 'queued', '就绪队列里还没有它，主机每分钟看一次，轮到时自动开跑'],
     [ready({ auto: true, ran: true }), 'queued', '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'],
     [ready({ ran: true }), 'ready', undefined],
+    // Nothing is known of the ticket before the queue is read, nor is any started where the host cannot take the project's.
+    [ready({ read: false }), 'ready', '正在读就绪队列'], [ready({ read: false, auto: true }), 'queued', '正在读就绪队列'],
+    [ready({ read: false, unread: 'offline' }), 'ready', 'offline'], [ready({ read: false, blockers: behind }), 'ready', '等 p#9 完成'],
+    [ready({ read: false, closed: '项目设置不合法' }), 'ready', '项目设置不合法'], [ready({ auto: true, closed: '项目设置不合法', listed: {} }), 'ready', '项目设置不合法'],
     [ready({ workflow: false }), 'ready', '没有工作流，不能开跑：要先在会话里审查一次'],
     [ready({ auto: true, workflow: false }), 'ready', '没有工作流，不能开跑：要先在会话里审查一次'],
   ];

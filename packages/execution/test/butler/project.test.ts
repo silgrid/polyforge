@@ -391,14 +391,14 @@ test('the last read says of each ready ticket nobody submitted what holds it, an
   x.world.paused = false;
   await b.refresh();
   await setImmediate();
-  assert.deepEqual(b.queue().tickets.at(-1), { wi: 'next', reason: 'CLAIM_HELD' });
+  assert.deepEqual(b.queue().tickets?.at(-1), { wi: 'next', reason: 'CLAIM_HELD' });
   const ready = x.options.queue.ready;
   x.options.queue.ready = async () => { throw new Error('offline'); };
   await b.refresh();
-  assert.deepEqual([b.queue().unread, b.queue().tickets.length], ['offline', 2], 'a read that failed keeps the one before it');
+  assert.deepEqual([b.queue().unread, b.queue().tickets?.length], ['offline', 2], 'a read that failed keeps the one before it');
   x.options.queue.ready = async () => undefined;
   await b.refresh();
-  assert.deepEqual(b.queue(), { unread: '没有权限读这个项目的就绪队列', tickets: [] });
+  assert.deepEqual([b.queue().unread, b.queue().tickets?.length], ['没有权限读这个项目的就绪队列', 2]);
   x.options.queue.ready = ready;
   x.set(row('held'));
   x.world.open = x.open;
@@ -409,6 +409,30 @@ test('the last read says of each ready ticket nobody submitted what holds it, an
   x.options.settings = { auto_run: false };
   x.set(row('later', taken), row('free'));
   assert.deepEqual((await x.start()).queue(), { tickets: [{ wi: 'later', reason: '等 toy#9 做完：都改 core' }, { wi: 'free' }] });
+});
+
+test('until the queue is read nothing is said of its tickets; the page is told once it is, and again only when that changes', async t => {
+  const x = setup(t), ready = x.options.queue.ready;
+  const told = () => x.bus.publish.mock.calls.filter(call => call.arguments[1] === 'queue.changed').map(call => call.arguments[0]);
+  x.set(row('held', 'component toy:core is taken by toy#9 (running)'));
+  const gate = Promise.withResolvers<void>();
+  x.options.queue.ready = async (...read) => { await gate.promise; return ready(...read); };
+  const program = projectProgram(x.options);
+  t.after(() => program.stop());
+  const started = program.start();
+  await setImmediate();
+  assert.deepEqual([program.queue(), told()], [{}, []]);
+  gate.resolve();
+  await started;
+  assert.deepEqual([program.queue().tickets?.length, told()], [1, ['wi/local/toy']]);
+  await program.refresh();
+  assert.equal(told().length, 1);
+  x.set(row('held'));
+  await program.refresh();
+  assert.deepEqual([program.queue().tickets, told().length], [[{ wi: 'held' }], 2]);
+  x.options.queue.ready = async () => { throw new Error('offline'); };
+  await program.refresh();
+  assert.deepEqual([program.queue().unread, told().length], ['offline', 3]);
 });
 
 test('turning auto_run off takes the unclaimed tickets nobody submitted out of the line', async t => {

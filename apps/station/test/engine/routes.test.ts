@@ -808,6 +808,43 @@ test('with auto_run a held ticket nobody submitted and one behind a predecessor 
   assert.deepEqual([left, queues], [[], [{ project: 'p', auto: true, tickets: [] }]]);
 });
 
+test('a project this host takes no ticket of says why on its ready ones instead of offering 「开跑」, and the page hears of each change', T, async t => {
+  let settings: Record<string, unknown> = { butler: { auto_run: true }, colour: 'red' };
+  const hub = await ticketHub(t, ['wi_ready'], () => settings);
+  hub.held.wi_ready = 'component p:core is taken by p#7 (running)';
+  const { w, c, ws, card } = await ticketWorld(t, hub);
+  const told: string[] = [];
+  t.after(w.services.bus.subscribe(['wi/default/p'], null, event => { if ('kind' in event) told.push(event.kind); }));
+  const said = async () => { const { status, reason } = await card('wi_ready'); return [status, reason]; };
+  const changed = async (act: () => unknown) => { told.length = 0; await act(); return told.includes('queue.changed'); };
+  const broken = (await said())[1];
+  assert.match(broken, /^项目设置不合法：.*colour/);
+  assert.equal((await said())[0], 'ready');
+  settings = {};
+  let release = () => {};
+  const asked = new Promise<void>(resolve => { hub.state.queue = async () => { hub.state.queue = undefined; resolve(); await new Promise<void>(go => { release = go; }); }; });
+  assert.ok(await changed(async () => {
+    const done = c.reconcile();
+    await asked;
+    assert.deepEqual(await said(), ['ready', '正在读就绪队列']);
+    told.length = 0;
+    release();
+    await done;
+  }));
+  assert.deepEqual(await said(), ['ready', '等 p#7 做完：都改 core']);
+  settings = { colour: 'red' };
+  assert.ok(await changed(() => c.reconcile()));
+  assert.deepEqual(await said(), ['ready', broken]);
+  assert.equal(await changed(() => c.reconcile()), false);
+  settings = {};
+  assert.ok(await changed(() => c.reconcile()));
+  assert.deepEqual(await said(), ['ready', '等 p#7 做完：都改 core']);
+  await w.file.update({ workspace: ws }, { disabled: true }, w.file.read({ workspace: ws }));
+  w.services.disabled = () => true;
+  assert.ok(await changed(() => c.reconcile()));
+  assert.deepEqual(await said(), ['ready', unmappedWords]);
+});
+
 const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';
 const unmappedWords = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
 

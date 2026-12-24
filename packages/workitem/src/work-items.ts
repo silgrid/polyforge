@@ -14,7 +14,7 @@ import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePl
 import { errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
 import { fileAnalysisConfirm, fileCreate, fileReadyExempt, pageWords } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
-import { submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
+import { noWorkspace, submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
 
 type OpContext = Parameters<typeof fileCreate>[0];
 type CliContext = { requiresAcceptance: LaneRequires };
@@ -910,9 +910,11 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
     const run = facts.runs.find(same), manual = facts.manual.find(same);
     const submitted = facts.submitted.find(same);
-    const queue = facts.queues?.find(entry => entry.project === item.project), listed = queue?.tickets.find(row => row.wi === item.id);
+    const queue = facts.queues?.find(entry => entry.project === item.project), listed = queue?.tickets?.find(row => row.wi === item.id);
+    const closed = facts.queues && !queue ? noWorkspace : queue?.closed;
     const ready = item.status === wistatus.StatusReady ? { workflow: Boolean(item.bundle_name), auto: queue?.auto ?? false, blockers: item.blockers ?? [],
-      ...(queue?.unread ? { unread: queue.unread } : {}), ...(listed ? { listed } : {}), ...(run && !run.returnedToDraft ? { ran: true } : {}) } : undefined;
+      read: Boolean(queue?.tickets), ...(closed ? { closed } : {}), ...(queue?.unread ? { unread: queue.unread } : {}),
+      ...(listed ? { listed } : {}), ...(run && !run.returnedToDraft ? { ran: true } : {}) } : undefined;
     const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
       ownerPaused: run.ownerPaused, ...(run.stuck ? { stuck: true } : {}), ...(run.parkWhy ? { parkWhy: run.parkWhy } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),

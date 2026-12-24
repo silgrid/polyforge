@@ -49,6 +49,10 @@ test('就绪的票：被挡着或项目自动开跑时，工单页只写原因�
   const line = detail.getByRole('group', { name: '排队中' });
   await expect(line).toHaveText('轮到时自动开跑');
   await expect(detail.getByRole('button', { name: '开跑', exact: true })).toHaveCount(0);
+  set({ displayStatus: 'ready', displayReason: '正在读就绪队列' });
+  await broadcast(page);
+  await expect(held).toHaveText('已经就绪，现在还不能开跑正在读就绪队列');
+  // The queue is read: the host tells the page, which reads the ticket again.
   set({ displayStatus: 'ready', displayReason: undefined });
   await broadcast(page);
   const free = detail.getByRole('group', { name: '还没开跑' });

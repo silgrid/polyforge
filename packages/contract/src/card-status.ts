@@ -56,23 +56,31 @@ export type LocalQueueFacts = {
   project: string;
   /** The host starts the project's ready tickets by itself (`butler.auto_run`). */
   auto: boolean;
-  /** Why the queue could not be read since. */
+  /** Why the host takes no ticket of the project at all: its settings cannot be used, say. */
+  closed?: string;
+  /** Why the latest read of the queue failed. */
   unread?: string;
-  /** Its tickets that nobody submitted and no run took; `reason`: what holds one, and with auto_run why it has not started. */
-  tickets: { wi: string; reason?: string }[];
+  /**
+   * Its tickets that nobody submitted and no run took, absent until the queue is read once; `reason`: what holds one, and
+   * with auto_run why it has not started.
+   */
+  tickets?: { wi: string; reason?: string }[];
 };
 /** What one Cell reports to the work-item service for state derivation. */
 export type LocalCardFacts = {
   runs: LocalRunFacts[]; manual: LocalManualFacts[]; submitted: LocalSubmittedFacts[];
   questions: string[];
+  /** The queues of the projects this host runs; absent: the host cannot say yet. */
   queues?: LocalQueueFacts[];
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
   aiStatus?: string; versionTicket?: boolean; submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
   /** A ready ticket: its workflow, its predecessors not done, and its place in the project's queue on this host. */
-  ready?: Pick<LocalQueueFacts, 'auto' | 'unread'> & {
-    workflow: boolean; blockers: readonly Blocker[]; listed?: { reason?: string };
+  ready?: Pick<LocalQueueFacts, 'auto' | 'closed' | 'unread'> & {
+    workflow: boolean; blockers: readonly Blocker[];
+    /** The queue was read; `listed`: the ticket's row in it. */
+    read: boolean; listed?: { reason?: string };
     /** An earlier run of it still lies on this host: auto_run passes it by, a submit moves the run away. */
     ran?: boolean;
   };
@@ -94,11 +102,12 @@ export function waitingWords(blockers: readonly Blocker[]): string | undefined {
 export const startable = (status: string, reason?: string) => status === 'ready' && !reason;
 /**
  * A ready ticket nobody submitted. `ready` without a reason is one a person may start; every other one has its reason:
- * what blocks it or, with auto_run, why the host has not started it yet.
+ * what blocks it, that the host cannot tell yet or, with auto_run, why the host has not started it.
  */
-function readyState({ workflow, auto, blockers, listed, unread, ran }: NonNullable<CardStatusFacts['ready']>): CardState {
+function readyState({ workflow, auto, closed, blockers, read, listed, unread, ran }: NonNullable<CardStatusFacts['ready']>): CardState {
   if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，不能开跑：要先在会话里审查一次' };
-  const held = waitingWords(blockers) ?? listed?.reason;
+  if (closed) return { status: 'ready', group: 'queue', reason: closed };
+  const held = waitingWords(blockers) ?? listed?.reason ?? (read ? undefined : unread ?? '正在读就绪队列');
   if (!auto) return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
   return { status: 'queued', group: 'queue', reason: held ?? (ran ? '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'
     : listed ? '轮到时自动开跑' : unread ?? '就绪队列里还没有它，主机每分钟看一次，轮到时自动开跑') };
