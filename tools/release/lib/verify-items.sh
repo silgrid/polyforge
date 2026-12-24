@@ -217,8 +217,8 @@ env_differs() {
 # verify_plan COMMIT SRC OUT: per check, whether it is reused or runs. A check reuses the result of an
 # earlier gate record of commit A (GATE_RECORDS/*.txt, newest `recorded` first) when all three hold: A's toolchain
 # and environment lines are SRC's (lib/toolchain-fingerprint.sh: a record made under another umask, user, HOME,
-# engine or tool path is reused for nothing), its exit code in A is 0, and no file of `git diff --no-renames
-# --name-only A COMMIT` (in REPO; a move counts both its paths) is one of its inputs. A record whose diff has a file that cannot be judged (verify_hits "?") is
+# engine or tool path is reused for nothing), its exit code in A is 0 and it was not
+# flaky there (tools/gate/lib/rerun.sh), and no file of `git diff --no-renames --name-only A COMMIT` (in REPO; a move counts both its paths) is one of its inputs. A record whose diff has a file that cannot be judged (verify_hits "?") is
 # used for nothing; VERIFY_REUSE=0 reuses nothing (the gates' GATE_REUSE is theirs: never read here). OUT: one line per check, "name<TAB>reuse<TAB>record<TAB>A" or
 # "name<TAB>run<TAB>why".
 verify_plan() {
@@ -251,6 +251,7 @@ verify_plan() {
         [[ -z ${from[$name]:-} ]] || continue
         rc=$(gate_record_rc "$rec" "$name")
         if [[ $rc != 0 ]]; then : "${why[$name]:=在 ${a:0:12} 的退出码是 ${rc:-缺或重复}}"; continue; fi
+        if grep -qE "^item\s$GATE_VERIFY_GROUP\.$name\s0\s.*\sflaky(\s|$)" "$rec"; then : "${why[$name]:=在 ${a:0:12} 是偶发}"; continue; fi
         if [[ $hits == *" $name "* ]]; then : "${why[$name]:=相对 ${a:0:12} 改了它的输入}"; continue; fi
         from[$name]=$rec
       done
