@@ -115,12 +115,14 @@ test('a hidden page reads nothing; another side panel stops the reads', async ({
   log.stop();
 });
 
+/** The host's clock where a time is read off the card: a time of the day before is written with its date. */
+const noon = new Date(2026, 0, 15, 12).getTime();
 const windowChoice = (page: Page) => card(page).getByRole('combobox', { name: '时间范围', exact: true });
 const windowAsked = (request: Request) => new URL(request.url()).pathname === '/api/workstation/resources'
   ? new URL(request.url()).searchParams.get('window') : null;
 
 test('the time choice: history at once, each of the six windows asked for and drawn, the note before the host started, kept for the host', async ({ page }) => {
-  await signedIn(page, 'linux');
+  await signedIn(page, 'linux', { resourcesNow: noon });
   const asked: string[] = [];
   page.on('request', request => { const window = windowAsked(request); if (window) asked.push(window); });
   await page.getByRole('button', { name: '调试', exact: true }).click();
@@ -141,9 +143,9 @@ test('the time choice: history at once, each of the six windows asked for and dr
     await expect(tile(page, 'CPU').getByRole('img')).toHaveAccessibleName(new RegExp(`^CPU，${name}`));
     await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(new RegExp(`^网络，${name}`));
     // The fixture's host started 8 hours ago: only the 24-hour window reaches back before it, its left part empty.
-    const note = card(page).getByText(/^自主机启动起记录（[^）]+），更早的部分留空$/);
+    const note = card(page).getByText(/^自主机启动起记录/);
     if (window === '24h') {
-      await expect(note).toBeVisible();
+      await expect(note).toHaveText('自主机启动起记录（04:00），更早的部分留空');
       const first = Number(/^M([\d.]+)/.exec(await tile(page, 'CPU').locator('path').getAttribute('d') ?? '')?.[1]);
       expect(first, 'the curve starts about a third along').toBeGreaterThan(240 * 0.6);
     } else await expect(note).toHaveCount(0);
@@ -166,9 +168,9 @@ test('the time choice: history at once, each of the six windows asked for and dr
 });
 
 test('a host started 2 minutes ago: even 5 minutes says the curves begin at its start', async ({ page }) => {
-  await signedIn(page, 'linux', { resourcesUptimeMs: 120_000 });
+  await signedIn(page, 'linux', { resourcesNow: noon, resourcesUptimeMs: 120_000 });
   await page.getByRole('button', { name: '调试', exact: true }).click();
-  await expect(card(page).getByText(/^自主机启动起记录（\d\d:\d\d），更早的部分留空$/)).toBeVisible();
+  await expect(card(page).getByText('自主机启动起记录（11:58），更早的部分留空', { exact: true })).toBeVisible();
   const first = Number(/^M([\d.]+)/.exec(await tile(page, 'CPU').locator('path').getAttribute('d') ?? '')?.[1]);
   expect(first, 'the empty part before the start').toBeGreaterThan(240 * 0.5);
 });

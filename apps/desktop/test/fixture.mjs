@@ -385,8 +385,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   // 主机资源 (GET /api/workstation/resources, packages/host/src/host-resources.ts): `reset({ resources })` takes
   // 'linux' (the default: the container's own limits), 'mac' (none on the container: the virtual machine's, `kernel`),
   // 'none' (nothing readable) or 'absent' (404, a host before it). Its running counters grow with each read. A read with
-  // `?window=` adds the history of a host started `resourcesUptimeMs` ago (default 8 hours).
-  let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt;
+  // `?window=` adds the history of a host started `resourcesUptimeMs` ago (default 8 hours). `resourcesNow` (ms) is the
+  // host's clock at the reset, which the card's times are written in; it runs on from there (this process's by default).
+  let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt, resourcesClockAhead;
   // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
@@ -499,7 +500,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     resourcesLayout = options.resources ?? 'linux';
     resourcesReads = 0;
     resourcesUsage = 0;
-    resourcesStartedAt = Date.now() - (options.resourcesUptimeMs ?? 8 * 3_600_000);
+    resourcesClockAhead = options.resourcesNow === undefined ? 0 : options.resourcesNow - Date.now();
+    resourcesStartedAt = Date.now() + resourcesClockAhead - (options.resourcesUptimeMs ?? 8 * 3_600_000);
     previewPorts = options.previewPorts ?? [];
     previewDown = new Set(options.previewDown ?? []);
     previewDenied = new Set(options.previewDenied ?? []);
@@ -537,7 +539,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   // The host's resources as host-resources.ts answers them, for `resourcesLayout`; each read moves the counters on.
   function hostResources() {
     const n = ++resourcesReads;
-    const now = Date.now();
+    const now = Date.now() + resourcesClockAhead;
     const gib = 2 ** 30;
     if (resourcesLayout === 'none') {
       return { version: 1, now, cpu: { limitCores: null, limitSource: null, usageUsec: null, throttledUsec: null, throttledPeriods: null },
