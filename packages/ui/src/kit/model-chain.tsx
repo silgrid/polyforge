@@ -86,15 +86,15 @@ export function ChainModels({ choices, effortEnding }: { choices: readonly Picke
 type Drag = { pointer: number; from: number; to: number };
 
 /** One editable row's pickers and its grey detail. */
-function RowControls({ candidate, index, candidates, catalogs, accept, pending, draftHarness, onChange, onHarness }: {
+function RowControls({ candidate, index, candidates, catalogs, accept, pending, draftHarness, note, onChange, onHarness }: {
   candidate: string; index: number; candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined;
-  accept?: (candidate: string) => boolean; pending: boolean; draftHarness?: Harness;
+  accept?: (candidate: string) => boolean; pending: boolean; draftHarness?: Harness; note?: string;
   onChange: (index: number, next: string, picker: 'model' | 'effort') => void; onHarness: (index: number, harness: Harness) => void;
 }) {
   const saved = candidateParts(candidate);
   const shown = chainName(candidate, catalogs);
   if (!saved) return <span className="pf-settings-grow pf-settings-chain-model">{shown.name}
-    <span className="pf-settings-muted">{shown.detail}{shown.effort && ` · 思考 ${shown.effort}`}</span></span>;
+    <span className="pf-settings-muted">{shown.detail}{shown.effort && ` · 思考 ${shown.effort}`}{note && ` · ${note}`}</span></span>;
 
   const { models: allModels } = connectionModels(catalogs);
   const connected = new Map(connectedModels(catalogs).map(row => [row.candidate, row]));
@@ -167,18 +167,25 @@ function RowControls({ candidate, index, candidates, catalogs, accept, pending, 
       ...(blockedReason(id) ? { blocked: blockedReason(id) } : {}) })),
     choose: id => onHarness(index, id),
   };
-  const detail = draftHarness ? '选好模型后保存' : `${shown.detail}${showEffort || !shown.effort ? '' : ` · 思考 ${shown.effort}`}`;
+  const detail = draftHarness ? '选好模型后保存'
+    : `${shown.detail}${showEffort || !shown.effort ? '' : ` · 思考 ${shown.effort}`}${note ? ` · ${note}` : ''}`;
   return <><ModelControls options={source} disabled={pending} harness={harnessFacts[activeHarness].displayName} harnessId={activeHarness}
     harnessChoice={harnessChoice} allowDefaultEffort offerEffort={showEffort} /><span className="pf-settings-grow pf-settings-muted">{detail}</span></>;
 }
 
+/** What a row says of its place in the chain: its rank, and a note after its connection. */
+export type RowWords = { rank: string; note?: string };
+const plainWords = (index: number): RowWords => ({ rank: index === 0 ? '首选' : `回退 ${index}` });
+
 /** The ordered chain rows: keyboard and pointer reordering, delete buttons, and a refusal under a row. */
-export function CandidateList({ candidates, catalogs, label, editable, pending, hintId, onMove, onRemove, refusal, renderRow, atLeastOne, listRef }: {
+export function CandidateList({ candidates, catalogs, label, editable, pending, hintId, onMove, onRemove, refusal, renderRow,
+  rowWords, atLeastOne, listRef }: {
   candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined; label: (candidate: string) => string; editable: boolean;
   pending: boolean; hintId: string;
   onMove: (from: number, to: number) => void; onRemove: (index: number) => void;
   refusal?: (key: string, index: number, candidate: string) => ReactNode;
   renderRow?: (candidate: string, index: number, key: string) => ReactNode;
+  rowWords?: (index: number) => RowWords;
   atLeastOne?: boolean; listRef?: RefObject<HTMLOListElement | null>;
 }) {
   const ownList = useRef<HTMLOListElement>(null);
@@ -226,6 +233,7 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
 
   return <ol className="pf-settings-candidates" ref={list} data-dragging={drag ? true : undefined}>
     {candidates.map((candidate, index) => { const shown = chainName(candidate, catalogs); const key = keys[index]!;
+      const { rank, note } = (rowWords ?? plainWords)(index);
       return <li key={key} data-dragging={drag?.from === index || undefined}
         data-drop={drag && drag.to === index && drag.from !== index ? (drag.to < drag.from ? 'before' : 'after') : undefined}>
         <div className="pf-settings-candidate">
@@ -236,10 +244,10 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
             <span className="pf-settings-grip" aria-hidden="true" />
           </button>}
           {editable && renderRow
-            ? <>{renderRow(candidate, index, key)}<small>{index === 0 ? '首选' : `回退 ${index}`}</small></>
+            ? <>{renderRow(candidate, index, key)}<small>{rank}</small></>
             : <span className="pf-settings-grow pf-settings-chain-model">{shown.name}
-              <span className="pf-settings-muted">{shown.detail}{shown.effort && ` · 思考 ${shown.effort}`}</span>
-              {index === 0 && <small>首选</small>}</span>}
+              <span className="pf-settings-muted">{shown.detail}{shown.effort && ` · 思考 ${shown.effort}`}{note && ` · ${note}`}</span>
+              {(index === 0 || rowWords) && <small>{rank}</small>}</span>}
           {editable && (!atLeastOne || candidates.length > 1) && <Button size="small" kind="plain" disabled={pending}
             aria-label={`删除 ${label(candidate)}`} onClick={() => onRemove(index)}>删除</Button>}
         </div>
@@ -254,7 +262,8 @@ export function CandidateList({ candidates, catalogs, label, editable, pending, 
  * (task models leave out harnesses that cannot run tasks).
  */
 export function ChainField({ candidates, catalogs, editable, pending, onSave, empty, addLabel = '添加模型', accept,
-  removeTitle = '删除模型？', removeNote, readOnlyHelp, onAnnounce, lastRemovedText, noConnectionsText, onOpenConnections, atLeastOne }: {
+  removeTitle = '删除模型？', removeNote, readOnlyHelp, onAnnounce, lastRemovedText, noConnectionsText, onOpenConnections, atLeastOne,
+  rowWords }: {
   candidates: readonly string[];
   catalogs: SettingsHarnessCatalogs | undefined;
   editable: boolean;
@@ -273,6 +282,8 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   onOpenConnections?: () => void;
   /** Keeps the chain from being emptied: the only remaining row cannot be removed. */
   atLeastOne?: boolean;
+  /** In place of 「首选」 and 「回退 N」. */
+  rowWords?: (index: number) => RowWords;
 }) {
   const hintId = useId();
   const [busy, setBusy] = useState(false);
@@ -368,9 +379,9 @@ export function ChainField({ candidates, catalogs, editable, pending, onSave, em
   return <>
     {candidates.length ? <CandidateList candidates={candidates} catalogs={catalogs} label={label} editable={editable}
       pending={active} hintId={hintId} onMove={move} onRemove={index => { setError(undefined); setRemoval({ index }); }}
-      atLeastOne={atLeastOne} listRef={listRef}
+      rowWords={rowWords} atLeastOne={atLeastOne} listRef={listRef}
       renderRow={(candidate, index, key) => <RowControls candidate={candidate} index={index} candidates={candidates} catalogs={catalogs}
-        accept={accept} pending={active} draftHarness={draft?.key === key ? draft.harness : undefined}
+        accept={accept} pending={active} draftHarness={draft?.key === key ? draft.harness : undefined} note={rowWords?.(index).note}
         onChange={change} onHarness={changeHarness} />}
       refusal={key => error?.key === key
         ? <ErrorDetail className="pf-settings-error" role="alert">{error.message}</ErrorDetail> : undefined} /> : empty}

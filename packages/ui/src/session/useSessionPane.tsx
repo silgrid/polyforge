@@ -16,6 +16,7 @@ import { useFileLinks } from '../kit/FileLinks.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
 import { MessageRow, StreamRate, StreamedReply } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
+import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
 import { historyBefore, keepLoadedHistory } from './session-history.ts';
@@ -210,8 +211,8 @@ export type SessionPanelProps = {
   onAnswer?: (text: string) => Promise<void>;
   /** The message box's hint, in place of the session's own. */
   placeholder?: string;
-  /** A user message without a requestId is the host's input; folded under this label. Absent keeps every row as written. */
-  hostInputLabel?: string;
+  /** A step's or a ticket butler's session: the system, other AIs and the owner write to it, and each input says who. */
+  ticketInputs?: boolean;
 };
 
 export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {
@@ -221,10 +222,11 @@ export type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'comp
 
 export function useSessionPane({ transport, session, connection, onSettled, onActivity, onToolEnd, composer, updateComposer, onFork, fork, onForgetFork,
   sendKey = 'enter', showThinking = true, location, harnessChoice, onManageConnections, onNewSession, readOnly, record = false, landmark = 'region',
-  label = '当前会话', showLocation = true, onAnswer, placeholder, hostInputLabel }: PanelProps) {
+  label = '当前会话', showLocation = true, onAnswer, placeholder, ticketInputs = false }: PanelProps) {
   const { id } = session;
   const { key } = connection;
   const workflow = session.kind === 'workflow';
+  const { harnessOf } = useContext(TicketWordsContext);
   const unavailable = record ? undefined : runtimeCapability(session.harness, connection.claude, connection.harnesses);
   // What this page showed of the session last time it was open: shown at once while the first read brings it up to date.
   const [cached] = useState(() => cachedHistory(`${key}:${id}`));
@@ -1664,7 +1666,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const quiet = phone ? quietTimes(messages) : undefined;
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
-  const harness = session.harness === 'pi' ? 'pi' : harnessLabel(session.harness);
+  // A step's record knows its Harness from the run only.
+  const known = session.harness === 'unknown' ? harnessOf?.(id) ?? 'unknown' : session.harness;
+  const harness = known === 'pi' ? 'pi' : harnessLabel(known);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : paused ? '已暂停' : '空闲';
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
   // A turn at work with nothing to show yet: no reply streaming and no call of its own running.
@@ -1676,6 +1680,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const stopDisabled = stopping || stopPending;
   const stopButton = <button type="button" className="session-command session-stop" aria-label={stopping ? '停止中…' : '停止'}
     title={needsConfirmation ? '停止' : '停止（Esc）'} disabled={stopDisabled} onClick={() => void stop()}><SessionIcon name="stop" /></button>;
+  const members = useTicketMembers(messages, ticketInputs);
   const turns = messages.flatMap((message, index) => message.role === 'user' ? [{ message, index }] : []);
   // The open detail's card, live or saved: its call's arguments, and — for a sub-agent no background task reports on (a
   // foreground one, one that already ended) — its status as the card has it.
@@ -1786,14 +1791,13 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const entryId = message.entryId;
     const user = message.role === 'user' && entryId !== undefined && !record && !unavailable && !session.archived;
     const switchedTo = switched && message.model ? modelDisplay(catalogModels, { id: message.model, provider: message.provider }) : undefined;
-    const hostFolded = hostInputLabel && message.role === 'user' && message.requestId === undefined ? hostInputLabel : undefined;
-    return <MessageRow key={key} value={message} messageKey={key} sessionId={id}
-      switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
-      hostInputLabel={hostFolded}
-      targetId={message.role === 'user' ? `${turnPrefix}-${key}` : undefined} selected={turnTarget === key} onError={setError}
-      final={final} quietTime={quiet?.has(message)} actions={messageActions}
-      edit={user && forkAllowed ? editing === entryId ? 'editing' : 'ready' : undefined}
-      fork={user && forkAllowed && !workflow && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' : 'ready' : undefined} />;
+    const row = { value: message, messageKey: key, sessionId: id, selected: turnTarget === key, onError: setError, actions: messageActions,
+      edit: user && forkAllowed ? editing === entryId ? 'editing' as const : 'ready' as const : undefined,
+      fork: user && forkAllowed && !workflow && onFork ? fork?.phase === 'submitting' && fork.entryId === entryId ? 'busy' as const : 'ready' as const : undefined };
+    const targetId = `${turnPrefix}-${key}`;
+    if (ticketInputs && message.role === 'user') return <TicketInputRow key={key} {...row} targetId={targetId} members={members} />;
+    return <MessageRow key={key} {...row} switchedName={switchedTo?.name} switchedTitle={switchedTo?.title}
+      targetId={message.role === 'user' ? targetId : undefined} final={final} quietTime={quiet?.has(message)} />;
   }
 
   /** The sent message's state under it, with what can be done about it (pending-send.ts). */
@@ -1852,7 +1856,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
 
 
 
-  return { transport, session, location, label, hostInputLabel, id, key, cached, history, readFailure, live, arrivals, reply, activity,
+  return { transport, session, location, label, ticketInputs, members, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel,

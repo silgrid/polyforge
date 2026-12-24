@@ -35,12 +35,20 @@ export function StepFlyoutFixture({ renderStep }: { renderStep: (session: string
   const ledger = useMemo(() => (query.get('back') === '1' ? [...changes, ...sentBack] : changes).map(([time, change], index) => ({ seq: index + 1, at: time, change })), []);
   const view = useMemo(() => runSteps({ header, ledger, now: Date.parse(at(0, 59)), skip: ['publish'] }), [ledger]);
   const step = view.steps.find(item => item.id === shown);
+  // More fallbacks than the panel has room for.
+  const backups = Array.from({ length: Number(query.get('backups') ?? 1) - 1 }, (_, index) => `pi:fixture/spare-model-${index}`);
+  const [own, setOwn] = useState<Record<string, Partial<JobDispatchStep>>>({});
   const row = (id: string): JobDispatchStep => ({ id, status: 'pending', skippable: true, canOverrideModels: true,
-    effective: ['claude:claude-opus-5-5:high', 'pi:fixture/swift'], source: 'step' });
+    effective: ['claude:claude-opus-5-5:high', 'pi:fixture/swift', ...backups], source: 'step', ...own[id] });
   const settings = step && <StepSettings client={{ key: 'w', view: async () => ({ wi: 'w', posture: 'running', steps: [row(step.id)] }),
-    save: async (id: string, change: JobDispatchChange) => { setSaved(list => [...list, `${id}:${change.action}`]); return { changed: true, posture: 'running', published: true, step: row(id) }; } }}
+    save: async (id: string, change: JobDispatchChange) => {
+      const models = change.action === 'models' ? change.models : undefined;
+      setSaved(list => [...list, [id, change.action, ...models ? [models.map(item => item.model).join(',')] : []].join(':')]);
+      const chain = models?.map(item => [item.harness, item.model, ...item.effort ? [item.effort] : []].join(':'));
+      setOwn(rows => ({ ...rows, [id]: { ...rows[id], ...chain ? { models: chain, effective: chain, source: 'step override' } : { skip: change.action === 'skip' } } }));
+      return { changed: true, posture: 'running', published: true, step: row(id) }; } }}
     models={{ catalogs, loading: false, reload: () => {} }} read={{ view: { wi: 'w', posture: 'running', steps: [row(step.id)] }, loading: false, skipped: [], reload: () => {} }}
-    step={step.id} readOnly={false} stepLabel={stepLabel} />;
+    step={step.id} readOnly={false} stepLabel={stepLabel} sessionStep={header.steps.find(item => item.id === step.id)!.run === 'session'} />;
   return <main style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) min(420px, 100%)', height: '100dvh' }}>
     <div><button type="button">页面上的按钮</button><output aria-label="已保存">{saved.join(' ')}</output></div>
     <aside ref={panel} aria-label="面板" style={{ borderInlineStart: '1px solid var(--line)' }}>

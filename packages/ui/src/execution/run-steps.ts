@@ -43,6 +43,20 @@ const abnormal = (change: LedgerEntry['change']) =>
 /** What a step that ran before a rework waits for; undefined for one that never ran. */
 export const nextRound = ({ state, round }: RunStepView) => state === 'pending' && round > 1 ? `等第 ${round} 轮` : undefined;
 
+/** Which round of a step the page shows (its nth start) began at a run's turn: the run counts its decisions too. */
+export function turnRounds(ledger: readonly LedgerEntry[]): (step: string, turn: number) => number | undefined {
+  const starts = new Map<string, number>(), rounds = new Map<string, number>();
+  let run: Run | undefined;
+  for (const entry of ledger) {
+    run = project('', run, entry);
+    if (entry.change.kind !== 'step.started' && entry.change.kind !== 'tool.started') continue;
+    const round = (starts.get(run.step) ?? 0) + 1;
+    starts.set(run.step, round);
+    rounds.set(`${run.step}@${run.round}`, round);
+  }
+  return (step, turn) => rounds.get(`${step}@${turn}`);
+}
+
 export function runSteps({ header, ledger, now, skip = [] }: RunStepsInput): RunSteps {
   const states = new Map<string, StepState>();
   const stateOf = (id: string): StepState => {

@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { PfError } from '@polyforge/kernel';
-import { createMailbox, type MailAdmitResult, type MailboxPorts } from '@polyforge/messaging';
+import { readLetter } from '@polyforge/contract';
+import { createMailbox, deliveryText, type MailAdmitResult, type MailboxPorts } from '@polyforge/messaging';
 
 const scope = { hub: 'red', project: 'demo' };
 const idA = '0faf1898-ea66-41bb-8a09-6fa48381bdee';
@@ -630,4 +631,13 @@ test('the owner has mailed a session once either of them wrote to the other', as
   for (const box of [service, f.start()]) {
     assert.deepEqual([box.mailed().has(`session:${third}`), box.mailed().has(`session:${fourth}`)], [true, false]);
   }
+});
+
+test('a delivered letter carries its id, sender and source in its first line; the owner\'s formal words go as written', () => {
+  const letter = { id: 'm-1', to: `session:${idB}`, at: '2026-12-24T10:00:00.000Z', read: false, text: '补一条测试' } as const;
+  assert.equal(deliveryText({ ...letter, from: `session:${idA}`, source: 'step' }),
+    `[local message id=m-1 from=session:${idA} source=step]\n补一条测试\n\nReply with id m-1 (pf msg reply m-1 --text <text>, or 回信 in the UI).`);
+  assert.deepEqual(readLetter(deliveryText({ ...letter, from: `session:${idA}`, source: 'step' })),
+    { id: 'm-1', from: `session:${idA}`, source: 'step', text: '补一条测试' });
+  assert.equal(deliveryText({ ...letter, from: 'owner', source: 'user' }), '补一条测试');
 });

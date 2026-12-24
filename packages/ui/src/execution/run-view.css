@@ -40,7 +40,11 @@
 
 /* Step card and its folded rows. */
 .run-step-detail { display: grid; gap: 0; min-width: 0; }
-.run-step-card { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); overflow: hidden; }
+.run-step-card { min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.run-step-card > :last-child { border-end-start-radius: 9px; border-end-end-radius: 9px; overflow: clip; }
+/* The 「下一轮」 button; its panel hangs over what is under the card. */
+.run-step-card > .run-step-set { position: relative; padding: 7px 16px; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); overflow: visible; }
+.run-step-set .step-next-panel { inset-inline-start: 16px; }
 .run-step-now { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 13px 16px; }
 .run-step-time { flex: 1 1 210px; min-width: 0; }
 .run-step-time p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -116,8 +120,10 @@
   .run-view .run-steps { padding: 0 4px 1px; }
   .run-view .run-step-time { flex-basis: 100%; }
   .run-view :is(.run-icon-button, .run-step-open, .run-step-more > summary, .run-running-row, .run-step-popover-close,
-    .run-session-button, .run-retry button, .butler-ask-options button, .run-step-next > summary, .run-step-setting-row) { min-height: 44px; }
+    .run-session-button, .run-retry button, .butler-ask-options button) { min-height: 44px; }
   .run-view .run-icon-button, .run-view .run-step-popover-close { width: 44px; }
   .run-view .run-step-more > summary { padding-inline: 12px; }
+  .run-step-card > .run-step-set { padding-inline: 12px; }
+  .run-step-set .step-next-panel { inset-inline: 12px; width: auto; max-width: none; }
   .run-view .run-step-more-body { padding: 2px 12px 12px; }
 }

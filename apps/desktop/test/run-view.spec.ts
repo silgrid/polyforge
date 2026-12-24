@@ -1,9 +1,10 @@
 // carries: packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workflow/**, packages/ui/src/session/**, packages/ui/src/workitem/WorkItemsView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/work-execution.tsx, apps/desktop/test/butler-fixture.mjs
 // The work page's run view: flow graph, selected step, ticket butler conversation, running-step row and composer; at the end
 // the 运行态 panel's step row and step flyout, and what the panel shows of a ticket that has not run or cannot be read.
+import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { cardOf, conversation, longHistory, pane, queueCard, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning } from './run-world.ts';
+import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake } from './run-world.ts';
 
 const catalogs = {
   pi: [
@@ -201,7 +202,7 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   await steps.getByRole('tab', { name: /^验证/ }).click();
   const settings = detail.getByRole('region', { name: '步骤设置', exact: true });
-  await settings.locator('summary', { hasText: '下次模型' }).click();
+  await settings.getByRole('button', { name: /^下一轮/ }).click();
   await expect(settings.getByRole('table')).toHaveCount(0);
   await expect(settings.locator('[data-step]')).toHaveCount(1);
   const verification = settings.locator('[data-step="verification"]');
@@ -214,18 +215,18 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   await steps.getByRole('tab', { name: /^构建/ }).click();
   await steps.getByRole('tab', { name: /^审查/ }).click();
   await steps.getByRole('tab', { name: /^验证/ }).click();
-  await settings.locator('summary', { hasText: '下次模型' }).click();
+  await settings.getByRole('button', { name: /^下一轮/ }).click();
   await expect(verification.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('Pi');
   await verification.getByRole('button', { name: '选择模型', exact: true }).click();
   await expect(page.locator('.session-option-menu')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.session-option-menu')).toHaveCount(0);
   await expect(detail).toBeVisible();
-  await verification.getByRole('button', { name: '添加模型', exact: true }).click();
-  await expect(page.getByRole('group', { name: '添加模型', exact: true })).toBeVisible();
+  await verification.getByRole('button', { name: '添加备用模型', exact: true }).click();
+  await expect(page.getByRole('group', { name: '添加备用模型', exact: true })).toBeVisible();
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-run-view-menu.png` });
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('group', { name: '添加模型', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '添加备用模型', exact: true })).toHaveCount(0);
   await expect(detail).toBeVisible();
 
   await verification.getByRole('button', { name: '选择 Harness', exact: true }).click();
@@ -235,11 +236,11 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   await expect(verification.getByRole('status')).toHaveText('已保存，下一次派发起生效');
   await verification.getByRole('button', { name: '选择 Effort', exact: true }).click();
   await page.getByRole('option', { name: '高', exact: true }).click();
-  await verification.getByRole('button', { name: '添加模型', exact: true }).click();
-  await page.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
+  await verification.getByRole('button', { name: '添加备用模型', exact: true }).click();
+  await page.getByRole('group', { name: '添加备用模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
   await page.keyboard.press('Enter');
-  await expect(verification).toContainText('回退 1');
-  await verification.getByRole('checkbox', { name: '跳过 验证' }).check();
+  await expect(verification).toContainText('备用');
+  await verification.getByRole('switch', { name: '跳过 验证' }).check();
   const saved = (await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[])
     .filter(write => write.wi === 'wi_run473');
   expect(saved.map(({ step, action, models }) => ({ step, action, models }))).toEqual([
@@ -606,8 +607,8 @@ test('步骤设置随正在运行或当前步骤变化重读', async ({ page }) 
   const row = detail.locator('[data-step="verification"]');
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('aria-current', 'step');
-  await row.locator('summary', { hasText: '下次模型' }).click();
-  await expect(row.getByRole('checkbox')).toBeDisabled({ timeout: 4000 });
+  await row.getByRole('button', { name: /^下一轮/ }).click();
+  await expect(row.getByRole('switch')).toBeDisabled({ timeout: 4000 });
   expect(overrideReads).toBeLessThanOrEqual(2);
 });
 
@@ -739,7 +740,7 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   await expect(steps.getByRole('tab', { name: /^发布/ })).toHaveAttribute('data-state', 'skipped');
   await expect(selected).toContainText('已跳过');
   await expect(selected.locator('.run-step-progress')).toHaveCount(0);
-  await expect(selected.locator('summary', { hasText: '下次模型' })).toContainText('已设为跳过');
+  await expect(selected.getByRole('button', { name: /^下一轮/ })).toContainText('跳过');
   // Done session step: the actual model appears only once, in the card.
   await steps.getByRole('tab', { name: /^审查/ }).click();
   await expect(selected).toContainText('GLM 5.3');
@@ -808,22 +809,24 @@ test('等待管家不单独占需要人处理块，整票决定收在步骤卡�
   expect(whole!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
 });
 
-test('主机原文: 没有 requestId 的用户消息收成一行，带 requestId 的回答和发送中的回显不收起，重开仍收起', async ({ page }) => {
-  const historyMessages = [
-    { role: 'user', content: [{ type: 'text', text: '开场：读手册，接手这张票。' }] },
-    { role: 'user', content: [{ type: 'text', text: '我的答复：继续。' }], requestId: 'reply:abc' },
-    { role: 'assistant', content: [{ type: 'text', text: '票管家正在推进。' }] },
-  ];
+const reviewer = '0faf1898-ea66-41bb-8a09-6fa48381bdee';
+const addresses = `## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n| review | agent:${reviewer}@localhost | 审查代码 |`;
+const from = (root: Locator, who: string) => root.locator('.session-message[data-role="user"]').filter({ has: root.page().getByRole('heading', { name: who, exact: true }) });
+
+test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的写成一句话，点开看原文、复制、收起；你发的写「你」', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const at = Date.now() - 60_000;
+  const handed = wake('step.handed_off', { step: 'build', round: 1, seq: 3, status: 'active' });
+  const handbook = `---\nname: butler-ticket\n---\n\n# 票管家手册\n\n${addresses}`;
   await routeWorkItem(page);
   await resetHost(page);
-  await page.route('**/api/sessions/ticket-butler-473**', route => {
-    const url = new URL(route.request().url());
-    if (route.request().method() === 'GET' && url.pathname === '/api/sessions/ticket-butler-473') {
-      return route.fulfill({ json: { sessionId: 'ticket-butler-473',
-        context: { messages: historyMessages, entryIds: ['m1', 'm2', 'm3'], hasMore: false } } });
-    }
-    return route.continue();
-  });
+  await routeHistory(page, 'ticket-butler-473', [
+    { role: 'user', text: `${handbook}\n\n${handed}`, timestamp: at },
+    { role: 'assistant', text: '核对过交接，派审查。' },
+    { role: 'user', requestId: 'm-1', timestamp: at, text: letterText({ id: 'm-1', from: `session:${reviewer}`, source: 'step' }, '缺一条测试，已退回。') },
+    { role: 'user', requestId: 'r-1', timestamp: at, text: '审查还要多久？' },
+    { role: 'user', text: '主机换了写法的内容' },
+  ]);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/agent/ticket-butler-473', async route => {
@@ -833,26 +836,47 @@ test('主机原文: 没有 requestId 的用户消息收成一行，带 requestId
   });
   await connect(page);
   const butler = await openConversation(page);
-  const toggle = butler.getByRole('button', { name: '系统通知', exact: true });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(butler).not.toContainText('开场：读手册，接手这张票。');
-  await expect(butler).toContainText('我的答复：继续。');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(butler.locator('.session-host-input-body')).toContainText('开场：读手册，接手这张票。');
+  const event = from(butler, '系统 · 步骤交接');
+  await expect(event.locator('.session-message-text')).toHaveText('构建第 1 轮交接完成。');
+  await expect(event.locator('time')).toHaveText(/^\d\d:\d\d$/);
+  await expect(from(butler, '系统 · 票管家手册')).toContainText('手册和通讯录');
+  await expect(from(butler, '审查').locator('.session-message-text')).toHaveText('缺一条测试，已退回。');
+  await expect(from(butler, '你').locator('.session-message-text')).toHaveText('审查还要多久？');
+  await expect(from(butler, '系统 · 输入').locator('.session-message-text')).toHaveText('主机换了写法的内容');
+  await expect(from(butler, '系统 · 输入').locator('time')).toHaveCount(0);
+  await expect(butler.getByText(/系统通知|派发说明/)).toHaveCount(0);
+
+  // The program's data stands behind the sentence.
+  await expect(butler).not.toContainText('"kind"');
+  await event.getByRole('button', { name: '看原文' }).click();
+  await expect(event.locator('pre')).toHaveText(handed);
+  await event.getByRole('button', { name: '复制', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(handed);
+  await event.getByRole('button', { name: '收起' }).click();
+  await expect(event.locator('pre')).toHaveCount(0);
+
+  // Replies start at the left edge, inputs end at the right one; the three senders differ in colour.
+  const box = async (root: Locator) => (await root.boundingBox())!;
+  const reply = butler.locator('.session-message[data-role="assistant"]').first();
+  const column = await box(butler.locator('.session-transcript').first());
+  expect((await box(reply)).x - column.x).toBeLessThanOrEqual(24);
+  const colours = [];
+  for (const who of ['系统 · 步骤交接', '审查', '你']) {
+    const bubble = from(butler, who).locator('.session-message-body'), { x, width } = await box(bubble);
+    expect(column.x + column.width - x - width).toBeLessThanOrEqual(24);
+    expect(x - column.x).toBeGreaterThan(24);
+    colours.push(await bubble.evaluate(el => getComputedStyle(el).backgroundColor));
+  }
+  expect(new Set(colours).size).toBe(3);
+
+  // On its way it is the owner's already.
   const input = butler.getByLabel('消息', { exact: true });
   await input.fill('还没回的提问');
   await input.press('Enter');
   const pending = butler.locator('.session-message[data-pending]');
   await expect(pending).toContainText('还没回的提问');
-  await expect(pending.locator('.session-host-input-toggle')).toHaveCount(0);
-  await expect(butler.getByRole('button', { name: '系统通知', exact: true })).toHaveCount(1);
+  await expect(pending.getByRole('heading', { name: '你', exact: true })).toBeVisible();
   release();
-  await cardOf(page, 'sandbox#88').click();
-  await expect(conversation(page).getByRole('heading', { name: '登录页修复' })).toBeVisible();
-  const again = await openConversation(page);
-  await expect(again.getByRole('button', { name: '系统通知', exact: true })).toHaveAttribute('aria-expanded', 'false');
-  await expect(again).not.toContainText('开场：读手册，接手这张票。');
 });
 
 test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 320 高，Esc 归还焦点', async ({ page }) => {
@@ -980,7 +1004,7 @@ test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有
   await expect(box.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
   await expect(box.locator('.session-state')).toHaveText('只读');
   await expect(box.getByLabel('消息', { exact: true })).toHaveCount(0);
-  await expect(box.locator('.run-step-next > summary')).toContainText('Opus 5.5 · Claude Code · 思考 高');
+  await expect(box.getByRole('button', { name: /^下一轮/ })).toContainText('Opus 5.5 · 思考 高');
   await expect(page.getByRole('list', { name: '决定台账' })).toHaveCount(0);
   // Beside the panel, not over it; rows of a step that runs appear live.
   const [fly, side] = await Promise.all([box.boundingBox(), pane(page).boundingBox()]);
@@ -1031,7 +1055,7 @@ test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开
   await stepCell(page, '验证').click();
   await expect(box).toHaveAccessibleName('验证');
   await expect(box).toContainText('这一步还没开始，没有会话。');
-  await box.locator('summary', { hasText: '下次模型' }).click();
+  await box.getByRole('button', { name: /^下一轮/ }).click();
   await box.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await box.getByRole('button', { name: '选择模型', exact: true }).click();
@@ -1040,7 +1064,7 @@ test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开
   await box.getByRole('button', { name: '选择模型', exact: true }).click();
   await page.getByRole('option', { name: /Opus 5\.5/ }).click();
   await expect(box.getByRole('status').filter({ hasText: '已保存，下一次派发起生效' })).toBeVisible();
-  await box.getByRole('checkbox', { name: '跳过 验证' }).check();
+  await box.getByRole('switch', { name: '跳过 验证' }).check();
   await expect(stepCell(page, '验证').locator('small')).toHaveText('跳过');
   const saved = (await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[]).filter(write => write.wi === 'wi_run473');
   expect(saved.map(({ step, action }) => [step, action])).toEqual([['verification', 'models'], ['verification', 'skip']]);
@@ -1058,7 +1082,42 @@ test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开
   await stepCell(page, '发布 PR').click();
   await expect(box).toContainText('不用模型，由程序执行');
   await expect(box).toContainText('PR 已建好。');
-  await expect(box.locator('summary', { hasText: '下次模型' })).toHaveCount(0);
+  await box.getByRole('button', { name: /^下一轮/ }).click();
+  await expect(box.getByRole('dialog', { name: '下一轮怎么跑' }).getByRole('switch', { name: '跳过 发布 PR' })).toBeVisible();
+  await expect(box.locator('.pf-settings-candidates')).toHaveCount(0);
+});
+
+test('票结束后，步骤浮框和工单页的步骤卡片都没有「下一轮」；工单页的面板开着按 Esc 只关面板', async ({ page }) => {
+  const initial = defaultRun();
+  let { run } = initial;
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: initial } });
+  await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run, ledger: initial.ledger } }));
+  await connect(page);
+  await openConversation(page);
+  const box = stepFlyout(page);
+  await stepCell(page, '审查').click();
+  await expect(box.getByRole('button', { name: /^下一轮/ })).toBeVisible();
+  run = { ...run, status: 'done' };
+  await refreshRun(page);
+  await expect(box.getByRole('button', { name: /^下一轮/ })).toHaveCount(0);
+  await expect(box.getByText(/^本轮/)).toBeVisible();
+  run = initial.run;
+  const detail = await openWorkItem(page);
+  const card = detail.getByRole('region', { name: '选中步骤' });
+  const next = card.getByRole('button', { name: /^下一轮/ });
+  await next.click();
+  await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toBeVisible();
+  // It hangs over what is under the card, scrolled into the window.
+  await expect(card.getByRole('switch', { name: '跳过 审查' })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toHaveCount(0);
+  await expect(next).toBeFocused();
+  await expect(detail).toBeVisible();
+  run = { ...run, status: 'fail' };
+  await refreshRun(page);
+  await expect(next).toHaveCount(0);
+  await expect(card).toContainText('实际模型');
 });
 
 test('面板的步骤条: 步骤多时打开就滚到当前步骤，会话浮框里的弹层先收 Esc', async ({ page }) => {
@@ -1138,39 +1197,51 @@ test('面板的步骤浮框: 关掉再打开，停在上次读到的那条', asy
   expect(Math.abs(await fromTop() - place)).toBeLessThanOrEqual(2);
 });
 
-test('步骤会话的主机原文收成派发说明一行，展开看原文', async ({ page }) => {
+test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文；你的正式答复写「你」', async ({ page }) => {
+  const brief = `Language: Simplified Chinese (zh-CN).\n\nwi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}`;
   await routeWorkItem(page);
   await resetHost(page);
-  await page.route('**/api/sessions/step-review**', route => {
-    const url = new URL(route.request().url());
-    if (route.request().method() === 'GET' && url.pathname === '/api/sessions/step-review') {
-      return route.fulfill({ json: { sessionId: 'step-review', context: {
-        messages: [
-          { role: 'user', content: [{ type: 'text', text: '主机派发的说明原文' }] },
-          { role: 'assistant', content: [{ type: 'text', text: '正在写 syncFactory 的测试。' }] },
-        ], entryIds: ['m1', 'm2'], hasMore: false } } });
-    }
-    return route.continue();
-  });
+  await routeHistory(page, 'step-review', [
+    { role: 'user', text: brief },
+    { role: 'assistant', text: '正在写 syncFactory 的测试。' },
+    { role: 'user', requestId: 'm-2', text: '按建议：跑一遍' },
+  ]);
   await connect(page);
   const detail = await openWorkItem(page);
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const popover = page.locator('.run-step-popover:visible');
-  const toggle = popover.getByRole('button', { name: '派发说明', exact: true });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const dispatch = from(popover, '系统 · 派发任务');
+  await expect(dispatch.locator('.session-message-text')).toHaveText('构建 · 第 1 轮：车道改到本地');
   await expect(popover).not.toContainText('主机派发的说明原文');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(popover.locator('.session-host-input-body')).toContainText('主机派发的说明原文');
+  await dispatch.getByRole('button', { name: '看全文' }).click();
+  await expect(dispatch.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(dispatch.locator('pre')).toHaveText(brief);
+  await expect(from(popover, '你').locator('.session-message-text')).toHaveText('按建议：跑一遍');
 });
 
-test('普通会话里没有 requestId 的用户消息照常显示，不收起', async ({ page }) => {
+test('票管家会话: 地址簿不在读到的那一页里，步骤的来信照样写步骤名；步骤会话的回复写实际的 Harness', async ({ page }) => {
+  const initial = defaultRun(), butlerId = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
+  const members = { agents: { review: reviewer }, butler: butlerId };
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: { ...initial, members } } });
+  const letter = (id: string, by: string, source: string) => ({ role: 'user', requestId: id, text: letterText({ id, from: `session:${by}`, source }, '缺一条测试，已退回。') });
+  await routeHistory(page, 'ticket-butler-473', [letter('m-1', reviewer, 'step'), { role: 'assistant', text: '收到。' }]);
+  await routeHistory(page, 'step-review', [letter('m-2', butlerId, 'agent'), { role: 'assistant', text: '正在补测试。' }]);
+  await connect(page);
+  const butler = await openConversation(page);
+  await expect(from(butler, '审查').locator('.session-message-text')).toHaveText('缺一条测试，已退回。');
+  await stepCell(page, '审查').click();
+  const box = stepFlyout(page);
+  await expect(from(box, '票管家')).toBeVisible();
+  await expect(box.locator('.session-turn-head')).toHaveText('Claude Code');
+  await expect(page.locator('body')).not.toContainText(reviewer);
+});
+
+test('普通会话的消息不写是谁发的', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
   await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(page.getByText('历史提问')).toBeVisible();
-  await expect(page.locator('.session-host-input')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '派发说明', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '系统通知', exact: true })).toHaveCount(0);
+  await expect(page.locator('.session-input-who, .session-message[data-from]')).toHaveCount(0);
 });

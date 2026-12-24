@@ -116,14 +116,14 @@ test('step model and effort menus keep a row of height and stay in the viewport'
   await cardOf(page, 'polyforge#473').click();
   await stepCell(page, '审查').click();
   const review = stepFlyout(page).getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
-  await review.locator('summary', { hasText: '下次模型' }).click();
-  const group = review.locator('.session-picker-group');
+  await review.getByRole('button', { name: /^下一轮/ }).click();
+  const first = review.locator('.pf-settings-candidates > li').first(), group = first.locator('.session-picker-group');
   await expect(group).toHaveCSS('display', 'flex');
   const tops = await group.locator('.session-option-anchor > .session-chip').evaluateAll(buttons =>
     buttons.map(button => Math.round(button.getBoundingClientRect().top)));
   expect(new Set(tops).size).toBe(1);
   for (const name of ['选择模型', '选择 Effort']) {
-    await review.getByRole('button', { name }).click();
+    await first.getByRole('button', { name }).click();
     const menu = page.locator('.session-option-menu');
     await expect(menu).toBeVisible();
     const box = (await menu.boundingBox())!;
@@ -149,14 +149,14 @@ test('a step model menu opened while the catalog loads moves to the roomier side
   await stepCell(page, '审查').click();
   const review = stepFlyout(page).getByRole('region', { name: '步骤设置' }).locator('[data-step="review"]');
   await expect(review).toBeVisible();
-  await review.locator('summary', { hasText: '下次模型' }).click();
-  await page.locator('.step-flyout-set').evaluate(element => {
+  await review.getByRole('button', { name: /^下一轮/ }).click();
+  await page.locator('.step-next-panel').evaluate(element => {
     element.closest('dialog')!.style.top = '0px';
     (element as HTMLElement).style.maxHeight = '110px';
-    const row = element.querySelector('[data-step="review"]')!;
+    const row = element.querySelector('.pf-settings-candidates')!;
     element.scrollTop = row.getBoundingClientRect().top - element.getBoundingClientRect().top + element.scrollTop + 5;
   });
-  const picker = review.getByRole('button', { name: '选择模型' });
+  const picker = review.getByRole('button', { name: '选择模型' }).first();
   const chip = (await picker.boundingBox())!;
   await picker.click();
   const menu = page.locator('.session-option-menu');
@@ -165,7 +165,8 @@ test('a step model menu opened while the catalog loads moves to the roomier side
   expect(loading.y + loading.height).toBeLessThanOrEqual(chip.y);
   release();
   await expect(menu.getByRole('option')).toHaveCount(8);
-  await expect.poll(async () => (await menu.boundingBox())?.y ?? 0, { timeout: 2000 }).toBeGreaterThan(chip.y + chip.height);
+  // The row is named from the catalog too, so its picker may have moved a little.
+  await expect.poll(async () => { const now = (await picker.boundingBox())!; return (await menu.boundingBox())!.y - now.y - now.height; }).toBeGreaterThan(0);
   const settled = (await menu.boundingBox())!;
   expect(settled.height).toBeGreaterThan(loading.height);
   expect(settled.y).toBeGreaterThanOrEqual(0);

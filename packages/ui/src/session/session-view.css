@@ -2303,69 +2303,77 @@
   padding-block-end: 0;
 }
 
-/* Host input in a ticket or step session: one collapsed row until opened. */
-.session-message.session-host-input {
-  margin-block: 10px;
-  background: none;
+/* A step's or a ticket butler's session: the AI's replies on the left, on the right each input under who it is from —
+   the system grey, another AI's pale, the owner's own deeper. */
+.session-transcript[data-ticket] .session-message[data-role='assistant'] {
+  max-width: 92%;
 }
-.session-host-input-toggle {
+.session-input-who {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  width: 100%;
-  min-height: 38px;
+  max-width: calc(100% - 8px);
+  margin-inline: 4px;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+  line-height: 1.5;
+}
+.session-input-who > h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.session-input-who > time {
+  flex: none;
+}
+.session-message[data-from] .session-message-body {
+  max-width: 82%;
+  padding: 9px 13px;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 3px 12px;
+  background: var(--sub);
+}
+.session-message[data-from='other'] .session-message-body {
+  border-color: color-mix(in srgb, var(--blue) 30%, var(--line));
+  background: var(--blue-bg);
+}
+.session-message[data-from='you']:not([data-editing]) .session-message-body {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--blue) 16%, var(--surface));
+}
+.session-message[data-from] .session-message-text {
+  margin: 0;
+}
+.session-view .session-input-more {
+  min-height: 22px;
+  margin-top: 3px;
   padding: 0;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--blue);
   cursor: pointer;
-  font: inherit;
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  text-align: start;
+  font-size: calc(12.5px * var(--pf-ui-scale, 1));
 }
-.session-host-input-toggle::after {
-  content: '';
-  flex: 1;
-  height: 1px;
-  background: var(--line);
+.session-message[data-from] .session-message-body:has(> .session-input-raw) {
+  max-height: none;
 }
-.session-host-input-toggle:hover {
-  color: var(--text);
-}
-.session-host-input-chevron {
-  order: 2;
-  font-size: calc(17px * var(--pf-ui-scale, 1));
-  line-height: 1;
-}
-.session-host-input[data-open] .session-host-input-chevron {
-  transform: rotate(90deg);
-}
-.session-host-input-body {
-  display: grid;
-  gap: 6px;
-  padding-top: 4px;
-}
-.session-host-input-raw {
-  margin: 0;
-  padding: 10px 12px;
-  border-radius: 7px;
-  background: var(--sub);
-  color: var(--text);
-  font: calc(12px * var(--pf-ui-scale, 1)) / 1.5 var(--pf-font-mono);
+.session-input-raw {
+  max-height: min(60vh, 480px);
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  overflow: auto;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font: calc(12.5px * var(--pf-ui-scale, 1)) / 1.55 var(--pf-font-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.session-host-input .session-message-actions {
-  margin: 0;
-}
-.session-host-input[data-actions-shown] .session-message-actions .session-plain {
-  opacity: 1;
-}
 @media (max-width: 700px) {
-  .session-host-input-toggle {
-    min-height: 44px;
-  }
-  .session-host-input .session-message-actions .session-plain {
+  .session-view .session-input-more, .session-message[data-from][data-actions-shown] .session-message-actions .session-plain {
     min-height: 44px;
   }
 }

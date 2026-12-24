@@ -27,6 +27,12 @@ export function dateMinute(at: number | string | Date, now: number = Date.now())
   return `${year}${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+/** A moment beside what happened at it: 「19:30」 today, 「12-04 19:30」 (dateMinute) on another day. */
+export function clockMinute(at: number | string | Date, now: number = Date.now()): string {
+  const text = dateMinute(at, now);
+  return text.slice(0, -6) === dateMinute(now, now).slice(0, -6) ? text.slice(-5) : text;
+}
+
 /**
  * A length of time in whole seconds: 14 秒, then 3 分 5 秒, then 1 小时 2 分 5 秒 (pi-web formatTurnDuration). `coarse`
  * is the dashboard's span (45 秒, 39 分钟, 2 小时 34 分, 3 天 2 小时 — a minute's granularity, days past a day).
