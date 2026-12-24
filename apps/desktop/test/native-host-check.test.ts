@@ -4,7 +4,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { HostStatus } from '@polyforge/host';
-import { hostBusyMessage, hostReady } from '../src/shared/host-ready.ts';
+import { hostBusyMessage, hostReady, hostVerdict } from '../src/shared/host-ready.ts';
 import type { NativeDesktop } from '../src/main/remote-install-native.ts';
 import { SshStore } from '../src/main/ssh-identity.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
@@ -270,6 +270,22 @@ test('hostReady requires station, AIHub and the listening page port', () => {
   assert.equal(hostReady(readyStatus), true);
   assert.equal(hostReady({ ...readyStatus, services: { ...readyStatus.services, aihub: { running: false } } }), false);
   assert.equal(hostReady({ ...readyStatus, ports: { ...readyStatus.ports, page: { port: 8443, listening: false } } }), false);
+});
+test('hostVerdict takes the first that holds: install, operation, pause, supervisor, services, reachability', () => {
+  const op = (ownerAlive: boolean) => ({ id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'desktop', ownerAlive }) as HostStatus['hostOp'];
+  // Each step mends the first thing wrong with the one before, everything after it still broken.
+  const broken: HostStatus = { ...notRunningStatus, installed: false, hostOp: op(true), hold: true };
+  assert.equal(hostVerdict(broken, true), 'not-installed');
+  assert.equal(hostVerdict({ ...broken, installed: true, current: null }, true), 'not-installed');
+  assert.equal(hostVerdict({ ...broken, installed: true }, true), 'busy');
+  assert.equal(hostVerdict({ ...broken, installed: true, hostOp: op(false) }, true), 'interrupted');
+  assert.equal(hostVerdict({ ...broken, installed: true, hostOp: null }, true), 'held');
+  assert.equal(hostVerdict(notRunningStatus, true), 'stopped');
+  assert.equal(hostVerdict({ ...notRunningStatus, supervisor: { running: true } }, true), 'failed');
+  for (const down of [{ services: { ...readyStatus.services, station: { running: false } } }, { services: { ...readyStatus.services, aihub: { running: false } } },
+    { ports: { ...readyStatus.ports, page: { port: 8443, listening: false } } }]) assert.equal(hostVerdict({ ...readyStatus, ...down }, true), 'failed');
+  assert.equal(hostVerdict(readyStatus, true), 'unreachable');
+  assert.equal(hostVerdict(readyStatus, false), 'ok');
 });
 test('hostBusyMessage names a held host', () => {
   assert.equal(hostBusyMessage({ ...readyStatus, hold: true }), WORKSTATION_COPY.hostCheck.holdBody);

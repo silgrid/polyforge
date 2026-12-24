@@ -538,18 +538,19 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
     const dialog = page.getByRole('dialog', { name: '检查 box' });
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('看管进程');
-    await expect(dialog).toContainText('未运行');
-    await expect(dialog).toContainText('pf daemon: engine down');
-    await expect(dialog).toContainText('station tail line');
+    await expect(dialog).toContainText('主机没有运行');
+    await expect(dialog).toContainText('页面 8443 没有打开');
     await dialog.getByRole('button', { name: '复制诊断信息' }).click();
-    await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? ''))
-      .toContain('pf daemon: engine down');
-    expect(await page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toContain('aihub tail line');
+    await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toBe(['检查 box',
+      '看管进程: 未运行', 'Station: 未运行', 'AIHub: 未运行', '页面端口: 8443 · 未监听', '预览端口: 8444 · 未监听', 'AIHub 端口: 8420 · 未监听',
+      '暂停（hold）: 未暂停', '主机操作: 无', '引擎原因: pf daemon: engine down', '', '[看管日志]', 'supervisor tail line',
+      '[Station 日志]', 'station tail line', '[AIHub 日志]', 'aihub tail line'].join('\n'));
     await dialog.getByRole('button', { name: '启动', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['r-box', { action: 'start-host' }]);
     const starts = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
       .filter(call => call[1] && (call[1] as { action?: string }).action === 'start-host').length);
     expect(starts).toBe(1);
+    await expect(dialog).toContainText('正在启动…');
     await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls')), { timeout: 12_000 })
       .toContainEqual(['refresh-workstations']);
     await expect(dialog).toHaveCount(0, { timeout: 12_000 });
@@ -561,7 +562,7 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
     expect(metrics.maxConcurrent).toBe(1);
     expect(metrics.times.length).toBeGreaterThanOrEqual(3);
     expect(metrics.times.at(-1)! - metrics.times.at(-2)!).toBeGreaterThanOrEqual(2_400);
-    // The supervisor is running while station crashed: the window shows the reason and logs, never 启动.
+    // The supervisor is running while station crashed: the window shows the reason and station's log, never 启动.
     await page.evaluate(() => (Reflect.get(window, 'setDegraded') as () => void)());
     await page.getByRole('button', { name: '检查', exact: true }).click();
     const crashed = page.getByRole('dialog', { name: '检查 box' });
@@ -573,16 +574,24 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
     await page.evaluate(() => (Reflect.get(window, 'setPaused') as () => void)());
     await page.getByRole('button', { name: '检查', exact: true }).click();
     const paused = page.getByRole('dialog', { name: '检查 box' });
-    await expect(paused).toContainText('主机操作已中断');
+    await expect(paused).toContainText('上次升级没有完成');
+    await expect(paused).toContainText('停在「启动主机」这一步。');
     await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
     await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
+    // The copied text keeps what the rows no longer list: process ids, start times, the pause and the operation.
+    await paused.getByRole('button', { name: '复制诊断信息' }).click();
+    await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toBe(['检查 box',
+      '看管进程: 运行中 · pid 100 · 启动于 2026-12-16T10:00:00.000Z · 版本 0.3.0-rc.5', 'Station: 运行中 · pid 101 · 启动于 2026-12-16T10:00:01.000Z',
+      'AIHub: 运行中 · pid 102 · 启动于 2026-12-16T10:00:02.000Z', '页面端口: 8443 · 正在监听', '预览端口: 8444 · 正在监听', 'AIHub 端口: 8420 · 正在监听',
+      '暂停（hold）: 已暂停（hold）', '主机操作: 升级 · 启动主机 · box · 已中断', '', '[看管日志]', 'supervisor tail line',
+      '[Station 日志]', 'station tail line', '[AIHub 日志]', 'aihub tail line'].join('\n'));
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });
   }
 });
 
-test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when the host reports no install', async ({ page }) => {
+test('检查 says no host is installed and keeps out of the SSH login panel when the host reports no install', async ({ page }) => {
   const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
   const launcher = await viteHarness('src/launcher/index.html', cache);
   try {
@@ -613,12 +622,12 @@ test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when 
     await page.getByRole('menuitem', { name: '检查', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '检查 box' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
+    await expect(dialog).toContainText('这台服务器上没有安装主机');
     await expect(dialog.getByLabel('服务器地址')).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
-    await dialog.getByRole('button', { name: '刷新', exact: true }).click();
+    await dialog.getByRole('button', { name: '重新检查', exact: true }).click();
     await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'checkCalls') as unknown[]).length)).toBe(2);
-    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
+    await expect(dialog).toContainText('这台服务器上没有安装主机');
     await dialog.getByLabel('关闭').click();
     await expect(dialog).toHaveCount(0);
     // An ordinary account over a root install gets its own sentence rather than 尚未安装.
@@ -626,11 +635,109 @@ test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when 
     await page.getByRole('button', { name: 'box 的更多操作' }).click();
     await page.getByRole('menuitem', { name: '检查', exact: true }).click();
     const rootInstall = page.getByRole('dialog', { name: '检查 box' });
-    await expect(rootInstall.getByRole('alert')).toHaveText('这台主机由 root 安装，请用 root 登录');
+    await expect(rootInstall).toContainText('这台主机由 root 安装');
+    await expect(rootInstall).toContainText('请用 root 登录后再检查。');
     await expect(rootInstall.getByLabel('服务器地址')).toHaveCount(0);
     await expect(rootInstall.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
     await rootInstall.getByLabel('关闭').click();
     await expect(rootInstall).toHaveCount(0);
+  } finally {
+    await launcher.close();
+    await rm(cache, { recursive: true, force: true });
+  }
+});
+
+test('the check window gives each state its verdict, mark and action, and the keyboard walks its logs', async ({ page }) => {
+  const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
+  const launcher = await viteHarness('src/launcher/index.html', cache);
+  try {
+    await page.addInitScript(() => {
+      const noop = () => {};
+      let reply: () => unknown = () => new Promise(noop);
+      const hour = 3_600_000;
+      const since = (ago: number) => new Date(Date.now() - ago).toISOString();
+      const up = { v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
+        supervisor: { running: true, pid: 100, startedAt: since(51 * hour), version: '0.3.0-rc.5' },
+        services: { aihub: { running: true, pid: 102, startedAt: since(51 * hour) }, station: { running: true, pid: 101, startedAt: since(2 * hour) } },
+        ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
+        logs: { supervisor: 'supervisor tail', station: 'station tail', aihub: 'aihub tail' } };
+      const row = (id: string, status: string) => ({ id, local: false, name: id, origin: 'https://203.0.113.33:8443', current: false, status });
+      Object.assign(window, { hostUp: up, setReply: (next: unknown) => { reply = () => next; }, polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+        workstations: async () => [row('near', 'online'), row('far', 'offline')],
+        refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
+        manageWorkstation: async () => ({ host: '203.0.113.33', port: 22, user: 'root' }),
+        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+        nativeSetup: {
+          identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
+          action: async () => ({ ok: true }),
+          check: async (_id: string, input: { action: string }) => input.action === 'close' ? { ok: true } : reply(),
+        },
+      } });
+    });
+    await page.goto(`${launcher.origin}/src/launcher/index.html`);
+    type State = Record<string, unknown>;
+    const answer = (value: unknown) => page.evaluate(next => (Reflect.get(window, 'setReply') as (value: unknown) => void)(next), value);
+    const up = await page.evaluate(() => Reflect.get(window, 'hostUp') as State & { services: State; ports: State });
+    const open = async (name: string) => {
+      await page.getByRole('button', { name: `${name} 的更多操作` }).click();
+      await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+      return page.getByRole('dialog', { name: `检查 ${name}` });
+    };
+    const near = await open('near');
+    const verdict = near.locator('.host-check-verdict');
+    const marks = near.locator('.host-check-rows > li');
+    // Checking: the window is there at once, its verdict and every row spinning.
+    await expect(verdict).toContainText('正在通过 SSH 连接 root@203.0.113.33');
+    await expect(near.locator('[data-status="checking"]')).toHaveCount(5);
+    await near.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(near).toHaveCount(0);
+    await answer({ ok: true, status: up });
+    await open('near');
+    await expect(verdict).toHaveText('✓主机运行正常版本 0.3.0-rc.5 · 已运行 2 天 3 小时');
+    await expect(marks).toHaveText(['✓看管进程运行中2 天 3 小时', '✓主机服务运行中2 小时 0 分', '✓AIHub运行中2 天 3 小时', '✓端口页面 8443预览 8444AIHub 8420']);
+    await expect(near.getByRole('contentinfo')).toContainText('刚刚检查过');
+    const op = (ownerAlive: boolean) => ({ id: 'op-1', kind: 'upgrade', phase: 'running', step: 'snapshot', attempt: 1, client: 'desktop', ownerAlive });
+    const down = { running: false }, shut = { port: 8443, listening: false };
+    const states: [State, string, string, string[]][] = [
+      [{ installed: false, current: null }, 'unfinished', '这台服务器上没有安装主机root@203.0.113.33 上没有找到可用的主机版本。', []],
+      [{ hostOp: op(true) }, 'warn', '主机正在执行升级进行到「保存数据快照」这一步，由 desktop 发起。完成之前不能启动。', ['管理主机']],
+      [{ hostOp: op(false) }, 'warn', '上次升级没有完成停在「保存数据快照」这一步。处理完之前不能启动。', ['管理主机']],
+      [{ hold: true }, 'warn', '主机已暂停暂停期间不能启动，请到「管理主机」处理。', ['管理主机']],
+      [{ supervisor: down }, 'fail', '主机没有运行可能是服务器重启过。点「启动」，大约半分钟。', ['启动']],
+      [{ services: { ...up.services, station: down }, ports: { ...up.ports, page: shut }, stationIssue: 'pf daemon: port 8443 is taken' }, 'fail',
+        '主机服务起不来pf daemon: port 8443 is taken', ['管理主机']],
+      [{ services: { ...up.services, aihub: down } }, 'fail', '主机服务起不来原因见下面的日志。', ['管理主机']],
+    ];
+    for (const [state, mark, text, buttons] of states) {
+      await answer({ ok: true, status: { ...up, ...state } });
+      await near.getByRole('button', { name: '重新检查', exact: true }).click();
+      await expect(verdict.getByRole('status')).toHaveText(text);
+      await expect(verdict).toHaveAttribute('data-status', mark);
+      await expect(verdict.getByRole('button')).toHaveText(buttons);
+    }
+    // Services down opens the log of the one that failed; ← and → go through the three.
+    await expect(near.getByRole('tabpanel')).toHaveText('aihub tail');
+    await expect(marks.nth(2)).toHaveText('✗AIHub没有运行');
+    await near.getByRole('tab', { name: 'AIHub' }).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(near.getByRole('tab', { name: '主机服务' })).toBeFocused();
+    await expect(near.getByRole('tabpanel')).toHaveText('station tail');
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowRight');
+    await expect(near.getByRole('tabpanel')).toHaveText('supervisor tail');
+    await page.keyboard.press('Escape');
+    await expect(near).toHaveCount(0);
+    // A login that failed says why above the login panel.
+    await answer({ ok: false, code: 'auth-rejected', message: '服务器拒绝了登录。' });
+    await open('near');
+    await expect(verdict).toHaveText('–需要登录服务器才能检查服务器拒绝了登录。');
+    await expect(near.getByLabel('服务器地址')).toHaveValue('203.0.113.33');
+    await page.keyboard.press('Escape');
+    // Everything runs, but the row that opened the window is offline.
+    await answer({ ok: true, status: up });
+    const far = await open('far');
+    await expect(far.locator('.host-check-verdict')).toHaveText('!主机正常，但从这里连不上请检查网络，并在服务器的防火墙放行 8443 和 8444 端口。');
   } finally {
     await launcher.close();
     await rm(cache, { recursive: true, force: true });

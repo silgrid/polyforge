@@ -147,8 +147,8 @@ test('a remote Mac host\'s down bar offers 检查, opening the check window with
   const dialog = page.getByRole('dialog', { name: '检查 box' });
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('看管进程');
-  await expect(dialog).toContainText('station tail');
-  await expect(dialog).toContainText('请检查网络，并在防火墙放行 8443 与 8444（预览端口）。');
+  await expect(dialog).toContainText('主机正常，但从这里连不上');
+  await expect(dialog).toContainText('请检查网络，并在服务器的防火墙放行 8443 和 8444 端口。');
   await expect.poll(() => page.evaluate(() => (window as Fixture).__checkCalls)).toContainEqual({ action: 'status' });
   await dialog.getByLabel('关闭').click();
   await bar(page).getByRole('button', { name: '立即重试', exact: true }).click();

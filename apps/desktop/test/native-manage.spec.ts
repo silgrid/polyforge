@@ -251,10 +251,15 @@ test('the host menu\'s 检查 opens the check window with status, logs, the fire
   await expect(dialog).toBeVisible();
   await expect(dialog).toContainText('看管进程');
   await expect(dialog).toContainText('运行中');
-  await expect(dialog).toContainText('8443 · 正在监听');
-  await expect(dialog).toContainText('pf daemon: engine down');
-  await expect(dialog).toContainText('station tail line');
-  await expect(dialog).toContainText('请检查网络，并在防火墙放行 8443 与 8444（预览端口）。');
+  await expect(dialog).toContainText('页面 8443');
+  await expect(dialog).toContainText('主机正常，但从这里连不上');
+  await expect(dialog).toContainText('请检查网络，并在服务器的防火墙放行 8443 和 8444 端口。');
+  // The logs wait closed; the tabs under them hold the three.
+  await expect(dialog.getByRole('tab')).toHaveCount(0);
+  await dialog.getByText('最近日志').click();
+  await expect(dialog.getByRole('tabpanel')).toHaveText('supervisor tail line');
+  await dialog.getByRole('tab', { name: '主机服务' }).click();
+  await expect(dialog.getByRole('tabpanel')).toHaveText('station tail line');
   await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toContainEqual({ action: 'status' });
   // A paused operation with a dead owner says it was interrupted and offers 管理主机, never 启动.
@@ -265,9 +270,21 @@ test('the host menu\'s 检查 opens the check window with status, logs, the fire
   await page.locator('.shell-station-menu > summary').click();
   await page.locator('.shell-station-row').filter({ hasText: 'box' }).getByRole('button', { name: '检查', exact: true }).click();
   const paused = page.getByRole('dialog', { name: '检查 box' });
-  await expect(paused).toContainText('主机操作已中断');
+  await expect(paused).toContainText('上次升级没有完成');
   await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
   await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
+  // On a 390 px window a long reason and a long log line wrap: nothing scrolls sideways.
+  await paused.getByLabel('关闭').click();
+  await page.evaluate(() => (window as unknown as { setHostStatus(value: Record<string, unknown>): void }).setHostStatus({
+    hold: false, hostOp: null, ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
+    stationIssue: `pf daemon: ${'x'.repeat(200)}`, logs: { supervisor: '', station: 'y'.repeat(200), aihub: '' } }));
+  await page.locator('.shell-station-menu > summary').click();
+  await page.locator('.shell-station-row').filter({ hasText: 'box' }).getByRole('button', { name: '检查', exact: true }).click();
+  await page.setViewportSize({ width: 390, height: 760 });
+  await expect(paused).toContainText('主机服务起不来');
+  await expect(paused.getByRole('tabpanel')).toBeVisible();
+  expect(await paused.evaluate(dialog => [dialog, ...dialog.querySelectorAll('.desktop-dialog-body, .host-check-verdict, .host-check-rows > li, pre')]
+    .filter(element => element.scrollWidth > element.clientWidth).map(element => element.className))).toEqual([]);
 });
 
 test('a host without a current native install says so and keeps every operation disabled', async ({ page }) => {

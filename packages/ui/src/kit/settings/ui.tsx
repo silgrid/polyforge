@@ -329,8 +329,8 @@ export function TabPanel({ id, children }: { id: string; children: ReactNode }) 
 }
 
 /** The tab bar: one stop for Tab, ← and → go through the tabs. */
-function PageTabs<T extends string>({ label, tabs, value, onChange }: {
-  label: string; tabs: readonly PageTab<T>[]; value: T; onChange: (tab: T) => void;
+export function PageTabs<T extends string>({ label, tabs, value, disabled, onChange }: {
+  label: string; tabs: readonly PageTab<T>[]; value: T; disabled?: boolean; onChange: (tab: T) => void;
 }) {
   function keyDown(event: KeyboardEvent<HTMLDivElement>) {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
@@ -340,9 +340,9 @@ function PageTabs<T extends string>({ label, tabs, value, onChange }: {
     event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[next].focus();
     onChange(tabs[next].id);
   }
-  return <div className="pf-settings-tabs" role="tablist" aria-label={label} onKeyDown={keyDown}>
+  return <div className="desktop-tabs" role="tablist" aria-label={label} onKeyDown={keyDown}>
     {tabs.map(tab => <button key={tab.id} type="button" role="tab" aria-selected={tab.id === value} tabIndex={tab.id === value ? 0 : -1}
-      onClick={() => onChange(tab.id)}>{tab.label}</button>)}
+      disabled={disabled} onClick={() => onChange(tab.id)}>{tab.label}</button>)}
   </div>;
 }
 
