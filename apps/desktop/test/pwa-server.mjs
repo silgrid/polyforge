@@ -3,15 +3,10 @@
 // generated /app/sw.js), every response no-store unless the route says otherwise, as station.ts does. Everything else
 // (/api/…) goes to the Playwright fixture's stand-in host (fixture.mjs). Prints `listening <port>` once ready.
 import { createServer } from 'node:http';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { build } from 'vite';
-import { createFixture } from './fixture.mjs';
+import { createFixture, webBuild } from './fixture.mjs';
 import { serveApp } from '../../station/src/static.ts';
 
-const web = await mkdtemp(join(tmpdir(), 'pf-pwa-web-'));
-await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true } });
+const web = await webBuild();
 const fixture = createFixture();
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://localhost');

@@ -39,6 +39,7 @@ import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { build } from 'vite';
+import { webBuild } from './fixture.mjs';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../../station/src/station.ts';
 import { createBus } from '@polyforge/events';
@@ -47,11 +48,13 @@ const port = Number(process.env.CONN_PORT);
 const h2 = process.env.CONN_H2 === '1';
 const password = 'conn-fixture-secret';
 const root = await mkdtemp(join(tmpdir(), 'pf-conn-host-'));
-const web = join(root, 'web');
 const workspace = join(root, 'workspace');
 await mkdir(workspace);
-// CONN_NOMINIFY=1: readable stacks for the lab (test/mobile-net).
-await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true, ...(process.env.CONN_NOMINIFY === '1' && { minify: false }) } });
+// The lab (test/mobile-net) runs without Playwright and builds its own; CONN_NOMINIFY=1: readable stacks.
+const web = process.env.CLIENT_WEB_BUILD ? await webBuild() : join(root, 'web');
+if (!process.env.CLIENT_WEB_BUILD) {
+  await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true, minify: process.env.CONN_NOMINIFY !== '1' } });
+}
 
 const held = new Map();
 // Each live runtime's event sink, by session: background work reports also between turns.

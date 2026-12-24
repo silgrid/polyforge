@@ -3,6 +3,7 @@ import { registerHooks } from 'node:module';
 import { availableParallelism, loadavg } from 'node:os';
 import { delimiter, resolve } from 'node:path';
 import { defineConfig } from '@playwright/test';
+import { skipPassingShots } from './test/passing-shots.ts';
 
 // Parallel slots: every Playwright worker has a fixture server of its own (a spec drives that server's state through
 // /__fixture/reset, /__fixture/emit and the like, so two workers on one server would step on each other). The runner
@@ -71,9 +72,10 @@ process.env.CLIENT_FIXTURE_LOGS = slotPorts.map(fixtureLog).join(delimiter);
 // The renderer as slot 0's web server builds it (test/serve-fixture.mjs), once before any spec runs; every slot's server
 // serves it, and a spec that serves the page from a server of its own (a TLS origin, its own routes) serves these files
 // too (test/fixture.mjs fixtureAssets) instead of building the renderer again in its beforeAll — a build of 15–25 s that
-// crowded the hook's 30 s under load.
+// crowded the hook's 30 s under load. The production web build is one a run too, made on the first ask (webBuild there).
 const fixtureAssets = resolve(`.cache/browser-fixture-${basePort}`);
 process.env.CLIENT_FIXTURE_ASSETS = fixtureAssets;
+process.env.CLIENT_WEB_BUILD = `http://127.0.0.1:${basePort}/__fixture/web-build`;
 // The host service that specs and their servers import (../station/src) runs the @polyforge/* packages from
 // source, through their "source" export condition (packages/*/src), as `npm run test:unit` does with --conditions=source;
 // a checkout builds no dist/. The runner is already running when it reads this file, so a resolve hook adds the
@@ -88,6 +90,7 @@ registerHooks({
 });
 const nodeOptions = (process.env.NODE_OPTIONS ?? '').split(/\s+/).filter(Boolean);
 if (!nodeOptions.includes(sourceCondition)) process.env.NODE_OPTIONS = [...nodeOptions, sourceCondition].join(' ');
+if (process.env.CLIENT_SHOTS !== '1') skipPassingShots();
 export default defineConfig({
   testDir: './test',
   testMatch: '**/*.spec.ts',

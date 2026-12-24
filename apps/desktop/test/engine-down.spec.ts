@@ -8,7 +8,8 @@ import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings, settingsPage } from './settings-nav.ts';
-import { build } from 'vite';
+// @ts-expect-error The existing workstation fixture is JavaScript.
+import { webBuild } from './fixture.mjs';
 
 // Recoverability on the real station: the host service started as the launcher starts it
 // (station/src/src.ts, the pf engine in its process), its configuration broken the way an owner breaks it — a
@@ -39,7 +40,7 @@ test.beforeAll(async () => {
   const home = join(state, 'home');
   const workspace = join(root, 'workspace');
   const gone = join(workspace, 'demo');
-  const web = join(root, 'web');
+  const web: string = await webBuild();
   const data = join(state, 'polyforge-data');
   const configDir = join(state, 'polyforge-config', 'polyforge');
   socket = join(data, 'daemon.sock');
@@ -47,7 +48,6 @@ test.beforeAll(async () => {
   for (const path of [home, workspace, configDir]) await mkdir(path, { recursive: true });
   await writeFile(config, `[hub.default]\nserver = "http://127.0.0.1:9"\napi_key = "k-engine-down"\nuser_id = "usr_owner"\n\n` +
     `[workspace."${gone}"]\nname = "demo"\n[workspace."${gone}".project.demo]\nhub = "default"\n`, { mode: 0o600 });
-  await build({ configFile: 'vite.web.config.ts', logLevel: 'warn', build: { outDir: web, emptyOutDir: true } });
   const service = resolve('../station/src');
   station = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', join(service, 'src.ts'),
     '--config', config, '--data-dir', data, '--workflows-dir', resolve('../../workflows'), '--pi-bin', '/nonexistent/pi',

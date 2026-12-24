@@ -370,7 +370,17 @@ export function fixtureAssets() {
   return assets;
 }
 
-export function createFixture({ tls, assets } = {}) {
+/**
+ * The directory of the production web build (vite.web.config.ts), for a spec that serves it from a host of its own: one
+ * build a run, made by slot 0's server on the first ask (serve-fixture.mjs).
+ */
+export async function webBuild() {
+  const answer = await fetch(process.env.CLIENT_WEB_BUILD);
+  if (!answer.ok) throw new Error(`the production web build failed: ${await answer.text()}`);
+  return (await answer.json()).dir;
+}
+
+export function createFixture({ tls, assets, buildWeb } = {}) {
   const makeServer = tls ? listener => httpsServer(tls, listener) : httpServer;
   let projectsHub; // 设置 → 项目 (createProjectsHub)
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
@@ -959,6 +969,7 @@ export function createFixture({ tls, assets } = {}) {
       const method = request.method;
       const input = ['POST', 'PATCH', 'PUT'].includes(method) ? JSON.parse((await Array.fromAsync(request)).join('') || 'null') : null;
       if (pathname === '/__fixture/reset' && method === 'POST') { reset(input ?? {}); return json(response, { ok: true }); }
+      if (pathname === '/__fixture/web-build' && method === 'GET') return json(response, { dir: await buildWeb() });
       if (pathname === '/__fixture/trace' && method === 'GET') return json(response, calls);
       if (pathname === '/__fixture/butler' && method === 'GET') return json(response, butler?.writes() ?? []);
       // 端口: the ports, and a dev server's page under /preview/<port>/ (the host forwards it, preview.ts), or the host's

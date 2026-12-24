@@ -81,7 +81,7 @@ test('Settings → 主机: a remote host\'s 直连 applied at once @host30', asy
   await network.getByRole('button', { name: `说明：${settingsCopy.proxyHint}`, exact: true }).click();
   await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText(settingsCopy.proxyHint);
   await network.getByRole('button', { name: `说明：${settingsCopy.proxyHint}`, exact: true }).click();
-  await info.attach('host-network', { body: await network.screenshot(), contentType: 'image/png' });
+  await network.screenshot({ path: info.outputPath('host-network.png') });
   // 直连 on: one update with the mode alone, no sign-in; refused, the switch goes back with the reason.
   await setResults(page, { update: [{ ok: false, code: 'invalid', field: 'origin', message: WORKSTATION_COPY.err.network }] });
   await direct.click();
