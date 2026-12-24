@@ -251,3 +251,37 @@ test('刷新页面 asks before it loses an unsent message: 取消 keeps it, 仍�
   await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
   await expect(ask).toHaveCount(0);
 });
+
+test('刷新页面 asks before it loses a message that did not go or may not have gone @phone-390-only', async ({ page, request }) => {
+  await fixture(request, 'reset', {});
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  const drawer = page.getByRole('complementary', { name: '会话导航' });
+  const ask = page.getByRole('dialog', { name: '刷新页面？', exact: true });
+  for (const [name, session, status, body, words] of [
+    ['Pi 历史', 'seed-pi', 409, { accepted: false, error: '主机拒绝了。' }, '未送达：'],
+    ['Claude 历史', 'seed-claude', 502, { outcome: 'unknown', error: '回执丢失' }, '发送结果未知'],
+  ] as const) {
+    await page.route(url => url.pathname === `/api/agent/${session}`, route => route.request().postDataJSON()?.type === 'prompt'
+      ? route.fulfill({ status, json: body }) : route.fallback());
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await drawer.getByTitle(name, { exact: true }).click();
+    await expect(thread(page).getByText(`${name}回答`)).toBeVisible();
+    await page.getByLabel('消息', { exact: true }).fill('这一句没送到');
+    await page.getByRole('button', { name: '发送', exact: true }).click();
+    const sent = thread(page).locator('article[data-pending]').filter({ hasText: '这一句没送到' });
+    await expect(sent.getByRole('alert')).toContainText(words);
+    await expect(page.getByLabel('消息', { exact: true })).toHaveValue('');
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await drawer.getByRole('button', { name: '刷新页面', exact: true }).tap();
+    await expect(ask).toContainText('还没发出或保存，刷新后会丢：会话输入。');
+    await ask.getByRole('button', { name: '仍要刷新', exact: true }).click();
+    // The page loaded again holds neither: the next round starts clean.
+    await expect(sent).toHaveCount(0, { timeout: 20_000 });
+    await expect(drawer).toBeHidden();
+    await expect(page.getByLabel('消息', { exact: true })).toBeEnabled({ timeout: 20_000 });
+  }
+});

@@ -1,3 +1,5 @@
+import { unsentKinds } from '@polyforge/ui/kit/browser';
+
 /** A part of the page that must be saved before a host-page refresh can safely reload it. */
 export type RefreshParticipant = {
   id: string;
@@ -19,7 +21,7 @@ export function registerRefreshParticipant(p: RefreshParticipant): () => void {
 function dirtyOf(p: RefreshParticipant): boolean {
   try { return p.dirty(); } catch { return true; }
 }
-const labelOf = (id: string) => id.startsWith('workflow-copy') ? '工作流副本有未保存改动' : id.startsWith('workflow-session') ? '工作流会话回复中' : id.startsWith('files') || id === '文件栏' ? '文件栏' : id.startsWith('composer') || id.startsWith('session') || id === '普通会话输入' ? '会话输入' : id === '团队消息' ? id : '页面内容';
+const labelOf = (id: string) => id.startsWith('workflow-copy') ? '工作流副本有未保存改动' : id.startsWith('workflow-session') ? '工作流会话回复中' : id.startsWith('files') || id === '文件栏' ? '文件栏' : id.startsWith('composer') || id.startsWith('session') || id === '普通会话输入' ? '会话输入' : unsentKinds.some(kind => kind === id) ? id : '页面内容';
 
 const labelsOf = (rows: readonly RefreshParticipant[]) => [...new Set(rows.map(p => labelOf(p.id)))];
 

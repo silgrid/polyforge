@@ -34,6 +34,8 @@ import { withFileTabs, withFileTree } from '@polyforge/ui/kit/state';
 import { WorkspaceAdd } from '@polyforge/ui/workspace';
 import { PreviewDialog } from '@polyforge/ui/files/shell';
 import { OpenWebTabContext, PreviewOriginContext } from '@polyforge/ui/kit/browser';
+import { UnsentDraftContext, unsentKinds } from '@polyforge/ui/kit/browser';
+import type { UnsentKind } from '@polyforge/ui/kit/browser';
 import { WorkRefs } from '@polyforge/ui/kit/components';
 import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
@@ -119,11 +121,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   composerRef.current = state.composers;
   // Each ticket's butler session as last opened: a butler may change while nobody looks at its ticket.
   const ticketSessions = useRef(new Map<string, string>());
-  // The panel's boxes with a message not sent: 团队's, 本机's.
-  const teamDrafts = useRef(new Set<string>());
-  const onTeamDraft = useCallback((box: string, unsent: boolean) => {
-    if (unsent) teamDrafts.current.add(box);
-    else teamDrafts.current.delete(box);
+  const unsentDrafts = useRef(new Map<string, UnsentKind>());
+  const onUnsentDraft = useCallback((box: string, kind?: UnsentKind) => {
+    if (kind) unsentDrafts.current.set(box, kind);
+    else unsentDrafts.current.delete(box);
   }, []);
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
@@ -132,11 +133,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
       if (!current) return false;
       for (const composer of current.sessions.values()) {
         if (composer.draft.trim() || composer.attachments.length || composer.references.length) return true;
+        // A message that did not go, or may not have, is on this page alone.
+        if (composer.pending?.phase === 'failed' || composer.pending?.phase === 'unknown') return true;
       }
       return false;
     } });
-    const offTeam = registerRefreshParticipant({ id: '团队消息', dirty: () => teamDrafts.current.size > 0 });
-    return () => { offFiles(); offComposer(); offTeam(); };
+    const offDrafts = unsentKinds.map(kind =>
+      registerRefreshParticipant({ id: kind, dirty: () => [...unsentDrafts.current.values()].includes(kind) }));
+    return () => { offFiles(); offComposer(); for (const off of offDrafts) off(); };
   }, []);
   // The 工单 page reads its own workstation, so its step settings offer that workstation's connected models.
   const workModels = useDispatchModels(state.dataBlocked ? undefined : 'page');
@@ -218,7 +222,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         onManageConnections: () => openSettings('models', { section: 'auth' }),
       } : {})} />,
   } : undefined;
-  return <FeedbackProvider enabled={Boolean(connection)}
+  return <UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     // The Mac app's own version, else the host's page, which is the Bundle's.
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
   <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
@@ -391,7 +395,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           }} />}
         <TeamMessages key={JSON.stringify(['messages', connection?.key])}
           open={panelOpen && panel === 'messages'} blocked={dataBlocked} local={!connection?.device} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
-          onClose={closePanel} onUnread={reportTeamUnread} onDraft={onTeamDraft}
+          onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem} />
         {/* 调试 (@polyforge/ui/host/debug) reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
@@ -473,5 +477,5 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </>}
       </>} />}
     <HostMemoryNotice onHostNotice={onHostNotice} />
-  </div></FeedbackProvider>;
+  </div></FeedbackProvider></UnsentDraftContext.Provider>;
 }

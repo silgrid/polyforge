@@ -15,6 +15,7 @@ import { usePhone } from '../kit/mobile-shell.ts';
 import { usePoll } from '../kit/poll.ts';
 import { useNow } from '../kit/session-time.ts';
 import { call } from '../kit/transport.ts';
+import { useUnsentDraft } from '../kit/unsent-draft.ts';
 import { clipToPanes } from './SessionPopover.tsx';
 import { WorktreePanel } from './SubagentWorktree.tsx';
 import './session-running-detail.css';
@@ -227,6 +228,8 @@ function SteerBox({ send, transcript, reason, hint = '当前这一步（含正�
   const [draft, setDraft] = useState('');
   const phone = usePhone();
   const [sent, setSent] = useState<SentSteer[]>([]);
+  // A steer that did not go, or may not have, has its words in the list alone.
+  useUnsentDraft('插话', Boolean(draft.trim()) || sent.some(item => item.state === 'failed' || item.state === 'unknown'));
   const nextId = useRef(0);
   const latest = useRef(transcript);
   useLayoutEffect(() => { latest.current = transcript; });
