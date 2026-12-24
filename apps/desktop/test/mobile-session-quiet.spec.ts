@@ -1,9 +1,9 @@
 // carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css
 import { expect, test } from '@playwright/test';
-import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, runningLabel, runningOrder } from './session-quiet.ts';
+import { endedLabel, endedOrder, endTurn, fold, joinLastRound, order, replay, runningLabel, runningOrder } from './session-quiet.ts';
 
 // The turn woken 27 times runs at each phone width (playwright.config.ts). The turn reads as on a desktop —
-// running, only the round since the last wake open under one fold line; ended, folded as one with each round's last
+// running, the round since the last wake one line that says what it is at; ended, folded as one with each round's last
 // reply shown — live and read back, and no wider than the screen (session-quiet.spec.ts).
 
 test.beforeEach(async ({ request }) => {
@@ -13,7 +13,7 @@ test.beforeEach(async ({ request }) => {
 test('a turn woken 27 times, running and ended, live and read back, folds the same on a phone', async ({ page, request }) => {
   test.setTimeout(120_000);
   const rows = await joinLastRound(page, request);
-  await expect.poll(() => order(page)).toEqual(runningOrder);
+  await expect.poll(() => order(page)).toEqual(runningOrder(replay));
   await expect(fold(page)).toHaveAccessibleName(runningLabel);
   await endTurn(page, request, rows);
   for (const pass of ['live', 'reload']) {

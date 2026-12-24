@@ -4,7 +4,7 @@
 import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake } from './run-world.ts';
+import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, shot, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake } from './run-world.ts';
 
 const catalogs = {
   pi: [
@@ -1244,4 +1244,39 @@ test('普通会话的消息不写是谁发的', async ({ page }) => {
   await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(page.getByText('历史提问')).toBeVisible();
   await expect(page.locator('.session-input-who, .session-message[data-from]')).toHaveCount(0);
+});
+
+test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，来信和派活照样写明是谁', async ({ page }) => {
+  const tool = (n: number, isError = false) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-0000000009${10 + n}`, toolName: 'Read', args: { file_path: `part-${n}.md` },
+    ended: true, isError, output: 'ok' });
+  const say = (role: string, text: string, more = {}) => ({ role, content: [{ type: 'text', text }], ...more });
+  const done = { role: 'notice', source: 'subagent', content: [{ type: 'text', text: 'Background agent `a41f0e22c7` completed: 核对交接' }] };
+  const letter = say('user', letterText({ id: 'm-1', from: `session:${reviewer}`, source: 'step' }, '缺一条测试，已退回。'), { requestId: 'm-1' });
+  const woken = (first: object) => [first, tool(1), say('assistant', '交给子 Agent 核对。'), done, tool(2), tool(3)];
+  const sessions = { 'ticket-butler-473': woken(letter), 'step-review': woken(say('user', `wi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}`)) };
+  await routeWorkItem(page);
+  await resetHost(page);
+  for (const [session, messages] of Object.entries(sessions)) {
+    await page.route(`**/api/sessions/${session}?**`, route => route.fulfill({ json: { sessionId: session,
+      context: { hasMore: false, entryIds: messages.map((_, index) => `m${index}`), messages } } }));
+  }
+  await connect(page);
+  const butler = await openConversation(page);
+  const check = async (root: Locator, who: string, running: boolean) => {
+    await expect(from(root, who)).toBeVisible();
+    await expect(root.getByText('交给子 Agent 核对。')).toBeVisible();
+    const line = root.locator('.session-process[data-wake] .session-process-toggle');
+    await expect(line).toHaveAccessibleName(running ? /^过程详情：\s*核对交接 · 子 Agent 已完成$/ : /^过程详情：\s*核对交接 · 子 Agent 已完成 · 2 次工具调用$/);
+    await expect(root.locator('.session-wake-now')).toHaveText(running ? [/^已 2 步/] : []);
+    await expect(root.locator('details.session-tool, .session-notice-row')).toHaveCount(0);
+    await line.click();
+    await expect(root.locator('details.session-tool')).toHaveCount(2);
+    await expect(root.locator('.session-notice-row')).toHaveCount(1);
+    await line.click();
+  };
+  await check(butler, '别的步骤', false);
+  await shot(page, 'WAKE_SHOTS', '票管家');
+  await stepCell(page, '审查').click();
+  await check(stepFlyout(page), '系统 · 派发任务', true);
+  await shot(page, 'WAKE_SHOTS', '步骤浮框');
 });

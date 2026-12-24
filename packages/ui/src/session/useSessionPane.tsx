@@ -240,6 +240,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [reply] = useState(() => new StreamedReply());
   const [activity] = useState(() => new TurnActivity());
   const [streaming, setStreaming] = useState(false);
+  // It has text, not thinking alone.
+  const [speaking, setSpeaking] = useState(false);
   // A prompt this page sent that the host took, the model silent since: when it was taken. The at-work line counts from
   // it (TurnActivity.tsx). `heardModel`: the model has answered the latest prompt with a frame of its own (or the turn
   // ended), so a late answer from the host starts no wait.
@@ -500,8 +502,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
-    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) =>
+    const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) => {
       setStreaming(reply.update(next, stamp, thoughts));
+      setSpeaking(reply.text !== '');
+    };
 
     /** The host showed the message: it leaves the end of the conversation, and the send queue if it waited there. */
     function shown(requestId: string) {
@@ -1860,7 +1864,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
     thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel,
-    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, measureDistance,
+    relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
     jumpToLatest, messages, pendingMessage, harness, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
     readOnly, showLocation, unavailable, attachments, references, attaching, editing, sending, stopPending, stopOverdue,

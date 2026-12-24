@@ -60,6 +60,8 @@ export class TurnActivity {
   }
 }
 
+export const atWork = <span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>;
+
 // How long the model may stay silent after the host took a prompt before the line says it is slow (still waited for).
 const slowAfterMs = 20_000;
 
@@ -96,6 +98,6 @@ export function WorkingLine({ activity, working, waitingSince }: { activity?: Tu
   return <div className="session-working" role="status" data-activity={item?.kind ?? (waiting ? 'waiting' : undefined)}>
     <span>{label}</span>
     {detail && <span className="session-working-detail" aria-hidden="true">{detail}</span>}
-    <span className="session-working-dots" aria-hidden="true"><i /><i /><i /></span>
+    {atWork}
   </div>;
 }

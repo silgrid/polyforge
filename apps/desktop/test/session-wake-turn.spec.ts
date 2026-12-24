@@ -5,8 +5,8 @@ import type { APIRequestContext, Page } from '@playwright/test';
 // D24: a round the agent runs with no user message — woken by background work that ended — continues the turn before
 // it. Its notice stays in place, no second 「harness · 模型」 head appears (a changed model shows 「改用 X」), its reply
 // becomes the turn's answer with 复制 and the time, and the answer before it becomes part of the process. While the wake
-// runs only its round is open: the round before it folds under 「已唤醒 1 次 · …」, its last reply still shown;
-// once it ends the whole turn folds as one, the last reply of each round still shown. Live and read back, Pi and Claude.
+// runs, and when it ends without a reply, its round is one line after that answer, which names what woke it and what it is
+// at; the round before folds under 「已唤醒 1 次 · …」, its last reply still shown. Once a wake answers the whole turn folds as one, the last reply of each round still shown. Live and read back, Pi and Claude.
 // The wake is not a turn of its own and has no head of its own.
 type Row = [string, Record<string, unknown>];
 const key = (n: number) => `00000000-0000-4000-8000-${String(800 + n).padStart(12, '0')}`;
@@ -18,7 +18,8 @@ const notice = (text: string, source = 'background_task') => ({ role: 'notice', 
 const call = (n: number, toolName: string, args: Record<string, unknown>) =>
   ({ type: 'tool', toolKey: key(n), toolName, ended: true, isError: false, output: 'ok', args });
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
-const fold = (page: Page) => thread(page).locator('.session-process-toggle');
+const fold = (page: Page) => thread(page).locator('.session-process:not([data-wake]) > .session-process-toggle');
+const wakeLine = (page: Page) => thread(page).locator('.session-process[data-wake] .session-process-toggle');
 const heads = (page: Page) => thread(page).locator('.session-turn-head');
 const article = (page: Page, text: string) => thread(page).getByRole('article').filter({ hasText: text });
 const actions = (page: Page, text: string) => article(page, text).getByRole('group', { name: '消息操作' });
@@ -29,7 +30,8 @@ const bgRun = { command: 'sleep 30 && echo done' };
 const startedText = '后台任务已经启动，结束时这边会收到通知，到时我再把输出给你看。';
 const noticeText = 'Background task `c8ac0b73` succeeded\ncommand: sleep 30 && echo done · exit code 0 · duration 30.0s · log: /tmp/c8ac0b73.log';
 const doneText = '后台任务跑完了，输出是：done';
-const texts = ['用后台任务跑', '后台任务已经启动', '后台任务：', '后台任务跑完了', '先读日志', '下一个问题', '下一个回答', '输出是', '再读一下输出'];
+const texts = ['用后台任务跑', '后台任务已经启动', '后台任务：', '后台任务跑完了', '先读日志', '下一个问题', '下一个回答', '输出是', '再读一下输出',
+  '把开发版频道做完', '开发版频道交给子 Agent 了', '子 Agent：', '等检查跑完', '检查红了', '频道已合入'];
 
 /** Answers the session's history from `rows()`, read on every request. */
 async function routeHistory(page: Page, id: string, rows: () => Row[]) {
@@ -69,14 +71,15 @@ async function runCall(request: APIRequestContext, id: string, n: number, toolNa
 
 /**
  * The transcript from the prompt `from` on, in document order: `head:` a turn's head, `user:`/`say:` a message and
- * `notice:` a notice row (by the first of `texts` it holds), `tool:` a card's title, `fold` the fold line, `working`.
+ * `notice:` a notice row (by the first of `texts` it holds), `tool:` a card's title, `fold` the fold line, `wake` a wake's,
+ * `working`.
  */
 async function order(page: Page, from: string) {
   const items = await thread(page).locator('.session-tools').evaluate((root, needles) =>
     [...root.querySelectorAll('.session-turn-head, article.session-message, details.session-tool, .session-notice-row, .session-process-toggle, .session-working')]
       .map(node => {
         if (node.matches('.session-turn-head')) return `head:${node.textContent!.trim()}`;
-        if (node.matches('.session-process-toggle')) return 'fold';
+        if (node.matches('.session-process-toggle')) return node.closest('[data-wake]') ? 'wake' : 'fold';
         if (node.matches('.session-working')) return 'working';
         if (node.matches('details')) return `tool:${node.querySelector('.session-tool-label')!.textContent!.trim().replace(/^工具调用 · /, '')}`;
         const text = node.textContent!;
@@ -128,14 +131,18 @@ test('Pi live: a background-task wake continues the turn — the notice in place
   await emit(request, 'seed-pi', { type: 'agent_start' });
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await runCall(request, 'seed-pi', 2, 'bg_output', { id: 'c8ac0b73' });
-  // Running, only the wake's round is open under the turn's one head; the round before folds, its last reply shown;
-  // the at-work line continues it.
+  // Running, the wake is one line under the turn's answer so far, which says what woke it and what it is at.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动',
-    'notice:后台任务：', 'tool:bg_output', 'working']);
+    'wake', 'working']);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*sleep 30 && echo done · 后台任务已完成$/);
+  await expect(thread(page).locator('.session-wake-now')).toContainText('已 1 步');
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 1 次 · 1 次工具调用$/);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   await expect(heads(page)).toHaveText(['pi/glm-5.3', 'pi/glm-5.3']);
   // A one-line card: what the work was, how it ended and how long it took (notice-card.ts reads the extension's words).
+  await wakeLine(page).click();
+  await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动',
+    'wake', 'working', 'notice:后台任务：', 'tool:bg_output']);
   const card = thread(page).locator('.session-notice-row');
   await expect(card.locator('.session-notice-title')).toHaveText('后台任务：sleep 30 && echo done');
   await expect(card.locator('.session-notice-state')).toHaveText('已完成');
@@ -257,10 +264,10 @@ test('a wake after a turn that had already folded keeps its round folded while i
   rows = [...rows, ['n1', notice(noticeText)]];
   await emit(request, 'seed-pi', { type: 'agent_start' });
   await expect(page.locator('.session-state')).toHaveText('运行中');
-  // Running, the round before the wake folds under its one line, its last reply shown; the wake's round is open; no
-  // second head.
+  // Running, the round before the wake folds under its one line, its last reply shown; the wake has its own; no second
+  // head.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', 'head:pi/glm-5.3', 'say:后台任务已经启动',
-    'notice:后台任务：', 'working']);
+    'wake', 'working']);
   await expect(fold(page)).toHaveAccessibleName(/^过程详情：\s*已唤醒 1 次 · 1 条消息 · 2 次工具调用$/);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
   const done = reply(doneText, 'glm-5.3', 'zai', 36);
@@ -307,9 +314,9 @@ test('Claude: a turn Claude starts by itself after background work continues the
   const look = opus('再读一下输出。', 34);
   await emit(request, 'seed-claude', { type: 'message_end', message: { ...look, entryId: 'c6' } });
   await runCall(request, 'seed-claude', 12, 'Read', { file_path: '/tmp/b7x2k9.output' });
-  // Running: the round before folds, its answer shown; the notice and the new round continue the turn under its one head.
+  // Running: the round before folds, its answer shown; the wake is one line under it, what it said beside.
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', head,
-    'say:后台任务已经启动', 'notice:后台任务：', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'working']);
+    'say:后台任务已经启动', 'wake', 'working', 'say:再读一下输出']);
   await expect(heads(page)).toHaveCount(2);
   // A steer into a turn Claude started by itself is refused, not 「结果未知」: it waits in the send queue, its row saying
   // nothing (session-send-queue.spec.ts), and 编辑 puts it back in the composer; 排队 is there too: the page holds it for
@@ -340,4 +347,164 @@ test('Claude: a turn Claude starts by itself after background work continues the
     await expectAnswer(page, '后台任务跑完了', ['后台任务已经启动', '再读一下输出']);
     await expect(heads(page)).toHaveCount(2);
   }
+});
+
+// A real wake of a main session: a sub-agent's end wakes it, it reads the handoff, checks it, starts a gate in the
+// background and ends without a word.
+const reportText = '开发版频道交给子 Agent 了，它做完我接着合入。';
+const agentCall: Row = ['w1', { type: 'tool', toolKey: key(41), toolName: 'Agent', ended: true, isError: false,
+  args: { description: '开发版频道', prompt: 'Build the channel.', run_in_background: true },
+  output: 'Async agent launched successfully.\nagentId: a41f0e22c7', agent: { status: 'running', toolCount: 0, tools: [], background: true, agentId: 'a41f0e22c7' } }];
+const agentDone: Row = ['w3', notice('Background agent `a41f0e22c7` completed: 开发版频道', 'subagent')];
+const gate = { command: 'bash tools/gate/run.sh merge', description: '合入检查', run_in_background: true };
+const gateRow = (entry: string): Row => [entry, { type: 'tool', toolKey: key(44), toolName: 'Bash', ended: true, isError: false, args: gate,
+  output: 'Command running in background with ID: b77x2k. Output is being written to: /tmp/b77x2k.output' }];
+const wakeWork: Row[] = [['w4', call(42, 'Read', { file_path: 'handoff.md' })], ['w5', call(43, 'Bash', { command: 'git diff --stat' })], gateRow('w6')];
+const asked: Row[] = [['w0', user('把开发版频道做完，合入前跑检查', 0)], agentCall, ['w2', reply(reportText, 'claude-opus-5-5', 'claude', 5)]];
+const beforeWake = ['user:把开发版频道做完', 'fold', 'head:Claude Code/Opus 5.5', 'say:开发版频道交给子 Agent 了'];
+/** In light and dark, where WAKE_SHOTS names a directory. */
+async function shot(page: Page, name: string) {
+  if (!process.env.WAKE_SHOTS) return;
+  for (const [theme, scheme] of [['浅色', 'light'], ['深色', 'dark']] as const) {
+    await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), scheme);
+    await page.screenshot({ path: `${process.env.WAKE_SHOTS}/${name}-${theme}.png`, animations: 'disabled' });
+  }
+}
+const oneLine = async (page: Page) => {
+  const box = (await thread(page).locator('.session-wake-line').boundingBox())!;
+  expect(box.height).toBeLessThan(32);
+  expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+};
+
+test('a wake that ends without a word is one line under the answer, live, read back and on a phone; what it only started is not called done', async ({ page, request }) => {
+  // The page watches the turn it opens in, and the wake after it.
+  let rows = asked.slice(0, 2);
+  await routeHistory(page, 'seed-claude', () => rows);
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  rows = asked;
+  await release(request, 'seed-claude', asked[2]![1], 'w2');
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual(beforeWake);
+
+  rows = [...asked, agentDone];
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成$/);
+  await runCall(request, 'seed-claude', 42, 'Read', { file_path: 'handoff.md' });
+  // A call running: the line says which, and how many steps came so far.
+  const now = thread(page).locator('.session-wake-now');
+  await emit(request, 'seed-claude', { type: 'tool_execution_start', toolCallId: 'call-43', toolName: 'Bash', toolKey: key(43), args: { command: 'git diff --stat' } });
+  await expect(now).toHaveText('已 2 步运行 git diff --stat');
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake', 'working']);
+  await oneLine(page);
+  await shot(page, '进行中-桌面');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await oneLine(page);
+  await expect(now).toBeInViewport();
+  await shot(page, '进行中-390');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await emit(request, 'seed-claude', { type: 'tool_execution_end', toolCallId: 'call-43', toolName: 'Bash', toolKey: key(43), isError: false,
+    result: { content: [{ type: 'text', text: 'ok' }] } });
+  // Its last message is thinking alone: the line says it thinks, and the thought folds with the calls.
+  for (const step of [{ type: 'thinking_start' }, { type: 'thinking_delta', delta: '等检查跑完。' }]) {
+    await emit(request, 'seed-claude', { type: 'message_update', assistantMessageEvent: { ...step, contentIndex: 0 } });
+  }
+  await expect(now).toContainText('思考中');
+  await expect(thread(page).locator('.session-thinking')).toHaveCount(0);
+  await emit(request, 'seed-claude', { type: 'message_update', assistantMessageEvent: { type: 'thinking_end', contentIndex: 0 } });
+  await expect(now).toContainText('正在处理');
+  const thought = { role: 'assistant', content: [{ type: 'thinking', thinking: '等检查跑完。' }], model: 'claude-opus-5-5', provider: 'claude', timestamp: at(60) };
+  rows = [...asked, agentDone, ...wakeWork, ['w6t', thought]];
+  await release(request, 'seed-claude', thought, 'w6t');
+  await expect(page.locator('.session-state')).toHaveText('空闲');
+  for (const pass of ['live', 'reload']) {
+    if (pass === 'reload') await reopen(page, /^Claude 历史/);
+    await expect.poll(() => order(page, '把开发版频道做完'), { message: pass }).toEqual([...beforeWake, 'wake']);
+    await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 合入检查 已启动 · 3 次工具调用$/);
+    await expect(wakeLine(page)).toHaveAttribute('aria-expanded', 'false');
+    // The answer before stays the turn's: 复制 and its time under it.
+    await expectAnswer(page, reportText, []);
+    await oneLine(page);
+  }
+  await shot(page, '结束收起-桌面');
+  // Opened, every row in its order; the notice shows the card of the sub-agent that ended.
+  await wakeLine(page).click();
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake', 'notice:子 Agent：',
+    'tool:读取 handoff.md', 'tool:运行 git diff --stat', 'tool:运行 bash tools/gate/run.sh merge', 'say:等检查跑完']);
+  await shot(page, '展开-桌面');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot(page, '展开-390');
+  await wakeLine(page).click();
+  await oneLine(page);
+  await shot(page, '结束收起-390');
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await wakeLine(page).click();
+  await thread(page).getByRole('button', { name: '定位' }).click();
+  await expect(thread(page).locator(`details[data-tool-key="${key(41)}"]`)).toHaveAttribute('open', '');
+
+  // The gate's own end wakes it again: the same line tells of both, the gate no longer as started.
+  rows = [...rows, ['w7', notice('Background task `b77x2k` completed\ncommand: bash tools/gate/run.sh merge · duration 61.0s')], ['w8', call(45, 'Read', { file_path: 'gate.log' })]];
+  await reopen(page, /^Claude 历史/);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*合入检查 等 2 项 · 已完成 · 4 次工具调用$/);
+  // Answered, the turn folds as one.
+  rows = [...rows, ['w9', reply('频道已合入，检查过了。', 'claude-opus-5-5', 'claude', 90)]];
+  await reopen(page, /^Claude 历史/);
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'say:频道已合入']);
+});
+
+test('what failed, what the wake said and a request for the owner show beside its line', async ({ page, request }) => {
+  const failedCall: Row = ['w5', { ...call(43, 'Bash', { command: 'npm run build' }), isError: true, output: 'exit 2' }];
+  const failedTask: Row = ['w3', notice('Background task `b77x2k` failed\ncommand: bash tools/gate/run.sh merge · exit code 1 · duration 61.0s')];
+  let rows = [...asked, failedTask, wakeWork[0], failedCall];
+  await routeHistory(page, 'seed-claude', () => rows);
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await open(page, /^Claude 历史/);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  const beside = ['notice:后台任务：', 'tool:运行 npm run build'];
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake', 'working', ...beside]);
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*bash tools\/gate\/run\.sh merge · 后台任务失败（退出码 1）$/);
+  // The reply it writes shows as it comes; its thinking alone does not.
+  const words = thread(page).getByText('检查红了，我去修。');
+  await emit(request, 'seed-claude', { type: 'message_update', message: { role: 'assistant', content: [] },
+    assistantMessageEvent: { type: 'text_start', contentIndex: 0 } });
+  await emit(request, 'seed-claude', { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '检查红了，我去修。' } });
+  await expect(words).toBeVisible();
+  await expect(thread(page).locator('.session-wake-now')).toContainText('正在回复');
+  const said: Row = ['w6', reply('检查红了，我去修。', 'claude-opus-5-5', 'claude', 80)];
+  rows = [...rows, said, ['w7', call(46, 'Edit', { file_path: 'a.ts' })]];
+  await emit(request, 'seed-claude', { type: 'message_end', message: { ...said[1], entryId: 'w6' } });
+  await runCall(request, 'seed-claude', 46, 'Edit', { file_path: 'a.ts' });
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake', 'working', ...beside, 'say:检查红了']);
+  const dialog = { id: 'permission-1', method: 'confirm', title: '允许重跑检查吗？', message: 'npm run build' };
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-claude', dialog } })).ok()).toBe(true);
+  await expect(page.getByText(dialog.title, { exact: true })).toBeVisible();
+  await expect(wakeLine(page)).toHaveAttribute('aria-expanded', 'false');
+  await shot(page, '失败与权限-桌面');
+});
+
+test('a page read back in the middle of a long wake keeps it on one line, before and after it reads where it began', async ({ page, request }) => {
+  const work = Array.from({ length: 70 }, (_, n): Row => [`l${n}`, call(100 + n, 'Read', { file_path: `part-${n}.md` })]);
+  const rows: Row[] = [...asked, agentDone, ...work];
+  let held = false;
+  let release!: () => void;
+  const older = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/api\/sessions\/seed-claude(?:\/context)?\?/, async route => {
+    const url = new URL(route.request().url()), before = url.searchParams.get('before');
+    if (before) { held = true; await older; }
+    const end = before ? rows.findIndex(([id]) => id === before) : rows.length;
+    const part = rows.slice(Math.max(0, end - Number(url.searchParams.get('tail') ?? 50)), end);
+    await route.fulfill({ json: { sessionId: 'seed-claude', ...(before ? { before } : {}), context: {
+      messages: part.map(([, row]) => row), entryIds: part.map(([id]) => id), oldestEntryId: part[0]?.[0], hasMore: end > part.length } } });
+  });
+  await emit(request, 'seed-claude', { type: 'agent_start' });
+  await open(page, /^Claude 历史/);
+  await expect(wakeLine(page)).toHaveCount(1);
+  await expect.poll(() => held).toBe(true);
+  await expect(thread(page).locator('details.session-tool')).toHaveCount(0);
+  release();
+  await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成$/);
+  await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake', 'working']);
+  await expect(thread(page).locator('.session-wake-now')).toContainText('已 70 步');
 });

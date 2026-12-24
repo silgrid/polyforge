@@ -847,6 +847,64 @@
   white-space: nowrap;
 }
 
+/* A wake's line: what it is about is cut short first, then the rest; while it runs, what it is at now on the same line. */
+.session-wake-line {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+}
+
+.session-view .session-wake-line > .session-process-toggle {
+  min-width: 0;
+}
+
+.session-wake-label,
+.session-wake-now {
+  display: flex;
+  min-width: 0;
+}
+
+.session-wake-label > span {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+}
+
+.session-wake-label > span:first-child {
+  flex-shrink: 1000;
+  min-width: min(4em, 100%);
+}
+
+.session-wake-now {
+  flex: none;
+  align-items: center;
+  max-width: 55%;
+  gap: 8px;
+  color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+.session-wake-steps {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.session-wake-now > .session-working {
+  min-width: 0;
+  gap: 8px;
+  font-size: inherit;
+  white-space: nowrap;
+}
+
+.session-wake-now > .session-working > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* A reply's thinking summary above its text (pi-web ThinkingBlock): a muted line that opens the summary on a line in
    the muted tone; open while the model thinks and no text has come. Folded, the line is the summary's first line, cut
    with an ellipsis, and how long it thought at the end. */
