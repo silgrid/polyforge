@@ -97,6 +97,6 @@ read.once('line', line => {
   const lines = output.replaceAll('\r', '').split('\n');
   assert.ok(lines.includes('OWNER_RC_OK'), output);
   assert.ok(lines.includes("alias ls='ls -G'"), output);
-  assert.ok(lines.includes(`START=${folder} HOME=${home} SECRET= CONFIG=${join(home, '.config')} PATH=${join(home, '.local/bin')}:${join(root, 'bin')}:/usr/local/bin:/usr/bin:/bin`), output);
+  assert.ok(lines.includes(`START=${folder} HOME=${home} SECRET= CONFIG=${join(home, '.config')} PATH=${join(home, '.local/bin')}:/opt/homebrew/bin:${join(root, 'bin')}:/usr/local/bin:/usr/bin:/bin`), output);
   if (mac) assert.ok(lines.includes('33 90'), output);
 });

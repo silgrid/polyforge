@@ -283,7 +283,7 @@ test('reused groups skip their items and still merge once in table order', t => 
   shell(`
     ${selectAll(table)}
     gate_plan_validate
-    if from=$(gate_reuse_find A fpA); then
+    if from=$(gate_reuse_find A fpA 0); then
       GATE_REUSE_FROM[A]=$from
       GATE_GROUP_FP[A]=fpA
       gate_reuse_stage A "$from"
@@ -346,7 +346,7 @@ test('reusing a group with items rows merges the whole record group in record or
   shell(`
     ${selectAll(table)}
     gate_plan_validate
-    if from=$(gate_reuse_find G8 fpG8); then
+    if from=$(gate_reuse_find G8 fpG8 0); then
       GATE_REUSE_FROM[G8]=$from
       GATE_GROUP_FP[G8]=fpG8
       gate_reuse_stage G8 "$from"

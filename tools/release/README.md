@@ -181,20 +181,20 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 完整验证只在本地门禁（`tools/gate/gate.sh`，说明在 `tools/gate/README.md`）跑；GitHub CI 不跑测试。门禁的 G8 把 HEAD `git archive` 成快照，照 deps 步骤装依赖（`snapshot_deps`：根 `npm ci`、electron 链接与二进制），跑 verify 的 11 项——命令只定义在 `lib/verify-items.sh` 一处，verify 步骤和门禁用的是同一份。门禁每次完整运行都写一份记录 `GATE_RECORDS/<提交>.txt`（默认发布数据目录下的 `gate-records/`，`RELEASE_GATE_RECORDS` 可改），并用发版签名私钥签一份结果 `<提交>.result`；preflight 要求冻结的提交有有效的签名结果。
 
-**批次的顺序**：拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）→ 在 F 的干净 worktree 里 `tools/gate/gate.sh --release`（全部 0，签名）→ 推送 F → `tools/gate/post.sh F`（结果贴到提交上，CI 的 `gate-verify` 据此变绿）→ `dev-release.sh`。发版只认本地的签名结果，不等 CI。
+**批次的顺序**：拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）→ 在 F 的干净 worktree 里 `tools/gate/gate.sh --release`（全部 0，签名；发 dev 版可以有偶发项）→ 推送 F → `tools/gate/post.sh F`（结果贴到提交上，CI 的 `gate-verify` 据此变绿）→ `dev-release.sh`。发版只认本地的签名结果，不等 CI。
 
 记录里与发布有关的：
 
 - 指纹：`commit`，然后是工具链指纹 `lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录），再接环境行 `env.umask`、`env.user`、`env.home`、`env.engine`、`env.tool.<名>`（`tools/release/lib/env-fingerprint.sh` 按仓库 `.polyforge/verify-scope.conf` 的 `env_tool=` 输出）。**工具链指纹只在 `lib/toolchain-fingerprint.sh` 定义一次**（不读发布配置，任何 checkout 都能跑），门禁的组指纹也用它；
 - 环境设定：kit 的 umask 取自同一份声明的 `env_umask=`（`lib/env-settings.sh`，dev-release.sh、precheck.sh、run-check.sh 开头引入；没声明或写错就停下），门禁也引入它，于是门禁记录和发布 verify 在同一 umask 下产生；PATH、HOME、用户不同的话环境行不同，记录就不复用；
-- `recorded`、`work`、`release`、每组一行 `group`，以及每项一行 `item <组.项> <退出码> <日志路径> <来源>`（来源 `run`，或复用的那份记录）；verify 的 11 项是 `G8.<名字>`（`common.sh` 的 `GATE_VERIFY_GROUP`）。
+- `recorded`、`work`、`release`、每组一行 `group`，以及每项一行 `item <组.项> <退出码> <日志路径> <来源>`（来源 `run`、`flaky`（红过，单独复跑全过），或复用的那份记录）；verify 的 11 项是 `G8.<名字>`（`common.sh` 的 `GATE_VERIFY_GROUP`）。
 
 ### 按项复用（verify 与门禁的 G8 都这样）
 
 一项可以复用另一提交 A 的记录（`GATE_RECORDS/*.txt`，按 `recorded` 新的在前找），三个条件都要满足：
 
 1. A 的工具链指纹与环境行与本次相同（本次 = 冻结快照装好依赖后的，门禁是归档装好后的；加环境行以前写的记录没有 env 行，一律不复用）；
-2. 该项在 A 的退出码是 0（失败过的项一律重跑）；
+2. 该项在 A 的退出码是 0（失败过的项一律重跑），来源也不是 `flaky`（偶发的项同样重跑）；
 3. `git diff --no-renames --name-only A 本次` 里的每个文件都不是该项的输入（挪动的文件两个路径都算）。
 
 **输入**写在 `lib/verify-items.sh` 里紧挨每项命令的 `inputs` 上（glob，`*` 跨目录）：产品路径＋它自己的测试文件＋它调用的 kit 文件；`--not` 后面是只属于别的项的测试文件（那一项的命令跑它，没有别的文件 import 它）。每项都另带 `verify-items.sh`、`common.sh`（命令与 runner）、根 `package.json` 与锁文件。根脚本也跑其中几项，所以 `tools/test-station.sh` 算 station 三项的输入，`tools/netns-run.sh` 算经它跑的 test-browser、test-e2e-workstation、bundle、segfetch、site 的输入（GATESPEED）。依据（grep 核对，dev.31 RELTOOLS；rc.1 GATESPEED 补了测试读到的仓库其他位置，并由守护用例钉住，见下）：

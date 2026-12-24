@@ -63,6 +63,9 @@ test('only known, valid saved values are taken', () => {
   // The files panel's tree beside the file: its width and whether it is hidden.
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
   assert.deepEqual(decodeClientState({ fileTreeWidth: -1, fileTreeHidden: 'yes' }), {});
+  // The workflow edit page's conversation column, as a share of the page.
+  assert.deepEqual(decodeClientState({ workflowSessionShare: 0.62 }), { workflowSessionShare: 0.62 });
+  for (const workflowSessionShare of [0, 1, -0.2, 480, '0.5']) assert.deepEqual(decodeClientState({ workflowSessionShare }), {});
   // The sidebar's 已注销的工作空间 fold.
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: true }), { deletedWorkspacesFolded: true });
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: false }), { deletedWorkspacesFolded: false });

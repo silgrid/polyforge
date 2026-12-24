@@ -87,7 +87,7 @@ project repo. Write the accepted exit and the response to failure into
 the lane. A failing run has evidence too. For a whole verification tier,
 ask for `plan-light` and have the agent run **each** command returned by
 `pf step plan --tier light` with that label. Use `--heavy` on heavy
-commands. A Step's handoff is a formal record only and creates no private
+commands and `--exclusive` on those the plan marks exclusive. A Step's handoff is a formal record only and creates no private
 message; ordinary mail to a Step opens after its brief is accepted, and a
 formal owner answer precedes it only on resume, including direct recovery
 of the interrupted Step on the same claim and session.

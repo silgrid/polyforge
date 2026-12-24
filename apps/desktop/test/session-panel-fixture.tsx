@@ -38,7 +38,7 @@ function Fixture() {
   if (query.get('flyout') === '1') return connection ? <StepFlyoutFixture renderStep={session => <SessionPanel transport={transport}
     connection={connection} sessionId={session} record label="步骤记录" showLocation={false} hostInputLabel="派发说明" />} /> : null;
   if (editorMode) return <main className="work-workspace wf-page" aria-label="工作流编辑" style={{ height: '100dvh', overflow: 'hidden' }}>
-    <div className="work-content wf-content">
+    <div className="work-content wf-content wf-content-editor">
       {connection && <WorkflowEditor title="编辑工作流" copyId={copyId} harness="pi"
         ensureSession={request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request })}
         renderSession={session => <SessionPanel transport={transport} connection={connection} sessionId={session.id} session={session}

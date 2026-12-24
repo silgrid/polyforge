@@ -8,7 +8,7 @@ import type { Repo, ToolInputs } from './index.ts';
 
 type Options = ToolInputs['/step/plan'];
 export type PlanCommand = {
-  name: string; repo: string; cwd: string; argv: string[]; heavy: boolean; timeout?: string;
+  name: string; repo: string; cwd: string; argv: string[]; heavy: boolean; exclusive?: true; timeout?: string;
   phase: 'fast' | 'full' | 'scoped' | 'supplement'; group?: string; requiresEnv?: string[]; requiresCmd?: string[];
 };
 const declaration = '.polyforge/verify-scope.conf';
@@ -66,7 +66,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
     const fields = (key: string) => conf.all(key).filter(v => v.startsWith(name + '|')).flatMap(v => v.slice(name.length + 1).split(','));
     const group = conf.all('group').find(v => v.split('|')[1] === name)?.split('|')[0];
     const command: PlanCommand = { name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: conf.all('heavy').includes(name),
-      timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group };
+      ...(conf.all('exclusive').includes(name) && { exclusive: true as const }), timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group };
     commands.push(command);
     if (onHost || conf.all('host').includes(name)) hostCommands.add(command);
   }

@@ -19,6 +19,21 @@ const trim = (v: string | undefined): string => trimSpace(v ?? '');
 
 export { stepDaemonIDEnv, stepMarkerEnv };
 
+/** The call bounds of a step's shell (claude's Bash maximum, the station's tool window), both in ms. */
+const callBoundEnvs = ['BASH_MAX_TIMEOUT_MS', 'PF_TOOL_WINDOW_MS'] as const;
+/** The bound of a call whose environment declares none. */
+export const maxCallMs = 60 * 60_000;
+
+/** The tightest call bound the step's environment declares (0 = none). */
+export function callBoundMs(env: Env): number {
+  let bound = 0;
+  for (const name of callBoundEnvs) {
+    const n = Number((env[name] ?? '').trim());
+    if (Number.isInteger(n) && n > 0 && (bound === 0 || n < bound)) bound = n;
+  }
+  return bound;
+}
+
 /** Go stepModeNote. */
 export function stepModeNote(env: Env): string {
   return `step mode: ${stepMarkerEnv}=${env[stepMarkerEnv] ?? ''} and ${stepDaemonIDEnv}=${env[stepDaemonIDEnv] ?? ''} are set — unset both if this is not a workflow step`;

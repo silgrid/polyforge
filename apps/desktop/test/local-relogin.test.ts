@@ -47,6 +47,9 @@ test('the local host signs in with the current host key each time and rewrites t
     assert.deepEqual(await signInLocalHost({ ...hooks, hostKey: async () => { throw new Error('gone'); } }),
       { ok: false, code: 'busy', message: WORKSTATION_COPY.localHost.notReady });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
+  // Nobody listens at the host's address: it did not start, which waiting does not mend.
+  assert.deepEqual(await signInLocalHost({ running: () => true, hostKey: async () => 'key', session: () => { throw new Error('unused'); } }),
+    { ok: false, code: 'unreachable', message: WORKSTATION_COPY.localHost.notStarted });
 });
 
 const file = new URL('../src/main/index.ts', import.meta.url);
@@ -101,4 +104,20 @@ test('local re-login goes through the local host sign-in and never looks up a sa
   assert.deepEqual(await stopped.signInAgain(stopped.host, { reload: false }),
     { ok: false, code: 'not-found', message: WORKSTATION_COPY.localHost.notRunning });
   assert.deepEqual(stopped.calls, []);
+});
+
+test('opening a local host that did not start answers with the station log\'s end', async () => {
+  for (const [signedIn, log, expected] of [
+    [{ ok: false, code: 'unreachable', message: 'x' }, 'pf daemon: refused', { ok: false, code: 'unreachable', message: 'x', log: 'pf daemon: refused' }],
+    [{ ok: false, code: 'unreachable', message: 'x' }, '', { ok: false, code: 'unreachable', message: 'x' }],
+    [{ ok: false, code: 'busy', message: 'y' }, 'pf daemon: refused', { ok: false, code: 'busy', message: 'y' }],
+  ] as const) {
+    const dropped: unknown[] = [];
+    const host = { contents: { session: {} } };
+    const open = new Function('darwinLocal', 'switching', 'quitting', 'hosts', 'LOCAL_ID', 'LOCAL_ORIGIN', 'createHostView', 'signInLocalHost',
+      'dropHost', 'stationLogExcerpt', 'darwinPaths', `${stripTypeScriptTypes(named('openNativeLocal').getText(source))}\nreturn openNativeLocal;`)(
+      { running: true }, false, false, new Map(), 'local', LOCAL_ORIGIN, () => host, async () => signedIn, (view: unknown) => { dropped.push(view); }, () => log, {});
+    assert.deepEqual(await open(), expected);
+    assert.deepEqual(dropped, [host]);
+  }
 });

@@ -3,7 +3,7 @@ import { sessionMarker } from '@polyforge/contract/host';
 import { readdir, readFile, readlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
-import { failure } from '@polyforge/kernel';
+import { failure, runFile } from '@polyforge/kernel';
 import { contains } from './access.ts';
 
 /**
@@ -37,8 +37,11 @@ export function previewPort(pathname: string): { port: number; slash: boolean } 
   return { port, slash: match[2] !== undefined };
 }
 
-/** One listening TCP socket of the kernel's table (`/proc/net/tcp`, `tcp6`). */
-export type Listener = { port: number; address: string; uid: number; inode: string };
+/**
+ * One listening TCP socket of the kernel's table (`/proc/net/tcp`, `tcp6`), or of lsof's on a Mac: there `inode` is the
+ * pid that holds it and `command` that process's name.
+ */
+export type Listener = { port: number; address: string; uid: number; inode: string; command?: string };
 
 /** The listening sockets of `/proc/net/tcp` or `/proc/net/tcp6` text: state 0A, the address as the kernel wrote it. */
 export function parseListeners(text: string): Listener[] {
@@ -51,6 +54,31 @@ export function parseListeners(text: string): Listener[] {
   }
   return listeners;
 }
+
+/**
+ * The listening sockets of `lsof -F pcun`: a process's lines (p, c, u) and then its sockets' (f, n). lsof names a
+ * wildcard `*` in either family: it is taken as `::`, which is tried over IPv6 and then IPv4.
+ */
+export function parseLsof(text: string): Listener[] {
+  const listeners: Listener[] = [];
+  let [pid, command, uid] = ['', '', -1];
+  for (const line of text.split('\n')) {
+    const value = line.slice(1);
+    if (line[0] === 'p') pid = value;
+    else if (line[0] === 'c') command = unescaped(value);
+    else if (line[0] === 'u') uid = Number(value);
+    const [, ip, port] = /^n(\*|\[[0-9a-f:.]+\]|[0-9.]+):(\d+)$/.exec(line) ?? [];
+    if (port) listeners.push({ port: Number(port), address: ip === '*' ? '::' : ip.replace(/[[\]]/g, ''), uid, inode: pid, command });
+  }
+  return listeners;
+}
+
+/** lsof writes a byte it does not print as `\xe9`. */
+const unescaped = (text: string) => text.replace(/(?:\\x[0-9a-f]{2})+/g, bytes => Buffer.from(bytes.replaceAll('\\x', ''), 'hex').toString('utf8'));
+
+/** lsof's output; it exits 1 when it left something out, and what it did list still counts. */
+const runLsof = async (args: string[]) =>
+  (await runFile('/usr/sbin/lsof', args, { timeoutMs: 10_000, env: { LC_ALL: 'C' }, maxBuffer: 4 * 1024 * 1024 })).stdout;
 
 /** The kernel's hex address (each 32-bit word in host order, little-endian here) as text; an IPv4-mapped one as IPv4. */
 function address(hex: string): string {
@@ -95,27 +123,34 @@ export type PreviewOptions = {
   home?: string;
   /** Test only: a stand-in for /proc. */
   proc?: string;
+  /** Test only: a stand-in for a Mac's lsof. */
+  lsof?: (args: string[]) => Promise<string>;
   /** Test only: the user whose listeners are forwarded, else this process's. */
   uid?: number;
 };
 
 type Table = { at: number; listeners: Map<number, Listener[]>; own: Set<string> };
 
-export function createPreview({ denied, previewOf = () => undefined, workspace, home = homedir(), proc = '/proc', uid = process.getuid?.() ?? -1 }: PreviewOptions) {
+export function createPreview({ denied, previewOf = () => undefined, workspace, home = homedir(), proc = '/proc', lsof = runLsof,
+  uid = process.getuid?.() ?? -1 }: PreviewOptions) {
+  const mac = process.platform === 'darwin';
   const deniedPorts = new Set(denied);
   let table: Promise<Table> | undefined;
 
   async function read(): Promise<Table> {
-    const texts = await Promise.all(['tcp', 'tcp6'].map(name => readFile(`${proc}/net/${name}`, 'utf8').catch(() => '')));
+    const found = mac ? parseLsof(await lsof(['-nP', '-iTCP', '-sTCP:LISTEN', '-F', 'pcun']))
+      : (await Promise.all(['tcp', 'tcp6'].map(name => readFile(`${proc}/net/${name}`, 'utf8').catch(() => '')))).flatMap(parseListeners);
     const listeners = new Map<number, Listener[]>();
-    for (const listener of texts.flatMap(parseListeners)) listeners.set(listener.port, [...listeners.get(listener.port) ?? [], listener]);
-    return { at: performance.now(), listeners, own: await sockets(`${proc}/self`) };
+    for (const listener of found) listeners.set(listener.port, [...listeners.get(listener.port) ?? [], listener]);
+    return { at: performance.now(), listeners, own: mac ? new Set([String(process.pid)]) : await sockets(`${proc}/self`) };
   }
 
   /** The table at most a second old; `fresh` reads it again unless it was read just now (a server that just started). */
   async function current(fresh = false): Promise<Table> {
-    const cached = table && await table;
+    const held = table;
+    const cached = held && await held;
     if (cached && performance.now() - cached.at < (fresh ? 50 : tableMs)) return cached;
+    if (table && table !== held) return table; // another caller began to read it meanwhile
     const reading = read();
     table = reading;
     return reading;
@@ -141,6 +176,7 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
     const { listeners } = await current(true);
     const admitted: number[] = [];
     for (const port of [...listeners.keys()].sort((a, b) => a - b)) if ((await check(port)).ok) admitted.push(port);
+    if (mac) return darwinPorts(admitted.map(port => listeners.get(port)!.find(listener => listener.uid === uid)!));
     const owners = new Map<string, string>();
     const wanted = new Set(admitted.flatMap(port => listeners.get(port)!.map(listener => listener.inode)));
     for (const pid of (await readdir(proc).catch(() => [])).filter(name => /^\d+$/.test(name))) {
@@ -153,6 +189,23 @@ export function createPreview({ denied, previewOf = () => undefined, workspace, 
         readlink(`${proc}/${pid}/cwd`).catch(() => ''), readFile(`${proc}/${pid}/environ`, 'utf8').catch(() => '')]);
       return { port, process: summary(command) || null, cwd: cwd ? place(cwd) : null, owner: ownerOf(environ) };
     }));
+  }
+
+  /** The port rows on a Mac: lsof names each process and its folder; nothing tells who started it. */
+  async function darwinPorts(found: Listener[]): Promise<PreviewPort[]> {
+    const cwds = new Map<string, string>();
+    if (found.length) {
+      let pid = '';
+      const pids = [...new Set(found.map(listener => listener.inode))];
+      for (const line of (await lsof(['-a', '-d', 'cwd', '-p', pids.join(','), '-F', 'pn'])).split('\n')) {
+        if (line[0] === 'p') pid = line.slice(1);
+        else if (line.startsWith('n/')) cwds.set(pid, unescaped(line.slice(1)));
+      }
+    }
+    return found.map(({ port, inode, command }) => {
+      const cwd = cwds.get(inode);
+      return { port, process: command || null, cwd: cwd ? place(cwd) : null, owner: null };
+    });
   }
 
   /** The session marker, else a step's PF_WI_ID, from a NUL-separated environment; no other variable is kept. */

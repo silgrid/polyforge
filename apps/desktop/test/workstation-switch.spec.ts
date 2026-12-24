@@ -5,7 +5,7 @@ import { expectSettingsPage, goToSettings, settingsGroup, settingsPage, settings
 
 // The Mac app's host bridge (window.polyforgeClient.workstations), faked in the page: each call is recorded, and a test
 // sets the next results through window.__fakeResults.
-type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; localPhase?: 'absent' | 'stopped' | 'running'; offlineReason?: 'unreachable' | 'cert-mismatch' | 'incompatible' | 'auth-expired' };
+type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; localPhase?: 'absent' | 'unfinished' | 'stopped' | 'running'; offlineReason?: 'unreachable' | 'cert-mismatch' | 'incompatible' | 'auth-expired' };
 type Fake = { rows: Row[] };
 type Call = [string, ...unknown[]];
 
@@ -161,7 +161,8 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect(summary(page)).toBeFocused();
 });
 
-for (const [localPhase, mark, button, action] of [['absent', '未安装', '安装', 'install'], ['stopped', '未启动', '启动', 'start']] as const) {
+for (const [localPhase, mark, button, action] of [['absent', '未安装', '安装', 'install'],
+  ['unfinished', '安装没有完成', '重新安装', 'install'], ['stopped', '未启动', '启动', 'start']] as const) {
   test(`this Mac's host ${localPhase}: the menu and its page say ${mark}, and the page offers 「${button}」 instead of 「打开主机」 @host30`, async ({ page }, info) => {
     const local: Row = { ...localRow(false), status: 'offline', localPhase };
     const remote = { ...office, current: true };
@@ -190,6 +191,15 @@ for (const [localPhase, mark, button, action] of [['absent', '未安装', '安�
     await expect.poll(() => named(page, 'open')).toEqual([['local']]);
   });
 }
+
+test("this Mac's half-installed host: 「重新安装」 in the menu installs, and only its row has one @host30", async ({ page }) => {
+  await openSignedIn(page, { rows: [{ ...localRow(false), status: 'offline', localPhase: 'unfinished' }, { ...office, current: true }] });
+  await summary(page).click();
+  await options(page).getByRole('button', { name: '重新安装', exact: true }).click();
+  await expect.poll(() => named(page, 'localAction'), { timeout: 20_000 }).toEqual([['install']]);
+  await expect(options(page)).toBeHidden();
+  expect(await named(page, 'open')).toEqual([]);
+});
 
 test("this Mac's host running: its row has no mark and opens it, and its page offers 「打开主机」 @host30", async ({ page }, info) => {
   await openSignedIn(page, { rows: [{ ...localRow(false), localPhase: 'running' }, { ...office, current: true }] });

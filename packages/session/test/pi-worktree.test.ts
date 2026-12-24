@@ -15,6 +15,7 @@ import { agentEvent, backgroundTask as pageTask, historyTool, subagentWorktreeSt
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
 import { SessionHost } from '../src/host.ts';
 import { piAgentWorktree, piBackgroundTask } from '../src/pi-extensions.ts';
+import { macPs } from '../src/pi-extensions/common.ts';
 import { createWorktree } from '../src/pi-extensions/subagents/worktree.ts';
 import type { WorktreeInfo } from '../src/pi-extensions/subagents/worktree.ts';
 import { gitIn, workstation } from '../src/pi-extensions/test/isolation-helpers.ts';
@@ -74,6 +75,51 @@ test('the state of a kept worktree: where, on which branch, what it holds; a run
   write({ status: 'running', childPid: 999_999_999, childStart: 1 });
   assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'kept');
   assert.equal(gitIn(repo, 'status', '--porcelain'), '');
+});
+
+test('on a Mac the worktree of a running agent stays; once its pid is another process it can go', async t => {
+  const { root, sessionId, agentId, info, write } = await isolated(t);
+  writeFileSync(join(info.path, 'new.txt'), 'uncommitted\n');
+  write({ status: 'running', childPid: 4321, childStart: Date.UTC(2026, 11, 24, 9, 12, 33) / 1000 });
+  t.mock.property(process, 'platform', 'darwin');
+  let row = 'Ss   Thu Dec 24 09:12:33 2026    \n';
+  t.mock.method(macPs, 'read', () => row);
+  assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'active');
+  await assert.rejects(removePiSubagentWorktree(sessionId, agentId, root), { httpStatus: 409 });
+  assert.ok(existsSync(join(info.path, 'new.txt')));
+  row = 'S    Thu Dec 24 10:00:00 2026    \n';
+  assert.equal((await removePiSubagentWorktree(sessionId, agentId, root)).state, 'removed');
+});
+
+test('on a Mac a ps that fails removes nothing: only a process that is gone counts as ended', async t => {
+  const { root, sessionId, agentId, info, write } = await isolated(t);
+  const file = join(info.path, 'new.txt');
+  writeFileSync(file, 'uncommitted\n');
+  const childStart = Date.UTC(2026, 11, 24, 9, 12, 33) / 1000;
+  write({ status: 'running', childPid: 4321, childStart });
+  t.mock.property(process, 'platform', 'darwin');
+  let answer: () => string;
+  t.mock.method(macPs, 'read', () => answer());
+  const fails = (error: object) => () => { throw Object.assign(new Error('fixture'), error); };
+  const refused = async (what: string) => {
+    assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'active', what);
+    await assert.rejects(removePiSubagentWorktree(sessionId, agentId, root), (error: { httpStatus?: number; message: string }) =>
+      error.httpStatus === 409 && /读不出子 Agent 的进程状态/.test(error.message), what);
+    assert.ok(existsSync(file), what);
+  };
+  for (const error of [{ code: 'EAGAIN' }, { code: 'EMFILE' }, { code: 'ETIMEDOUT', status: null, signal: 'SIGKILL' }, { status: 2 }]) {
+    answer = fails(error);
+    await refused(JSON.stringify(error));
+  }
+  answer = () => 'garbage';
+  await refused('an unreadable row');
+  // ps failed when the agent started: its start is not on record, and its pid is alive.
+  write({ status: 'running', childPid: 4321, childStart: null });
+  answer = () => 'Ss   Thu Dec 24 09:12:33 2026    \n';
+  await refused('no recorded start');
+  write({ status: 'running', childPid: 4321, childStart });
+  answer = fails({ status: 1 });
+  assert.equal((await removePiSubagentWorktree(sessionId, agentId, root)).state, 'removed');
 });
 
 test('the host trusts a worktree under the registered workspace holding its repository', async t => {

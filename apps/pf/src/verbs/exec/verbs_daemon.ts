@@ -1,11 +1,13 @@
+import { spawn } from 'node:child_process';
+import { constants } from 'node:os';
 import { resolve } from 'node:path';
 import { normalizeModels } from '@polyforge/settings';
 import { GoRawJSON } from '@polyforge/kernel';
 import { api, cli as cliT, decode, encodeDocument, ERROR_CODES, OrderedObject, rawMembers, replyString, wistatus } from '@polyforge/contract/host';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import { answer, hubWrapNoBundle, ownerMessageLine, ParkError, type AnswerInput, type AnswerResult } from '@polyforge/execution';
+import { answer, hubWrapNoBundle, ownerMessageLine, ParkError, stationToken, type AnswerInput, type AnswerResult } from '@polyforge/execution';
 import { claimTicket, submitAcceptanceCheck, submitPrecheck, submitReady, submitRefusal, submitTicket, wiDisplayName, type LaneRequires } from '@polyforge/workitem';
-import type { Verb } from '../../kernel/command.ts';
+import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
 import { diagnosticString } from '@polyforge/kernel';
@@ -14,6 +16,8 @@ import type { Op, OpContext, RawJSON } from '@polyforge/execution';
 import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishRead, finishLine } from '../../render/index.ts';
 import * as d from '../../transport/daemon.ts';
+import { holdExclusive } from '../../transport/index.ts';
+import { renderStatus } from './render.ts';
 import { envsUsage, opsEnvs } from './envs.ts';
 import { displayName } from '../../shared/wi.ts';
 import { closeName, objectOf, replyFields, stringField, text } from '../../shared/response.ts';
@@ -316,16 +320,45 @@ export const wrapVerb: Verb = {
 
 
 export const opsVerb: Verb = {
-  usage: 'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
+  usage: 'pf ops status                                      # this host: its jobs, and the test commands that run or wait for their turn\n' +
+    'pf ops exclusive -- <command> [args]...            # run a full gate alone: it waits for the test commands running, and later ones wait for it; exits as the command does\n' +
+    'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
     envsUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('ops: expected end-session|envs');
+    if (args.length === 0) throw new Error('ops: expected status|exclusive|end-session|envs');
+    if (args[0] === 'status') {
+      if (args.length !== 1) throw new Error('ops status: takes no argument');
+      return finishRead(cli, await d.status(cli.engineFor('', cli.hostSocket())), source => decode(cliT.StatusResponse, source), s => renderStatus(cli.stdout, s), true);
+    }
+    if (args[0] === 'exclusive') return opsExclusive(cli, args.slice(1));
     if (args[0] === 'end-session') return opsEndSession(cli, args.slice(1));
     if (args[0] !== 'envs') throw new Error(`ops: unknown action ${diagnosticString(args[0]!)}`);
     return opsEnvs(cli, args.slice(1));
   },
 };
+
+/** `pf ops exclusive -- <command>`: the station holds the host's test gate for as long as this process keeps its connection. */
+async function opsExclusive(cli: CliContext, args: string[]): Promise<void> {
+  if (args[0] !== '--' || !args[1]) throw new Error('ops exclusive: expected -- <command>');
+  const argv = args.slice(1);
+  const release = await holdExclusive(cli.hostSocket(), stationToken(cli.env), argv.join(' '));
+  // This process outlives the command, or the gate would open while it still winds down: a terminal's interrupt
+  // reaches the command by itself, the other signals are passed on.
+  const stay = () => {}, pass = (signal: NodeJS.Signals) => child.kill(signal);
+  const child = spawn(argv[0]!, argv.slice(1), { cwd: cli.cwd, stdio: 'inherit' });
+  process.on('SIGINT', stay).on('SIGTERM', pass).on('SIGHUP', pass);
+  try {
+    const code = await new Promise<number>(resolve => {
+      child.once('error', error => { cli.stderr.write(`pf ops exclusive: ${error.message}\n`); resolve(127); });
+      child.once('close', (exit, signal) => resolve(exit ?? 128 + (signal ? constants.signals[signal] : 0)));
+    });
+    if (code) throw new ExitStatus(code);
+  } finally {
+    process.off('SIGINT', stay).off('SIGTERM', pass).off('SIGHUP', pass);
+    release();
+  }
+}
 
 /**
  * Go opsEndSession: `pf ops end-session <wi> --reason <text>` — the

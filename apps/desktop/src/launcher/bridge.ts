@@ -48,9 +48,9 @@ export type LocalOpView = {
   version?: string;
   /** 失败时的日志摘录：就绪失败是 station 日志（一条 `pf daemon:` 行 + 尾 20 行），hostop 过早退出是其日志尾行。 */
   log?: string;
-  /** host-op.json 属主已死、等待用户选择续跑或清理时填充；无进行中的操作进度。 */
+  /** host-op.json 属主已死时填充，无进行中的操作进度：`resumable` 等用户选择续跑或清理；否则安装没有完成，只能重新安装，`code` 是失败码。 */
   interrupted?: { id: string; kind: 'install' | 'upgrade' | 'rollback' | 'uninstall'; step: string; startedAt: string;
-    from?: string; to?: string; resumable: boolean };
+    from?: string; to?: string; resumable: boolean; code?: string };
 };
 /** An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers. */
 export const REMOVE_WORKSTATION = { invoke: 'launcher:remove-workstation' } as const;

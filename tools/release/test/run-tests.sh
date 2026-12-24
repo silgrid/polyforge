@@ -2608,7 +2608,7 @@ gr_record() {   # gr_record COMMIT RC: a release run's record of COMMIT, every g
     while read -r g; do printf 'item\t%s.x\t%s\t/l\trun\n' "$g" "$2"; done < "$GR/groups"; } > "$GR/records/$1.txt"
 }
 gr_sign() { rm -f "$GR/records/$1.result"; node "$REPO/tools/gate/result.mjs" sign "$GR/records/$1.txt" "$GR/records/$1.result" < "$GR/key.pem"; }
-grc() { RELEASE_GATE_RECORDS=$GR/records bash -c '. "$1"; GATE_RECORDS=$RELEASE_GATE_RECORDS gate_result_check "$2" "$3"' _ "$LIB/common.sh" "$@"; }
+grc() { RELEASE_GATE_RECORDS=$GR/records bash -c '. "$1"; GATE_RECORDS=$RELEASE_GATE_RECORDS gate_result_check "$2" "$3" "${4:-}"' _ "$LIB/common.sh" "$@"; }
 no 'gate_result_check：没有签名结果 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
 ok 'gate_result_check：没有结果时说出要跑 tools/gate/gate.sh --release' bash -c '[[ $1 == *"tools/gate/gate.sh --release"* ]]' _ "$(grc "$FR_C2" "$GR/pub.pem" 2>&1)"
 gr_record "$FR_C2" 0 && gr_sign "$FR_C2"
@@ -2621,6 +2621,15 @@ cp "$GR/records/$FR_C2.txt" "$GR/c1.txt" && sed -i "s/^commit\t.*/commit\t$FR_C1
 no 'gate_result_check：别的提交的结果放在本提交名下 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
 gr_record "$FR_C2" 1 && gr_sign "$FR_C2"
 no 'gate_result_check：签名对，但有失败项 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
+# a flaky item (red, then green in every rerun) is let through for a dev version and for nothing else
+gr_record "$FR_C2" 0 && sed -i 's/^\(item\tG8\.x\t.*\)run$/\1flaky/' "$GR/records/$FR_C2.txt" && gr_sign "$FR_C2"
+ok 'gate_result_check：dev 版，有偶发项 → 通过' grc "$FR_C2" "$GR/pub.pem" 0.3.0-dev.20261224.4
+for v in 0.3.0-rc.6 0.3.0 ''; do no "gate_result_check：版本「$v」，有偶发项 → 拒绝" grc "$FR_C2" "$GR/pub.pem" "$v"; done
+sed -i 's/^release\tyes$/release\tno/' "$GR/records/$FR_C2.txt" && gr_sign "$FR_C2"
+no 'gate_result_check：dev 版，不是 --release 跑的 → 拒绝' grc "$FR_C2" "$GR/pub.pem" 0.3.0-dev.20261224.4
+gr_record "$FR_C2" 1 && gr_sign "$FR_C2"
+no 'gate_result_check：dev 版，有失败项 → 拒绝' grc "$FR_C2" "$GR/pub.pem" 0.3.0-dev.20261224.4
+ok 'preflight：核对门禁结果时带上要发的版本号' grep -qF 'gate_result_check "$(release_head)" "$GATE_PUBKEY" "$VERSION"' "$LIB/steps/preflight.sh"
 ok 'preflight：发布（非演练）要求本地门禁的签名结果，钉住的公钥是发版签名公钥' bash -c '
   grep -q "verdict .提交有本地门禁的有效签名结果" "$1" && grep -q "pinned_gate_key" "$1"' _ "$LIB/steps/preflight.sh"
 eq '只发主页（stage --site-only）：实跑与 dry-run 都核对本地门禁的签名结果' 2 grep -cF 'gate_result_check "$(release_head)" "$GATE_PUBKEY"' "$LIB/steps/stage.sh"
