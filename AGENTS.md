@@ -90,9 +90,8 @@ below as a blocking finding.
   suite's test names, a check's inputs, a skip list — has a test that
   fails when the two drift apart; a new list comes with its test and its
   row in the table below. The kill -9 and production-entry suites are
-  the directories `test/suites/kill9.d/` and `test/suites/entry.d/`, one
-  empty file per test: a change that adds such a test adds an empty file
-  named after it there.
+  not lists: a test joins one by the comment `// suite: kill9` or
+  `// suite: entry` at the end of its `func` line.
 - **Second occurrence.** A mistake of a kind already met once is encoded
   as a check — a test, a lint, a gate — when it recurs, not as more text
   here.

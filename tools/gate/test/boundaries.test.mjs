@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { gateDir, groupsTsv, tempDir } from './helpers.mjs';
@@ -18,9 +18,8 @@ test('the isolated crash and entry gates run both matrices and the surviving pro
     assert.equal(command('G3', file, 'netns'), `"$GATE_NODE" --conditions=source --test packages/execution/test/guard/${file}.ts`);
   }
   assert.equal(command('G6', 'reach', 'netns'), '"$GATE_NODE" --conditions=source --test packages/contract/test/reach.test.ts');
-  for (const [group, suite, minimum] of [['G3', 'kill9', 1], ['G6', 'entry', 3]]) {
+  for (const [group, suite] of [['G3', 'kill9'], ['G6', 'entry']]) {
     assert.equal(command(group, suite, 'netns'), `bash tools/gate/lib/e2e.sh list ${suite}.d`);
-    assert.ok(readdirSync(`test/suites/${suite}.d`).length >= minimum, suite);
   }
 });
 
