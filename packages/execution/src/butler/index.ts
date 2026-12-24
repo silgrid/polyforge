@@ -135,7 +135,8 @@ export function projectProgram(options: ProgramOptions) {
   const waiting = new Map<string, { since: number; reminded: boolean }>();
   let ready = new Set<string>();
   /** The ready tickets of the last read that nobody submitted, each with what holds it, for the cards alone. */
-  let read: Pick<LocalQueueFacts, 'unread' | 'tickets'> = { tickets: [] };
+  let read: Pick<LocalQueueFacts, 'unread' | 'tickets'> = {};
+  let told = '';
   let stopped = true;
   let timer: NodeJS.Timeout | undefined;
   let unlisten = () => {};
@@ -157,14 +158,15 @@ export function projectProgram(options: ProgramOptions) {
       // No permission is not an empty queue: what was submitted keeps its place.
       const unread = '没有权限读这个项目的就绪队列';
       for (const wi of starts.kept(project)) starts.wait(wi, unread);
-      read = { unread, tickets: [] };
+      read = { ...read, unread };
+      tell();
       return;
     }
     const caps = options.capabilities();
     const open = new Set(guard.list().filter(run => run.lane.project === project && !returnedToDraft(run)).map(run => run.wi));
     const present = new Set<string>();
     const next = new Set<string>();
-    const tickets: typeof read.tickets = [];
+    const tickets: NonNullable<typeof read.tickets> = [];
     for (const { item, claim } of readyOrder(rows, r => ({
       waitedBy: r.claim.waitedBy, priority: r.item.priority, createdAt: r.item.created_at,
     }))) {
@@ -199,6 +201,7 @@ export function projectProgram(options: ProgramOptions) {
     options.keep(new Set(waiting.keys()));
     ready = next;
     read = { tickets };
+    tell();
     for (const wi of starts.kept(project)) if (!present.has(wi) && !open.has(wi)) await starts.settle(wi);
   }
 
@@ -207,6 +210,7 @@ export function projectProgram(options: ProgramOptions) {
     tail = tail.then(() => stopped ? undefined : discover()).catch(error => {
       for (const wi of starts.kept(project)) starts.wait(wi, errorText(error));
       read = { ...read, unread: errorText(error) };
+      if (!stopped) tell();
       onError(error);
     });
     return tail;
@@ -254,8 +258,15 @@ export function projectProgram(options: ProgramOptions) {
   /** The last read as the cards show it. */
   function queue(): typeof read {
     const opened = taker();
-    return { ...read, tickets: read.tickets.filter(({ wi }) => !opened(wi)).map(({ wi, reason = autoRun ? starts.reason(wi) : undefined }) =>
-      ({ wi, ...(reason && { reason }) })) };
+    return { ...read, ...(read.tickets && { tickets: read.tickets.filter(({ wi }) => !opened(wi))
+      .map(({ wi, reason = autoRun ? starts.reason(wi) : undefined }) => ({ wi, ...(reason && { reason }) })) }) };
+  }
+  /** Has the pages read the cards again when what they say of the queue changed. */
+  function tell() {
+    const now = JSON.stringify(queue());
+    if (now === told) return;
+    told = now;
+    bus.publish(wiTopic, 'queue.changed', {});
   }
 
   async function start() {
@@ -273,7 +284,7 @@ export function projectProgram(options: ProgramOptions) {
     unlisten();
     waiting.clear();
     ready.clear();
-    read = { tickets: [] };
+    read = {};
   }
   return { start, stop, refresh, claimable, queue };
 }

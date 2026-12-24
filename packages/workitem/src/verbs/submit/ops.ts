@@ -115,7 +115,7 @@ export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ 
   return { name, wi };
 }
 
-const noWorkspace = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
+export const noWorkspace = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
 /** Refusals of a claim, told apart by their code and `<reason> <detail>` (most of this host's own carry no reason). */
 const claimWords: [code: string, match: RegExp, words: string][] = [
   ['CORE-409', /^ALREADY_HELD /, '这张票已经在跑，不用再开'],

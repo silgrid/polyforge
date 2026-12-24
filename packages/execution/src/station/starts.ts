@@ -73,6 +73,7 @@ export function ticketStarts(options: StartOptions) {
   /** Takes an unclaimed ticket nobody asks for any more out of the line. */
   const leave = (wi: string) => { if (claims.sessionID(wi) === undefined) starting.get(wi)?.stop.abort(); };
   const wait = (wi: string, reason: string) => { waits.set(wi, reason); };
+  /** Why this host takes no ticket of the project now, as a card shows it. */
   function refusal(project: string) {
     try { options.admission(project); } catch (error) { return shown(error); }
   }
@@ -159,7 +160,7 @@ export function ticketStarts(options: StartOptions) {
     return true;
   }
 
-  return { submit, submission, drop, cancel, leave, wait, launch, claimedOf, settle, kept, list, retry,
+  return { submit, submission, drop, cancel, leave, wait, refusal, launch, claimedOf, settle, kept, list, retry,
     claimed: (wi: string) => { claimed.add(wi); }, reason: (wi: string) => waits.get(wi), failure: (wi: string) => failures.get(wi)?.reason };
 }
 export type TicketStarts = ReturnType<typeof ticketStarts>;
