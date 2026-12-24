@@ -207,6 +207,34 @@ test("this Mac's host running: its row has no mark and opens it, and its page of
   await page.screenshot({ path: info.outputPath('local-running-page.png') });
 });
 
+test('the row of a host being opened turns a spinner at once, in the open menu, until the open fails @host30', async ({ page }, info) => {
+  await openSignedIn(page, { rows: [localRow(), office, lab] });
+  await page.evaluate(() => {
+    const win = window as unknown as { polyforgeClient: { workstations: Record<string, unknown> }; __answerOpen(result: unknown): void };
+    win.polyforgeClient.workstations.open = () => new Promise(resolve => { win.__answerOpen = resolve; });
+  });
+  await summary(page).click();
+  const row = options(page).getByRole('button', { name: /^实验室/ });
+  const spinner = options(page).locator('.desktop-button-spinner');
+  await row.click();
+  await expect(row.locator('.desktop-button-spinner')).toBeVisible();
+  await expect(spinner).toHaveCount(1);
+  expect(await spinner.evaluate(node => getComputedStyle(node).animationName)).toBe('desktop-button-spin');
+  await expect(row).toHaveText('实验室http://lab.example.com:30141');
+  await expect(options(page).getByRole('button', { name: /^办公室 Linux/ })).toHaveAttribute('aria-disabled', 'true');
+  // 「正在打开」 is for a screen reader only.
+  const status = options(page).getByRole('status');
+  await expect(status).toHaveText('正在打开 实验室…');
+  expect((await status.boundingBox())!.width).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath('host-opening-menu.png') });
+  await page.evaluate(() => (window as unknown as { __answerOpen(result: unknown): void })
+    .__answerOpen({ ok: false, code: 'unreachable', message: '实验室 当前离线。' }));
+  await expect(toastBox(page)).toHaveText('实验室 当前离线。');
+  await summary(page).click();
+  await expect(row).toHaveText('实验室http://lab.example.com:30141离线');
+  await expect(spinner).toHaveCount(0);
+});
+
 test("an offline row with a reason says why instead of its address, the row's port and the preview port with it @host30", async ({ page }) => {
   await openSignedIn(page, { rows: [localRow(), { ...lab, offlineReason: 'unreachable' }] });
   await summary(page).click();

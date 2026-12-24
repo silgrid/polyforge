@@ -175,10 +175,11 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     <div className="shell-station-popover" role="group" aria-label={TERM.host} aria-busy={waiting || undefined}>
       {rows ? rows.map(row => {
         const option = <button type="button" className="shell-button shell-station-option"
-          aria-current={row.current || undefined} aria-disabled={(waiting && !row.current) || undefined} disabled={disabled}
+          aria-current={row.current || undefined} aria-busy={opening?.id === row.id || undefined} aria-disabled={(waiting && !row.current) || undefined} disabled={disabled}
           onClick={() => void choose(row.id)}>
           <Icon name="station" /><span><strong>{row.name}</strong><small>{row.hint}</small></span>
-          {row.current ? <Icon name="check" /> : row.badge && <small className="shell-station-offline">{row.badge}</small>}
+          {opening?.id === row.id ? <span className="desktop-button-spinner" aria-hidden="true" />
+            : row.current ? <Icon name="check" /> : row.badge && <small className="shell-station-offline">{row.badge}</small>}
         </button>;
         const checkButton = !phone && onCheck && row.checkable
           ? <button type="button" className="shell-button shell-station-manage shell-station-check" disabled={disabled}
@@ -191,7 +192,7 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
       }) : <button type="button" className="shell-button shell-station-option" aria-current="true" disabled={disabled} onClick={close}>
         <Icon name="station" /><span><strong>{name}</strong><small>{own.local ? menu.localHint : own.origin}</small></span><Icon name="check" />
       </button>}
-      {opening && <p className="shell-station-status" role="status">{menu.opening(opening.name)}</p>}
+      {opening && <p className="shell-visually-hidden" role="status">{menu.opening(opening.name)}</p>}
       {(hosts || phone) && <div className="shell-station-footer">
         <button type="button" className="shell-button" disabled={waiting} onClick={() => {
           close();

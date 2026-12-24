@@ -1,8 +1,10 @@
 /* The hosts (design workstation.css): the top bar menu's extra marks, the add / address dialog, and Settings → 主机.
    The menu's frame is app-shell.css .shell-station-*; colours are the client's tokens, so light and dark follow. */
 .shell-station-option > .shell-station-offline { flex: none; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.shell-station-option[aria-disabled='true'] { opacity: .6; cursor: default; }
-.shell-station-status { margin: 3px 7px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.shell-station-option[aria-disabled='true'] { cursor: default; }
+.shell-station-option[aria-disabled='true']:not([aria-busy]) { opacity: .6; }
+/* The host being opened: the button's spinner (desktop-surfaces.css) at the row's end. */
+.shell-station-option > .desktop-button-spinner { position: static; flex: none; margin: 0; }
 
 /* The dialog: connecting's protocol + address, a command to copy, the test's result. */
 .workstation-dialog-endpoint { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 8px; align-items: start; min-width: 0; }
