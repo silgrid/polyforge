@@ -227,3 +227,63 @@ test('every object\'s page has no way back, one title and no scrolling as a whol
   }
   expect(long).toEqual([]);
 });
+
+/** A host that takes the AIHub `team-dev` once `answer` is called, with one project on it. */
+async function addable(page: Page) {
+  const added = cell('team-dev'), listed = [...data.settings.cells];
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/settings', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { ...data.settings, cells: listed } }) : route.fallback());
+  await page.route('**/api/settings/projects', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const body = await (await route.fetch()).json();
+    if (listed.includes(added)) body.cells.push({ profile: 'team-dev', state: 'serving', canCreate: true, projects: [{ id: 'prj_new', name: 'newproj',
+      status: 'active', myRole: 'maintainer', memberCount: 1, canManage: true, maxRunning: 8 }] });
+    await route.fulfill({ json: body });
+  });
+  await page.route('**/api/settings/config', async route => {
+    await held;
+    listed.push(added);
+    await route.fulfill({ json: { cell: added } });
+  });
+  return () => answer();
+}
+async function addHub(page: Page) {
+  await nav(page).getByRole('button', { name: '添加 AIHub', exact: true }).click();
+  await settingsPage(page).getByLabel('名称', { exact: true }).fill('team-dev');
+  await settingsPage(page).getByLabel('地址', { exact: true }).fill('https://hub.example.test');
+  await settingsPage(page).getByLabel('密钥', { exact: true }).fill('fixture-key');
+  await settingsPage(page).getByRole('button', { name: '连接', exact: true }).click();
+}
+
+test('an AIHub just added shows its projects', async ({ page }) => {
+  const answer = await addable(page);
+  await open(page);
+  await addHub(page);
+  answer();
+  await expect(settingsPage(page).getByRole('heading', { name: /^team-dev/, level: 2 })).toBeVisible();
+  await expect(settingsPage(page).getByRole('combobox', { name: 'newproj 的工作空间', exact: true })).toBeVisible();
+});
+
+test('an AIHub added while another page shows is told of, not gone to', async ({ page }) => {
+  const answer = await addable(page);
+  await open(page);
+  await addHub(page);
+  await pickSettings(page, '界面', '终端');
+  answer();
+  await expect(page.getByText('已添加 AIHub team-dev。', { exact: true })).toBeVisible();
+  await expect(settingsPage(page).getByRole('heading', { name: '终端', level: 2 })).toBeVisible();
+  await openSettingsGroup(page, 'AIHub');
+  await expect(aihubRows(page)).toHaveText(['default', 'team', 'team-dev']);
+});
+
+test('a menu row\'s title is its whole name, and an unregistered mapping names its button once', async ({ page }) => {
+  const long = '一个名字特别特别长的工作空间用来看会不会撑破左边的菜单';
+  await open(page, { ...data, workspaces: { ...data.workspaces, list: [{ path: '/fixture/long', name: long, bindings: [] }, ...data.workspaces.list] } });
+  await openSettingsGroup(page, '工作空间');
+  await expect(settingsGroup(page, '工作空间').getByText(long, { exact: true })).toHaveAttribute('title', long);
+  await expect(settingsGroup(page, '工作空间').getByText('old', { exact: true })).toHaveAttribute('title', 'old（已停用）');
+  await pickSettings(page, '工作空间', '未登记的映射');
+  await expect(settingsPage(page).getByText('登记此目录', { exact: true })).toHaveCount(1);
+});

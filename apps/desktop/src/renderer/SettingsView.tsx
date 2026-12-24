@@ -9,7 +9,7 @@ import { settingsPath } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
 import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageNotices, PageScope, ReadState, TabMemory } from '@polyforge/ui/kit/components';
 import type { DetailFrame } from '@polyforge/ui/kit/components';
-import { EmptyState } from '@polyforge/ui/kit/components';
+import { ConfirmDialog, EmptyState } from '@polyforge/ui/kit/components';
 import { useResolvedTheme } from '@polyforge/ui/kit/theme';
 import './settings-view.css';
 
@@ -102,6 +102,9 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   const groups = visibleNav(props, phone);
   // Read once here: the desktop menu and the pages share the same project list.
   const projects = nav.useProjectList(Boolean(props.workstation?.connected) && !phone);
+  const newKeys = nav.useNewKeys();
+  const [leaving, setLeaving] = useState(false);
+  const close = () => { if (newKeys.unsaved.length) setLeaving(true); else onClose(); };
   // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
   // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
@@ -225,7 +228,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
    */
   function back() {
     if (!phone || listing) {
-      onClose();
+      close();
       return;
     }
     navigated.current = true;
@@ -288,7 +291,11 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     // React bubbles a nested dialog's cancel here; Escape in an edit dialog closes only that dialog. A cancel the browser
     // will not let be kept (no user activation since the last) closes the dialog: onClose then closes it for App too.
     onCancel={event => { if (event.target !== event.currentTarget || !event.cancelable) return; event.preventDefault(); back(); }}
-    onClose={event => { if (event.target === event.currentTarget && !closing.current) onClose(); }}>
+    onClose={event => {
+      if (event.target !== event.currentTarget || closing.current) return;
+      if (newKeys.unsaved.length) event.currentTarget.showModal();
+      close();
+    }}>
     {phone ? <header className="pf-settings-head">
       <Button icon={<Icon name="back" />} kind="icon" aria-label={listing ? '关闭设置' : deeper ? backTo(row.label) : '返回设置列表'} onClick={back} />
       <div className="pf-settings-head-title">
@@ -298,7 +305,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       {!listing && !desktopOnly && <div className="pf-settings-head-actions" ref={setHeadActions} />}
     </header> : <header className="pf-settings-head">
       <h2 id={titleId} tabIndex={-1} data-settings-focus><Icon name="settings" />设置</h2>
-      <Button icon={<Icon name="close" />} kind="icon" size="small" aria-label="关闭设置" onClick={onClose} />
+      <Button icon={<Icon name="close" />} kind="icon" size="small" aria-label="关闭设置" onClick={close} />
     </header>}
     <div className="pf-settings-layout">
       <nav className="pf-settings-categories" aria-label="设置分类" ref={categories} hidden={phone && !listing}>
@@ -326,9 +333,11 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
             <EmptyState className="pf-settings-desktop-only">{desktopOnlyText}</EmptyState>
           </section>
           {kept.map(pageSection)}
-        </> : <TabMemory value={tabMemory}>{mounted.map(pageSection)}</TabMemory>}
+        </> : <TabMemory value={tabMemory}><nav.NewKeysProvider value={newKeys}>{mounted.map(pageSection)}</nav.NewKeysProvider></TabMemory>}
       </div>
     </div>
+    {leaving && <ConfirmDialog danger title="新密钥还没保存" confirmLabel="关闭设置" cancelLabel="回去保存" onConfirm={onClose} onCancel={() => setLeaving(false)}
+      message={<p>{newKeys.unsaved.join('、')}的新密钥关掉就看不到了。</p>} />}
   </dialog>;
 }
 

@@ -2,7 +2,7 @@ import { Fragment, useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
 import { hubNamePattern } from '@polyforge/contract';
 import type { WorkspaceIndex } from '@polyforge/contract';
-import { FailureReason } from '@polyforge/ui/kit/components';
+import { FailureReason, toast, useClosed } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, HostTimeoutRows, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
 import type {
   SettingsCell, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
@@ -51,13 +51,14 @@ export function SettingsPolyforge({ page, workspacesTab, ...rest }: { page: Sett
   // Counts the pages' 「刷新」: the project shown is read again with the rest.
   const [revision, setRevision] = useState(0);
   const refresh = () => {
-    void props.onRefreshSettings?.();
+    void (props.onRefreshWorkspaces ?? props.onRefreshSettings)?.();
+    props.usersAccess?.refresh();
     void projects.loadList();
     setRevision(value => value + 1);
   };
   if (usePhone()) return <PhoneCells {...rest} />;
   if (page === 'workspaces') return workspacesTab?.({ props, target, navigate });
-  if (target.section === 'add') return <AddHub props={props} target={target} select={select} />;
+  if (target.section === 'add') return <AddHub props={props} target={target} select={select} projects={projects} />;
   if (page === 'projects') return <ProjectPage key={JSON.stringify([target.cell, target.project])} props={props} projects={projects}
     profile={profileOf(target.cell)} target={target} navigate={navigate} revision={revision} onRefresh={refresh} />;
   return <HubPage {...rest} revision={revision} onRefresh={refresh} />;
@@ -160,7 +161,8 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
         onSelect={name => select('projects', { ...at, project: name })} />
     </TabPanel>
     <TabPanel id="connection" key={`connection:${profile}`}>
-      <HubConnection props={props} cell={cell} builtin={builtin} readOnly={readOnly} connected={connected} opened={target.focus === 'key'} />
+      <HubConnection props={props} cell={cell} builtin={builtin} readOnly={readOnly} connected={connected} opened={target.focus === 'key'}
+        onRotated={() => void projects.loadList()} />
     </TabPanel>
     {/* An AIHub is asked for its users, and its machines, only while they show. */}
     <TabPanel id="users">{tab === 'users' && <SettingsUsers props={props} profile={profile} revision={revision} />}</TabPanel>
@@ -179,10 +181,11 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
 }
 
 /** 连接: the address, the key, whose key it is, and how many work items the AIHub runs here at once. */
-function HubConnection({ props, cell, builtin, readOnly, connected, opened }: {
+function HubConnection({ props, cell, builtin, readOnly, connected, opened, onRotated }: {
   props: SettingsViewProps; cell: SettingsCell; builtin: boolean; readOnly?: string; connected: boolean;
   /** 设置 was opened at the key. */
   opened: boolean;
+  onRotated: () => void;
 }) {
   const access = props.usersAccess;
   const identity = access?.data?.cells.find(item => item.profile === cell.id);
@@ -191,7 +194,7 @@ function HubConnection({ props, cell, builtin, readOnly, connected, opened }: {
     {builtin ? <SettingRow label="地址"><span className="pf-set-value">{builtinAddress}</span></SettingRow>
       : usable && cell.id !== 'default' && cell.state !== 'removed' ? <MoveServer cell={cell} run={props.onSetCellServer} />
       : <SettingRow label="地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code></SettingRow>}
-    {!builtin && usable && <ChangeKey cell={cell} run={props.onRotateCellKey} opened={opened} />}
+    {!builtin && usable && <ChangeKey cell={cell} run={props.onRotateCellKey} opened={opened} onRotated={onRotated} />}
     <SettingRow label="身份" error={identity?.issue?.error ?? (access?.data ? undefined : access?.error)}>
       <span className="pf-set-value">{identity?.me?.displayName ?? (access?.loading ? '正在读取…' : '未知')}</span></SettingRow>
     <HubLimit cell={cell} onSave={readOnly ? undefined : props.onSetCellLimit} />
@@ -212,11 +215,16 @@ function HubLimit({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewPr
 }
 
 /** 「添加 AIHub」: its form, kept while the list is read again; cancelled, back on the AIHub shown before. */
-function AddHub({ props, target, select }: Pick<HubPageProps, 'props' | 'target' | 'select'>) {
+function AddHub({ props, target, select, projects }: Pick<HubPageProps, 'props' | 'target' | 'select' | 'projects'>) {
+  const closed = useClosed();
   return <ObjectPage title="添加 AIHub">
     <SettingsCard>
       <CellAdd onAdd={props.onAddCell} onRefresh={props.onRefreshSettings} onCancel={() => select('cells', { cell: target.cell })}
-        onAdded={cell => select('cells', { cell })} />
+        onAdded={cell => {
+          void projects.loadList();
+          if (closed.current) toast(`已添加 AIHub ${cell}。`);
+          else select('cells', { cell });
+        }} />
     </SettingsCard>
   </ObjectPage>;
 }
@@ -233,7 +241,7 @@ function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<
   const config = cell && <CellConfig cell={cell} readOnly={readOnly} onSave={writable ? props.onSetCellLimit : undefined} host={props} />;
   const head = <>
     <PageHead title="连接" actions={connected && props.onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={read?.loading}
-      onClick={() => void props.onRefreshSettings?.()}>刷新</Button>} />
+      onClick={() => { void props.onRefreshSettings?.(); props.usersAccess?.refresh(); }}>刷新</Button>} />
     {!connected && <p className="pf-settings-muted" role="status">未连接主机</p>}
   </>;
   if (empty) return <PageBody>{head}<AihubEmpty connected={connected} /></PageBody>;
@@ -463,18 +471,21 @@ const rotateText: Record<SettingsRotateStatus, string> = {
 };
 
 /** 「更换」 opens the new key's form in the row's place. */
-function ChangeKey({ cell, run, opened }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey']; opened: boolean }) {
-  const [open, setOpen] = useState(opened);
+function ChangeKey({ cell, run, opened, onRotated }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey']; opened: boolean; onRotated: () => void }) {
+  // False once closed under the focus: its button takes that back.
+  const [open, setOpen] = useState<boolean | undefined>(opened || undefined);
+  const close = () => setOpen(document.activeElement?.closest('[data-settings-target="key"]') ? false : undefined);
   const [rotated, setRotated] = useState<SettingsRotateResult>();
   const [detail, setDetail] = useState('');
   return <>
-    {open ? <div data-settings-target="key"><RowForm label="更换密钥" submit="更换" values={{ apiKey: '' }} onClose={() => { setDetail(''); setOpen(false); }}
+    {open ? <div data-settings-target="key"><RowForm label="更换密钥" submit="更换" values={{ apiKey: '' }} onClose={() => { setDetail(''); close(); }}
       onSave={async ({ apiKey }) => {
         if (!run) throw new Error('正在读取主机设置，请稍后再试。');
         setDetail('');
         try { setRotated(await run({ id: cell.id, apiKey })); }
         catch (failure) { setDetail(failureDetail(failure)); throw failure; }
-        setOpen(false);
+        close();
+        onRotated();
       }}>
       <span>密钥</span>
       <GroupSecret name="apiKey" label="新密钥" layout="bare" configured={false} placeholder="新密钥，须属同一用户"
@@ -482,7 +493,7 @@ function ChangeKey({ cell, run, opened }: { cell: SettingsCell; run: SettingsVie
       {detail && <details className="desktop-error-detail"><summary>详情</summary><pre>{detail}</pre></details>}
     </RowForm></div> : <SettingRow label="密钥">
       <span className="pf-set-value">••••••••</span>
-      <Button size="small" disabled={!run} onClick={() => { setRotated(undefined); setOpen(true); }}>更换</Button>
+      <Button autoFocus={open === false} size="small" disabled={!run} onClick={() => { setRotated(undefined); setOpen(true); }}>更换</Button>
     </SettingRow>}
     {rotated && <SettingBlock><p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p></SettingBlock>}
   </>;

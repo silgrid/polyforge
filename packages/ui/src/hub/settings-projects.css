@@ -8,6 +8,10 @@
   color: var(--red); overflow-wrap: anywhere; }
 .pf-project-problem > p { flex: 1; min-width: 0; }
 .pf-project-problem > .desktop-button { flex: none; }
+/* Why a project did not move runs under its row's select. */
+.pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control:has(> .pf-inline-error) { flex-wrap: wrap; }
+.pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control > .pf-inline-error { flex: 1 0 100%; text-align: end; }
+.pf-settings .pf-set-card > :last-child > .pf-set-under { border-end-start-radius: 9px; border-end-end-radius: 9px; }
 /* The steps card continues below the tab's page, which ends without a gap of its own. */
 .pf-settings .pf-project-settings-tab > .pf-set-page + .pf-set-group { margin-top: 20px; }
 .pf-settings .pf-project-step + .pf-set-block { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }

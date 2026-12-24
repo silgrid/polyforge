@@ -5,7 +5,7 @@ import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsList, ProjectUser, ProjectWrite,
 } from '@polyforge/contract';
 import { errorText } from '@polyforge/contract';
-import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../kit/ui/index.ts';
+import { ConfirmActionDialog, ErrorDetail, toast, useConfirmAction } from '../kit/ui/index.ts';
 import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { AddRow, FoldRow, RemoveButton } from '../kit/settings/rows.tsx';
@@ -125,7 +125,7 @@ export function ProjectPage({ props, projects, profile, target, navigate, revisi
       : <ReadState loading={!detail.error} error={detail.error?.message} detail={detail.error?.detail} what="项目成员" onRetry={() => void load()} />}
   </ObjectPage>;
   return <ProjectPanel data={detail.data} read={detail} refresh={refresh}
-    onWrite={onWrite} navigate={navigate} target={target} props={props} />;
+    onWrite={onWrite} navigate={navigate} target={target} props={props} revision={revision} />;
 }
 
 /** The workspace of this host a project is in, to change; one that is off, or not registered, is listed only while the project is in it. */
@@ -147,21 +147,24 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
   const move = useMoveProject(props);
   const [picked, setAll] = useState<boolean>();
   const [term, setTerm] = useState('');
+  const form = useRef<HTMLSpanElement>(null);
   if (!connected) return <Empty>未连接主机。</Empty>;
   if (!list.data) return <ReadState loading={list.loading} error={list.error?.message} detail={list.error?.detail} what="项目" />;
   const cell = list.data.cells.find(item => item.profile === profile);
+  if (!cell && list.loading) return <ReadState loading what="项目" />;
   if (!cell) return <Empty>{list.data.unavailable ?? '此 AIHub 暂无项目信息。'}</Empty>;
   async function create({ name, description }: { name: string; description: string }) {
     await writeProject({ action: 'create', profile, name, ...(description ? { description } : {}) });
     await loadList(true);
-    onSelect(name);
+    if (form.current?.checkVisibility()) onSelect(name);
+    else toast(`已新建项目 ${name}。`);
   }
   const used = cell.projects?.filter(row => placeOf(props.workspaces, profile, row.name)) ?? [];
   const rest = cell.projects?.filter(row => !used.includes(row)) ?? [];
   // With none in a workspace there is nothing else to show.
   const all = picked ?? !used.length;
   const line = (row: ProjectRow) => <SettingRow key={row.name} label={<>{row.name} {row.status === 'deactivated' && <StatusBadge label="已停用" tone="amber" />}</>}>
-    <PlaceSelect props={props} profile={profile} project={row.name} onMove={move} />
+    <PlaceSelect props={props} profile={profile} project={row.name} onMove={(...input) => { setAll(all || undefined); return move(...input); }} />
   </SettingRow>;
   const problem = placeProblem(props.workspaces, profile);
   const block = cell.createBlock && cell.createBlock !== cell.issue?.error ? cell.createBlock : undefined;
@@ -179,6 +182,7 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
     {cell.projects?.length === 0 && <SettingBlock><Empty>还没有项目</Empty></SettingBlock>}
     {!(cell.builtin && cell.issue?.reason === 'stopped') && <AddRow label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} onSave={create}>
+      <span ref={form} style={{ position: 'absolute' }} />
       <GroupField name="name" label="项目名" layout="bare" mono maxLength={40} placeholder="项目名，建好后不能改"
         validate={value => newProjectName.test(value) ? undefined : '只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。'} />
       <GroupField name="description" label="描述" layout="bare" maxLength={500} placeholder="描述（可空）"
@@ -188,12 +192,12 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
   </SettingsCard>;
 }
 
-function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props }: {
+function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props, revision }: {
   data: ProjectDetail; read: Read<ProjectDetail>; refresh: ReactNode; onWrite: (input: ProjectWrite) => Promise<void>;
-  navigate: Navigate; target: SettingsTarget; props: SettingsViewProps;
+  navigate: Navigate; target: SettingsTarget; props: SettingsViewProps; revision: number;
 }) {
   const [tab, setTab] = usePageTab('project', projectTabs, target);
-  const settingsState = useProjectSettings(data.profile, data.project.name);
+  const settingsState = useProjectSettings(data.profile, data.project.name, revision);
   const { project, members, issue } = data;
   const maintainers = members.filter(member => member.role === 'maintainer').length;
   const move = useMoveProject(props);
@@ -249,7 +253,8 @@ function ProjectPanel({ data, read, refresh, onWrite, navigate, target, props }:
       </SettingsCard>
     </TabPanel>
     <TabPanel id="workflows">{tab === 'workflows' && settingsOf('workflows')}</TabPanel>
-    <TabPanel id="memory">{tab === 'memory' && settingsOf('memory')}</TabPanel>
+    {/* Mounted while another tab shows: it may hold unsaved text. */}
+    <TabPanel id="memory">{settingsOf('memory')}</TabPanel>
   </ObjectPage>;
 }
 

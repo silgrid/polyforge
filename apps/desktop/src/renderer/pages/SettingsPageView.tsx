@@ -21,10 +21,12 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       stepUsesSession={stepUsesSession}
       onAddCell={connection && workstationSettings.onAddCell && (async input => {
         await workstationSettings.onAddCell?.(input);
+        usersAccess.refresh();
         void loadWorkspaces(connection.key, true);
       })}
       onRotateCellKey={connection && workstationSettings.onRotateCellKey && (async input => {
         const result = await workstationSettings.onRotateCellKey!(input);
+        usersAccess.refresh();
         void loadWorkspaces(connection.key, true);
         return result;
       })}
