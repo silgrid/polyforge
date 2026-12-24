@@ -1161,8 +1161,8 @@ async function run() {
     await check(savedPiConnection).toBeVisible();
     await harnessTab('默认值').click();
     const defaults = detail.getByRole('region', { name: '默认值', exact: true });
-    const defaultModel = defaults.getByRole('combobox', { name: /新会话默认模型/ });
-    const defaultEffort = defaults.getByRole('combobox', { name: /新会话默认思考档位/ });
+    const defaultModel = defaults.getByRole('combobox', { name: '模型', exact: true });
+    const defaultEffort = defaults.getByRole('combobox', { name: '思考', exact: true });
     const piDefault = JSON.stringify(['fixture', 'pi-standard']);
     // Each default saves on change, one after the other, while the select already shows it: a new session reads what the
     // host saved, so wait for both saves (a quick model-then-Effort change keeps both).

@@ -235,8 +235,8 @@ test('Antigravity defaults hide the separate Effort row and its models reach the
   await harnessButton(page, 'Antigravity').click();
   await detail(page).getByRole('tab', { name: '默认值', exact: true }).click();
   const defaults = detail(page).getByRole('region', { name: '默认值', exact: true });
-  await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('gemini-4-neon-low');
-  await expect(defaults.getByLabel('新会话默认思考档位')).toHaveCount(0);
+  await expect(defaults.getByLabel('模型')).toHaveValue('gemini-4-neon-low');
+  await expect(defaults.getByLabel('思考')).toHaveCount(0);
   await goToSettings(page, '此主机');
   await settingsTab(page, '默认模型').click();
   const chain = settings(page).getByRole('region', { name: '主机默认回退链', exact: true });

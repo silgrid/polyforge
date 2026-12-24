@@ -376,7 +376,7 @@ export function SettingsModels({ props, active, harness: initial, place, claudeP
       </SettingsSection>
       </TabPanel>
       <TabPanel id="models">
-      <SettingsSection id="models" title="模型列表管理">
+      <SettingsSection id="models" title="模型列表管理" className="pf-set-untitled">
         {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : '安装后可管理模型'}</Empty></SettingBlock> : <>
           {(catalog || configuredGroups.length > 0) && <SettingBlock>
             <p className="pf-settings-muted" role="note">{modelCount} 个模型 · {configuredGroups.length} 个已配置连接</p>
@@ -429,7 +429,7 @@ export function SettingsModels({ props, active, harness: initial, place, claudeP
       </SettingsSection>
       </TabPanel>
       <TabPanel id="defaults">
-      <SettingsSection id="defaults" title="默认值" className="pf-settings-harness-defaults">
+      <SettingsSection id="defaults" title="默认值" className="pf-settings-harness-defaults pf-set-untitled">
         {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : '安装后可设置新会话默认值'}</Empty></SettingBlock> : <>
           {sessionDefaultsRead?.loading && <SettingBlock><p className="pf-settings-muted" role="status">正在读取会话默认值…</p></SettingBlock>}
           {sessionDefaultsRead?.error && <SettingBlock>
@@ -574,10 +574,11 @@ function HarnessDefaults({ values, disabled, onChange }: {
   disabled: boolean;
   onChange?: (change: SettingsHarnessChange) => Promise<void>;
 }) {
+  const phone = usePhone();
   // The host's labels name a managed connection's models by the connection (session-defaults.ts, settings-service.ts).
   const fields = [
-    { field: 'model', label: '新会话默认模型', options: values.modelOptions, description: undefined, unavailable: '目录未报告可用模型。' },
-    ...(harnessFacts[values.harness].efforts.length ? [{ field: 'effort' as const, label: `新会话默认${SETTINGS_TERMS.effort}`,
+    { field: 'model', label: phone ? '新会话默认模型' : '模型', options: values.modelOptions, description: undefined, unavailable: '目录未报告可用模型。' },
+    ...(harnessFacts[values.harness].efforts.length ? [{ field: 'effort' as const, label: phone ? `新会话默认${SETTINGS_TERMS.effort}` : '思考',
       options: values.effortOptions, description: values.effortDescription, unavailable: `所选模型没有可用的${SETTINGS_TERMS.effort}。` }] : []),
   ] as const;
   const [modelField, effortField] = fields.map(({ field, label, options, description, unavailable }) => {
@@ -590,11 +591,11 @@ function HarnessDefaults({ values, disabled, onChange }: {
       </Fragment>;
       const hasAlternative = options.some(option => option.value !== value);
       return <Fragment key={field}>
-        <SettingRow label={label} htmlFor={`harness-default-${field}`} help={description}>
+        <SettingRow label={label} htmlFor={`harness-default-${field}`} help={phone && description}>
           <InlineSelect layout="bare" label={label} value={value} options={options} disabled={disabled || !hasAlternative}
             onChange={onChange && (next => onChange({ harness: values.harness, field, value: next }))} />
         </SettingRow>
-        {!hasAlternative && onChange && <SettingBlock><p className="pf-settings-muted" role="note">仅此一项可用。</p></SettingBlock>}
+        {phone && !hasAlternative && onChange && <SettingBlock><p className="pf-settings-muted" role="note">仅此一项可用。</p></SettingBlock>}
       </Fragment>;
   });
   return <>
@@ -622,7 +623,8 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
   disabled: boolean;
   onChange?: (change: SettingsHarnessChange) => Promise<void>;
 }) {
-  const label = '新会话默认权限';
+  const phone = usePhone();
+  const label = phone ? '新会话默认权限' : '权限';
   if (!permission?.presets.length) return <>
     <SettingRow className="pf-settings-default-readonly" label={label} help={permission?.description}>
       {permission && <span className="pf-set-value">{permissionCaption(permission.requested)}</span>}
@@ -642,7 +644,7 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
   const explanation = [requested.description, permission.description].filter(Boolean).join(' ');
   const unavailable = refused.length ? `本机不可用——${refused.join(' ')}` : undefined;
   return <>
-    <SettingRow label={label} htmlFor="harness-default-permission" help={explanation}>
+    <SettingRow label={label} htmlFor="harness-default-permission" help={phone ? explanation : `${explanation}${unavailable ?? ''}`}>
       <InlineSelect layout="bare" label={label} value={requested.id} options={options}
         disabled={disabled || !presets.some(preset => preset.available && preset.id !== requested.id)}
         onChange={onChange && (async id => {
@@ -650,7 +652,7 @@ function DefaultPermission({ harness, permission, disabled, onChange }: {
           if (preset?.available) await onChange({ harness, access: preset.access });
         })} />
     </SettingRow>
-    {unavailable && <SettingBlock><p className="pf-settings-muted" role="note">{unavailable}</p></SettingBlock>}
+    {phone && unavailable && <SettingBlock><p className="pf-settings-muted" role="note">{unavailable}</p></SettingBlock>}
   </>;
 }
 

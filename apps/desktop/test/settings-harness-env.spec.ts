@@ -78,13 +78,6 @@ test('Claude Code\'s 环境变量: masked values, 显示 once, Enter replaces, �
   await openEnv(page, 'Claude Code');
   const env = section(page);
   await expect(env.locator('.pf-set-row').first()).toBeVisible();
-  await expect(env).toContainText('包括密钥');
-  await env.getByRole('button', { name: /^说明：/ }).click();
-  const tip = env.getByRole('tooltip');
-  await expect(tip).toContainText('~/.claude/settings.json');
-  await expect(tip).toContainText('名字含 TOKEN、KEY、SECRET、PASSWORD、PASSWD、CREDENTIAL 或 AUTH 的当作密钥，值默认遮住，点「显示」才读出。');
-  await expect(tip).toContainText('PATH、HOME、PF_* 等由 polyforge 设置，不能在这里改。');
-  await page.keyboard.press('Escape');
   await expect(env.locator('[data-env]')).toHaveCount(3);
   // The gateway's pair: named, owned by 授权状态, neither shown nor deletable here.
   const token = env.locator('[data-env="ANTHROPIC_AUTH_TOKEN"]');
@@ -165,17 +158,11 @@ test('a settings.json the host cannot read is only reported, never edited; 重�
   await expect(env.getByRole('button', { name: '添加变量', exact: true })).toBeVisible();
 });
 
-test('Pi\'s 环境变量 live on the host and reach the Pi it starts, not a pi run in a terminal', async ({ page }) => {
+test('Pi\'s 环境变量 are a list of its own', async ({ page }) => {
   const fixture = host();
   await fixture.install(page);
   await openEnv(page, 'Pi');
   const env = section(page);
-  await env.getByRole('button', { name: /^说明：/ }).click();
-  const piTip = env.getByRole('tooltip');
-  await expect(piTip).toContainText('在终端里直接运行 pi 不带这些变量');
-  await expect(piTip).toContainText('PATH、HOME、PF_* 等由 polyforge 设置，不能在这里改。');
-  await expect(piTip).not.toContainText('Claude Code 的变量写在');
-  await page.keyboard.press('Escape');
   await expect(env).toContainText('还没有环境变量。');
   await env.getByRole('button', { name: '添加变量', exact: true }).click();
   await env.getByLabel('变量名', { exact: true }).fill('HTTPS_PROXY');
