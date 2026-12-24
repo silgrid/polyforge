@@ -100,11 +100,15 @@
 .pf-inline-choice, .pf-inline-checks { min-width: 0; margin: 0; padding: 4px 0; border: 0; }
 .pf-inline-choice legend, .pf-inline-checks legend { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; padding: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-inline-segments { display: inline-flex; flex-wrap: wrap; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
-.pf-inline-segments label { position: relative; display: inline-flex; align-items: center; min-height: 28px; padding: 3px 12px; cursor: pointer; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-inline-segments label + label { border-inline-start: 1px solid var(--line); }
-.pf-inline-segments label[data-checked] { background: var(--blue-bg); color: var(--blue); }
+.pf-inline-segments > * { position: relative; display: inline-flex; align-items: center; min-height: 28px; padding: 3px 12px; border: 0; border-radius: 0; background: none; cursor: pointer; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.pf-inline-segments > * + * { border-inline-start: 1px solid var(--line); }
+.pf-inline-segments > :is([data-checked], [aria-selected='true']) { background: var(--blue-bg); color: var(--blue); }
 .pf-inline-segments input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
-.pf-inline-segments label:has(input:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
+.pf-inline-segments > :is(label:has(input:focus-visible), button:focus-visible) { outline: 2px solid var(--blue); outline-offset: -2px; }
+/* A grey pill with the choice raised: a desktop's settings, and the tabs of a panel's head (`data-raised`). */
+.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) { gap: 0; padding: 2px; border: 0; border-radius: 7px; background: var(--hover); }
+.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > * { min-height: 26px; border: 0; border-radius: 5px; color: var(--muted); }
+.pf-inline-segments:is(.pf-settings:not([data-phone]) *, [data-raised]) > :is([data-checked], [aria-selected='true']) { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .13); }
 /* An InlineRadio given the class pf-settings-row reads as the rows around it: its label on the left, the segments at the
    right, a description under the label, a refusal under both. A floated legend is a grid item rather than the
    fieldset's caption. */

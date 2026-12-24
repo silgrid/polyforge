@@ -682,10 +682,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings:not([data-phone]) .pf-set-scroll { max-height: min(276px, 35dvh); overflow: auto; overscroll-behavior: contain; }
 .pf-settings:not([data-phone]) .pf-set-scroll[data-tall] { max-height: min(440px, 55dvh); }
 .pf-settings .pf-set-scroll:not(:last-child) { border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
-/* A desktop's choices and switches: a grey pill with the choice raised, a switch without a border. */
-.pf-settings:not([data-phone]) .pf-inline-segments { gap: 0; padding: 2px; border: 0; border-radius: 7px; background: var(--hover); }
-.pf-settings:not([data-phone]) .pf-inline-segments label { min-height: 26px; border: 0; border-radius: 5px; color: var(--muted); }
-.pf-settings:not([data-phone]) .pf-inline-segments label[data-checked] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .13); }
+/* A desktop's switches: without a border (its choices: ui kit/settings/inline.css). */
 .pf-settings:not([data-phone]) .pf-settings-switch { width: 36px; height: 21px; border-color: transparent; background: color-mix(in srgb, var(--muted) 60%, var(--surface)); color: #fff; }
 .pf-settings:not([data-phone]) .pf-settings-switch:checked { border-color: transparent; background: var(--blue); color: var(--surface); }
 

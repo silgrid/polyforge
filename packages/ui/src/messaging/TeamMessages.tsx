@@ -1,16 +1,18 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ComponentType, CSSProperties, FormEvent, ReactNode, Ref } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
 import { isCount, randomUuid } from '@polyforge/contract';
 import { dateMinute } from '../kit/format.ts';
 import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
-import type { DataScope } from '../kit/ScopePicker.tsx';
+import type { DataScope, Scope } from '../kit/ScopePicker.tsx';
+import { useClientState } from '../kit/client-state.ts';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
 import { usePoll } from '../kit/poll.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from '../kit/ui/index.ts';
 import { connectionLost, HostError, hostJson, outcomeUnknown } from '../kit/host-login.ts';
 import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
+import '../kit/settings/inline.css';
 import './team-messages.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 
@@ -40,11 +42,14 @@ type Thread = { messages: Message[]; unread: number; newestSeq?: number };
 type Row = { key: string; id?: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview; conversation?: Conversation };
 type Attempt = { phase: 'sending' } | { phase: 'rejected' | 'unknown' | 'reviewed'; error: string };
 type Params = Readonly<Record<string, string>>;
+type PanelIcon = ComponentType<{ name: 'close' | 'refresh' }>;
+/** The list column's width (px) and its bounds, the same on both tabs. */
+type ListWidth = { width: number; min: number; max: number };
 export type TeamQuoteInsertion = { receipt: symbol; inserted: boolean };
 type Props = {
   open: boolean;
   blocked?: string;
-  icon: ComponentType<{ name: 'close' | 'refresh' }>;
+  icon: PanelIcon;
   onClose: () => void;
   onUnread: (count: number) => void;
   quoteTarget?: string;
@@ -55,7 +60,7 @@ type Props = {
   /** The contact list width the owner chose; the workstation keeps it with the page's UI state. */
   contactsWidth?: number;
   onContactsWidth: (width: number) => void;
-  /** The workspace whose Cells the panel offers, by default the session's; see ScopePicker. */
+  /** The session's workspace: its first AIHub is read until the owner picks one; see useHub. */
   scope?: DataScope;
   /** The shell's workspace signal; see useScope. */
   workspaceRevision?: number;
@@ -65,6 +70,8 @@ type Props = {
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 const at = (path: string, params: Params) => `${path}?${new URLSearchParams(params)}`;
+
+const unreadText = (count: number) => count ? `${count} 条未读` : undefined;
 
 /**
  * A GET, or a write. A write the workstation marks `outcome: 'unknown'` (or that got no readable answer) may have taken
@@ -115,6 +122,8 @@ function timeLabel(value: string, short = false) {
   return date.toDateString() === new Date().toDateString() ? timeFormat.format(date) : short ? dayFormat.format(date) : dateMinute(date);
 }
 const newer = (a: Preview | undefined, b: Preview | undefined) => !a || (b && Date.parse(b.createdAt) > Date.parse(a.createdAt)) ? b : a;
+/** The start of a message being answered, on one line. */
+const excerpt = (text: string) => Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 80).join('');
 const goneText = (name: string) => `群「${name}」已被删除或你已不在群内，已从列表移除。`;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -124,17 +133,31 @@ function workItemPattern(projects: Project[]) {
   return new RegExp(`(?<![\\w#/-])(?:wi_[A-Za-z0-9]{1,64}${slugs ? `|(?:${slugs})#\\d+` : ''})(?![\\w-])`, 'g');
 }
 
-function Avatar({ name, tone }: { name: string; tone: number }) {
-  return <span className="team-messages-avatar" data-tone={tone % 3} aria-hidden="true">{Array.from(name.trim())[0]}</span>;
-}
-
 function Unread({ count }: { count: number }) {
-  return <span className="team-messages-unread" title={`${count} 条未读`} aria-hidden="true">{count > 99 ? '99+' : count}</span>;
+  return <span className="team-messages-unread" title={unreadText(count)} aria-hidden="true">{count > 99 ? '99+' : count}</span>;
 }
 
-function WorkItemLink({ id, open, inline = false }: { id: string; open: (id: string) => void; inline?: boolean }) {
+function WorkItemLink({ id, label = id, open, inline = false }: { id: string; label?: string; open: (id: string) => void; inline?: boolean }) {
   return <button type="button" className={inline ? 'team-messages-inline-ref' : 'shell-button team-messages-link team-messages-ref'}
-    title={`打开工单 ${id}`} onClick={() => open(id)}>{id}</button>;
+    title={label === id ? `打开工单 ${id}` : '打开工单'} onClick={() => open(id)}>{label}</button>;
+}
+
+/** One row of either tab's list: a name and a time, under them one line of text and the unread count. */
+function ListRow({ name, title, at, sub, unread = 0, pressed, onSelect, ref }: {
+  name: string; title?: string; at?: string; sub?: string; unread?: number; pressed: boolean; onSelect: () => void; ref?: Ref<HTMLButtonElement>;
+}) {
+  return <button ref={ref} type="button" className="shell-button team-messages-row" aria-label={name} title={title}
+    aria-description={unreadText(unread)} aria-pressed={pressed} onClick={onSelect}>
+    <strong title={name}>{name}</strong>
+    {at && <time dateTime={at} title={at}>{timeLabel(at, true)}</time>}
+    {sub && <small>{sub}</small>}
+    {unread > 0 && <Unread count={unread} />}
+  </button>;
+}
+
+function RefreshButton({ icon: Icon, label, disabled, onRefresh }: { icon: PanelIcon; label: string; disabled?: boolean; onRefresh: () => void }) {
+  return <button type="button" className="shell-button shell-icon-button" aria-label={label} title="刷新" disabled={disabled}
+    onClick={onRefresh}><Icon name="refresh" /></button>;
 }
 
 /**
@@ -199,37 +222,69 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
   </Dialog>;
 }
 
-/**
- * Team messages of one Cell: direct conversations and contacts, the Cell's projects with their members, and groups.
- * The panel picks the workspace and Cell; every request carries both. The picker opens the toolbar row, the inbox puts
- * its contact count and 刷新团队消息 after it (one row); the inbox remounts per Cell, the picker stays.
- */
-
-type LocalAgent = {
-  address: string; role: string; channel: string; member?: string; title?: string; workspace: string; harness: string;
-  model?: string; state: string;
-};
+/** `name` is the session's name as the session list shows it; `mailed`: the owner and it have written to each other. */
+type LocalAgent = { address: string; name: string; state: string; mailed: boolean };
 type LocalMail = {
   id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; replyTo?: string; source?: string; notice?: boolean;
   workItem?: string; step?: string; ref?: { wi?: string; step?: string }; dispatch?: { step?: string };
+  /** The work item's readable name. */
+  slug?: string;
+  /** Why the work item did not start; a reminder without one says it in `text`. */
+  reason?: string;
 };
 type LocalSend = { id: string; state: string; from: string; to: string };
 const localAgentId = (value: string) => value.startsWith('agent:') ? value.slice(6).split('@')[0]! :
   value.startsWith('session:') ? value.slice(8) : '';
-const localAgentTitle = (agent: LocalAgent) => agent.title || agent.member || agent.address.slice(6, 14);
 const localNotice = (message: LocalMail) => message.notice === true || message.source === 'system';
 const localOwner = 'user:owner@localhost';
-/** Who wrote a letter that no listed Agent sent: steps and ticket butlers are not in the Agent list. */
-function letterSender({ source, step, ref, dispatch, from }: LocalMail) {
-  const from8 = localAgentId(from).slice(0, 8);
+/** Who wrote a letter that no listed session sent: steps and ticket butlers are not in the session list. */
+function letterSender({ source, step, ref, dispatch }: LocalMail) {
   if (source === 'butler') return '票管家';
-  if (source === 'step') return `步骤 ${step ?? ref?.step ?? dispatch?.step ?? from8}`;
-  return from8 ? `会话 ${from8}` : from;
+  const name = step ?? ref?.step ?? dispatch?.step;
+  return source !== 'step' ? '其他会话' : name ? `步骤 ${name}` : '步骤';
 }
+const sendState: Record<string, string> = { pending: '等待送达', delivered: '已送达', failed: '没有送到' };
+const byTime = (a: LocalMail, b: LocalMail) => a.at.localeCompare(b.at);
 const letters = 'letters';
+const reminders = 'reminders';
+/** The reminders of one kind are one card, by the start of their IDs; what is no known kind goes to the last. */
+const reminderKinds = [
+  { prefix: 'ready-wait:', title: (count: number) => `${count} 张票提交后一直没开跑` },
+  { prefix: 'failure:', title: (count: number) => `${count} 条回复没有送到` },
+  { prefix: '', title: (count: number) => `${count} 条其他提醒` },
+];
+function reminderCards(notices: LocalMail[]) {
+  const kindOf = (id: string) => reminderKinds.find(kind => id.startsWith(kind.prefix))!;
+  return reminderKinds.flatMap(kind => {
+    const rows = notices.filter(notice => kindOf(notice.id) === kind).sort((a, b) => byTime(b, a));
+    return rows.length ? [{ kind: kind.prefix, title: kind.title(rows.length), at: rows[0]!.at, rows }] : [];
+  });
+}
+
+function ReminderCards({ cards, agents, onOpenWorkItem }: {
+  cards: ReturnType<typeof reminderCards>; agents: LocalAgent[]; onOpenWorkItem?: (id: string) => void;
+}) {
+  const names = new Map(agents.map(agent => [localAgentId(agent.address), agent.name]));
+  // Several letters to one session read as one line.
+  const undelivered = (rows: LocalMail[]) => {
+    const counts = new Map<string, number>();
+    for (const { from } of rows) {
+      const name = names.get(localAgentId(from));
+      const line = name ? `会话「${name}」没有收到` : '一个已经不在的会话';
+      counts.set(line, (counts.get(line) ?? 0) + 1);
+    }
+    return [...counts].map(([line, count]) => <li key={line}><span>{line}{count > 1 && `（${count} 条）`}</span></li>);
+  };
+  return cards.map(({ kind, title, at, rows }, index) => <details key={kind} className="team-messages-card" open={index === 0}>
+    <summary><strong>{title}</strong><time dateTime={at} title={at}>{timeLabel(at, true)}</time></summary>
+    <ul>{kind === 'failure:' ? undelivered(rows) : rows.map(({ id, ref, slug, reason, text }) => <li key={id}>
+      {ref?.wi && (onOpenWorkItem ? <WorkItemLink id={ref.wi} label={slug} open={onOpenWorkItem} inline /> : <b>{slug ?? ref.wi}</b>)}
+      <span>{reason ?? text}</span></li>)}</ul>
+  </details>);
+}
 
 type LocalRead = { agents: LocalAgent[]; self: string; mail: LocalMail[] };
-/** The local Agent list and the owner's local mail, read again every 15 s as the team inbox is, so its unread count shows on a closed panel too. */
+/** The local session list and the owner's local mail, read again every 15 s as the team inbox is, so its unread count shows on a closed panel too. */
 function useLocalMail(enabled: boolean) {
   const [data, setData] = useState<LocalRead>({ agents: [], self: localOwner, mail: [] });
   const [error, setError] = useState<string>();
@@ -258,29 +313,30 @@ function useLocalMail(enabled: boolean) {
   }, enabled ? 15_000 : undefined, [enabled, refresh], enabled);
   const listed = new Set(data.agents.map(agent => localAgentId(agent.address)));
   const outside = data.mail.filter(message => !localNotice(message) && message.from !== localOwner && !listed.has(localAgentId(message.from)));
-  return { ...data, letters: outside, unread: outside.filter(message => !message.read).length, error, loading,
+  const notices = data.mail.filter(localNotice);
+  return { ...data, letters: outside, notices, unread: [...outside, ...notices].filter(message => !message.read).length, error, loading,
     reload: () => setRefresh(value => value + 1),
     read: (ids: string[]) => setData(current => ({ ...current, mail: current.mail.map(message => ids.includes(message.id) ? { ...message, read: true } : message) })) };
 }
 
-function LocalMessages({ open, local, onOpenWorkItem }: { open: boolean; local: ReturnType<typeof useLocalMail>; onOpenWorkItem?: (id: string) => void }) {
-  const { agents, self, mail, loading } = local;
+/** 本机: the reminders, the letters of steps and ticket butlers, and the sessions that run or the owner has written with. */
+function LocalMessages({ open, local, listWidth, onOpenWorkItem }: {
+  open: boolean; local: ReturnType<typeof useLocalMail>; listWidth: number; onOpenWorkItem?: (id: string) => void;
+}) {
+  const { agents, self, mail, notices, loading } = local;
   const [sent, setSent] = useState<LocalMail[]>([]);
   const [selected, setSelected] = useState<string>();
+  const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
   const [replyTo, setReplyTo] = useState<LocalMail>();
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
 
+  // The letters or reminders are on screen: acknowledge them. One that fails stays unread and is tried again with the next read.
+  const shown = !open ? [] : selected === letters ? local.letters : selected === reminders ? notices : [];
+  const unseen = shown.filter(message => !message.read).map(message => message.id).join('\n');
   useEffect(() => {
-    if (selected !== undefined && selected !== letters && !agents.some(agent => agent.address === selected)) setSelected(undefined);
-  }, [agents, selected]);
-
-  // The letters are on screen: acknowledge them. One that fails stays unread and is tried again with the next read.
-  const reading = open && selected === letters;
-  const unseen = local.letters.filter(message => !message.read).map(message => message.id).join('\n');
-  useEffect(() => {
-    if (!reading || !unseen) return;
+    if (!unseen) return;
     const controller = new AbortController();
     const ids = unseen.split('\n');
     void Promise.allSettled(ids.map(id => hostJson('/api/inbox/ack', { method: 'POST', body: { id }, signal: controller.signal, timeoutMs: 30_000 })))
@@ -289,17 +345,37 @@ function LocalMessages({ open, local, onOpenWorkItem }: { open: boolean; local: 
         if (done.length && !controller.signal.aborted) local.read(done);
       });
     return () => controller.abort();
-  }, [reading, unseen, mail]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [unseen, mail]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const agent = agents.find(row => row.address === selected);
-  const active = agent ? { title: localAgentTitle(agent) }
-    : selected === letters ? { title: '其他来信' } : undefined;
-  const activeId = agent ? localAgentId(agent.address) : '';
-  const notices = mail.filter(localNotice);
-  const thread = agent ? [...mail.filter(m => !localNotice(m) && localAgentId(m.from) === activeId),
-    ...sent.filter(m => localAgentId(m.to) === activeId || m.to === agent.address)]
-    .sort((a, b) => a.at.localeCompare(b.at))
-    : active ? [...local.letters, ...sent.filter(m => local.letters.some(letter => letter.id === m.replyTo))].sort((a, b) => a.at.localeCompare(b.at)) : [];
+  const cards = reminderCards(notices);
+  const title = agent?.name ?? (selected === letters && local.letters.length ? '来信' : selected === reminders && cards.length ? '系统提醒' : undefined);
+  const mine = (message: LocalMail) => message.from === localOwner || message.from === self;
+  const talk = new Map<string, LocalMail[]>();
+  for (const message of [...mail.filter(row => !localNotice(row)), ...sent].sort(byTime)) {
+    const id = localAgentId(mine(message) ? message.to : message.from);
+    talk.set(id, [...talk.get(id) ?? [], message]);
+  }
+  const talkWith = (row: LocalAgent) => talk.get(localAgentId(row.address)) ?? [];
+  const thread = agent ? talkWith(agent)
+    : [...local.letters, ...sent.filter(message => local.letters.some(letter => letter.id === message.replyTo))].sort(byTime);
+  const term = query.trim().toLowerCase();
+  const running = (row: LocalAgent) => row.state === 'running';
+  const sessions = agents.filter(row => term ? row.name.toLowerCase().includes(term)
+    : running(row) || row.mailed || row === agent || talkWith(row).length > 0)
+    .sort((a, b) => Number(running(b)) - Number(running(a)) || (talkWith(b).at(-1)?.at ?? '').localeCompare(talkWith(a).at(-1)?.at ?? ''));
+  const sessionLine = (row: LocalAgent) => {
+    const last = talkWith(row).at(-1);
+    return running(row) ? '运行中' : last ? `${mine(last) ? '你：' : ''}${last.text}` : row.mailed ? '有过来往' : '还没有消息';
+  };
+  const newest = (rows: LocalMail[]) => [...rows].sort(byTime).at(-1)?.at;
+  const unreadOf = (rows: LocalMail[]) => rows.filter(message => !message.read).length;
+  const select = (key: string) => {
+    if (key === selected) return;
+    setSelected(key);
+    setReplyTo(undefined);
+    setError(undefined);
+  };
 
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -323,125 +399,156 @@ function LocalMessages({ open, local, onOpenWorkItem }: { open: boolean; local: 
     }
   }
 
-  return <div className="team-messages-local">
-    <div className="team-messages-local-toolbar">
-      <span className="team-messages-count">本机 {self}</span>
-      <button type="button" className="shell-button team-messages-link team-messages-refresh" disabled={loading}
-        aria-label="刷新本机消息" onClick={() => { setError(undefined); local.reload(); }}>刷新</button>
-    </div>
-    {(error ?? local.error) && <p className="team-messages-note" role="alert">{error ?? local.error}</p>}
-    {notices.length > 0 && <section className="team-messages-local-notices" aria-label="本机系统提示">
-      <ul>{notices.map(message => <li key={message.id} className="team-messages-note" role="status">
-        <p>{message.text}</p><small title={message.id}>{message.id} · {timeLabel(message.at)}</small></li>)}</ul>
-    </section>}
-    {loading && !agents.length ? <p className="team-messages-note" role="status">正在读取本机 Agent…</p>
-      : <div className="team-messages-columns" style={{ '--team-contacts-width': '220px' } as CSSProperties}>
+  const peer = agent ? agent.name : replyTo && letterSender(replyTo);
+  return <>
+    {local.error && <p className="team-messages-note" role="alert">{local.error}</p>}
+    {loading && !agents.length ? <p className="team-messages-note" role="status">正在读取本机消息…</p>
+      : <div className="team-messages-columns" style={{ '--team-contacts-width': `${listWidth}px` } as CSSProperties}>
         <section className="team-messages-conversation" aria-label="本机消息">
-          {active ? <>
-            <div className="team-messages-thread-head">
-              <Avatar name={active.title} tone={0} /><h3>{active.title}</h3>
-              {agent && <small title={agent.address}>{agent.address}</small>}
-            </div>
+          {title === undefined ? <p className="team-messages-placeholder">从右侧选一个</p> : <>
+            <div className="team-messages-thread-head"><h3 title={title}>{title}</h3></div>
             <div className="team-messages-stream">
-              {thread.length > 0 && <ol aria-label="本机消息记录">{thread.map(message => {
-                const mine = message.from === localOwner || message.from === self;
-                const wi = agent || mine ? undefined : message.workItem ?? message.ref?.wi;
-                return <li key={message.id} className="team-messages-bubble" data-mine={mine} data-state={message.status}>
-                  <div className="team-messages-meta"><strong>{mine ? '你' : agent ? active.title : letterSender(message)}</strong>
-                    <time dateTime={message.at} title={message.at}>{timeLabel(message.at)}</time>
-                    {!mine && agent && <span className="team-messages-human-mail">人类来信</span>}
-                    {wi && (onOpenWorkItem ? <WorkItemLink id={wi} open={onOpenWorkItem} /> : <small>{wi}</small>)}
-                    <small className="team-messages-local-id" title={`${message.from} · ${message.id}`}>{message.id}</small></div>
-                  <p>{message.text}</p>
-                  <div className="team-messages-actions">
-                    {mine && <small className="team-messages-status">{message.status ?? 'pending'}</small>}
-                    {!mine && <button type="button" className="shell-button team-messages-link"
-                      onClick={() => setReplyTo(message)}>回信</button>}
-                  </div>
-                </li>;
-              })}</ol>}
-              {!thread.length && <p className="team-messages-note">暂无本机消息</p>}
+              {selected === reminders ? <ReminderCards cards={cards} agents={agents} onOpenWorkItem={onOpenWorkItem} />
+                : thread.length ? <ol aria-label="本机消息记录">{thread.map(message => {
+                  const own = mine(message);
+                  const wi = agent || own ? undefined : message.workItem ?? message.ref?.wi;
+                  return <li key={message.id} className="team-messages-bubble" data-mine={own} data-state={message.status}>
+                    <div className="team-messages-meta"><strong>{own ? '你' : agent ? agent.name : letterSender(message)}</strong>
+                      {wi && onOpenWorkItem && <WorkItemLink id={wi} label={message.slug ?? '工单'} open={onOpenWorkItem} />}
+                      <time dateTime={message.at} title={message.at}>{timeLabel(message.at)}</time></div>
+                    <p>{message.text}</p>
+                    <div className="team-messages-actions">{own
+                      ? <small className="team-messages-status">{sendState[message.status ?? 'pending'] ?? sendState.pending}</small>
+                      : <button type="button" className="shell-button team-messages-link" onClick={() => setReplyTo(message)}>回信</button>}
+                    </div>
+                  </li>;
+                })}</ol> : <p className="team-messages-note">暂无消息</p>}
             </div>
-            {(agent || replyTo) && <form className="team-messages-reply" onSubmit={event => void send(event)}>
-              {replyTo && <p className="team-messages-note" role="status">回复来信 {replyTo.id}
-                <button type="button" className="shell-button team-messages-link" onClick={() => setReplyTo(undefined)}>取消</button></p>}
-              <textarea rows={2} aria-label={`给 ${agent ? active.title : letterSender(replyTo!)} 的本机消息`} placeholder="写一条本机消息…"
+            {peer !== undefined && selected !== reminders && <form className="team-messages-reply" onSubmit={event => void send(event)}>
+              {replyTo && <p className="team-messages-note team-messages-quote-preview" role="status">
+                回复 {peer}：{excerpt(replyTo.text)}
+                <button type="button" className="shell-button team-messages-link" onClick={() => setReplyTo(undefined)}>取消回复</button></p>}
+              {error && <p className="team-messages-feedback" role="alert">{error}</p>}
+              <textarea rows={2} aria-label={`给 ${peer} 的本机消息`} placeholder="写一条消息…"
                 value={draft} onChange={event => setDraft(event.target.value)} />
               <Button kind="primary" type="submit" disabled={!draft.trim() || sending}>{sending ? '发送中…' : '发送'}</Button>
             </form>}
-          </> : <p className="team-messages-placeholder">{local.letters.length ? '从右侧选择来信或本机 Agent' : agents.length ? '从右侧选择本机 Agent' : '暂无本机 Agent'}</p>}
+          </>}
         </section>
-        <section className="team-messages-contacts" aria-label="本机 Agent">
-          <div className="team-messages-contacts-head"><h3>本机 Agent</h3></div>
+        <section className="team-messages-contacts" aria-label="本机列表">
           <div className="team-messages-contact-list">
-            {local.letters.length > 0 && <section className="team-messages-list" aria-label="来信"><h3>来信</h3>
-              <button type="button" className="shell-button team-messages-row" aria-label="其他来信" aria-pressed={selected === letters}
-                aria-description={local.unread ? `${local.unread} 条未读` : undefined}
-                onClick={() => { setSelected(letters); setReplyTo(undefined); }}>
-                <Avatar name="信" tone={1} />
-                <span className="team-messages-row-text">
-                  <span className="team-messages-row-head"><strong>其他来信</strong></span><small>步骤、票管家等</small>
-                </span>
-                {local.unread > 0 && <Unread count={local.unread} />}
-              </button>
-            </section>}
-            {agents.length > 0 ? <section className="team-messages-list" aria-label="本机实例"><h3>实例</h3>
-              {agents.map((agent, index) => {
-                const title = localAgentTitle(agent);
-                return <button key={agent.address} type="button" className="shell-button team-messages-row"
-                  aria-label={`${title} ${agent.address}`} aria-pressed={selected === agent.address}
-                  onClick={() => { setSelected(agent.address); setReplyTo(undefined); }}>
-                  <Avatar name={title} tone={index} />
-                  <span className="team-messages-row-text">
-                    <span className="team-messages-row-head"><strong>{title}</strong><time>{agent.state}</time></span>
-                    <small>{agent.address} · {agent.role}</small>
-                  </span>
-                </button>;
-              })}
-            </section> : <p className="team-messages-note">暂无本机 Agent</p>}
+            {(cards.length > 0 || local.letters.length > 0) && <div className="team-messages-list">
+              {cards.length > 0 && <ListRow name="系统提醒" at={newest(notices)} sub={cards.map(card => card.title).join('，')}
+                unread={unreadOf(notices)} pressed={selected === reminders} onSelect={() => select(reminders)} />}
+              {local.letters.length > 0 && <ListRow name="来信" at={newest(local.letters)} sub="步骤、票管家发来的"
+                unread={unreadOf(local.letters)} pressed={selected === letters} onSelect={() => select(letters)} />}
+            </div>}
+            <section className="team-messages-list" aria-label="会话"><h3>会话</h3>
+              <input type="search" className="team-messages-search" aria-label="找其他会话" placeholder="找其他会话" value={query}
+                onChange={event => setQuery(event.target.value)} />
+              {sessions.map(row => <ListRow key={row.address} name={row.name} title={row.address} at={talkWith(row).at(-1)?.at}
+                sub={sessionLine(row)} pressed={row === agent} onSelect={() => select(row.address)} />)}
+              {!sessions.length && <p className="team-messages-note">{term ? '没有找到' : '暂无会话'}</p>}
+            </section>
           </div>
         </section>
       </div>}
-  </div>;
+  </>;
 }
 
+/**
+ * The AIHub 团队 reads: every workspace's AIHubs, each once. Until the owner picks one it is the first of the session's
+ * workspace, then of the one last picked in a data view (as useScope chooses a workspace), then the first there is.
+ */
+function useHub(session: DataScope | undefined, enabled: boolean, revision?: number): Scope {
+  const range = useScope(undefined, 'cell', enabled, revision);
+  const [{ dataWorkspace }, clientStore] = useClientState();
+  const [stateKnown, setStateKnown] = useState(false);
+  const [picked, setPicked] = useState<string>();
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    void clientStore.load().finally(() => { if (current) setStateKnown(true); });
+    return () => { current = false; };
+  }, [enabled, clientStore]);
+  const at = (path?: string) => range.workspaces.find(row => row.path === path);
+  const home = (at(session?.workspace) ?? at(dataWorkspace))?.bindings.find(binding => binding.projects.length)?.profile;
+  const option = range.options.find(row => row.key === picked) ?? range.options.find(row => row.profile === home) ?? range.option;
+  const profile = option?.profile;
+  // Renewed with every index read, as useScope's own.
+  const params = useMemo(() => ({ ...profile && { profile } }), [range.params, profile]); // eslint-disable-line react-hooks/exhaustive-deps
+  const waits = range.status.kind === 'ready' && !home && !stateKnown;
+  return { ...range, ...waits && { status: { kind: 'loading' } }, option, params: params as Scope['params'], selectOption: setPicked };
+}
+
+/**
+ * The messages panel: 团队 (one AIHub's conversations, contacts, projects and groups) and 本机 (this host's sessions). The
+ * head is one row: the tabs with their unread counts, 团队's AIHub, 刷新 and ×. Both tabs stay mounted, so each keeps
+ * its draft, its open conversation and its unread count while the other shows; the team inbox remounts per AIHub.
+ */
 export function TeamMessages({ scope, workspaceRevision, local = true, ...props }: Props) {
-  const { open, blocked, icon: Icon, onClose, onUnread } = props;
-  const range = useScope(scope, 'cell', !blocked, workspaceRevision);
+  const { open, blocked, icon: Icon, onClose, onUnread, contactsWidth } = props;
+  const range = useHub(scope, !blocked, workspaceRevision);
   const { status } = range;
   const ready = !blocked && status.kind === 'ready';
-  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
+  const [refreshSlot, setRefreshSlot] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<'team' | 'local'>('team');
   const [teamUnread, setTeamUnread] = useState(0);
   const localMail = useLocalMail(local && !blocked);
-  useEffect(() => { if (!ready && tab === 'team') setTeamUnread(0); }, [ready, tab]);
+  useEffect(() => { if (!ready) setTeamUnread(0); }, [ready]);
   const unread = blocked ? 0 : teamUnread + localMail.unread;
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
-  return <aside className="shell-sidepanel team-messages" aria-label="团队消息" hidden={!open}>
-    <header><h2>团队消息</h2><button type="button" className="shell-button shell-icon-button" aria-label="关闭团队消息栏"
-      title="关闭团队消息栏" onClick={onClose}><Icon name="close" /></button></header>
-    {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
-      <div className="team-messages-tabs" role="tablist" aria-label="消息类型">
-        <button type="button" role="tab" aria-selected={tab === 'team'} onClick={() => setTab('team')}>团队</button>
-        {local && <button type="button" role="tab" aria-selected={tab === 'local'}
-          aria-description={localMail.unread ? `${localMail.unread} 条未读` : undefined} onClick={() => setTab('local')}>
-          本机{localMail.unread > 0 && <Unread count={localMail.unread} />}</button>}
+
+  const panel = useRef<HTMLElement>(null);
+  const [room, setRoom] = useState(388);
+  useLayoutEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) setRoom(entry.contentRect.width);
+    });
+    observer.observe(panel.current!);
+    return () => observer.disconnect();
+  }, []);
+  const min = Math.min(106, Math.floor(room * .4));
+  const max = Math.max(min, Math.min(360, Math.max(Math.floor(room * .4), room - 180)));
+  const clampWidth = (width: number) => Math.max(min, Math.min(max, Math.round(width)));
+  // Default share as the design (team-messages-preview.js teamMessagesContactsSizing: 36%, 106–210px).
+  const list = { min, max, width: clampWidth(contactsWidth ?? Math.min(210, Math.max(106, room * .36))) };
+
+  const tabs: { key: typeof tab; label: string; count: number }[] = [{ key: 'team', label: '团队', count: blocked ? 0 : teamUnread },
+    ...local ? [{ key: 'local' as const, label: '本机', count: blocked ? 0 : localMail.unread }] : []];
+  return <aside ref={panel} className="shell-sidepanel team-messages" aria-label="团队消息" hidden={!open}>
+    <header>
+      <div className="pf-inline-segments team-messages-tabs" data-raised role="tablist" aria-label="消息类型">
+        {tabs.map(({ key, label, count }) => <button key={key} type="button" role="tab" aria-selected={tab === key}
+          aria-description={unreadText(count)} onClick={() => setTab(key)}>{label}{count > 0 && <Unread count={count} />}</button>)}
       </div>
-      {tab === 'local' && local ? <LocalMessages open={open} local={localMail} onOpenWorkItem={props.onOpenWorkItem} /> : <>
-        <div ref={setToolbar} className="team-messages-toolbar"><ScopePicker scope={range} className="team-messages-scope" /></div>
-        {/* One inbox per Cell: another workspace of the same Cell (or a refreshed scope) keeps drafts and the open conversation. */}
-        {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} toolbar={toolbar} {...props} onUnread={setTeamUnread} />
+      {ready && tab === 'team' && <ScopePicker scope={range} className="team-messages-scope" />}
+      <div ref={setRefreshSlot} className="team-messages-refresh">
+        {blocked ? null : tab === 'local' ? <RefreshButton icon={Icon} label="刷新本机消息" disabled={localMail.loading} onRefresh={localMail.reload} />
+          : !ready && <RefreshButton icon={Icon} label="刷新团队消息" disabled={status.kind === 'loading'} onRefresh={range.retry} />}
+      </div>
+      <button type="button" className="shell-button shell-icon-button" aria-label="关闭团队消息栏"
+        title="关闭团队消息栏" onClick={onClose}><Icon name="close" /></button>
+    </header>
+    {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
+      <div className="team-messages-body" hidden={tab !== 'team'}>
+        {/* One inbox per AIHub: a refreshed scope keeps drafts and the open conversation. */}
+        {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} refreshSlot={refreshSlot} {...props} list={list}
+          open={open && tab === 'team'} onUnread={setTeamUnread} onContactsWidth={width => props.onContactsWidth(clampWidth(width))} />
           : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
             : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
               <button type="button" className="shell-button team-messages-link" onClick={range.retry}>重试</button></div>
               : <p className="team-messages-note" role="status">{status.message}</p>}
-      </>}
+      </div>
+      {local && <div className="team-messages-body" hidden={tab !== 'local'}>
+        <LocalMessages open={open && tab === 'local'} local={localMail} listWidth={list.width} onOpenWorkItem={props.onOpenWorkItem} />
+      </div>}
     </>}
   </aside>;
 }
 
-function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, insertion, onQuote, onOpenWorkItem,
-  contactsWidth, onContactsWidth }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision'> & { params: Params; toolbar: HTMLElement | null }) {
+function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, insertion, onQuote, onOpenWorkItem, list: { width, min, max },
+  onContactsWidth }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision' | 'contactsWidth'> & { params: Params; refreshSlot: HTMLElement | null; list: ListWidth }) {
   const [listing, setListing] = useState<Listing>();
   // A contact keeps its draft/attempt key when the workstation first assigns it a conversation ID.
   const [bindings, setBindings] = useState(() => new Map<string, string>());
@@ -455,7 +562,6 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   const [detailResult, setDetailResult] = useState<{ id: string; token: typeof refresh; error?: string }>();
   const [receipt, setReceipt] = useState<{ row: string; id: symbol }>();
   const [collapsed, setCollapsed] = useState(false);
-  const [room, setRoom] = useState(388);
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
@@ -464,7 +570,6 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   const removalShown = useRef(removal);
   removalShown.current = removal;
   const closed = useClosed();
-  const columns = useRef<HTMLDivElement>(null);
   const stream = useRef<HTMLDivElement>(null);
   const backButton = useRef<HTMLButtonElement>(null);
   const focusAfterSelection = useRef<{ row?: string }>(undefined);
@@ -505,11 +610,6 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   const oversized = utf8.encode(draft).byteLength > textLimitBytes;
   const canSend = Boolean(active && (active.kind === 'group' ? id : active.peer) && !refreshing && (!id || (detail && !detail.error))
     && !sending && attempt?.phase !== 'unknown' && !oversized && draft.trim());
-  const min = Math.min(106, Math.floor(room * .4));
-  const max = Math.max(min, Math.min(360, Math.max(Math.floor(room * .4), room - 180)));
-  const clampWidth = (width: number) => Math.max(min, Math.min(max, Math.round(width)));
-  // Default share as the design (team-messages-preview.js teamMessagesContactsSizing: 36%, 106–210px).
-  const width = clampWidth(contactsWidth ?? Math.min(210, Math.max(106, room * .36)));
   const owner = listing?.owner;
   const removable = active?.kind === 'group' && owner !== undefined && active.conversation?.createdBy === owner;
 
@@ -610,14 +710,6 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
 
   useEffect(() => () => sendRequest.current?.abort(), []);
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
-  useLayoutEffect(() => {
-    if (!columns.current) return;
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry.contentRect.width > 0) setRoom(entry.contentRect.width);
-    });
-    observer.observe(columns.current);
-    return () => observer.disconnect();
-  }, [Boolean(available)]);
   useLayoutEffect(() => {
     if (stream.current) stream.current.scrollTop = stream.current.scrollHeight;
   }, [id, history, sent]);
@@ -731,26 +823,18 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
     setSelected(row.key);
   }
 
-  function renderRows(group: Row[], startingTone = 0) {
-    return group.map((row, i) => {
+  function renderRows(group: Row[]) {
+    return group.map(row => {
       const history = row.id === undefined ? [] : histories.get(row.id) ?? [];
       const pending = row.id === undefined ? [] : confirmed.get(row.id) ?? [];
       const last = pending.at(-1) ?? newer(history.at(-1), row.last);
-      return <button key={row.key} type="button" className="shell-button team-messages-row" aria-label={row.name}
-        aria-description={row.unread ? `${row.unread} 条未读` : undefined} aria-pressed={row.key === key}
+      return <ListRow key={row.key} name={row.name} at={last?.createdAt} unread={row.unread} pressed={row.key === key} onSelect={() => select(row)}
+        sub={last ? `${last.mine ? '你：' : ''}${last.text}`
+          : row.kind === 'group' ? `${row.conversation?.members?.length ?? 0} 人` : row.id ? '查看会话' : '尚未开始会话'}
         ref={element => {
           if (element) contactButtons.current.set(row.key, element);
           else contactButtons.current.delete(row.key);
-        }} onClick={() => select(row)}>
-        <Avatar name={row.name} tone={i + startingTone} />
-        <span className="team-messages-row-text">
-          <span className="team-messages-row-head"><strong>{row.name}</strong>
-            {last && <time dateTime={last.createdAt} title={last.createdAt}>{timeLabel(last.createdAt, true)}</time>}</span>
-          <small>{last ? `${last.mine ? '你：' : ''}${last.text}`
-            : row.kind === 'group' ? `${row.conversation?.members?.length ?? 0} 人` : row.id ? '查看会话' : '尚未开始会话'}</small>
-        </span>
-        {row.unread > 0 && <Unread count={row.unread} />}
-      </button>;
+        }} />;
     });
   }
 
@@ -763,10 +847,8 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
         return <details key={project.name} className="team-messages-project">
           <summary><span className="team-messages-project-name" title={project.name}>{project.name}</span>
             <span>{members.length} 人</span></summary>
-          {members.length ? members.map(row => <button key={row.key} type="button" className="shell-button team-messages-row"
-            aria-label={row.name} aria-pressed={row.key === key} onClick={() => select(row)}>
-            <Avatar name={row.name} tone={direct.indexOf(row)} /><span className="team-messages-row-text"><strong>{row.name}</strong></span>
-          </button>) : <p className="team-messages-note">暂无联系人</p>}
+          {members.length ? members.map(row => <ListRow key={row.key} name={row.name} pressed={row.key === key} onSelect={() => select(row)} />)
+            : <p className="team-messages-note">暂无联系人</p>}
         </details>;
       })}
       {listing?.projectsUnavailable && <p className="team-messages-note" role="status">{listing.projectsUnavailable}</p>}
@@ -789,11 +871,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
   const groups = rows.filter(row => row.kind === 'group');
   const removing = removal && removal.id === id ? removal : undefined;
   return <>
-    {toolbar && createPortal(<>
-      <span className="team-messages-count">{available ? `${contacts.length} 位联系人` : ''}</span>
-      <button type="button" className="shell-button team-messages-link team-messages-refresh" disabled={refreshing || sending} onClick={reload}
-        aria-label="刷新团队消息"><Icon name="refresh" />刷新</button>
-    </>, toolbar)}
+    {open && refreshSlot && createPortal(<RefreshButton icon={icon} label="刷新团队消息" disabled={refreshing || sending} onRefresh={reload} />, refreshSlot)}
     {creating && listing && <CreateGroup params={params} contacts={contacts} onClose={unknown => {
       setCreating(false);
       if (unknown) reload();
@@ -811,7 +889,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
       : !listing ? <p className="team-messages-note" role="status">正在读取团队消息…</p>
       : listing.unavailable !== undefined ? <p className="team-messages-note" role="status">
         {listing.unavailable || '无法读取团队消息。'}</p>
-      : <div ref={columns} className="team-messages-columns" data-collapsed={collapsed}
+      : <div className="team-messages-columns" data-collapsed={collapsed}
         style={{ '--team-contacts-width': `${width}px` } as CSSProperties}>
         <section className="team-messages-conversation" aria-label="消息对话">
           {active ? <>
@@ -824,7 +902,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
                 setRemoval(undefined);
                 setReplying(undefined);
               }}>← 消息列表</button>
-              <Avatar name={active.name} tone={active.kind === 'direct' ? direct.indexOf(active) : 2} /><h3>{active.name}</h3>
+              <h3 title={active.name}>{active.name}</h3>
               {active.kind === 'group' && <small>{active.conversation?.members?.length ?? 0} 人</small>}
               {removable && !removing && <button type="button" className="shell-button team-messages-link team-messages-danger"
                 onClick={() => setRemoval({ id: active.id!, phase: 'confirm' })}>删群</button>}
@@ -858,7 +936,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
             {quoted && <p className="team-messages-note" role="status">{quoted.inserted
               ? '已填入当前会话草稿。' : '会话草稿空间不足，未添加引用。'}</p>}
             {replying && active.kind === 'direct' && <p className="team-messages-note team-messages-quote-preview" role="status">
-              回复 {senderName(replying, active)}：{Array.from(replying.text.replace(/\s+/g, ' ').trim()).slice(0, 80).join('')}
+              回复 {senderName(replying, active)}：{excerpt(replying.text)}
               <button type="button" className="shell-button team-messages-link" onClick={() => setReplying(undefined)}>取消回复</button></p>}
             <form className="team-messages-reply" onSubmit={event => void send(event)}>
               {attempt && attempt.phase !== 'sending' && <div className="team-messages-feedback">
@@ -882,7 +960,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
           </>}
         </section>
         {!collapsed && <SidebarResize side="right" className="team-messages-divider" label="调整联系人列表宽度" width={width} min={min}
-          max={max} onResize={value => onContactsWidth(clampWidth(value))} />}
+          max={max} onResize={onContactsWidth} />}
         <section className="team-messages-contacts" aria-label="联系人分组">
           <div className="team-messages-contacts-head"><h3>联系人</h3>
             <button type="button" className="shell-button team-messages-link" aria-expanded={!collapsed} aria-controls={contactListId}
@@ -897,7 +975,7 @@ function TeamInbox({ params, toolbar, open, icon: Icon, onUnread, quoteTarget, i
               <div className="team-messages-list-head"><h3>群聊</h3>
                 <button type="button" className="shell-button team-messages-link"
                   onClick={() => { setNotice(undefined); setCreating(true); }}>建群</button></div>
-              {renderRows(groups, 2)}
+              {renderRows(groups)}
               {!groups.length && <p className="team-messages-note">暂无群聊</p>}
             </section>
           </div>
