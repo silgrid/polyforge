@@ -1,6 +1,5 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-tools.css, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/browser/page-stream.ts
 import { expect, test } from '@playwright/test';
-import { agentEvent } from '@polyforge/contract';
 
 type Frame = { type: string } & Record<string, unknown>;
 declare global {
@@ -51,21 +50,6 @@ function fakePageStream() {
 
 const execution = (phase: 'start' | 'update' | 'end', id: string, name: string, fields: Record<string, unknown> = {}): Frame => ({
   type: `tool_execution_${phase}`, toolCallId: id, toolName: name, ...fields,
-});
-
-test('Pi tool frames project bounded plain text and require an explicit outcome', () => {
-  expect(agentEvent(execution('start', '', 'read'), 'seed-pi')).toBeUndefined();
-  expect(agentEvent(execution('start', 'a', 'read\n'), 'seed-pi')).toBeUndefined();
-  expect(agentEvent(execution('end', 'a', 'read', { isError: 'false' }), 'seed-pi')).toEqual({
-    type: 'tool', phase: 'end', toolCallId: 'a', toolName: 'read', output: undefined, isError: undefined,
-  });
-  const partialResult = { content: [{ type: 'text', text: 'hello' }, { type: 'image', data: 'base64' }, { type: 'unknown' }], details: ['unused'] };
-  expect(agentEvent(execution('update', 'a', 'read', { partialResult }), 'seed-pi')).toEqual({
-    type: 'tool', phase: 'update', toolCallId: 'a', toolName: 'read', output: 'hello\n[图片]',
-  });
-  expect(agentEvent(execution('end', 'a', 'read', { result: content('x'.repeat(24_000)), isError: false }), 'seed-pi')).toMatchObject({
-    phase: 'end', isError: false, output: 'x'.repeat(16_000) + '\n…（输出已截断）',
-  });
 });
 
 test('the transcript reconciles tool snapshots and outcomes across reconnects and turns', async ({ page, request }) => {

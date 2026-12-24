@@ -117,6 +117,19 @@ test('tool, sub-agent, queue and usage events project their documented fields', 
   });
 });
 
+test('a tool frame projects bounded plain text and requires an explicit outcome', () => {
+  const frame = (phase: 'start' | 'update' | 'end', id: string, name: string, fields: Record<string, unknown> = {}) =>
+    agentEvent({ type: `tool_execution_${phase}`, toolCallId: id, toolName: name, ...fields }, 's');
+  assert.equal(frame('start', '', 'read'), undefined);
+  assert.equal(frame('start', 'a', 'read\n'), undefined);
+  assert.deepEqual(frame('end', 'a', 'read', { isError: 'false' }),
+    { type: 'tool', phase: 'end', toolCallId: 'a', toolName: 'read', output: undefined, isError: undefined });
+  const partialResult = { content: [{ type: 'text', text: 'hello' }, { type: 'image', data: 'base64' }, { type: 'unknown' }], details: ['unused'] };
+  assert.deepEqual(frame('update', 'a', 'read', { partialResult }), { type: 'tool', phase: 'update', toolCallId: 'a', toolName: 'read', output: 'hello\n[图片]' });
+  assert.deepEqual(frame('end', 'a', 'read', { result: { content: [{ type: 'text', text: 'x'.repeat(24_000) }] }, isError: false }),
+    { type: 'tool', phase: 'end', toolCallId: 'a', toolName: 'read', isError: false, output: `${'x'.repeat(16_000)}\n…（输出已截断）` });
+});
+
 test('transport binds authentication, disables redirects and rejects an incomplete request', async () => {
   const calls: { path: string; init: RequestInit }[] = [];
   const fetchImpl: typeof fetch = async (input, init = {}) => {
