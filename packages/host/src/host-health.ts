@@ -9,7 +9,7 @@ import { nativeLinuxHealth } from './native-health.ts';
 import type { NativeLinuxHealthOptions, NativeServices, NativeTailscaleOptions } from './native-health.ts';
 import type { TailscaleHealth } from './tailscale-node.ts';
 import { nativeTailscaleHealth } from './native-health.ts';
-import { messageOf } from '@polyforge/kernel';
+import { messageOf, runFile } from '@polyforge/kernel';
 import { networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 
 // Run doctor's synchronous filesystem walks off the page server. Native checks do not run prunes.
@@ -39,6 +39,8 @@ export type HealthRunView = {
   certExpiry?: number;
   /** The station process's umask, four octal digits ("0022"). */
   umask?: string;
+  /** A Mac without the Xcode command line tools, where /usr/bin/git is a stub that fails; absent otherwise. */
+  xcodeToolsMissing?: true;
   /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
   harnessNode?: unknown;
   /** The bundled skills this station did not link (session-skills.ts SkillProblem); absent when every link is in place. */
@@ -79,6 +81,8 @@ export type HostHealthOptions = {
   resources?: () => Promise<HostResources>;
   resourceRoots?: { cgroup: string; proc: string };
   umask?: () => string | undefined;
+  /** Asks a Mac where its command line tools are: the exit code, null when it did not run. */
+  xcodeSelect?: () => Promise<number | null>;
   /** The harnesses' Node (station.ts: harnesses.nodeView). */
   harnessNode?: () => Promise<unknown>;
   /** What the start's skill links left out (station.ts: skillProblems). */
@@ -90,6 +94,9 @@ export type HostHealthOptions = {
 export function processUmask(): string | undefined {
   try { return /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]; } catch { return undefined; }
 }
+
+/** `xcode-select -p`: it exits 2 when no command line tools are installed. */
+const askXcodeSelect = async () => (await runFile('/usr/bin/xcode-select', ['-p'], { timeoutMs: 10_000, env: {} })).code;
 
 /** The disk holding `path` among a resources read's disks (its mount point or another one of the same device, the longest). */
 export function diskHolding(disks: HostResources['disks'], path: string): HealthDisk | undefined {
@@ -105,7 +112,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
   return { path: best.mount, totalBytes, usedBytes, availableBytes };
 }
 
-export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, certExpiry, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, skills, timeouts: overrides = {} }: HostHealthOptions) {
+export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, certExpiry, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, xcodeSelect = askXcodeSelect, harnessNode, skills, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const pidFile = join(state, pidFileName);
   const closing = new AbortController();
@@ -123,7 +130,8 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
       ...(current.native ? { native: true } : {}), ...(current.services ? { services: current.services } : {}),
       ...(current.tailscale ? { tailscale: current.tailscale } : {}), ...(current.installDisk ? { installDisk: current.installDisk } : {}),
       ...(current.certExpiry !== undefined ? { certExpiry: current.certExpiry } : {}),
-      ...(current.umask ? { umask: current.umask } : {}), ...(current.harnessNode ? { harnessNode: current.harnessNode } : {}),
+      ...(current.umask ? { umask: current.umask } : {}), ...(current.xcodeToolsMissing ? { xcodeToolsMissing: true } : {}),
+      ...(current.harnessNode ? { harnessNode: current.harnessNode } : {}),
       ...(current.skills ? { skills: current.skills } : {}),
       ...(current.error ? { error: current.error } : {}), ...(current.detail ? { detail: current.detail } : {}) };
   }
@@ -203,8 +211,13 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
       const found = await skills?.();
       if (!signal.aborted && found?.length) current.skills = found;
     })();
+    const tools = (async () => {
+      if (process.platform !== 'darwin') return;
+      const code = await xcodeSelect();
+      if (!signal.aborted && code) current.xcodeToolsMissing = true;
+    })();
     // All end before the check does: a doctor that fails still leaves the origins' answers.
-    current.done = Promise.allSettled([doctor(current, signal), probes, disk, node, native, tailscale, links]).then(([checked, probed, , , nativeResult, nodeResult]) => {
+    current.done = Promise.allSettled([doctor(current, signal), probes, disk, node, native, tailscale, links, tools]).then(([checked, probed, , , nativeResult, nodeResult]) => {
       if (signal.aborted) {
         current.state = 'cancelled';
         return;

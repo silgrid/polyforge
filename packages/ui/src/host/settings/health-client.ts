@@ -34,6 +34,8 @@ export type HealthRun = {
   certExpiry?: number;
   /** The host's umask, four octal digits (host-health.ts). */
   umask?: string;
+  /** A Mac without the Xcode command line tools (host-health.ts); absent otherwise. */
+  xcodeToolsMissing?: true;
   harnessNode?: HarnessNodeHealth;
   skills?: SkillProblem[];
   error?: string; detail?: string;
