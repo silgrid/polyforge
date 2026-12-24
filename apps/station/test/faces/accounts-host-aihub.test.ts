@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createHostAihub, defaultHubFacts, defaultHubIdentity, isBuiltinServer, readBuiltinRecord, type DefaultHub } from '@polyforge/hub/host';
+import { createHostAihub, defaultHubFacts, defaultHubIdentity, isBuiltinServer, type DefaultHub } from '@polyforge/hub/host';
 import type { HttpError } from '../../src/http.ts';
 import { createSettingsService } from '../../src/settings/settings-service.ts';
 import { createWorkspaces, hubPages, workspacePages } from '../../src/faces/accounts.ts';
@@ -16,7 +16,6 @@ import { projectsHub } from './accounts-projects-hub.ts';
 import { fakeStation, ok } from '../station-fake.ts';
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
-const admin = { userId: 'usr_owner', displayName: '张三', login: 'zhang' };
 /** The default Cell's file (config.toml): a key set or not, its server. */
 type DefaultFile = { key: boolean; server: string };
 const config = (key: boolean, server = 'http://localhost:8420'): DefaultFile => ({ key, server });
@@ -26,37 +25,32 @@ const defaultToml = (file: DefaultFile) => `[hub.default]\nserver = ${JSON.strin
 const owner = [{ id: 'usr_owner', display_name: '张三', user_type: 'human', role: 'admin' }];
 const projectRows = (names: string[]) => names.map(name => ({ id: `prj_${name}`, name, status: 'active', members: [] }));
 
-/** A host's state directory and the in-process station whose default Cell file is `defaultConfig`, with aihub/state.json when given. */
-async function stationHost(t: TestContext, defaultConfig: DefaultFile, record?: unknown) {
+/** The default Cell's file and the in-process station that serves it. */
+async function stationHost(t: TestContext, defaultConfig: DefaultFile) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'pf-host-aihub-')));
-  const state = join(root, 'state');
   const workspace = join(root, 'work');
-  for (const dir of [join(state, 'aihub'), workspace]) await mkdir(dir, { recursive: true });
+  await mkdir(workspace, { recursive: true });
   const station = fakeStation({ root: join(root, 'station'), cells: {} });
   /** Rewrites the default Cell's file. */
   const writeDefault = (file: DefaultFile) => writeFile(join(station.configDir, 'config.toml'), defaultToml(file), { mode: 0o600 });
   await writeDefault(defaultConfig);
-  if (record) await writeFile(join(state, 'aihub', 'state.json'), JSON.stringify(record), { mode: 0o600 });
   t.after(() => rm(root, { recursive: true, force: true }));
-  return { root, state, workspace, station, writeDefault };
+  return { root, workspace, station, writeDefault };
 }
 
-test('the default Cell\'s identity: builtin, placeholder, foreign, or unknown without evidence', async t => {
-  const record = { enabled: true, identity: admin };
+test('the default Cell\'s identity: the built-in address with a key is builtin, without one placeholder, elsewhere foreign', async t => {
   const local = { apiKey: true, server: 'http://localhost:8420/' };
-  assert.equal(defaultHubIdentity(record, local), 'builtin');
-  assert.equal(defaultHubIdentity(record, {}), 'builtin');
-  // The owner pointed the root table elsewhere after the built-in AIHub was made: it is someone else's now.
-  assert.equal(defaultHubIdentity(record, { apiKey: true, server: 'https://hub.example.test' }), 'foreign');
-  assert.equal(defaultHubIdentity(undefined, { apiKey: false, server: 'http://localhost:8420' }), 'placeholder');
-  assert.equal(defaultHubIdentity({ enabled: false }, { apiKey: false }), 'placeholder');
-  // A key without the built-in AIHub's record (a hand-made Cell, a dist workstation's) or another server: foreign.
-  assert.equal(defaultHubIdentity(undefined, local), 'foreign');
-  assert.equal(defaultHubIdentity(undefined, { apiKey: false, server: 'https://hub.example.test/' }), 'foreign');
-  assert.equal(defaultHubIdentity(undefined, { apiKey: false, server: 'http://localhost:8421' }), 'foreign');
+  assert.equal(defaultHubIdentity(local), 'builtin');
+  assert.equal(defaultHubIdentity({ apiKey: true }), 'builtin');
+  assert.equal(defaultHubIdentity({ apiKey: false, server: 'http://localhost:8420' }), 'placeholder');
+  assert.equal(defaultHubIdentity({ apiKey: false }), 'placeholder');
+  // Another address is someone else's AIHub whatever the key says.
+  assert.equal(defaultHubIdentity({ apiKey: true, server: 'https://hub.example.test' }), 'foreign');
+  assert.equal(defaultHubIdentity({ apiKey: false, server: 'https://hub.example.test/' }), 'foreign');
+  assert.equal(defaultHubIdentity({ apiKey: false, server: 'http://localhost:8421' }), 'foreign');
   // pf did not report the key: no evidence either way.
-  assert.equal(defaultHubIdentity(undefined, { server: 'http://localhost:8420' }), undefined);
-  assert.equal(defaultHubIdentity(undefined, {}), undefined);
+  assert.equal(defaultHubIdentity({ server: 'http://localhost:8420' }), undefined);
+  assert.equal(defaultHubIdentity({}), undefined);
 
   for (const server of ['http://localhost:8420', 'http://localhost:8420/', 'http://LOCALHOST:8420', 'http://127.0.0.1:8420',
     'http://[::1]:8420/']) assert.ok(isBuiltinServer(server), server);
@@ -75,37 +69,20 @@ test('the built-in address follows PF_STATION_AIHUB_PORT: the port the host name
   try {
     for (const server of ['http://127.0.0.1:8437', 'http://localhost:8437', 'http://[::1]:8437/']) assert.ok(isBuiltinServer(server), server);
     for (const server of ['http://localhost:8420', 'http://localhost:8438', 'http://127.0.0.1:8437/x']) assert.ok(!isBuiltinServer(server), server);
-    assert.equal(defaultHubIdentity({ enabled: true, identity: admin }, { apiKey: true, server: 'http://127.0.0.1:8437' }), 'builtin');
+    assert.equal(defaultHubIdentity({ apiKey: true, server: 'http://127.0.0.1:8437' }), 'builtin');
     // pf's unset default still names 8420: on a host whose built-in AIHub moved, that address is someone else's now.
-    assert.equal(defaultHubIdentity(undefined, { apiKey: false, server: 'http://localhost:8420' }), 'foreign');
+    assert.equal(defaultHubIdentity({ apiKey: false, server: 'http://localhost:8420' }), 'foreign');
   } finally {
     delete process.env.PF_STATION_AIHUB_PORT;
   }
 });
 
-test('state.json is read only as the host wrote it: a regular file, the identity fields, never anything else', async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pf-aihub-record-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
-  await mkdir(join(root, 'aihub'));
-  const file = join(root, 'aihub', 'state.json');
-  assert.equal(readBuiltinRecord(root), undefined);
-  assert.equal(readBuiltinRecord(undefined), undefined);
-  await writeFile(file, JSON.stringify({ enabled: true, identity: { ...admin, createdAt: '2026-12-01T00:00:00Z', key: 'must-not-travel' }, extra: 1 }));
-  assert.deepEqual(readBuiltinRecord(root), { enabled: true, identity: { ...admin, createdAt: '2026-12-01T00:00:00Z' } });
-  await writeFile(file, JSON.stringify({ enabled: false }));
-  assert.deepEqual(readBuiltinRecord(root), { enabled: false });
-  await writeFile(file, JSON.stringify({ enabled: true, identity: { userId: 'bad id', displayName: 'x' } }));
-  assert.deepEqual(readBuiltinRecord(root), { enabled: true });
-  await writeFile(file, '{not json');
-  assert.equal(readBuiltinRecord(root), undefined);
-});
-
-test('the default Cell the routes share: its identity from state.json and pf; its state is never known to the station', linux, async t => {
-  const builtin = await stationHost(t, config(true), { enabled: true, identity: admin });
-  assert.deepEqual(await createHostAihub({ state: builtin.state, file: configFile(builtin.station.pf.configPath) }).defaultHub(),
+test('the default Cell the routes share: its identity from pf; its state is never known to the station', linux, async t => {
+  const builtin = await stationHost(t, config(true));
+  assert.deepEqual(await createHostAihub({ file: configFile(builtin.station.pf.configPath) }).defaultHub(),
     { identity: 'builtin', state: 'unsupported' });
   const placeholder = await stationHost(t, config(false));
-  assert.deepEqual(await createHostAihub({ state: placeholder.state, file: configFile(placeholder.station.pf.configPath) }).defaultHub(),
+  assert.deepEqual(await createHostAihub({ file: configFile(placeholder.station.pf.configPath) }).defaultHub(),
     { identity: 'placeholder', state: 'unsupported' });
 });
 
@@ -197,12 +174,11 @@ test('settings: the default Cell names its identity, and the built-in AIHub\'s k
     { profile: 'default', state: 'degraded', valid: true, server: 'http://localhost:8420', workspaces: [] },
     { profile: 'public', state: 'serving', valid: true, server: 'https://hub.example.test:443', workspaces: [] },
   ] }), 'host');
-  const service = createSettingsService({ pf: host.station.pf, cwd: host.workspace, state: host.state, selectPi: () => undefined });
+  const service = createSettingsService({ pf: host.station.pf, cwd: host.workspace, selectPi: () => undefined });
   const verify = () => {};
   const identities = async () => (await service.read(verify)).cells?.map(defaultHub => [defaultHub.id, (defaultHub as { identity?: string }).identity]);
-  // No record, no key, localhost:8420: pf's placeholder. Another Cell has no mark.
+  // No key, localhost:8420: pf's placeholder. Another Cell has no mark.
   assert.deepEqual(await identities(), [['default', 'placeholder'], ['public', undefined]]);
-  await writeFile(join(host.state, 'aihub', 'state.json'), JSON.stringify({ enabled: true, identity: admin }));
   await host.writeDefault(config(true));
   assert.deepEqual(await identities(), [['default', 'builtin'], ['public', undefined]]);
   await assert.rejects(service.write({ kind: 'cell-rotate-key', id: 'default', apiKey: 'fixture-rotated-key' }, verify),

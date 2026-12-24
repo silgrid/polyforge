@@ -208,12 +208,13 @@ test('an install that took over a stuck operation restores the inherited snapsho
     pause: async () => true, resume: async () => { calls.push('resume'); }, hasData: () => true, init: async () => { calls.push('init'); },
     snapshotReady: async name => name === 'inherited', snapshot: async () => { calls.push('snapshot'); },
     schema: async () => disk.schema === 'new' ? 'newer' : 'current', migrate: async () => { calls.push('migrate'); },
+    ensureAdmin: async () => { calls.push('ensureAdmin'); },
     restore: async (_v, name, purpose) => { calls.push(`restore:${name}:${purpose}`); disk.schema = 'old'; },
     finishInterruptedRestore: async () => {}, pageReady: yes, authReady: yes, socketReady: yes, hubReady: yes,
     restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {}, dropPrepared: () => {},
   };
   assert.equal(await runLifecycle(run, p, { verifyMs: 6_000 }), 'committed');
-  assert.deepEqual(calls, ['restore:inherited:manual', 'resume', 'committed']);
+  assert.deepEqual(calls, ['restore:inherited:manual', 'ensureAdmin', 'resume', 'committed']);
   assert.equal(disk.version, version);
 });
 

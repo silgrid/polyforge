@@ -225,7 +225,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   const init = async (v: string, current = identity(), keep?: string) => {
     mkdirSync(aihub, { recursive: true, mode: 0o700 });
     mkdirSync(join(state, 'config'), { recursive: true, mode: 0o700 });
-    const r = await hub(v, 'init', ['--key-out', initKey, ...keep ? ['--user-id', keep] : []]);
+    const r = await hub(v, 'init', ['--role', 'admin', '--key-out', initKey, ...keep ? ['--user-id', keep] : []]);
     if (r.stderr.includes('aihub-identity-mismatch')) denied('aihub-identity-mismatch');
     check(r, 'aihub-init-failed');
     const user = /\busr_[A-Za-z0-9]{1,64}\b/.exec(r.stdout)?.[0];
@@ -345,6 +345,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       return denied('aihub-schema-check-failed');
     },
     async migrate(v) { check(await hub(v, 'migrate', []), 'aihub-migrate-failed'); },
+    async ensureAdmin(v) { check(await hub(v, 'init', ['--role', 'admin']), 'aihub-init-failed'); },
     restore,
     async finishInterruptedRestore(v, name) {
       if (!node(data) && node(`${data}.restore`) && node(asidePath('manual')) && !node(asidePath('automatic'))) await restore(v, name, 'manual');

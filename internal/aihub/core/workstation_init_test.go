@@ -263,3 +263,73 @@ func TestWorkstationInit(t *testing.T) {
 		}
 	})
 }
+
+func TestWorkstationInitEnsureAdmin(t *testing.T) {
+	t.Run("a writer becomes admin and keys, users, projects and memberships stay", func(t *testing.T) {
+		db := wsInitDB(t, t.TempDir())
+		m := NewAdminManager(db)
+		res, err := m.WorkstationInit(wsInitReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keysBefore := wsInitKeys(t, db, res.UserID)
+		var projectsBefore, membersBefore int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&projectsBefore); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.QueryRow(`SELECT COUNT(*) FROM project_members`).Scan(&membersBefore); err != nil {
+			t.Fatal(err)
+		}
+		found, err := m.EnsureRole(wsInitReq.Email, "admin")
+		if err != nil || !found {
+			t.Fatalf("EnsureRole: found=%v err=%v", found, err)
+		}
+		u, err := m.GetUser(res.UserID)
+		if err != nil || u.Role != "admin" {
+			t.Fatalf("role = %q (%v), want admin", u.Role, err)
+		}
+		keysAfter := wsInitKeys(t, db, res.UserID)
+		if len(keysAfter) != len(keysBefore) || len(keysAfter) != 1 || keysAfter[0].id != keysBefore[0].id || keysAfter[0].revoked != nil {
+			t.Fatalf("keys before %+v after %+v; EnsureRole must not revoke or issue keys", keysBefore, keysAfter)
+		}
+		var users, projects, members int
+		_ = db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users)
+		_ = db.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&projects)
+		_ = db.QueryRow(`SELECT COUNT(*) FROM project_members`).Scan(&members)
+		if users != 1 || projects != projectsBefore || members != membersBefore {
+			t.Fatalf("users=%d projects=%d members=%d, want 1, %d, %d", users, projects, members, projectsBefore, membersBefore)
+		}
+		// Repeating it is a no-op with the same result.
+		found, err = m.EnsureRole(wsInitReq.Email, "admin")
+		if err != nil || !found {
+			t.Fatalf("repeated EnsureRole: found=%v err=%v", found, err)
+		}
+		if u, _ := m.GetUser(res.UserID); u.Role != "admin" {
+			t.Fatalf("repeated EnsureRole left role %q", u.Role)
+		}
+		if keys := wsInitKeys(t, db, res.UserID); len(keys) != 1 || keys[0].id != keysBefore[0].id || keys[0].revoked != nil {
+			t.Fatalf("repeated EnsureRole changed keys: %+v", keys)
+		}
+	})
+
+	t.Run("a missing email changes nothing", func(t *testing.T) {
+		db := wsInitDB(t, t.TempDir())
+		m := NewAdminManager(db)
+		if _, err := m.WorkstationInit(wsInitReq); err != nil {
+			t.Fatal(err)
+		}
+		found, err := m.EnsureRole("absent@polyforge.local", "admin")
+		if err != nil || found {
+			t.Fatalf("EnsureRole on absent email: found=%v err=%v, want false nil", found, err)
+		}
+		var users int
+		_ = db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users)
+		if users != 1 {
+			t.Fatalf("users = %d, want 1 — no user may be created", users)
+		}
+		var role string
+		if err := db.QueryRow(`SELECT role FROM users WHERE email=?1`, wsInitReq.Email).Scan(&role); err != nil || role != "writer" {
+			t.Fatalf("existing role = %q (%v), want writer", role, err)
+		}
+	})
+}

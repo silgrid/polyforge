@@ -466,3 +466,108 @@ func TestAihubInitUserID(t *testing.T) {
 		}
 	})
 }
+
+// TestAihubInitEnsureAdmin: the role-only form (`pf aihub init --role admin`,
+// no --key-out and no --user-id) sets an existing user's role by email, keeps
+// keys, users, projects and memberships as they are, repeats idempotently,
+// and writes nothing when the database or user is absent.
+func TestAihubInitEnsureAdmin(t *testing.T) {
+	t.Run("a writer becomes admin with keys and identity intact, and a repeat is the same", func(t *testing.T) {
+		dir := t.TempDir()
+		keyOut := filepath.Join(t.TempDir(), "init.key")
+		if code, out, errb := initRun(t, dir, keyOut); code != 0 {
+			t.Fatalf("seed writer store: %d\n%s%s", code, out, errb)
+		}
+		plain, err := os.ReadFile(keyOut)
+		if err != nil {
+			t.Fatal(err)
+		}
+		role, name, email, keys, members := initIdentity(t, dir)
+		if role != "writer" || name != InitUserDisplayName || email != InitUserEmail || strings.Join(keys, ",") != InitKeyName || strings.Join(members, ",") != InitProjectName+":maintainer" {
+			t.Fatalf("seed identity = role %s, name %s, email %s, keys %v, memberships %v", role, name, email, keys, members)
+		}
+		hashBefore := core.Sha256Hex(strings.TrimSpace(string(plain)))
+		var keysBefore, projectsBefore, usersBefore int
+		db, err := core.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE user_id=(SELECT id FROM users WHERE email=?1) AND revoked_at IS NULL`, InitUserEmail).Scan(&keysBefore)
+		_ = db.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&projectsBefore)
+		_ = db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&usersBefore)
+		db.Close()
+		var out, errb bytes.Buffer
+		for run := 1; run <= 2; run++ {
+			out.Reset()
+			errb.Reset()
+			if code := initMain([]string{"--data-dir", dir, "--role", "admin"}, nil, &out, &errb); code != 0 {
+				t.Fatalf("ensure run %d: exit %d %s%s", run, code, out.String(), errb.String())
+			}
+			role, name, email, keys, members = initIdentity(t, dir)
+			if role != "admin" || name != InitUserDisplayName || email != InitUserEmail || strings.Join(keys, ",") != InitKeyName || strings.Join(members, ",") != InitProjectName+":maintainer" {
+				t.Fatalf("ensure run %d identity = role %s, name %s, email %s, keys %v, memberships %v", run, role, name, email, keys, members)
+			}
+			db, err := core.Open(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var users, projects, keysLive int
+			var matched int
+			_ = db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users)
+			_ = db.QueryRow(`SELECT COUNT(*) FROM projects`).Scan(&projects)
+			_ = db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE key_hash=?1 AND revoked_at IS NULL`, hashBefore).Scan(&matched)
+			_ = db.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE user_id=(SELECT id FROM users WHERE email=?1) AND revoked_at IS NULL`, InitUserEmail).Scan(&keysLive)
+			db.Close()
+			if users != usersBefore || projects != projectsBefore || keysLive != keysBefore || matched != 1 {
+				t.Fatalf("ensure run %d changed counts: users=%d/%d projects=%d/%d live keys=%d/%d old key matched=%d", run, users, usersBefore, projects, projectsBefore, keysLive, keysBefore, matched)
+			}
+		}
+	})
+
+	t.Run("a missing user or an empty data dir is a no-op and writes nothing", func(t *testing.T) {
+		empty := t.TempDir()
+		var out, errb bytes.Buffer
+		if code := initMain([]string{"--data-dir", empty, "--role", "admin"}, nil, &out, &errb); code != 0 {
+			t.Fatalf("ensure on empty dir: exit %d %s%s", code, out.String(), errb.String())
+		}
+		entries, err := os.ReadDir(empty)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("ensure on empty dir wrote %v (%v), want nothing", entries, err)
+		}
+
+		dir := t.TempDir()
+		var o, e bytes.Buffer
+		if code := initMain([]string{"--data-dir", dir, "--key-out", filepath.Join(t.TempDir(), "k"), "--email", "other@polyforge.local", "--role", "writer"}, nil, &o, &e); code != 0 {
+			t.Fatalf("seed other user: %d %s%s", code, o.String(), e.String())
+		}
+		keysBefore := initStoreKeys(t, dir)
+		o.Reset()
+		e.Reset()
+		if code := initMain([]string{"--data-dir", dir, "--role", "admin"}, nil, &o, &e); code != 0 {
+			t.Fatalf("ensure with missing default email: exit %d %s%s", code, o.String(), e.String())
+		}
+		keysAfter := initStoreKeys(t, dir)
+		if len(keysAfter) != len(keysBefore) {
+			t.Fatalf("keys changed: %v -> %v", keysBefore, keysAfter)
+		}
+		for hash := range keysBefore {
+			if _, ok := keysAfter[hash]; !ok {
+				t.Fatal("ensure with missing user revoked or replaced a key")
+			}
+		}
+		db, err := core.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer db.Close()
+		var role, email string
+		if err := db.QueryRow(`SELECT role, email FROM users`).Scan(&role, &email); err != nil || role != "writer" || email != "other@polyforge.local" {
+			t.Fatalf("user = (%q, %q, %v), want the other writer untouched", role, email, err)
+		}
+		var users int
+		_ = db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&users)
+		if users != 1 {
+			t.Fatalf("users = %d, want 1 — ensure must not create the default user", users)
+		}
+	})
+}

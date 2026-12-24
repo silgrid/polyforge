@@ -1670,6 +1670,13 @@ not find is created with exactly `U`, and one found with another id — or
 host's built-in AIHub passes its administrator's id, so the empty store a
 delete builds keeps the user the daemon's default Cell is bound to (a
 Cell never changes its user in place).
+Without `--key-out` and `--user-id`, the only accepted form is
+`pf aihub init [--data-dir D] --role admin`: it finds the user by
+`--email` (default `workstation@polyforge.local`) in an existing store
+and sets its role to `admin`. An absent store or user changes nothing;
+it creates no user, project or membership and issues or revokes no key;
+repeating it is idempotent. The host's upgrade runs this form to ensure
+the built-in AIHub's owner is an administrator.
 The host's built-in AIHub runs the subcommand with its own identity
 (polyforge#286); its in-process caller in the retired workstation image,
 the `first-boot` verb, left pf in v0.3.0.

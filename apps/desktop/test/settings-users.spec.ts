@@ -90,6 +90,25 @@ test('a host whose key is no AIHub\'s admin shows no 用户 tab (settings-place.
   await expect(nav(page).getByRole('button', { name: '用户', exact: true })).toHaveCount(0);
 });
 
+test('a built-in AIHub whose key is its admin shows no 用户 tab', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: {
+    settings: { cells: [{ id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
+      limit: 0, effectiveLimit: 8, workspaces: [] }], canAddCells: true, canWriteCells: true },
+    aihub: { view: { state: 'running' } },
+    projects: { cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_root', builtin: true, projects: [] }] },
+    workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1', builtin: 'running' }] },
+  } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '连接');
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
+  await expect(nav(page).getByRole('button', { name: '用户', exact: true })).toHaveCount(0);
+});
+
 test('an admin lists the AIHub\'s users, adds one in place and issues a key shown once', async ({ page }, testInfo) => {
   await signIn(page, [writer, admin]);
   await page.getByRole('button', { name: '设置', exact: true }).click();

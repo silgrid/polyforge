@@ -3,5 +3,3 @@
 
 export type AihubState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled';
 export type DefaultHubIdentity = 'builtin' | 'placeholder' | 'foreign';
-/** The built-in AIHub's administrator, as state.json records it (never its key). */
-export type AihubAdmin = { userId: string; displayName: string; login?: string };

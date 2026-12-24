@@ -36,7 +36,7 @@ function subcommandFlagSets(out: Writer): FlagSet[] {
   init.string('display-name', 'workstation', "a created user's display name");
   init.string('email', 'workstation@polyforge.local', "the user's email: the identity a re-run finds again");
   init.string('key-name', 'workstation-first-boot', "the issued key's name (a re-run revokes and reissues it)");
-  init.string('key-out', '', "the 0600 file the issued key's plaintext lands in (required; the key is never printed)");
+  init.string('key-out', '', "the 0600 file the issued key's plaintext lands in (required unless --role admin ensures a role; the key is never printed)");
   init.string('project', 'workstation', 'the project created with the user as its maintainer (empty: no project)');
   init.string('role', 'writer', "a created user's role: admin or writer");
   init.string('user-id', '', 'the id the user must have: a created user gets it, a found one with another id is refused (empty: any)');
@@ -85,6 +85,7 @@ presentation. It needs no config.toml and no aihub api key.
 pf aihub init [--data-dir D] --key-out F [--email E] [--display-name N]
               [--role admin|writer] [--project P] [--key-name K]
               [--user-id U]
+pf aihub init [--data-dir D] --role admin
 
 The local initialization entry (polyforge#176, polyforge#286): it opens
 the core database IN PROCESS — no network listener, no HTTP route — and
@@ -104,7 +105,10 @@ records the store's schema set in <data-dir>/schema.json when the store
 has none. --user-id pins the user's id: a created user gets it, and a
 user found by its email with another id (or the id held by another
 email) is refused aihub-identity-mismatch with nothing written. The
-host's built-in AIHub runs it.
+second form takes no --key-out and no --user-id: it finds the user by
+--email in an existing store and sets its role to admin; an absent store
+or user changes nothing, creates no user, project or membership and
+issues or revokes no key. The host's built-in AIHub runs it.
 
 pf aihub migrate [--data-dir D] [--check]
 

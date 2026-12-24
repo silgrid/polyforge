@@ -15,6 +15,7 @@ const writeTimeoutMs = 30_000;
 
 const usersText = {
   notAdmin: '只有 AIHub 管理员能管理用户。',
+  machinesNotAdmin: '没有权限管理这个 AIHub 的主机。',
   registry: '无法读取 AIHub 列表',
   writeUnknown: '无法确认操作是否已生效，请刷新核对。',
   busy: '此 AIHub 正有一项用户操作进行中，请稍后再试。',
@@ -38,10 +39,10 @@ function userOf(value: unknown): AihubUser | undefined {
 }
 
 /** A pf refusal in the page's words; a write's error names its outcome (refused: nothing written; unknown: maybe). */
-function failure(result: PfRefusal, write: boolean) {
+function failure(result: PfRefusal, write: boolean, denied: string = usersText.notAdmin) {
   const extra: Data = { detail: result.reason() };
   if (result.declined) {
-    const text = result.code === 'AUTH-403' ? usersText.notAdmin : result.code === 'CORE-404' ? usersText.missing
+    const text = result.code === 'AUTH-403' ? denied : result.code === 'CORE-404' ? usersText.missing
       : result.code === 'CORE-400' ? usersText.invalid : `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`;
     return rejected(result, text, { write, extra });
   }
@@ -129,8 +130,8 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
       registryRead().catch(() => undefined),
     ]);
     verify();
-    if (result instanceof PfRefusal) throw failure(result, false);
-    if (me instanceof PfRefusal) throw failure(me, false);
+    if (result instanceof PfRefusal) throw failure(result, false, usersText.machinesNotAdmin);
+    if (me instanceof PfRefusal) throw failure(me, false, usersText.machinesNotAdmin);
     const rows = record(result)?.machines;
     if (!Array.isArray(rows) && rows !== null) throw problem(502, '无法识别此 AIHub 返回的主机列表。');
     const localId = line(hubRows(listed)?.find(row => row.profile === profile)?.row.machine_id);
@@ -155,7 +156,7 @@ export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accoun
         const result = await settled(input.action === 'primary'
           ? pf.hub('machines primary', at, ctx => machinesPrimary(ctx, input), options)
           : pf.hub('api-keys revoke', at, ctx => apiKeysRevoke(ctx, input), options));
-        if (result instanceof PfRefusal) throw failure(result, true);
+        if (result instanceof PfRefusal) throw failure(result, true, input.action === 'primary' ? usersText.machinesNotAdmin : undefined);
         return { ok: true };
       }
       const result = await settled(input.action === 'create'

@@ -43,6 +43,7 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     snapshot: async (v, name) => { assert.equal(v, from || to); assert.equal(disk.active, false); snapshots.set(name, disk.schema); calls.push('snapshot'); },
     schema: async version => disk.schema === 'new' && version === A ? 'newer' : disk.schema === 'old' && version === B ? 'pending' : 'current',
     migrate: async () => { assert.equal(state.touched, true); assert.equal(disk.active, false); disk.schema = 'new'; calls.push('migrate'); },
+    ensureAdmin: async () => { assert.equal(disk.active, false); calls.push('ensureAdmin'); },
     restore: async (_v, name, purpose) => { assert.equal(disk.active, false); assert(snapshots.has(name)); disk.schema = snapshots.get(name); calls.push(`restore:${purpose}`); },
     finishInterruptedRestore: async () => {},
     pageReady: async () => disk.active,
@@ -193,6 +194,50 @@ test('a committed install or upgrade drops the prepared record of its version; a
   p.dropPrepared(B);
   assert.equal(existsSync(record), false);
   p.dropPrepared(B);
+});
+
+test('upgrades ensure the built-in AIHub administrator on current, migrated and takeover-restored stores; rollback and fresh install skip it', async () => {
+  const current = fixture();
+  current.disk.schema = 'new';
+  assert.equal(await current.exec(), 'committed');
+  assert.equal(current.calls.filter(x => x === 'ensureAdmin').length, 1);
+  assert.equal(current.calls.includes('migrate'), false);
+
+  const migrated = fixture();
+  assert.equal(await migrated.exec(), 'committed');
+  assert.equal(migrated.calls.filter(x => x === 'ensureAdmin').length, 1);
+  assert(migrated.calls.indexOf('migrate') < migrated.calls.indexOf('ensureAdmin'));
+
+  const takeover = fixture('install', '0.3.0-rc.6', B);
+  takeover.state.snapshot = 'inherited';
+  takeover.disk.schema = 'new';
+  takeover.snapshots.set('inherited', 'current');
+  const baseSchema = takeover.platform.schema;
+  takeover.platform.schema = async version => takeover.disk.schema === 'new' ? 'newer' : baseSchema(version);
+  assert.equal(await takeover.exec(), 'committed');
+  assert(takeover.calls.includes('restore:manual'));
+  assert(takeover.calls.indexOf('restore:manual') < takeover.calls.indexOf('ensureAdmin'));
+
+  const rollback = fixture('rollback', B, A);
+  rollback.disk.schema = 'new';
+  rollback.snapshots.set('prior', 'old');
+  assert.equal(await rollback.exec('prior'), 'committed');
+  assert.equal(rollback.calls.includes('ensureAdmin'), false);
+
+  const fresh = fixture('install', '', B);
+  assert.equal(await fresh.exec(), 'committed');
+  assert.equal(fresh.calls.filter(x => x === 'init').length, 1);
+  assert.equal(fresh.calls.includes('ensureAdmin'), false);
+});
+
+test('a failed ensure-admin fails the upgrade and rolls back', async () => {
+  const f = fixture();
+  f.disk.schema = 'new';
+  f.platform.ensureAdmin = async () => { f.calls.push('ensureAdmin'); throw new Error('aihub-init-failed'); };
+  assert.equal(await f.exec(), 'rolled-back');
+  assert(f.calls.includes('ensureAdmin'));
+  assert(f.calls.includes('restore:automatic'));
+  assert.equal(f.disk.version, A);
 });
 
 test('a release directory is named by a release version: SemVer, no leading zeros, at most 64 characters', () => {
