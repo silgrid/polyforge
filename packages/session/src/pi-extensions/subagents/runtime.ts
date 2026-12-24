@@ -59,26 +59,6 @@ const DETAILS_RESULT_MAX_BYTES = 1024;
 const PROMPT_MAX_BYTES = 100 * 1024;
 /** Ended runs get_subagent_result answers from memory; older ones are read back from disk. */
 const KNOWN_RUNS = 64;
-
-/** Waits for `done`, at most `ms`, or until `signal` aborts. */
-async function waitFor(done: Promise<void>, ms: number, signal: AbortSignal | undefined): Promise<'done' | 'timeout' | 'aborted'> {
-  if (signal?.aborted) return 'aborted';
-  let timer: NodeJS.Timeout | undefined;
-  let onAbort: (() => void) | undefined;
-  try {
-    return await Promise.race([
-      done.then(() => 'done' as const),
-      new Promise<'timeout'>(resolve => { timer = setTimeout(() => resolve('timeout'), ms); }),
-      new Promise<'aborted'>(resolve => {
-        onAbort = () => resolve('aborted');
-        signal?.addEventListener('abort', onAbort, { once: true });
-      }),
-    ]);
-  } finally {
-    clearTimeout(timer);
-    if (onAbort) signal?.removeEventListener('abort', onAbort);
-  }
-}
 const STDERR_TAIL_BYTES = 4096;
 const HEADER_WAIT_MS = 10_000;
 /** The steers a run keeps for its notification (each ≤ 1 KiB). */
@@ -146,6 +126,7 @@ export interface AgentParams {
   description: string;
   prompt: string;
   subagent_type?: string;
+  /** Absent: true in a session. A workflow step ignores it: its agents all run in the foreground. */
   run_in_background?: boolean;
   /** The id of an ended agent of this session to continue (./resume.ts). */
   resume?: string;
@@ -323,7 +304,7 @@ export interface SteerInput {
 }
 
 export interface Subagents {
-  /** Runs one Agent call: waits for a foreground agent, returns at once for a background one. */
+  /** Runs one Agent call: returns at once for a background agent (a session's default), waits for a foreground one. */
   execute(toolCallId: string, params: Record<string, unknown>, signal: AbortSignal | undefined,
     onUpdate: ((partial: ToolResult) => void) | undefined, ctx: PiContext): Promise<ToolResult>;
   sessionStart(ctx: PiContext): void;
@@ -334,8 +315,8 @@ export interface Subagents {
    * Pi process).
    */
   steer(input: SteerInput): Promise<{ disposition: 'queued' }>;
-  /** get_subagent_result: an agent's status and result, waiting for its end when asked (./result.ts). */
-  result(params: Record<string, unknown>, signal: AbortSignal | undefined, ctx: PiContext): Promise<ToolResult>;
+  /** get_subagent_result: an agent's status, and its result so far or final (./result.ts). */
+  result(params: Record<string, unknown>, ctx: PiContext): Promise<ToolResult>;
   /** Resolves once every running agent ended and every wake was sent or dropped (tests). */
   settled(): Promise<void>;
   readonly agentsDir: string;
@@ -779,6 +760,10 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     };
   }
 
+  function limitText(running: number, limit: number): string {
+    return `This session already runs ${running} subagents (limit ${limit}, set in Polyforge's Harness settings); start or resume another ${step ? 'after one of them returns' : 'when the notification of one that finished arrives, do not wait or poll for it'}.`;
+  }
+
   return {
     agentsDir,
 
@@ -786,7 +771,8 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       if (target.disposed) throw new Error('The session is shutting down; no agent can start.');
       target.ctx = ctx;
       const params = parseAgentParams(rawParams);
-      const background = params.run_in_background === true;
+      // A step session ends with its turn, so an agent left running behind it would be cut off: a step always waits.
+      const background = !step && params.run_in_background !== false;
       const sessionId = sessionIdOf(ctx);
       // From here to start() nothing awaits: parallel Agent calls cannot both pass the limit.
       // SA3: the built-ins and the custom types of <data root>/agents/, read on each call (profiles.ts).
@@ -808,7 +794,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       const limit = settings.limit;
       const running = [...runs.values()].filter(run => run.sessionId === sessionId).length;
       if (running >= limit) {
-        throw new Error(`This session already runs ${running} subagents (limit ${limit}, set in Polyforge's Harness settings); wait for one to finish (get_subagent_result with wait) before starting${resumed ? ' or resuming' : ''} another.`);
+        throw new Error(limitText(running, limit));
       }
       // SA4: input_files are read here; a new worktree awaits git, so the limit is counted again after it (from there
       // to start() nothing awaits) and a refused call takes its worktree back.
@@ -821,7 +807,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
         if (counted >= limit || target.disposed) {
           await discardWorktree(isolated.worktree!);
           throw new Error(target.disposed ? 'The session is shutting down; no agent can start.'
-            : `This session already runs ${counted} subagents (limit ${limit}, set in Polyforge's Harness settings); wait for one to finish (get_subagent_result with wait) before starting another.`);
+            : limitText(counted, limit));
         }
       }
       const parentModel = ctx.model?.provider && ctx.model.id ? `${ctx.model.provider}/${ctx.model.id}` : undefined;
@@ -834,22 +820,15 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       return background ? backgroundStart(run) : foreground(run, signal, onUpdate);
     },
 
-    async result(rawParams, signal, ctx) {
+    async result(rawParams, ctx) {
       target.ctx = ctx;
       const params = parseResultParams(rawParams);
       const sessionId = sessionIdOf(ctx);
       const run = known.get(params.agentId);
       if (run && run.sessionId === sessionId) {
-        let waited: { timedOut: boolean; ms: number } | undefined;
-        if (params.wait && run.status === 'running') {
-          const began = now();
-          const outcome = await waitFor(run.done, params.timeoutMs, signal);
-          waited = { timedOut: outcome === 'timeout', ms: now() - began };
-          if (outcome === 'aborted') throw new Error(`get_subagent_result: the wait was stopped; agent ${run.agentId} goes on.`);
-        }
         // An ended result the model now has is not announced again.
         if (run.status !== 'running') run.consumed = true;
-        return resultOutput(liveSnapshot(run), { now: now(), maxResultBytes: RESULT_MAX_BYTES, waited,
+        return resultOutput(liveSnapshot(run), { now: now(), maxResultBytes: RESULT_MAX_BYTES,
           summary: run.status !== 'running' && run.sessionFile ? summarizeTranscript(run.sessionFile) : undefined });
       }
       const value = lookupAgent(agentsDir, sessionId, params.agentId, 'get_subagent_result');

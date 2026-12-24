@@ -81,9 +81,9 @@ function fixtureServer(requests: Wire[], hung: { closed: boolean }) {
     if (prompt.startsWith('Background task') || prompt.startsWith('Background agent')) return say('noted');
     const bg = /^run bg: (.*)$/s.exec(prompt);
     if (bg) return call('bg_run', { command: bg[1] });
-    if (prompt === 'agent fg') return call('Agent', { description: 'list files', prompt: 'child list', subagent_type: 'explore' });
+    if (prompt === 'agent fg') return call('Agent', { description: 'list files', prompt: 'child list', subagent_type: 'explore', run_in_background: false });
     if (prompt === 'agent bg') return call('Agent', { description: 'slow child', prompt: 'child slow', run_in_background: true });
-    if (prompt === 'agent hang') return call('Agent', { description: 'hanging child', prompt: 'child hang' });
+    if (prompt === 'agent hang') return call('Agent', { description: 'hanging child', prompt: 'child hang', run_in_background: false });
     return say('hello');
   });
 }

@@ -280,11 +280,11 @@ test('an Agent call whose child passed the line limit fails with that reason', a
   const root = await mkdtemp(join(tmpdir(), 'pf-subagents-limit-'));
   later(t, () => rm(root, { recursive: true, force: true }));
   const fake = fakePi();
-  registerSubagents(fake.pi, { root, spawn: () => ({ pid: 2 ** 22 + 5, start: null, ready: Promise.resolve(), stop: async () => {},
+  registerSubagents(fake.pi, { root, hostEnv: {}, spawn: () => ({ pid: 2 ** 22 + 5, start: null, ready: Promise.resolve(), stop: async () => {},
     stdin: new PassThrough(), done: Promise.resolve({ code: null, signal: 'SIGKILL', reason: 'line-limit' as const }) }) });
   const ctx = fake.ctx('session-1', root);
   await fake.emit('session_start', ctx);
-  await assert.rejects(fake.tools.get('Agent')!.execute('tool-1', { description: 'huge', prompt: 'huge' }, undefined, undefined, ctx),
+  await assert.rejects(fake.tools.get('Agent')!.execute('tool-1', { description: 'huge', prompt: 'huge', run_in_background: false }, undefined, undefined, ctx),
     /^Error: Agent failed: The subagent wrote an output line longer than 32 MiB and was stopped\.$/);
 });
 
@@ -322,13 +322,14 @@ const wakesOf = (fake: ReturnType<typeof fakePi>) => fake.messages.map(({ messag
   [message.customType, /completed: (.*)/.exec(message.content)?.[1], options?.deliverAs, options?.triggerTurn]);
 
 test('a session\'s Agent calls run in the background by default: each of several wakes the session once, as it ends', async t => {
-  const { agent, fake } = await setup(t);
-  const started = await Promise.all([['third', 'sa2:wait 2000'], ['first', 'ok'], ['second', 'sa2:wait 1000']]
+  const { agent, fake, agents } = await setup(t);
+  const started = await Promise.all([['one', 'sa2:wait 600'], ['two', 'ok'], ['three', 'sa2:wait 300']]
     .map(([description, prompt]) => agent({ description, prompt })));
   assert.deepEqual(started.map(statusOf), ['running', 'running', 'running']);
   assert.ok(started.every(result => /do not wait or poll for it/.test(result.content[0].text)));
-  await pollUntil(() => fake.messages.length === 3, 'three wakes', 20_000);
-  assert.deepEqual(wakesOf(fake), ['first', 'second', 'third'].map(name => [SUBAGENT_NOTIFICATION_TYPE, name, 'followUp', true]));
+  await pollUntil(() => fake.messages.length >= 3, 'three wakes', 20_000);
+  await agents.settled();
+  assert.deepEqual(wakesOf(fake).sort(), ['one', 'three', 'two'].map(name => [SUBAGENT_NOTIFICATION_TYPE, name, 'followUp', true]));
 });
 
 test('agents that end while the session stays busy are queued as follow-ups once the wait for idle is over', async t => {

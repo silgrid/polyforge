@@ -368,3 +368,37 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(unfinished).toHaveAttribute('data-state', 'unknown');
   await expect(liveAgent.locator('.session-tool-status')).toHaveText('已完成');
 });
+
+test('a sub-agent card tells a background launch by the run it reports, not by what its call asked for', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  const call = (n: number, args: Record<string, unknown>, output: string, agent: Record<string, unknown>) => ({ type: 'tool',
+    toolKey: `00000000-0000-4000-8000-00000000020${n}`, toolName: 'Agent', ended: true, isError: false, args, output,
+    agent: { toolCount: 0, tools: [], ...agent } });
+  const rows: [string, Record<string, unknown>][] = [
+    ['u1', { role: 'user', content: '派两个', timestamp: Date.UTC(2026, 10, 30, 9, 41) }],
+    // A workflow step runs an agent in the foreground whatever the call asked for: the call holds its result.
+    ['waited', call(1, { description: '步骤里派的', run_in_background: true }, '(no output)', { status: 'completed' })],
+    // In the background without having asked: the call holds only the receipt of the launch.
+    ['launched', call(2, { description: '默认后台的' }, 'Async agent launched', { status: 'completed', background: true })],
+    ['a1', { role: 'assistant', content: '两个都派了。' }],
+  ];
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: rows.map(([, row]) => row), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0][0], hasMore: false,
+  } } }));
+  await page.route('**/api/agent/seed-pi/lease', route => route.fulfill({ json: { success: true, running: true } }));
+  await page.addInitScript(fakePageStream);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('button', { name: 'Pi 历史' }).click();
+  await expect(page.getByText('两个都派了。', { exact: true })).toBeVisible({ timeout: 20_000 });
+  const cards = page.getByRole('region', { name: '工具活动' }).locator('details[data-kind="agent"]');
+  const waited = cards.filter({ hasText: '步骤里派的' });
+  await waited.locator('summary').click();
+  await expect(waited.getByLabel('工具结果')).toHaveText('(no output)');
+  const launched = cards.filter({ hasText: '默认后台的' });
+  await launched.locator('summary').click();
+  await expect(launched).toHaveAttribute('open', '');
+  await expect(launched.getByLabel('工具结果')).toHaveCount(0);
+});

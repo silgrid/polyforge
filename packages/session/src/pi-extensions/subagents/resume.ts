@@ -29,7 +29,7 @@ export function resolveResume(input: {
   const previous = lookupAgent(input.agentsDir, input.sessionId, input.agentId, 'Agent resume');
   const { agentId } = previous;
   if (input.running(agentId)) {
-    throw new AgentLookupError('running', `Agent resume: agent ${agentId} is still running; steer it with steer_subagent, or wait for it (get_subagent_result with wait) and resume it then.`);
+    throw new AgentLookupError('running', `Agent resume: agent ${agentId} is still running; steer it with steer_subagent, or resume it once it has ended.`);
   }
   if (effectiveStatus(previous) === 'running') {
     throw new AgentLookupError('running', `Agent resume: agent ${agentId} is still running in another Pi process on this session; it can be resumed once it ended.`);

@@ -91,11 +91,11 @@ function fixtureServer(requests: Wire[], state: { agent?: string }) {
       const result = textOf(last);
       return say(`tool said: ${result.slice(0, 300)}`);
     }
-    if (prompt === 'sa4 isolate') return call('Agent', { description: 'edit in a worktree', prompt: 'child edit', isolation: 'worktree' });
-    if (prompt === 'sa4 resume') return call('Agent', { description: 'more', prompt: 'child second', resume: state.agent });
-    if (prompt === 'sa4 clean') return call('Agent', { description: 'look', prompt: 'child look', isolation: 'worktree', subagent_type: 'explore' });
-    if (prompt === 'sa4 typed') return call('Agent', { description: 'typed', prompt: 'child edit', subagent_type: 'iso-writer' });
-    if (prompt === 'sa4 inputs') return call('Agent', { description: 'inputs', prompt: 'child inputs', input_files: ['a.txt'] });
+    if (prompt === 'sa4 isolate') return call('Agent', { description: 'edit in a worktree', prompt: 'child edit', isolation: 'worktree', run_in_background: false });
+    if (prompt === 'sa4 resume') return call('Agent', { description: 'more', prompt: 'child second', resume: state.agent, run_in_background: false });
+    if (prompt === 'sa4 clean') return call('Agent', { description: 'look', prompt: 'child look', isolation: 'worktree', subagent_type: 'explore', run_in_background: false });
+    if (prompt === 'sa4 typed') return call('Agent', { description: 'typed', prompt: 'child edit', subagent_type: 'iso-writer', run_in_background: false });
+    if (prompt === 'sa4 inputs') return call('Agent', { description: 'inputs', prompt: 'child inputs', input_files: ['a.txt'], run_in_background: false });
     return say('hello');
   });
 }
