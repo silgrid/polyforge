@@ -605,7 +605,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
       return { title: noticeTitle(notice.text, noticeTarget).title,
         ...(work && work.kind !== 'compaction' ? { kind: work.kind === 'agent' ? '子 Agent ' : '后台任务', state: noticeState(work) } : {}) };
     });
-    // Work whose end its card or a notice tells is no longer only started.
+    // Work whose end its card or a notice tells is not named among the started.
     const over = (run: ToolRun) => (run.agent && run.agent.status !== 'running') || history.notices?.some(({ text }) => {
       const work = parseNotice(text);
       return work && work.kind !== 'compaction' && work.id.length >= 4 && names(run, work.id);

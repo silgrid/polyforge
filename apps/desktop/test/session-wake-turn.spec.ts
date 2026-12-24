@@ -351,7 +351,7 @@ test('Claude: a turn Claude starts by itself after background work continues the
   }
 });
 
-// A real wake of a main session: a sub-agent's end wakes it, it reads the handoff, checks it, starts a gate in the
+// A real wake of a main session: a sub-agent's end wakes it, it reads two files, starts a gate in the
 // background and ends without a word.
 const reportText = '开发版频道交给子 Agent 了，它做完我接着合入。';
 const agentCall: Row = ['w1', { type: 'tool', toolKey: key(41), toolName: 'Agent', ended: true, isError: false,
@@ -446,7 +446,7 @@ test('a wake that ends without a word is one line under the answer, live, read b
   await thread(page).getByRole('button', { name: '定位' }).click();
   await expect(thread(page).locator(`details[data-tool-key="${key(41)}"]`)).toHaveAttribute('open', '');
 
-  // The gate's own end wakes it again: the same line tells of both, the gate no longer as started.
+  // The gate's own end wakes it again: the same line tells of both, the gate by its end.
   rows = [...rows, ['w7', notice('Background task `b77x2k` completed\ncommand: bash tools/gate/run.sh merge · duration 61.0s')], ['w8', call(45, 'Read', { file_path: 'gate.log' })]];
   await reopen(page, /^Claude 历史/);
   await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*合入检查 等 2 项 · 已完成 · 4 次工具调用$/);
