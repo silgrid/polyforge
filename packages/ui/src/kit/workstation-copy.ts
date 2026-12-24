@@ -517,8 +517,8 @@ export const WORKSTATION_COPY = {
     notRunning: '本机主机未在运行',
     startInterrupted: '上次本机主机操作中断；请选择续跑或清理记录。',
     interruptedTitle: '上次操作中断，没有完成',
-    /** Under 「安装没有完成」: the last failure, in the launcher's own words. */
-    unfinishedReason: (reason: string) => `原因：${reason}。重新安装会接着装完，数据保留。`,
+    /** Beside 「安装没有完成」: the last failure, whose own words may already end in a full stop. */
+    unfinishedReason: (reason: string) => `原因：${reason.replace(/。$/, '')}。`,
     resume: '续跑',
     clean: '清理记录',
     cannotResume: '这条中断记录不能续跑；请清理记录后重试。',

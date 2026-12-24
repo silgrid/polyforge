@@ -356,7 +356,7 @@ async function openRows(page: Page, phase: 'running' | 'unfinished', openResult:
 const rowCalls = (page: Page) => page.evaluate(() => Reflect.get(window, 'rowCalls') as unknown[][]);
 const emitLocalOp = (page: Page, view: object) => page.evaluate(view => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)(view), view);
 
-test('an install that did not finish says why and offers only 重新安装', async ({ page }, info) => {
+test('an install that did not finish says why on 本机\'s row and offers only 重新安装', async ({ page }, info) => {
   // No colour transition half way through a screenshot.
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await openRows(page, 'unfinished');
@@ -366,15 +366,36 @@ test('an install that did not finish says why and offers only 重新安装', asy
     log: 'pf daemon: refusing to start: the lock is held' });
   const row = page.locator('#hosts li').first();
   await expect(row.getByText('安装没有完成', { exact: true })).toBeVisible();
-  await expect(row.getByText('原因：主机启动后迟迟没有就绪。', { exact: false })).toBeVisible();
+  await expect(row.locator('.host-name')).toHaveText('本机');
+  await expect(row.locator('.badge.unfinished')).toHaveText('安装没有完成');
+  await expect(row.getByText('原因：主机启动后迟迟没有就绪。', { exact: true })).toBeVisible();
+  await expect(row.locator('.local-interrupted-meta')).toHaveText(/^安装 0\.3\.0-rc\.5 · (\d{4}-)?\d\d-\d\d \d\d:\d\d$/);
   await expect(row.getByText('the lock is held')).toBeVisible();
   await expect(row.getByRole('button')).toHaveText(['重新安装']);
   for (const theme of ['light', 'dark']) {
     await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
     await page.screenshot({ path: info.outputPath(`unfinished-${theme}.png`) });
   }
-  await row.getByRole('button', { name: '重新安装' }).click();
+  const button = row.getByRole('button', { name: '重新安装' });
+  expect(await button.evaluate(node => getComputedStyle(node).borderTopWidth), 'it looks like a button').toBe('1px');
+  await button.click();
   await expect.poll(() => rowCalls(page), { timeout: 20_000 }).toEqual([['local', 'install']]);
+  // The rest of the row, its reason included, is the same button.
+  await expect(button).toBeEnabled();
+  for (const [index, part] of ['.host-name', '.host-hint', '.local-interrupted'].entries()) {
+    const box = (await row.locator(part).boundingBox())!;
+    await page.mouse.click(box.x + 6, box.y + 6);
+    await expect.poll(async () => (await rowCalls(page)).length, { timeout: 20_000 }).toBe(index + 2);
+    await expect(button).toBeEnabled();
+  }
+  // A retry that failed before it began has its own sentence, with one full stop.
+  const interrupted = { id: 'op-2', kind: 'install', step: 'host-files', startedAt: '2026-12-24T08:00:00.000Z', resumable: false, code: '没有可安装的本机主机版本。' };
+  await emitLocalOp(page, { kind: 'install', startedAt: interrupted.startedAt, interrupted });
+  await expect(row.locator('#local-op-line')).toHaveText('原因：没有可安装的本机主机版本。');
+  // While the reinstall runs the row shows its progress, not the old mark.
+  await emitLocalOp(page, { kind: 'install', startedAt: new Date().toISOString(), version: '0.3.0-rc.6' });
+  await expect(button).toBeDisabled();
+  await expect(row.locator('.badge')).toHaveCount(0);
 });
 
 test('a press held anywhere on a row opens it, this Mac\'s and a saved host\'s alike', async ({ page }) => {

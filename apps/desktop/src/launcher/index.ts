@@ -1,6 +1,6 @@
 import { version } from '../../package.json';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
-import { copyText, createAction, formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
+import { copyText, createAction, dateMinute, formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalOpView, QuitView } from './bridge.ts';
 import type { WorkstationFailure } from '../shared/client-app-bridge.ts';
@@ -89,7 +89,7 @@ function showStatus(message: string, connecting = false) {
 
 /** A saved remote row's badge: an offline reason distinguishes the certificate, key and version failures. */
 function badge(row: LauncherWorkstation) {
-  if (row.local) return '';
+  if (row.local) return row.localPhase === 'unfinished' && !localOpBusy() ? copy.localHost.phase.unfinished : '';
   if (row.status === 'offline') {
     return (row.offlineReason && copy.offline.badge[row.offlineReason as keyof typeof copy.offline.badge]) || copy.menu.offline;
   }
@@ -191,20 +191,19 @@ function renderLocalOp(row: LauncherWorkstation, described: string[]) {
 function renderInterrupted(interrupted: NonNullable<LocalOpView['interrupted']>, described: string[]) {
   const box = document.createElement('div');
   box.className = 'local-interrupted';
-  const title = Object.assign(document.createElement('strong'), { textContent: interrupted.resumable ? copy.localHost.interruptedTitle : copy.localHost.phase.unfinished });
   const target = interrupted.to ?? interrupted.from;
   const steps = WORKSTATION_COPY.install.step;
   // A stuck record's step is where a retry would go on, not where it failed: the reason says that.
   const where = interrupted.resumable ? ` · ${steps[interrupted.step as keyof typeof steps] ?? interrupted.step}` : '';
   const meta = Object.assign(document.createElement('span'), { className: 'local-interrupted-meta',
-    textContent: `${copy.busy.kind[interrupted.kind]}${target ? ` ${target}` : ''}${where} · ${interrupted.startedAt}` });
+    textContent: `${copy.busy.kind[interrupted.kind]}${target ? ` ${target}` : ''}${where} · ${dateMinute(interrupted.startedAt)}` });
   if (!interrupted.resumable) {
     const reason = Object.assign(document.createElement('span'), { id: 'local-op-line', textContent: copy.localHost.unfinishedReason(failReason(interrupted.code)) });
     described.push(reason.id);
-    box.append(title, reason, meta);
+    box.append(reason, meta);
     return box;
   }
-  box.append(title, meta);
+  box.append(Object.assign(document.createElement('strong'), { textContent: copy.localHost.interruptedTitle }), meta);
   const tools = Object.assign(document.createElement('span'), { className: 'local-op-actions' });
   const resume = Object.assign(document.createElement('button'), { type: 'button', className: 'local-op-retry', textContent: copy.localHost.resume });
   resume.dataset.actionKey = 'local:resume';
@@ -237,11 +236,16 @@ function renderHosts() {
       className: 'host-hint', id: `host-hint-${row.id}`, textContent: row.local ? copy.menu.localHint : offlineText(row) || row.origin,
     });
     const described = [hint.id];
+    if (row.localPhase === 'unfinished') {
+      // The one row whose button is not its name: 重新安装 has to read as something to press.
+      button.classList.add('host-button');
+      item.append(Object.assign(document.createElement('span'), { className: 'host-name', textContent: row.name }));
+    }
     item.append(button, hint);
     const text = badge(row);
     const reasonText = offlineText(row);
     if (text || reasonText) {
-      const state = Object.assign(document.createElement('span'), { className: `badge ${row.status}`, id: `host-status-${row.id}`, textContent: text });
+      const state = Object.assign(document.createElement('span'), { className: `badge ${row.localPhase === 'unfinished' ? 'unfinished' : row.status}`, id: `host-status-${row.id}`, textContent: text });
       described.push(state.id);
       if (reasonText) {
         const tools = Object.assign(document.createElement('span'), { className: 'legacy-tools host-tools' });

@@ -245,13 +245,19 @@ input:focus-visible { outline-offset: -1px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.host-name { grid-area: name; font-size: 13px; font-weight: 600; }
+/* The button at the row's end; the whole row still presses it. */
+.host-button { grid-area: menu; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
 .host::after { content: ''; position: absolute; inset: 0; }
 .host:disabled { opacity: .55; }
 /* A host being opened keeps its name; the spinner turns at the name's end. */
 .host[data-busy='true'] { color: inherit; opacity: 1; }
 .host[data-busy='true']::before { margin: auto 1px auto auto; }
+.host-button[data-busy='true'] { color: transparent; }
+.host-button[data-busy='true']::before { margin: auto; }
 .host-hint { grid-area: hint; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .badge { grid-area: badge; padding: 1px 6px; border-radius: 4px; background: var(--sub); color: var(--dim); font-size: 11px; }
+.badge.unfinished { background: var(--amber-bg); color: var(--amber); }
 .badge.offline, .badge.host-mismatch { background: var(--red-bg); color: var(--red); }
 /* An unreachable tailnet row: the name cannot open anything, and the badge column holds the mark with its removal. */
 .host[data-inert] { cursor: default; }
