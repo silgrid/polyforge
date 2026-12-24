@@ -168,16 +168,14 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 ## 冻结前检查（precheck.sh）
 
-`precheck.sh [--product-root V] [--client-out DIR] [--work DIR] [--ui-host ORIGIN --ui-session ID --ui-version V < 密码]`（V 默认本 checkout 的 `apps/`）：在冻结之前对 V 跑 kit 自己的检查，所有项都跑完再一起报，只读 V，只写 `--work`（默认 `SCRATCH/sessions/<UTC>-286-precheck-<hex>`），报告 `report.txt`：
+`precheck.sh [--product-root V] [--client-out DIR] [--work DIR]`（V 默认本 checkout 的 `apps/`）：在冻结之前对 V 跑 kit 自己的检查，所有项都跑完再一起报，只读 V，只写 `--work`（默认 `SCRATCH/sessions/<UTC>-286-precheck-<hex>`），报告 `report.txt`：
 
 1. verify-mac 静态：`lib/smoke/verify-mac.py --static`（发布时 mac 步骤用的同一个 `client_build_checks`）对 V 的客户端构建；构建比 `desktop/src` 旧就判为过期（先 `npm run build`）。
-2. 界面字面量：`lib/smoke/ui-literals.py`，ui-check.mjs 要找的每个按钮名、标题、文字都得在 `apps/desktop/src` 或 `packages/ui/src` 里作为完整字符串或文本节点出现（dev.27 的「主机版本」→「Bundle 版本」、「当前版本」→「Bundle 版本」这类改名会在这里一次列出）。
-3. 开关清单：`lib/knob-audit.py inventory`，新的测试开关没登记就失败。
-4. 冒烟与门禁脚本的语法、扫描器自测。
-5. 给了 `--ui-host` 时：ui-check.mjs 以 keep-going 对一台运行中的本地主机跑（需要冒烟的种子数据；在主机所在的网络命名空间里跑）。
-6. 页面禁用字样：`client` 的 `npm run build:web` 到 `--work/web`（依赖是 checkout 根的 `npm ci`），再用 bundle-check 的同一个扫描（`page_text_scan`：「工作站」「客户端」「randomUUID」不得出现在页面 JS 里）。
+2. 页面禁用字样：`client` 的 `npm run build:web` 到 `--work/web`（依赖是 checkout 根的 `npm ci`），再用 bundle-check 的同一个扫描（`page_text_scan`：「工作站」「客户端」「randomUUID」不得出现在页面 JS 里）。
 
-本地门禁的 G8（`tools/gate/lib/g8.sh`）在 HEAD 的归档快照上跑它（`--product-root` 指向快照，客户端在快照里构建）。
+本地门禁的 G8（`tools/gate/lib/g8.sh`）在 HEAD 的归档快照上跑它（`--product-root` 指向快照，客户端在快照里构建）；开关清单、冒烟与门禁脚本的语法和扫描器自测由门禁的 Q 跑（`tools/gate/gate.sh --groups Q`）。
+
+只有发版才跑的检查（门禁里没有，要本次的制品、签名私钥或真实 VM）：gates 的真扫描（白名单 `lib/gates/secret-allow.tsv`）、`lib/gates/envelopes.mjs`、`lib/gates/trust-chain.py`、`vm/vm-check.sh`、`apps/android/e2e/check_apk_hooks.py`，以及 `lib/smoke/android-smoke.py`、`lib/smoke/host-smoke.sh`。给发版步骤新加的测试若只有发版能跑，补在这里。
 
 ## 本地门禁的记录与签名结果
 
@@ -304,7 +302,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 - `precheck.sh`：冻结前对 checkout 跑 kit 的检查（见「冻结前检查」）；本地门禁的 G8 在快照上跑它。
 - `lib/steps/<step>.sh`：各步骤。
 - `lib/verify-items.sh`：verify 的各项（`VERIFY_ITEMS`）、命令（`verify_item`、`sub`）与输入（`verify_inputs`、`verify_hits`、`verify_diff_hits`），verify 步骤与本地门禁的 G8 共用；common.sh 会 source 它。
-- `lib/smoke/`：host-smoke（`host-smoke.sh` 编排、`host-smoke.ts` 驱动、`host-smoke/` 的容器 Dockerfile 与 Tailscale 替身）、安卓冒烟、Mac 核对（`verify-mac.py`，`--static` 只查客户端构建）、界面字面量检查（`ui-literals.py`、`ui-check.mjs`）、keep-going 帮手（`keepgoing.mjs`）。来源见 `SOURCES.txt`。<br>**这些脚本里的功能断言随功能演进，要在这里修改，不改流程。**
+- `lib/smoke/`：host-smoke（`host-smoke.sh` 编排、`host-smoke.ts` 驱动、`host-smoke/` 的容器 Dockerfile 与 Tailscale 替身）、安卓冒烟、Mac 核对（`verify-mac.py`，`--static` 只查客户端构建）。来源见 `SOURCES.txt`。<br>**这些脚本里的功能断言随功能演进，要在这里修改，不改流程。**
 - `lib/dev-mac-minos.mjs`、`lib/render-dev-installer.mjs`、`lib/client-package-check.mjs`、`lib/content-digest.mjs`：`dev-publish` 从 DMG 读 Mac 应用的最低 macOS 并渲染 `install-mac-dev.sh`；`client-package-check.mjs` 在交付前检查 DMG 与 Linux tar.gz 的外层（含 `app.asar.unpacked`）和 `app.asar` 内实际条目没有 `.node`，且 `app.asar` 存在可读（`dev-build.sh client` 也调用同一检查器）；`content-digest.mjs` 计算五个系列的规范化内容摘要（主机 tar 去 version/commit 字面量、Linux tar 去 `resources/release.json` 的 version、Mac DMG 去 HFS+ 时间/CodeResources/`release.json` version/Mach-O 签名尾，复用 `client-package-check.mjs` 的 DMG 抽取；Android 取源码快照逐文件清单与 `certSha256`，不解析 APK/dex；AIHub 取两架构不带版本号的 `cmd/aihub` 构建、`deploy/Dockerfile` 与部署包除 `released-versions` 外的逐文件清单；模式只取可执行位，文件记 0755/0644、目录记 0755，AIHub 构建用源码 `go.mod` 钉住的 Go 工具链），侧车与 `dev-publish` 选择都用它。
 - `lib/android-source.sh`：`android_snapshot` 生成安卓源码快照（排除构建产物、带 `build/tsbridge/` 的 AAR）；`android-pin.sh`、安卓冒烟、`dev-build.sh android` 共用。
 - `lib/envelope.mjs`：频道单文件信封 `{key, payload, signature}` 的签名、验签与 key id（`key-id`、`sign`、`verify` 三个子命令，私钥只从 stdin 读）。验签只有一份实现：`packages/contract/src/envelope.ts`（格式和规则写在它的文件头，客户端也用它；向量 `conformance/tables/envelope-vectors.json`），envelope.mjs 只用 Node 的 Ed25519 包一层，所以运行它的树要带上 `packages/contract/src`。stage.mjs、rehearse、publish-vm、门 2、`vm/vm-check.sh`、`native-envelope.mjs` 和主页的 build.mjs 都用它；冻结后用 `W/source/` 里的那份。测试 `test/envelope.test.mjs`（kit 自测里跑）。

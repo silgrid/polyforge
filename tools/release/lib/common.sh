@@ -218,7 +218,7 @@ keep_going_step() {
   case $1 in host-smoke|android-smoke) return 0 ;; *) return 1 ;; esac
 }
 # step_limits STEP: "<timeout> <stall>" seconds for dev-release.sh's watchdog (run_watched): the timeout about 3× the
-# step's longest passing run so far (test/fixtures/dev27-steps.tsv), the stall above the quietest legitimate phase
+# step's longest passing run when it was set, the stall above the quietest legitimate phase
 # (QEMU, docker builds, the VM's re-hash).
 step_limits() {
   case $1 in

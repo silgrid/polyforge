@@ -37,10 +37,6 @@ S0Activity	android-component	debug	run-as	android/app/src/s0/kotlin/dev/polyforg
 action	android-extra	debug	run-as	android/app/src/s0/kotlin/dev/polyforge/android/S0Activity.kt	S0Activity extra (not exported): action=load loads a url in the S0 WebView
 url	android-extra	debug	run-as	android/app/src/s0/kotlin/dev/polyforge/android/S0Activity.kt	S0Activity extra for action=load (not exported)
 webview-devtools	marker	debug	run-as	android/app/src/main/kotlin/dev/polyforge/android/WebShell.kt	WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG): the page (cookies included) is inspectable over adb
-finishHandle	marker	test	none	packages/pf-engine/src/driver/loop/start.ts	exported for the driver loop's own tests only (the package entry does not re-export it); code only
-ClaudeBackgroundTools	marker	test	none	packages/session/src/runtime/spawn/claudespawn.ts	a comment only: Go's test-only tool list is not ported (the TS test carries its own); nothing to switch
-autoAnswerBeforeCommit	marker	test	none	packages/pf-engine/src/seams/driver.ts	driver option: a test hook inside the automatic reply's serialized section; code only (tests pass a function, the station never sets it)
-autoAnswerChecked	marker	test	none	packages/pf-engine/src/seams/driver.ts	driver option: a test hook at every automatic-reply check; code only (tests pass a function, the station never sets it)
 PreviewOptions.proc	marker	test	none	packages/files/src/preview.ts	createPreview options proc (a stand-in for /proc) and uid (the user whose listeners are forwarded): code only; the station (service/station.ts) passes neither, no environment or config reaches them (tests pass a temp directory)
 PF_AIHUB_LISTEN	env	test	none	hostop/linux.ts	the hub unit's listener (host.json aihubPort): hostop install writes it to host/aihub.env, the unit expands it in ExecStart
 PF_STATION_AIHUB_PORT	env	test	none	packages/files/src/preview.ts,packages/hub/src/host-aihub.ts	the built-in AIHub's port (default 8420): hostop install writes it to host/station.env; the preview deny list and the built-in connection check read it

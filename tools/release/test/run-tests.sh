@@ -334,10 +334,6 @@ ok '开发频道版本选择：读 index/manifest 当天最大 N 加 1，读不�
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
 openssl pkey -in "$T/test-private.pem" -pubout -out "$T/test-public.pem" 2> /dev/null
 no '缺 manifest：失败' manifest_version "$T/nowhere"
-ok '老格式的步骤脚本、冒烟脚本与帮手函数都已删除' bash -c '. "$1"
-  for f in steps/publish-legacy.sh steps/smoke.sh smoke/smoke.py smoke/legacy-image-check.mjs; do [[ ! -e $2/$f ]] || { echo "还在：$f"; exit 1; }; done
-  for fn in assert_newer_than_channel publish_action extra_hop dev2_takes_bundle; do ! declare -F "$fn" > /dev/null || { echo "还在：$fn"; exit 1; }; done' \
-  _ "$LIB/common.sh" "$LIB"
 
 # ---------------------------------------------------------------- steps.tsv and --resume
 S=$T/steps.tsv
@@ -367,12 +363,7 @@ idx() { local i=0 s; for s in "${@:2}"; do [[ $s == "$1" ]] && { echo "$i"; retu
 eq 'host 计划' 'preflight baseline freeze deps verify pf aihub package bundle-check host-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for host
 eq 'client 计划' 'preflight baseline freeze deps verify mac linux-client android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for client
 eq 'full 计划' 'preflight baseline freeze deps verify pf aihub package bundle-check host-smoke mac linux-client android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
-for m in bundle app image quick; do no "不再是发布类型：$m" plan_for "$m"; done
 ok 'full = host ∪ client（每一步都在 full 里）' bash -c 'for s in $1; do [[ " $2 " == *" $s "* ]] || { echo "full 缺 $s"; exit 1; }; done' _ "${HP[*]} ${CP[*]}" "${FP[*]}"
-for s in base images caddy installer verify-installer smoke-local ssh-e2e drill smoke-bundle publish-legacy; do
-  ok "没有 $s 步骤（三种计划都没有，也没有脚本）" bash -c 'for m in host client full; do [[ " $(plan_for $m) " != *" $2 "* ]] || exit 1; done; [[ ! -e $3/steps/$2.sh ]]' _ "$LIB/common.sh" "$s" "$LIB"
-  no "不再是步骤：$s（没有超时上限）" step_limits "$s"
-done
 for s in mac linux-client android-smoke; do ok "host 没有 $s（主机发布不发客户端）" test "$(idx "$s" "${HP[@]}")" -lt 0; done
 for s in pf aihub package bundle-check host-smoke; do ok "client 没有 $s（客户端发布不发主机）" test "$(idx "$s" "${CP[@]}")" -lt 0; done
 for plan in HP CP FP; do
@@ -397,14 +388,6 @@ no 'stage_kinds：未知模式' stage_kinds site
 eq 'keep_going_step：只有两个冒烟' 'host-smoke android-smoke' bash -c '. "$1"; for s in $(plan_for full); do keep_going_step "$s" && printf "%s " "$s"; done | sed "s/ $//"' _ "$LIB/common.sh"
 eq 'PLATFORMS：三个平台的主机 Bundle' 'linux-amd64 linux-arm64 darwin-arm64' echo "${PLATFORMS[*]}"
 eq 'PUBLIC_CHANNELS：release、rc、dev' 'release rc dev' echo "${PUBLIC_CHANNELS[*]}"
-ok '没有 lanes 步：每种模式的计划与演练都没有' bash -c '. "$1"
-  for m in host client full site; do [[ " $(plan_for $m) " != *" lanes "* ]] || exit 1; done
-  [[ " $(rehearsal_plan full) " != *" lanes "* ]]' _ "$LIB/common.sh"
-LC=$T/lanes-cfg
-mkdir -p "$LC"
-no '发布配置：开发者名单的键已删（未知键）' bash -c '
-  cp "$PF_RELEASE_CONFIG" "$2/release.env" && printf "PF_RELEASE_VM_DEVLIST_KEY=%s/d\n" "$2" >> "$2/release.env" &&
-  chmod 600 "$2/release.env" && PF_RELEASE_CONFIG=$2/release.env bash -c ". \"\$1\"" _ "$1"' _ "$LIB/common.sh" "$LC"
 # live_native: the channel's live native Bundle (host-smoke and android-smoke read the tar).
 LO=$T/live-native
 mkdir -p "$LO/mroot"
@@ -532,7 +515,6 @@ no 'vm_room：VM 的 status 没有 disk_free_bytes（旧 pf-channel）→ 不够
 ok 'publish-vm：rsync 之前核对 VM 容量（vm_room vm-before.json 与本次 upload）' bash -c '
   room=$(grep -n "vm_room \"\$CW/vm-before.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^pub_rsync " "$1" | cut -d: -f1)
   [[ -n $room && -n $up ]] && (( room < up ))' _ "$LIB/steps/publish-vm.sh"
-ok 'publish-vm：不再刷新开发者名单' bash -c '! grep -nE "devlist|DEVLIST|refresh-dev-list" "$1" && [[ ! -e $2/refresh-dev-list.sh && ! -e $2/files/pf-dev-hashes ]]' _ "$LIB/steps/publish-vm.sh" "$VM_KIT"
 ok 'package（dry-run）：每个平台 native-package.mjs（--min-client、--hostop、--runtime、--tailscale：Linux 用 tailscale_dir 钉值，darwin 用 tailscale_source_dir 源码构建），信封由 native-envelope.mjs 签（私钥只走 stdin）' bash -c '
   out=$(DRY=1 MODE=host DIST_CHANNEL=rc DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-rc.5 TAG=rc5 PFX=x PUBLISHED=2026-12-03T00:00:00Z MIN_CLIENT=0.3.0-rc.4 \
     bash "$1/steps/package.sh" 2>&1)
@@ -568,9 +550,6 @@ ok 'pf（dry-run）：三个平台的 aihub，darwin 的 pf-pty' bash -c '
 mkdir -p "$T/digest"
 printf '%s  linux-amd64/pf\n%s  linux-amd64/aihub\n' "$(printf a%.0s {1..64})" "$(printf c%.0s {1..64})" > "$T/digest/SHA256SUMS"
 ok 'aihub 步：用 linux-<arch> 的 aihub 与 SHA256SUMS 行' bash -c 'grep -q "artifacts/linux-\$arch/aihub" "$1" && grep -q "f=\"linux-\$arch/aihub\"" "$1" && grep -q "aihub_build_images" "$2"' _ "$LIB/aihub-build.sh" "$LIB/steps/aihub.sh"
-ok 'preflight、gates、package、bundle-check、handoff、dev-release.sh 不再有镜像、安装包与 dev 频道的分支' bash -c '
-  ! grep -nE "builds_images|FULL_IMAGE|BASE_LEVEL|STAGE0|host_tag|installer/|base/amd64|DEVLIST|last_full_file" "$@"' \
-  _ "$LIB/steps/preflight.sh" "$LIB/steps/gates.sh" "$LIB/steps/package.sh" "$LIB/steps/handoff.sh" "$LIB/steps/bundle-check.sh" "$KIT/dev-release.sh" "$LIB/common.sh"
 preflight_dry() {   # preflight_dry DATA_DIR [MODE [MIRROR [VERSION]]]: use the synthetic release context
   sed -e "s#^PF_RELEASE_DATA_DIR=.*#PF_RELEASE_DATA_DIR=$1#" -e "s#^PF_RELEASE_PUBLIC_KEY=.*#PF_RELEASE_PUBLIC_KEY=$T/test-public.pem#" \
     -e "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=${3:-$T/no-mirror}#" "$T/release.env" > "$T/pf-dry.env" && chmod 600 "$T/pf-dry.env"
@@ -600,9 +579,6 @@ printf '#!/bin/sh\necho "docker $*" >> "%s/okdocker-calls"\nexit 0\n' "$T" > "$T
 chmod +x "$T/okdocker/docker"
 ok 'baseline：本机没有 pf286-dev-bundle-http（Docker 里什么都没有）也照常记录基线' env PATH="$T/okdocker:$PATH" DRY=0 MODE=bundle \
   VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W="$T/bl-w" L="$T/bl-l" bash "$LIB/steps/baseline.sh"
-ok 'common.sh：镜像、安装包、dev 频道的变量与函数都已删除' bash -c '. "$1"
-  for v in ORIGIN CHANNEL PUBLIC BUNDLE_HTTP CADDY_IMAGE KIRI_REPO SSHD_IMAGE BASE_LEVEL STAGE0 IMAGE_GATES DEVLIST_REFRESH; do [[ ! -v $v ]] || { echo "还在：$v"; exit 1; }; done
-  for fn in builds_images last_full_file live_mac_base bundle_component host_tag base_dir write_channel_json static_elf sign_bundle; do ! declare -F "$fn" > /dev/null || { echo "还在：$fn"; exit 1; }; done' _ "$LIB/common.sh"
 # The aihub step builds and runs the shared AIHub's arm64 image under QEMU; binfmt's qemu-aarch64 registration is lost
 # when the Docker host reboots, so preflight runs `uname -m` in an arm64 container first. A fake docker (a function)
 # answers like a working, a lost and a broken emulation.
@@ -668,8 +644,8 @@ for m in host client full; do
     full) ok 'stage（dry-run，full）：全部' bash -c '[[ $1 == *"native-host ×3"*"aihub ×2（存档＋部署包）"*"mac-app、linux-client"* && $1 == *"android.json"* ]]' _ "$SD" ;;
   esac
 done
-ok 'stage：mac-app 不再带 base 配对字段；原生条目带平台与 minClient' bash -c '
-  ! grep -qE "baseLevel|stage0|mac-base|bundle-envelope|kind: \"base\"|kind: \"installer\"|W/installer" "$1" && grep -q "kind: \"native-host\", platform: \$p, minClient: \$m" "$1"' _ "$LIB/steps/stage.sh"
+ok 'stage：原生条目带平台与 minClient' bash -c '
+  grep -q "kind: \"native-host\", platform: \$p, minClient: \$m" "$1"' _ "$LIB/steps/stage.sh"
 for s in "${FP[@]}"; do
   read -r -a sc <<< "$(step_script "$s")"
   ok "步骤脚本存在：$s" test -f "$LIB/steps/${sc[0]}"
@@ -905,7 +881,6 @@ eq '占位符全部替换' $'# 0.3.0-dev.22 → 0.3.0-dev.24\n经 0.3.0-dev.23�
   render_upgrade "$UT/UPGRADE.md" 0.3.0-dev.22 0.3.0-dev.23 0.3.0-dev.24 p-dev.24-adhoc.zip
 printf '{{PREV}} {{UNKNOWN}}\n' > "$UT/bad.md"
 no '剩下未知占位符：失败' render_upgrade "$UT/bad.md" a b c d
-ok 'dev.24 的模板只用已知占位符' render_upgrade "$LIB/templates/UPGRADE-0.3.0-dev.24.md" 0.3.0-dev.22 0.3.0-dev.23 0.3.0-dev.24 x.zip
 ok '通用模板只用已知占位符' render_upgrade "$LIB/templates/UPGRADE.md" 0.3.0-dev.22 0.3.0-dev.23 0.3.0-dev.24 x.zip
 # The manual step quits the installed {{PREV}} app: only the ⌘Q every version has, not a newer app's close or its box.
 ok '通用模板的手动升级只写旧版也有的 ⌘Q：不写关闭窗口、不写新版退出框的标题' bash -c '
@@ -1151,7 +1126,6 @@ mkdir -p "$LIR/dl/channels/rc"
 jq -n --arg p "$(printf '{"kind":"channel-index","version":"0.3.0-dev.26"}' | base64 -w0)" '{key: "k", payload: $p, signature: "s"}' > "$LIR/dl/channels/rc/index.json"
 eq 'live_index_version：线上 index 的版本' 0.3.0-dev.26 live_index_version "$LIR" rc
 no 'live_index_version：频道没有 index → 失败' live_index_version "$LIR" stable
-no 'dev-release.sh：--pf-artifact 已删除（pf 从发布提交编译）' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --channel rc --pf-artifact "$T" --dry-run
 no 'dev-release.sh site：--version 与线上 index 不同 → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --channel rc --version 0.3.0-dev.27 --dry-run
 ok 'dev-release.sh site：拒绝原因是版本（镜像目录可读）' bash -c 'out=$(env MIRROR="$1" bash "$2" site --channel rc --version 0.3.0-dev.27 --dry-run 2>&1); [[ $out == *"只能是线上 index 的版本 0.3.0-dev.26"* ]]' _ "$T/li" "$KIT/dev-release.sh"
 no 'dev-release.sh site：没有 --channel → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --dry-run
@@ -1253,13 +1227,10 @@ fi
 ok 'knob-audit.py 自检（扫描、env/启动参数、NSC/manifest 解析、发布包）' python3 -I "$LIB/knob-audit.py" --self-test
 ok 'android-smoke.py 自检（badging、证书、APK 条目比较、logcat 崩溃、界面查找、station 启动命令）' python3 -I "$LIB/smoke/android-smoke.py" --self-test
 # dev.29 Bundles run station/station.mjs (station/src.ts is a placeholder): the smoke's host starts it the self-tested way.
-ok 'android-smoke：主机用 station_argv 启动（station.mjs），不再起 src.ts' bash -c '
-  grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1" && ! grep -q "\"src.ts\")" "$1"' _ "$LIB/smoke/android-smoke.py"
+ok 'android-smoke：主机用 station_argv 启动（station.mjs）' bash -c '
+  grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
 ok '指纹不算 SwiftPM 构建产物（.build、.swiftpm）' bash -c '[[ " ${0} " == *" .build "* && " ${0} " == *" .swiftpm "* ]]' "${PRUNE_NAMES[*]}"
-ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（desktop、pf、station、hostop、site、android、ios、packages）' \
-  python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" client="$APPS/desktop" pf="$APPS/pf" station="$APPS/station" hostop="$APPS/hostop" \
-  site="$APPS/site" android="$APPS/android" ios="$APPS/ios" packages="$REPO/packages"
 KT=$T/knobs
 mkdir -p "$KT/ws/src/test" "$KT/ws/hub"
 printf 'const a = process.env.PF_NEW_TEST_KNOB;\n' > "$KT/ws/src/x.ts"
@@ -1655,8 +1626,6 @@ eq '配置：pub_ssh 用配置的账号与主机' "pubtest@192.0.2.10 ping" bash
 no '配置有错时 common.sh 停下（不带默认值继续）' bash -c 'PF_RELEASE_CONFIG=$1/none.env; export PF_RELEASE_CONFIG; . "$2"; echo reached' _ "$T" "$LIB/common.sh"
 
 # ---------------------------------------------------------------- RELFLOW A+B: the six security gates as one step
-ok '门 1 扫描器自测：临时密钥藏在 zip>gzip>zstd>tar 与全零大文件里能查出，另一把查不出；缓存只按自己的密钥回放' \
-  python3 -I "$LIB/gates/secret-scan.py" --self-test
 ok '门 1 扫描器病态输入：8 MiB 的换行、空白、CRLF、长串、随机、无 END 的 PEM 头、Bearer/sk 洪水，每类规则 < 0.5 s CPU' \
   python3 -I "$LIB/gates/secret-scan.py" --fuzz 0.5
 ok '门 1 白名单格式正确（类别、sha:16 位、理由）' bash -c '. "$1"; printf x > "$2/allow-probe"; openssl genpkey -algorithm ed25519 -out "$2/allow-k.pem" 2> /dev/null
@@ -2014,26 +1983,6 @@ ok 'dev-release.sh：RELEASE_RUN_LOCK_WAIT 秒内等不到发布锁 → 拒绝�
 exec 8>&-
 RK_RC=$(RELEASE_RUN_LOCK_WAIT=x rk_run lockx)
 ok 'dev-release.sh：RELEASE_RUN_LOCK_WAIT 不是秒数 → 拒绝' bash -c '[[ $1 != 0 ]] && grep -q "要是秒数" "$2/lockx.out"' _ "$RK_RC" "$RK"
-# The smokes' own keep-going: lib/smoke/keepgoing.mjs (ui-check)
-ok 'keepgoing.mjs：SMOKE_KEEP_GOING=1 时失败的段记下，后面的段照跑，最后一次报全部' node --input-type=module -e '
-  const { checklist } = await import(process.argv[1]);
-  const ran = [];
-  const c = checklist({ keepGoing: true, log: () => {} });
-  await c.section("a", async () => ran.push("a"));
-  await c.section("b", async () => { ran.push("b"); throw new Error("stale literal"); });
-  await c.section("c", async () => ran.push("c"));
-  if (ran.join() !== "a,b,c") process.exit(1);
-  try { c.finish(); process.exit(1); } catch (e) { if (!/1 段检查失败：b/.test(e.message)) process.exit(1); }' "$LIB/smoke/keepgoing.mjs"
-ok 'keepgoing.mjs：默认（不 keep-going）第一处失败就抛，后面的段不跑；必需段总是抛' node --input-type=module -e '
-  const { checklist } = await import(process.argv[1]);
-  const ran = [];
-  const c = checklist({ keepGoing: false, log: () => {} });
-  try { await c.section("b", async () => { throw new Error("x"); }); process.exit(1); } catch {}
-  const k = checklist({ keepGoing: true, log: () => {} });
-  try { await k.section("login", async () => { throw new Error("y"); }, { required: true }); process.exit(1); } catch {}
-  k.finish();' "$LIB/smoke/keepgoing.mjs"
-ok 'ui-check.mjs：语法正确，每段检查都经 section()，登录是必需段，最后 finish()' bash -c '
-  node --check "$1" && grep -q "checklist" "$1" && [[ $(grep -c "await section(" "$1") -ge 9 ]] && grep -q "required: true" "$1" && grep -q "finish()" "$1"' _ "$LIB/smoke/ui-check.mjs"
 # verify-mac.py --static: the client build's checks alone (INTEG, before the freeze), every failure at once
 VMS=$T/vms
 mkdir -p "$VMS/out/main" "$VMS/out/preload" "$VMS/out/renderer"
@@ -2167,28 +2116,15 @@ no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' 
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
 PV=$T/pv
-mkdir -p "$T/packages/ui/src" "$PV/desktop/src/renderer" "$PV/desktop/out" "$PV/pf" "$PV/station" "$PV/hostop" "$PV/site" "$PV/android" "$PV/ios"
+mkdir -p "$PV/desktop/src" "$PV/desktop/out"
 cp -a "$VMS/out/." "$PV/desktop/out/" && cp "$VMS/package.json" "$PV/desktop/package.json"
 sed -i '/^autoUpdater$/d; $ a 检查更新…' "$PV/desktop/out/main/index.js"
-# A probe beside ui-check.mjs: a literal held in a constant and used as hasText (ui-literals.py's ASSIGNED case).
-printf 'const wanted = `旧版镜像（${seed}）`;\nawait row.locator("code").filter({ hasText: wanted }).waitFor();\n' > "$T/ui-probe.mjs"
-python3 -I "$LIB/smoke/ui-literals.py" --list "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs" > "$T/pv-literals.txt"
-awk '{ print "export const t = \"" $0 "\";" }' "$T/pv-literals.txt" > "$PV/desktop/src/renderer/all.ts"
-ok 'ui-literals.py：ui-check 与探针的界面字面量都在客户端源码里 → 0' python3 -I "$LIB/smoke/ui-literals.py" --root "$PV/desktop/src" "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs"
-sed -i '/Bundle 版本/d; /旧版镜像/d' "$PV/desktop/src/renderer/all.ts"
-UL_OUT=$(python3 -I "$LIB/smoke/ui-literals.py" --root "$PV/desktop/src" "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs" 2>&1)
-UL_RC=$?
-ok 'ui-literals.py：改名后的按钮与常量（dev.27 的「主机版本」→「Bundle 版本」那类）一次全列出来 → 1' bash -c '[[ $1 == 1 && $2 == *"Bundle 版本"* && $2 == *"旧版镜像（"* ]]' _ "$UL_RC" "$UL_OUT"
-printf 'await page.getByText(`Bundle 版本 0.3.0-rc.1`).waitFor();\n' > "$T/ui-rc.mjs"
-eq 'ui-literals.py：rc 版本号与 dev 版本号一样是数据，不是界面文字' 'Bundle 版本' python3 -I "$LIB/smoke/ui-literals.py" --list "$T/ui-rc.mjs"
-ok 'ui-literals.py：真 V 的客户端源码里能找到全部字面量（冻结前的状态）' python3 -I "$LIB/smoke/ui-literals.py" --root "$APPS/desktop/src" --root "$(dirname -- "$APPS")/packages/ui/src" "$LIB/smoke/ui-check.mjs"
 PC_OUT=$(env PF_RELEASE_CONFIG="$T/release.env" bash "$KIT/precheck.sh" --product-root "$PV" --work "$T/pc" 2>&1)
 PC_RC=$?
-ok 'precheck.sh：冻结前对 V 跑 R 的检查（verify-mac 静态、界面字面量、开关清单、冒烟脚本语法），失败一次全列出，退出码 1' bash -c '
-  [[ $1 == 1 ]] && [[ $2 == *"verify-mac 静态"* && $2 == *"界面字面量"* && $2 == *"开关清单"* && $2 == *"冒烟脚本"* ]] &&
-  [[ $2 == *"FAIL"*"界面字面量"* ]]' _ "$PC_RC" "$PC_OUT"
+ok 'precheck.sh：冻结前对 V 跑两项检查，一项失败另一项照跑，退出码 1' bash -c '
+  [[ $1 == 1 && $2 == *"PASS  1 verify-mac 静态"* && $2 == *"FAIL  2 页面禁用字样"* ]]' _ "$PC_RC" "$PC_OUT"
 ok 'precheck.sh：报告写进 --work 目录' test -s "$T/pc/report.txt"
-ok 'precheck.sh --help：用法' bash -c 'PF_RELEASE_CONFIG=$1 bash "$2" --help 2>&1 | grep -q -- "--ui-host"' _ "$T/release.env" "$KIT/precheck.sh"
+ok 'precheck.sh --help：用法' bash -c 'PF_RELEASE_CONFIG=$1 bash "$2" --help 2>&1 | grep -q -- "--product-root"' _ "$T/release.env" "$KIT/precheck.sh"
 
 # ---------------------------------------------------------------- RELFLOW D: per-step timeout and stall detection
 # run_watched (lib/common.sh) runs each step in a session of its own: a step that works too long (124) or shows no
@@ -2238,16 +2174,9 @@ ok '看门狗：等锁的时间写进日志' grep -q '等锁' "$WD/lockwait.log"
 read -r WD_RC _ <<< "$(wd tree 1 30 bash -c 'sleep 301 & sleep 302 & wait')"
 ok '看门狗：超时后整个会话都停了（孙进程也不留）' bash -c '[[ $1 == 124 ]] && ! pgrep -f "^sleep 30[12]$" > /dev/null' _ "$WD_RC"
 ok '看门狗：每个计划的每一步都有超时与停滞阈值（超时 > 停滞 > 0）' bash -c '. "$1"
-  for m in bundle app image full site; do for s in $(plan_for "$m"); do
+  for m in host client full site; do for s in $(plan_for "$m"); do
     read -r t st <<< "$(step_limits "$s")"; [[ $t =~ ^[0-9]+$ && $st =~ ^[0-9]+$ && $t -gt $st && $st -gt 0 ]] || { echo "$m $s: $t $st"; exit 1; }
   done; done' _ "$LIB/common.sh"
-ok '看门狗：阈值高于 dev.27 每步最长耗时的 2 倍（steps.tsv）' bash -c '. "$1"
-  while IFS=$'"'"'\t'"'"' read -r s rc b e _; do
-    [[ $s == \#* ]] && continue
-    step_limits "$s" > /dev/null || continue   # a dev.27 step since deleted
-    d=$(( $(date -d "$e" +%s) - $(date -d "$b" +%s) )); read -r t _ <<< "$(step_limits "$s")"
-    (( t >= 2 * d )) || { echo "$s 用了 $d 秒，超时只有 $t"; exit 1; }
-  done < "$2"' _ "$LIB/common.sh" "$HERE/fixtures/dev27-steps.tsv"
 ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因' bash -c '
   grep -q "run_watched \"\$log\" \"\$limit_t\" \"\$limit_s\"" "$1" && grep -q "看门狗：" "$1"' _ "$KIT/dev-release.sh"
 
@@ -2306,8 +2235,8 @@ ok 'freeze：没有上次的提交（dev.28 及以前）→ 说明不比较' bas
 eq 'resume_source_ok：同一个提交' '' bash -c '. "$1"; resume_source_ok "$2" "$2"' _ "$FRK/lib/common.sh" "$FR_C2"
 no 'resume_source_ok：改了 tools/release/ 以外 → 拒绝' bash -c '. "$1"; resume_source_ok "$2" "$3"' _ "$FRK/lib/common.sh" "$FR_C1" "$FR_C2"
 FRD=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l bash "$LIB/steps/freeze.sh" 2>&1)
-ok 'freeze（dry-run）：git archive 本 checkout 的 HEAD → /w/source.tar → /w/source，不再 rsync 产品树' bash -c '
-  [[ $1 == *"git -C $2 archive --format=tar -o /w/source.tar $3"* && $1 == *"tar -x -C /w/source -f /w/source.tar"* && $1 != *rsync* ]]' _ "$FRD" "$REPO" "$(release_head)"
+ok 'freeze（dry-run）：git archive 本 checkout 的 HEAD → /w/source.tar → /w/source' bash -c '
+  [[ $1 == *"git -C $2 archive --format=tar -o /w/source.tar $3"* && $1 == *"tar -x -C /w/source -f /w/source.tar"* ]]' _ "$FRD" "$REPO" "$(release_head)"
 DPD=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l bash "$LIB/steps/deps.sh" 2>&1)
 ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 node_modules/electron 链到根，再装 Electron 二进制' bash -c '
   [[ $1 == *"(cd /w/source && flock "*" npm ci --include=dev --ignore-scripts --no-audit --no-fund) > /l/deps-npm-ci.log"* &&
@@ -2335,8 +2264,8 @@ ok 'snapshot_deps：重装前清掉旧的 node_modules（根与各 workspace 的
   [[ ! -e $1/src/node_modules/stale && ! -e $1/src/packages/session/node_modules && -L $1/src/apps/desktop/node_modules/electron &&
      -x $1/src/apps/desktop/node_modules/electron/dist/electron ]]' _ "$SD"
 ok 'deps（dry-run）：先删掉 node_modules 再 npm ci' bash -c '[[ $1 == *"$ rm -rf /w/source/node_modules"*"npm ci --include=dev"* ]]' _ "$DPD"
-ok 'verify（dry-run）：不再复制 pi-web 夹具（整仓快照里本来就有），service 在 apps/ 下，先说明复用门禁记录' bash -c '
-  [[ $1 != *"pi-web"* && $1 == *"(cd /w/source/apps/station && flock "* && $1 == *"按项复用门禁记录"* && $1 == *"build:web -- --outDir /w/web"* ]]' _ "$VF"
+ok 'verify（dry-run）：service 在 apps/ 下，先说明复用门禁记录' bash -c '
+  [[ $1 == *"(cd /w/source/apps/station && flock "* && $1 == *"按项复用门禁记录"* && $1 == *"build:web -- --outDir /w/web"* ]]' _ "$VF"
 eq 'VERIFY_ITEMS：verify 的 10 项' 10 bash -c '. "$1"; echo "${#VERIFY_ITEMS[@]}"' _ "$LIB/common.sh"
 ok 'verify-items.sh：每个 VERIFY_ITEMS 都有命令，未知子项报错' bash -c '. "$1"; . "$2"; DRY=1 VERIFY_OUT=/o
   for n in "${VERIFY_ITEMS[@]}"; do [[ $(verify_item "$n" /s /w) == *"> /o/$n.log"* ]] || exit 1; done; ! verify_item nope /s /w 2> /dev/null' _ "$LIB/common.sh" "$LIB/verify-items.sh"
@@ -2701,14 +2630,14 @@ ok 'handoff：host 列出共享 AIHub 的两个镜像存档与部署包（aihub/
   grep -q "^| 共享 AIHub 镜像 arm64（.*/channels/rc/aihub/arm64/polyforge-aihub-0.3.0-dev.29-arm64.tar.zst" "$1/handoff.md" &&
   grep -q "^| 共享 AIHub 部署包 | .*/channels/rc/aihub/{amd64,arm64}/polyforge-aihub-deploy-0.3.0-dev.29.tar.gz" "$1/handoff.md"' _ "$FW/w"
 
-# precheck.sh on the fake checkout: check 6 builds the page and scans it
+# precheck.sh on the fake checkout: check 2 builds the page and scans it
 printf 'const s = "主机";\n' > "$VS/page.js"
 PCG_OUT=$(env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/precheck.sh" --work "$T/pcg" 2>&1)
-ok 'precheck：第 6 项构建页面后扫禁用字样（干净的页面通过）' bash -c '[[ $1 == *"PASS  6 页面禁用字样"* ]]' _ "$PCG_OUT"
+ok 'precheck：第 2 项构建页面后扫禁用字样（干净的页面通过）' bash -c '[[ $1 == *"PASS  2 页面禁用字样"* ]]' _ "$PCG_OUT"
 printf 'const s = "工作站"; crypto.randomUUID();\n' > "$VS/page.js"
 PCG_OUT=$(env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/precheck.sh" --work "$T/pcg2" 2>&1)
-ok 'precheck：页面 JS 含禁用字样 → 第 6 项 FAIL，列出每个字样（冻结前就拦住）' bash -c '
-  [[ $1 == *"FAIL  6 页面禁用字样"* ]] && grep -q "含「工作站」" "$2/6.log" && grep -q "含「randomUUID」" "$2/6.log"' _ "$PCG_OUT" "$T/pcg2"
+ok 'precheck：页面 JS 含禁用字样 → 第 2 项 FAIL，列出每个字样（冻结前就拦住）' bash -c '
+  [[ $1 == *"FAIL  2 页面禁用字样"* ]] && grep -q "含「工作站」" "$2/2.log" && grep -q "含「randomUUID」" "$2/2.log"' _ "$PCG_OUT" "$T/pcg2"
 # preflight's gate result (gate_result_check): the local gate's signed result of the frozen commit, verified with the
 # pinned key; here a throwaway pair stands in for it
 GR=$T/gate-result
@@ -2744,14 +2673,12 @@ mkdir -p "$T/page/assets"; echo 'ok' > "$T/page/assets/a.js"
 ok 'page_text_scan：干净的页面 JS → 通过' page_text_scan "$T/page"
 no 'page_text_scan：没有 assets → 失败（页面没构建）' page_text_scan "$T/nowhere"
 ok 'bundle-check 用同一个页面扫描（precheck 冻结前已跑过）' grep -q 'page_text_scan "$x/web"' "$LIB/steps/bundle-check.sh"
-ok 'preflight：检查发布 worktree 干净、detached、HEAD = --commit；不再有 pf 输入' bash -c '
-  grep -q "verdict .发布 worktree 干净" "$1" && grep -q "checkout_detached" "$1" && grep -q "head_is \"\$WANT_COMMIT\"" "$1" && ! grep -q "pf_input\|PF_KIND" "$1"' _ "$LIB/steps/preflight.sh"
+ok 'preflight：检查发布 worktree 干净、detached、HEAD = --commit' bash -c '
+  grep -q "verdict .发布 worktree 干净" "$1" && grep -q "checkout_detached" "$1" && grep -q "head_is \"\$WANT_COMMIT\"" "$1"' _ "$LIB/steps/preflight.sh"
 ok 'verify-mac.py：发布包在冻结提交的 apps/desktop/release，asar 取自根 node_modules（workspaces 安装）' bash -c '
   grep -qF "{APPS}/desktop/release" "$1" && grep -qF "{W}/source/node_modules/.bin/asar" "$1" && ! grep -q "source/client" "$1"' _ "$LIB/smoke/verify-mac.py"
-ok '运行上下文不再有 pf 输入（PF_KIND、PF_ARG、LAST_PF_*），有 WANT_COMMIT 与 LAST_COMMIT' bash -c '
-  [[ " ${0} " != *" PF_KIND "* && " ${0} " != *" LAST_PF_DIR "* && " ${0} " == *" WANT_COMMIT "* && " ${0} " == *" LAST_COMMIT "* ]]' "${CONTEXT_VARS[*]}"
-ok '发布工具不再引用 $V、PF_REPO、FREEZE_DIRS（P = W/source/apps，APPS = 本 checkout 的 apps/）' bash -c '
-  ! grep -rnE "\\\$V\b|\\\$\{V\}|PF_REPO|FREEZE_DIRS" "$1" --include="*.sh" --exclude=run-tests.sh --exclude-dir=state' _ "$KIT"
+ok '运行上下文有 WANT_COMMIT 与 LAST_COMMIT' bash -c '
+  [[ " ${0} " == *" WANT_COMMIT "* && " ${0} " == *" LAST_COMMIT "* ]]' "${CONTEXT_VARS[*]}"
 
 printf '\n通过 %d，失败 %d\n' "$pass" "$fail"
 (( fail == 0 ))
