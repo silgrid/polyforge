@@ -3,9 +3,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { PfError } from '@polyforge/kernel';
 import { sessions, type Adapter, type RuntimeInput, type SessionOptions } from '@polyforge/session/service';
 import { markTurn } from '../src/adapters/types.ts';
+import { piBackgroundTask } from '../src/pi-extensions.ts';
+import { registerSubagents } from '../src/pi-extensions/subagents/index.ts';
+import { fakePi, pollUntil } from '../src/pi-extensions/test/helpers.ts';
 
 const principal = { kind: 'butler' } as const;
 const profile = { kind: 'step' as const, env: {} };
@@ -417,4 +421,52 @@ test('promoting a replying step updates its watch limits in place', { timeout: 1
   assert.equal(events.includes('step.ended'), false);
   await service.stop(principal, { id });
   await assert.rejects(running, PfError);
+});
+
+test('a Pi step whose reply left sub-agents running stays, takes a letter at once and ends after the last one', { timeout: 60000 }, async t => {
+  const { state, service, prompts, causes, settle, frame, wake, nativeSettle } = fixture(t, { stayRound: () => false });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
+  const running = () => service.hosts.get(id)?.status().running === true;
+  // The step's Pi: the Bundle's own extension, its entries and wakes reaching the host as Pi's events do.
+  const fake = fakePi();
+  const causesAtWake: number[] = [];
+  const child = fileURLToPath(new URL('../src/pi-extensions/test/fixtures/fake-pi-rpc.mjs', import.meta.url));
+  const agents = registerSubagents({
+    ...fake.pi,
+    appendEntry(customType, data) {
+      const task = piBackgroundTask({ type: 'custom', customType, data });
+      if (task) frame(task);
+    },
+    sendMessage() {
+      causesAtWake.push(causes.length);
+      wake();
+      setImmediate(nativeSettle);
+    },
+  }, { root: join(state, 'pi'), invocation: { command: process.execPath, args: [child] }, wakePollMs: 10, hostEnv: { PF_STEP: 'build' } })!;
+  const ctx = { ...fake.ctx('step-session', state), isIdle: () => !running() };
+  await fake.emit('session_start', ctx);
+  t.after(async () => { await fake.emit('session_shutdown', ctx); await agents.settled(); });
+
+  const first = service.turn(principal, { id, text: 'brief', source: 'workflow-system' });
+  await tick();
+  const started = await Promise.all([1500, 3000].map((ms, n) => fake.tools.get('Agent')!.execute(`call-${n}`,
+    { description: `unit ${n}`, prompt: `sa2:wait ${ms}` }, undefined, undefined, ctx)));
+  assert.deepEqual(started.map(result => (result.details as { status: string }).status), ['running', 'running']);
+  settle();
+  await first;
+  assert.deepEqual(causes, []);
+
+  const letter = service.admit({ id, text: 'review answers unit 0', source: 'agent' });
+  assert.ok(!(letter instanceof Promise) && letter.outcome === 'accepted');
+  await tick();
+  assert.deepEqual(prompts, ['brief', 'review answers unit 0']);
+  assert.ok((service.hosts.get(id)?.status().background ?? 0) > 0);
+  settle();
+  await letter.turn.done;
+  assert.deepEqual(causes, []);
+
+  await pollUntil(() => causes.length > 0, 'the step to end', 20_000);
+  assert.deepEqual(causesAtWake, [0, 0]);
+  assert.deepEqual(causes, ['ended_without_result']);
+  await service.stop(principal, { id });
 });
