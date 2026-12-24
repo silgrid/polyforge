@@ -119,19 +119,16 @@ test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no de
   await expect(settings(page).getByRole('region', { name: /^gh/ })).toHaveCount(0);
 });
 
-test('no workspace: 记忆 and 工作流 offer 添加工作空间 on a phone too @phone-390-only', async ({ page }) => {
+test('no workspace: 记忆 offers 添加工作空间 on a phone too, 工作流 lists the workflows of the host @phone-390-only', async ({ page }) => {
   await openPhoneApp(page, { ...phoneReset, workspaces: { list: [], cells: phoneReset.workspaces.cells } });
-  for (const name of ['记忆', '工作流']) {
-    await fromDrawer(page, name);
-    await expect(page.getByText('请在电脑或平板上添加工作空间。', { exact: true }), name).toHaveCount(0);
-    const button = page.getByRole('main', { name: name === '记忆' ? '记忆' : '工作流', exact: true })
-      .getByRole('button', { name: '添加工作空间', exact: true });
-    await expect(button, name).toBeVisible();
-    await button.click();
-    await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toHaveCount(0);
-  }
+  await fromDrawer(page, '记忆');
+  await expect(page.getByText('请在电脑或平板上添加工作空间。', { exact: true })).toHaveCount(0);
+  await page.getByRole('main', { name: '记忆', exact: true }).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toHaveCount(0);
+  await fromDrawer(page, '工作流');
+  await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^demo/ })).toBeVisible();
 });
 
 // The phone app wider than a phone (turned sideways, a tablet): still a phone — one pane under its tab bar — while the

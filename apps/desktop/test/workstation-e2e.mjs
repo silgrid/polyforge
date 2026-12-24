@@ -1066,7 +1066,7 @@ async function run() {
     // pf run from source carries no release stamp (__PF_VERSION__): the engine's version is dev.
     assert.equal(settingsState.version, 'dev');
     assert.deepEqual(settingsState.cells.map(cell => [cell.id, cell.state]), [['default', 'serving'], ['memory-e2e', 'serving'], ['messages-e2e', 'serving']]);
-    // The lanes left the settings for the rail's 工作流 page (dev.28 WF design §8): the host's lane set, as pf judges it.
+    // The lanes are not in the settings but on the rail's 工作流 page: the host's one set.
     assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
     await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
     const installedLane = page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已保存的工作流', exact: true })
@@ -1082,7 +1082,7 @@ async function run() {
     assert.equal((await definition.json()).header.steps.length, laneSteps);
     await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(composer).toBeVisible();
-    console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set pf judges');
+    console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set of the host');
 
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });
