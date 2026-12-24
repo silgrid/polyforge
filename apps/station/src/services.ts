@@ -452,6 +452,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
           try {
             if (await row.attach() !== id) return { outcome: 'failed', reason: 'stale-generation' };
           } catch (error) {
+            // The host is stopping: the letter waits for its next start.
+            if (hubs.get(session.butler.cell) !== connection) return { outcome: 'deferred', reason: 'connections-starting', wait: false };
             return { outcome: 'failed', reason: errorText(error) };
           }
         }
@@ -464,6 +466,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         const result = await service.admit({ id, text: deliveryText(message), sendId: message.id, source });
         if (result.outcome === 'accepted') {
           try { await result.turn.submitted; } catch (error) {
+            if (/not running/i.test(transientMail(error) ?? '')) return { outcome: 'deferred', reason: 'not-running' };
             return { outcome: 'failed', reason: error instanceof PfError ? error.detail : errorText(error) };
           }
           return { outcome: 'accepted' };

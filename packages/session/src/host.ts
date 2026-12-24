@@ -526,6 +526,8 @@ export class SessionHost {
   reserve(input: {
     text: string; images?: readonly ImageAttachment[]; rewound?: { resumeAt: string; cut: string }; sendId?: string;
     source?: InputSource; dispatch?: string;
+    /** Built once the input holds the session, ahead of its text. */
+    preface?: () => Promise<string>;
   }): HostReservation {
     this.authorizeCommand();
     const slot = this.slot ?? {};
@@ -546,7 +548,7 @@ export class SessionHost {
     this.turn = turn;
     this.dispatching = true;
     return { outcome: 'accepted', token: turn.token,
-      start: onCommitted => this.dispatch(slot, turn, input.text, input.images ?? [], stateDir, wasInterrupted, onCommitted) };
+      start: onCommitted => this.dispatch(slot, turn, input.text, input.images ?? [], stateDir, wasInterrupted, onCommitted, input.preface) };
   }
 
   prompt(text: string, images: readonly ImageAttachment[] = [], rewound?: { resumeAt: string; cut: string }, sendId?: string): Promise<void> {
@@ -758,12 +760,17 @@ export class SessionHost {
   }
 
   private async dispatch(slot: RuntimeSlot, turn: Turn, text: string, images: readonly ImageAttachment[], stateDir: string,
-    wasInterrupted: boolean, onCommitted?: () => void): Promise<void> {
+    wasInterrupted: boolean, onCommitted?: () => void, preface?: () => Promise<string>): Promise<void> {
     turn.writePending = true;
     turn.buffered = [];
     try {
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
-      if (this.slot !== slot || this.turn !== turn) return;
+      const ahead = preface && await preface();
+      if (this.slot !== slot || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
+      if (ahead) {
+        text = `${ahead}\n\n${text}`;
+        if (this.sends[0]) this.sends[0].text = text;
+      }
       if (turn.abortRequested) {
         turn.writePending = false;
         turn.buffered = [];

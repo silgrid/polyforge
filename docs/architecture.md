@@ -239,11 +239,12 @@ releases its native turn before the session admits the next input and carries
 its usage refresh to the butler threshold check without delaying ordinary
 turns; a settled write failure rejects `submitted` and `done` together rather
 than reporting acceptance, while a post-write unconfirmed 502 stays
-non-refusal for request IDs. A butler attach prepares each generation's
-first input preface (its role handbooks plus the project's handbook once per
-process start, including for workflow-system input, while a non-butler
-workflow-system input gets only its handover), retains a failed switch's
-handover for the next attach, and a stopped or retired butler session starts
+non-refusal for request IDs. The first input after a
+butler attach prepares its own preface (the role handbooks plus the project's
+handbook once per process start, including for workflow-system input, while a
+non-butler workflow-system input gets only its handover); when the project's
+handbook cannot be read, the next input tries again. A failed switch's
+handover is kept for the next attach, and a stopped or retired butler session starts
 only through its bound butler attach profile. A handbook change keeps the
 session: the first input after the next process start carries the new
 handbooks and says that they replace the earlier ones. No model turn runs at attach.
