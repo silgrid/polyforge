@@ -180,13 +180,13 @@ const tabOf = (page: Page, name: RegExp) => pane(page).getByRole('tab', { name }
 const preps = async (page: Page) => (await writes(page)).flatMap(write => write.prep ? [write.prep] : []);
 const submitted = (wi: string, more = {}) => ({ wi, profile: 'default', workspace: '/fixture/work', action: 'submit', ...more });
 
-test('队列页签：五种状态分三段，照主机的顺序，各有自己的内容和按钮；数字不算草稿；项目标签两个页签共用', async ({ page }) => {
+test('队列页签：五种状态分三段，照主机的顺序，各有自己的内容和按钮；数字是列表的张数；项目标签两个页签共用', async ({ page }) => {
   await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: queueCards(), failures: [], truncated: [
     { profile: 'default', project: 'polyforge', status: 'draft' }, { profile: 'default', project: 'sandbox', status: 'ready' }] } }));
   await openWorld(page, queueWorld());
   // Nothing is stuck and the queue waits for the owner: the panel opens here.
   await expect(tabOf(page, /^队列/)).toHaveAttribute('aria-selected', 'true');
-  await expect(tabOf(page, /^队列/).locator('.side-tab-count')).toHaveText('6');
+  await expect(tabOf(page, /^队列/).locator('.side-tab-count')).toHaveText('9');
   await expect(tabOf(page, /^队列/).locator('.side-tab-asks')).toHaveText('3');
   await expect(tabOf(page, /^运行态/).locator('.side-tab-asks')).toHaveCount(0);
   await expect(region(page).getByRole('heading')).toHaveText(['排队中（4）', '等你确认（2）', '草稿（3）']);
