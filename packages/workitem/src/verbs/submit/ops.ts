@@ -135,7 +135,7 @@ export function refusalWords(err: unknown): string | undefined {
   if (ae === null) return undefined;
   const reason = errorReason(ae);
   const words = claimWords.find(([code, match]) => code === ae.code && match.test(`${reason} ${ae.detail}`))?.[2];
-  return reason === 'CLAIM_HELD' ? `${words}（${ae.detail}）` : words;
+  return words && reason === 'CLAIM_HELD' ? `${words}（${ae.detail}）` : words;
 }
 
 /**
