@@ -294,13 +294,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-chain-model > .pf-settings-muted { margin-inline-start: 8px; }
 .pf-settings-chain-hint { margin: 8px 0 0; }
 
-/* An object's tabs (ui.tsx ObjectPage): a line under them, the shown one's in blue. */
-.pf-settings-tabs { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
-.pf-settings-tabs [role='tab'] { min-height: 36px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
-  background: none; color: var(--muted); font-size: calc(14px * var(--pf-ui-scale, 1)); cursor: pointer; }
-.pf-settings-tabs [role='tab']:hover { color: var(--text); }
-.pf-settings-tabs [role='tab'][aria-selected='true'] { border-color: var(--blue); color: var(--text); font-weight: 600; }
-.pf-settings-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 @media (max-width: 700px) {
   .pf-settings { width: calc(100% - 12px); height: calc(100dvh - max(12px, env(safe-area-inset-top) + var(--pf-safe-bottom))); }
   .pf-settings-layout { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }

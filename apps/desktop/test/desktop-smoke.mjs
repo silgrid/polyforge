@@ -160,10 +160,11 @@ const launcherApi = ['abortWorkstation', 'addWorkstation', 'dark', 'editWorkstat
   'workstations'];
 const addressKey = 'polyforge.workstation.address';
 const partition = origin => `workstation-${createHash('sha256').update(origin).digest('hex')}`;
-/** 「手动添加（高级）」 is collapsed by default; expanding it mounts the shared WorkstationDialog. */
+/** 「添加远程主机」 › 「连接已有主机」. */
 async function openManualForm(launcher) {
-  if (!await launcher.locator('#add').evaluate(details => details.open)) await launcher.locator('#add-title').click();
-  const dialog = launcher.getByRole('dialog', { name: '手动添加（高级）' });
+  const dialog = launcher.getByRole('dialog', { name: '添加远程主机' });
+  if (!await dialog.count()) await launcher.getByRole('button', { name: '添加远程主机', exact: true }).click();
+  await dialog.getByRole('tab', { name: '连接已有主机' }).click();
   await expect(dialog).toBeVisible();
   return dialog;
 }
@@ -306,11 +307,10 @@ try {
     client: typeof window.polyforgeClient, footer: document.querySelector('footer').textContent })),
   { node: 'undefined', api: launcherApi, client: 'undefined',
     footer: `Polyforge v${version}` });
-  // Linux has no local host: an empty list, the main SSH entry and the collapsed advanced form.
+  // Linux has no local host: an empty list, and the one entry to add a host.
   await expect(launcher.getByText('还没有保存的远程主机。')).toBeVisible();
   await expect(launcher.getByRole('button', { name: '本机', exact: true })).toHaveCount(0);
-  await expect(launcher.getByRole('button', { name: '添加远程主机（SSH）', exact: true })).toBeVisible();
-  expect(await launcher.locator('#add').evaluate(details => details.open)).toBe(false);
+  await expect(launcher.getByRole('button', { name: '添加远程主机', exact: true })).toBeVisible();
   await openManualForm(launcher);
   assert.deepEqual(await launcher.evaluate(() => window.polyforgeLauncher.workstations()), []);
   // The previous release's saved address is not read, and not migrated.
@@ -318,7 +318,6 @@ try {
   await quit(app);
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
-  expect(await launcher.locator('#add').evaluate(details => details.open)).toBe(false);
   await expect((await openManualForm(launcher)).getByLabel('主机地址', { exact: true })).toHaveValue('');
   // The launcher page follows the app's theme on the client's --canvas token.
   const launcherCanvas = () => launcher.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -376,7 +375,7 @@ try {
   assert.deepEqual(await windowState(app).then(windows => windows.length), 1);
   await assert.rejects(stat(join(userData, 'remote-workstations.json')), { code: 'ENOENT' });
 
-  // 「手动添加（高级）」 with a wrong key: the key is refused under its field, nothing is saved.
+  // 「连接已有主机」 with a wrong key: the key is refused under its field, nothing is saved.
   const wrong = await addFromLauncher(launcher, '办公室', office.origin, 'wrong key');
   await expect(wrong.getByRole('alert')).toHaveText('办公室 的主机密钥已更换或不正确，请更新主机密钥。');
   await expect(wrong.getByLabel('主机密钥', { exact: true })).toHaveValue('wrong key');
@@ -395,7 +394,6 @@ try {
   assert.deepEqual(office.pages.map(request => request.authenticated), [true]);
   assert.deepEqual(office.posts.at(-1), { origin: office.origin, site: 'same-origin', cookie: false });
   await expect(wrong).toHaveCount(0);
-  expect(await launcher.locator('#add').evaluate(details => details.open)).toBe(false);
   // userData: the list (0600) without the key, the key in its own 0600 file (format byte 0) in a 0700 directory.
   const saved = JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8'));
   const officeId = saved.workstations[0]?.id;

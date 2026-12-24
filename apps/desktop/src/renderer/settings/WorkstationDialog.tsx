@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
-import type { WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult } from '../../shared/client-app-bridge.ts';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import type { WorkstationDraft, WorkstationFailure, WorkstationResult } from '../../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { keyIssue, nameIssue, parseAddress, splitPastedAddress } from '../../shared/workstation-install.ts';
@@ -7,9 +7,10 @@ import type { FieldIssue, WorkstationIssue, WorkstationScheme } from '../../shar
 import { settle } from '../client-workstations.ts';
 import { newAttemptId } from '../../shared/attempt-id.ts';
 import type { ClientHosts } from '../client-workstations.ts';
-import { ActionFeedback, Button, Dialog, Field, useAction } from '@polyforge/ui/kit/components';
+import { ActionFeedback, Button, Field, useAction } from '@polyforge/ui/kit/components';
 import { CommandBlock } from './RemoteInstallSteps.tsx';
 import '../workstations.css';
+import './native-wizard.css';
 
 const { dialog: copy, err, manual: manualCopy } = WORKSTATION_COPY;
 type FormField = WorkstationIssue['field'];
@@ -29,23 +30,21 @@ function initialEndpoint(origin: string | undefined): { scheme: WorkstationSchem
 export type WorkstationDialogProps = {
   hosts: ClientHosts;
   onClose(): void;
-  /** 手动添加（高级）标题；默认 copy.addTitle。启动页与主机页统一传 manual.formTitle。 */
-  title?: string;
-  /** 提供时在表单上显示「通过 SSH 连接（自动读取证书和主机密钥）」。 */
-  onSsh?(): void;
+  /** Whether 「测试」 or the add runs: the dialog's tabs wait for it. */
+  onBusy?(busy: boolean): void;
   /** 已保存主机时本地重复检查用；默认 []。 */
   taken?: { names: readonly string[]; origins: readonly string[] };
-  /** 成功保存（add 返回 id）后回调；默认 onClose。 */
-  onAdded?(result: { id: WorkstationId }): void;
+  /** The host is saved, right before the dialog closes. */
+  onAdded?(): void;
   /** 表单初始地址/名称（可选）。 */
   initial?: { name?: string; origin?: string };
 };
 
 /**
- * 「手动添加（高级）」: a running host's name, address and key. Nothing is saved until the host accepts the key; the page keeps
+ * AddHostDialog's 「连接已有主机」: a running host's name, address and key. Nothing is saved until the host accepts the key; the page keeps
  * no key, the Mac app stores it. A self-signed certificate is shown for checking before its PEM is sent with the retry.
  */
-export function WorkstationDialog({ hosts, onClose, title, onSsh, taken, onAdded, initial }: WorkstationDialogProps) {
+export function WorkstationDialog({ hosts, onClose, onBusy, taken, onAdded, initial }: WorkstationDialogProps) {
   const ids = useId();
   const start = initialEndpoint(initial?.origin);
   const [name, setName] = useState(initial?.name ?? '');
@@ -65,6 +64,7 @@ export function WorkstationDialog({ hosts, onClose, title, onSsh, taken, onAdded
   const closed = useRef(false);
   const abandon = useRef(new Set<() => void>());
   useEffect(() => () => abandonAll(), []);
+  useLayoutEffect(() => onBusy?.(action.busy), [action.busy]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const others = hosts.rows ?? [];
   const names = [...others.map(row => row.name), ...(taken?.names ?? [])];
@@ -140,9 +140,8 @@ export function WorkstationDialog({ hosts, onClose, title, onSsh, taken, onAdded
         return;
       }
       if (which === 'test') { setTested(true); return; }
-      const id = (result as { id?: WorkstationId }).id;
-      if (onAdded && id !== undefined) onAdded({ id });
-      else onClose();
+      onAdded?.();
+      onClose();
     }, { key: which, slow: which === 'test' ? copy.testing : copy.saving, handled: true });
   }
 
@@ -157,30 +156,13 @@ export function WorkstationDialog({ hosts, onClose, title, onSsh, taken, onAdded
       (origin, attempt, cert) => settle(() => hosts.bridge.add({ ...draft(origin), ...(cert && { cert }), attempt })));
   }
 
-  function close() {
-    abandonAll();
-    onClose();
-  }
-
   const addressHint = [copy.addressHintConnect, scheme === 'http' ? copy.httpHint : ''].filter(Boolean).join(' ');
   const addressError = problem('address');
   const busy = action.busy;
   const needsVerify = Boolean(certificate) && !verified;
   const hostLabel = parsed.ok ? parsed.origin.replace(/^https?:\/\//, '') : address.trim();
-  const footer = <>
-    <Button onClick={close} disabled={busy}>{copy.cancel}</Button>
-    <Button disabled={busy} busy={action.isBusy('test')} onClick={test}>{copy.test}</Button>
-    <Button kind="primary" type="submit" disabled={busy || needsVerify} busy={action.isBusy('save')}
-      aria-describedby={needsVerify ? `${ids}-cert-hint` : undefined}>
-      {certificate && verified ? manualCopy.certRetry : copy.add}
-    </Button>
-    <ActionFeedback action={action} />
-  </>;
 
-  return <Dialog title={title ?? copy.addTitle} className="workstation-dialog" onClose={close} onSubmit={add} footer={footer}>
-    {onSsh && <div className="workstation-dialog-ssh-entry">
-      <Button kind="plain" onClick={() => { close(); onSsh(); }}>{manualCopy.sshEntry}</Button>
-    </div>}
+  return <form className="native-wizard-body" onSubmit={event => { event.preventDefault(); add(); }}>
     <Field label={copy.name} error={problem('name')}>
       <input name="name" value={name} placeholder={copy.namePlaceholder} maxLength={120} autoComplete="off" disabled={busy}
         onChange={event => { setName(event.target.value); changed(); }} onBlur={() => touch('name')} />
@@ -227,7 +209,16 @@ export function WorkstationDialog({ hosts, onClose, title, onSsh, taken, onAdded
     </section>}
     {tested && <p className="workstation-dialog-tested" role="status">{copy.testOk}</p>}
     {formError && <p className="desktop-form-error" role="alert">{formError}</p>}
-  </Dialog>;
+    <footer className="native-wizard-foot">
+      <Button onClick={onClose} disabled={busy}>{copy.cancel}</Button>
+      <Button disabled={busy} busy={action.isBusy('test')} onClick={test}>{copy.test}</Button>
+      <Button kind="primary" type="submit" disabled={busy || needsVerify} busy={action.isBusy('save')}
+        aria-describedby={needsVerify ? `${ids}-cert-hint` : undefined}>
+        {certificate && verified ? manualCopy.certRetry : copy.add}
+      </Button>
+      <ActionFeedback action={action} />
+    </footer>
+  </form>;
 }
 
 function issue(field: WorkstationIssue['field'], message: string): WorkstationIssue {

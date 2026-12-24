@@ -38,6 +38,7 @@ export const WORKSTATION_COPY = {
   },
   dialog: {
     addTitle: `添加${TERM.remote}`,
+    tabs: { ssh: '通过 SSH', existing: '连接已有主机' },
     name: `${TERM.host}名称`,
     namePlaceholder: '办公室 Linux',
     address: `${TERM.host}地址`,
@@ -56,12 +57,8 @@ export const WORKSTATION_COPY = {
     pending: '处理中…',
     testOk: '测试通过：主机可访问，主机密钥有效。',
   },
-  /** 手动添加（高级）表单：统一入口名、自签证书核对与进行中文案。 */
+  /** 「连接已有主机」表单：自签证书核对与进行中文案。 */
   manual: {
-    sshEntryMain: '添加远程主机（SSH）',
-    advancedEntry: '手动添加（高级）',
-    formTitle: '手动添加（高级）',
-    sshEntry: '通过 SSH 连接（自动读取证书和主机密钥）',
     certTitle: (host: string) => `无法验证 ${host} 的 HTTPS 证书`,
     certFingerprint: '证书 SHA-256 指纹',
     certExpiry: (month: string) => `${month} 到期`,

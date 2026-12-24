@@ -60,8 +60,8 @@ try {
   const launcher = await application.firstWindow();
   console.log(`fixture app version: ${await application.evaluate(({ app }) => app.getVersion())}`);
   await expect(launcher.getByText('还没有保存的远程主机。')).toBeVisible();
-  await launcher.getByRole('button', { name: '添加远程主机（SSH）' }).click();
-  const dialog = launcher.getByRole('dialog', { name: '添加远程 Linux 主机' });
+  await launcher.getByRole('button', { name: '添加远程主机' }).click();
+  const dialog = launcher.getByRole('dialog', { name: '添加远程主机' });
   await expect(dialog.getByLabel('服务器地址')).toBeFocused();
   await dialog.getByText('还没授权？把 SSH 公钥（本应用）加到服务器的 ~/.ssh/authorized_keys').click();
   const publicKey = dialog.getByText(/^ssh-ed25519 /);

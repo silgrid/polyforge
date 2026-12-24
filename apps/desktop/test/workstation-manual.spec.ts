@@ -1,5 +1,5 @@
-// carries: apps/desktop/src/launcher/{index.ts,index.html,manual-host.ts}, apps/desktop/src/renderer/settings/WorkstationDialog.tsx
-// 启动页「手动添加（高级）」：自签证书先失败带证书，核对指纹后勾选并带 cert 重试并钉住；http 撞 TLS 端口显示 https-required。
+// carries: apps/desktop/src/launcher/{index.ts,index.html,manual-host.ts}, apps/desktop/src/renderer/settings/{AddHostDialog,WorkstationDialog}.tsx
+// 启动页「添加远程主机」的「连接已有主机」：自签证书先失败带证书，核对指纹后勾选并带 cert 重试并钉住；http 撞 TLS 端口显示 https-required。
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
@@ -24,6 +24,9 @@ const fingerprint = x509.fingerprint256;
 const validTo = `${notAfter.getFullYear()}-${String(notAfter.getMonth() + 1).padStart(2, '0')}`;
 const selfOrigin = 'https://self-signed.example:8443';
 const hostLabel = 'self-signed.example:8443';
+
+// The dev server inlines the styles, which the page's own policy refuses; the layout below needs them.
+test.use({ bypassCSP: true });
 
 async function fakeLauncher(page: Page) {
   await page.addInitScript(({ certPem, pin, fingerprint, validTo, selfOrigin, hostLabel }) => {
@@ -62,12 +65,15 @@ async function fakeLauncher(page: Page) {
       return undefined;
     };
     const check = async (input: Record<string, unknown>, withName: boolean) => {
+      await held();
       const bad = invalid(input, withName);
       if (bad) return bad;
       if (input.origin !== selfOrigin) return { ok: false, code: 'unreachable', message: '连不上主机。' };
       const got = typeof input.cert === 'string' ? await pinOf(input.cert) : undefined;
       return got === pin ? { ok: true } : tlsFailure();
     };
+    // A test sets __hold to keep the next login or check waiting.
+    const held = () => (window as unknown as { __hold?: Promise<void> }).__hold;
     const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
     Object.assign(window, { __manualCalls: calls, polyforgeLauncher: {
       dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop, onQuit: noop,
@@ -86,9 +92,11 @@ async function fakeLauncher(page: Page) {
       abortWorkstation: async (attempt: string) => { calls.push(['abort', attempt]); },
       nativeSetup: {
         identity: async () => ({ publicKey: 'ssh-ed25519 fixture', fingerprint: 'SHA256:x', appendCommand: 'echo fixture' }),
-        connect: async (input: { trust?: string }) => input.trust === hostKey.fingerprint
-          ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
-          : { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' },
+        connect: async (input: { trust?: string }) => {
+          await held();
+          return input.trust === hostKey.fingerprint ? { ok: true, session: 'fixture-session', hostKey, keyAdded: false }
+            : { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
+        },
         close: async (id: string) => { calls.push(['close', id]); },
         action: async (id: string, input: { action: string }) => {
           calls.push(['native-action', id, input]);
@@ -105,15 +113,12 @@ async function fakeLauncher(page: Page) {
   }, { certPem, pin, fingerprint, validTo, selfOrigin, hostLabel });
 }
 
-test('manual add shows the certificate, ticks it and retries with the cert to save; http on a TLS port says https only', async ({ page }) => {
+test('a running host is added in its tab: it shows the certificate, ticks it and retries with the cert to save; http on a TLS port says https only', async ({ page }) => {
   await fakeLauncher(page);
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
-  await expect(page.locator('#native-setup')).toHaveText('添加远程主机（SSH）');
-  expect(await page.locator('#add').evaluate(details => (details as HTMLDetailsElement).open)).toBe(false);
-  await page.locator('#add-title').click();
-  const dialog = page.getByRole('dialog', { name: '手动添加（高级）' });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByRole('button', { name: '通过 SSH 连接（自动读取证书和主机密钥）' })).toBeVisible();
+  await page.getByRole('button', { name: '添加远程主机' }).click();
+  const dialog = page.getByRole('dialog', { name: '添加远程主机' });
+  await dialog.getByRole('tab', { name: '连接已有主机' }).click();
   const address = dialog.getByLabel('主机地址');
   await expect(address).toHaveAttribute('placeholder', 'host.example.com');
   await expect(dialog.locator('[placeholder*=":8443"]')).toHaveCount(0);
@@ -123,7 +128,7 @@ test('manual add shows the certificate, ticks it and retries with the cert to sa
   await expect(dialog.getByText('HTTP 会明文传输主机密钥，只适合内网或 VPN。')).toBeVisible();
   await address.fill('tls.example.invalid:8443');
   await dialog.getByLabel('主机密钥').fill('secret-key');
-  await dialog.getByRole('button', { name: '添加并打开' }).click();
+  await dialog.getByLabel('主机密钥').press('Enter');
   await expect(dialog.getByText('这个地址是 HTTPS，请改用 https://')).toBeVisible();
 
   await dialog.getByRole('combobox', { name: '连接协议' }).selectOption('https');
@@ -157,12 +162,63 @@ test('manual add shows the certificate, ticks it and retries with the cert to sa
   expect(adds.at(-1)).toMatchObject({ name: '办公室自签', origin: selfOrigin, key: 'secret-key-2', cert: certPem });
 });
 
-test('the SSH entry on the manual form closes it and opens the native wizard', async ({ page }) => {
+test('the two ways are tabs of one dialog: typed text stays, a running login or check locks them, a login hides them', async ({ page }, info) => {
   await fakeLauncher(page);
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
-  await page.locator('#add-title').click();
-  const dialog = page.getByRole('dialog', { name: '手动添加（高级）' });
-  await dialog.getByRole('button', { name: '通过 SSH 连接（自动读取证书和主机密钥）' }).click();
+  const entry = page.getByRole('button', { name: '添加远程主机' });
+  await expect(page.locator('#connection > button')).toHaveText(['添加远程主机']);
+  await expect(page.getByText(/手动添加|（SSH）/)).toHaveCount(0);
+  await entry.click();
+  const dialog = page.getByRole('dialog', { name: '添加远程主机' });
+  const ssh = dialog.getByRole('tab', { name: '通过 SSH' }), existing = dialog.getByRole('tab', { name: '连接已有主机' });
+  await expect(ssh).toHaveAttribute('aria-selected', 'true');
+  const server = dialog.getByLabel('服务器地址'), name = dialog.getByLabel('主机名称');
+  await expect(server).toBeFocused();
+  await expect(name).toBeHidden();
+  await server.fill('fixture.example.invalid');
+  // Enter here submits nothing of the hidden form; the tab bar is one stop, and the arrows keep the focus on it.
+  await server.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await page.keyboard.press('Shift+Tab');
+  await expect(ssh).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(existing).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(name).toBeFocused();
+  await name.fill('办公室');
+  await dialog.getByLabel('主机地址').fill(hostLabel);
+  await dialog.getByLabel('主机密钥').fill('secret-key');
+  // Both tabs fit the window, down to the app's smallest.
+  for (const [width, height] of [[600, 460], [1280, 840]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const [tab, shot] of [[ssh, 'ssh'], [existing, 'existing']] as const) {
+      await tab.click();
+      expect(await dialog.locator('.desktop-dialog-body').evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
+      expect((await ssh.boundingBox())!.y).toBe((await existing.boundingBox())!.y);
+      await page.screenshot({ path: info.outputPath(`add-host-launcher-${shot}-${width}.png`) });
+    }
+  }
+  await hold();
+  await dialog.getByRole('button', { name: '测试', exact: true }).click();
+  await expect(ssh).toBeDisabled();
+  await release();
+  await expect(ssh).toBeEnabled();
+  await ssh.click();
+  await expect(server).toHaveValue('fixture.example.invalid');
+  await dialog.getByRole('button', { name: '登录服务器' }).click();
+  await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
+  await hold();
+  await dialog.getByRole('button', { name: '信任并连接' }).click();
+  await expect(existing).toBeDisabled();
+  await release();
+  await expect(dialog.getByRole('button', { name: '重新检查' })).toBeEnabled();
+  await expect(dialog.getByRole('tablist')).toHaveCount(0);
+  await dialog.getByRole('button', { name: '返回' }).click();
+  await expect(server).toHaveValue('fixture.example.invalid');
+  await existing.click();
+  await expect(name).toHaveValue('办公室');
+  await expect(dialog.getByLabel('主机密钥')).toHaveValue('secret-key');
+  await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('dialog', { name: '添加远程 Linux 主机' })).toBeVisible();
+  await expect(entry).toBeFocused();
 });

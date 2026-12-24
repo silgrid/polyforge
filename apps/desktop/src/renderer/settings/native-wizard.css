@@ -1,4 +1,4 @@
-/* 「添加远程 Linux 主机」四步向导（NativeRemoteDialog）：每屏的排布、检查清单的三态图标、版本单选卡片、
+/* 「添加远程主机」四步向导（NativeRemoteDialog）：每屏的排布、检查清单的三态图标、版本单选卡片、
    防火墙提示条、进度条与完成页。颜色只用客户端的 token，深浅主题自动跟随。 */
 .native-wizard-body { display: grid; gap: 10px; min-width: 0; }
 .native-wizard-body h3, .native-wizard-body h4 { margin: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }

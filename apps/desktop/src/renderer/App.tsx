@@ -6,7 +6,7 @@ import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { BrowserTransport } from './browser-transport.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
 import { ConnectionBar } from './ConnectionBar.tsx';
-import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
+import './lazy-styles.ts?of=./settings/AddHostDialog.tsx';
 import './lazy-styles.ts?of=@polyforge/ui/files';
 import { fileEdits } from '@polyforge/ui/files/model';
 import { registerRefreshParticipant } from './refresh-check.ts';
@@ -99,14 +99,12 @@ const DebugPanel = lazyView(() => import('@polyforge/ui/host/debug').then(module
     : <section className="debug-panel" data-variant={variant} aria-label={loadCopy.name('调试', failed)}>
       <LoadState className="lazy-load-state" what="调试" failed={failed} />
     </section>);
-const WorkstationDialog = lazyView(() => import('./settings/WorkstationDialog.tsx').then(module => module.WorkstationDialog),
+const AddHostDialog = lazyView(() => import('./settings/AddHostDialog.tsx').then(module => module.AddHostDialog),
   ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
 const NativeHostUpdate = lazyView(() => import('./NativeHostUpdateCard.tsx').then(module => module.NativeHostUpdate),
   () => null);
-const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.tsx').then(module => module.NativeRemoteDialog),
-  ({ onClose }, failed) => <LoadDialog view="远程 Linux 原生主机" failed={failed} onClose={onClose} />);
 const NativeManageWindow = lazyView(() => import('./settings/NativeManageWindow.tsx').then(module => module.NativeManageWindow),
-  // The loading stand-in's static title, like the install dialog's own above; the name arrives with the window.
+  // The loading stand-in's static title; the name arrives with the window.
   ({ onClose }, failed) => <LoadDialog view="管理主机" failed={failed} onClose={onClose} />);
 const HostCheckWindow = lazyView(() => import('./settings/HostCheckWindow.tsx').then(module => module.HostCheckWindow),
   ({ onClose }, failed) => <LoadDialog view="检查主机" failed={failed} onClose={onClose} />);
@@ -228,7 +226,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
-        onNative={nativeAvailable ? () => { setSettings(undefined); setMobileNav(false); setDialog('native-remote'); } : undefined}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => void openNativeManage(row)}
         onCheck={nativeAvailable && nativeRemote ? row => openHostCheck(row) : undefined} />}
@@ -409,12 +406,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
         value={password} onChange={event => setPassword(event.target.value)} /></Field>
       {modalError && <p className="desktop-form-error" role="alert">{modalError}</p>}
     </Dialog>}
-    {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts}
-      title={WORKSTATION_COPY.manual.formTitle}
-      {...(nativeRemote && nativeSsh ? { onSsh: () => setDialog('native-remote') } : {})}
-      onClose={() => setDialog(undefined)} />}
-    {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} ssh={nativeSsh}
-      onManage={(name, session) => setNativeManage({ name, session })}
+    {dialog === 'workstation' && hosts && <AddHostDialog hosts={hosts}
+      wizard={nativeAvailable && nativeRemote ? { bridge: nativeRemote, ssh: nativeSsh,
+        onManage: (name, session) => setNativeManage({ name, session }) } : undefined}
       onClose={() => setDialog(undefined)} />}
     {nativeManage && nativeRemote && ('row' in nativeManage
       ? <NativeManageWindow bridge={nativeRemote} ssh={nativeSsh}

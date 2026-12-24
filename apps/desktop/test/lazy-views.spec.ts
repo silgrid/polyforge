@@ -180,10 +180,10 @@ test('the Mac app\'s 添加远程主机 loads on first use; a chunk the host no 
   test.setTimeout(60_000);
   await macApp(page);
   const { first, loaded } = await signedIn(page, { app: true });
-  const add = page.getByRole('dialog', { name: '手动添加（高级）', exact: true });
+  const add = page.getByRole('dialog', { name: '添加远程主机', exact: true });
   const openAdd = async () => {
     await page.locator('.shell-station-menu summary').click();
-    await page.getByRole('group', { name: '主机', exact: true }).getByRole('button', { name: '添加远程主机（SSH）' }).click();
+    await page.getByRole('group', { name: '主机', exact: true }).getByRole('button', { name: '添加远程主机' }).click();
   };
   const before = new Set(loaded);
   await openAdd();

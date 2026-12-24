@@ -17,7 +17,7 @@ export const WORKSTATIONS_REFRESH = 'launcher:workstations-refresh';
 export const WORKSTATIONS_CHANGED = 'launcher:workstations-changed';
 export const OPEN_WORKSTATION = 'launcher:open-workstation';
 export const ADD_WORKSTATION = 'launcher:add-workstation';
-/** 启动页手动添加（高级）表单的测试与放弃：main 校验 fromLauncher 与 attempt 归属。 */
+/** 启动页「连接已有主机」表单的测试与放弃：main 校验 fromLauncher 与 attempt 归属。 */
 export const TEST_WORKSTATION = { invoke: 'launcher:test-workstation' } as const;
 export const ABORT_WORKSTATION = { invoke: 'launcher:abort-workstation' } as const;
 export const EDIT_WORKSTATION = { invoke: 'launcher:edit-workstation' } as const;
@@ -92,7 +92,7 @@ export type Launcher = {
   onWorkstations: (listener: (rows: LauncherWorkstation[]) => void) => void;
   /** Shows a host: a kept page at once, a remote one after signing in with its saved key. */
   openWorkstation: (id: WorkstationId) => Promise<WorkstationResult>;
-  /** 「手动添加（高级）」: checks the address and key by signing in, saves the host, then opens it. */
+  /** 「连接已有主机」: checks the address and key by signing in, saves the host, then opens it. */
   addWorkstation: (input: WorkstationDraft & { cert?: string; attempt?: string }) => Promise<WorkstationResult<{ id: WorkstationId }>>;
   /** A saved row's 编辑名称/地址: validates and saves the change; `cert` pins a verified self-signed certificate. */
   editWorkstation: (id: WorkstationId, change: { name?: string; origin?: string; cert?: string }) => Promise<WorkstationResult>;

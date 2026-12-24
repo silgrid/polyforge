@@ -275,11 +275,6 @@ input:focus-visible { outline-offset: -1px; }
 .import-offer p { margin: 0; color: var(--dim); font-size: 12px; }
 .import-offer-actions { display: flex; justify-content: flex-end; gap: 8px; }
 
-details { margin-top: 14px; }
-summary { color: var(--dim); font-size: 12px; font-weight: 650; cursor: default; }
-details label { margin-top: 10px; }
-details input { width: 100%; }
-details .button { width: 100%; margin-top: 12px; }
 #native-setup { width: 100%; margin-top: 14px; }
 .desktop-dialog { user-select: text; overflow-wrap: anywhere; }
 .desktop-dialog-body > p { margin-block: 6px; }
@@ -291,7 +286,7 @@ details .button { width: 100%; margin-top: 12px; }
 #status.error { padding: 8px 9px; border-radius: 7px; background: var(--red-bg); color: var(--red); }
 .actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 14px; }
 
-footer { padding: 0 16px 12px; color: var(--muted); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
+#version { padding: 0 16px 12px; color: var(--muted); font-size: 11px; text-align: center; font-variant-numeric: tabular-nums; }
 
 /* A saved remote row's 「⋯」 menu, repair buttons and local interruption block. */
 .host-more { grid-area: menu; position: relative; z-index: 1; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--dim); font-size: 13px; line-height: 1.2; }
