@@ -51,6 +51,8 @@ type QueueOptions = {
   turn(input: ButlerTurn): Promise<void>; onError(error: unknown): void;
 };
 const wakeWindowMs = 1_000;
+/** A failed turn's batch waits this long before the retry turn. */
+const retryDelayMs = 10_000;
 function wakeQueue(options: QueueOptions) {
   const { hub, project, root } = options;
   const onError = (error: unknown) => options.onError(error);
@@ -101,7 +103,7 @@ function wakeQueue(options: QueueOptions) {
       for (const answer of answers) consumeOwnerAnswer(root, answer.wi, answer.id);
     } catch (error) {
       onError(error);
-      for (const [key, event] of batch) if (!pending.has(key)) wake(key, event);
+      for (const [key, event] of batch) if (!pending.has(key)) wake(key, event, retryDelayMs);
     } finally {
       busy = false;
       void drain();
