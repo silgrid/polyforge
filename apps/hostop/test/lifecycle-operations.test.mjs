@@ -185,6 +185,24 @@ test('interruption during automatic restore resumes at the rollback cursor and n
   assert.equal(f.disk.version, A);
 });
 
+test('a recovery killed while it stops the failed host is still resumed, never left stuck without an end', async () => {
+  const f = fixture();
+  let up = false;
+  f.platform.authReady = async () => up && f.disk.active;
+  const stop = f.platform.stop;
+  let stops = 0;
+  // The upgrade's own stop, the rollback's, then the one after the old version failed as well.
+  f.platform.stop = async () => { await stop(); if (++stops === 3) f.interrupt(); };
+  await assert.rejects(f.exec(), /interrupted/);
+  assert.equal(stops, 3);
+  assert.deepEqual([f.state.phase, f.state.step], ['rolling-back', 'undo-start']);
+  f.reacquire();
+  up = true;
+  assert.equal(await f.exec(), 'rolled-back');
+  assert.equal(f.disk.version, A);
+  assert.equal(f.disk.active, true);
+});
+
 test('manual rollback preflights the snapshot and only replaces data on a newer-schema refusal', async () => {
   const missing = fixture('rollback', B, A);
   assert.equal(await missing.exec('prior'), 'failed');

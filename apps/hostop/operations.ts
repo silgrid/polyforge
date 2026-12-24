@@ -142,10 +142,11 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
       const s = run.read();
       if (s.step !== 'undo-commit' && s.step !== 'cancel') {
         const retryStep = s.step === 'undo-verify' || s.step === 'undo-start' ? 'undo-start' : 'undo-stop';
-        run.update({ phase: 'stuck', step: retryStep });
+        // Stuck last: a run killed during the stop keeps a record that can be resumed.
+        run.update({ step: retryStep });
         await stop().catch(() => {});
-        run.read();
-      } else run.update({ phase: 'stuck' });
+      }
+      run.update({ phase: 'stuck' });
       return finish('failed', reason(error));
     }
     return finish('rolled-back', code);
