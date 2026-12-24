@@ -62,6 +62,22 @@ test('stopping the step frees what its commands hold and what they wait for', as
   await gate.acquire('session/1', outside);
 });
 
+test('a stopped step keeps its turn until its processes have ended, and gives it back when stopping them fails', async t => {
+  for (const fails of [false, true]) {
+    const { begin, until, tools, owner, wi, options } = await turns(t);
+    const ended = Promise.withResolvers<void>();
+    const stopping = Promise.withResolvers<void>();
+    options.sessions!.stop = () => { stopping.resolve(); return ended.promise; };
+    await begin({ heavy: true, exclusive: true });
+    const stopped = tools.call(owner, '/run/stop', { wi });
+    await stopping.promise;
+    await until([1, 0, 1]);
+    if (fails) ended.reject(new Error('did not stop')); else ended.resolve();
+    if (fails) await assert.rejects(stopped, /did not stop/); else await stopped;
+    await until([0, 0, 0]);
+  }
+});
+
 test('stopping the step while a command waits for its heavy slot gives the gate back', async t => {
   const { begin, guard, until, tools, owner, wi } = await turns(t);
   await guard.slots.acquire('heavy', 'other');

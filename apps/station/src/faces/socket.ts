@@ -102,14 +102,10 @@ async function serve(router: Router, tokens: TokenResolver, req: IncomingMessage
   res.once('close', () => {
     if (!res.writableFinished) ac.abort(new Error('the caller is gone'));
   });
-  // A killed caller reads like one that only finished sending. An empty write tells them apart: it puts nothing on
-  // the wire, and fails, which ends the exchange, only when nobody is there.
-  const finished = () => { req.socket.write(''); };
-  req.socket.once('end', finished);
-  res.once('close', () => req.socket.off('end', finished));
   const method = req.method ?? 'GET';
   const target = req.url ?? '/';
   const body = await readBody(req);
+  if (waitsForTurn(target, body)) endWithCaller(req, res);
   let answer: EngineResponse;
   try {
     const t = parseTarget(target);
@@ -120,6 +116,24 @@ async function serve(router: Router, tokens: TokenResolver, req: IncomingMessage
     answer = answerErrorOf(e);
   }
   writeAnswer(req, res, answer);
+}
+
+/** The requests that wait for the host's test gate: a caller that is gone must not keep its place. Every other one goes on without its caller. */
+function waitsForTurn(target: string, body: Uint8Array): boolean {
+  if (target !== '/step/run') return target === '/ops/exclusive';
+  try { return JSON.parse(Buffer.from(body).toString())?.phase === 'begin'; }
+  catch { return false; }
+}
+
+/**
+ * A killed caller reads like one that only finished sending. An empty write tells them apart: it puts nothing on the
+ * wire, and fails, which ends the exchange, only when nobody is there.
+ */
+function endWithCaller(req: IncomingMessage, res: ServerResponse): void {
+  const finished = () => { req.socket.write(''); };
+  if (req.socket.readableEnded) return finished();
+  req.socket.once('end', finished);
+  res.once('close', () => req.socket.off('end', finished));
 }
 
 /** The request's headers, one value each (Go r.Header.Get: the first). */

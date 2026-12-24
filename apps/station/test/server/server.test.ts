@@ -204,29 +204,48 @@ async function caller(sock: string, request: string, sees = '') {
 }
 
 /** One route whose handler waits for `answer`, and what its request's signal did. */
-async function waitingStation(t: { after(fn: () => Promise<void>): void }, hold: boolean) {
+async function waitingStation(t: { after(fn: () => Promise<void>): void }, hold = false, path = '/ops/exclusive') {
   const { dir, sock } = await tempSocket();
   const r = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
   const arrived = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>(), gone = Promise.withResolvers<void>();
-  r.registerRoute('POST', '/ops/exclusive', 'host', async q => {
+  r.registerRoute('POST', path, 'host', async q => {
     q.signal.addEventListener('abort', () => gone.resolve(), { once: true });
     arrived.resolve();
     await answer.promise;
     return { ...answerJSON(200, '{"granted":true}'), ...(hold && { hold }) };
   });
-  const s = await listenStation({ socket: sock, router: r, tokens: new TokenRegistry() });
+  const tokens = new TokenRegistry();
+  const s = await listenStation({ socket: sock, router: r, tokens });
+  // A step's operations take a step's token.
+  const headers: Record<string, string> = path.startsWith('/step/') ? { Authorization: 'Bearer ' + tokens.mint(step) } : {};
   let closed: Promise<void> | undefined;
   const close = () => closed ??= s.close();
   t.after(async () => { answer.resolve(); await close(); await rm(dir, { recursive: true, force: true }); });
-  return { close, sock, arrived: arrived.promise, answer: () => answer.resolve(), gone: gone.promise };
+  return { close, sock, headers, arrived: arrived.promise, answer: () => answer.resolve(), gone: gone.promise };
 }
 
-test('a caller killed while its answer is worked on ends the request', T, async t => {
-  const w = await waitingStation(t, false);
-  const child = await caller(w.sock, req('POST', '/ops/exclusive', {}, '{}'));
-  await w.arrived;
-  child.kill('SIGKILL');
-  await w.gone;
+test('a caller killed while it waits for its turn on the host ends the request', T, async t => {
+  for (const [path, body] of [['/ops/exclusive', '{}'], ['/step/run', '{"phase":"begin"}']] as const) {
+    const w = await waitingStation(t, false, path);
+    const child = await caller(w.sock, req('POST', path, w.headers, body));
+    await w.arrived;
+    child.kill('SIGKILL');
+    await w.gone;
+  }
+});
+
+test('any other request goes on without its caller', T, async t => {
+  for (const [path, body] of [['/run/sync', '{"wi":"wi_1"}'], ['/run/start', '{"wi":"wi_1"}'], ['/step/run', '{"phase":"end"}'], ['/step/run', '{']] as const) {
+    const w = await waitingStation(t, false, path);
+    const child = await caller(w.sock, req('POST', path, w.headers, body));
+    await w.arrived;
+    let gone = false;
+    void w.gone.then(() => { gone = true; });
+    child.kill('SIGKILL');
+    await new Promise(resolve => child.once('exit', resolve));
+    await new Promise(resolve => setTimeout(resolve, 200));
+    assert.equal(gone, false, `${path} ${body}`);
+  }
 });
 
 test('a held answer sends its body at once and stays open until the caller is killed or the station closes', T, async t => {

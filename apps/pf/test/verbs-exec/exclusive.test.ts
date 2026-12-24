@@ -67,6 +67,17 @@ test('the command starts only once the gate is granted, its exit comes back and 
   await eventually('the gate is still held', () => st.open === 0);
 });
 
+test('an open answer that is no grant runs nothing', T, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pf-exclusive-')), sock = join(dir, 's.sock'), mark = join(dir, 'ran');
+  const server = createServer((_req, res) => { res.writeHead(503); res.write('{"code":"DAEMON-503","detail":"not now"}'); });
+  await new Promise<void>(resolve => server.listen(sock, resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); rmSync(dir, { recursive: true, force: true }); });
+  const r = await runPf(['ops', 'exclusive', '--', 'touch', mark], { PF_DAEMON_SOCKET: sock });
+  assert.notEqual(r.code, 0);
+  assert.match(r.stderr, /DAEMON-503: not now/);
+  assert.equal(existsSync(mark), false);
+});
+
 test('a refused caller runs nothing', T, async t => {
   const st = await fakeStation(() => ({ status: 403, body: '{"code":"DAEMON-403","detail":"not for a step"}' }));
   t.after(() => st.close());

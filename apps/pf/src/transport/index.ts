@@ -81,8 +81,10 @@ export async function holdExclusive(socket: string, token: string, command: stri
   const headers: [string, string][] = [['Host', engineHost], ['Content-Type', 'application/json'], ['Content-Length', String(body.length)],
     ...(token ? [['Authorization', 'Bearer ' + binary(token)] as [string, string]] : []), ['Connection', 'close']];
   const answer = await udsExchange({ socket, method: 'POST', target: '/ops/exclusive', headers, body, hold: true });
-  if (!answer.release) throw parseWireError(answer.status, answer.body);
-  return answer.release;
+  const { status, release } = answer;
+  if (status === 200 && release) return release;
+  release?.();
+  throw parseWireError(status, answer.body);
 }
 
 function stationDownDetail(socket: string, reason: string): string {
