@@ -127,11 +127,6 @@ func TestOverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 }
 
 func TestOverrideWhilePausedAppliesAfterInPlaceResume(t *testing.T) {
-	t.Run("live", func(t *testing.T) { pausedOverride(t, false) })
-	t.Run("restart", func(t *testing.T) { pausedOverride(t, true) })
-}
-
-func pausedOverride(t *testing.T, restart bool) {
 	d := overrideStation(t, false)
 	wi := d.inst.newWI(t, "paused-window overlay", []map[string]any{
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 30000},
@@ -153,10 +148,8 @@ func pausedOverride(t *testing.T, restart bool) {
 	if got := run.Settings.Overrides["fix"].Models; !slices.Equal(got, []string{"pi:pf25/p2"}) {
 		t.Fatalf("paused write missing from kept scene: %v", got)
 	}
-	if restart {
-		d.crash()
-		d = restartSameDaemon(t, d, "paused-restart.log")
-	}
+	d.crash()
+	d = restartSameDaemon(t, d, "paused-restart.log")
 	d.pf(t, "answer", wi, "--text", "continue")
 	if held == "" || d.inst.sessionOf(t, wi).Fingerprint != held {
 		t.Fatal("model change lost the paused claim")

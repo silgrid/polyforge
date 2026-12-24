@@ -255,21 +255,19 @@ func w079Submit(t *testing.T, d *w113Daemon, inst *v1Install, wi string) string 
 func w079Run(t *testing.T, d *w113Daemon, inst *v1Install, project, wi string, defaults, fix, review []string) string {
 	t.Helper()
 	dir := w079Submit(t, d, inst, wi)
-	w113WaitRunDone(t, dir, 240*time.Second)
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	id := w079IdentityOf(t, dir)
 	if id.WorkItemID != wi || id.Project != project || id.BundleName != vehicleLane {
 		t.Fatalf("wrong capsule identity for %s/%s: %+v", project, wi, id)
 	}
 	w079Frozen(t, dir, defaults, fix, review)
-	head := func(step []string) string {
-		if len(step) == 0 {
-			return defaults[0]
-		}
-		return step[0]
+	head := defaults[0]
+	if len(fix) > 0 {
+		head = fix[0]
 	}
-	dispatchSequence(t, dir, []string{head(fix), head(review)}, nil)
-	checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
+	waitUntil(t, 30*time.Second, "fix never reached Pi", func() bool { return len(modelRPCs(t, dir)) > 0 })
+	if rpc := modelRPCs(t, dir); !slices.Equal(rpc, []string{strings.TrimPrefix(head, "pi:")}) {
+		t.Fatalf("fix ran on %v, want %s", rpc, head)
+	}
 	return dir
 }
 

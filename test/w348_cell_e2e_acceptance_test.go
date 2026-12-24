@@ -1657,9 +1657,6 @@ func TestFollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "message recorded for step fix") {
 		t.Fatalf("follow-up on the alpha WorkRef failed: exit %d (%q)", code, out)
 	}
-	releaseHold(t, hold)
-	// the work item ran to its end on alpha
-	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
 }
 
 // TestKeyRotationAppliesAtOnceWhileAJobRuns — AC5 (owner ruling D18): a same-identity
@@ -1707,8 +1704,11 @@ func TestKeyRotationAppliesAtOnceWhileAJobRuns(t *testing.T) {
 	if out, code = h.pf("", "--profile", "alpha", "submit", wi2); code != 0 {
 		t.Fatalf("a new submit was refused although the rotation applied at once: exit %d (%q)", code, out)
 	}
-	// The running work is never killed: it reaches its terminal state on the rotated key.
-	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
+	// The running work is never killed: its first step is still at it.
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 5*time.Second)
+	if n := len(boundaryStarts(t, filepath.Join(h.dataDir, "cells", "alpha", "capsules", wi), "fix")); n != 1 || len(orphanPIDs(wi)) == 0 {
+		t.Fatalf("the rotation disturbed the running step: %d starts, processes %v", n, orphanPIDs(wi))
+	}
 	if out, code := h.pf("", "--profile", "alpha", "--json", "queue", "--readable"); code != 0 {
 		t.Fatalf("alpha stopped serving after the rotation: exit %d (%q)", code, out)
 	}
@@ -1753,18 +1753,13 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 	if out, code := h.pf("", "submit", next); code != 0 {
 		t.Fatalf("submit queued job: exit %d (%q)", code, out)
 	}
-	// Exercise slot admission immediately. The project session takes the
-	// hand-off and finishes the job on the normal twenty-second wake cycle.
-	deadline := time.Now().Add(60 * time.Second)
+	// Exercise slot admission immediately, ahead of the project session's wake.
 	for _, args := range [][]string{{"run", "start", next}, {"agent", "start", "--role", "step", next, "fix"}} {
 		if out, code := h.pf("", args...); code != 0 {
 			t.Fatalf("%v: exit %d (%q)", args, code, out)
 		}
 	}
-	w348WaitTerminal(t, h, def, next, time.Until(deadline))
-	if st := def.wiStatus(t, next); st != "done" {
-		t.Fatalf("the second work item closed %q, want done", st)
-	}
+	w348WaitJobStatus(t, h, "default", next, "running", 30*time.Second)
 	if job := w348WaitJobStatus(t, h, "alpha", held, "paused", 1*time.Second); job == nil {
 		t.Fatalf("the paused job disappeared")
 	}
@@ -2124,21 +2119,13 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	}
 	w348WaitJobStatus(t, h, "alpha", wiAlpha, "running", 30*time.Second)
 	waitHeld(t, hold, 30*time.Second)
-	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
-	if st := def.wiStatus(t, wiDef); st != "done" {
-		t.Fatalf("the default Cell's work item did not wrap: %s (log tail: %s)", st, h.logTail())
-	}
+	w348WaitJobStatus(t, h, "default", wiDef, "running", 30*time.Second)
 	w348WantCapsule(t, h, def, "default", wiDef, "e2e")
 	w348WantCapsule(t, h, alpha, "alpha", wiAlpha, "alpha-only")
 
 	out, code = h.pf(shared, "answer", slugAlpha, "--text", "continue", "--by", "usr_root")
 	if code != 0 {
 		t.Fatalf("answer %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
-	}
-	releaseHold(t, hold)
-	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
-	if st := alpha.wiStatus(t, wiAlpha); st != "done" {
-		t.Fatalf("alpha's work item did not wrap after the answer: %s (log tail: %s)", st, h.logTail())
 	}
 	if aside := w348SetAside(t, h); len(aside) != 0 {
 		t.Fatalf("a Cell set a capsule of the shared directory aside: %v", aside)

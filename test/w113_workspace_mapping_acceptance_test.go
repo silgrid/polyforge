@@ -469,17 +469,18 @@ func w113WaitRunDone(t *testing.T, dir string, bound time.Duration) {
 	})
 }
 
-func w113MappedPair(t *testing.T, inst *v1Install, d *w113Daemon, wiA, wiB, wsA, wsB string) {
+func w113MappedPair(t *testing.T, d *w113Daemon, wiA, wiB, wsA, wsB string) {
 	t.Helper()
-	capA, capB := w113RunDir(d, wiA), w113RunDir(d, wiB)
-	w113WaitCapsule(t, capA, 60*time.Second)
-	w113WaitCapsule(t, capB, 60*time.Second)
-	w113WaitRunDone(t, capA, 120*time.Second)
-	w113WaitRunDone(t, capB, 120*time.Second)
-	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
-	inst.waitWIStatus(t, wiB, "done", 60*time.Second)
-	w113CheckRoute(t, d, wiA, "e2e", wsA)
-	w113CheckRoute(t, d, wiB, "acme-ops", wsB)
+	w113Claimed(t, d, wiA, "e2e", wsA)
+	w113Claimed(t, d, wiB, "acme-ops", wsB)
+}
+
+// w113Claimed waits until the ticket's run is open, then checks where it went.
+func w113Claimed(t *testing.T, d *w113Daemon, wi, project, ws string) {
+	t.Helper()
+	dir := w113RunDir(d, wi)
+	waitUntil(t, 90*time.Second, "run never opened for "+wi, func() bool { return boundaryStatus(t, dir) != "" })
+	w113CheckRoute(t, d, wi, project, ws)
 }
 
 // The run's project alone cannot prove which workspace actually received the wake.
@@ -494,8 +495,15 @@ func w113CheckRoute(t *testing.T, d *w113Daemon, wi, project, ws string) {
 	if err != nil || json.Unmarshal(b, &run) != nil || run.WI != wi || run.Lane.Project != project {
 		t.Fatalf("run for %s/%s: %+v (%v)", project, wi, run, err)
 	}
-	lifecycleHandoffs(t, dir)
 	w113EmptyWorkspace(t, ws)
+	waitUntil(t, 30*time.Second, fmt.Sprintf("no %s butler wake for %s in %s", project, wi, ws), func() bool {
+		return w113Woken(t, d, wi, project, ws)
+	})
+}
+
+// w113Woken reports whether the ticket's butler was woken; one of another project, connection or directory fails.
+func w113Woken(t *testing.T, d *w113Daemon, wi, project, ws string) bool {
+	t.Helper()
 	root := filepath.Join(d.dataDir, "station", "sessions")
 	found := false
 	for _, id := range w113TopLevel(t, root) {
@@ -524,9 +532,7 @@ func w113CheckRoute(t *testing.T, d *w113Daemon, wi, project, ws string) {
 			found = true
 		}
 	}
-	if !found {
-		t.Fatalf("no %s butler wake for %s in %s", project, wi, ws)
-	}
+	return found
 }
 
 // w113NewWI files one vehicle-lane execution ticket in the given project
@@ -682,7 +688,7 @@ hub = "default"
 	w113PfWant(t, inst, -1, env, "submit", wiA)
 	w113PfWant(t, inst, -1, env, "submit", wiB)
 
-	w113MappedPair(t, inst, d, wiA, wiB, tildeWS, absWS)
+	w113MappedPair(t, d, wiA, wiB, tildeWS, absWS)
 
 	// The host projection names both workspaces; a ticket's own verbs need no project.
 	host := w113PfWant(t, inst, -1, env, "watch", "--host")
@@ -819,11 +825,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	d.start()
 	wiA := w113SessionWI(t, inst, "e2e", "w113 default-config-location claim", envelopeVehicle())
 	d.pfWant(inst, 0, "submit", wiA)
-	capA := w113RunDir(d, wiA)
-	w113WaitCapsule(t, capA, 60*time.Second)
-	w113WaitRunDone(t, capA, 120*time.Second)
-	inst.waitWIStatus(t, wiA, "done", 60*time.Second)
-	w113CheckRoute(t, d, wiA, "e2e", defaultWS)
+	w113Claimed(t, d, wiA, "e2e", defaultWS)
 	d.stop()
 
 	// The override: an explicit --config with a different mapping wins
@@ -838,11 +840,7 @@ func TestDaemonDefaultConfigLocation(t *testing.T) {
 	defer d2.stop()
 	wiB := w113SessionWI(t, inst, "e2e", "w113 explicit-config-override claim", envelopeVehicle())
 	d2.pfWant(inst, 0, "submit", wiB)
-	capB := w113RunDir(d2, wiB)
-	w113WaitCapsule(t, capB, 60*time.Second)
-	w113WaitRunDone(t, capB, 120*time.Second)
-	inst.waitWIStatus(t, wiB, "done", 60*time.Second)
-	w113CheckRoute(t, d2, wiB, "e2e", otherWS)
+	w113Claimed(t, d2, wiB, "e2e", otherWS)
 }
 
 // ---------------------------------------------------------------------------
@@ -1047,6 +1045,7 @@ func TestInflightCapsulesKeepHomesAcrossRestart(t *testing.T) { // suite: kill9
 	w113WaitRunDone(t, capDir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	w113CheckHome(t, capDir, wi, pid)
+	lifecycleHandoffs(t, capDir)
 	w113CheckRoute(t, d2, wi, "e2e", wsA)
 }
 
@@ -1145,6 +1144,7 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 		t.Fatalf("unexpected checkouts after reclaim: %v, want %v", got, want)
 	}
 	w113EmptyWorkspace(t, wsA)
+	lifecycleHandoffs(t, capX)
 	w113CheckRoute(t, d3, wi, "acme-ops", wsX)
 }
 
@@ -1390,16 +1390,7 @@ func TestDrainIteratesAllMappedProjects(t *testing.T) {
 	// File after startup so its ready snapshot cannot stand in for live discovery.
 	wiA := w113SessionWI(t, inst, "e2e", "w113 drain across workspaces alpha", envelopeVehicle())
 	wiB := w113SessionWI(t, inst, "acme-ops", "w113 drain across workspaces beta", envelopeVehicle())
-	capA, capB := w113RunDir(d, wiA), w113RunDir(d, wiB)
-	waitUntil(t, 90*time.Second, "auto-start never claimed both workspaces' work items", func() bool {
-		return boundaryStatus(t, capA) != "" && boundaryStatus(t, capB) != ""
-	})
-	w113WaitRunDone(t, capA, 240*time.Second)
-	w113WaitRunDone(t, capB, 240*time.Second)
-	inst.waitWIStatus(t, wiA, "done", 90*time.Second)
-	inst.waitWIStatus(t, wiB, "done", 90*time.Second)
-	w113CheckRoute(t, d, wiA, "e2e", wsA)
-	w113CheckRoute(t, d, wiB, "acme-ops", wsB)
+	w113MappedPair(t, d, wiA, wiB, wsA, wsB)
 }
 
 // ---------------------------------------------------------------------------

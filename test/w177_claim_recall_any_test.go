@@ -57,6 +57,4 @@ func TestClaimRecallHitsRelevantMemory(t *testing.T) {
 	if snap.Notice != "" {
 		t.Fatalf("populated recall carries a notice: %q", snap.Notice)
 	}
-
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 }

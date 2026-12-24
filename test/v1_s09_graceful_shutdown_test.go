@@ -1,6 +1,7 @@
 package test
 
 import (
+	"regexp"
 	"syscall"
 	"testing"
 	"time"
@@ -31,6 +32,10 @@ func TestGracefulShutdown(t *testing.T) {
 	}
 	if !d.exitedWithin(90 * time.Second) {
 		t.Fatalf("daemon process did not exit after shutdown (log tail: %s)", d.logTail())
+	}
+	// One read of the log attributes the exit to its cause.
+	if log := string(w22Read(t, d.logPath)); !regexp.MustCompile(`(?i)shutdown[^/\n]*(sigterm|signal[^\n]*15)`).MatchString(log) {
+		t.Fatalf("the log names no signal as the shutdown's cause (log tail: %s)", d.logTail())
 	}
 
 	if pids := orphanPIDs(wi); len(pids) > 0 {

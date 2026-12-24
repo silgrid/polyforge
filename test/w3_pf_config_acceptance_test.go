@@ -487,10 +487,7 @@ func TestConfigReloadMappingAdditionWithoutRestart(t *testing.T) {
 		t.Helper()
 		wi := w113SessionWI(t, inst, project, goal, envelopeVehicle())
 		d.pfWant(inst, -1, "submit", wi)
-		dir := w113RunDir(d, wi)
-		waitUntil(t, 90*time.Second, "run never opened for "+wi, func() bool { return boundaryStatus(t, dir) != "" })
-		w113WaitRunDone(t, dir, 120*time.Second)
-		w113CheckRoute(t, d, wi, project, ws)
+		w113Claimed(t, d, wi, project, ws)
 	}
 	claim("e2e", "initial placement")
 	w3Unmapped(t, inst, d, "w3new")

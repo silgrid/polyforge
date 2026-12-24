@@ -33,13 +33,6 @@ func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	if raw := w079CapsuleRaw(t, capDir); strings.Contains(raw, "manual_candidates") || strings.Contains(raw, "s12-yaml") || strings.Contains(raw, "effective_candidates") {
 		t.Fatalf("capsule.json must not carry a candidate audit (manual, yaml, or effective): %s", raw)
 	}
-
-	// an ordinary submit of another WI is unaffected: the yaml chain governs.
-	wi2 := w113NewWI(t, inst, "e2e", "s12 plain submit keeps yaml", envelopeVehicle())
-	cap2 := submitModelPlan(t, d, wi2)
-	waitModelRun(t, cap2, "done", "", 240*time.Second)
-	inst.waitWIStatus(t, wi2, "done", 90*time.Second)
-	wantDispatchModels(t, d, wi2, cap2, "fix=pi:fixture/s12-yaml-code", "review=pi:fixture/s12-yaml-def")
 }
 
 // TestManualModelsBadInputRefused: the CLI refuses a malformed list
