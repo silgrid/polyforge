@@ -174,7 +174,7 @@ test('a workspace\'s 项目: one no workspace has is put in, one is taken out, a
   // polyforge is work's: only the free one is offered.
   await expect(take.locator('option')).toHaveText(['放一个项目进来', 'sandbox（default）']);
   await take.selectOption({ label: 'sandbox（default）' });
-  await expect(mine).toHaveText(['sandboxdefault×']);
+  await expect(mine).toHaveText(['sandboxdefault']);
   await expect(take.locator('option')).toHaveText(['没有空着的项目']);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   await page.route('**/api/workspaces/binding', route => route.fulfill({ status: 409,
@@ -189,7 +189,7 @@ test('a workspace\'s 项目: one no workspace has is put in, one is taken out, a
   await expect(detail(page).getByRole('alert')).not.toHaveText('');
   await expect(take).toHaveValue('');
   await take.selectOption({ label: 'polyforge（default）' });
-  await expect(mine).toHaveText(['polyforgedefault×']);
+  await expect(mine).toHaveText(['polyforgedefault']);
   expect(sent.filter((_, at) => ![1, 3].includes(at))).toEqual([
     { path: '/fixture/alpha', profile: 'default', projects: ['sandbox'], expectHash: 'sha-1' },
     { path: '/fixture/work', profile: 'default', projects: [], expectHash: 'sha-1+' },

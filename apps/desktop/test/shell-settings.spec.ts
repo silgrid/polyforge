@@ -45,13 +45,19 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await page.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await goToSettings(page, '终端');
-  // 字号 is a slider as every font size (C10): it writes once it comes to rest.
-  const size = settings.getByRole('slider', { name: '字号' });
+  const size = settings.getByRole('textbox', { name: '字号', exact: true });
+  const preview = settings.locator('.pf-terminal-preview');
+  await expect(preview).toHaveCSS('font-size', '15px');
   await expect(size).toHaveValue('15');
   await size.fill('17');
+  await size.press('Enter');
   await settings.getByRole('radio', { name: '下划线' }).check();
   await expect.poll(fontSize).toBe('17px');
   await expect.poll(saved).toMatchObject({ terminalFontSize: 17, terminalCursorStyle: 'underline' });
+  // The preview under them shows the same.
+  await expect(preview).toHaveCSS('font-size', '17px');
+  await expect(preview.locator('i')).toHaveAttribute('data-cursor', 'underline');
+  await expect(preview).toHaveCSS('background-color', await page.locator('.xterm-viewport, .xterm-scrollable-element').first().evaluate(node => getComputedStyle(node).backgroundColor));
   const at17 = columns.at(-1)!;
   await page.keyboard.press('Escape');
   await shell.locator('.xterm-screen').click();
@@ -62,6 +68,7 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '终端');
   await size.fill('12');
+  await size.press('Enter');
   await expect.poll(saved).toMatchObject({ terminalFontSize: 12 });
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '终端', exact: true }).click();
@@ -78,9 +85,9 @@ test('the built page draws the terminal\'s cursor under its CSP, and 设置 → 
   expect(await settings.evaluate(dialog => {
     const content = dialog.querySelector('.pf-settings-content')!;
     const bounds = content.getBoundingClientRect();
-    return [dialog.scrollWidth - dialog.clientWidth, content.scrollWidth - content.clientWidth, [...content.querySelectorAll('*')].filter(element => {
+    return [dialog.scrollWidth - dialog.clientWidth, content.scrollWidth - content.clientWidth, content.scrollHeight - content.clientHeight, [...content.querySelectorAll('*')].filter(element => {
       const rect = element.getBoundingClientRect();
       return rect.width > 1 && (rect.right > bounds.right + 1 || rect.left < bounds.left - 1);
     }).length];
-  })).toEqual([0, 0, 0]);
+  })).toEqual([0, 0, 0, 0]);
 });

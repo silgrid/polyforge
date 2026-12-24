@@ -1,20 +1,48 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Button } from '../ui/Button.tsx';
 import { InlineGroup, useInlineGroup } from './inline.tsx';
-import './unfold.css';
+import { Button, Icon } from './ui.tsx';
+import './rows.css';
 
 /*
  * What a desktop's settings row opens under itself: a form on one line with its key and 「取消」, or the rest of what the
  * row's name stands for. The rows above it stay; it comes into view whole where it fits.
  */
 
-/** Scrolls the element into view when it shows, and again when `ready` changes (its contents were read). */
-export function useReveal<E extends HTMLElement>(ready: unknown = true) {
-  const box = useRef<E>(null);
-  useEffect(() => { box.current?.scrollIntoView({ block: 'nearest' }); }, [ready]);
-  return box;
+/** A ref for what opens in place: it scrolls into view, and again as its contents arrive. */
+export function reveal(node: HTMLElement | null) {
+  if (!node) return;
+  const show = () => node.scrollIntoView({ block: 'nearest' });
+  show();
+  const watch = new ResizeObserver(show);
+  watch.observe(node);
+  return () => watch.disconnect();
 }
+
+/** The one row of a list that is open: `fold(id)` gives a FoldRow its state. */
+export function useFold() {
+  const [shown, show] = useState<string>();
+  return (id: string) => ({ open: shown === id, onToggle: () => show(shown === id ? undefined : id) });
+}
+
+/** A list's row: its name opens its values in place, under it (no children: nothing to open); `note` is a muted line under the name. */
+export function FoldRow({ name, note, control, open = false, onToggle, children, ...data }: {
+  name: ReactNode; note?: ReactNode; control?: ReactNode; open?: boolean; onToggle?: () => void; children?: ReactNode;
+  role?: string; 'aria-label'?: string; 'data-status'?: string;
+}) {
+  const title = <>{name}{note && <small>{note}</small>}</>;
+  return <div ref={open ? reveal : undefined} className="pf-fold" {...data}>
+    <div className="pf-set-row">
+      {children ? <button type="button" className="pf-fold-name" aria-expanded={open} onClick={onToggle}>{title}</button> : <span className="pf-fold-name">{title}</span>}
+      {control && <div className="pf-set-row-control">{control}</div>}
+    </div>
+    {open && children && <div className="pf-set-under">{children}</div>}
+  </div>;
+}
+
+/** What belongs to the row above it, where that row is no FoldRow. */
+export const Under = ({ children, label }: { children: ReactNode; label?: string }) =>
+  <div ref={reveal} className="pf-set-under" role={label && 'group'} aria-label={label}>{children}</div>;
 
 type FormProps<V extends Record<string, unknown>> = {
   /** The form's starting draft. */
@@ -29,8 +57,7 @@ type FormProps<V extends Record<string, unknown>> = {
 export function RowForm<V extends Record<string, unknown>>({ label, submit, onClose, children, ...form }: FormProps<V> & {
   label: string; submit: string; onClose: (left: boolean) => void;
 }) {
-  const box = useReveal<HTMLDivElement>();
-  return <div className="pf-set-row pf-set-form" ref={box}>
+  return <div className="pf-set-row pf-set-form" ref={reveal}>
     <InlineGroup adding autoFocus label={label} onCancel={(left = false) => onClose(left)} {...form}>
       {children}<FormKeys submit={submit} onCancel={() => onClose(false)} />
     </InlineGroup>
@@ -64,26 +91,6 @@ export function AddRow<V extends Record<string, unknown>>({ label, groupLabel = 
     : <div className="pf-set-row"><button ref={button} type="button" className="pf-set-link" disabled={disabled} onClick={() => setOpen(true)}>{label}</button></div>;
 }
 
-/** A row whose name opens what the page then gives as `under` (an Under, a RowForm); `children` are its controls. */
-export function FoldRow({ label, sub, open, onToggle, children, under }: {
-  label: ReactNode; sub?: ReactNode; open: boolean; onToggle: () => void; children?: ReactNode; under: ReactNode;
-}) {
-  return <>
-    <div className="pf-set-row">
-      <button type="button" className="pf-set-fold" aria-expanded={open} onClick={onToggle}>{label}{sub && <small>{sub}</small>}</button>
-      {children && <div className="pf-set-row-control">{children}</div>}
-    </div>
-    {under}
-  </>;
-}
-
-/** What belongs to the row above it. */
-export function Under({ children, ready, label }: { children: ReactNode; ready?: unknown; label?: string }) {
-  const box = useReveal<HTMLDivElement>(ready);
-  return <div ref={box} className="pf-set-under" role={label ? 'group' : undefined} aria-label={label}>{children}</div>;
-}
-
-/** The small 「×」 at a row's end; `label` says what it takes away. */
-export function CrossButton({ label, disabled, onClick }: { label: string; disabled?: boolean; onClick: () => void }) {
-  return <button type="button" className="pf-set-cross" aria-label={label} title={label} disabled={disabled} onClick={onClick}>×</button>;
-}
+/** × at a list row's end; `label` says what goes. */
+export const RemoveButton = ({ label, ...button }: { label: string; disabled?: boolean; onClick: () => void }) =>
+  <Button size="small" kind="icon" icon={<Icon name="close" />} aria-label={label} title={label} {...button} />;

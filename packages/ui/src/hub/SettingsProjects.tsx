@@ -8,7 +8,7 @@ import { errorText } from '@polyforge/contract';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../kit/ui/index.ts';
 import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
-import { AddRow, CrossButton, FoldRow, Under } from '../kit/settings/unfold.tsx';
+import { AddRow, FoldRow, RemoveButton } from '../kit/settings/rows.tsx';
 import { placeOf, placeProblem, useMoveProject } from '../kit/project-place.ts';
 import type { MoveProject } from '../kit/project-place.ts';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
@@ -21,7 +21,7 @@ import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 
 // 设置 › AIHub: an AIHub's projects I can see (its 项目 tab) and a project's own page. AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
-// and shows a refusal in the host's words. Every change is made in place (inline.tsx, unfold.tsx); removing a member or a repo asks
+// and shows a refusal in the host's words. Every change is made in place (inline.tsx, rows.tsx); removing a member or a repo asks
 // first. A key the AIHub refused offers 「更换密钥 ›」, straight to that AIHub's key field on 连接 (S13).
 
 const roleText: Record<ProjectRole, string> = { maintainer: '维护者', writer: '可写', viewer: '只读' };
@@ -301,12 +301,11 @@ function RepoRow({ repo, editable, open, onToggle, onEdit, onDescribe, onRemove 
   const confirm = useConfirmAction();
   const facts = [repo.url, repo.description].filter(Boolean).join(' · ');
   return <li aria-label={repo.name}>
-    {editable ? <FoldRow label={repo.name} sub={facts} open={open} onToggle={onToggle} under={open && <Under>
+    {editable ? <FoldRow name={repo.name} note={facts} open={open} onToggle={onToggle}
+      control={<RemoveButton label={`删除 ${repo.name}`} onClick={() => confirm.ask(true)} />}>
       <SettingRow label="地址"><InlineField layout="bare" label={`${repo.name} 的地址`} mono maxLength={2048} value={repo.url} validate={repoUrlProblem} onSave={onEdit} /></SettingRow>
       <SettingRow label="说明"><InlineField layout="bare" label={`${repo.name} 的说明`} maxLength={500} value={repo.description ?? ''} placeholder="可空"
         validate={repoDescriptionProblem} onSave={onDescribe} /></SettingRow>
-    </Under>}>
-      <CrossButton label={`删除 ${repo.name}`} onClick={() => confirm.ask(true)} />
     </FoldRow> : <SettingRow label={<>{repo.name}<small>{facts}</small></>} />}
     <ConfirmActionDialog action={confirm} title={`从项目删除仓库 ${repo.name}？`} confirmLabel="删除" onConfirm={onRemove}
       result={`已从项目删除仓库 ${repo.name}。`}
@@ -333,7 +332,7 @@ function MemberRow({ member, canManage, shared, last, onRole, onRemove }: {
       {canManage ? <>
         <InlineSelect layout="bare" label={`${member.displayName} 的角色`} value={member.role} options={roleOptions}
           disabled={last} onChange={next => onRole(next as ProjectRole)} />
-        {!last && <CrossButton label={`移除 ${member.displayName}`} onClick={() => confirm.ask(true)} />}
+        {!last && <RemoveButton label={`移除 ${member.displayName}`} onClick={() => confirm.ask(true)} />}
       </> : <span className="pf-set-value">{roleText[member.role]}</span>}
     </SettingRow>
     <ConfirmActionDialog action={confirm} title={`从项目移除 ${member.displayName}？`} confirmLabel="移除" onConfirm={onRemove}

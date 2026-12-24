@@ -21,19 +21,18 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   await expect.poll(() => themeSources(page)).toEqual(['system']);
   const theme = await pickTheme(page, '雾青');
   await expect(theme.locator('label')).toHaveText(['跟随系统', '浅色', '雾青', '深色']);
-  expect((await theme.locator('.pf-settings-theme-swatch').first().boundingBox())!.width).toBeGreaterThanOrEqual(100);
   const html = page.locator('html');
   const settings = settingsDialog(page);
   await expect(html).toHaveAttribute('data-theme', 'mist');
   await expect(settings).toHaveAttribute('data-theme', 'mist');
   expect(await html.evaluate(root => [root.style.colorScheme, getComputedStyle(root).colorScheme])).toEqual(['light', 'light']);
   expect(await tokens(page)).toEqual(mistTokens);
-  // 设置 itself: its pane, its category list, the current category, the picked swatch.
+  // 设置 itself: its pane, its category list, the current category (its blue over the list's), the picked segment.
   expect(await colour(settings)).toBe(mist('--surface'));
   expect(await colour(settings.locator('.pf-settings-categories'))).toBe(mist('--sub'));
   const current = settings.locator('.pf-settings-categories [aria-current]');
-  expect([await colour(current), await colour(current, 'color')]).toEqual([mist('--blue-bg'), mist('--blue')]);
-  expect(await colour(theme.locator('input:checked + .pf-settings-theme-swatch'), 'border-top-color')).toBe(mist('--blue'));
+  expect([await colour(current), await colour(current, 'color')]).toEqual(['color(srgb 0.802275 0.864863 0.851529)', mist('--blue')]);
+  expect(await colour(theme.locator('label[data-checked]'))).toBe(mist('--surface'));
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
   // The shell: canvas, the sidebar, the toolbar, the main area, the text, a divider.
@@ -60,11 +59,11 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   await expect(settings.getByRole('radio', { name: '雾青' })).toBeChecked();
 
   // Back to 浅色 and 深色: their own tokens again.
-  await settings.getByText('浅色', { exact: true }).click();
+  await settings.getByRole('radio', { name: '浅色', exact: true }).check();
   await expect(html).toHaveAttribute('data-theme', 'light');
   expect(await tokens(page)).toMatchObject({ '--canvas': '#f7f7f8', '--surface': '#fff', '--blue': '#245bce', '--line': '#dddddf' });
   expect(await colour(settings)).toBe('rgb(255, 255, 255)');
-  await settings.getByText('深色', { exact: true }).click();
+  await settings.getByRole('radio', { name: '深色', exact: true }).check();
   await expect(html).toHaveAttribute('data-theme', 'dark');
   expect(await html.evaluate(root => getComputedStyle(root).colorScheme)).toBe('dark');
   expect(await tokens(page)).toMatchObject({ '--canvas': '#1e1e20', '--surface': '#1a1a1c', '--blue': '#a4c2f4', '--line': '#3b3b40' });

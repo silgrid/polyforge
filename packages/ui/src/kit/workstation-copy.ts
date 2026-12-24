@@ -118,7 +118,6 @@ export const WORKSTATION_COPY = {
     open: `打开${TERM.host}`,
     /** Only this Mac's record of a host goes (K3, K4): the entry says so. */
     remove: '从这台 Mac 移除',
-    removeHelp: `只删这台 Mac 上的地址和主机密钥，服务器上的${TERM.host}不动。`,
     removeTitle: (name: string) => `从这台 Mac 移除「${name}」？`,
     removeBody: ['只删这台 Mac 上的地址和主机密钥。', `服务器上的${TERM.host}和数据不动。`],
     removeConfirm: '移除',
@@ -139,7 +138,6 @@ export const WORKSTATION_COPY = {
     opening: `正在打开${TERM.host}…`,
     removing: '正在移除…',
     /** A remote host's network block on its card: the proxy switch. */
-    network: '网络',
     /** A remote host's proxy mode (ClientWorkstation.proxy), a switch on its card. */
     proxy: '直连（不经过系统代理）',
     proxyHint: '内网或 VPN 里经代理连不上时打开；切换后页面会重连。',

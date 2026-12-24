@@ -10,7 +10,7 @@ import { Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/compone
 import { InlineField, InlineSelect, InlineSwitch } from '@polyforge/ui/kit/components';
 import { Button, Empty, Icon, ObjectPage, ReadState, TabPanel, usePageTab, useSettingsAction } from '@polyforge/ui/kit/components';
 import { ScrollList, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '@polyforge/ui/kit/components';
-import { CrossButton } from '../kit/settings/unfold.tsx';
+import { RemoveButton } from '../kit/settings/rows.tsx';
 import { placeOf, placeProblem, useMoveProject } from '../kit/project-place.ts';
 import type { MoveProject } from '../kit/project-place.ts';
 
@@ -167,7 +167,7 @@ function WorkspaceProjects({ props, index, workspace, navigate }: {
 function BoundProject({ hub, profile, project, onMove }: { hub: string; profile: string; project: string; onMove?: MoveProject }) {
   const action = useSettingsAction();
   return <li aria-label={project}><SettingRow label={<>{project}<small>{hub}</small></>}>
-    {onMove && <CrossButton label={`移出 ${project}`} disabled={action.pending} onClick={() => void action.run(() => onMove(profile, project, ''))} />}
+    {onMove && <RemoveButton label={`移出 ${project}`} disabled={action.pending} onClick={() => void action.run(() => onMove(profile, project, ''))} />}
     {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
   </SettingRow></li>;
 }

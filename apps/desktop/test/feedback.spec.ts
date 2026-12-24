@@ -136,12 +136,17 @@ async function submitToGitHub(page: Page) {
 test('设置 › 帮助与反馈: every item shows and can be unticked or removed; chat and code are left out until ticked; the kept ones open on GitHub', async ({ page }) => {
   test.setTimeout(60_000);
   await openHelp(page);
-  await expect(settings(page).getByRole('link', { name: '在 GitHub 查看我的 issue', exact: true }))
+  await expect(settings(page).getByRole('link', { name: '在 GitHub 查看', exact: true }))
     .toHaveAttribute('href', 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me');
-  await settings(page).getByRole('button', { name: '反馈问题', exact: true }).click();
+  // What was typed here goes along; nothing typed, nothing to submit.
+  const submit = settings(page).getByRole('button', { name: '提交', exact: true });
+  await expect(submit).toBeDisabled();
+  await settings(page).getByRole('textbox', { name: '遇到什么问题' }).fill('构建失败');
+  await submit.click();
 
   const dialog = feedback(page);
   await expect(dialog).toContainText('将公开发布到 GitHub');
+  await expect(dialog.getByLabel('发生了什么')).toHaveValue('构建失败');
   await expect(dialog.locator('input[type="file"]')).toHaveCount(0);
   await expect(dialog.locator('.feedback-item')).toHaveCount(2);
   await expect(item(page, '版本')).toContainText('pf: v0.3.0-rc.3');
@@ -158,6 +163,7 @@ test('设置 › 帮助与反馈: every item shows and can be unticked or remove
   await dialog.getByRole('button', { name: '删除 系统与容器引擎', exact: true }).click();
   await expect(item(page, '系统与容器引擎')).toHaveCount(0);
 
+  await dialog.getByLabel('发生了什么').fill('');
   await dialog.getByRole('button', { name: '到 GitHub 提交', exact: true }).click();
   await expect(dialog.getByRole('alert')).toHaveText('请写一句发生了什么。');
   expect(world.sent).toEqual([]);
@@ -177,10 +183,10 @@ test('a body too long for the link: the rest goes to the clipboard and the dialo
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   world.rest = 'the rest of the report\n';
   await openHelp(page);
-  await settings(page).getByRole('button', { name: '反馈问题', exact: true }).click();
+  await settings(page).getByRole('textbox', { name: '遇到什么问题' }).fill('很长的报告');
+  await settings(page).getByRole('button', { name: '提交', exact: true }).click();
   const dialog = feedback(page);
   await expect(item(page, '系统与容器引擎')).toBeVisible();
-  await dialog.getByLabel('发生了什么').fill('很长的报告');
   await submitToGitHub(page);
   await expect(dialog).toContainText('其余内容已复制到剪贴板，请粘贴到 issue 正文末尾。');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('the rest of the report\n');

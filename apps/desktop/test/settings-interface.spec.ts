@@ -3,10 +3,9 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { expectSettingsPage, goToSettings } from './settings-nav.ts';
 
-// 设置 › 界面 (dev.30 SETPAGE-UI): 外观 holds the theme, the font sizes and the layout (S3); a choice of a few short options
-// is segments and every font size a slider (C10); 使用偏好 draws 入门's three steps in place, with no guide dialog (S2);
-// 终端 is one section, the Shell panel's. Each section says once that it writes on this host; a help line is one line
-// of at most 40 字, and no page says a banned word.
+// 设置 › 界面: 外观 holds the theme, the font sizes and the layout; a choice of a few short options is segments, the
+// interface's font sizes sliders; 使用偏好 draws 入门's steps left in place, with no guide dialog; 终端 is one card with
+// a preview under it. No page needs a word of help, and none says a banned word.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
@@ -31,7 +30,7 @@ async function open(page: Page) {
 
 const saved = async (page: Page) => (await (await page.request.get('/api/client-state')).json()).state as Record<string, unknown>;
 
-/** The shown page's sections, card rows aligned at one right edge, its help behind 「?」, and no banned word. */
+/** The shown page's sections (a title that only repeats the page's is read out, not shown), its rows aligned at one right edge, no help and no banned word. */
 async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
   // A section says where it writes only where that is not the host.
   await expect(shown(page).locator('.pf-set-group-title')).toHaveText(sections.map(([title]) => title));
@@ -40,10 +39,7 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
     if (scope) await expect(tag, title).toHaveText(scope);
     else await expect(tag, title).toHaveCount(0);
   }
-  await expect(shown(page).locator('.pf-set-tip-button').first()).toBeVisible();
-  const help = await shown(page).locator('.pf-set-tip-button').evaluateAll(nodes => nodes.map(node => (node as HTMLElement).ariaLabel ?? ''));
-  expect(help.length).toBeGreaterThan(0);
-  for (const name of help) expect(name.startsWith('说明：'), name).toBe(true);
+  await expect(shown(page).locator('.pf-set-tip-button')).toHaveCount(0);
   const text = await shown(page).innerText();
   expect(banned.filter(word => text.includes(word))).toEqual([]);
   // Every control of the page ends on one line: the rows' right edge.
@@ -56,25 +52,29 @@ async function expectTidy(page: Page, sections: readonly (readonly [string, stri
 
 test.use({ viewport: { width: 1280, height: 980 } });
 
-test('外观 has 主题, 字号 and 布局: the layout choices sit together, the sizes are sliders and their ↺ line up', async ({ page }) => {
+test('外观 is two cards: the theme and the sizes, then the layout; the sizes are sliders and their ↺ line up', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
   await expectSettingsPage(page, '外观');
-  await expectTidy(page, [['主题', ''], ['字号', ''], ['布局', '']]);
-  await expect(section(page, '字号').getByRole('slider')).toHaveCount(2);
+  await expectTidy(page, [['主题与字号', ''], ['布局', '']]);
+  // Neither title is shown.
+  for (const title of await shown(page).locator('.pf-set-group-head').all()) expect((await title.boundingBox())!.width).toBeLessThanOrEqual(1);
+  const look = section(page, '主题与字号');
+  await expect(look.getByRole('group', { name: '主题' }).locator('label')).toHaveText(['跟随系统', '浅色', '雾青', '深色']);
+  await expect(look.getByRole('slider')).toHaveCount(2);
   const layout = section(page, '布局');
   const width = layout.getByRole('group', { name: /^会话宽度/ });
   await expect(width.getByRole('radio')).toHaveCount(3);
   await expect(width.locator('label')).toHaveText(['窄', '适度', '平铺']);
-  await expect(layout.getByRole('slider', { name: '窗格最小宽度' })).toBeVisible();
+  await expect(layout.getByRole('textbox', { name: '窗格最小宽度' })).toHaveValue('640');
   await expect(layout.getByRole('switch', { name: '紧凑列表' })).toBeVisible();
   // No drop-down is left on the page.
   await expect(shown(page).getByRole('combobox')).toHaveCount(0);
-  // The three sliders' ↺ stand on one line.
+  // The two sliders' ↺ stand on one line.
   const resets = await shown(page).locator('.pf-inline-range-reset').evaluateAll(buttons =>
     buttons.map(button => Math.round(button.getBoundingClientRect().left)));
-  expect(resets).toHaveLength(3);
+  expect(resets).toHaveLength(2);
   expect(new Set(resets).size).toBe(1);
   // A segment applies at once and is saved on the host.
   await width.getByRole('radio', { name: '窄', exact: true }).check();
@@ -99,91 +99,55 @@ test('Mac 应用更新频道 shows why 开发版 is fixed without opening ?', as
   await expect(app.getByText('开发版固定用开发频道。')).toBeVisible();
 });
 
-test('使用偏好 draws 入门\'s steps in place: they go to 此主机 and Harness, and the last closes 设置 and starts a session', async ({ page }) => {
+test('使用偏好 draws 入门\'s steps left in place: the last closes 设置 and starts a session; none left, no 入门', async ({ page }) => {
   test.setTimeout(60_000);
+  // No session yet: the host's and the connection's steps are done, the last is left.
+  await page.route('**/api/sessions', async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), sessions: [] } });
+  });
   await signIn(page);
   await open(page);
   await go(page, '使用偏好');
   await expectTidy(page, [['对话', ''], ['侧栏', ''], ['入门', '']]);
-  const send = section(page, '对话').getByRole('group', { name: /^发送快捷键/ });
+  const send = section(page, '对话').getByRole('group', { name: '发送', exact: true });
   await expect(send.locator('label')).toHaveText(['Enter', 'Ctrl / ⌘ + Enter']);
   await send.getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
   await expect.poll(async () => (await saved(page)).chatSendKey).toBe('modifier');
-  // 窗格最小宽度 and 紧凑列表 moved to 外观 › 布局.
-  await expect(shown(page).getByRole('slider')).toHaveCount(0);
-  await expect(shown(page).getByRole('switch', { name: '紧凑列表' })).toHaveCount(0);
-
   const steps = section(page, '入门');
-  // Three steps: a host installs its own lanes from its release, so there is no lane step.
-  await expect(steps.locator('.pf-set-row-label')).toHaveText([/^1\. 连接主机/, /^2\. 连接账号或 API/, /^3\. 打开第一个会话/]);
-  await expect(steps.getByRole('button', { name: '初始化车道', exact: true })).toHaveCount(0);
-  // The host is connected: its step says so.
-  await expect(steps.locator('.pf-set-row-label').first()).toContainText('已完成');
-  await expect(settings(page).getByRole('button', { name: '打开引导', exact: true })).toHaveCount(0);
-  await steps.getByRole('button', { name: '添加或切换主机', exact: true }).click();
-  await expectSettingsPage(page, '此主机');
-  await go(page, '使用偏好');
-  await section(page, '入门').getByRole('button', { name: '管理连接', exact: true }).click();
-  await expect(nav(page).locator('[aria-current="page"]')).toHaveAttribute('data-settings-page', 'models');
-  // It lands on the connections' own section, as the composer's 「管理连接」 does.
-  await expect(settings(page).locator('[data-settings-section="auth"]')).toBeInViewport();
-  await go(page, '使用偏好');
-  await section(page, '入门').getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(steps.locator('.pf-set-row-label')).toHaveText(['打开第一个会话']);
+  await steps.getByRole('button', { name: '新建会话', exact: true }).click();
   await expect(settings(page)).toHaveCount(0);
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'fixture-1');
 });
 
-test('at 390 wide 只显示最近 N 天 keeps its unit and input on one line', async ({ page }) => {
-  await signIn(page);
-  await open(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await go(page, '使用偏好');
-  const row = settings(page).locator('.pf-recent-days');
-  const [field, unit] = await Promise.all([(row.getByRole('textbox', { name: '只显示最近 N 天', exact: true }).boundingBox()),
-    row.locator('.pf-set-value').boundingBox()]);
-  expect(field!.y).toBeLessThanOrEqual(unit!.y);
-  expect(field!.y + field!.height).toBeGreaterThanOrEqual(unit!.y + unit!.height);
-  expect(unit!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
-  expect(await row.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
-});
-
-test('终端 is the Shell panel\'s one section; its 字号 is a slider with ↺ that saves on the host', async ({ page }) => {
+test('终端 is one card, its 字号 a number that saves on the host, and a preview that follows it', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
   await go(page, '终端');
   await expectTidy(page, [['终端面板', '']]);
-  const size = shown(page).getByRole('slider', { name: '字号' });
+  await expect(shown(page).locator('.pf-set-row-label')).toHaveText(['字体', '字号', '光标', '光标闪烁', '历史行数', '主题']);
+  const size = shown(page).getByRole('textbox', { name: '字号' });
+  const preview = shown(page).locator('.pf-terminal-preview');
   await expect(size).toHaveValue('13');
-  await expect(size).toHaveAttribute('min', '11');
-  await expect(size).toHaveAttribute('max', '20');
-  await expect(shown(page).getByRole('combobox')).toHaveCount(1);
+  for (const value of ['10', '21', '12.5']) {
+    await size.fill(value);
+    await size.press('Enter');
+    await expect(shown(page).getByRole('alert')).toHaveText('请填写 11–20 的整数。');
+  }
   await size.fill('16');
+  await size.press('Enter');
   await expect.poll(async () => (await saved(page)).terminalFontSize).toBe(16);
-  await shown(page).getByRole('button', { name: '重置字号', exact: true }).click();
-  await expect(size).toHaveValue('13');
-  await expect.poll(async () => (await saved(page)).terminalFontSize).toBe(13);
+  await expect(preview).toHaveCSS('font-size', '16px');
+  const before = await preview.evaluate(node => getComputedStyle(node).backgroundColor);
+  await shown(page).getByRole('combobox', { name: '主题', exact: true }).selectOption('solarized-light');
+  await expect.poll(async () => (await saved(page)).terminalTheme).toBe('solarized-light');
+  await expect.poll(() => preview.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(before);
 });
 
-test('只显示最近 N 天 keeps its unit and input on one line at 390 wide', async ({ page }) => {
-  await signIn(page);
-  await open(page);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await go(page, '使用偏好');
-  const row = shown(page).locator('.pf-recent-days');
-  const days = row.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
-  const field = await days.boundingBox();
-  const unit = await row.locator('.pf-set-value').boundingBox();
-  const helpId = await row.locator('[role="tooltip"]').getAttribute('id');
-  expect((await days.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId!);
-  expect(field!.y).toBeLessThanOrEqual(unit!.y);
-  expect(field!.y + field!.height).toBeGreaterThanOrEqual(unit!.y + unit!.height);
-  expect(unit!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-});
-
-test('at 390 wide every page fits and its switches and onboarding help do not overlap', async ({ page }) => {
+test('at 390 wide every page fits and no row\'s label and control overlap', async ({ page }) => {
   test.setTimeout(90_000);
   await signIn(page);
   await open(page);
@@ -222,22 +186,4 @@ test('at 390 wide every page fits and its switches and onboarding help do not ov
     expect(fit.sticking, name).toEqual([]);
     expect(fit.overlaps, name).toEqual([]);
   }
-  await go(page, '使用偏好');
-  const dialog = settings(page);
-  const onboarding = dialog.getByRole('region', { name: '入门', exact: true });
-  const rows = onboarding.locator('.pf-set-row');
-  await expect(rows).toHaveCount(3);
-  for (let index = 0; index < 3; index += 1) {
-    const row = rows.nth(index);
-    const tip = await row.locator('.pf-set-tip-button').boundingBox();
-    const action = await row.locator('.pf-set-row-control button, .pf-set-row-control a').boundingBox();
-    expect(tip!.x + tip!.width <= action!.x + 1 || tip!.x >= action!.x + action!.width + 1
-      || tip!.y + tip!.height <= action!.y + 1 || tip!.y >= action!.y + action!.height + 1, `row ${index + 1}`).toBe(true);
-  }
-  await rows.first().locator('.pf-set-tip-button').click();
-  const tooltip = dialog.locator('[role="tooltip"]:visible');
-  await expect(tooltip).toBeVisible();
-  const [tipBox, actionBox] = await Promise.all([tooltip.boundingBox(), rows.first().locator('.pf-set-row-control button').boundingBox()]);
-  expect(tipBox!.x + tipBox!.width <= actionBox!.x + 1 || tipBox!.x >= actionBox!.x + actionBox!.width + 1
-    || tipBox!.y + tipBox!.height <= actionBox!.y + 1 || tipBox!.y >= actionBox!.y + actionBox!.height + 1).toBe(true);
 });

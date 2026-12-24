@@ -3,9 +3,9 @@ import type { FocusEvent, ReactNode } from 'react';
 import { hubNamePattern } from '@polyforge/contract';
 import type { WorkspaceIndex } from '@polyforge/contract';
 import { FailureReason } from '@polyforge/ui/kit/components';
-import { GroupField, GroupSecret, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
+import { GroupField, GroupSecret, HostTimeoutRows, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
 import type {
-  SettingsCell, SettingsHostTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
+  SettingsCell, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
 } from '../kit/settings/types.ts';
 import { Button, Empty, failureDetail, Icon, ObjectPage, PageHead, TabPanel, useDetailLevel, usePageTab } from '@polyforge/ui/kit/components';
 import { PageBody, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '@polyforge/ui/kit/components';
@@ -14,7 +14,7 @@ import { HubProjects, ProjectPage } from './SettingsProjects.tsx';
 import type { ProjectList } from './SettingsProjects.tsx';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
 import { HubManagement, PrimaryMachine } from './HubManagement.tsx';
-import { RowForm } from '../kit/settings/unfold.tsx';
+import { RowForm } from '../kit/settings/rows.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { AihubEmpty, builtinAddress, builtinBadgeOf, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
 import { builtinName } from '../kit/aihub-label.ts';
@@ -398,18 +398,7 @@ function CellConfig({ cell, readOnly, onSave, host }: {
     if (next === limit) return;
     await onSave({ id: cell.id, limit: next, expected: limit });
   } : undefined;
-  const timeouts = timeoutFields.map(field => {
-    const current = field.key === 'step_timeout' ? host.stepTimeout : host.stallWindow;
-    const onSaveTimeout = !readOnly && host.onSetHostTimeout;
-    // Empty restores pf's default; 90m and 1h30m0s are one duration, so only a different length is written.
-    const save = onSaveTimeout && current !== undefined ? async (value: string) => {
-      const next = value || null;
-      if (sameDuration(next, current)) return;
-      await onSaveTimeout({ key: field.key, value: next, expected: current });
-    } : undefined;
-    return { ...field, current, save };
-  });
-  const unreported = limit === undefined && timeouts.every(field => field.current === undefined);
+  const unreported = limit === undefined && host.stepTimeout === undefined && host.stallWindow === undefined;
   return <SettingsSection title="运行参数" className="pf-settings-cell-config" id="config">
     {(readOnly || unreported) && <SettingBlock>
       <p className="pf-settings-muted" role="note">{readOnly ?? '主机未报告这些设置。'}</p>
@@ -420,30 +409,8 @@ function CellConfig({ cell, readOnly, onSave, host }: {
         validate={value => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : '并发上限须为非负整数。'} />
     </SettingRow>
     {!unreported && limit === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
-    {timeouts.map(({ key, label, hint, current, save }) => <Fragment key={key}>
-      <SettingRow label={label} htmlFor={`cell-${key}`} help={current === undefined ? undefined : `主机所有 AIHub 共用。${hint}`}>
-        <InlineField layout="bare" label={label} mono
-          value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '沿用默认值'}
-          onSave={save} validate={value => timeoutProblem(key, value)} />
-      </SettingRow>
-      {!unreported && current === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
-    </Fragment>)}
+    <HostTimeoutRows host={host} readOnly={Boolean(readOnly)} noted={!unreported} />
   </SettingsSection>;
-}
-
-const timeoutFields = [
-  { key: 'step_timeout', label: '单步超时', hint: '如 45m、1h30m；留空用默认。' },
-  { key: 'stall_window', label: '停滞／空闲超时', hint: '如 10m；负值关闭，留空用默认。' },
-] as const;
-
-/** Empty is valid (pf's default); otherwise Go duration syntax, step_timeout positive and stall_window not zero. */
-function timeoutProblem(key: SettingsHostTimeout['key'], value: string) {
-  if (!value || (goDuration.test(value) && /[1-9]/.test(value) && !(key === 'step_timeout' && value.startsWith('-')))) return;
-  return key === 'step_timeout' ? '单步超时须为正时长，例如 45m。' : '停滞／空闲超时须为非零时长，例如 10m。';
-}
-
-function sameDuration(next: string | null, current: string | null) {
-  return next === current || (next !== null && current !== null && durationNs(next) !== undefined && durationNs(next) === durationNs(current));
 }
 
 function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: SettingsViewProps['onRemoveCell']; onRemoved: () => void }) {
@@ -553,20 +520,4 @@ function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['
     </SettingRow>
     {rotated && <SettingBlock><p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p></SettingBlock>}
   </>;
-}
-
-const goDuration = /^-?(?:(?:\d+(?:\.\d*)?|\.\d+)(?:ns|us|µs|ms|s|m|h))+$/;
-const durationUnits: Record<string, number> = { ns: 1, us: 1e3, 'µs': 1e3, ms: 1e6, s: 1e9, m: 6e10, h: 3.6e12 };
-
-/** Go time.ParseDuration's grammar in nanoseconds, as the workstation compares it (settings-service.ts durationNs). */
-function durationNs(value: string) {
-  if (value.length > 64 || !goDuration.test(value)) return;
-  let total = 0;
-  for (const [, amount, unit] of value.matchAll(/(\d+(?:\.\d*)?|\.\d+)(ns|us|µs|ms|s|m|h)/g)) total += Number(amount) * durationUnits[unit];
-  return value.startsWith('-') ? -total : total;
-}
-
-/** Go's normalized form drops trailing zero units for display: 1h30m0s -> 1h30m. */
-function shortDuration(value: string) {
-  return value.replace(/(\d[hm])0s$/, '$1').replace(/(\dh)0m$/, '$1');
 }

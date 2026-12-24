@@ -212,10 +212,8 @@ test('Antigravity catalog rows say the thinking level follows the model variant'
   await harnessButton(page, 'Antigravity').click();
   await detail(page).getByRole('tab', { name: '模型', exact: true }).click();
   const models = detail(page).getByRole('region', { name: '模型列表管理', exact: true });
-  await models.locator('.pf-settings-native-catalog > summary').click();
   for (const name of ['Gemini 4 Neon Low', 'Gemini 4 Neon High']) {
-    await expect(models.locator('.pf-settings-model-row').filter({ hasText: name }).locator('summary .pf-settings-badge'))
-      .toHaveText('思考档位随模型变体');
+    await expect(models.getByRole('group', { name, exact: true }).locator('small')).toHaveText('思考档位随模型变体');
   }
 });
 
@@ -235,8 +233,8 @@ test('Antigravity defaults hide the separate Effort row and its models reach the
   await harnessButton(page, 'Antigravity').click();
   await detail(page).getByRole('tab', { name: '默认值', exact: true }).click();
   const defaults = detail(page).getByRole('region', { name: '默认值', exact: true });
-  await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('gemini-4-neon-low');
-  await expect(defaults.getByLabel('新会话默认思考档位')).toHaveCount(0);
+  await expect(defaults.getByLabel('模型')).toHaveValue('gemini-4-neon-low');
+  await expect(defaults.getByLabel('思考')).toHaveCount(0);
   await goToSettings(page, '此主机');
   await settingsTab(page, '默认模型').click();
   const chain = settings(page).getByRole('region', { name: '主机默认回退链', exact: true });

@@ -25,8 +25,8 @@ const data = {
   },
 };
 
-async function open(page: Page) {
-  expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
+async function open(page: Page, fixture: object = data) {
+  expect((await page.request.post('/__fixture/reset', { data: fixture })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -167,15 +167,36 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await expect(settingsTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('every object\'s page has no way back, one title and, but for one, no scrolling as a whole', async ({ page }) => {
+/** A host long in use: eight Pi connections, forty models in one and in each Harness's own list, thirty sub-agent types. */
+const many = <T>(count: number, row: (index: number) => T) => Array.from({ length: count }, (_, index) => row(index));
+const manyModels = many(40, index => ({ id: `model-${index}`, name: `Model ${index}`, contextTokens: 200_000, imageInput: true, reasoning: true, efforts: ['low', 'high'] }));
+const manyConnections = many(8, index => ({ id: `connection-${index}`, version: 'v1', name: `gateway-${index}`, harness: 'pi', authentication: 'third-party',
+  protocol: 'openai-completions', address: `https://gateway-${index}.example.test/v1`, hasApiKey: true, models: index ? manyModels.slice(0, 1) : manyModels }));
+const chain = { value: 'default', options: [{ value: 'default', label: '主机默认回退链' }], effective: { kind: 'chain', model: 'gateway/model', label: 'Model 1 · gateway-1' } };
+const manyTypes = {
+  harnesses: { pi: { enabled: true, limit: { value: 8, min: 1, max: 32, default: 8 }, model: chain },
+    claude: { enabled: true, limit: { value: null, min: 1, max: 32, native: 20 }, model: chain } },
+  types: { dir: '/fixture/agents', truncated: false, builtins: [{ name: 'explore', description: '只读查找' }], thinking: ['low'], tools: { pi: ['read'], claude: ['Read'] },
+    items: many(30, index => ({ file: `/fixture/agents/type-${index}.md`, name: `type-${index}`, valid: true, errors: [], harnesses: { pi: { label: 'Pi', model: '跟随' }, claude: { label: 'Claude Code', model: '跟随' } },
+      fields: { name: `type-${index}`, description: '审查改动', prompt: 'x', model: 'inherit', piTools: ['read'], claudeTools: ['Read'] } })) },
+};
+const inUse = { ...data, settings: { ...data.settings, harnessCatalogs: { pi: manyModels.map(model => ({ ...model, provider: 'native' })), claude: manyModels },
+  piAuthorizations: many(6, index => ({ provider: `provider-${index}`, method: index % 2 ? 'oauth' : 'api-key' })) } };
+
+test('every object\'s page has no way back, one title and no scrolling as a whole', async ({ page }) => {
   test.setTimeout(120_000);
-  await open(page);
+  await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: manyConnections } }));
+  await page.route('**/api/settings/subagents', route => route.fulfill({ json: manyTypes }));
+  await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [] } }));
+  await open(page, inUse);
   const objects: [SettingsGroup, string, string[]][] = [
     ['界面', '外观', []], ['界面', '使用偏好', []], ['界面', '终端', []],
     ['主机', '此主机', ['概况', '运行', '默认模型', '高级']], ['主机', '健康检查', []],
     ['主机', 'Git 与 GitHub', ['提交身份', 'GitHub']], ['主机', '对外访问', []],
     ['Harness', 'Pi', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']],
     ['Harness', 'Claude Code', ['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']],
+    // Not installed: the install card alone.
+    ['Harness', 'Antigravity', []],
     ['AIHub', 'team', ['项目', '连接', '用户', '高级']], ['AIHub', 'delta', ['概况', '工作流', '记忆', '成员']],
     ['工作空间', 'work', ['项目', '基本信息', '维护']], ['帮助与反馈', '帮助与反馈', []],
   ];
@@ -189,10 +210,13 @@ test('every object\'s page has no way back, one title and, but for one, no scrol
       await expect(settingsPage(page).getByText(/^正在(读取|检查)/).filter({ visible: true })).toHaveCount(0);
       await expect(settings(page).getByRole('button', { name: /^返回/ })).toHaveCount(0);
       await expect(settingsPage(page).getByRole('heading', { level: 2 })).toHaveCount(1);
-      const over = await settings(page).locator('.pf-settings-content').evaluate(node => node.scrollHeight - node.clientHeight);
-      if (over > 0) long.push(`${name} ${tab}`.trim());
+      const sources = tab === '模型' && name === 'Pi' ? ['gateway-0', '内置', 'gateway-1'] : [''];
+      for (const source of sources) {
+        if (source) await settingsPage(page).getByRole('radio', { name: source, exact: true }).check();
+        const over = await settings(page).locator('.pf-settings-content').evaluate(node => node.scrollHeight - node.clientHeight);
+        if (over > 0) long.push(`${name} ${tab} ${source}`.trim());
+      }
     }
   }
-  // The one whose contents are taller than the page.
-  expect(long).toEqual(['终端']);
+  expect(long).toEqual([]);
 });

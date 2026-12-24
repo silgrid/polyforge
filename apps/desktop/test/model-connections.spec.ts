@@ -1,6 +1,6 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx packages/ui/src/settings/settings/ConnectionForm.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/ui/src/settings/settings/ModelPicker.tsx packages/ui/src/kit/settings/connection-types.ts packages/ui/src/settings/settings/connections.css packages/ui/src/kit/settings/inline.tsx packages/ui/src/settings/settings/workstation-connections-client.ts apps/desktop/src/renderer/settings-view.css packages/settings/src/model-connections.ts apps/station/src/settings/settings-service.ts
 import { expect, test } from '@playwright/test';
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { goToSettings, pickSettings } from './settings-nav.ts';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -20,7 +20,7 @@ import { offlinePf, withRegistry } from '../../station/src/assemble.ts';
 
 const route = '/api/settings/connections';
 const probeRoute = '/api/settings/connections/models';
-const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><div id="root"></div>' +
+const html = '<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><div id="root"></div>' +
   '<script type="module" src="/test/model-connections-fixture.tsx"></script></html>';
 
 /**
@@ -132,6 +132,7 @@ const posted = (page: Page, path = route) => page.waitForResponse(response => re
 const settingsDialog = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 
 /** A Harness's tab (dev.31 SETLAYOUT): 安装与登录 (授权状态 with the connections), 模型 (模型列表管理), 默认值. */
+const modelRow = (group: Locator, name: string) => group.getByRole('group', { name, exact: true });
 const harnessTab = (page: Page, name: '安装与登录' | '模型' | '默认值') => page.getByRole('tab', { name, exact: true }).click();
 
 test('third-party connections: Pi speaks three protocols, Claude Code one gateway, written natively without returning credentials', async ({ page }) => {
@@ -153,7 +154,6 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     // Adding is a blank form opened in place under the list: no dialog over the settings.
     const form = auth.getByRole('group', { name: '添加连接', exact: true });
     const protocol = form.getByRole('combobox', { name: '接口协议', exact: true });
-    const picker = form.getByRole('group', { name: '选择模型', exact: true });
     await expect(pi).toHaveAttribute('aria-current', 'page');
     await add.click();
     await expect(page.getByRole('dialog')).toHaveCount(1);
@@ -168,54 +168,51 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await expect(form.getByRole('note')).toHaveCount(0);
     await form.getByLabel('接口地址').fill(`${gateway}/v1`);
     await expect(form.getByText('HTTP 会以明文传输 API Key 和会话内容。', { exact: false })).toBeVisible();
-    await expect(picker.getByRole('button', { name: '读取模型列表' })).toBeDisabled();
     await form.getByLabel('API Key', { exact: true }).fill(piKey);
-
-    // The host reads the gateway's list with the typed key; its metadata prefills the picked models.
-    const probed = posted(page, probeRoute);
-    await picker.getByRole('button', { name: '读取模型列表' }).click();
-    const probeReceipt = await probed;
-    expect(await probeReceipt.text()).not.toContain(piKey);
-    expect(gatewayRequests.at(-1)).toMatchObject({ path: '/gateway/v1/models', authorization: `Bearer ${piKey}` });
-    await expect(picker.getByRole('checkbox')).toHaveCount(3);
-    await expect(picker.getByText('共 3 个', { exact: false })).toBeVisible();
-    await expect(picker.getByRole('listitem').filter({ hasText: 'fixture-chat' })).toContainText('上下文 128K');
-    await expect(picker.getByRole('listitem').filter({ hasText: 'fixture-chat' })).toContainText('图片');
-    await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
-    await picker.getByLabel('搜索模型').fill('CODER');
-    await expect(picker.getByRole('checkbox')).toHaveCount(1);
-    // Enter in the search stays there: nothing is saved.
-    await picker.getByLabel('搜索模型').press('Enter');
-    await picker.getByRole('checkbox', { name: 'fixture-coder' }).check();
-    await picker.getByLabel('搜索模型').fill('');
-    await picker.getByRole('checkbox', { name: 'fixture-chat' }).check();
-    await expect(picker.getByText('已选 2', { exact: false })).toBeVisible();
-
-    // The add sends the host's handle for the key the probe sent, not the key again.
+    // The form names the gateway only; its models are picked once it is saved.
+    await expect(form.getByRole('group', { name: '选择模型', exact: true })).toHaveCount(0);
     const saved = posted(page);
-    await form.getByLabel('显示名称').press('Enter');
+    const probed = posted(page, probeRoute);
+    await form.getByRole('button', { name: '添加', exact: true }).click();
     const receipt = await saved;
     expect(receipt.status()).toBe(200);
-    const sent = receipt.request().postDataJSON();
-    expect(sent).toEqual({ action: 'add', harness: 'pi', name: piName, protocol: 'openai-responses', address: `${gateway}/v1`,
-      keyRef: expect.any(String), models: [{ id: 'fixture-coder', contextTokens: 64000, imageInput: false },
-        { id: 'fixture-chat', contextTokens: 128000, imageInput: true }] });
-    expect(JSON.stringify(sent)).not.toContain(piKey);
+    expect(receipt.request().postDataJSON()).toEqual({ action: 'add', harness: 'pi', name: piName, protocol: 'openai-responses', address: `${gateway}/v1`,
+      apiKey: piKey, models: [] });
     expect(await receipt.text()).not.toContain(piKey);
     await expect(form).toHaveCount(0);
-    await expect(add).toBeFocused();
+
+    // It shows the new connection on 模型, its picker open with the gateway's list, read by the host with the saved key.
+    await expect(page.getByRole('tab', { name: '模型', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('group', { name: '连接', exact: true }).getByRole('radio', { name: piName, exact: true })).toBeChecked();
+    const group = models.getByRole('region', { name: `已配置连接 · ${piName}` });
+    const picker = group.getByRole('group', { name: `${piName} · 选择模型` });
+    const probeReceipt = await probed;
+    expect(probeReceipt.request().postDataJSON()).toEqual({ id: expect.any(String), version: expect.any(String) });
+    expect(gatewayRequests.at(-1)).toMatchObject({ path: '/gateway/v1/models', authorization: `Bearer ${piKey}` });
+    await expect(picker.getByRole('checkbox')).toHaveCount(3);
+    await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
+    for (const id of ['fixture-coder', 'fixture-chat']) {
+      const picked = posted(page);
+      await picker.getByRole('checkbox', { name: id }).check();
+      expect((await picked).status()).toBe(200);
+      await expect(modelRow(group, id)).toBeVisible();
+    }
+    // A row says what is known of the model.
+    await expect(modelRow(group, 'fixture-chat').locator('small')).toHaveText('128K · 图片');
     const piProvider = () => readFile(piConfigPath, 'utf8').then(text => Object.values(JSON.parse(text).providers)[0] as Record<string, unknown>);
     expect(await piProvider()).toMatchObject({ api: 'openai-responses', baseUrl: `${gateway}/v1`, apiKey: piKey,
       models: [{ id: 'fixture-coder', contextWindow: 64000, input: ['text'] }, { id: 'fixture-chat', contextWindow: 128000, input: ['text', 'image'] }] });
+    await group.getByRole('button', { name: '完成', exact: true }).click();
+    await expect(picker).toHaveCount(0);
+    await harnessTab(page, '安装与登录');
     const card = auth.getByRole('region', { name: `连接 ${piName}` });
     const editor = card.getByRole('group', { name: `编辑连接 ${piName}` });
+    // A row; its name opens its fields under it.
+    await expect(editor).toHaveCount(0);
+    await card.getByRole('button', { name: piName }).first().click();
     await expect(editor.getByRole('combobox', { name: '接口协议' })).toHaveValue('openai-responses');
     await expect(editor.getByRole('note')).toHaveCount(0);
     await expect(editor.getByLabel('API Key', { exact: true })).toHaveAttribute('placeholder', '已配置');
-    await harnessTab(page, '模型');
-    await expect(models.getByRole('region', { name: `已配置连接 · ${piName}` }).getByText('2 个模型', { exact: true })).toBeVisible();
-    await harnessTab(page, '安装与登录');
-
     // 测试连接 asks the gateway in the connection's protocol with the saved key.
     await card.getByRole('button', { name: '测试连接' }).click();
     await expect(card.getByText('最近测试：', { exact: false })).toBeVisible();
@@ -243,15 +240,9 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await card.getByRole('button', { name: '测试连接' }).click();
     await expect(card.getByRole('alert')).toContainText('HTTP 401');
     setGateway({});
-    // 删除连接 is at the card's end, a small plain button on a line of its own, away from 测试连接.
-    const remove = card.getByRole('button', { name: `删除连接 ${piName}`, exact: true });
-    await expect(remove).toHaveAttribute('data-kind', 'plain');
-    await expect(remove).toHaveAttribute('data-size', 'small');
-    const removeBox = (await remove.boundingBox())!;
-    const testBox = (await card.getByRole('button', { name: '测试连接' }).boundingBox())!;
-    const editorBox = (await editor.boundingBox())!;
-    expect(removeBox.y).toBeGreaterThan(editorBox.y + editorBox.height - 1);
-    expect(removeBox.y).toBeGreaterThan(testBox.y + testBox.height);
+    // × asks before it deletes.
+    await card.getByRole('button', { name: `删除连接 ${piName}`, exact: true }).click();
+    await page.getByRole('dialog', { name: `删除连接 ${piName}？` }).getByRole('button', { name: '取消', exact: true }).click();
 
     // Claude Code has its one gateway: no tabs, no protocol choice, no model list.
     await claude.click();
@@ -259,7 +250,6 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     const claudeForm = auth.getByRole('group', { name: '添加 Claude Code 网关', exact: true });
     await expect(claudeForm.getByRole('tab')).toHaveCount(0);
     await expect(claudeForm.getByRole('combobox', { name: '接口协议' })).toHaveCount(0);
-    await expect(claudeForm.getByText('协议 Anthropic Messages；对之后新建的会话生效。', { exact: false })).toBeVisible();
     await expect(claudeForm.getByRole('group', { name: '选择模型' })).toHaveCount(0);
     await claudeForm.getByLabel('显示名称').fill(claudeName);
     await claudeForm.getByLabel('接口地址').fill(gateway);
@@ -317,13 +307,13 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await form.getByLabel('接口地址').fill('https://draft.example.invalid/v1');
     await dialog.getByRole('button', { name: '刷新', exact: true }).click();
     await expect(form).toHaveCount(0);
-    // 「＋ 添加 API Key」 ends Pi's authorizations, before the connections and 「＋ 添加连接」 (S9).
-    expect((await addKey.boundingBox())!.y).toBeLessThan((await add.boundingBox())!.y);
+    // 「添加 API Key」 sits beside 「添加连接」 under the list.
+    expect(Math.abs((await addKey.boundingBox())!.y - (await add.boundingBox())!.y)).toBeLessThan(1);
     await addKey.click();
     await expect(keyForm.getByLabel('显示名称')).toHaveCount(0);
     await keyForm.getByRole('combobox', { name: '预设服务商' }).selectOption('openai');
     await keyForm.getByLabel('API Key', { exact: true }).fill('fixture-discarded-key');
-    await keyForm.getByRole('button', { name: '撤销修改' }).click();
+    await keyForm.getByRole('button', { name: '取消', exact: true }).click();
     await expect(keyForm).toHaveCount(0);
     expect(existsSync(authPath)).toBe(false);
 
@@ -355,72 +345,85 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await form.getByLabel('显示名称').fill('团队网关');
     await form.getByLabel('接口地址').fill(`${gateway}/v1`);
     await form.getByLabel('API Key', { exact: true }).fill('fixture-pi-browser-secret');
-    await form.getByRole('button', { name: '读取模型列表' }).click();
-    await expect(form.getByRole('alert')).toContainText('HTTP 404');
-    await form.getByLabel('手动输入模型 ID').fill('fixture-chat');
-    await form.getByLabel('手动输入模型 ID').press('Enter');
-    const added = posted(page);
     await form.getByLabel('显示名称').press('Enter');
-    expect((await added).request().postDataJSON()).toMatchObject({ action: 'add', apiKey: 'fixture-pi-browser-secret', models: [{ id: 'fixture-chat' }] });
+    const group = models.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
+    const picker = group.getByRole('group', { name: '团队网关 · 选择模型' });
+    await expect(picker.getByRole('alert')).toContainText('HTTP 404');
+    const byHand = posted(page);
+    await picker.getByLabel('手动输入模型 ID').fill('fixture-chat');
+    await picker.getByLabel('手动输入模型 ID').press('Enter');
+    expect((await byHand).request().postDataJSON()).toMatchObject({ action: 'set-models', add: [{ id: 'fixture-chat' }] });
     const [id] = Object.keys(JSON.parse(await readFile(modelsPath, 'utf8')).providers);
+    await group.getByRole('button', { name: '完成', exact: true }).click();
 
     // 「选择模型」 on the saved connection: the gateway's list with the saved key; a check adds, an uncheck removes, at once.
     setGateway({});
-    await harnessTab(page, '模型');
-    const group = models.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
-    await expect(group.getByRole('button', { name: '添加模型' })).toHaveCount(0);
-    await group.getByRole('button', { name: '选择模型' }).click();
-    const picker = group.getByRole('group', { name: '团队网关 · 选择模型' });
+    await group.getByRole('button', { name: '选择模型', exact: true }).click();
     await expect(picker.getByRole('checkbox')).toHaveCount(3);
     await expect(picker.getByRole('checkbox', { name: 'fixture-chat' })).toBeChecked();
     const picked = posted(page);
     await picker.getByRole('checkbox', { name: 'fixture-coder' }).check();
     expect((await picked).request().postDataJSON()).toEqual({ action: 'set-models', id, version: expect.any(String),
       add: [{ id: 'fixture-coder', contextTokens: 64000, imageInput: false }] });
-    await expect(group.getByText('2 个模型', { exact: true })).toBeVisible();
+    await expect(modelRow(group, 'fixture-coder')).toBeVisible();
+    await expect(modelRow(group, 'fixture-chat')).toBeVisible();
     const dropped = posted(page);
     await picker.getByRole('checkbox', { name: 'fixture-chat' }).uncheck();
     expect((await dropped).request().postDataJSON()).toEqual({ action: 'set-models', id, version: expect.any(String), remove: ['fixture-chat'] });
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].models).toEqual([{ id: 'fixture-coder', contextWindow: 64000, input: ['text'] }]);
 
-    // Model parameters: prefilled from the list, saved as one group with Enter.
-    await group.locator('summary').filter({ hasText: 'fixture-coder' }).click();
-    const parameters = group.getByRole('group', { name: 'fixture-coder · 模型参数' });
-    const context = parameters.getByLabel('上下文长度（tokens）');
+    // A model's name opens its values under it, prefilled from the list; each saves by itself.
+    const row = modelRow(group, 'fixture-coder');
+    await expect(row.getByLabel('上下文长度', { exact: true })).toHaveCount(0);
+    await row.getByRole('button', { name: 'fixture-coder' }).click();
+    const context = row.getByLabel('上下文长度', { exact: true });
     await expect(context).toHaveValue('64000');
     await context.fill('0');
     await context.press('Enter');
-    await expect(parameters.getByRole('alert')).toHaveText('上下文长度须为正整数，或留空。');
-    await context.fill('200000');
-    await parameters.getByRole('combobox', { name: '图片输入' }).selectOption('true');
-    for (const level of ['低', '高', '极高']) await parameters.getByRole('checkbox', { name: level, exact: true }).check();
-    const metadataSaved = posted(page);
-    await parameters.getByRole('checkbox', { name: '极高', exact: true }).press('Enter');
-    expect((await metadataSaved).request().postDataJSON()).toEqual({ action: 'set-model-metadata', id, version: expect.any(String),
-      modelId: 'fixture-coder', contextTokens: 200000, imageInput: true, efforts: ['low', 'high', 'xhigh'] });
-    await expect(group.locator('summary').filter({ hasText: 'fixture-coder' }).getByText('思考 低–极高', { exact: true })).toBeVisible();
+    await expect(row.getByRole('alert')).toHaveText('上下文长度须为正整数，或留空。');
+    const sent: Record<string, unknown>[] = [];
+    const save = async (change: () => Promise<void>) => {
+      const answered = posted(page);
+      await change();
+      sent.push((await answered).request().postDataJSON());
+    };
+    await save(async () => { await context.fill('200000'); await context.press('Enter'); });
     await expect(context).toHaveValue('200000');
-    await expect(parameters.getByRole('checkbox', { name: '中', exact: true })).not.toBeChecked();
-    expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].models).toEqual([{ id: 'fixture-coder', contextWindow: 200000,
-      input: ['text', 'image'], reasoning: true, thinkingLevelMap: { off: null, minimal: null, medium: null, xhigh: 'xhigh' } }]);
+    await save(() => row.getByRole('group', { name: '图片', exact: true }).getByRole('radio', { name: '支持', exact: true }).check());
+    const levels = row.getByRole('group', { name: '思考档位' });
+    await expect(levels.getByRole('checkbox', { checked: true })).toHaveAccessibleName('默认');
+    for (const level of ['低', '高', '极高']) {
+      await expect(levels.getByRole('checkbox', { name: level, exact: true })).toBeEnabled();
+      await save(() => levels.getByRole('checkbox', { name: level, exact: true }).check());
+    }
+    await save(async () => { await row.getByLabel('输入价格', { exact: true }).fill('0.6'); await row.getByLabel('输入价格', { exact: true }).press('Enter'); });
+    const ref = { action: 'set-model-metadata', id, version: expect.any(String), modelId: 'fixture-coder' };
+    expect(sent).toEqual([{ ...ref, contextTokens: 200000 }, { ...ref, imageInput: true }, { ...ref, efforts: ['low'] },
+      { ...ref, efforts: ['low', 'high'] }, { ...ref, efforts: ['low', 'high', 'xhigh'] }, { ...ref, inputPrice: 0.6 }]);
+    await expect(row.locator('.pf-fold-name small')).toHaveText('200K · 图片 · 思考 低/高/极高');
+    await expect(levels.getByRole('checkbox', { name: '中', exact: true })).not.toBeChecked();
+    expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].models).toEqual([expect.objectContaining({ id: 'fixture-coder', contextWindow: 200000,
+      input: ['text', 'image'], reasoning: true, thinkingLevelMap: { off: null, minimal: null, medium: null, xhigh: 'xhigh' } })]);
 
     // The enable switch applies at once; disabling parks the model's parameters for re-enabling.
     const enabled = group.getByRole('switch', { name: '启用 fixture-coder' });
     const toggled = posted(page);
     await enabled.uncheck();
     expect((await toggled).request().postDataJSON()).toMatchObject({ action: 'set-model-enabled', modelId: 'fixture-coder', enabled: false });
-    await expect(group.getByText('已停用', { exact: true })).toBeVisible();
+    // Disabled, its values only read.
+    await expect(enabled).not.toBeChecked();
+    await expect(row.getByRole('textbox')).toHaveCount(0);
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[id].polyforgeConnection.disabledModels)
       .toEqual([expect.objectContaining({ id: 'fixture-coder', contextWindow: 200000 })]);
     await enabled.check();
-    await expect(group.getByText('已停用', { exact: true })).toHaveCount(0);
+    await expect(context).toHaveValue('200000');
     // The new-session default cannot be disabled or removed: the switch and the checkbox go back with the reason.
     await writeFile(join(root, 'session-defaults.json'), JSON.stringify({ pi: { requested: { model: { provider: id, id: 'fixture-coder' } } } }));
     await enabled.click();
-    await expect(group.locator('.pf-settings-model-row').getByRole('alert')).toHaveText('此模型是新会话默认值，请先在「默认值」中改用其他模型。');
+    await expect(row.getByRole('alert')).toHaveText('此模型是新会话默认值，请先在「默认值」中改用其他模型。');
     await expect(enabled).toBeChecked();
     // S10: the refusal says where the model is used, with a way there; another refusal has none.
-    const toDefaults = group.locator('.pf-settings-model-row').getByRole('button', { name: '去默认值 ›', exact: true });
+    const toDefaults = group.getByRole('button', { name: '去默认值 ›', exact: true }).first();
     await expect(toDefaults).toBeVisible();
     await expect(group.getByRole('button', { name: '去主机默认回退链 ›' })).toHaveCount(0);
     await picker.getByRole('checkbox', { name: 'fixture-coder' }).click();
@@ -431,11 +434,11 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await toDefaults.click();
     await expect(page.getByRole('region', { name: '默认值', exact: true })).toBeInViewport();
 
-    // 入门's three steps are drawn on 使用偏好 itself (S2): no guide dialog, and its steps go to the settings pages.
+    // 入门's steps left are drawn on 使用偏好 itself: no guide dialog, and its steps go to the settings pages.
     const nav = dialog.getByRole('navigation', { name: '设置分类' });
     await goToSettings(page, '使用偏好');
     const steps = dialog.getByRole('region', { name: '入门', exact: true });
-    await expect(steps.locator('.pf-set-row-label > :first-child')).toHaveText(['1. 连接主机 已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
+    await expect(steps.locator('.pf-set-row-label > :first-child')).toHaveText(['连接账号或 API', '打开第一个会话']);
     await expect(steps.getByRole('button', { name: '新建会话' })).toBeDisabled();
     await steps.getByRole('button', { name: '管理连接' }).click();
     await expect(page.getByRole('dialog', { name: '首次使用' })).toHaveCount(0);
@@ -454,32 +457,29 @@ test('a managed model restores Pi\'s default thinking levels', async ({ page }) 
       polyforgeConnection: { name: '团队网关', address, modelIds: ['deep-chat'] } } } }), { mode: 0o600 });
     const dialog = settingsDialog(page);
     const group = page.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
-    const parameters = group.getByRole('group', { name: 'deep-chat · 模型参数' });
-    const piDefault = parameters.getByRole('checkbox', { name: '沿用 Pi 默认', exact: true });
-    const revert = parameters.getByRole('button', { name: '撤销修改' });
+    const row = modelRow(group, 'deep-chat');
+    const levels = row.getByRole('group', { name: '思考档位' });
+    const level = (name: string) => levels.getByRole('checkbox', { name, exact: true });
     await page.goto(origin);
     await harnessTab(page, '模型');
-    await group.locator('summary').filter({ hasText: 'deep-chat' }).click();
-    await expect(piDefault).not.toBeChecked();
-    await expect(parameters.getByRole('checkbox', { name: '极高', exact: true })).toBeChecked();
-    await expect(parameters.getByRole('checkbox', { name: '关闭', exact: true })).not.toBeChecked();
+    await row.getByRole('button', { name: 'deep-chat' }).click();
+    await expect(level('默认')).not.toBeChecked();
+    await expect(level('极高')).toBeChecked();
+    await expect(level('关闭')).not.toBeChecked();
 
-    await piDefault.check();
-    for (const level of ['关闭', '中', '极高']) await expect(parameters.getByRole('checkbox', { name: level, exact: true })).not.toBeChecked();
-    await expect(revert).toBeVisible();
     const saved = posted(page);
-    await piDefault.press('Enter');
+    await level('默认').check();
     expect((await saved).request().postDataJSON()).toEqual({ action: 'set-model-metadata', id: provider, version: expect.any(String),
       modelId: 'deep-chat', efforts: null });
     expect(JSON.parse(await readFile(modelsPath, 'utf8')).providers[provider].models).toEqual([{ id: 'deep-chat' }]);
-    await expect(piDefault).toBeChecked();
-    await expect(revert).toHaveCount(0);
+    await expect(levels.getByRole('checkbox', { checked: true })).toHaveAccessibleName('默认');
 
-    // Unchecking it starts an explicit list (none checked writes reasoning false); checking it again is no change.
-    await piDefault.uncheck();
-    await expect(revert).toBeVisible();
-    await piDefault.check();
-    await expect(revert).toHaveCount(0);
+    // Unchecking it starts an explicit list: none checked writes reasoning false.
+    await expect(level('默认')).toBeEnabled();
+    const none = posted(page);
+    await level('默认').uncheck();
+    expect((await none).request().postDataJSON()).toMatchObject({ efforts: [] });
+    await expect(levels.getByRole('checkbox', { checked: true })).toHaveCount(0);
   });
 });
 
@@ -554,14 +554,13 @@ test('the Harness page in light and dark', async ({ page }, info) => {
     await form.getByLabel('显示名称').fill('团队网关');
     await form.getByLabel('接口地址').fill(`${gateway}/v1`);
     await form.getByLabel('API Key', { exact: true }).fill('fixture-pi-browser-secret');
-    await form.getByRole('button', { name: '读取模型列表' }).click();
-    await form.getByRole('checkbox', { name: 'fixture-chat' }).check();
-    await expect(form.getByText('已选 1', { exact: false })).toBeVisible();
     await form.getByLabel('显示名称').scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`harness-add-connection-${theme}.png`) });
     await form.getByLabel('显示名称').press('Enter');
     await expect(form).toHaveCount(0);
     const card = auth.getByRole('region', { name: '连接 团队网关' });
+    await harnessTab(page, '安装与登录');
+    await card.getByRole('button', { name: '团队网关' }).first().click();
     await card.getByLabel('接口地址').fill(`${gateway}/v2`);
     await card.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath(`harness-connection-editing-${theme}.png`) });
@@ -592,12 +591,89 @@ test('a delete the host refuses while its confirmation is open: the reason stays
     await confirm.getByRole('button', { name: '删除', exact: true }).click();
     await expect(confirm.getByRole('alert')).toHaveText(refusal);
     await expect(confirm.getByRole('button', { name: '去默认值 ›' })).toHaveCount(0);
-    // Not on the card under the confirmation.
+    // Not on the row under the confirmation.
     await expect(card.locator(':scope > .pf-set-block [role="alert"]')).toHaveCount(0);
     // Harness › 默认值 holds the host default chain.
     await confirm.getByRole('button', { name: '去主机默认回退链 ›', exact: true }).click();
     await expect(confirm).toHaveCount(0);
     await expect(settingsDialog(page).getByRole('region', { name: '主机默认回退链', exact: true })).toBeVisible();
     await expect(card).toBeHidden();
+  });
+});
+
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+
+  test('a new Pi connection\'s models are picked in its form, the key sent once; a model\'s parameters save as one group', async ({ page }) => {
+    await withFixture(async ({ origin, piDir, gateway, gatewayRequests }) => {
+      const piKey = 'fixture-pi-browser-secret';
+      const piConfigPath = join(piDir, 'models.json');
+      await page.goto(origin);
+      await page.getByRole('navigation', { name: 'Harness 列表', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
+      const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
+      const form = auth.getByRole('group', { name: '添加连接', exact: true });
+      const picker = form.getByRole('group', { name: '选择模型', exact: true });
+      const add = auth.getByRole('button', { name: '添加连接', exact: true });
+      await add.click();
+      await form.getByLabel('显示名称').fill('团队网关');
+      await form.getByLabel('接口地址').fill(`${gateway}/v1`);
+      await expect(picker.getByRole('button', { name: '读取模型列表' })).toBeDisabled();
+      await form.getByLabel('API Key', { exact: true }).fill(piKey);
+      // The host reads the gateway's list with the typed key; its metadata prefills the picked models.
+      const probed = posted(page, probeRoute);
+      await picker.getByRole('button', { name: '读取模型列表' }).click();
+      const probeReceipt = await probed;
+      expect(await probeReceipt.text()).not.toContain(piKey);
+      expect(gatewayRequests.at(-1)).toMatchObject({ path: '/gateway/v1/models', authorization: `Bearer ${piKey}` });
+      await expect(picker.getByRole('checkbox')).toHaveCount(3);
+      await expect(picker.getByText('共 3 个', { exact: false })).toBeVisible();
+      await expect(picker.getByRole('listitem').filter({ hasText: 'fixture-chat' })).toContainText('上下文 128K');
+      await expect(picker.getByRole('listitem').filter({ hasText: 'fixture-chat' })).toContainText('图片');
+      await expect(picker.getByRole('checkbox', { checked: true })).toHaveCount(0);
+      await picker.getByLabel('搜索模型').fill('CODER');
+      await expect(picker.getByRole('checkbox')).toHaveCount(1);
+      // Enter in the search stays there: nothing is saved.
+      await picker.getByLabel('搜索模型').press('Enter');
+      await picker.getByRole('checkbox', { name: 'fixture-coder' }).check();
+      await picker.getByLabel('搜索模型').fill('');
+      await picker.getByRole('checkbox', { name: 'fixture-chat' }).check();
+      await expect(picker.getByText('已选 2', { exact: false })).toBeVisible();
+
+      // The add sends the host's handle for the key the probe sent, not the key again.
+      const saved = posted(page);
+      await form.getByLabel('显示名称').press('Enter');
+      const receipt = await saved;
+      expect(receipt.status()).toBe(200);
+      const sent = receipt.request().postDataJSON();
+      expect(sent).toEqual({ action: 'add', harness: 'pi', name: '团队网关', protocol: 'openai-completions', address: `${gateway}/v1`,
+        keyRef: expect.any(String), models: [{ id: 'fixture-coder', contextTokens: 64000, imageInput: false },
+          { id: 'fixture-chat', contextTokens: 128000, imageInput: true }] });
+      expect(JSON.stringify(sent)).not.toContain(piKey);
+      expect(await receipt.text()).not.toContain(piKey);
+      await expect(form).toHaveCount(0);
+      await expect(add).toBeFocused();
+      // Model parameters: prefilled from the list, saved as one group with Enter.
+      const group = page.getByRole('region', { name: '已配置连接 · 团队网关', exact: true });
+      const [id] = Object.keys(JSON.parse(await readFile(piConfigPath, 'utf8')).providers);
+      await group.locator('summary').filter({ hasText: 'fixture-coder' }).click();
+      const parameters = group.getByRole('group', { name: 'fixture-coder · 模型参数' });
+      const context = parameters.getByLabel('上下文长度（tokens）');
+      await expect(context).toHaveValue('64000');
+      await context.fill('0');
+      await context.press('Enter');
+      await expect(parameters.getByRole('alert')).toHaveText('上下文长度须为正整数，或留空。');
+      await context.fill('200000');
+      await parameters.getByRole('combobox', { name: '图片输入' }).selectOption('true');
+      for (const level of ['低', '高', '极高']) await parameters.getByRole('checkbox', { name: level, exact: true }).check();
+      const metadataSaved = posted(page);
+      await parameters.getByRole('checkbox', { name: '极高', exact: true }).press('Enter');
+      expect((await metadataSaved).request().postDataJSON()).toEqual({ action: 'set-model-metadata', id, version: expect.any(String),
+        modelId: 'fixture-coder', contextTokens: 200000, imageInput: true, efforts: ['low', 'high', 'xhigh'] });
+      await expect(group.locator('summary').filter({ hasText: 'fixture-coder' }).getByText('思考 低–极高', { exact: true })).toBeVisible();
+      await expect(context).toHaveValue('200000');
+      await expect(parameters.getByRole('checkbox', { name: '中', exact: true })).not.toBeChecked();
+      expect(JSON.parse(await readFile(piConfigPath, 'utf8')).providers[id].models[0]).toEqual({ id: 'fixture-coder', contextWindow: 200000,
+        input: ['text', 'image'], reasoning: true, thinkingLevelMap: { off: null, minimal: null, medium: null, xhigh: 'xhigh' } });
+    });
   });
 });

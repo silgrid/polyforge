@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { encode } from 'uqr';
 import { usePoll } from '@polyforge/ui/kit/browser';
-import { Button, ErrorDetail, InlineField, InlineSwitch, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, ErrorDetail, FoldRow, InlineField, InlineSwitch, SettingBlock, SettingRow, SettingsSection, StatusBadge, useFold } from '@polyforge/ui/kit/components';
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 
 /*
@@ -67,8 +67,9 @@ function CertQr({ value, label, className }: { value: string; label: string; cla
 
 /** The iPhone install steps with the certificate's download QR code; the page has its host's own certificate. */
 export function IphoneCertInstall({ url }: { url: string }) {
-  return <SettingsSection title="在 iPhone 上安装证书" help="此主机的 HTTPS 证书是自签的：iPhone 要先安装并信任它，Safari 才能打开。">
-    <SettingBlock><div className="pf-settings-devices-scan" role="group" aria-label="证书下载">
+  const row = useFold()('cert');
+  return <SettingsSection title="在 iPhone 上安装证书" className="pf-set-untitled"><FoldRow {...row} name="iPhone 证书" note="iPhone 要先装它才能打开此主机"
+    control={<Button size="small" onClick={row.onToggle}>{row.open ? '收起' : '显示'}</Button>}><SettingBlock><div className="pf-settings-devices-scan" role="group" aria-label="证书下载">
       <div className="pf-settings-devices-code"><CertQr className="pf-settings-devices-qr" value={url} label="证书下载地址二维码" /></div>
       <div className="pf-settings-devices-scan-text">
         <p>1. 用 iPhone 相机扫左侧二维码（或访问 <a href={url}>下载证书</a>，地址 <code>{url}</code>），点「允许」下载。</p>
@@ -76,8 +77,7 @@ export function IphoneCertInstall({ url }: { url: string }) {
         <p>3. 设置 › 通用 › 关于本机 › 证书信任设置，打开此证书的「完全信任」。</p>
         <p>之后扫「添加手机」的配对二维码，把主机添加到主屏幕。</p>
       </div>
-    </div></SettingBlock>
-  </SettingsSection>;
+    </div></SettingBlock></FoldRow></SettingsSection>;
 }
 
 export function SettingsMobileAccess() {
@@ -125,9 +125,8 @@ export function SettingsMobileAccess() {
   }
   return <>
     {certUrl && <IphoneCertInstall url={certUrl} />}
-    {bridge && local && state && view && <SettingsSection title="手机的网络（内置 Tailscale 节点）"
-      help="手机经主机的 ts.net 地址访问本主机：先在此登录内置 Tailscale 节点，再在下方「添加手机」生成配对二维码，手机登录同一 Tailscale 后扫码。">
-      <SettingRow label="允许手机连接" help="关闭后手机连不上此主机。">
+    {bridge && local && state && view && <SettingsSection title="手机的网络（内置 Tailscale 节点）" className="pf-set-untitled">
+      <SettingRow label="允许手机连接">
         <InlineSwitch label="允许手机连接" layout="bare" checked={state.enabled} onChange={on => run(() => bridge.setEnabled(on))} />
       </SettingRow>
       <SettingBlock><p className="pf-settings-note" role="note"><StatusBadge label={state.phase === 'serving' ? '正常' : '提醒'} tone={view.tone} />{view.text}</p></SettingBlock>

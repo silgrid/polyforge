@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { test } from 'node:test';
 import { healthRunOf } from '../src/host/settings/health-client.ts';
-import { healthCounts, healthRows, healthSections, phoneRows } from '../src/host/settings/health-view.ts';
+import { healthCounts, healthRows, phoneRows, worstFirst } from '../src/host/settings/health-view.ts';
 import type { HealthRow } from '../src/host/settings/health-view.ts';
 
 const banned = ['工作站', '客户端', '宿主机', 'Cell'];
@@ -138,10 +138,6 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length);
   const sort = (list: [string, string][]) => [...list].sort(([a], [b]) => a.localeCompare(b));
   assert.deepEqual(sort(rows.map(row => [row.id, row.group])), sort(blocks));
-  // The page shows exactly the 2 blocks, 主机 first, and every row sits in one of them.
-  const sections = healthSections(rows);
-  assert.deepEqual(sections.map(section => section.title), ['主机', '工作空间']);
-  assert.equal(sections.reduce((sum, section) => sum + section.rows.length, 0), rows.length);
 });
 
 test('every registered check has exactly one pinned block and a page title', () => {
@@ -184,21 +180,17 @@ test('a project\'s tools, one part each: a hint\'s command is copied, any other 
   ]);
 });
 
-test('2 blocks in order, 主机 then 工作空间, each with its counts; a block with a problem opens, an all-well one stays shut', () => {
+test('the host\'s rows come before the workspaces\', what needs care first in each; a desktop lists what needs care first overall', () => {
   const rows = healthRows({ doctor: structuredClone(doctor) as never, origins: [{ id: 'npm', host: 'registry.npmmirror.com', ok: true }] });
-  const sections = healthSections(rows);
-  assert.deepEqual(sections.map(section => [section.title, section.open, section.counts]), [
-    ['主机', true, { fail: 1, warn: 3, pass: 5, skip: 0 }],
-    ['工作空间', true, { fail: 1, warn: 1, pass: 0, skip: 1 }],
-  ]);
-  const well = healthSections(healthRows({ doctor: { ok: true, checks: [{ name: 'pf build', status: 'pass', detail: 'v' },
-    { name: 'workspace layout', status: 'warn', detail: 'stray file' }] } }));
-  assert.deepEqual(well.map(section => [section.group, section.open]), [['host', false], ['workspace', true]]);
-  // Within a block: 需要处理, 提醒, 正常, 未检查, as given within each.
-  const order = { fail: 0, warn: 1, pass: 2, skip: 3 };
-  for (const section of sections) {
-    for (let i = 1; i < section.rows.length; i++) assert.ok(order[section.rows[i - 1]!.status] <= order[section.rows[i]!.status]);
-  }
+  const runs = (list: typeof rows, key: 'group' | 'status') => list.map(row => row[key]).filter((value, index, all) => value !== all[index - 1]);
+  assert.deepEqual(runs(rows, 'group'), ['host', 'workspace']);
+  assert.deepEqual(runs(rows.filter(row => row.group === 'host'), 'status'), ['fail', 'warn', 'pass']);
+  assert.deepEqual(runs(rows.filter(row => row.group === 'workspace'), 'status'), ['fail', 'warn', 'skip']);
+  const listed = worstFirst(rows);
+  assert.deepEqual(runs(listed, 'status'), ['fail', 'warn', 'pass', 'skip']);
+  assert.deepEqual(new Set(listed), new Set(rows));
+  // As given within a state: the host's before the workspaces'.
+  assert.deepEqual(runs(listed.filter(row => row.status === 'warn'), 'group'), ['host', 'workspace']);
   assert.deepEqual(healthCounts(rows), { fail: 2, warn: 4, pass: 5, skip: 1 });
 });
 

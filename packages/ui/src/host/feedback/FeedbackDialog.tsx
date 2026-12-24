@@ -38,7 +38,7 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
   const [draft, setDraft] = useState<FeedbackDraft>();
   const [keep, setKeep] = useState<Record<string, boolean>>({});
   const [removed, setRemoved] = useState<string[]>([]);
-  const [summary, setSummary] = useState('');
+  const [summary, setSummary] = useState(seed.summary ?? '');
   const [expected, setExpected] = useState('');
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [error, setError] = useState<string>();

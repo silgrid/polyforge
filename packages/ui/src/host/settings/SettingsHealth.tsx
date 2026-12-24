@@ -8,10 +8,10 @@ import { usePoll } from '@polyforge/ui/kit/browser';
 import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { healthCall } from './health-client.ts';
 import type { HealthRun } from './health-client.ts';
-import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-view.ts';
+import { healthCounts, healthRows, healthStatusText, phoneRows, worstFirst } from './health-view.ts';
 import type { HealthAction, HealthPart, HealthRow, HealthStatus, LinuxSandboxHealth } from './health-view.ts';
 import type { SettingsCell, SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
-import { Button, Empty, failureDetail, Icon, ObjectPage, ReadState, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, Empty, failureDetail, FoldRow, Icon, ObjectPage, ReadState, ScrollList, SettingBlock, SettingsCard, StatusBadge, useFold } from '@polyforge/ui/kit/components';
 import type { BadgeTone } from '@polyforge/ui/kit/components';
 import './settings-health.css';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -20,9 +20,8 @@ import { useReadAgain } from '@polyforge/ui/kit/browser';
  * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run `pf --json doctor`, read its services, Tailscale, download
  * origins, disks and umask (GET/POST /api/host/health, packages/host/src/host-health.ts), and in the Linux app its own
  * computer's AppArmor state (the readLinuxSandbox prop, polyforgeClient.linuxSandbox). health-view.ts makes the rows; the
- * page shows them in 2 blocks, 主机 and 工作空间, a block with something to do open, its 正常 and 未检查 rows folded to one
- * line each. A row says one sentence with its fix — a page to open or a command to copy — doctor's words under 「原文」, a
- * row of tools one part each with its own fix. A phone lists only 需要处理 and 提醒 with the pages to go to (a fix that
+ * page lists them in one card, what needs care first with its sentence and its fix — a page to open or a command to
+ * copy; a row's name opens the rest, doctor's words under 「原文」, a row of tools one part each with its own fix. A phone lists only 需要处理 and 提醒 with the pages to go to (a fix that
  * opens a page the phone does not show is left out, by the desktopOnly prop). The page never checks on its own: the
  * last check (kept by the host until it restarts) shows until the next one.
  */
@@ -68,42 +67,43 @@ function PartItem({ part, phone, onAct, desktopOnly }: { part: HealthPart; phone
   </li>;
 }
 
-function HealthItem({ row, phone, onAct, desktopOnly }: { row: HealthRow; phone: boolean; onAct: Act; desktopOnly: DesktopOnly }) {
+/** A phone's row: a card with its sentence, its parts and its fix. */
+function HealthItem({ row, onAct, desktopOnly }: { row: HealthRow; onAct: Act; desktopOnly: DesktopOnly }) {
   return <li className="pf-set-card pf-settings-health-row" role="group" aria-label={row.title} data-status={row.status}>
     <div className="pf-settings-health-head">
       <StatusBadge label={healthStatusText[row.status]} tone={tones[row.status]} />
       <strong>{row.title}</strong>
       {row.connection && <span className="pf-settings-muted">{row.connection}</span>}
-      {offered(row.action, phone, desktopOnly) && <RowAction action={row.action} onAct={onAct} />}
+      {offered(row.action, true, desktopOnly) && <RowAction action={row.action} onAct={onAct} />}
     </div>
     <p>{row.summary}</p>
-    {row.parts && row.parts.length > 0 && <ul className="pf-settings-health-parts" aria-label={`${row.title}：逐项`}>
-      {row.parts.map(part => <PartItem key={part.id} part={part} phone={phone} onAct={onAct} desktopOnly={desktopOnly} />)}
-    </ul>}
-    {!phone && row.detail && row.detail !== row.summary && <RowDetail text={row.detail} />}
+    <Parts row={row} phone onAct={onAct} desktopOnly={desktopOnly} />
   </li>;
 }
 
-/** One block: its rows to look at, then its 正常 and 未检查 rows folded (shown as they are in a block with nothing to do). */
-function HealthClass({ title, rows, counts, open, onAct, desktopOnly }: {
-  title: string; rows: HealthRow[]; counts: Record<HealthStatus, number>; open: boolean; onAct: Act; desktopOnly: DesktopOnly;
-}) {
-  const item = (row: HealthRow) => <HealthItem key={row.id} row={row} phone={false} onAct={onAct} desktopOnly={desktopOnly} />;
-  const shown = open ? rows.filter(row => row.status === 'fail' || row.status === 'warn') : rows.filter(row => row.status !== 'skip');
-  const fold = (status: 'pass' | 'skip') => {
-    const folded = rows.filter(row => row.status === status && !shown.includes(row));
-    return folded.length > 0 && <details className="pf-settings-health-fold">
-      <summary>{`${folded.length} 项${healthStatusText[status]}`}</summary>
-      <ul className="pf-settings-health-list" aria-label={`${title}：${healthStatusText[status]}`}>{folded.map(item)}</ul>
-    </details>;
-  };
-  const said = (['fail', 'warn', 'pass', 'skip'] as const).filter(status => counts[status]).map(status => `${counts[status]} 项${healthStatusText[status]}`);
-  return <details className="pf-settings-health-group" aria-label={title} open={open}>
-    <summary><strong>{title}</strong><span className="pf-settings-muted">{said.join(' · ')}</span></summary>
-    <ul className="pf-settings-health-list" aria-label={title}>{shown.map(item)}</ul>
-    {fold('pass')}
-    {fold('skip')}
-  </details>;
+function Parts({ row, ...item }: { row: HealthRow; phone: boolean; onAct: Act; desktopOnly: DesktopOnly }) {
+  return row.parts && row.parts.length > 0 && <ul className="pf-settings-health-parts" aria-label={`${row.title}：逐项`}>
+    {row.parts.map(part => <PartItem key={part.id} part={part} {...item} />)}
+  </ul>;
+}
+
+/** A desktop's list, what needs care first: a row says its state, one that needs care its sentence and fix; its name opens its parts and doctor's words. */
+function HealthList({ rows, onAct, desktopOnly }: { rows: HealthRow[]; onAct: Act; desktopOnly: DesktopOnly }) {
+  const fold = useFold();
+  return <SettingsCard><ScrollList tall>{rows.map(row => {
+    const care = row.status === 'fail' || row.status === 'warn';
+    const more = row.detail !== undefined && row.detail !== row.summary;
+    return <FoldRow key={row.id} {...fold(row.id)} role="group" aria-label={row.title} data-status={row.status} note={care && row.summary}
+      name={<>{row.title}{row.connection && <span className="pf-settings-muted"> {row.connection}</span>}</>}
+      control={<>{care ? <StatusBadge label={healthStatusText[row.status]} tone={tones[row.status]} /> : <span className="pf-set-value">{healthStatusText[row.status]}</span>}
+        {row.action && <RowAction action={row.action} onAct={onAct} />}</>}>
+      {(!care || more || Boolean(row.parts?.length)) && <SettingBlock>
+        {!care && <p>{row.summary}</p>}
+        <Parts row={row} phone={false} onAct={onAct} desktopOnly={desktopOnly} />
+        {more && <RowDetail text={row.detail!} />}
+      </SettingBlock>}
+    </FoldRow>;
+  })}</ScrollList></SettingsCard>;
 }
 
 export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLinuxSandbox }: {
@@ -171,11 +171,13 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
   const counts = healthCounts(rows);
   const listed = phone ? phoneRows(rows) : [];
 
+  const care = counts.fail + counts.warn;
   return <ObjectPage title="健康检查" description="检查此主机的服务、工具、磁盘和下载源。"
+    badge={!phone && rows.length > 0 && !running ? { label: care ? `${care} 项要处理` : '正常', tone: care ? 'amber' : 'green' } : undefined}
     actions={connected && read === 'done' ? running
         ? <Button size="small" disabled={pending === 'cancel'} onClick={() => void cancel()}>取消</Button>
         : <Button size="small" kind="primary" icon={<Icon name="check" />} disabled={Boolean(pending)} aria-busy={pending === 'run' || undefined}
-          onClick={() => void start()}>开始检查</Button> : undefined}>
+          onClick={() => void start()}>{run && !phone ? '重新检查' : '开始检查'}</Button> : undefined}>
     <section className="pf-settings-health" aria-label="健康检查">
     {!connected && <Empty>未连接主机</Empty>}
     {connected && read === 'loading' && <ReadState loading={!readError} error={readError} what="健康检查" onRetry={() => void load()} />}
@@ -189,14 +191,13 @@ export function SettingsHealth({ connected, cells, navigate, desktopOnly, readLi
         {run.state === 'cancelled' ? '，已取消。' : '。'}</p>}
       {run?.state === 'failed' && run.error && <ErrorDetail className="pf-settings-error" detail={run.detail}>{run.error}</ErrorDetail>}
       {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.reason}</ErrorDetail>}
-      {rows.length > 0 && <p className="pf-settings-health-counts" role="status" aria-label="检查结果">
+      {phone && rows.length > 0 && <p className="pf-settings-health-counts" role="status" aria-label="检查结果">
         {`${counts.fail} 项需要处理 · ${counts.warn} 项提醒 · ${counts.pass} 项正常 · ${counts.skip} 项未检查`}</p>}
       {phone && rows.length > 0 && (listed.length
         ? <ul className="pf-settings-health-list" aria-label="需要处理和提醒">
-          {listed.map(row => <HealthItem key={row.id} row={row} phone onAct={act} desktopOnly={desktopOnly} />)}</ul>
+          {listed.map(row => <HealthItem key={row.id} row={row} onAct={act} desktopOnly={desktopOnly} />)}</ul>
         : <Empty>没有需要处理或提醒的项。</Empty>)}
-      {!phone && healthSections(rows).map(section => <HealthClass key={`${run?.id}:${section.group}`} title={section.title} rows={section.rows}
-        counts={section.counts} open={section.open} onAct={act} desktopOnly={desktopOnly} />)}
+      {!phone && rows.length > 0 && <HealthList rows={worstFirst(rows)} onAct={act} desktopOnly={desktopOnly} />}
     </>}
   </section></ObjectPage>;
 }

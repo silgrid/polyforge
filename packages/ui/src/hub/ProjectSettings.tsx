@@ -5,7 +5,7 @@ import { ChainField, chainText } from '../kit/model-chain.tsx';
 import { Button, ConfirmDialog, ErrorDetail } from '../kit/ui/index.ts';
 import { GroupField, InlineField, InlineSelect, InlineSwitch } from '../kit/settings/inline.tsx';
 import { PageBody, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '../kit/settings/layout.tsx';
-import { AddRow, CrossButton, FoldRow, RowForm } from '../kit/settings/unfold.tsx';
+import { AddRow, FoldRow, RemoveButton, RowForm } from '../kit/settings/rows.tsx';
 import { Empty, failureDetail, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
 import type { PageTab } from '../kit/settings/ui.tsx';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
@@ -390,10 +390,10 @@ function FilingRules({ state, canManage }: { state: ProjectSettingsState; canMan
     {rules.map((rule, index) => {
       const facts = `${rule.lane} · 每 ${rule.every_minutes} 分钟 · 满 ${rule.min} 张 ${rule.count.join('、')}`;
       if (!canManage) return <SettingRow key={index} label={<>{rule.goal}<small>{facts}</small></>} />;
-      return <FoldRow key={index} label={rule.goal} sub={facts} open={open === index} onToggle={() => setOpen(open === index ? undefined : index)}
-        under={open === index && <div className="pf-set-under"><RowForm<RuleDraft> label={`规则 ${index + 1}`} submit="保存" values={ruleDraft(rule)} onClose={() => setOpen(undefined)}
-          onSave={async draft => { await save(rules.map((row, at) => at === index ? ruleOf(draft) : row)); setOpen(undefined); }}>{ruleFields}</RowForm></div>}>
-        <CrossButton label={`删除规则 ${index + 1}`} disabled={state.saving} onClick={() => setRemoving(index)} />
+      return <FoldRow key={index} name={rule.goal} note={facts} open={open === index} onToggle={() => setOpen(open === index ? undefined : index)}
+        control={<RemoveButton label={`删除规则 ${index + 1}`} disabled={state.saving} onClick={() => setRemoving(index)} />}>
+        <RowForm<RuleDraft> label={`规则 ${index + 1}`} submit="保存" values={ruleDraft(rule)} onClose={() => setOpen(undefined)}
+          onSave={async draft => { await save(rules.map((row, at) => at === index ? ruleOf(draft) : row)); setOpen(undefined); }}>{ruleFields}</RowForm>
       </FoldRow>;
     })}
     {!rules.length && !canManage && <SettingBlock><Empty>还没有规则</Empty></SettingBlock>}

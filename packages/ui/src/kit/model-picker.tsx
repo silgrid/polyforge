@@ -26,7 +26,7 @@ export function pickOf(id: string, models: readonly GatewayModel[] = []): Connec
     ...(listed?.imageInput !== undefined ? { imageInput: listed.imageInput } : {}) };
 }
 
-function contextText(tokens: number) {
+export function contextText(tokens: number) {
   return tokens >= 1_000_000 ? `${+(tokens / 1_000_000).toFixed(1)}M` : tokens >= 1000 ? `${Math.round(tokens / 1000)}K` : String(tokens);
 }
 

@@ -83,8 +83,7 @@ test('host fields only write in the writable host scope, without duplicating cap
   await open(page, {});
   await goToSettings(page, '此主机');
   await settingsTab(page, '高级').click();
-  const advanced = settings(page).locator('details.pf-set-advanced');
-  await expect(advanced.locator('summary')).toContainText('已改 1 项');
+  const advanced = settings(page).getByRole('region', { name: '高级', exact: true });
   const field = advanced.getByRole('textbox', { name: '命令路径', exact: true });
   await expect(field).toHaveValue('/bin');
   await expect(field).toHaveAttribute('readonly', '');
@@ -191,7 +190,7 @@ test('工作空间: a stopped built-in AIHub offers none of its projects and say
   ]), candidates: { public: [{ name: 'web' }], default: [{ name: 'other' }] } } }, '工作空间');
   await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
   await expect(detail(page).getByRole('note')).toHaveText('内置 AIHub 已停止，启动后可选它的项目。');
-  await expect(detail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem')).toHaveText(['notes内置 AIHub×']);
+  await expect(detail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem')).toHaveText(['notes内置 AIHub']);
   await expect(detail(page).getByRole('combobox', { name: '放一个项目进来' }).locator('option')).toHaveText(['放一个项目进来', 'web（public）']);
   await settings(page).screenshot({ path: testInfo.outputPath('aihub-workspace-stopped.png') });
 });

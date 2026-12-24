@@ -1,5 +1,5 @@
 import { createContext, useContext, type ComponentProps, type ContextType, type ReactNode } from 'react';
-import { Advanced, toast } from '@polyforge/ui/kit/components';
+import { Advanced, ScrollList, SettingsSection, toast } from '@polyforge/ui/kit/components';
 import type { useWorkstationSettings } from '@polyforge/ui/settings/read';
 import { HostEditor, HubEditor } from '@polyforge/ui/settings';
 import { hostAdvancedChanged } from '@polyforge/ui/settings';
@@ -34,10 +34,12 @@ export function ConfigProvider({ settings, children }: {
   return <ConfigSections.Provider value={value}>{children}</ConfigSections.Provider>;
 }
 
-/** 此主机's rarely changed host settings, folded unless `defaultOpen`; section 'advanced'. */
-export function HostAdvanced({ defaultOpen }: { defaultOpen?: boolean }) {
+/** 此主机's rarely changed host settings; section 'advanced'. A phone folds them unless `defaultOpen`. */
+export function HostAdvanced({ folded, defaultOpen }: { folded: boolean; defaultOpen?: boolean }) {
   const { host } = useContext(ConfigSections);
-  return host && <Advanced id="advanced" defaultOpen={defaultOpen} changed={hostAdvancedChanged(host.snapshot.value)}><HostEditor {...host} /></Advanced>;
+  if (!host) return null;
+  return folded ? <Advanced id="advanced" defaultOpen={defaultOpen} changed={hostAdvancedChanged(host.snapshot.value)}><HostEditor {...host} /></Advanced>
+    : <SettingsSection id="advanced" title="高级" className="pf-set-untitled"><ScrollList tall><HostEditor {...host} /></ScrollList></SettingsSection>;
 }
 
 export function HubSection({ profile, writable }: { profile: string; writable: boolean }) {

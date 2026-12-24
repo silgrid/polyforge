@@ -8,6 +8,8 @@ import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionMode
   ModelProbeResult, SetModelsInput } from '../../kit/settings/connection-types.ts';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineGroup, useInlineGroup } from '../../kit/settings/inline.tsx';
 import type { InlinePhase } from '../../kit/settings/inline.tsx';
+import { AddRow, FoldRow, RemoveButton } from '../../kit/settings/rows.tsx';
+import { usePhone } from '../../kit/mobile-shell.ts';
 import { ModelPicker, pickOf } from '../../kit/model-picker.tsx';
 import type { ProbeState } from '../../kit/model-picker.tsx';
 import type { SettingsPiAuthorization } from '../../kit/settings/types.ts';
@@ -45,7 +47,7 @@ type ConnectionTest = { pending: boolean; error?: string; detail?: string; run?:
  * confirmation closes at any time: the delete goes on; a refusal stays in the confirmation while it is
  * open (with `links` to where the model is used, S10), else comes as a toast. Esc or ×, never the card, closes it.
  */
-export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge, links }: {
+export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove, test, badge, links, fold }: {
   connection: EditableConnection;
   harness: ConnectionHarness;
   disabled: boolean;
@@ -54,6 +56,8 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
   test: ConnectionTest;
   badge?: ReactNode;
   links?: (message?: string) => ReactNode;
+  /** A desktop's row, its fields under it once open; a phone shows them all. */
+  fold?: { open: boolean; onToggle: () => void };
 }) {
   const { id, version, name, protocol, address = '', hasApiKey } = connection;
   const [confirming, setConfirming] = useState(false);
@@ -72,12 +76,10 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
       else setRemoveError(errorText(failure));
     }).finally(() => { if (!closed.current) setRemoving(false); });
   }
-  return <section className="pf-settings-connection" aria-label={`连接 ${name}`}>
-    <SettingRow label={<span className="pf-settings-harness-connection-name"><strong>{name}</strong>{badge}</span>}>
-      <Button size="small" disabled={!test.run || disabled || test.pending} onClick={test.run}>
-        {test.pending ? '正在测试…' : '测试连接'}</Button>
-    </SettingRow>
-    <InlineGroup label={`编辑连接 ${name}`} values={{ name, protocol, address, apiKey: '' }}
+  const ask = () => { setRemoveError(''); setConfirming(true); };
+  const check = <Button size="small" disabled={!test.run || disabled || test.pending} onClick={test.run}>
+    {test.pending ? '正在测试…' : '测试连接'}</Button>;
+  const editor = <InlineGroup label={`编辑连接 ${name}`} values={{ name, protocol, address, apiKey: '' }}
       validate={draft => !sameAddress(draft.address, address) && !draft.apiKey ? '更换接口地址时请重新输入 API Key。'
         : !hasApiKey && !draft.apiKey ? '请输入 API Key。' : undefined}
       onSave={onEdit && !disabled ? draft => onEdit({ id, version, name: draft.name, protocol: draft.protocol, address: draft.address,
@@ -95,12 +97,17 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
         <GroupSecret name="apiKey" label="API Key" layout="bare" configured={hasApiKey} validate={keyCheck}
           placeholder={hasApiKey ? '已配置' : '待配置'} />
       </SettingRow>
-    </InlineGroup>
-    {connection.lastCheck && <SettingBlock><small className="pf-settings-muted">最近测试：{dateMinute(connection.lastCheck)}</small></SettingBlock>}
+    </InlineGroup>;
+  return <section className={fold ? undefined : 'pf-settings-connection'} aria-label={`连接 ${name}`}>
+    {fold ? <FoldRow {...fold} name={name} note={[address, connection.lastCheck && `最近测试：${dateMinute(connection.lastCheck)}`].filter(Boolean).join(' · ')} control={<>{badge}{check}
+      {onRemove && <RemoveButton label={`删除连接 ${name}`} disabled={disabled || removing} onClick={ask} />}</>}>{editor}</FoldRow> : <>
+      <SettingRow label={<span className="pf-settings-harness-connection-name"><strong>{name}</strong>{badge}</span>}>{check}</SettingRow>
+      {editor}
+    </>}
+    {!fold && connection.lastCheck && <SettingBlock><small className="pf-settings-muted">最近测试：{dateMinute(connection.lastCheck)}</small></SettingBlock>}
     {test.error && <SettingBlock><ErrorDetail className="pf-settings-error" detail={test.detail}>{test.error}</ErrorDetail></SettingBlock>}
-    {onRemove && <div className="pf-settings-card-end">
-      <Button size="small" kind="plain" aria-label={`删除连接 ${name}`} disabled={disabled || removing}
-        onClick={() => { setRemoveError(''); setConfirming(true); }}>删除连接</Button>
+    {onRemove && !fold && <div className="pf-settings-card-end">
+      <Button size="small" kind="plain" aria-label={`删除连接 ${name}`} disabled={disabled || removing} onClick={ask}>删除连接</Button>
     </div>}
     {confirming && <ConfirmDialog title={`删除连接 ${name}？`} danger busy={removing} confirmLabel="删除"
       message={<>
@@ -123,12 +130,15 @@ type Probed = { address: string; apiKey: string; keyRef?: string };
  * 「＋ 添加连接」: a third-party gateway — Pi's in any of its protocols, its models picked from the gateway's list;
  * Claude Code's one gateway. A preset provider's key is 「＋ 添加 API Key」 (AddProviderKey).
  */
-export function AddConnection({ harness, disabled, onAdd, onProbe }: {
+export function AddConnection({ harness, disabled, onAdd, onProbe, onAdded }: {
   harness: ConnectionHarness;
   disabled: boolean;
   onAdd?: (draft: ConnectionDraft) => Promise<void>;
   onProbe?: (input: ModelProbe) => Promise<ModelProbeResult>;
+  /** A desktop picks the models once the connection is saved. */
+  onAdded?: (name: string) => void;
 }) {
+  const phone = usePhone();
   const pi = harness === 'pi';
   const probed = useRef<Probed>(undefined);
   const values: AddDraft = { name: '', protocol: pi ? 'openai-completions' : 'anthropic-messages', address: '', apiKey: '', models: [] };
@@ -148,8 +158,11 @@ export function AddConnection({ harness, disabled, onAdd, onProbe }: {
       if (keyRef && probed.current) probed.current.keyRef = undefined;
       throw failure;
     }
+    onAdded?.(draft.name);
   }
 
+  if (!phone) return <AddRow label="添加连接" groupLabel={pi ? '添加连接' : '添加 Claude Code 网关'} values={values} disabled={disabled || !onAdd}
+    validate={draft => !draft.apiKey ? '请输入 API Key。' : undefined} onSave={save}><LineFields pi={pi} /></AddRow>;
   return <InlineAdd label="添加连接" groupLabel={pi ? '添加连接' : '添加 Claude Code 网关'} values={values}
     disabled={disabled || !onAdd} className="pf-settings-connection-add"
     onOpenChange={open => { if (open) probed.current = undefined; }}
@@ -157,6 +170,17 @@ export function AddConnection({ harness, disabled, onAdd, onProbe }: {
     onSave={save}>
     <AddFields harness={harness} onProbe={onProbe} probed={probed} />
   </InlineAdd>;
+}
+
+function LineFields({ pi }: { pi: boolean }) {
+  const { draft } = useInlineGroup<AddDraft>();
+  return <>
+    <GroupField name="name" label="显示名称" layout="bare" placeholder="名称" maxLength={60} validate={nameCheck} />
+    {pi && <GroupSelect name="protocol" label="接口协议" layout="bare" options={protocolOptions} />}
+    <GroupField name="address" label="接口地址" layout="bare" maxLength={1024} placeholder={addressPlaceholder(draft.protocol)} validate={addressCheck} />
+    <GroupSecret name="apiKey" label="API Key" layout="bare" configured={false} placeholder="API Key" validate={keyCheck} />
+    {/^http:\/\//i.test(draft.address.trim()) && <p className="pf-inline-error pf-settings-muted">HTTP 会以明文传输 API Key 和会话内容。</p>}
+  </>;
 }
 
 function AddFields({ harness, onProbe, probed }: {
@@ -186,7 +210,9 @@ export function AddProviderKey({ disabled, authorizations, onSave }: {
   onSave?: (input: { provider: string; apiKey: string }) => Promise<void>;
 }) {
   const blocked = (provider: string) => authorizations?.some(row => row.provider === provider && row.method !== 'api-key');
-  return <InlineAdd<KeyDraft> label="添加 API Key" values={{ provider: '', providerKey: '' }} disabled={disabled || !onSave}
+  const phone = usePhone();
+  const Add: typeof InlineAdd = phone ? InlineAdd : AddRow;
+  return <Add<KeyDraft> label="添加 API Key" values={{ provider: '', providerKey: '' }} disabled={disabled || !onSave}
     className="pf-settings-connection-add"
     validate={draft => !draft.provider ? '请选择预设服务商。' : blocked(draft.provider) ? '此服务商已用其他方式授权，请在 Pi 中管理。'
       : !draft.providerKey ? '请输入 API Key。' : undefined}
@@ -194,11 +220,12 @@ export function AddProviderKey({ disabled, authorizations, onSave }: {
       if (!onSave) throw new Error('当前无法保存 API Key。');
       await onSave({ provider: draft.provider, apiKey: draft.providerKey });
     }}>
-    <div className="pf-settings-connection-fields"><ProviderKeyFields authorizations={authorizations} /></div>
-  </InlineAdd>;
+    {phone ? <div className="pf-settings-connection-fields"><ProviderKeyFields authorizations={authorizations} /></div>
+      : <ProviderKeyFields authorizations={authorizations} layout="bare" />}
+  </Add>;
 }
 
-function ProviderKeyFields({ authorizations }: { authorizations?: readonly SettingsPiAuthorization[] }) {
+function ProviderKeyFields({ authorizations, layout }: { authorizations?: readonly SettingsPiAuthorization[]; layout?: 'bare' }) {
   const { draft } = useInlineGroup<KeyDraft>();
   const existing = authorizations?.find(row => row.provider === draft.provider);
   const options = piKeyProviders.map(option => {
@@ -206,9 +233,10 @@ function ProviderKeyFields({ authorizations }: { authorizations?: readonly Setti
     return method && method !== 'api-key' ? { ...option, label: `${option.label}（已用其他方式授权）` } : option;
   });
   return <>
-    <p className="pf-settings-muted">地址和协议由 Pi 预设，只需填写 API Key。</p>
-    <GroupSelect name="provider" label="预设服务商" options={options} placeholder="选择服务商" />
-    <GroupSecret name="providerKey" label="API Key" configured={false} placeholder="保存后不再显示" validate={keyCheck}
+    {!layout && <p className="pf-settings-muted">地址和协议由 Pi 预设，只需填写 API Key。</p>}
+    <GroupSelect name="provider" layout={layout} label="预设服务商" options={options} placeholder="选择服务商" />
+    <GroupSecret name="providerKey" label="API Key" layout={layout} configured={false} validate={keyCheck}
+      placeholder={!layout ? '保存后不再显示' : existing?.method === 'api-key' ? '替换现有 API Key' : 'API Key'}
       description={existing?.method === 'api-key' ? `保存后替换现有 ${providerLabel(draft.provider)} API Key。` : undefined} />
   </>;
 }

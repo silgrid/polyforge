@@ -155,21 +155,19 @@ test('each column scrolls on its own: the content scrolls while the menu stays p
   expect((await box(nav(page))).x).toBe(navBox.x);
 });
 
-test('card rows: the label on the left with its help behind 「?」, the control at the right edge, a line between rows', async ({ page }) => {
+test('card rows: the label on the left, the control at the right edge, a line between rows', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
   await goToSettings(page, '使用偏好');
-  const row = settings(page).locator('.pf-set-row', { hasText: '显示已过滤的会话' });
-  const [label, control, tip] = await Promise.all([row.locator('.pf-set-row-label'), row.locator('.pf-set-row-control'),
-    row.getByRole('button', { name: '说明：仍列出被隐藏规则命中的会话。', exact: true })].map(box));
+  const row = settings(page).locator('.pf-set-row', { hasText: '显示已隐藏的会话' });
+  const [label, control] = await Promise.all([row.locator('.pf-set-row-label'), row.locator('.pf-set-row-control')].map(box));
   expect(label.x).toBeLessThan(control.x);
   // The switch ends at the row's content right edge.
   const contentRight = await row.evaluate(node => { const box = node.getBoundingClientRect(); const style = getComputedStyle(node);
     return box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth); });
   expect(Math.abs(control.x + control.width - contentRight)).toBeLessThanOrEqual(1);
   await expect(row).toHaveCSS('border-top-width', '1px');
-  expect(tip.x).toBeGreaterThanOrEqual(label.x);
   // A section's title sits above its card.
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toHaveCSS('font-size', '13px');

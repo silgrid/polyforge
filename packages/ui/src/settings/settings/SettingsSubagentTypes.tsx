@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Button, ConfirmDialog, Dialog, Field, toast, useClosed } from '../../kit/ui/index.ts';
-import { Icon } from '../../kit/settings/ui.tsx';
-import { SettingBlock } from '@polyforge/ui/kit/components';
+import { Button, ConfirmDialog, Field, toast, useClosed } from '../../kit/ui/index.ts';
+import { FoldRow, RemoveButton, reveal, ScrollList, SettingBlock, StatusBadge, useFold } from '@polyforge/ui/kit/components';
+import { usePhone } from '../../kit/mobile-shell.ts';
 import { effortLabel } from '@polyforge/contract';
 import type { SettingsChoice } from '../../kit/settings/inline.tsx';
 import './subagent-types.css';
@@ -81,10 +81,9 @@ const newTypeTools = { pi: ['read', 'grep', 'find', 'ls'], claude: ['Read', 'Gre
 
 /**
  * The 可用类型 section's body on `harness`'s tab: the types it can use, a row each — the built-in ones (Pi's), the custom
- * ones naming its tools, and every file that does not validate (it may be meant for either) — with 「＋ 新建类型」 at the
- * list's end (a type has many fields and a long prompt: it is edited in a dialog, not in place). One file serves both
- * harnesses: editing it here edits it for the other too. `save`: undefined while the list is read-only (disconnected, a
- * host that may not write, or a phone).
+ * ones, and every file that does not validate (it may be meant for either) — with 「＋ 新建类型」 at the
+ * list's end; a type's name opens its form under it. One file serves both harnesses: editing it here edits it for the
+ * other too. `save`: undefined while the list is read-only (disconnected, a host that may not write, or a phone).
  */
 export function SubagentTypesSection({ types, harness, save }: {
   types: SubagentTypes; harness: 'pi' | 'claude';
@@ -93,7 +92,10 @@ export function SubagentTypesSection({ types, harness, save }: {
   const builtins = harness === 'pi' ? types.builtins : [];
   const items = types.items.filter(item => !item.valid || item.harnesses?.[harness]);
   const tools = newTypeTools[harness].filter(tool => types.tools[harness].includes(tool));
-  const [editing, setEditing] = useState<{ previous?: string; fields: TypeFields }>();
+  const phone = usePhone();
+  // One type is open at a time, the new one among them.
+  const fold = useFold();
+  const creating = fold('');
   const [deleting, setDeleting] = useState<{ name: string; busy?: boolean; error?: string }>();
   // Whether the delete confirmation is still on screen: closing it never waits for the delete.
   const deletingShown = useRef(deleting);
@@ -114,8 +116,11 @@ export function SubagentTypesSection({ types, harness, save }: {
       else toast(`删除类型 ${name} 出错：${message}`, { tone: 'error' });
     }
   };
-  return <>
-  <SettingBlock><div className="pf-subagent-types" data-testid="subagent-types">
+  const named = (name: string) => /^[a-z0-9][a-z0-9-]{0,63}$/.test(name);
+  const empty = !items.length && <p className="pf-settings-muted">{types.items.length
+    ? `还没有 ${harness === 'pi' ? 'Pi' : 'Claude Code'} 能用的自定义类型。` : '还没有自定义类型。'}</p>;
+  const truncated = types.truncated && <p className="pf-settings-muted" role="note">目录里的文件超过 100 个，只列出前 100 个。</p>;
+  if (phone) return <SettingBlock><div className="pf-subagent-types" data-testid="subagent-types">
     <ul className="pf-subagent-types-list">
       {builtins.map(item => <li key={`builtin-${item.name}`} className="pf-subagent-type" data-builtin="">
         <div className="pf-subagent-type-main">
@@ -135,33 +140,37 @@ export function SubagentTypesSection({ types, harness, save }: {
           </ul>}
           <p className="pf-subagent-type-file"><code>{item.file.slice(item.file.lastIndexOf('/') + 1)}</code></p>
         </div>
-        {save && <div className="pf-subagent-type-actions">
-          <Button size="small" onClick={() => setEditing({ previous: /^[a-z0-9][a-z0-9-]{0,63}$/.test(item.name) ? item.name : undefined,
-            fields: { model: 'inherit', ...item.fields, name: item.fields.name ?? item.name } })}>编辑</Button>
-          <Button size="small" kind="plain" aria-label={`删除类型 ${item.name}`} onClick={() => setDeleting({ name: item.name })}
-            disabled={!/^[a-z0-9][a-z0-9-]{0,63}$/.test(item.name)}>删除</Button>
-        </div>}
       </li>)}
     </ul>
-    {!items.length && <p className="pf-settings-muted">{types.items.length
-      ? `还没有 ${harness === 'pi' ? 'Pi' : 'Claude Code'} 能用的自定义类型。` : '还没有自定义类型。'}</p>}
-    {types.truncated && <p className="pf-settings-muted" role="note">目录里的文件超过 100 个，只列出前 100 个。</p>}
-    {save && <div className="pf-inline-add"><button type="button" className="pf-inline-add-button"
-      onClick={() => setEditing({ fields: { ...harness === 'pi' ? { piTools: tools } : { claudeTools: tools }, model: 'inherit' } })}>
-      <Icon name="plus" />新建类型</button></div>}
-  </div></SettingBlock>
-  {editing && save && <TypeEditor initial={editing.fields} previous={editing.previous} types={types}
-    onClose={() => setEditing(undefined)} save={save} />}
+    {empty}{truncated}
+  </div></SettingBlock>;
+  return <div className="pf-types" data-testid="subagent-types">
+    <ScrollList>
+      {builtins.map(item => <FoldRow key={item.name} role="group" aria-label={item.name} name={item.name} note={item.description} control={<StatusBadge label="内置" />} />)}
+      {items.map(item => {
+        const row = fold(item.file);
+        return <FoldRow key={item.file} {...row} role="group" aria-label={item.name} name={item.name} note={item.valid ? item.fields.description : item.errors.join(' ')}
+          control={<>{!item.valid && <StatusBadge label="无效" tone="red" />}
+            {save && <RemoveButton label={`删除类型 ${item.name}`} disabled={!named(item.name)} onClick={() => setDeleting({ name: item.name })} />}</>}>
+          {save && <TypeEditor initial={{ model: 'inherit', ...item.fields, name: item.fields.name ?? item.name }} previous={named(item.name) ? item.name : undefined}
+            types={types} onClose={row.onToggle} save={save} />}
+        </FoldRow>;
+      })}
+      {(empty || truncated) && <SettingBlock>{empty}{truncated}</SettingBlock>}
+    </ScrollList>
+    {save && (creating.open ? <div ref={reveal}><TypeEditor initial={{ ...harness === 'pi' ? { piTools: tools } : { claudeTools: tools }, model: 'inherit' }} types={types}
+      onClose={creating.onToggle} save={save} /></div>
+      : <SettingBlock><button type="button" className="pf-set-link" onClick={creating.onToggle}>新建类型</button></SettingBlock>)}
   {deleting && <ConfirmDialog title={`删除类型 ${deleting.name}？`} danger busy={deleting.busy} confirmLabel="删除"
     message={<>删除 {deleting.name}.md，两个 Harness 都不能再用它。{deleting.error &&
       <span className="desktop-field-error" role="alert"> {deleting.error}</span>}</>}
     onConfirm={() => void remove()} onCancel={() => setDeleting(undefined)} />}
-  </>;
+  </div>;
 }
 
 /**
- * 新建 / 编辑 a type. ×, Esc and 取消 close it at any time: a save under way goes on, and a toast says how
- * it ended; a save that ends with the editor open closes it.
+ * 新建 / 编辑 a type, in place. Esc (the settings stay open) and 取消 close it at any time: a save under way goes on, and
+ * a toast says how it ended; a save that ends with the editor open closes it.
  */
 function TypeEditor({ initial, previous, types, onClose, save }: {
   initial: TypeFields; previous?: string; types: SubagentTypes;
@@ -181,7 +190,7 @@ function TypeEditor({ initial, previous, types, onClose, save }: {
   const forPi = fields.piTools !== null && fields.piTools !== undefined;
   const forClaude = fields.claudeTools !== null && fields.claudeTools !== undefined;
   const modelOptions: SettingsChoice[] = [
-    { value: 'inherit', label: '跟随「子代理模型」设置' }, { value: 'parent', label: '父会话的模型' }, { value: 'default', label: '主机默认回退链' },
+    { value: 'inherit', label: '跟随上面的「模型」' }, { value: 'parent', label: '父会话的模型' }, { value: 'default', label: '主机默认回退链' },
   ];
   if (fields.model && !modelOptions.some(option => option.value === fields.model)) modelOptions.push({ value: fields.model, label: fields.model });
   const submit = async (event: FormEvent) => {
@@ -214,23 +223,19 @@ function TypeEditor({ initial, previous, types, onClose, save }: {
     if (closed.current) toast(`类型 ${label} 已保存`);
     else onClose();
   };
-  return <Dialog size="large" title={previous ? `编辑类型 ${previous}` : '新建自定义类型'} onClose={onClose}
-    onSubmit={event => void submit(event)} className="pf-subagent-type-editor"
-    footer={<>
-      <Button onClick={onClose}>取消</Button>
-      <Button kind="primary" type="submit" disabled={busy} aria-busy={busy || undefined}>保存</Button>
-    </>}>
+  return <form className="pf-set-block pf-subagent-type-editor" aria-label={previous ? `编辑类型 ${previous}` : '新建类型'} onSubmit={event => void submit(event)}
+    onKeyDown={event => { if (event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onClose(); } }}>
     {failure && <p className="desktop-field-error" role="alert" data-testid="type-failure">{failure}</p>}
-    <Field label="名称" hint="小写字母、数字、连字符，即文件名；不能与内置类型重名。" error={errors.name}>
-      <input value={fields.name ?? ''} onChange={event => set({ name: event.target.value })} maxLength={64} autoFocus spellCheck={false} />
+    <Field label="名称" error={errors.name}>
+      <input value={fields.name ?? ''} onChange={event => set({ name: event.target.value })} maxLength={64} autoFocus={!previous} spellCheck={false} placeholder="小写字母、数字、连字符" />
     </Field>
-    <Field label="说明" hint="一句话：什么时候用这个类型。模型据此选择。" error={errors.description}>
-      <input value={fields.description ?? ''} onChange={event => set({ description: event.target.value })} maxLength={1024} />
+    <Field label="说明" error={errors.description}>
+      <input value={fields.description ?? ''} onChange={event => set({ description: event.target.value })} maxLength={1024} placeholder="什么时候用它，模型据此选择" />
     </Field>
-    <Field label="系统提示词" hint="子代理的角色与工作方式（追加在 Harness 自己的系统提示词之后）。" error={errors.prompt}>
+    <Field label="系统提示词" error={errors.prompt}>
       <textarea value={fields.prompt ?? ''} onChange={event => set({ prompt: event.target.value })} rows={6} />
     </Field>
-    <Field label="模型" hint="主机默认回退链取各 Harness 首个可用模型，没有则用父会话的。" error={errors.model}>
+    <Field label="模型" error={errors.model}>
       <select value={fields.model ?? 'inherit'} onChange={event => set({ model: event.target.value })}>
         {modelOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
       </select>
@@ -243,8 +248,8 @@ function TypeEditor({ initial, previous, types, onClose, save }: {
             onChange={event => set({ piTools: event.target.checked ? [...fields.piTools!, tool] : fields.piTools!.filter(item => item !== tool) })} /> {tool}</label>)}
         </div>
         {errors.piTools && <p className="desktop-field-error" role="alert">{errors.piTools}</p>}
-        <Field label="Pi 模型（可选）" hint="provider/模型 ID，优先于「模型」。" error={errors.piModel}>
-          <input value={fields.piModel ?? ''} onChange={event => set({ piModel: event.target.value })} spellCheck={false} />
+        <Field label="Pi 模型（可选）" error={errors.piModel}>
+          <input value={fields.piModel ?? ''} onChange={event => set({ piModel: event.target.value })} spellCheck={false} placeholder="provider/模型 ID" />
         </Field>
         <Field label="Pi 思考档位（可选）" error={errors.piThinking}>
           <select value={fields.piThinking ?? ''} onChange={event => set({ piThinking: event.target.value || undefined })}>
@@ -264,13 +269,17 @@ function TypeEditor({ initial, previous, types, onClose, save }: {
           <input value={claudeText} onChange={event => { setClaudeText(event.target.value); set({ claudeTools: [] }); }} spellCheck={false}
             placeholder={types.tools.claude.join(', ')} />
         </Field>
-        <Field label="Claude Code 模型（可选）" hint="别名或模型 ID，优先于「模型」；子代理模型非默认时被忽略。" error={errors.claudeModel}>
-          <input value={fields.claudeModel ?? ''} onChange={event => set({ claudeModel: event.target.value })} spellCheck={false} />
+        <Field label="Claude Code 模型（可选）" error={errors.claudeModel}>
+          <input value={fields.claudeModel ?? ''} onChange={event => set({ claudeModel: event.target.value })} spellCheck={false} placeholder="别名或模型 ID" />
         </Field>
       </>}
     </fieldset>
     {errors.isolation && <p className="desktop-field-error" role="alert">{errors.isolation}</p>}
     <label className="pf-subagent-type-isolation"><input type="checkbox" checked={fields.isolation === 'worktree'}
       onChange={event => set({ isolation: event.target.checked ? 'worktree' : undefined })} /> 在独立的 git worktree 中运行（Claude Code 与 Pi）</label>
-  </Dialog>;
+    <div className="pf-settings-actions">
+      <Button size="small" kind="primary" type="submit" disabled={busy} aria-busy={busy || undefined}>保存</Button>
+      <Button size="small" onClick={onClose}>取消</Button>
+    </div>
+  </form>;
 }

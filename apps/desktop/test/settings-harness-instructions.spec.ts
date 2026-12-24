@@ -61,9 +61,9 @@ test('Claude Code\'s AGENTS.md: its own file, who reads it, and a save carrying 
   await openTab(page, 'Claude Code');
   const tab = section(page);
   await expect(tab).toContainText('~/.claude/CLAUDE.md');
-  const help = tab.getByRole('button', { name: '说明：Claude Code 的所有会话都会读到，工单步骤不读；保存后对新会话生效。', exact: true });
+  const help = tab.getByRole('button', { name: '说明：工单步骤不读这个文件。', exact: true });
   await help.click();
-  await expect(tab.getByRole('tooltip')).toHaveText('Claude Code 的所有会话都会读到，工单步骤不读；保存后对新会话生效。');
+  await expect(tab.getByRole('tooltip')).toHaveText('工单步骤不读这个文件。');
   await page.keyboard.press('Escape');
   const editor = tab.getByRole('textbox', { name: 'Claude Code 的 AGENTS.md', exact: true });
   await expect(editor).toHaveValue('# 我的规则\n');
@@ -87,14 +87,14 @@ test('Pi\'s missing file shows blank and the first save creates it; switching Ha
   await openTab(page, 'Pi');
   const tab = section(page);
   await expect(tab).toContainText('~/.pi/agent/AGENTS.md');
-  await expect(tab).toContainText('还没有这个文件，保存即创建。');
   const editor = tab.getByRole('textbox', { name: 'Pi 的 AGENTS.md', exact: true });
   await expect(editor).toHaveValue('');
+  await expect(editor).toHaveAttribute('placeholder', '还没有这个文件，保存即创建。');
   await editor.fill('Pi 的规则');
   await tab.getByRole('button', { name: '保存', exact: true }).click();
   await expect(tab.getByRole('status')).toHaveText('已保存。');
   expect(fixture.posts).toEqual([{ harness: 'pi', content: 'Pi 的规则', version: 'missing' }]);
-  await expect(tab).not.toContainText('保存即创建');
+  await expect(editor).not.toHaveAttribute('placeholder');
   await pickSettings(page, 'Harness', 'Claude Code');
   await expect(section(page).getByRole('textbox', { name: 'Claude Code 的 AGENTS.md', exact: true })).toHaveValue('# 我的规则\n');
 });

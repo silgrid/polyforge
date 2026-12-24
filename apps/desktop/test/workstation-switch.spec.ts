@@ -216,14 +216,13 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await openHostSettings(page);
   const dialog = settings(page);
   await expect(dialog.locator('.pf-settings-page:not([hidden]) .pf-settings-page-head h2')).toHaveText(/^办公室 Linux/);
-  // The shown host's record is this Mac's (本设备); its two layers are the host's (此主机).
+  // One card: the shown host's record, then its version.
   const current = dialog.getByRole('region', { name: '连接', exact: true });
-  await expect(current).toContainText('本设备');
   await expect(current.getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(current.getByLabel('地址', { exact: true })).toHaveValue(office.origin);
   await expect(current.getByLabel('主机密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
   await expect(settingsTabs(page)).toHaveText(['概况', '运行', '默认模型', '高级']);
-  await expect(dialog.getByRole('region', { name: '版本', exact: true }).locator('.pf-set-row-label > :first-child')).toHaveText(['Bundle 版本', 'Harness']);
+  await expect(current.locator('.pf-set-row-label')).toHaveText(['名称', '地址', '主机密钥', '版本']);
   await expect(dialog.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   // 此主机 lists no other host: each is reached from its row of the host menu (「管理…」).
   await expect(dialog.getByText('实验室')).toHaveCount(0);

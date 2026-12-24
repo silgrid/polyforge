@@ -1112,6 +1112,7 @@ async function run() {
     assert.equal(connectionReceipt.status(), 200);
     assert.deepEqual(connectionReceipt.request().postDataJSON().models, []);
     await check(connectionEditor).toHaveCount(0);
+    // It goes to 模型 with the new connection's picker open.
     const connectionIndex = await page.request.get(`${origin}/api/settings/connections`);
     assert.equal(connectionIndex.status(), 200);
     const connectionIndexText = await connectionIndex.text();
@@ -1120,13 +1121,11 @@ async function run() {
     assert.ok(addedConnection?.hasApiKey);
     assert.deepEqual(addedConnection.models, []);
     const savedPiConnection = authorization.getByRole('region', { name: '连接 测试第三方连接', exact: true });
-    await check(savedPiConnection).toBeVisible();
     // A Harness's tabs (dev.31 SETLAYOUT): 安装与登录 (its authorization), 模型, 默认值.
     const harnessTab = name => harnessSettings.getByRole('tab', { name, exact: true });
     // 选择模型: the host cannot reach this gateway's list, so the model ID is typed by hand and added at once.
-    await harnessTab('模型').click();
+    await check(harnessTab('模型')).toHaveAttribute('aria-selected', 'true');
     const modelGroup = detail.getByRole('region', { name: '已配置连接 · 测试第三方连接', exact: true });
-    await modelGroup.getByRole('button', { name: '选择模型', exact: true }).click();
     const picker = modelGroup.getByRole('group', { name: '测试第三方连接 · 选择模型', exact: true });
     await check(picker.getByRole('alert')).toContainText('无法读取模型列表');
     const modelSaved = page.waitForResponse(response => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/settings/connections');
@@ -1137,8 +1136,8 @@ async function run() {
     assert.deepEqual(modelReceipt.request().postDataJSON(), {
       action: 'set-models', id: addedConnection.id, version: addedConnection.version, add: [{ id: 'fixture-third-party' }],
     });
-    // The model's own row (its <summary>); the picker stays open, its failed read keeps a 「详情」 summary of its own.
-    await check(modelGroup.locator('.pf-settings-model-row summary')).toContainText('fixture-third-party');
+    // The model's own row; the picker stays open.
+    await check(modelGroup.getByRole('group', { name: 'fixture-third-party', exact: true })).toBeVisible();
     console.log('PASS browser adds a Pi connection in place and its first model by hand without returning its API key');
 
     await harnessTab('安装与登录').click();
@@ -1161,8 +1160,8 @@ async function run() {
     await check(savedPiConnection).toBeVisible();
     await harnessTab('默认值').click();
     const defaults = detail.getByRole('region', { name: '默认值', exact: true });
-    const defaultModel = defaults.getByRole('combobox', { name: /新会话默认模型/ });
-    const defaultEffort = defaults.getByRole('combobox', { name: /新会话默认思考档位/ });
+    const defaultModel = defaults.getByRole('combobox', { name: '模型', exact: true });
+    const defaultEffort = defaults.getByRole('combobox', { name: '思考', exact: true });
     const piDefault = JSON.stringify(['fixture', 'pi-standard']);
     // Each default saves on change, one after the other, while the select already shows it: a new session reads what the
     // host saved, so wait for both saves (a quick model-then-Effort change keeps both).

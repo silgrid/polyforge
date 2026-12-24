@@ -180,14 +180,13 @@ test('{ page: models, harness, section: subagents | types } opens that Harness\'
   }
 });
 
-test('{ page: workstation, section: capacity } opens 此主机\'s 运行 tab; section: advanced its 高级, unfolded', async ({ page }) => {
+test('{ page: workstation, section: capacity } opens 此主机\'s 运行 tab; section: advanced its 高级', async ({ page }) => {
   await openAt(page, { page: 'workstation', section: 'capacity' });
   await expect(settingsTab(page, '运行')).toHaveAttribute('aria-selected', 'true');
   await openAt(page, { page: 'workstation', section: 'advanced' });
   await expect(current(page)).toHaveText('此主机');
-  const advanced = settings(page).locator('details.pf-set-advanced');
-  await expect(advanced).toHaveAttribute('open', '');
-  await expect(advanced.locator('summary')).toContainText('已改 1 项');
+  await expect(settingsTab(page, '高级')).toHaveAttribute('aria-selected', 'true');
+  const advanced = settings(page).getByRole('region', { name: '高级', exact: true });
   await expect(advanced.getByLabel('套接字', { exact: true })).toHaveValue('/tmp/pf-fixture.sock');
 });
 
@@ -264,7 +263,7 @@ test.describe('in the Mac app', () => {
     await openAt(page, { page: 'workstation', section: 'versions' });
     await expect(settingsTabs(page)).toHaveText(['概况', '运行', '默认模型', '高级']);
     await expect(settingsTab(page, '概况')).toHaveAttribute('aria-selected', 'true');
-    await expect(settings(page).getByRole('heading', { name: '版本', level: 3, exact: true })).toBeVisible();
+    await expect(settings(page).getByRole('region', { name: '连接', exact: true }).locator('.pf-set-row-label').filter({ hasText: /^版本$/ })).toBeVisible();
   });
 
   test('{ page: workstation, section: default-chain } opens 此主机\'s 默认模型 tab, the default chain shown', async ({ page }) => {

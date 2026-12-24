@@ -5,7 +5,7 @@ import { object } from '@polyforge/contract';
 import { HostError, hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { Button, Empty, ReadState } from '../../kit/settings/ui.tsx';
-import { SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { HelpTip, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
 import './settings-harness-env.css';
 import { useHarnessRead } from '../harness-read.ts';
 
@@ -71,21 +71,17 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
     } finally { setBusy(false); }
   }
 
-  const help = harness === 'antigravity'
-    ? 'Antigravity 的会话、管家、步骤和任务都会读到；保存后对新启动的生效。'
-    : `${label} 的所有会话都会读到，工单步骤不读；保存后对新会话生效。`;
-  return <SettingsSection id="instructions" title="AGENTS.md" className="pf-settings-harness-instructions" help={help}>
+  return <SettingsSection id="instructions" title="AGENTS.md" className="pf-settings-harness-instructions pf-set-untitled">
     {!load ? <SettingBlock><ReadState loading what="AGENTS.md" /></SettingBlock>
       : load.unsupported ? <SettingBlock><Empty>此主机版本没有 AGENTS.md 设置，请先升级主机。</Empty></SettingBlock> : <>
         {load.error && <SettingBlock><ReadState error="无法读取 AGENTS.md。" detail={load.error} onRetry={retry} /></SettingBlock>}
-        {side && <SettingRow label="文件"><span className="pf-set-value"><code className="pf-set-mono">{side.file}</code>{!side.exists && !side.error && ' · 还没有这个文件，保存即创建。'}</span></SettingRow>}
         {side?.error && <SettingBlock><div className="pf-settings-env-broken">
           <p className="pf-settings-error" role="alert">无法在这里编辑 {side.file}：{side.error}</p>
           <Button size="small" onClick={reread}>重新读取</Button>
         </div></SettingBlock>}
         {side && !side.error && <>
           <SettingBlock><textarea className="pf-inline-input pf-settings-instructions-text" aria-label={`${label} 的 AGENTS.md`} rows={16}
-            spellCheck={false} value={text} disabled={disabled || busy}
+            placeholder={side.exists ? undefined : '还没有这个文件，保存即创建。'} spellCheck={false} value={text} disabled={disabled || busy}
             onChange={event => {
               const value = event.target.value;
               setSaved(false);
@@ -97,6 +93,7 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
             <Button size="small" onClick={reread}>重新读取</Button>
           </div></SettingBlock>}
           <SettingBlock><div className="pf-settings-env-actions">
+            <code className="pf-set-mono pf-settings-grow">{side.file}{harness !== 'antigravity' && <> <HelpTip>工单步骤不读这个文件。</HelpTip></>}</code>
             {saved && <span className="pf-settings-muted" role="status">已保存。</span>}
             <Button size="small" disabled={disabled || busy || !dirty || tooLarge} onClick={() => void save()}>保存</Button>
           </div></SettingBlock>
