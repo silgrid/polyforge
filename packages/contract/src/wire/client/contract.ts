@@ -61,6 +61,8 @@ export type Session = {
   modified?: number;
   /** The time of its latest message (its history's last write, else its creation) in epoch ms, when reported. */
   lastMessageAt?: number;
+  /** What the user and the AI said in it, tool calls and notices aside; absent while the host has not counted them. */
+  messageCount?: number;
   /** The latest message time the owner has seen (the host keeps it); a later `lastMessageAt` is unread. */
   seenAt?: number;
   /** A workflow edit session: left out of the session list and opened by its copy id. */

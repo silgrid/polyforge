@@ -8,9 +8,10 @@ import { InlineField } from '../kit/settings/inline.tsx';
 import { absoluteTime, relativeTime, useNow } from '../kit/session-time.ts';
 
 // The sidebar's session rows, after pi-web's session list (components/SessionSidebar.tsx SessionItem): the title over
-// the time of its latest message, a status before the title — a spinner while it runs (muted while only background
-// work runs), amber while it waits for an answer, a green dot for messages the owner has not seen (ActivityMark, the session's tab shows the same) — and, on
-// hover, a 「⋯」 menu to rename it in place, archive it or delete it. An archived row (the 已归档 list) offers 恢复 instead.
+// the time of its latest message, its message count and its Harness, a status before the title — a spinner while it runs
+// (muted while only background work runs), amber while it waits for an answer, a green dot for messages the owner has not
+// seen (ActivityMark, the session's tab shows the same) — and, on hover, a 「⋯」 menu to rename it in place, archive it or
+// delete it. An archived row (the 已归档 list) offers 恢复 instead.
 
 /**
  * A session's status mark (session-activity.ts): a spinner while it runs, amber while it waits for an answer, a green
@@ -89,7 +90,8 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
       {status}
       <span className="shell-session-text">
         <span className="shell-session-title">{row.title}</span>
-        <small className="shell-session-meta">{at !== undefined && <><MessageTime at={at} /><span aria-hidden="true"> · </span></>}{harness}</small>
+        <small className="shell-session-meta">{at !== undefined && <><MessageTime at={at} /><span aria-hidden="true"> · </span></>}
+          {row.messageCount !== undefined && <>{row.messageCount} 条消息<span aria-hidden="true"> · </span></>}{harness}</small>
       </span>
       {activity && <span id={statusId} className="shell-visually-hidden">{activityText[activity]}</span>}
     </button>}

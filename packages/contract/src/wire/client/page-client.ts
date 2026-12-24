@@ -167,16 +167,17 @@ export class PageClient {
     // The host's own answer: rows as it wrote them, renamed and grouped as the page reads them.
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json(pageSessions.list) as {
       sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; workspace?: string | null;
-        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; seenAt?: number }[];
+        general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
       defaultCwd?: string };
     const sessions = rows.map(({ id, name, cwd, harness, archived, workspace, general, deletedWorkspace, modified,
-      lastMessageAt, seenAt }): Session => ({ id, title: name || '未命名会话', cwd,
+      lastMessageAt, messageCount, seenAt }): Session => ({ id, title: name || '未命名会话', cwd,
       // The host names its own harnesses; anything else it may name is an unknown one, read only (M12's rule).
       harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true,
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
-      ...(lastMessageAt !== undefined && { lastMessageAt }), ...(seenAt !== undefined && { seenAt }) }));
+      ...(lastMessageAt !== undefined && { lastMessageAt }), ...(messageCount !== undefined && { messageCount }),
+      ...(seenAt !== undefined && { seenAt }) }));
     return { sessions, running: [...runningSessionIds ?? []], awaiting: [...awaitingSessionIds ?? []],
       background: [...backgroundSessionIds ?? []], ...(defaultCwd && { defaultCwd }) };
   }

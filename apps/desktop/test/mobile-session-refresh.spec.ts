@@ -5,7 +5,7 @@
 // history's bottom (its top loads older rows), so a finger pulling up there, released past 64 px, watches again, reads
 // the history and the status: the reply that went on meanwhile shows as the host has it, and the text streams on with
 // nothing lost or doubled. A pull let go short does nothing. A network back online, or a page shown again from the
-// back-forward cache, watches again by itself.
+// back-forward cache, watches again by itself. The drawer's 刷新页面 loads the whole page again.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, CDPSession, Page, Route } from '@playwright/test';
 
@@ -164,4 +164,35 @@ test('back online, or shown again from the back-forward cache, the page watches 
   await expect(streaming(page)).not.toContainText('（缓存里）');
   await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
   await expect(streaming(page)).toContainText('（离线时）（缓存里）', { timeout: 10_000 });
+});
+
+test('刷新页面 in the drawer\'s brand loads the page again, once, on the same host and session, whose run goes on @phone-390-only', async ({ page, request }) => {
+  await streamingReply(page, request);
+  const drawer = page.getByRole('complementary', { name: '会话导航' });
+  const refresh = drawer.getByRole('button', { name: '刷新页面', exact: true });
+  const loads: string[] = [];
+  const commands: string[] = [];
+  page.on('load', () => { loads.push(page.url()); });
+  page.on('request', sent => { if (sent.method() === 'POST' && sent.url().endsWith('/api/agent/seed-pi')) commands.push(sent.postDataJSON().type); });
+  const url = page.url();
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await refresh.tap();
+  await expect(streaming(page)).toContainText('（第一段）', { timeout: 20_000 });
+  await expect(drawer).toBeHidden();
+  await expect(page.locator('.conversation-pane[data-selected="true"]')).toHaveAttribute('data-session', 'seed-pi');
+  await fixture(request, 'emit', { id: 'seed-pi', event: delta('（第二段）') });
+  await expect(streaming(page)).toContainText('（第一段）（第二段）');
+  expect(loads).toEqual([url]);
+  // The session was read, not sent to and not stopped.
+  expect(commands.filter(type => !type.startsWith('get_'))).toEqual([]);
+
+  // From another page too, by the keyboard.
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await drawer.getByRole('button', { name: '工单入口' }).click();
+  await expect(page.getByRole('navigation', { name: '工作分类' })).toBeVisible();
+  await page.getByRole('button', { name: '会话导航', exact: true }).click();
+  await refresh.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => loads.length, { timeout: 20_000 }).toBe(2);
+  await expect(page.getByRole('button', { name: '会话导航', exact: true })).toBeVisible();
 });

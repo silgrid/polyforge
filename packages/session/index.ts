@@ -857,7 +857,7 @@ export function sessions(options: SessionOptions) {
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
-        lastMessageAt, seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
+        lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
         // Grouping follows the registry only: a registered workspace, the root itself (general), or neither; outside
         // them, a deleted workspace's name marks read-only history.
         workspace: registry ? registry.of(session.cwd) ?? null : null, general: session.cwd === root,

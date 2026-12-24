@@ -97,7 +97,10 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
             children: <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} />
               <div className="shell-brand-text">Polyforge{workstationSettings.bundleVersion &&
                 <BrandVersion installed={workstationSettings.bundleVersion} />}</div></> }} />
-        : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}</div>
+        : <><img className="shell-brand-mark" src={brandMark} alt="" draggable={false} /><div>Polyforge</div></>}
+        {/* The whole page, as the desktop app's 刷新主机界面 (⌘R) does; a phone has no other way to it. */}
+        {phone && <button type="button" className="shell-button shell-icon-button shell-brand-refresh" aria-label="刷新页面" title="刷新页面"
+          onClick={() => location.reload()}><Icon name="refresh" /></button>}</div>
       {/* The folded strip's three cards (a desktop's only): each opens its flyout beside the strip. */}
       {railFolded && <div className="shell-fold-strip">
         <RailFlyout label="polyforge" icon={<Icon name="grid" />}>{close => <>
