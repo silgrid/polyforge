@@ -1,10 +1,12 @@
 // Exercise the mounted router in a network namespace: only the fixture hub should be reachable.
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import http from 'node:http';
+import { syncBuiltinESMExports } from 'node:module';
 import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -706,11 +708,17 @@ test('a host that stops once the words are kept, before the submission: the old 
 
 test('a host that stops while the old run is being moved away: the ticket starts by itself after the restart, with the words', T, async t => {
   const first = await released(t);
-  t.mock.method(first.c.guard, 'discard', async (wi: string) => {
-    await rename(join(first.c.root, wi, 'run.json'), join(first.w.dir, 'moved.json'));
-    throw new Error('killed');
+  // The second file of the real move fails: whatever goes first, the run is still found after the restart.
+  const { renameSync } = fs;
+  let moved = 0;
+  const failing = t.mock.method(fs, 'renameSync', (from: string, to: string) => {
+    if (to.includes('.quarantined.') && ++moved > 1) throw new Error('killed');
+    renameSync(from, to);
   });
-  await assert.rejects(async () => first.c.answerWaiting('wi_stop', '磁盘清好了'), /killed/);
+  syncBuiltinESMExports();
+  try { await assert.rejects(async () => first.c.answerWaiting('wi_stop', '磁盘清好了'), /killed/); }
+  finally { failing.mock.restore(); syncBuiltinESMExports(); }
+  assert.equal(moved, 2);
   await first.w.engine.shutdown('test');
   const { w, opened } = await ticketWorld(t, first.hub, first.w.dir);
   const prompts = butlerPrompts(t, w);
