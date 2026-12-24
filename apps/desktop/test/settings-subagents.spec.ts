@@ -1,6 +1,7 @@
 // carries: packages/ui/src/settings/settings/SettingsSubagents.tsx packages/ui/src/settings/settings/SettingsDefaultChain.tsx apps/desktop/src/renderer/settings/nav.tsx apps/station/src/settings/subagent-settings.ts packages/settings/src/subagent-model.ts packages/settings/src/claude-subagent-settings.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { pickSettings, settingsPage } from './settings-nav.ts';
 
 // 设置 › Harness › Pi / Claude Code › 子代理 (SettingsSubagents.tsx; a tab of each Harness,
 // that harness's settings and the types it can use, read once each time the tab shows) against a scripted
@@ -8,7 +9,7 @@ import type { Page } from '@playwright/test';
 // fixture).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
+const detail = settingsPage;
 /** The 子代理 section of the Harness shown (openHarness picks it). */
 const section = (page: Page) => detail(page).getByRole('region', { name: '子代理', exact: true });
 
@@ -47,8 +48,8 @@ async function openHarness(page: Page, harness: 'Pi' | 'Claude Code' = 'Pi') {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: harness, exact: true }).click();
+  await pickSettings(page, 'Harness', 'Pi');
+  await pickSettings(page, 'Harness', harness);
   await detail(page).getByRole('tab', { name: '子代理', exact: true }).click();
 }
 
@@ -211,7 +212,7 @@ test('a host from before dev.26 does not know the route: the tab says it has no 
   await expect(section(page).getByText('此主机版本没有子代理设置，请先升级主机。', { exact: true })).toBeVisible();
   await expect(section(page).getByRole('switch')).toHaveCount(0);
   await detail(page).getByRole('tab', { name: '安装与登录', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await pickSettings(page, 'Harness', 'Claude Code');
   await detail(page).getByRole('tab', { name: '子代理', exact: true }).click();
   await expect(section(page).getByText('此主机版本没有子代理设置，请先升级主机。', { exact: true })).toBeVisible();
 });
@@ -255,7 +256,7 @@ test('openSettings(\'models\', { harness, section: \'subagents\' }) shows that H
   });
   await openHarness(page);
   await expect(section(page).getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('12');
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await pickSettings(page, 'Harness', 'Claude Code');
   await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect(section(page).getByRole('textbox', { name: '子代理数量', exact: true })).toHaveValue('4');
   await expect(section(page).getByRole('switch', { name: /启用子代理/ })).not.toBeChecked();

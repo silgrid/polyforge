@@ -126,12 +126,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* Where the section writes, once beside its title (ui.tsx ScopeTag); its actions at the head's right. */
 .pf-settings-section-head > .pf-settings-scope-tag { margin-inline-end: auto; }
 .pf-settings-section-head > .pf-settings-actions { margin-inline-start: auto; }
-/* A tab holding one section (a desktop's PageTabs): the tab names it, its title is left to a screen reader, and a head
-   with nothing else in it takes no room (UI-COPY A24). */
-.pf-settings-tabs ~ [role='tabpanel'] > .pf-settings-group:only-child > .pf-settings-section-head > h3 {
-  position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.pf-settings-tabs ~ [role='tabpanel'] > .pf-settings-group:only-child > .pf-settings-section-head:not(:has(> :not(h3))) {
-  min-height: 0; padding: 0; }
 .pf-settings-list-row { width: 100%; min-height: 42px; padding: 6px 8px; color: var(--text); border: 0; border-radius: 6px; }
 .pf-settings-list-row + .pf-settings-list-row { margin-top: 4px; }
 .pf-settings-grow { flex: 1; min-width: 0; }
@@ -151,7 +145,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* A page's sections (dev.29): 16px under the content before it, a rule, 12px above the section's head; the first
    section and one right under a page's title have none. */
 .pf-settings-group { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.pf-settings-group:first-child, .pf-settings-page-head + .pf-settings-group, .pf-settings-tabs + .pf-settings-group {
+.pf-settings-group:first-child, .pf-settings-page-head + .pf-settings-group {
   margin-top: 0; padding-top: 0; border-top: 0;
 }
 .pf-settings-group > .pf-settings-section-head { margin-bottom: 4px; }
@@ -299,20 +293,17 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* A candidate's connection beside its model name; 「请先在 Harness 里配置模型连接」 and its 「去 Harness ›」. */
 .pf-settings-chain-model > .pf-settings-muted { margin-inline-start: 8px; }
 .pf-settings-chain-hint { margin: 8px 0 0; }
-.pf-settings-cell-url { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 
-/* A page's tabs (ui.tsx PageTabs): the segmented choice (its Polyforge tabs), above the details. */
-.pf-settings-tabs { display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; margin: 0 0 12px; padding: 2px;
-  border: 1px solid var(--line); border-radius: 6px; background: var(--sub); }
-.pf-settings-tabs [role='tab'] { display: flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px; border: 1px solid transparent;
-  border-radius: 4px; background: transparent; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); cursor: pointer; }
-.pf-settings-tabs [role='tab']:not([aria-selected='true']):hover { color: var(--text); }
-.pf-settings-tabs [aria-selected='true'] { border-color: var(--line); background: var(--surface); color: var(--text); }
+/* An object's tabs (ui.tsx ObjectPage): a line under them, the shown one's in blue. */
+.pf-settings-tabs { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
+.pf-settings-tabs [role='tab'] { min-height: 36px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: none; color: var(--muted); font-size: calc(14px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.pf-settings-tabs [role='tab']:hover { color: var(--text); }
+.pf-settings-tabs [role='tab'][aria-selected='true'] { border-color: var(--blue); color: var(--text); font-weight: 600; }
 .pf-settings-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 @media (max-width: 700px) {
   .pf-settings { width: calc(100% - 12px); height: calc(100dvh - max(12px, env(safe-area-inset-top) + var(--pf-safe-bottom))); }
   .pf-settings-layout { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
-  /* A narrow window lists every page in rows of three (a phone has its own two-level frame). */
   .pf-settings:not([data-phone]) .pf-settings-categories { display: block; padding: 4px 6px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
   .pf-settings[data-phone] .pf-settings-categories { grid-template-columns: none; }
   .pf-settings-head { padding: 4px 10px; }
@@ -401,7 +392,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* A phone's type (dev.30 M-SETTINGS): an object's title and a section's as the phone design has them. */
 .pf-settings[data-phone] .pf-settings-detail .pf-settings-page-head h2 { font-size: calc(19px * var(--pf-ui-scale, 1)); }
 .pf-settings[data-phone] .pf-settings-section-head h3 { font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
-.pf-settings[data-phone] .pf-settings-group:not(:first-child, .pf-settings-page-head + .pf-settings-group, .pf-settings-tabs + .pf-settings-group) {
+.pf-settings[data-phone] .pf-settings-group:not(:first-child, .pf-settings-page-head + .pf-settings-group) {
   margin-top: 24px;
 }
 .pf-settings[data-phone] .pf-inline-cell { width: 100%; }
@@ -464,8 +455,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-projects span[data-taken] { color: var(--muted); }
 .pf-settings-projects .pf-settings-taken { color: var(--red); }
 .pf-settings-conflict { display: grid; gap: 4px; justify-items: start; margin-top: 6px; }
-/* 已停用 and 未登记: small sections under the workspace list. */
-.pf-settings-disabled-workspaces { margin-top: 14px; }
 .pf-settings-note { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-projects + .pf-settings-muted, .pf-settings .desktop-dialog-body > small { display: block; }
 .pf-settings .desktop-field input[aria-invalid] { border-color: var(--red); }
@@ -680,33 +669,49 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-set-input { width: 180px; }
 .pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
-.pf-settings[data-phone] .pf-settings-harness-detail > [role='tabpanel'] + [role='tabpanel'] { margin-top: 26px; }
 .pf-settings[data-phone] .pf-set-link { min-height: 44px; }
 .pf-settings[data-phone] .pf-set-block .pf-set-row { padding-inline: 0; }
 
-/* The desktop's two-column menu (SettingsView DesktopMenu): groups of rows from settingsNav plus Harness, AIHub, projects and workspaces. */
-.pf-settings:not([data-phone]) .pf-settings-page { width: 100%; max-width: 660px; margin-inline: auto; }
-.pf-settings:not([data-phone]) .pf-settings-menu-toggle { display: none; }
-.pf-settings:not([data-phone]) .pf-settings-menu-body { display: grid; align-content: start; gap: 2px; }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-note { margin-inline-start: auto; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-add { color: var(--muted); }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-fold { gap: 4px; }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-fold .pf-settings-icon { width: 12px; height: 12px; transform: rotate(-90deg); }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-fold[aria-expanded='true'] .pf-settings-icon { transform: none; }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-child { padding-inline-start: 26px; }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-child small { margin-inline-start: auto; color: var(--muted); }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-menu-dot { display: inline-block; width: 6px; height: 6px; margin-inline-start: 6px; border-radius: 50%; background: var(--red); vertical-align: 1px; }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-aihub-tree-projects { margin-inline-start: 12px; }
-.pf-settings:not([data-phone]) .pf-settings-categories .pf-aihub-tree-projects .pf-settings-list-row { min-height: 30px; padding: 4px 8px 4px 20px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* A desktop's page: one title line, the tabs, then cards on one column; a long list scrolls in its card. */
+.pf-settings:not([data-phone]) :is(.pf-settings-page, .pf-settings-notices) { width: 100%; max-width: 660px; margin-inline: auto; }
+.pf-settings:not([data-phone]) .pf-settings-content { padding: 20px 28px 28px; }
+.pf-settings:not([data-phone]) .pf-settings-page-head { flex-wrap: nowrap; align-items: center; min-height: 30px; margin-bottom: 10px; }
+.pf-settings:not([data-phone]) .pf-settings-page-head h2 { font-size: calc(20px * var(--pf-ui-scale, 1)); line-height: 1.3; }
+.pf-settings:not([data-phone]) .pf-settings-page-head .pf-settings-actions { flex: none; }
+.pf-settings:not([data-phone]) .pf-set-group { margin-bottom: 20px; }
+.pf-settings:not([data-phone]) .pf-set-scroll { max-height: min(276px, 35dvh); overflow: auto; overscroll-behavior: contain; }
+.pf-settings:not([data-phone]) .pf-set-scroll[data-tall] { max-height: min(440px, 55dvh); }
+.pf-settings .pf-set-scroll:not(:last-child) { border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+/* A desktop's choices and switches: a grey pill with the choice raised, a switch without a border. */
+.pf-settings:not([data-phone]) .pf-inline-segments { gap: 0; padding: 2px; border: 0; border-radius: 7px; background: var(--hover); }
+.pf-settings:not([data-phone]) .pf-inline-segments label { min-height: 26px; border: 0; border-radius: 5px; color: var(--muted); }
+.pf-settings:not([data-phone]) .pf-inline-segments label[data-checked] { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgb(0 0 0 / .13); }
+.pf-settings:not([data-phone]) .pf-settings-switch { width: 36px; height: 21px; border-color: transparent; background: color-mix(in srgb, var(--muted) 60%, var(--surface)); color: #fff; }
+.pf-settings:not([data-phone]) .pf-settings-switch:checked { border-color: transparent; background: var(--blue); color: var(--surface); }
+
+/* The desktop's menu (settings/DesktopMenu.tsx): groups, the open one's objects indented under it, projects under theirs. */
+.pf-menu { display: grid; align-content: start; }
+.pf-menu [role='group'] { display: grid; gap: 1px; margin-top: 2px; }
+.pf-menu-head { display: flex; }
+.pf-settings-categories .pf-menu-row { width: 100%; min-width: 0; min-height: 32px; padding: 4px 10px; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-menu-row > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-menu-head > .pf-menu-row { font-weight: var(--pf-ui-medium, 600); }
+.pf-menu-head > .pf-menu-row[aria-expanded='true'] { color: var(--blue); }
+.pf-settings-categories .pf-menu-row[data-level='1'] { padding-inline-start: 24px; }
+.pf-settings-categories .pf-menu-row[data-level='2'] { padding-inline-start: 40px; }
+.pf-settings-categories .pf-menu-row[data-level='2']:not([aria-current]) { color: var(--muted); }
+.pf-menu-row[data-dim] { opacity: .55; }
+.pf-menu-dot { flex: none; width: 6px; height: 6px; margin-inline-start: auto; border-radius: 50%; background: var(--red); }
+.pf-settings-categories .pf-menu-add { flex: none; justify-content: center; width: 30px; padding: 0; border-radius: 6px; color: var(--muted); }
+.pf-settings-categories .pf-menu-toggle { display: none; }
 .pf-settings .pf-recent-days .pf-inline-input { width: 84px; text-align: right; }
 .pf-settings[data-phone] .pf-recent-days .pf-set-row-control { flex-wrap: nowrap; max-width: none; }
 .pf-settings[data-phone] .pf-recent-days .pf-inline-input { width: 96px; }
-.pf-settings:not([data-phone]) .pf-settings-harness-detail-only { display: block; }
 
+/* In a narrow window the menu folds under the shown page's name. */
 @media (max-width: 700px) {
-  .pf-settings:not([data-phone]) .pf-settings-menu-toggle { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 36px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); }
-  .pf-settings:not([data-phone]) .pf-settings-menu-toggle .pf-settings-icon { transform: rotate(-90deg); }
-  .pf-settings:not([data-phone]) .pf-settings-categories[data-open] .pf-settings-menu-toggle .pf-settings-icon { transform: none; }
-  .pf-settings:not([data-phone]) .pf-settings-menu-body { display: none; }
-  .pf-settings:not([data-phone]) .pf-settings-categories[data-open] .pf-settings-menu-body { display: grid; gap: 2px; margin-top: 6px; }
+  .pf-settings-categories .pf-menu-toggle { display: flex; justify-content: space-between; width: 100%; min-height: 36px; border: 1px solid var(--line); background: var(--surface); }
+  .pf-menu:not([data-unfolded]) { display: none; }
+  .pf-menu { margin-top: 6px; }
+  .pf-settings:not([data-phone]) .pf-settings-content { padding: 14px 12px; }
 }

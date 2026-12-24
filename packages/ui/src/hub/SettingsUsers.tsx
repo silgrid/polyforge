@@ -5,9 +5,9 @@ import { ErrorDetail } from '../kit/ui/index.ts';
 import { GroupField, GroupSelect, InlineAdd, useInlineGroup } from '../kit/settings/inline.tsx';
 import { createUser, displayNameProblem, emailProblem, issueKey, readUsers } from './users-client.ts';
 import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from '@polyforge/contract';
-import type { SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Icon, PageHead, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
-import { HelpTip, PageBody, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
+import type { SettingsViewProps } from '../kit/settings/types.ts';
+import { Button, Empty, failureDetail, Icon, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
+import { HelpTip, ScrollList, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
 import { settingsScopeText } from '../kit/settings/terms.ts';
 import './settings-aihub.css';
 import { HubManagement } from './HubManagement.tsx';
@@ -15,9 +15,7 @@ import { connectionLost } from '../kit/host-login.ts';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 
-// 设置 › AIHub › 用户 (owner W:859): an AIHub admin lists the AIHub's users, adds one and issues a user an AIHub key, shown
-// once. The navigation lists the page only while the host's key is an admin on some AIHub (useUsersAccess); each such
-// AIHub is one choice here. AIHub decides every permission; a refusal shows in the host's words.
+// 设置 › AIHub › 用户: an AIHub admin lists the AIHub's users, adds one and issues a user an AIHub key, shown once. AIHub decides every permission; a refusal shows in the host's words.
 
 const kindText: Record<UserKind, string> = { human: '人', machine: '机器' };
 const roleText: Record<UserRole, string> = { writer: '可写', admin: '管理员' };
@@ -27,29 +25,10 @@ const roleOptions = (['writer', 'admin'] as const).map(value => ({ value, label:
 /** The AIHubs whose key is an admin's: the ones this page manages. */
 export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?.cells.filter(cell => cell.me?.admin) ?? [];
 
-/**
- * `only`: the 用户 tab of one AIHub's page (a desktop's AIHub): that AIHub's users alone, no title and no
- * choice of AIHub.
- */
-export function SettingsUsers({ props, target, only }: { props: SettingsViewProps; target: SettingsTarget; only?: string }) {
-  const cells = adminCells(props);
-  const access = props.usersAccess;
-  const [chosen, choose] = useState(target.cell);
-  const cell = cells.find(item => item.profile === (only ?? chosen)) ?? (only === undefined ? cells[0] : undefined);
-  if (only !== undefined) return cell ? <UserList key={cell.profile} cell={cell} />
-    : <ReadState loading={access?.loading} error={access?.error ?? '你不是此 AIHub 的管理员。'} what="AIHub 账号" onRetry={access?.refresh} />;
-  return <PageBody>
-    <PageHead title="用户" />
-    {!cells.length ? <ReadState loading={access?.loading} error={access?.error ?? (access?.data ? '没有你能管理用户的 AIHub。' : undefined)}
-      what="AIHub 账号" onRetry={access?.refresh} />
-      : <>
-        {cells.length > 1 && <div className="pf-users-hubs" role="group" aria-label="选择 AIHub">
-          {cells.map(item => <button key={item.profile} type="button" aria-pressed={item === cell} onClick={() => choose(item.profile)}>
-            {cellName(item)}</button>)}
-        </div>}
-        {cell && <UserList key={cell.profile} cell={cell} />}
-      </>}
-  </PageBody>;
+/** The 用户 tab of an AIHub whose key is an admin's. */
+export function SettingsUsers({ props, profile }: { props: SettingsViewProps; profile: string }) {
+  const cell = adminCells(props).find(item => item.profile === profile);
+  return cell && <UserList key={cell.profile} cell={cell} />;
 }
 
 type Read = { loading: boolean; users?: AihubUser[]; error?: string; detail?: string };
@@ -88,9 +67,9 @@ function UserList({ cell }: { cell: UsersCell }) {
         <ReadState loading={read.loading && !read.users} error={read.error} detail={read.detail} what="用户" onRetry={() => void load()} />
       </SettingBlock> : null}
       {read.users && Boolean(users.length) && <SettingBlock>
-        <ul className="pf-users-list" aria-label="用户列表">
+        <ScrollList><ul className="pf-users-list" aria-label="用户列表">
           {users.map(user => <UserRow key={user.id} cell={cell} user={user} me={user.id === cell.me?.id} onIssued={() => void load()} />)}
-        </ul>
+        </ul></ScrollList>
       </SettingBlock>}
       {read.users && !users.length && <SettingBlock><Empty>暂无用户</Empty></SettingBlock>}
       {read.users && <SettingBlock>

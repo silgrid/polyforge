@@ -1,13 +1,14 @@
 // carries: packages/ui/src/settings/settings/SettingsSubagentTypes.tsx packages/ui/src/settings/settings/SettingsSubagents.tsx packages/session/src/subagent-types.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { pickSettings, settingsPage } from './settings-nav.ts';
 
 // 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a section of each Harness's 子代理 tab,
 // listing the types that harness can use) against a scripted /api/settings/subagents(/types) in the shapes of the
 // host's subagent-types.ts (its own test, apps/station/test/settings/subagent-types.test.ts, runs them against real files).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
+const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: '子代理', exact: true });
 const typesSection = (page: Page) => detail(page).getByRole('region', { name: '可用类型', exact: true });
 const types = (page: Page) => typesSection(page).getByTestId('subagent-types');
@@ -48,8 +49,8 @@ async function openHarness(page: Page, harness: 'Pi' | 'Claude Code' = 'Pi') {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: harness, exact: true }).click();
+  await pickSettings(page, 'Harness', 'Pi');
+  await pickSettings(page, 'Harness', harness);
   await detail(page).getByRole('tab', { name: '子代理', exact: true }).click();
 }
 
@@ -244,7 +245,7 @@ test('each Harness lists the types it can use: Pi its built-in ones and those wi
     cards.map(card => card.querySelector('.pf-subagent-type-name')?.textContent));
   await openHarness(page);
   await expect.poll(listed).toEqual(['general-purpose', 'explore', 'pi-only', 'both', 'broken']);
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await pickSettings(page, 'Harness', 'Claude Code');
   await expect(detail(page).getByRole('tab', { name: '子代理', exact: true })).toHaveAttribute('aria-selected', 'true');
   await expect.poll(listed).toEqual(['both', 'claude-only', 'broken']);
   await types(page).getByRole('button', { name: '新建类型', exact: true }).click();

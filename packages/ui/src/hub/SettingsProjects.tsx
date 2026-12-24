@@ -10,15 +10,14 @@ import { connectionLost, HostError } from '../kit/host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Icon, PageHead, PageTabs, ReadState, useDetailLevel, usePageTab } from '../kit/settings/ui.tsx';
-import { HelpTip, PageBody, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
+import { Button, Empty, failureDetail, Icon, ObjectPage, ReadState, TabPanel, usePageTab } from '../kit/settings/ui.tsx';
+import { HelpTip, ScrollList, SettingBlock, SettingsCard, SettingRow, SettingsSection } from '../kit/settings/layout.tsx';
 import { PROJECT_READONLY_NOTE, projectTabs, ProjectSettingsTab, SettingsProblem, useProjectSettings } from './ProjectSettings.tsx';
 import './settings-projects.css';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 
-// 设置 › AIHub › 项目: each AIHub's projects I can see on the left, one project's members and repos on
-// the right (lanes are installed for every project, on the 工作流 page). AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
+// 设置 › AIHub: an AIHub's projects I can see (its 项目 tab) and a project's own page. AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
 // and shows a refusal in the host's words. Every change is made in place (inline.tsx); removing a member or a repo asks
 // first. A key the AIHub refused offers 「更换密钥 ›」, straight to that AIHub's key field on 连接 (S13).
 
@@ -27,7 +26,6 @@ const roleOptions = (['maintainer', 'writer', 'viewer'] as const).map(value => (
 const kindText = { human: '人', machine: '机器', unknown: '类型未知' } as const;
 const lastMaintainerText = '项目至少要保留一名维护者，不能移除或降级。';
 
-type Selection = { profile: string; name: string };
 type Read<T> = { loading: boolean; data?: T; error?: { message: string; detail?: string } };
 
 const failureOf = (failure: unknown) => ({ message: errorText(failure), detail: failureDetail(failure) || undefined });
@@ -38,10 +36,10 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  * A read's issue in one line, pf's words under 「详情」; an AIHub that refused the host's key (AUTH-401) offers to change
  * it, on 连接 at that AIHub's key field.
  */
-function Issue({ issue, profile, navigate }: { issue: { error: string; code?: string; detail?: string }; profile: string; navigate?: Navigate }) {
+function Issue({ issue, profile, navigate }: { issue: { error: string; code?: string; detail?: string }; profile: string; navigate: Navigate }) {
   return <div className="pf-projects-issue">
     <ErrorDetail role="status" detail={issue.detail}>{issue.error}</ErrorDetail>
-    {issue.code === 'AUTH-401' && navigate && <Button size="small" onClick={() => navigate('cells', { cell: profile, focus: 'key' })}>更换密钥 ›</Button>}
+    {issue.code === 'AUTH-401' && <Button size="small" onClick={() => navigate('cells', { cell: profile, focus: 'key' })}>更换密钥 ›</Button>}
   </div>;
 }
 
@@ -81,158 +79,92 @@ export function useProjectList(connected: boolean): ProjectList {
   return { list, loadList };
 }
 
-/**
- * 项目 as a page of its own (a phone's AIHub › 项目): every AIHub's projects on the left, one project on the right.
- * `target`: the project (of the AIHub `cell`) it opens on.
- */
-export function SettingsProjects({ props, target = {}, navigate }: {
-  props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate;
+/** One project's page: the settings shell shows it once the list has it, or while the list is on its way. */
+export function ProjectPage({ props, projects, profile, target, navigate, revision, onRefresh }: {
+  props: SettingsViewProps; projects: ProjectList; profile: string;
+  /** The project (`project`), and the place on it 设置 opened at. */
+  target: SettingsTarget; navigate: Navigate;
+  /** Counts the page's 「刷新」: the project is read again on each. */
+  revision: number; onRefresh: () => void;
 }) {
-  const projects = useProjectList(Boolean(props.workstation?.connected));
-  return <ProjectsView props={props} target={target} navigate={navigate} projects={projects} />;
-}
-
-/**
- * One AIHub's projects as the 项目 tab of its page (a desktop's AIHub): the project picked in the AIHub
- * list on the left (`project`), or, none picked, that AIHub's projects with 「新建项目」; `onSelect` picks one.
- */
-export type ProjectsPane = { profile: string; project?: string; onSelect: (project: string) => void;
-  /** The project tab 设置 opened at. */
-  section?: string;
-  /** The workflow the project's 工作流 tab opens at. */
-  workflow?: string;
-  /** Counts the AIHub page's 「刷新」: the project shown is read again on each. */
-  revision: number };
-
-export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
-  props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate; projects: ProjectList; pane?: ProjectsPane;
-}) {
-  const connected = Boolean(props.workstation?.connected);
   const { list, loadList } = projects;
-  const [picked, setSelection] = useState<Selection | undefined>(target.cell && target.project ? { profile: target.cell, name: target.project } : undefined);
-  // A pane's selection is its AIHub page's.
-  const selection = pane ? pane.project ? { profile: pane.profile, name: pane.project } : undefined : picked;
+  const name = target.project;
+  const connected = Boolean(props.workstation?.connected);
   const [detail, setDetail] = useState<Read<ProjectDetail>>({ loading: false });
-  const detailAbort = useRef<AbortController>(undefined);
-  const shownDetail = useRef<Selection>(undefined);
-  const detailLost = useReadAgain(() => { if (shownDetail.current) void loadDetail(shownDetail.current); });
-
-  const loadDetail = useCallback(async (target: Selection) => {
-    shownDetail.current = target;
-    detailAbort.current?.abort();
+  const abort = useRef<AbortController>(undefined);
+  const lost = useReadAgain(() => void load());
+  const load = useCallback(async () => {
+    if (!name) return;
+    abort.current?.abort();
     const controller = new AbortController();
-    detailAbort.current = controller;
-    setDetail(previous => ({ loading: true, data: previous.data?.profile === target.profile && previous.data.project.name === target.name ? previous.data : undefined }));
+    abort.current = controller;
+    setDetail(previous => ({ loading: true, data: previous.data }));
     try {
-      const data = await readProject(target.profile, target.name, controller.signal);
+      const data = await readProject(profile, name, controller.signal);
       if (!controller.signal.aborted) setDetail({ loading: false, data });
     } catch (failure) {
       if (aborted(failure) || controller.signal.aborted) return;
-      if (connectionLost(failure)) detailLost();
+      if (connectionLost(failure)) lost();
       else setDetail({ loading: false, error: failureOf(failure) });
     }
-  }, [detailLost]);
-
-  useEffect(() => () => detailAbort.current?.abort(), []);
-
-  // The first listed project shows until one is picked (a pane shows its AIHub's projects instead); a project that left
-  // the list (I left it) is dropped.
-  const cells = list.data?.cells ?? [];
-  const listed = (target?: Selection) => Boolean(target && cells.some(cell => cell.profile === target.profile &&
-    cell.projects?.some(row => row.name === target.name)));
-  const first = pane ? undefined : cells.flatMap(cell => (cell.projects ?? []).map(row => ({ profile: cell.profile, name: row.name })))[0];
-  const shown = listed(selection) ? selection : first;
-  const shownKey = shown && JSON.stringify([shown.profile, shown.name]);
-  // On a phone the projects are a list; the one picked shows a level deeper under its name (ui.tsx useDetailLevel). One
-  // that left the list (I left it) takes a phone back to the list.
-  const level = useDetailLevel(shown?.name);
-  const gone = Boolean(selection && list.data && !listed(selection));
-  const { close } = level;
-  useEffect(() => { if (gone) close(); }, [gone, close]);
+  }, [profile, name, lost]);
+  const known = Boolean(list.data);
   useEffect(() => {
-    if (!shown) { detailAbort.current?.abort(); setDetail({ loading: false }); return; }
-    void loadDetail(shown);
-  }, [shownKey, loadDetail, pane?.revision]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (known) void load();
+    return () => abort.current?.abort();
+  }, [known, load, revision]);
 
-  /** After a write: the answer's detail when it came, else a fresh read; the list follows quietly (roles, counts). */
-  function written(target: Selection, next: ProjectDetail | undefined) {
+  /** The answer's detail when it came, else a fresh read; the list follows quietly (roles, counts). */
+  async function onWrite(input: ProjectWrite) {
+    const { detail: next } = await writeProject(input);
     if (next) setDetail({ loading: false, data: next });
-    else void loadDetail(target);
+    else void load();
     void loadList(true);
   }
 
-  async function create(cell: ProjectsHub, draft: { name: string; description: string }) {
-    const { detail: next } = await writeProject({ action: 'create', profile: cell.profile, name: draft.name,
-      ...(draft.description ? { description: draft.description } : {}) });
-    // The new project is selected once the list carries it; its detail is the answer's until read again.
-    if (pane) pane.onSelect(draft.name);
-    else setSelection({ profile: cell.profile, name: draft.name });
-    await loadList(true);
-    if (next) setDetail({ loading: false, data: next });
-  }
-
-  const selectedCell = shown && cells.find(cell => cell.profile === shown.profile);
-  const onWrite = async (input: ProjectWrite) => {
-    const { detail: next } = await writeProject(input);
-    if (shown) written(shown, next);
-  };
-  if (pane) {
-    const cell = cells.find(item => item.profile === pane.profile);
-    if (!connected) return <Empty>未连接主机。</Empty>;
-    if (!list.data) return <ReadState loading={list.loading} error={list.error?.message} detail={list.error?.detail} what="项目" />;
-    return shown ? <ProjectPanel key={shownKey} cell={selectedCell} read={detail} onRetry={() => void loadDetail(shown)} navigate={navigate}
-      section={pane.section} workflow={pane.workflow} props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))}
-      onWrite={onWrite} /> : cell ? <ProjectGroup cell={cell} navigate={navigate}
-      onSelect={pane.onSelect} onCreate={draft => create(cell, draft)} /> : <Empty>{list.data.unavailable ?? '此 AIHub 暂无项目信息。'}</Empty>;
-  }
-  return <>
-    {/* 刷新 reads the list and the open project again (a refusal that asks for a refresh means the project). */}
-    {!level.detail && <PageHead title="项目" description="各 AIHub 上你可见的项目，及其成员与仓库。"
-      actions={connected && <Button icon={<Icon name="refresh" />} disabled={list.loading} onClick={() => {
-        void loadList();
-        if (shown) void loadDetail(shown);
-      }}>刷新</Button>} />}
-    {!connected ? <Empty>未连接主机。</Empty> : !level.detail && <ReadState loading={list.loading && !list.data}
-      error={list.error?.message ?? list.data?.unavailable} detail={list.error?.detail} what="项目" />}
-    {list.data && <div className="pf-settings-split pf-projects-split">
-      <nav className="pf-projects-nav" aria-label="项目列表" hidden={level.detail}>
-        {cells.map(cell => <ProjectGroup key={cell.profile} cell={cell} selected={shown} navigate={navigate}
-          onSelect={name => { setSelection({ profile: cell.profile, name }); level.open(); }} onCreate={draft => create(cell, draft)} />)}
-        {cells.length === 0 && !list.data.unavailable && <Empty>此主机还没有 AIHub。</Empty>}
-        {cells.length === 0 && !list.data.unavailable && navigate &&
-          <Button size="small" onClick={() => navigate('cells')}>去添加 AIHub ›</Button>}
-      </nav>
-      <section className="pf-settings-detail" aria-label="项目详情" hidden={level.list}>
-        {shown ? <ProjectPanel key={shownKey} cell={selectedCell} read={detail} onRetry={() => void loadDetail(shown)} navigate={navigate}
-          section={target.section} workflow={target.workflow} props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))}
-          onWrite={onWrite} /> : cells.length > 0 && <Empty>选择左侧的项目查看成员。</Empty>}
-      </section>
-    </div>}
-  </>;
+  const refresh = connected && <Button icon={<Icon name="refresh" />} disabled={list.loading} onClick={onRefresh}>刷新</Button>;
+  if (!detail.data) return <ObjectPage title={name ?? '项目'} actions={refresh}>
+    {!connected ? <Empty>未连接主机。</Empty>
+      : !known ? <ReadState loading={list.loading} error={list.error?.message} detail={list.error?.detail} what="项目" />
+      : <ReadState loading={!detail.error} error={detail.error?.message} detail={detail.error?.detail} what="项目成员" onRetry={() => void load()} />}
+  </ObjectPage>;
+  return <ProjectPanel cell={list.data?.cells.find(cell => cell.profile === profile)} data={detail.data} read={detail} refresh={refresh}
+    onWrite={onWrite} navigate={navigate} target={target} props={props} />;
 }
 
-/** One AIHub's project creation in the AIHub's own page: its read issue, 「新建项目」 and why it cannot create. */
-export function HubProjects({ cell, navigate, onCreate }: {
-  cell: ProjectsHub; navigate?: Navigate; onCreate: (draft: { name: string; description: string }) => Promise<void>;
+/** An AIHub's 项目 tab: its projects, each going to its page, and 「新建项目」. */
+export function HubProjects({ projects, profile, connected, navigate, onSelect }: {
+  projects: ProjectList; profile: string; connected: boolean; navigate: Navigate; onSelect: (name: string) => void;
 }) {
-  return <section className="pf-projects-group pf-projects-hub" aria-label={cellName(cell)}>
-    <SettingsSection title={<span className="pf-projects-group-head">
-      <span className="pf-settings-grow">{cellName(cell)}
-        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
-      {cell.me?.admin && <span className="pf-settings-badge" data-tone="blue">管理员</span>}
-    </span>}>
-      <SettingBlock><ProjectCreate cell={cell} navigate={navigate} onCreate={onCreate} /></SettingBlock>
-    </SettingsSection>
-  </section>;
+  const { list, loadList } = projects;
+  if (!connected) return <Empty>未连接主机。</Empty>;
+  if (!list.data) return <ReadState loading={list.loading} error={list.error?.message} detail={list.error?.detail} what="项目" />;
+  const cell = list.data.cells.find(item => item.profile === profile);
+  if (!cell) return <Empty>{list.data.unavailable ?? '此 AIHub 暂无项目信息。'}</Empty>;
+  async function create({ name, description }: { name: string; description: string }) {
+    await writeProject({ action: 'create', profile, name, ...(description ? { description } : {}) });
+    await loadList(true);
+    onSelect(name);
+  }
+  return <SettingsCard>
+    {cell.issue && <SettingBlock><Issue issue={cell.issue} profile={profile} navigate={navigate} /></SettingBlock>}
+    {Boolean(cell.projects?.length) && <ScrollList tall>
+      {cell.projects?.map(row => <SettingRow key={row.name} controlId={`open-${row.name}`} label={row.name}>
+        <span className="pf-set-value">{row.status === 'deactivated' && '已停用 · '}{projectMeta(row, cell)}</span>
+        <Button id={`open-${row.name}`} size="small" aria-label={`打开 ${row.name}`} onClick={() => onSelect(row.name)}>打开</Button>
+      </SettingRow>)}
+    </ScrollList>}
+    {cell.projects?.length === 0 && <SettingBlock><Empty>{cell.builtin ? '还没有项目' : '暂无项目'}</Empty></SettingBlock>}
+    <SettingBlock><ProjectCreate cell={cell} onCreate={create} /></SettingBlock>
+  </SettingsCard>;
 }
 
-function ProjectCreate({ cell, navigate, onCreate }: {
-  cell: ProjectsHub; navigate?: Navigate; onCreate: (draft: { name: string; description: string }) => Promise<void>;
+function ProjectCreate({ cell, onCreate }: {
+  cell: ProjectsHub; onCreate: (draft: { name: string; description: string }) => Promise<void>;
 }) {
   const block = cell.createBlock && cell.createBlock !== cell.issue?.error ? cell.createBlock : undefined;
   const stopped = cell.builtin && cell.issue?.reason === 'stopped';
   return <>
-    {cell.issue && <Issue issue={cell.issue} profile={cell.profile} navigate={navigate} />}
     {!stopped && <InlineAdd label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} hint="Enter 新建 · Esc 取消" onSave={onCreate}>
       <GroupField name="name" label="项目名" mono maxLength={40} placeholder="例如 my-project"
@@ -245,45 +177,11 @@ function ProjectCreate({ cell, navigate, onCreate }: {
   </>;
 }
 
-function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
-  cell: ProjectsHub; selected?: Selection; onSelect: (name: string) => void;
-  onCreate: (draft: { name: string; description: string }) => Promise<void>;
-  navigate?: Navigate;
+function ProjectPanel({ cell, data, read, refresh, onWrite, navigate, target, props }: {
+  cell?: ProjectsHub; data: ProjectDetail; read: Read<ProjectDetail>; refresh: ReactNode; onWrite: (input: ProjectWrite) => Promise<void>;
+  navigate: Navigate; target: SettingsTarget; props: SettingsViewProps;
 }) {
-  const projects = cell.projects ?? [];
-  return <section className="pf-projects-group" aria-label={cellName(cell)}>
-    <h3 className="pf-projects-group-head">
-      <span className="pf-settings-grow">{cellName(cell)}
-        <small>{cell.me ? `以 ${cell.me.displayName} 身份` : cell.builtin ? '仅主机内部' : cell.server ?? ''}</small></span>
-      {cell.me?.admin && <span className="pf-settings-badge" data-tone="blue">管理员</span>}
-    </h3>
-    {projects.map(row => <button type="button" key={row.name} className="pf-settings-list-row" data-status={row.status}
-      aria-pressed={selected?.profile === cell.profile && selected.name === row.name} onClick={() => onSelect(row.name)}>
-      <span className="pf-settings-grow">{row.name}{row.status === 'deactivated' && '（已停用）'}
-        <small>{projectMeta(row, cell)}</small></span>
-    </button>)}
-    {cell.projects && projects.length === 0 && <Empty>{cell.builtin ? '还没有项目' : '暂无项目'}</Empty>}
-    {cell.builtin && cell.projects && projects.length === 0 && cell.canCreate && <p className="pf-settings-muted pf-projects-builtin-hint">
-      也可以在「工作空间」里一键「新建项目并绑定」。</p>}
-    <ProjectCreate cell={cell} navigate={navigate} onCreate={onCreate} />
-  </section>;
-}
-
-function ProjectPanel({ cell, read, onRetry, onWrite, navigate, section, workflow, props, onOpenConnections }: {
-  cell?: ProjectsHub; read: Read<ProjectDetail>; onRetry: () => void; onWrite: (input: ProjectWrite) => Promise<void>; navigate?: Navigate;
-  section?: string; workflow?: string; props: SettingsViewProps; onOpenConnections?: () => void;
-}) {
-  const data = read.data;
-  if (!data) return <ReadState loading={!read.error} error={read.error?.message} detail={read.error?.detail} what="项目成员" onRetry={onRetry} />;
-  return <ProjectPanelBody cell={cell} data={data} read={read} onRetry={onRetry} onWrite={onWrite} navigate={navigate}
-    section={section} workflow={workflow} props={props} onOpenConnections={onOpenConnections} />;
-}
-
-function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, section, workflow, props, onOpenConnections }: {
-  cell?: ProjectsHub; data: ProjectDetail; read: Read<ProjectDetail>; onRetry: () => void; onWrite: (input: ProjectWrite) => Promise<void>;
-  navigate?: Navigate; section?: string; workflow?: string; props: SettingsViewProps; onOpenConnections?: () => void;
-}) {
-  const [tab, setTab] = usePageTab(projectTabs, section);
+  const [tab, setTab] = usePageTab('project', projectTabs, target);
   const settingsState = useProjectSettings(data.profile, data.project.name);
   const { project, members, issue } = data;
   const maintainers = members.filter(member => member.role === 'maintainer').length;
@@ -291,19 +189,18 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
   const hub = cellName(cell ?? { profile: data.profile });
   const canManage = project.canManage && !issue;
   const maxRunning = project.maxRunning;
-  return <PageBody className="pf-project-page">
-    <PageHead object title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
-      description={project.description} />
-    <SettingsCard>
-      <SettingRow label="AIHub"><span className="pf-set-value">{hub}</span></SettingRow>
-      <SettingRow label="我的角色"><span>{role}</span></SettingRow>
-    </SettingsCard>
+  const settingsOf = (shown: Parameters<typeof ProjectSettingsTab>[0]['tab']) => <ProjectSettingsTab tab={shown} state={settingsState}
+    canManage={canManage} catalogs={props.harnessCatalogs} workspaces={props.workspaces} workspacesRead={props.workspacesRead}
+    profile={data.profile} project={project.name} initialWorkflow={target.workflow}
+    renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
+    hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={() => navigate('models', { section: 'auth' })} />;
+  return <ObjectPage className="pf-project-page" title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
+    actions={refresh} tabs={projectTabs} tab={tab} onTab={setTab}>
     {!project.canManage && !issue && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
     {issue && <Issue issue={issue} profile={data.profile} navigate={navigate} />}
     {read.error && <ErrorDetail className="pf-settings-error" detail={read.error.detail}>{read.error.message}</ErrorDetail>}
     {settingsState.record?.problems && <SettingsProblem problems={settingsState.record.problems} state={settingsState} canManage={canManage} />}
-    <PageTabs className="pf-projects-tabs" label={`${project.name} 设置`} tabs={projectTabs} value={tab} onChange={setTab} />
-    <div role="tabpanel" hidden={tab !== 'overview'}>
+    <TabPanel id="overview">
       <SettingsSection title="运行" id="overview">
         <SettingRow label="最大并发" help="同时运行的工单上限（1–1000）。">
           <InlineField label="最大并发" layout="bare" value={maxRunning === undefined ? '' : String(maxRunning)} inputMode="numeric"
@@ -316,17 +213,24 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
             } : undefined}
             validate={value => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= 1000 ? undefined : '最大并发须为 1–1000 的整数。'} />
         </SettingRow>
+        <SettingRow label="AIHub"><span className="pf-set-value">{hub}</span></SettingRow>
+        <SettingRow label="我的角色"><span>{role}</span></SettingRow>
+        {project.description && <SettingRow label="描述"><span className="pf-set-value">{project.description}</span></SettingRow>}
       </SettingsSection>
+      <RepoSection data={data} role={role} onWrite={onWrite} />
+      {settingsOf('overview')}
+    </TabPanel>
+    <TabPanel id="members">
       <SettingsSection title={`成员（${members.length}）`} help="成员变动最多两分钟后同步到团队消息的联系人。">
         <SettingBlock>
           {!project.canManage && !issue && <p className="pf-set-value pf-project-note" role="note">
             {project.myRole ? `你是「${role}」成员，只能查看成员。` : '你不能管理此项目的成员。'}</p>}
-          <ul className="pf-projects-members" aria-label="成员列表">
+          <ScrollList><ul className="pf-projects-members" aria-label="成员列表">
             {members.map(member => <MemberRow key={member.id} member={member} canManage={project.canManage}
               last={member.role === 'maintainer' && maintainers === 1}
               onRole={next => onWrite({ action: 'member-role', profile: data.profile, project: project.name, user: member.id, role: next })}
               onRemove={() => onWrite({ action: 'member-remove', profile: data.profile, project: project.name, user: member.id })} />)}
-          </ul>
+          </ul></ScrollList>
           {members.length === 0 && <Empty>暂无成员</Empty>}
           {project.canManage && <InlineAdd label="添加成员" groupLabel={`添加成员到 ${project.name}`} hint="Enter 添加 · Esc 取消"
             values={{ query: '', user: '', role: 'writer' }}
@@ -338,16 +242,10 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
           </InlineAdd>}
         </SettingBlock>
       </SettingsSection>
-      <RepoSection data={data} role={role} onWrite={onWrite} />
-    </div>
-    {tab !== 'overview' && <div role="tabpanel">
-      <ProjectSettingsTab tab={tab} state={settingsState} canManage={project.canManage && !issue} catalogs={props.harnessCatalogs}
-        workspaces={props.workspaces} workspacesRead={props.workspacesRead} profile={data.profile} project={project.name}
-        initialWorkflow={workflow}
-        renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
-        hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={onOpenConnections} />
-    </div>}
-  </PageBody>;
+    </TabPanel>
+    <TabPanel id="workflows">{tab === 'workflows' && settingsOf('workflows')}</TabPanel>
+    <TabPanel id="memory">{tab === 'memory' && settingsOf('memory')}</TabPanel>
+  </ObjectPage>;
 }
 
 /**

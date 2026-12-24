@@ -13,12 +13,11 @@ import { readProjectSettings, writeProjectSettings } from './projects-client.ts'
 import type { ProjectSettingsRecord } from './projects-client.ts';
 
 export const projectTabs = [
-  { id: 'overview', label: '概况', sections: ['overview'] },
+  { id: 'overview', label: '概况', sections: ['overview', 'butler'] },
   { id: 'workflows', label: '工作流', sections: ['workflows', 'models'] },
-  { id: 'butler', label: '管家', sections: ['butler'] },
   { id: 'memory', label: '记忆', sections: ['memory'] },
+  { id: 'members', label: '成员', sections: ['members'] },
 ] as const satisfies readonly PageTab<string>[];
-export type ProjectTab = typeof projectTabs[number]['id'];
 
 export const PROJECT_READONLY_NOTE = '只读：需要维护者（maintainer）权限才能修改项目设置。';
 
@@ -445,35 +444,45 @@ function RuleEditor({ index, rule, canManage, saving, onSave, onRemove }: {
   </section>;
 }
 
-function ButlerTab({ state, canManage, catalogs, hostModels, profile, project, renderHandbook, onOpenConnections }: {
+/** The ticket butler: the models it runs on and its handbooks. */
+function TicketButler({ state, canManage, catalogs, hostModels, profile, project, renderHandbook, onOpenConnections }: {
   profile: string; project: string; renderHandbook?: SettingsViewProps['renderHandbook'];
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
   hostModels?: readonly string[]; onOpenConnections?: () => void;
 }) {
   const settings = state.record?.settings ?? {};
   const butler = settings.butler ?? {};
-  const rules = butler.file ?? [];
-  const ticketChain = butler.ticket?.models;
-  const save = (patch: Partial<NonNullable<ProjectSettings['butler']>>) => {
-    const next = withoutEmpty({ ...butler, ...patch });
-    return state.save({ ...settings, butler: next });
-  };
   const hostSource: FollowSource = { label: '主机默认链', ...(hostModels !== undefined ? { models: hostModels } : {}) };
   const [handbook, setHandbook] = useState(false);
-  return <PageBody>
+  return <>
+    <SettingsSection title="票管家" id="butler">
+      <FollowChain label="模型" own={butler.ticket?.models} source={hostSource} catalogs={catalogs} editable={canManage} pending={state.saving}
+        emptyNote="不会回退到主机默认链，票管家会直接使用 Pi 默认模型。"
+        addLabel="添加票管家模型" removeTitle="从票管家模型链删除模型？"
+        onWrite={next => saveButler(state, { ticket: next ? { models: [...next] } : undefined })} onOpenConnections={onOpenConnections} />
+      {renderHandbook && <SettingRow label="手册" help="票管家每次启动时读的三份手册：项目手册、通用手册、票管家手册。">
+        <Button size="small" onClick={() => setHandbook(true)}>手册</Button></SettingRow>}
+    </SettingsSection>
+    {handbook && renderHandbook?.({ cell: profile, project, onClose: () => setHandbook(false) })}
+  </>;
+}
+
+const saveButler = (state: ProjectSettingsState, patch: Partial<NonNullable<ProjectSettings['butler']>>) => {
+  const settings = state.record?.settings ?? {};
+  return state.save({ ...settings, butler: withoutEmpty({ ...settings.butler, ...patch }) });
+};
+
+/** What the host does for the project by itself: starting ready tickets, filing tickets by rule. */
+function AutomationSections({ state, canManage }: { state: ProjectSettingsState; canManage: boolean }) {
+  const butler = state.record?.settings.butler ?? {};
+  const rules = butler.file ?? [];
+  const save = (patch: Parameters<typeof saveButler>[1]) => saveButler(state, patch);
+  return <>
     <SettingsSection title="自动开跑">
       <SettingRow label="就绪工单自动开跑" help="有就绪工单时，主机自动启动它们。">
         <InlineSwitch label="就绪工单自动开跑" layout="bare" checked={Boolean(butler.auto_run)} disabled={!canManage}
           onChange={canManage ? (async checked => { await save({ auto_run: checked || undefined }); }) : undefined} />
       </SettingRow>
-    </SettingsSection>
-    <SettingsSection title="票管家">
-      <FollowChain label="模型" own={ticketChain} source={hostSource} catalogs={catalogs} editable={canManage} pending={state.saving}
-        emptyNote="不会回退到主机默认链，票管家会直接使用 Pi 默认模型。"
-        addLabel="添加票管家模型" removeTitle="从票管家模型链删除模型？"
-        onWrite={next => save({ ticket: next ? { models: [...next] } : undefined })} onOpenConnections={onOpenConnections} />
-      {renderHandbook && <SettingRow label="手册" help="票管家每次启动时读的三份手册：项目手册、通用手册、票管家手册。">
-        <Button size="small" onClick={() => setHandbook(true)}>手册</Button></SettingRow>}
     </SettingsSection>
     <SettingsSection title="建票规则" help="主机按这些规则定时建工单。Enter 保存一条规则。">
       {rules.map((rule, index) => <SettingBlock key={index}>
@@ -488,8 +497,7 @@ function ButlerTab({ state, canManage, catalogs, hostModels, profile, project, r
         <RuleFields />
       </InlineAdd></SettingBlock>}
     </SettingsSection>
-    {handbook && renderHandbook?.({ cell: profile, project, onClose: () => setHandbook(false) })}
-  </PageBody>;
+  </>;
 }
 
 function MemoryList({ label, values, canManage, onSave }: {
@@ -517,11 +525,11 @@ function MemoryTab({ state, canManage }: { state: ProjectSettingsState; canManag
   </PageBody>;
 }
 
-/** The four project settings tabs, sharing one read of the project's AIHub settings. */
+/** What a project's 概况, 工作流 and 记忆 tabs show of its settings, sharing one read of the project's AIHub settings. */
 export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces, workspacesRead, profile, project, hostModels,
   initialWorkflow, renderHandbook, renderLaneGraph, stepUsesSession, onOpenConnections }: {
   renderHandbook?: SettingsViewProps['renderHandbook'];
-  tab: Exclude<ProjectTab, 'overview'>;
+  tab: 'overview' | 'workflows' | 'memory';
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
   workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
   profile: string; project: string; hostModels?: readonly string[];
@@ -533,10 +541,12 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces
   if (state.record?.problems) return <Empty>先修好上面写的问题，才能看和改这一页。</Empty>;
   return <div className="pf-project-settings-tab" data-tab={tab}>
     {state.error && state.record && <ErrorDetail className="pf-settings-error" detail={state.detail}>{state.error}</ErrorDetail>}
-    {tab === 'workflows' && <WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels}
+    {tab === 'workflows' && <><WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels}
       workspaces={workspaces} workspacesRead={workspacesRead} profile={profile} project={project} initialWorkflow={initialWorkflow}
-      renderLaneGraph={renderLaneGraph} stepUsesSession={stepUsesSession} onOpenConnections={onOpenConnections} />}
-    {tab === 'butler' && <ButlerTab profile={profile} project={project} renderHandbook={renderHandbook} state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
+      renderLaneGraph={renderLaneGraph} stepUsesSession={stepUsesSession} onOpenConnections={onOpenConnections} />
+      <AutomationSections state={state} canManage={canManage} /></>}
+    {tab === 'overview' && <TicketButler profile={profile} project={project} renderHandbook={renderHandbook} state={state} canManage={canManage}
+      catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
     {tab === 'memory' && <MemoryTab state={state} canManage={canManage} />}
   </div>;
 }

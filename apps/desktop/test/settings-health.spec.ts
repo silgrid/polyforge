@@ -1,7 +1,7 @@
 // carries: packages/ui/src/host/settings/SettingsHealth.tsx, packages/ui/src/host/settings/health-view.ts, packages/ui/src/host/settings/health-client.ts, apps/desktop/src/renderer/settings/nav.tsx (its injections), packages/ui/src/host/settings/settings-health.css
 import { expect, test } from '@playwright/test';
 import type { Page, Route } from '@playwright/test';
-import { expectSettingsPage, goToSettings } from './settings-nav.ts';
+import { expectSettingsPage, goToSettings, settingsPage } from './settings-nav.ts';
 
 // 设置 › 主机 › 健康检查 against a scripted GET/POST /api/host/health (the route's shape, station/src/
 // host-health.ts): 开始检查 runs the check; the rows come in 2 blocks, 主机 and 工作空间, a block with something to do
@@ -35,7 +35,7 @@ const done = (id: string, over: Json = {}): Json => ({ run: { id, state: 'done',
 const running = (id: string, over: Json = {}): Json => ({ run: { id, state: 'running', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 10, ...over } });
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const healthPage = (page: Page) => settings(page).getByRole('region', { name: '健康检查', exact: true });
+const healthPage = settingsPage;
 const group = (page: Page, title: string) => healthPage(page).getByRole('group', { name: title, exact: true });
 /** A block (主机, 工作空间), a row (its title) and a row's part (a tool) are each a group named by its title. */
 const row = group;

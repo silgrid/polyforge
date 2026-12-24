@@ -13,7 +13,7 @@ import type { TerminalThemeChoice } from '@polyforge/ui/kit/state';
 import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
 import type { Theme } from '@polyforge/ui/kit/theme';
 import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from '@polyforge/ui/kit/components';
-import { Button, choices, HelpTip, Icon, PageBody, PageHead, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
+import { Button, choices, HelpTip, Icon, ObjectPage, SettingBlock, SettingRow, SettingsSection, StatusBadge } from '@polyforge/ui/kit/components';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
 // opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
@@ -92,8 +92,7 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
   const { prefs, save, when, range } = usePreferences(props);
   const highDpi = useHighDpi();
   const phone = usePhone();
-  return <PageBody>
-    <PageHead title="外观" />
+  return <ObjectPage title="外观">
     <SettingsSection title="主题">
       <SettingBlock><ThemeOptions value={prefs?.theme} onChange={save && (theme => save({ theme }))} /></SettingBlock>
     </SettingsSection>
@@ -118,7 +117,7 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
           onChange={when('compact', (compact: boolean) => save!({ compact }))} />
       </SettingRow>
     </SettingsSection>
-  </PageBody>;
+  </ObjectPage>;
 }
 
 /** 入门's steps, in order: what each is, where it goes, and its button. */
@@ -155,8 +154,7 @@ export function PreferencesPage({ props, navigate, updateChannel }: {
   props: SettingsViewProps; navigate: Navigate; updateChannel?: ReactNode;
 }) {
   const { prefs, save, when } = usePreferences(props);
-  return <PageBody>
-    <PageHead title="使用偏好" />
+  return <ObjectPage title="使用偏好">
     <SettingsSection title="对话">
       {/* The desktop's: a phone always breaks the line on Enter and sends with the button (owner 2026-12-05). */}
       <SegmentedRow label="发送快捷键" help="手机上回车总是换行，用发送按钮发送。" value={prefs?.chatSendKey} options={shortcuts}
@@ -171,7 +169,7 @@ export function PreferencesPage({ props, navigate, updateChannel }: {
     </SettingsSection>}
     {updateChannel}
     <Onboarding props={props} navigate={navigate} />
-  </PageBody>;
+  </ObjectPage>;
 }
 
 const cursorStyles = choices([['block', '方块'], ['bar', '竖线'], ['underline', '下划线']]);
@@ -218,8 +216,7 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
   const write = save && prefs?.terminalScrollback !== undefined ? save : undefined;
   const page = useResolvedTheme(prefs?.theme ?? 'system');
   const themeId = useId();
-  return <PageBody>
-    <PageHead title="终端" />
+  return <ObjectPage title="终端">
     <SettingsSection title="终端面板">
       <SettingRow label="历史行数" help={`每个终端保留 ${scrollbackRange.min}–${scrollbackRange.max} 行`}>
         <InlineField label="历史行数" layout="bare" value={String(prefs?.terminalScrollback ?? '')} inputMode="numeric" validate={scrollbackProblem}
@@ -249,5 +246,5 @@ export function TerminalPage({ props }: { props: SettingsViewProps }) {
         <TerminalThemeOptions id={themeId} value={prefs?.terminalTheme} page={page} onChange={write && (terminalTheme => write({ terminalTheme }))} />
       </SettingBlock>
     </SettingsSection>
-  </PageBody>;
+  </ObjectPage>;
 }

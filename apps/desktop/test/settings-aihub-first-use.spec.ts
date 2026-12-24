@@ -1,7 +1,7 @@
 // carries: packages/ui/src/workspace/aihub-intro.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/hub/SettingsProjects.tsx, apps/desktop/test/fixture.mjs
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { aihubRows, expectSettingsPage, goToSettings } from './settings-nav.ts';
+import { aihubRows, goToSettings, pickSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
 // The built-in AIHub's first use: a host whose hub runs with its identity and has no project binds a workspace to it
 // through 「新建项目〈目录名〉并绑定」 (no project is made by itself). A host whose default Cell is pf's placeholder has
@@ -11,10 +11,10 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exac
 /** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
 const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
 const intro = (page: Page) => settings(page).getByRole('region', { name: '内置 AIHub 已就绪', exact: true });
-const workspaceDetail = (page: Page) => settings(page).getByRole('region', { name: '工作空间详情', exact: true });
+const workspaceDetail = (page: Page) => settingsPage(page);
 const builtinBinding = (page: Page) => workspaceDetail(page).getByRole('region', { name: '内置 AIHub', exact: true });
 /** The workspace's 项目绑定 tab (dev.31 SETLAYOUT): where its projects are bound. */
-const showBindings = (page: Page) => workspaceDetail(page).getByRole('tab', { name: '项目绑定', exact: true }).click();
+const showBindings = (page: Page) => workspaceDetail(page).getByRole('tab', { name: '项目', exact: true }).click();
 /** The built-in AIHub picked on AIHub's 项目 tab: its projects (dev.31: a tab of the AIHub page). */
 const builtinProjects = (page: Page) => settings(page).getByRole('region', { name: '内置 AIHub', exact: true });
 type Trace = { method: string; pathname: string; action?: string }[];
@@ -82,11 +82,10 @@ test('「新建项目〈目录名〉并绑定」 creates the project in the buil
   expect(await writes(page)).toEqual(['POST /api/settings/projects create', 'PUT /api/workspaces/binding']);
   await shoot(page, testInfo, 'bound');
   // The built-in AIHub's menu lists it; opening it shows me as its maintainer.
-  await goToSettings(page, '项目');
-  const project = settings(page).getByRole('group', { name: '内置 AIHub 的项目', exact: true }).getByRole('button', { name: /^my-notes/ });
-  await expect(project).toBeVisible();
-  await project.click();
-  await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByText('维护者').first()).toBeVisible();
+  await pickSettings(page, 'AIHub', '内置 AIHub');
+  await pickSettings(page, 'AIHub', 'my-notes');
+  await settingsTab(page, '成员').click();
+  await expect(settingsPage(page).getByRole('list', { name: '成员列表', exact: true }).locator('option:checked')).toHaveText('维护者');
 });
 
 test('a folder name that is no project name: 「新建项目并绑定」 asks for one, and checks it as the host does', async ({ page }) => {
