@@ -578,7 +578,7 @@ test('a saved row\'s 检查 starts the host and opens it once the services are r
     await expect(paused).toContainText('停在「启动主机」这一步。');
     await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
     await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
-    // The copied text keeps what the rows no longer list: process ids, start times, the pause and the operation.
+    // The copied text also holds what the rows leave out: process ids, start times, the pause and the operation.
     await paused.getByRole('button', { name: '复制诊断信息' }).click();
     await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toBe(['检查 box',
       '看管进程: 运行中 · pid 100 · 启动于 2026-12-16T10:00:00.000Z · 版本 0.3.0-rc.5', 'Station: 运行中 · pid 101 · 启动于 2026-12-16T10:00:01.000Z',
