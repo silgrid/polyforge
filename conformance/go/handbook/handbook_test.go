@@ -165,7 +165,7 @@ func TestButlerHandbookFormat(t *testing.T) {
 				"每次决定都用 decide", "引用相关证据号", "--per-owner", "按台账序号写工单评论", "断线自动补写", "不要再发一份",
 				"member.failed", "转正", "--resume",
 				"先写回票，再往下派", "重读最新正文", "「已定」一节的末尾追加一行", "UTC 时间", "消息号", "从最新正文重做",
-				"附言照旧带上这条决定", "步骤不能改")
+				"附言照旧带上这条决定", "步骤不能改", "决定改了目标或验收的")
 			mustMention(t, path, butlerSection(t, path, bodies, "每次醒来"), "每次醒来",
 				"LANE.md 全文", "按当前车道正文", "不重复之前的决定", "run.stuck", "先等等")
 			mustMention(t, path, butlerSection(t, path, bodies, "收尾"), "收尾",
