@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { errorText, parseCandidate } from '@polyforge/contract';
 import type { JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
 import { writeRefused } from '@polyforge/ui/kit/browser';
@@ -63,12 +63,11 @@ export type StepModels = {
 };
 
 /** Where a step's next-dispatch chain comes from, as pf names it (config compose), in the page's words. */
-export function sourceLabel(source: string | undefined): string {
-  if (!source) return '—';
-  if (source === 'step override') return '本票覆盖';
-  if (source === 'host.default_models') return '主机默认链';
-  if (source === 'step') return '项目配置';
-  if (/bundle|lane|workflow/.test(source)) return '车道默认';
+export function sourceLabel(source: string | undefined): string | undefined {
+  if (source === 'step override') return '这张票单独设的';
+  if (source === 'host.default_models') return '来自主机默认链';
+  if (source === 'step') return '来自项目配置';
+  if (source && /bundle|lane|workflow/.test(source)) return '来自车道默认';
   return source;
 }
 
@@ -76,34 +75,71 @@ function errorLine(error: unknown): string {
   return writeRefused(error) ? `主机拒绝了此设置：${error.message}` : errorText(error);
 }
 
+/** What can be read of a step but not changed on a phone's 工单 page. */
+const readOnlyReason = '手机上的工单页只能看，要改请到「运行态」里点开这一步';
+
 /**
- * One step's row: its candidate chain (the first, then each fallback), its skip switch and where the chain comes from.
+ * 「下一轮 <模型>」: a button that says what the step's next dispatch takes, and beside it the panel that changes it —
+ * the candidate chain (the first, then each fallback) and the skip switch, each with where it comes from.
  * A change is saved at once with `pf override` and takes effect from the step's next dispatch.
  */
-function StepRow({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
+function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, sessionStep }: {
   row: JobDispatchStep; posture: string; models?: StepModels;
   save: StepClient['save']; readOnly: boolean; onSaved: () => void; stepLabel: (name: string) => string; sessionStep: boolean;
 }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null), panel = useRef<HTMLDivElement>(null);
   const [state, setState] = useState<{ saving?: true; note?: string; error?: string }>({});
   // The switch shows the owner's choice at once; a refused write puts the host's value back.
   const [skip, setSkip] = useState<boolean>();
+  useEffect(() => {
+    if (!open) return;
+    panel.current?.focus({ preventScroll: true });
+    panel.current?.scrollIntoView({ block: 'nearest' });
+    // Ahead of the dialog or page the panel stands in: Esc closes the panel alone, and what is open inside it first.
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+      const layer = event.target instanceof Element && event.target.closest('dialog, [popover], [data-adding]');
+      if ((layer && panel.current?.contains(layer)) || panel.current?.querySelector('[data-dragging]')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpen(false);
+      button.current?.focus();
+    };
+    const outside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !box.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener('keydown', escape, true);
+    document.addEventListener('pointerdown', outside);
+    return () => {
+      document.removeEventListener('keydown', escape, true);
+      document.removeEventListener('pointerdown', outside);
+    };
+  }, [open]);
+
   const queued = posture === 'preparation';
   const canModels = !readOnly && !queued && row.canOverrideModels;
-  const canSkip = !readOnly && !queued && row.skippable && (!row.status || row.status === 'pending') && !state.saving;
+  const canSkip = !readOnly && !queued && row.skippable && (!row.status || row.status === 'pending');
 
-  async function writeSkip(change: Parameters<StepClient['save']>[1], done: string) {
+  async function writeSkip(next: boolean) {
+    setSkip(next);
     setState({ saving: true });
     try {
-      const result = await save(row.id, change);
-      setState({ note: !result.published && result.note ? result.note : done });
+      const result = await save(row.id, { action: next ? 'skip' : 'unskip' });
+      setState({ note: !result.published && result.note ? result.note : next ? '已设为跳过' : '已取消跳过' });
     } catch (error) {
       setState({ error: errorLine(error) });
       setSkip(undefined);
     }
     onSaved();
   }
+  // The whole chain, inherited or this ticket's own: a save replaces it, so a change keeps the fallbacks it does not touch.
+  const chain = useMemo(() => {
+    const own = (row.models ?? []).filter(value => parseCandidate(value));
+    return own.length ? own : (row.effective ?? []).filter(value => parseCandidate(value));
+  }, [row.models, row.effective]);
   async function saveModels(next: readonly string[]) {
-    const before = shown.flatMap(value => parseCandidate(value) ?? []);
+    const before = chain.flatMap(value => parseCandidate(value) ?? []);
     const parsed = next.flatMap(value => parseCandidate(value) ?? []);
     const changed = before.length === parsed.length
       ? parsed.flatMap((item, index) => JSON.stringify(item) === JSON.stringify(before[index]) ? [] : [index])
@@ -122,59 +158,45 @@ function StepRow({ row, posture, models, save, readOnly, onSaved, stepLabel, ses
       onSaved();
     }
   }
-  const why = row.skippable ? (queued ? '工单开始运行后才能调整' : '此步骤已开始，不能再跳过') : '此步骤不可跳过';
-  const running = row.status === 'in_progress';
-  const effective = row.effective ?? [];
-  const { shown, extras } = useMemo(() => {
-    const own = (row.models ?? []).filter(value => parseCandidate(value));
-    const list = own.length ? own : effective.slice(0, 1).filter(value => parseCandidate(value));
-    return { shown: list, extras: effective.slice(list.length) };
-  }, [row.models, row.effective]);
-  const display = (value: string) => candidateText(candidateName(value, models?.catalogs));
-  const nextText = effective[0] ? display(effective[0]) : shown[0] ? display(shown[0]) : '未设置';
+  const whySkip = !row.skippable ? '此步骤不可跳过' : queued ? '工单开始运行后才能调整' : '此步骤已开始，不能再跳过';
+  const whyFixed = readOnly ? readOnlyReason : queued && sessionStep ? '工单开始运行后才能调整' : undefined;
   const skipped = skip ?? row.skip === true;
-  const summary = skipped ? '已设为跳过'
-    : !sessionStep ? '不用模型'
-    : `${nextText} · ${sourceLabel(row.source)}${extras.length ? ` · 另有 ${extras.length} 个备用` : ''}`;
-  return <div className="run-step-settings" data-step={row.id} aria-current={running ? 'step' : undefined}>
-    <details className="run-step-next">
-      <summary>
-        <span className="run-step-setting-label">下次模型{running && <span className="run-step-live" aria-label="正在运行"> ●</span>}</span>
-        <span className="run-step-setting-value">{summary}</span>
-      </summary>
-      <div className="run-step-next-body">
-        {sessionStep && <div className="run-step-models pf-inline-scope">
-          <ChainField candidates={shown} catalogs={models?.catalogs} editable={canModels} pending={state.saving} atLeastOne
-            onSave={saveModels}
-            noConnectionsText={models?.loading ? '正在读取模型…' : models?.error ? '无法读取模型目录。' : undefined} />
-          {!row.canOverrideModels && row.modelOverrideReason && <small className="run-muted">{row.modelOverrideReason}</small>}
-          {extras.length > 0 && <p className="run-step-fallbacks run-muted" aria-label="备用模型">
-            备用：{extras.map(display).join('、')}
-          </p>}
-          {canModels && models && (models.loading || models.error)
-            && <button type="button" className="run-link" onClick={models.reload}>重读</button>}
-        </div>}
-        <div className="run-step-under">
-          <label className="run-step-skip">
-            <input type="checkbox" aria-label={`跳过 ${stepLabel(row.id)}`} checked={skipped} disabled={!canSkip}
-              title={canSkip ? '跳过后，此步骤不再派发' : why}
-              onChange={event => {
-                const checked = event.target.checked;
-                setSkip(checked);
-                void writeSkip({ action: checked ? 'skip' : 'unskip' }, checked ? '已设为跳过' : '已取消跳过');
-              }} />跳过这一步
-          </label>
-          {sessionStep && <span className="run-muted">改了从下一次派发起生效</span>}
-        </div>
-        {state.error
-          ? <small className="run-error" role="alert">{state.error}</small>
-          : <small className="run-muted" role="status">{state.saving ? '保存中…' : state.note ?? ''}</small>}
-      </div>
-    </details>
+  const first = chain[0] === undefined ? undefined : candidateName(chain[0], models?.catalogs);
+  const next = skipped ? '跳过' : !sessionStep ? '不用模型' : first ? candidateText({ ...first, connection: undefined }) : '未设置';
+  const backups = skipped || !sessionStep ? 0 : Math.max(0, chain.length - 1);
+  return <div ref={box} className="run-step-settings" data-step={row.id} aria-current={row.status === 'in_progress' ? 'step' : undefined}>
+    <button ref={button} type="button" className="step-next" aria-haspopup="dialog" aria-expanded={open}
+      title={!skipped && sessionStep && first ? candidateText(first) : undefined} onClick={() => setOpen(!open)}>
+      <em>下一轮</em> <span>{next}</span>{backups > 0 && <em> 备用 {backups}</em>}
+      <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+        aria-hidden="true"><polyline points="2.5 4.5 6 8 9.5 4.5" /></svg>
+    </button>
+    {open && <div ref={panel} className="step-next-panel" role="dialog" aria-label="下一轮怎么跑" tabIndex={-1}>
+      {sessionStep ? <div className="step-next-models pf-inline-scope">
+        <ChainField candidates={chain} catalogs={models?.catalogs} editable={canModels} pending={state.saving} atLeastOne
+          addLabel="添加备用模型" rowWords={index => index
+            ? { rank: '备用', note: '首选用不了时才用' } : { rank: '首选', note: sourceLabel(row.source) }}
+          empty={<p className="run-muted">还没有设置模型</p>} onSave={saveModels}
+          noConnectionsText={models?.loading ? '正在读取模型…' : models?.error ? '无法读取模型目录。' : undefined} />
+        {!row.canOverrideModels && row.modelOverrideReason && <small className="run-muted">{row.modelOverrideReason}</small>}
+        {canModels && models && (models.loading || models.error)
+          && <button type="button" className="run-link" onClick={models.reload}>重读</button>}
+      </div> : <p className="step-next-program run-muted">不用模型，由程序执行</p>}
+      <hr />
+      <label className="step-next-skip" title={canSkip ? '跳过后，此步骤不再派发' : whySkip}>
+        <span>跳过这一步<small>{canSkip || whyFixed ? '下一次轮到它时直接过' : whySkip}</small></span>
+        <input type="checkbox" role="switch" aria-label={`跳过 ${stepLabel(row.id)}`} checked={skipped} disabled={!canSkip || state.saving}
+          onChange={event => void writeSkip(event.target.checked)} />
+      </label>
+      {whyFixed && <p className="step-next-why run-muted">{whyFixed}</p>}
+      {state.error
+        ? <p className="run-error" role="alert">{state.error}</p>
+        : <p className="run-muted" role="status">{state.saving ? '保存中…' : state.note ?? ''}</p>}
+    </div>}
   </div>;
 }
 
-/** 「步骤设置」: the chosen step's next-dispatch models and skip switch, read and written with `pf override`. */
+/** 「步骤设置」: the chosen step's next dispatch, read and written with `pf override`, behind one button. */
 export function StepSettings({ client, models, read, step, readOnly, stepLabel, sessionStep = true }: {
   client: StepClient; models?: StepModels;
   read: StepSettingsRead;
@@ -183,21 +205,15 @@ export function StepSettings({ client, models, read, step, readOnly, stepLabel, 
   readOnly: boolean;
   /** A step's one label (ui/workitem's stepLabel), injected: ui-workspace cannot depend on ui-workitem. */
   stepLabel: (name: string) => string;
-  /** Tool steps have no model choices: the row reads 不用模型 and opens only the skip switch. */
+  /** Tool steps have no model choices: the button reads 不用模型 and the panel has only the skip switch. */
   sessionStep?: boolean;
 }) {
   const row = read.view?.steps.find(item => item.id === step);
   return <section className="run-step-settings-section" aria-label="步骤设置">
-    {read.error !== undefined
-      ? <div className="run-step-setting-row"><span className="run-step-setting-label">下次模型</span>
-        <span className="run-error" role="alert">无法读取步骤设置：{read.error}</span></div>
-      : read.loading
-        ? <div className="run-step-setting-row"><span className="run-step-setting-label">下次模型</span>
-          <span className="run-muted" role="status">正在读取步骤设置…</span></div>
-        : !row
-          ? <div className="run-step-setting-row"><span className="run-step-setting-label">下次模型</span>
-            <span className="run-muted" role="status">没有这一步的设置</span></div>
-          : <StepRow key={row.id} row={row} posture={read.view!.posture} models={models} save={client.save}
-            readOnly={readOnly} onSaved={read.reload} stepLabel={stepLabel} sessionStep={sessionStep} />}
+    {read.error !== undefined ? <span className="run-error" role="alert">无法读取步骤设置：{read.error}</span>
+      : read.loading ? <span className="run-muted" role="status">正在读取步骤设置…</span>
+      : !row ? <span className="run-muted" role="status">没有这一步的设置</span>
+      : <NextRound key={row.id} row={row} posture={read.view!.posture} models={models} save={client.save}
+        readOnly={readOnly} onSaved={read.reload} stepLabel={stepLabel} sessionStep={sessionStep} />}
   </section>;
 }

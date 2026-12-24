@@ -1,57 +1,60 @@
-/* 「步骤设置」: one step's next-dispatch models and skip switch inside the run detail's step card. */
-.run-step-settings-section { min-width: 0; }
-.run-step-settings { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.run-step-next { min-width: 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
-.run-step-next > summary,
-.run-step-setting-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-  min-height: 38px;
-  padding: 0 16px;
-  color: var(--text);
-  cursor: pointer;
-  list-style: none;
-}
-.run-step-setting-row { cursor: default; }
-.run-step-next > summary::-webkit-details-marker { display: none; }
-.run-step-next > summary:hover { background: var(--hover); }
-.run-step-next > summary::after {
-  content: '›';
-  flex: none;
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: calc(17px * var(--pf-ui-scale, 1));
-  line-height: 1;
-}
-.run-step-next[open] > summary::after { transform: rotate(90deg); }
-.run-step-setting-label {
-  flex: none;
-  min-width: 76px;
-  color: var(--muted);
-  font-size: calc(12.5px * var(--pf-ui-scale, 1));
-}
-.run-step-setting-value {
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.run-step-next-body {
-  display: grid;
-  gap: 8px;
-  padding: 2px 16px 14px 104px;
-}
-.run-step-skip { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
-.run-step-live { color: var(--blue); }
-.run-step-models { display: grid; gap: 6px; min-width: 0; }
-.run-step-models > small { color: var(--muted); }
-.run-step-fallbacks { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
-.run-step-under { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+/* 「步骤设置」: a button saying what the step's next dispatch takes, and beside it the panel that changes it. */
+.run-step-settings-section { min-width: 0; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }
+.step-next { display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; min-width: 0; max-width: 100%; min-height: 28px; padding: 2px 9px;
+  border: 1px solid var(--line); border-radius: 7px; background: none; color: var(--text); cursor: pointer; font: inherit; }
+.step-next:is(:hover, [aria-expanded='true']) { background: var(--hover); }
+.step-next > em { flex: none; color: var(--muted); font-style: normal; }
+.step-next > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.step-next > svg { flex: none; width: 10px; height: 10px; color: var(--muted); }
+
+.step-next-panel { position: absolute; z-index: 5; box-sizing: border-box; width: 400px; max-width: calc(100% - 24px); margin-top: 6px; padding: 6px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--surface); box-shadow: 0 6px 24px rgb(0 0 0 / .18);
+  font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.step-next-panel:focus { outline: none; }
+.step-next-panel > hr { margin: 6px 0; border: 0; border-top: 1px solid var(--line); }
+.step-next-panel p { margin: 0; padding: 0 10px; }
+.step-next-panel p:empty { display: none; }
+.step-next-panel p:is([role], .step-next-why) { padding-block: 4px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-next-panel .step-next-program { padding-block: 8px; }
+.step-next-models { display: grid; }
+.step-next-models > small { padding: 2px 10px 6px; }
+.step-next-models > .run-link { justify-self: start; margin: 0 10px 6px; }
+
+/* A candidate: its rank, the pickers over its connection and source, then its grip and 删除. */
+.step-next-models .pf-settings-candidates { padding: 0; list-style: none; }
+.step-next-models .pf-settings-candidates > li + li { border-top: 0; }
+.step-next-models .pf-settings-candidate { display: grid; grid-template: 'rank body grip drop' auto 'rank note grip drop' auto / 34px minmax(0, 1fr) auto auto;
+  align-items: center; gap: 0 4px; min-height: 0; padding: 6px 4px 6px 10px; border-radius: 7px; }
+.step-next-models .pf-settings-candidate:hover { background: var(--hover); }
+.step-next-models .pf-settings-candidate > small, .step-next-models .pf-settings-chain-model > small { grid-area: rank; align-self: start; padding-top: 5px;
+  color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-next-models .pf-settings-candidate > .session-picker-group { grid-area: body; margin-inline-start: -7px; }
+.step-next-models .pf-settings-candidate .session-chip { color: var(--text); font-size: inherit; }
+.step-next-models .pf-settings-candidate .session-chip[data-picker='model'] { max-width: 170px; }
+.step-next-models .pf-settings-candidate > .pf-settings-muted { grid-area: note; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-next-models .pf-settings-candidate > .pf-settings-handle { grid-area: grip; width: 24px; height: 28px; border-color: transparent; background: none; color: var(--muted); }
+.step-next-models .pf-settings-candidate > .desktop-button { grid-area: drop; padding-inline: 8px; color: var(--muted); font-weight: 400; }
+.step-next-models .pf-settings-candidate > .pf-settings-chain-model { display: grid; grid-column: 1 / -1; grid-template-columns: 34px minmax(0, 1fr); gap: 0 4px; }
+.step-next-models .pf-settings-chain-model > small { grid-row: 1; padding-top: 0; }
+.step-next-models .pf-settings-chain-model > .pf-settings-muted { grid-column: 2; margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-next-models .pf-inline-add { margin: 0; }
+.step-next-models .pf-inline-add-button { width: 100%; justify-content: flex-start; padding: 8px 10px; border: 0; border-radius: 7px; color: var(--blue); }
+.step-next-models .pf-inline-group[data-adding] { padding: 8px 10px; }
+
+.step-next-skip { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 7px; }
+.step-next-skip:hover { background: var(--hover); }
+.step-next-skip > span { flex: 1; min-width: 0; }
+.step-next-skip small { display: block; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.step-next-skip > input { appearance: none; flex: none; box-sizing: border-box; width: 34px; height: 20px; margin: 0; padding: 2px; border-radius: 99px;
+  background: var(--muted); cursor: pointer; }
+.step-next-skip > input::before { content: ''; display: block; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .15s; }
+.step-next-skip > input:checked { background: var(--blue); }
+.step-next-skip > input:checked::before { transform: translateX(14px); }
+.step-next-skip > input:disabled { opacity: .5; cursor: default; }
+@media (prefers-reduced-motion: reduce) { .step-next-skip > input::before { transition: none; } }
+@media (forced-colors: active) { .step-next-skip > input { appearance: auto; width: 20px; } .step-next-skip > input::before { content: none; } }
 @media (max-width: 700px) {
-  .run-step-next > summary, .run-step-setting-row { min-height: 44px; padding-inline: 12px; }
-  .run-step-next-body { padding: 2px 12px 12px; }
-  .run-step-setting-label { min-width: 64px; }
+  .step-next, .step-next-models :is(button, .pf-inline-input), .step-next-skip { min-height: 44px; }
+  .step-next-models .pf-settings-candidate > .pf-settings-handle { width: 32px; height: 44px; }
+  .step-next-models :is(select, input) { font-size: calc(16px * var(--pf-ui-scale, 1)); }
 }

@@ -10,7 +10,7 @@ import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
 import { nextRound, type RunStepView } from './run-steps.ts';
 import { cardRef, cardTitle, moveInRow } from './RunCards.tsx';
-import { useRunSteps, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
+import { runEnded, useRunSteps, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
 import { StepFlyout } from './StepFlyout.tsx';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
@@ -47,7 +47,7 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
     const box = strip.current!, now = view.defaultStep && stepCell(box.parentElement, view.defaultStep);
     if (now) box.scrollLeft = now.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const open = view.steps.find(step => step.id === shown);
+  const open = view.steps.find(step => step.id === shown), openRun = snapshot.header.steps.find(step => step.id === shown)?.run;
   return <>
     <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
       const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
@@ -63,8 +63,9 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
         <small data-back={back && !waiting || undefined}>{note}</small>
       </button>;
     })}</div>
-    {open && <StepFlyout step={open} run={snapshot.header.steps.find(step => step.id === open.id)!.run} ledger={snapshot.ledger}
-      waiting={open.id === waitingId} labels={labels} catalogs={catalogs} settings={settings?.render(open.id, true)} renderStep={renderStep}
+    {open && <StepFlyout step={open} run={openRun!} ledger={snapshot.ledger}
+      waiting={open.id === waitingId} labels={labels} catalogs={catalogs} renderStep={renderStep}
+      settings={runEnded(snapshot.run) ? undefined : settings?.render(open.id, openRun === 'session')}
       anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </>;
 }

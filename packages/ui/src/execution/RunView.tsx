@@ -14,6 +14,8 @@ import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
 
 export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader };
+/** Its next round never comes: nothing of a step can be set any more. */
+export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' || status === 'fail';
 export type RunSettings = {
   skipped: readonly string[];
   render: (step: string | undefined, sessionStep?: boolean) => ReactNode;
@@ -229,7 +231,7 @@ function StepCard({ step, sessionStep, labels, catalogs, place, renderStep, sett
     {step.decisions.length > 0 && <DecisionFold label="这步的决定" listLabel="决定台账"
       decisions={[...step.decisions].reverse()} defaultOpen
       summaryRight={step.reworks > 0 ? `退回 ${step.reworks} 次` : `${step.decisions.length} 条`} />}
-    {settings}
+    {settings && <div className="run-step-set">{settings}</div>}
     {step.sessions.length > 1 && <details className="run-step-more run-step-past">
       <summary><span>历次会话</span><span>{step.sessions.length} 次</span></summary>
       <div className="run-step-more-body run-step-past-list">
@@ -366,7 +368,7 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
     <section className="run-section run-step-detail" aria-label="选中步骤">
       <h4 className="run-sr-only">选中步骤{selected ? ` · ${labels.stepLabel(selected.id)}` : ''}</h4>
       {selected ? <StepCard key={selected.id} step={selected} sessionStep={sessionStep} labels={labels} catalogs={catalogs}
-        place={placePopover} renderStep={renderStep} settings={settings?.render(selected.id, sessionStep)} />
+        place={placePopover} renderStep={renderStep} settings={runEnded(snapshot.run) ? undefined : settings?.render(selected.id, sessionStep)} />
         : <p className="run-muted" role="status">没有可显示的步骤</p>}
       {view.whole.length > 0 && <DecisionFold label="整票决定" listLabel="整票决定"
         decisions={[...view.whole].reverse()} summaryRight={`${view.whole.length} 项`} defaultOpen />}

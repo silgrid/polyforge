@@ -201,7 +201,7 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   const steps = detail.getByRole('tablist', { name: '步骤', exact: true });
   await steps.getByRole('tab', { name: /^验证/ }).click();
   const settings = detail.getByRole('region', { name: '步骤设置', exact: true });
-  await settings.locator('summary', { hasText: '下次模型' }).click();
+  await settings.getByRole('button', { name: /^下一轮/ }).click();
   await expect(settings.getByRole('table')).toHaveCount(0);
   await expect(settings.locator('[data-step]')).toHaveCount(1);
   const verification = settings.locator('[data-step="verification"]');
@@ -214,18 +214,18 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   await steps.getByRole('tab', { name: /^构建/ }).click();
   await steps.getByRole('tab', { name: /^审查/ }).click();
   await steps.getByRole('tab', { name: /^验证/ }).click();
-  await settings.locator('summary', { hasText: '下次模型' }).click();
+  await settings.getByRole('button', { name: /^下一轮/ }).click();
   await expect(verification.getByRole('button', { name: '选择 Harness', exact: true })).toHaveText('Pi');
   await verification.getByRole('button', { name: '选择模型', exact: true }).click();
   await expect(page.locator('.session-option-menu')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('.session-option-menu')).toHaveCount(0);
   await expect(detail).toBeVisible();
-  await verification.getByRole('button', { name: '添加模型', exact: true }).click();
-  await expect(page.getByRole('group', { name: '添加模型', exact: true })).toBeVisible();
+  await verification.getByRole('button', { name: '添加备用模型', exact: true }).click();
+  await expect(page.getByRole('group', { name: '添加备用模型', exact: true })).toBeVisible();
   if (process.env.RUN_VIEW_SHOTS) await page.screenshot({ path: `${process.env.RUN_VIEW_SHOTS}/desktop-run-view-menu.png` });
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('group', { name: '添加模型', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: '添加备用模型', exact: true })).toHaveCount(0);
   await expect(detail).toBeVisible();
 
   await verification.getByRole('button', { name: '选择 Harness', exact: true }).click();
@@ -235,11 +235,11 @@ test('单步设置: 只显示选中步骤，四条 override 写入与原格式�
   await expect(verification.getByRole('status')).toHaveText('已保存，下一次派发起生效');
   await verification.getByRole('button', { name: '选择 Effort', exact: true }).click();
   await page.getByRole('option', { name: '高', exact: true }).click();
-  await verification.getByRole('button', { name: '添加模型', exact: true }).click();
-  await page.getByRole('group', { name: '添加模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
+  await verification.getByRole('button', { name: '添加备用模型', exact: true }).click();
+  await page.getByRole('group', { name: '添加备用模型', exact: true }).getByRole('checkbox', { name: /^GLM 5\.3/ }).check();
   await page.keyboard.press('Enter');
-  await expect(verification).toContainText('回退 1');
-  await verification.getByRole('checkbox', { name: '跳过 验证' }).check();
+  await expect(verification).toContainText('备用');
+  await verification.getByRole('switch', { name: '跳过 验证' }).check();
   const saved = (await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[])
     .filter(write => write.wi === 'wi_run473');
   expect(saved.map(({ step, action, models }) => ({ step, action, models }))).toEqual([
@@ -606,8 +606,8 @@ test('步骤设置随正在运行或当前步骤变化重读', async ({ page }) 
   const row = detail.locator('[data-step="verification"]');
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute('aria-current', 'step');
-  await row.locator('summary', { hasText: '下次模型' }).click();
-  await expect(row.getByRole('checkbox')).toBeDisabled({ timeout: 4000 });
+  await row.getByRole('button', { name: /^下一轮/ }).click();
+  await expect(row.getByRole('switch')).toBeDisabled({ timeout: 4000 });
   expect(overrideReads).toBeLessThanOrEqual(2);
 });
 
@@ -739,7 +739,7 @@ test('步骤卡片: 已中断加用时与超时、跳过、未设上限、模型
   await expect(steps.getByRole('tab', { name: /^发布/ })).toHaveAttribute('data-state', 'skipped');
   await expect(selected).toContainText('已跳过');
   await expect(selected.locator('.run-step-progress')).toHaveCount(0);
-  await expect(selected.locator('summary', { hasText: '下次模型' })).toContainText('已设为跳过');
+  await expect(selected.getByRole('button', { name: /^下一轮/ })).toContainText('跳过');
   // Done session step: the actual model appears only once, in the card.
   await steps.getByRole('tab', { name: /^审查/ }).click();
   await expect(selected).toContainText('GLM 5.3');
@@ -980,7 +980,7 @@ test('面板的步骤浮框: 点一步弹出它的会话和模型设置，没有
   await expect(box.getByRole('region', { name: '步骤记录', exact: true })).toContainText('正在写 syncFactory 的测试。');
   await expect(box.locator('.session-state')).toHaveText('只读');
   await expect(box.getByLabel('消息', { exact: true })).toHaveCount(0);
-  await expect(box.locator('.run-step-next > summary')).toContainText('Opus 5.5 · Claude Code · 思考 高');
+  await expect(box.getByRole('button', { name: /^下一轮/ })).toContainText('Opus 5.5 · 思考 高');
   await expect(page.getByRole('list', { name: '决定台账' })).toHaveCount(0);
   // Beside the panel, not over it; rows of a step that runs appear live.
   const [fly, side] = await Promise.all([box.boundingBox(), pane(page).boundingBox()]);
@@ -1031,7 +1031,7 @@ test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开
   await stepCell(page, '验证').click();
   await expect(box).toHaveAccessibleName('验证');
   await expect(box).toContainText('这一步还没开始，没有会话。');
-  await box.locator('summary', { hasText: '下次模型' }).click();
+  await box.getByRole('button', { name: /^下一轮/ }).click();
   await box.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).click();
   await box.getByRole('button', { name: '选择模型', exact: true }).click();
@@ -1040,7 +1040,7 @@ test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开
   await box.getByRole('button', { name: '选择模型', exact: true }).click();
   await page.getByRole('option', { name: /Opus 5\.5/ }).click();
   await expect(box.getByRole('status').filter({ hasText: '已保存，下一次派发起生效' })).toBeVisible();
-  await box.getByRole('checkbox', { name: '跳过 验证' }).check();
+  await box.getByRole('switch', { name: '跳过 验证' }).check();
   await expect(stepCell(page, '验证').locator('small')).toHaveText('跳过');
   const saved = (await (await page.request.get('/__fixture/butler')).json() as Record<string, unknown>[]).filter(write => write.wi === 'wi_run473');
   expect(saved.map(({ step, action }) => [step, action])).toEqual([['verification', 'models'], ['verification', 'skip']]);
@@ -1058,7 +1058,42 @@ test('面板的步骤浮框: 能换看第几轮、改下次的模型、给没开
   await stepCell(page, '发布 PR').click();
   await expect(box).toContainText('不用模型，由程序执行');
   await expect(box).toContainText('PR 已建好。');
-  await expect(box.locator('summary', { hasText: '下次模型' })).toHaveCount(0);
+  await box.getByRole('button', { name: /^下一轮/ }).click();
+  await expect(box.getByRole('dialog', { name: '下一轮怎么跑' }).getByRole('switch', { name: '跳过 发布 PR' })).toBeVisible();
+  await expect(box.locator('.pf-settings-candidates')).toHaveCount(0);
+});
+
+test('票结束后，步骤浮框和工单页的步骤卡片都没有「下一轮」；工单页的面板开着按 Esc 只关面板', async ({ page }) => {
+  const initial = defaultRun();
+  let { run } = initial;
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: initial } });
+  await page.route('**/api/polyforge/runs/wi_run473?*', route => route.fulfill({ json: { run, ledger: initial.ledger } }));
+  await connect(page);
+  await openConversation(page);
+  const box = stepFlyout(page);
+  await stepCell(page, '审查').click();
+  await expect(box.getByRole('button', { name: /^下一轮/ })).toBeVisible();
+  run = { ...run, status: 'done' };
+  await refreshRun(page);
+  await expect(box.getByRole('button', { name: /^下一轮/ })).toHaveCount(0);
+  await expect(box.getByText(/^本轮/)).toBeVisible();
+  run = initial.run;
+  const detail = await openWorkItem(page);
+  const card = detail.getByRole('region', { name: '选中步骤' });
+  const next = card.getByRole('button', { name: /^下一轮/ });
+  await next.click();
+  await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toBeVisible();
+  // It hangs over what is under the card, scrolled into the window.
+  await expect(card.getByRole('switch', { name: '跳过 审查' })).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press('Escape');
+  await expect(card.getByRole('dialog', { name: '下一轮怎么跑' })).toHaveCount(0);
+  await expect(next).toBeFocused();
+  await expect(detail).toBeVisible();
+  run = { ...run, status: 'fail' };
+  await refreshRun(page);
+  await expect(next).toHaveCount(0);
+  await expect(card).toContainText('实际模型');
 });
 
 test('面板的步骤条: 步骤多时打开就滚到当前步骤，会话浮框里的弹层先收 Esc', async ({ page }) => {

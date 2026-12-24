@@ -141,7 +141,7 @@ test('步骤浮框占满屏，能改这一步的模型；关掉后焦点回到�
   expect([full.x, full.y]).toEqual([0, 0]);
   expect(full.width).toBeGreaterThanOrEqual(width - 1);
   expect(full.height).toBeGreaterThanOrEqual(height - 1);
-  await box.locator('summary', { hasText: '下次模型' }).tap();
+  await box.getByRole('button', { name: /^下一轮/ }).tap();
   await box.getByRole('button', { name: '选择 Harness', exact: true }).tap();
   await page.getByRole('option', { name: 'Claude Code', exact: true }).tap();
   await box.getByRole('button', { name: '选择模型', exact: true }).tap();
@@ -149,7 +149,7 @@ test('步骤浮框占满屏，能改这一步的模型；关掉后焦点回到�
   await expect(box.getByRole('status').filter({ hasText: '已保存，下一次派发起生效' })).toBeVisible();
   expect((await writes(page)).map(({ wi, step, action, models }) => ({ wi, step, action, models }))).toEqual([
     { wi: 'wi_a', step: 'review', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5' }] }]);
-  for (const button of await box.locator('button:visible, summary:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  for (const button of await box.locator('button:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   if (width === 360) await shot(page, 'RUN_SHOTS', 'phone-4-step-settings');
   await box.getByRole('button', { name: '关闭步骤浮框' }).tap();
   await expect(box).toHaveCount(0);

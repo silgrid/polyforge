@@ -558,14 +558,14 @@ test('实际工单页的步骤设置读取 Antigravity 目录并保存下次派�
   const settings = execution.getByRole('region', { name: '步骤设置', exact: true });
   const review = settings.locator('[data-step="review"]');
   await expect(review).toBeVisible();
-  await review.locator('summary', { hasText: '下次模型' }).click();
+  await review.getByRole('button', { name: /^下一轮/ }).click();
   await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await page.getByRole('option', { name: 'Antigravity', exact: true }).click();
   await review.getByRole('button', { name: '选择模型', exact: true }).click();
   await page.getByRole('option', { name: /Gemini 4 Neon Low/ }).click();
   await expect.poll(() => overrides).toEqual([{ wi: 'wi_286', profile: 'public', workspace: home, step: 'review', action: 'models',
     models: [{ harness: 'antigravity', model: 'gemini-4-neon-low' }] }]);
-  await expect(review).toContainText('Gemini 4 Neon Low · Antigravity');
+  await expect(review.getByRole('button', { name: /^下一轮/ })).toHaveText('下一轮 Gemini 4 Neon Low');
   await expect(review.getByRole('status')).toHaveText('已保存，下一次派发起生效');
   await expect(review.getByRole('button', { name: '选择 Effort', exact: true })).toHaveCount(0);
   expect(requests).toContain('GET /api/settings');
@@ -587,7 +587,11 @@ test('手机上的实际工单页步骤设置仍是只读', async ({ browser }) 
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
   const review = execution.getByRole('region', { name: '步骤设置', exact: true }).locator('[data-step="review"]');
   await expect(review).toBeVisible();
-  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
+  await review.getByRole('button', { name: /^下一轮/ }).tap();
+  const panel = review.getByRole('dialog', { name: '下一轮怎么跑' });
+  await expect(panel).toContainText('手机上的工单页只能看，要改请到「运行态」里点开这一步');
+  await expect(panel.getByRole('button')).toHaveCount(0);
+  await expect(panel.getByRole('switch')).toBeDisabled();
   await expect(review).toContainText('未在已配置的模型中');
   await expect(review).toContainText('思考 高');
   await context.close();
@@ -640,7 +644,7 @@ test('运行态页的步骤设置也列出 Antigravity 目录与模型选项', a
   const settings = stepFlyout(page).getByRole('region', { name: '步骤设置' });
   const review = settings.locator('[data-step="review"]');
   await expect(review).toBeVisible();
-  await review.locator('summary', { hasText: '下次模型' }).click();
+  await review.getByRole('button', { name: /^下一轮/ }).click();
   await review.getByRole('button', { name: '选择 Harness', exact: true }).click();
   await expect(page.getByRole('option', { name: 'Antigravity', exact: true })).toBeVisible();
   await page.getByRole('option', { name: 'Antigravity', exact: true }).click();
@@ -851,7 +855,7 @@ test('步骤浮框把旧 Codex 模型标识只读显示为 gpt · Codex，不恢
   const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
   await jobs.getByRole('button', { name: /^polyforge#999/ }).click();
   await stepCell(page, '审查').click();
-  await expect(stepFlyout(page).locator('.step-flyout-facts b')).toHaveText('gpt · Codex');
+  await expect(stepFlyout(page).locator('.step-flyout-used b')).toHaveText('gpt');
 });
 
 test('工单页与运行态显示模型名称：目录列出的模型显示名称而不是原始 id', async ({ page }) => {
@@ -877,8 +881,8 @@ test('工单页与运行态显示模型名称：目录列出的模型显示名�
   await jobs.getByRole('button', { name: /polyforge#286/ }).click();
   await stepCell(page, '审查').click();
   const flyout = stepFlyout(page);
-  await expect(flyout.locator('.step-flyout-facts')).toContainText('实际模型 Opus 5.5 · Claude Code · 思考 高');
-  await expect(flyout.locator('.run-step-settings-section summary')).toContainText('Opus 5.5 · Claude Code · 思考 高');
+  await expect(flyout.locator('.step-flyout-used')).toHaveText('本轮 Opus 5.5 · 思考 高');
+  await expect(flyout.getByRole('button', { name: /^下一轮/ })).toContainText('Opus 5.5 · 思考 高');
 });
 
 test('任务行与详情显示模型和用时', async ({ page }) => {
@@ -1804,13 +1808,13 @@ test('工单页运行区的步骤设置经主机连接读写', async ({ page }) 
   await flyout.getByRole('tablist', { name: '步骤', exact: true }).getByRole('tab', { name: /^合并/ }).click();
   const settings = flyout.getByRole('region', { name: '步骤设置' });
   await expect(settings.locator('[data-step="merge"]')).toBeVisible();
-  await settings.locator('summary', { hasText: '下次模型' }).click();
+  await settings.getByRole('button', { name: /^下一轮/ }).click();
   await expect(settings.locator('[data-step="merge"]')).toContainText('不用模型');
   await expect(settings.locator('[data-step="merge"] .pf-settings-candidates')).toHaveCount(0);
   await page.screenshot({ path: test.info().outputPath('client-running-job-dispatch.png') });
-  await settings.getByRole('checkbox', { name: '跳过 合并', exact: true }).check();
+  await settings.getByRole('switch', { name: '跳过 合并', exact: true }).check();
   await expect(settings.locator('[data-step="merge"]').getByRole('status')).toHaveText('已设为跳过');
-  await expect(settings.locator('[data-step="merge"] summary', { hasText: '下次模型' })).toContainText('已设为跳过');
+  await expect(settings.locator('[data-step="merge"]').getByRole('button', { name: /^下一轮/ })).toHaveText(/跳过/);
   expect(overrides).toEqual([{ wi: 'wi_286', profile: 'public', workspace: home, step: 'merge', action: 'skip' }]);
 });
 

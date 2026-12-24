@@ -33,36 +33,25 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await expect(detail.getByRole('tablist', { name: '步骤', exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
 
-  // The next-model summary shrinks its value cell with an ellipsis; the arrow never leaves the card.
-  const summary = detail.locator('.run-step-next > summary').first();
-  await expect(summary).toContainText('下次模型');
-  const summaryBox = (await summary.boundingBox())!;
-  const cardBox = (await detail.locator('.run-step-card').boundingBox())!;
-  const arrowRight = await summary.evaluate(el => {
-    const after = getComputedStyle(el, '::after');
-    const rect = el.getBoundingClientRect();
-    return { right: rect.right - parseFloat(getComputedStyle(el).paddingRight), content: after.content, shrink: after.flexShrink };
-  });
-  expect(arrowRight.content).toContain('›');
-  expect(arrowRight.shrink).toBe('0');
-  expect(arrowRight.right).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
-  expect(summaryBox.x + summaryBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width + 1);
-  const value = summary.locator('.run-step-setting-value');
-  expect(await value.evaluate(el => getComputedStyle(el).textOverflow)).toBe('ellipsis');
-  expect(await value.evaluate(el => getComputedStyle(el).minWidth)).toBe('0px');
-  expect(await value.evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true);
-
-  // Shown without changing them.
+  // The step's 「下一轮」 button and its panel stay inside the card's width; on a phone they only say what is set.
   const review = detail.locator('[data-step="review"]');
-  await summary.click();
-  await expect(review.getByRole('button', { name: /选择|删除|添加/ })).toHaveCount(0);
-  await expect(review).toContainText('思考 高');
-  await expect(review).toContainText('另有 1 个备用');
-  await expect(review.getByLabel('备用模型')).toContainText('GLM 5.3 · zai · 思考 中');
-  await expect(review).toContainText('Opus 5.5 · Claude Code · 思考 高');
-  const skip = review.getByRole('checkbox', { name: '跳过 审查' });
-  await expect(skip).toBeDisabled();
-  await expect(skip).toHaveAttribute('title', '此步骤不可跳过');
+  const next = review.getByRole('button', { name: /^下一轮/ });
+  await expect(next).toHaveText('下一轮 Opus 5.5 · 思考 高 备用 1');
+  expect((await next.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await next.tap();
+  const panel = review.getByRole('dialog', { name: '下一轮怎么跑' });
+  const cardBox = (await detail.locator('.run-step-card').boundingBox())!, panelBox = (await panel.boundingBox())!;
+  expect(panelBox.x).toBeGreaterThanOrEqual(cardBox.x);
+  expect(panelBox.x + panelBox.width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+  await expect(panel.locator('.pf-settings-candidates > li')).toHaveCount(2);
+  await expect(panel).toContainText('Opus 5.5');
+  await expect(panel).toContainText('GLM 5.3');
+  await expect(panel).toContainText('手机上的工单页只能看');
+  await expect(panel.getByRole('button')).toHaveCount(0);
+  await expect(panel.getByRole('switch', { name: '跳过 审查' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(next).toBeFocused();
   const ticket = detail.getByRole('region', { name: '票管家', exact: true });
   const hostToggle = ticket.getByRole('button', { name: '系统通知', exact: true });
   await hostToggle.scrollIntoViewIfNeeded();
