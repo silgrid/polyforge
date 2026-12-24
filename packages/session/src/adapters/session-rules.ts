@@ -30,7 +30,7 @@ export const WORKFLOW_RULES = [
   '1. 这是工作流编辑会话，只在当前工作目录的副本（_drafts/<wf_id>/）内修改；不要改正式工作流目录。',
   '2. 工作流名称以副本 LANE.md 头部（lane 字段）为准，不要以目录名或 ID 代替。',
   '3. 修改保存回正式工作流需用户确认；在用户保存前不要说已经保存。',
-  '4. 修改后用 `pf workflows validate` 自检副本，按报告修正格式错误。',
+  '4. 修改后在副本目录里用 `pf workflows validate .` 自检副本，按报告修正格式错误。',
 ].join('\n');
 
 /** The system prompt append for a session kind. */

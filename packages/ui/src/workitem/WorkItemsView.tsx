@@ -431,7 +431,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
       <select aria-label="工作流" value={lane} disabled={locked} onChange={event => { setLaneChosen(true); setLane(event.target.value); }}>
         <option value="">先不选，存为草稿</option>
         {builtin.length + locals.length > 0 && <optgroup label="工作流">
-          {builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 已安装`}</option>)}
+          {builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 内置`}</option>)}
           {locals.map(row => <option key={row.name} value={row.name}>{`${row.name} · 本地`}</option>)}</optgroup>}
       </select></Field>
     {boundUnavailable && <p className="desktop-field-hint" role="note">{boundLabel} {bound} 在本机不可用。</p>}

@@ -46,7 +46,8 @@ test('the routes refuse a project no workspace maps, a start without the page\'s
   const start = (body: Record<string, unknown>, headers: Record<string, string> = { origin }) =>
     f.served.raw('/api/workflow-analyses', { method: 'POST', headers, body: { profile: 'cell-a', project: 'app', lane: 'develop', ...body } });
   assert.equal((await start({}, {})).status, 403);
-  assert.equal((await start({ project: 'web' })).status, 404, 'a project no workspace maps there');
+  const unmapped = await start({ project: 'web' });
+  assert.deepEqual([unmapped.status, unmapped.body.error], [404, '本机没有工作空间绑定该 AIHub 上的这个项目。'], 'a project no workspace maps there');
   assert.equal((await start({ profile: 'cell-b' })).status, 404);
   assert.equal((await start({ lane: 'Not A Lane' })).status, 400);
   assert.equal((await start({ profile: undefined })).status, 400);

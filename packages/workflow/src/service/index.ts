@@ -615,6 +615,8 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       const book = handbookFile(part);
       return await readFile(join(existsSync(join(custom, book)) ? custom : factory, book), 'utf8');
     },
+    /** Whether this host has its own edited copy. */
+    edited: (part: ButlerHandbookPart) => existsSync(join(custom, handbookFile(part))),
     write: async (part: ButlerHandbookPart, md: string) => {
       await writeAsync(join(custom, handbookFile(part)), Buffer.from(md), 0o644);
     },
