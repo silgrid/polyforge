@@ -1373,9 +1373,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const predates = read instanceof PfRefusal && (read.code === 'HTTP-404' || read.code === 'HTTP-405');
         const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
-        const facts = (await localFacts(cell)).facts;
+        const facts = cardFactsFor(item, (await localFacts(cell)).facts), displayReason = deriveCardStatus(facts)?.reason;
         return { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
-          displayStatus: deriveWorkItemStatus(cardFactsFor(item, facts)) } };
+          displayStatus: deriveWorkItemStatus(facts), ...(displayReason ? { displayReason } : {}) } };
       }
     }
 

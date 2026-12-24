@@ -104,6 +104,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     last.current = row;
     if (!open) {
       setStep(undefined);
+      setEnded(undefined);
       if (!chosen?.own) setChosen(undefined);
       return;
     }
@@ -129,6 +130,8 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     setDetail(undefined);
     setInside(false);
   }
+  /** The owner's own turn of the tab: what the cards said of an ended ticket was read. */
+  const turnTo = (next: 'run' | 'queue') => { setEnded(undefined); goTo(next); };
   const counted = !cards.loading && Boolean(butlers.view || butlers.error);
   useLayoutEffect(() => { placed.current = false; }, [opened]);
   useLayoutEffect(() => {
@@ -226,7 +229,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
     })}
   </>;
   const empty = <div className="run-empty"><strong>现在没有在跑的票</strong><p>到「队列」确认一张，它开跑后会出现在这里。</p>
-    <Button kind="primary" onClick={() => goTo('queue')}>去「队列」</Button></div>;
+    <Button kind="primary" onClick={() => turnTo('queue')}>去「队列」</Button></div>;
   const note = cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
     : cards.error ? <ListNote className="jobs-note" kind="error">{cards.error}</ListNote>
     : cards.unconfigured ? <div className="jobs-note"><p>尚未关联 AIHub · 项目</p>
@@ -250,7 +253,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
       stepCell(pane.current, step)?.focus();
       setStep(undefined);
     }}>
-    <SidePanelTabs label="运行态" panelId={panelId} active={tab} onSelect={id => goTo(id === 'queue' ? 'queue' : 'run')}
+    <SidePanelTabs label="运行态" panelId={panelId} active={tab} onSelect={id => turnTo(id === 'queue' ? 'queue' : 'run')}
       tabs={[{ id: 'run', label: '运行态', badge: <><span className="side-tab-count">{all.length}</span>
         {asks(groups.waiting.length, `${groups.waiting.length} 件卡住了，等你`)}</> },
       { id: 'queue', label: '队列', badge: <><span className="side-tab-count">{groups.queue.filter(item => item.status !== 'draft').length}</span>

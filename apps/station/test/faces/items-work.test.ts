@@ -463,6 +463,22 @@ test('cards derive host statuses, list background tasks and skip version and old
   assert.equal((await f.raw(`${prefix}/work-items/wi_done?profile=fixture-cell`)).body.item.displayStatus, 'done');
 });
 
+test('a work item detail says why a submitted ticket has not started, and nothing of one nobody submitted', async t => {
+  const submitted = { project: 'polyforge', slug: 'polyforge#286', waiting: false };
+  let facts: LocalCardFacts = emptyLocalCardFacts();
+  const f = await fixture(t, { facts: () => facts });
+  await f.replies({ 'file show': { json: { ...row, status: 'ready' } } });
+  const read = async () => {
+    const { item } = (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body;
+    return [item.displayStatus, item.displayReason];
+  };
+  assert.deepEqual(await read(), ['ready', undefined]);
+  facts = { ...facts, submitted: [{ wi, ...submitted, failed: '克隆仓库失败' }] };
+  assert.deepEqual(await read(), ['start_failed', '克隆仓库失败']);
+  facts = { ...facts, submitted: [{ wi, ...submitted, reason: '前置票还没完成：polyforge#280' }] };
+  assert.deepEqual(await read(), ['queued', '前置票还没完成：polyforge#280']);
+});
+
 test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
   const f = await fixture(t, { pairs: multi });
   const body = '**做什么：** 关掉遥测\n**为什么：** 用户要求\n**做完后：** 不再上报\n\n## 分析\n\n### 4. 并发与依赖\n\n- 依赖：after #12\n\n## 方案审查\n\n结论：改后通过\n';
