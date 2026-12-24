@@ -14,12 +14,12 @@ import { useHarnessRead } from '../harness-read.ts';
  * /api/settings/harness-instructions (packages/session/src/harness-instructions.ts; kept in step by
  * desktop/test/settings-harness-instructions.spec.ts and packages/session/test/harness-instructions.test.ts).
  *
- * GET → { claude: side, pi: side }, side { file, exists, content, version, error? }. POST { harness, content, version }
+ * GET → { claude: side, pi: side }, side { file, exists, content, version, error?, claudeMdRules? }. POST { harness, content, version }
  * → the read after it; a file changed since the read is refused (409) and the draft stays, so nothing is overwritten
  * unseen. A phone only says to edit it on a computer and reads nothing.
  */
 
-type Side = { file: string; exists: boolean; content: string; version: string; error?: string };
+type Side = { file: string; exists: boolean; content: string; version: string; error?: string; claudeMdRules?: boolean };
 type Snapshot = Record<Harness, Side>;
 /** An edit not saved yet, and the version of the file it started from (a save carries it). */
 type Draft = { text: string; version: string };
@@ -80,6 +80,7 @@ export function HarnessInstructions({ harness, active, disabled }: { harness: Ha
           <Button size="small" onClick={reread}>重新读取</Button>
         </div></SettingBlock>}
         {side && !side.error && <>
+          {side.claudeMdRules && <SettingBlock><p className="pf-settings-muted" role="note"><code>CLAUDE.md</code> 里原有的规则仍然生效。</p></SettingBlock>}
           <SettingBlock><textarea className="pf-inline-input pf-settings-instructions-text" aria-label={`${label} 的 AGENTS.md`} rows={16}
             placeholder={side.exists ? undefined : '还没有这个文件，保存即创建。'} spellCheck={false} value={text} disabled={disabled || busy}
             onChange={event => {

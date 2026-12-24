@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { cardStatuses, errorText, submitRefusal } from '@polyforge/contract';
+import { cardStatuses, errorText, startable, submitRefusal } from '@polyforge/contract';
 import type { CardRow, PrepAction, SubmitReply, SubmitStage, TicketBrief, TicketReview, WorkRow } from '@polyforge/contract';
 import { HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
@@ -114,8 +114,8 @@ function predecessorComment(item: WorkRow): string | undefined {
 
 /**
  * What a ticket on its way to running asks of a person: a draft to be talked through, a reviewed ticket to be
- * confirmed (one click confirms and submits, a maintainer's approval included), a ready one nobody took to be run, one
- * whose start failed to be retried; a queued one says what it waits for. One component through them all, so a refusal
+ * confirmed (one click confirms and submits, a maintainer's approval included), a ready one that nothing holds to be
+ * run, one whose start failed to be retried; a ready or queued one that waits says what for. One component through them all, so a refusal
  * stays readable when the ticket turned ready under it. `chat`: the page's 「在会话里聊」. onDecided follows every
  * answer, so the page reads the ticket again.
  */
@@ -137,7 +137,7 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   const failure = failed && state.answered && state.answered.displayReason !== reason ? {}
     : state.stage && reread && !failed ? { ...state, error: refusedAs(item.status, state.stage) ?? state.error } : state;
   const box = useFocusBack(Boolean(state.error), item);
-  const hidden = !asks && !failed && (display !== 'ready' || !item.bundle);
+  const hidden = !asks && !failed && !startable(display, reason);
   // Hidden with a card all the same: in the line or running, by someone else's submit.
   const going = display !== 'ready' && cardStatuses.some(({ value }) => value === display);
   useEffect(() => {
@@ -164,6 +164,8 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
     {state.sending ? '正在提交…' : accepted ? '已提交' : label}</Button>;
   const { review } = item;
 
+  if (!asks && display === 'ready' && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="还不能开跑">
+    <strong>已经就绪，现在还不能开跑</strong><p>{reason}</p></div>;
   if (queued && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="排队中"><p>{reason}</p></div>;
   if (hidden) return null;
   if (failed) return <div className="work-callout work-prep-decision" role="group" aria-label="没跑起来">

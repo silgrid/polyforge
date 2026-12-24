@@ -4,7 +4,8 @@
 #   commit, the toolchain and environment lines (lib/toolchain-fingerprint.sh), recorded <UTC>, work <dir>,
 #   release yes|no (the release-only groups ran),
 #   group <G> <fingerprint> <run | the record it was reused from>, one per group,
-#   item <G.name> <rc> <log> <run | the record it was reused from> [package fingerprint], one per item.
+#   item <G.name> <rc> <log> <run | flaky | the record it was reused from> [package fingerprint], one per item;
+#     flaky: red in the run, green in every rerun of its red tests (lib/rerun.sh), and so wherever it is reused.
 
 # gate_record_write RECORD FINGERPRINT CODES GROUPS WORK RELEASE(0|1)
 gate_record_write() {
@@ -17,14 +18,14 @@ gate_record_write() {
     awk -F '\t' '{ printf "item\t%s\t%s\t%s\t%s%s\n", $1, $2, $3, ($4 == "" ? "run" : $4), (NF == 5 ? "\t" $5 : "") }' "$3"; } > "$tmp" && mv -f "$tmp" "$rec"
 }
 
-# gate_reuse_find GROUP FINGERPRINT: the newest record (GATE_RECORDS) that ran or reused GROUP under FINGERPRINT with
-# every one of its items 0; nothing (and 1) when none.
+# gate_reuse_find GROUP FINGERPRINT RELEASE(0|1): the newest record (GATE_RECORDS) that ran or reused GROUP under
+# FINGERPRINT with every one of its items 0, and for a release none of them flaky; nothing (and 1) when none.
 gate_reuse_find() {
-  local g=$1 fp=$2 rec
+  local g=$1 fp=$2 release=$3 rec
   while IFS=$'\t' read -r _ rec; do
-    awk -F '\t' -v g="$g" -v fp="$fp" '
+    awk -F '\t' -v g="$g" -v fp="$fp" -v release="$release" '
       $1 == "group" && $2 == g && $3 == fp { seen = 1 }
-      $1 == "item" && index($2, g ".") == 1 { n++; if ($3 != "0") bad = 1 }
+      $1 == "item" && index($2, g ".") == 1 { n++; if ($3 != "0" || (release && $5 == "flaky")) bad = 1 }
       END { exit !(seen && n > 0 && !bad) }' "$rec" && { printf '%s\n' "$rec"; return 0; }
   done < <(for rec in "$GATE_RECORDS"/*.txt; do
              [[ -f $rec ]] && printf '%s\t%s\n' "$(sed -n 's/^recorded\t//p' "$rec")" "$rec"

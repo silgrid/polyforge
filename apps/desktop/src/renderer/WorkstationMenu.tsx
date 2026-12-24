@@ -5,6 +5,7 @@ import { connectionSnapshot, subscribeConnection } from '@polyforge/ui/kit/brows
 import { errorText } from '@polyforge/contract';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import type { PhoneHosts } from './app-hosts.ts';
+import { settle } from './client-workstations.ts';
 import type { ClientHosts } from './client-workstations.ts';
 import { closeMenu, menuClosing } from '@polyforge/ui/kit/browser';
 import { shortHostName } from '@polyforge/ui/kit/browser';
@@ -46,7 +47,7 @@ export type WorkstationMenuProps = {
 };
 
 /** A row as the menu draws it: the Mac app's host or the phone app's, its second line and the mark after it. */
-type Row = { id: string; name: string; hint: string; current: boolean; badge?: string; checkable: boolean };
+type Row = { id: string; name: string; hint: string; current: boolean; badge?: string; checkable: boolean; reinstall?: boolean };
 /** An address without its tailnet suffix: the scheme, the host's first label and a port that is not the default. */
 function shortOrigin(origin: string) {
   try {
@@ -56,8 +57,8 @@ function shortOrigin(origin: string) {
     return origin;
   }
 }
-/** This Mac's own host that does not run: not installed, or not started. */
-const idleLocal = (row: ClientWorkstation) => row.localPhase === 'absent' || row.localPhase === 'stopped' ? row.localPhase : undefined;
+/** This Mac's own host that does not run: not installed, its install not finished, or not started. */
+const idleLocal = (row: ClientWorkstation) => row.localPhase === 'running' ? undefined : row.localPhase;
 /** The row's badge by its offline reason: unreachable, certificate, key and version failures each say which. */
 function macBadge(row: ClientWorkstation) {
   const idle = idleLocal(row);
@@ -81,7 +82,7 @@ function macHint(row: ClientWorkstation) {
 }
 const macRow = (row: ClientWorkstation): Row => ({
   id: row.id, name: shortHostName(row.name), hint: macHint(row), current: row.current,
-  badge: macBadge(row), checkable: !row.local && !row.legacy,
+  badge: macBadge(row), checkable: !row.local && !row.legacy, reinstall: row.localPhase === 'unfinished',
 });
 const phoneBadges: Partial<Record<AppHost['status'], string>> = { offline: menu.offline, refused: menu.refused, revoked: menu.revoked };
 /** The app's reason (offline, refused) under the name, else its address; a host that removed this phone: pair again. */
@@ -121,7 +122,7 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     const row = phone ? phoneList?.find(item => item.id === id) : hosts?.rows?.find(item => item.id === id);
     if (!row || row.current || !(phone || hosts)) return close();
     if (waiting) return;
-    // Nothing to open yet: its page has 安装 or 启动.
+    // Nothing to open yet: its page has 安装, 重新安装 or 启动.
     if (!phone && idleLocal(row as ClientWorkstation)) return manage(id);
     let result;
     if (phone) {
@@ -161,6 +162,13 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     if (row) onCheck?.(row);
   }
 
+  /** 「重新安装」 on this Mac's half-installed host: the window switches to the launcher, whose row shows the rest. */
+  async function reinstall() {
+    close();
+    const result = await settle(() => hosts!.bridge.localAction!('install'));
+    if (!result.ok) toast(result.message, { tone: 'error', durationMs: 8000 });
+  }
+
   return <details ref={details} className="shell-station-menu" onToggle={event => {
     if (!event.currentTarget.open) return;
     hosts?.refresh();
@@ -180,13 +188,17 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
           {opening?.id === row.id ? <span className="desktop-button-spinner" aria-hidden="true" />
             : row.current ? <Icon name="check" /> : row.badge && <small className="shell-station-offline">{row.badge}</small>}
         </button>;
+        const reinstallButton = !phone && row.reinstall && hosts?.bridge.localAction
+          ? <button type="button" className="shell-button shell-station-manage shell-station-check" disabled={disabled}
+            onClick={() => void reinstall()}>{localHost.action.unfinished}</button> : undefined;
         const checkButton = !phone && onCheck && row.checkable
           ? <button type="button" className="shell-button shell-station-manage shell-station-check" disabled={disabled}
             onClick={() => check(row.id)}>{offlineCopy.check}</button> : undefined;
         const manageButton = !phone && onManage
           ? <button type="button" className="shell-button shell-station-manage" aria-label={menu.manageRow(row.name)} title={menu.manage}
             disabled={disabled} onClick={() => manage(row.id)}><Icon name="more" /></button> : undefined;
-        return checkButton || manageButton ? <div key={row.id} className="shell-station-row">{option}{checkButton}{manageButton}</div>
+        return reinstallButton || checkButton || manageButton
+          ? <div key={row.id} className="shell-station-row">{option}{reinstallButton}{checkButton}{manageButton}</div>
           : <Fragment key={row.id}>{option}</Fragment>;
       }) : <button type="button" className="shell-button shell-station-option" aria-current="true" disabled={disabled} onClick={close}>
         <Icon name="station" /><span><strong>{name}</strong><small>{own.local ? menu.localHint : own.origin}</small></span><Icon name="check" />

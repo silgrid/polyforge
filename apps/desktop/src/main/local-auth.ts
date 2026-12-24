@@ -26,6 +26,7 @@ export async function signInLocalHost(hooks: {
     return { ok: true };
   } catch (error) {
     hooks.onError?.(error);
+    if ((error as NodeJS.ErrnoException).code === 'ECONNREFUSED') return { ok: false, code: 'unreachable', message: WORKSTATION_COPY.localHost.notStarted };
     return { ok: false, code: 'busy', message: WORKSTATION_COPY.localHost.notReady };
   }
 }
@@ -53,7 +54,7 @@ export function localSessionToken(password: string): Promise<string> {
       } catch { failure(); }
       finally { res.destroy(); }
     });
-    req.on('error', failure);
+    req.on('error', (error: NodeJS.ErrnoException) => { if (error.code === 'ECONNREFUSED') reject(error); else failure(); });
     req.end(body);
   });
 }

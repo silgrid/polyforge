@@ -46,11 +46,11 @@ def client_build_checks(out_dir, package_json, dev=False):
     # No app window is a BrowserWindow. Two windows of their own are: 「打开原图」, a page's blob image
     # opened through window.open with overrideBrowserWindowOptions, scriptless (javascript: false) and locked by
     # lockImageWindow on did-create-window; and the preview window (main/index.ts openPreview), a host's
-    # /preview/<port>/ pages in a BrowserWindow of the host page's session with the isolated preferences and no preload,
-    # opened only for a page isPreviewPage accepts (the host's name, /preview/<port>/), whose navigations, redirects and new
+    # /preview/<port>/ and /files/<workspace>/ pages in a BrowserWindow of the host page's session with the isolated preferences and no preload,
+    # opened only for a page isPreviewPage accepts (the host's name, such a path), whose navigations, redirects and new
     # windows stay on such pages and which attaches no webview; where else it may go is previewExit's (PORTS B3):
     # the host's own page brings that host's window forward (showHost), a new window for another site opens in the system
-    # browser at most once a second, a page navigating itself off the host stays. The word may appear there and nowhere
+    # browser (openInBrowser, at most once a second for the host page and every preview window together), a page navigating itself off the host stays. The word may appear there and nowhere
     # else.
     preview = re.search(r'\nfunction openPreview\(.*?\n\}\n', main, re.S)
     preview_text = preview.group(0) if preview else ''
@@ -66,8 +66,8 @@ def client_build_checks(out_dir, package_json, dev=False):
          'host page: a subframe goes only to the preview origin (will-frame-navigate)')
     need('contents.on("will-redirect", (event) => {\n    if (event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url)) return;\n    event.preventDefault();' in main,
          'host page: a subframe goes only to the preview origin (will-redirect)')
-    need('function isWebTabFrame(origin, address) {\n  const url = URL.parse(address);\n  return !!url && url.origin !== origin && onHostName(origin, url) && (url.pathname === "/frame/" || previewPath(url));\n}' in main,
-         'host page: isWebTabFrame takes another origin than the page, on its scheme and name, its frame page or previews only')
+    need('function isWebTabFrame(origin, address) {\n  const url = URL.parse(address);\n  return !!url && url.origin !== origin && onHostName(origin, url) && (url.pathname === "/frame/" || previewPath(url) || filesPath(url));\n}' in main,
+         'host page: isWebTabFrame takes another origin than the page, on its scheme and name, its frame page, previews or static pages only')
     need('function onHostName(origin, url) {\n  const home = URL.parse(origin);\n  return !!home && url.protocol === home.protocol && url.hostname === home.hostname && !url.username && !url.password && (url.protocol === "https:" || url.protocol === "http:");\n}' in main,
          'host page: onHostName compares the scheme and the host name, no credentials, http(s) only')
     if 'overrideBrowserWindowOptions' in main:
@@ -88,10 +88,9 @@ def client_build_checks(out_dir, package_json, dev=False):
         guards = {
             'the host page\'s session, the isolated preferences, no preload':
                 'webPreferences: { ...isolatedPreferences, session: profile }' in preview_text and 'preload' not in preview_text,
-            'a page leaves only as previewExit says: the host\'s window, or the system browser at most once a second': bool(re.search(
+            'a page leaves only as previewExit says: the host\'s window, or the system browser (openInBrowser)': bool(re.search(
                 r'const leave = \((\w+), (\w+)\) => \{\s*const where = previewExit\(origin, \1, \2\);\s*if \(where === "host"\) showHost\(\);'
-                r'\s*if \(where === "browser" && Date\.now\(\) - (\w+) >= 1e3\) \{\s*\3 = Date\.now\(\);\s*void (?:[\w$]+\.)?shell\.openExternal\(\1\);'
-                r'\s*\}\s*return where;\s*\};', preview_text)) and preview_text.count('openExternal') == 1,
+                r'\s*if \(where === "browser"\) openInBrowser\(\1\);\s*return where;\s*\};', preview_text)) and 'openExternal' not in preview_text,
             'a new window only for another preview page, else left or denied': bool(re.search(
                 r'setWindowOpenHandler\(\(\{ url: (\w+) \}\) => \{\s*if \(leave\(\1, "window"\) === "preview"\) openPreview\(origin, profile, \1, showHost\);'
                 r'\s*return \{ action: "deny" \};\s*\}\);', preview_text)),
@@ -106,10 +105,19 @@ def client_build_checks(out_dir, package_json, dev=False):
             need(held, f'preview window: {what}')
         # Every other call opens it only for a page isPreviewPage accepted, with the same address.
         callers = [line.strip() for line in main.splitlines() if 'openPreview(' in line and 'function openPreview(' not in line]
-        need(bool(callers) and all(re.fullmatch(r'if \(isPreviewPage\(origin, (\w+)\)\) openPreview\(origin, [\w.]+, \1, showHost\);', line)
+        need(bool(callers) and all(re.fullmatch(r'if \(isPreviewPage\(origin, (\w+)\)\) previewWindows\.open\(origin, \1, \(\) => openPreview\(origin, [\w.]+, \1, showHost\)\);', line)
                                    or re.fullmatch(r'if \(leave\((\w+), "window"\) === "preview"\) openPreview\(origin, profile, \1, showHost\);', line)
                                    for line in callers),
              f'preview window: opened only after isPreviewPage (previewExit): {callers}')
+        # A new window the host page or a 网页 tab in it opens: a preview in its one window, a web page off the host in the
+        # system browser, nothing else.
+        need(re.search(r'if \(isPreviewPage\(origin, url\)\) previewWindows\.open\(origin, url, \(\) => openPreview\(origin, contents\.session, url, showHost\)\);'
+                       r'\s*else if \(isExternalWebPage\(origin, url\)\) openInBrowser\(url\);\s*return \{ action: "deny" \};', main) is not None,
+             'host page: a new window is a preview in its one window, a web page off the host in the system browser, or denied')
+        need(re.search(r'const openInBrowser = oncePerSecond\(\((\w+)\) => void (?:[\w$]+\.)?shell\.openExternal\(\1\)\);', main) is not None
+             and re.search(r'function oncePerSecond\(open, now = Date\.now\) \{\s*let last = -Infinity;\s*return \((\w+)\) => \{\s*if \(now\(\) - last < 1e3\) return;'
+                           r'\s*last = now\(\);\s*open\(\1\);\s*\};\s*\}', main) is not None,
+             'the system browser gets at most one link a second (openInBrowser)')
         exit_rule = re.search(r'\nfunction previewExit\(origin, address, how\) \{(.*?)\n\}\n', main, re.S)
         exit_text = exit_rule.group(1) if exit_rule else ''
         need(all(line in exit_text for line in ('if (isPreviewPage(origin, address)) return "preview";',
@@ -120,7 +128,7 @@ def client_build_checks(out_dir, package_json, dev=False):
         ext_rule = ext.group(1) if ext else ''
         need('url.username || url.password' in ext_rule and 'url.protocol !== "https:" && url.protocol !== "http:"' in ext_rule
              and 'url.origin !== origin' in ext_rule,
-             'preview window: isExternalWebPage accepts only another origin\'s http(s) without credentials')
+             'isExternalWebPage accepts only another origin\'s http(s) without credentials')
     # dev.24 (D24-brand): the traffic lights centred in the 48px brand row: x 12, y (48 - 16) / 2 = 16.
     row = re.search(r'TRAFFIC_LIGHT_ROW_HEIGHT = (\d+);', main)
     button = re.search(r'const BUTTON = \{ width: (\d+), height: (\d+), gap: (\d+) \};', main)
@@ -128,16 +136,11 @@ def client_build_checks(out_dir, package_json, dev=False):
     lights = (int(position.group(1)), (int(row.group(1)) - int(button.group(2))) // 2) if row and button and position else None
     need(lights == (12, 16), f'traffic lights at (12, 16): {lights}')
     need('trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }' in main, 'main has trafficLightPosition: { ...TRAFFIC_LIGHT_POSITION }')
-    # dev.24 (D24-N4): each host page's session allows the clipboard for its own origin only; the GitHub device-code page and
-    # the release notes open in the system browser.
-    # 设置 → 对外访问's Tailscale login links too, only https on exactly login.tailscale.com at its default
-    # port without credentials (main/workstation-url.ts isTailscaleLoginPage).
-    for needle in ('HOST_PAGE_PERMISSIONS = ["clipboard-sanitized-write", "clipboard-read"]', 'https://github.com/login/device',
-                   # The old-channel banner and its homePageUrl entry are gone from the allowlist.
-                   # 「下载安卓 App」 opens the Android download page, matched exactly (androidDownloadUrl).
-                   # 反馈 opens the repository's GitHub new-issue form and the user's own issues (isFeedbackIssuePage).
-                   'url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url) || isFeedbackIssuePage(url)) void electron.shell.openExternal(url)',
-                   'feedbackIssueNewUrl = "https://github.com/silgrid/polyforge/issues/new"',
+    # dev.24 (D24-N4): each host page's session allows the clipboard for its own origin only. The launcher's dialogs open
+    # Tailscale's login site, only https on exactly login.tailscale.com at its default port without credentials
+    # (main/workstation-url.ts isTailscaleLoginPage).
+    for needle in ('HOST_PAGE_PERMISSIONS = ["clipboard-sanitized-write", "clipboard-read"]',
+                   'if (isTailscaleLoginPage(url)) void electron.shell.openExternal(url)',
                    'tailscaleLoginHost = "login.tailscale.com"',
                    'url.protocol === "https:" && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password'):
         need(needle in main, f'main has {needle!r}')
@@ -219,7 +222,7 @@ lights = (12, 16)
 chunks = [name for name in os.listdir(f'{unpacked}/out/main') if name.startswith('ssh-session-') and name.endswith('.js')]
 ssh = open(f'{unpacked}/out/main/{chunks[0]}', encoding='utf8').read()
 print(f'PASS main: one BaseWindow with WebContentsViews (no BrowserWindow), traffic lights at {lights}, clipboard for the '
-      f'host page\'s own origin, GitHub device page, release notes and https://login.tailscale.com pages in the system browser')
+      f'host page\'s own origin, web pages off the host in the system browser at most one a second, preview windows kept to the host\'s own previews and static pages')
 print('PASS dev.25 in main: no Mac image switch (stageUpdate, update-config.json, kiri-deployment, 已恢复原镜像与卷 gone)')
 # No .node anywhere in the package (dev.22: ssh2's native parts stay external).
 native = []

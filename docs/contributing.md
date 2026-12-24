@@ -186,7 +186,9 @@ checks declared by selected `release_check` entries (in the repository
 checkout, with the host capability allowlist and timeout). Use
 `pf step run` in the session to execute the returned argv in the returned cwd. Preserve the command exactly and cite
 its evidence ID even if it fails. Use `--heavy` when the plan marks a
-command heavy. Each such command, not the whole session, occupies a slot.
+command heavy and `--exclusive` when it marks one exclusive. Each such
+command, not the whole session, occupies a slot. Outside a step, run the
+whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
 
 - **Fast** (`--tier fast`): build, lint and other low-cost checks. The
   repository may supply `fast_gate=` and named `check=` entries.
@@ -204,7 +206,9 @@ command heavy. Each such command, not the whole session, occupies a slot.
   reduces the required evidence. With a tracked `.polyforge/Dockerfile.verify`
   the plan includes Docker build and run argv instead of a separate runner;
   a command named by `host=` runs in the host checkout instead, and a plan
-  with no container command adds no image build.
+  with no container command adds no image build. On a host that itself runs in
+  a container the checkout is mounted at the path the Docker machine has for
+  it; when there is none, the container commands fail with the reason.
   See [the test gate](reference/release.md#the-test-gate).
 
 ### Repository checks
@@ -224,11 +228,12 @@ command heavy. Each such command, not the whole session, occupies a slot.
   contract package's tests (the bullet below); every `go` command carries
   `GOWORK=off`.
   Its full tier is the local gate itself: `full_command=bash tools/gate/run.sh`
-  with `host=full-1` and `heavy=full-1`. `tools/gate/run.sh` runs
+  with `host=full-1` and `exclusive=full-1`. `tools/gate/run.sh` runs
   `tools/gate/gate.sh` directly when the host creates mount and network
   namespaces, otherwise in a temporary container copied from the current
   container's image and mounts, and passes arguments and the exit code
-  through. `gate.sh` runs the groups of `tools/gate/groups.tsv`, including
+  through; run by hand, it then files a draft ticket for each flaky test.
+  `gate.sh` runs the groups of `tools/gate/groups.tsv`, including
   the Go unit packages (`G0.go-units`, whose inner `go list` carries its own
   `GOWORK=off`), the acceptance harness (`G2.e2e`, which needs the root
   `npm ci` and runs `test/e2e-parallel.sh`; `E2E_SKIP` and `E2E_RUN` apply
@@ -258,8 +263,8 @@ command heavy. Each such command, not the whole session, occupies a slot.
   outside the package (or without the prefix) and is not excluded with
   a stated reason, when an exclusion names no such test, and when the
   selection names tests by hand again.
-- **This repository's post-merge checks.** Two declarations and one local
-  gate item reach what a merge used to leave for the release:
+- **This repository's post-merge checks.** These declarations and one local
+  gate item reach what a merge used to leave for the gate or the release:
   - `scoped_command=*|GOWORK=off go run ./tools/affected-specs -run` runs
     the desktop page's Playwright specs (`apps/desktop/test/**/*.spec.ts`)
     the change reaches. `tools/affected-specs` reads the same diff as the
@@ -277,6 +282,29 @@ command heavy. Each such command, not the whole session, occupies a slot.
     `TestVerifyImageShipsThePageSpecsBrowser`). After a merge, run
     `go run ./tools/affected-specs -base <the merge's first parent>` and
     hand the list to `npm run test:browser --`.
+  - `scoped_command=*|node tools/repeat-tests/repeat.mjs "$PF_CHANGE_BASE"`
+    runs the test cases the change adds or edits over and over: the cases
+    a changed line lies in, or every case of a test file whose changed
+    lines lie in none (a shared helper). Each runs 10 times first, then on
+    towards 50 while time is left, for at most two minutes of running tests
+    (installing and compiling aside), with every processor kept busy
+    meanwhile; the output says how often each one ran. One red run fails
+    the check and prints that run's whole output. It covers
+    `apps/desktop`'s specs, the `*.test.*` files `node --test` runs, the
+    acceptance tests in `./test` and the root Go module's other tests. A
+    test red only sometimes is fixed in the work item that wrote it.
+    A selected test that never ran is red too, one behind a build tag is
+    listed as not run.
+  - The first `scoped_command=` installs the root's npm dependencies when
+    the checkout has none: the checks after it import them.
+  - The rule checks, each a `scoped_command=` with the paths that can turn
+    it red: every item of the local gate's quick group (`Q` in
+    `tools/gate/groups.tsv`), the format of the butler handbooks and the
+    lanes, and the release kit's cases that only read files
+    (`tools/release/test/repo-checks.sh`: the check inputs, the
+    `release_check=` lines, the generated release order). They belong to
+    the scoped tier, not the fast one. A new `Q` item gets its line here:
+    `TestLightTierDeclaresEveryQuickGateItem` is red without it.
   - `release_check=test-desktop` is selected by the desktop app's main and
     preload code (`apps/desktop/src/main/*`, `apps/desktop/src/preload/*`).
     Release checks run on the host in the checkout, and `check_capability=`
@@ -310,7 +338,13 @@ command heavy. Each such command, not the whole session, occupies a slot.
   scenarios). A red scenario blocks release unless the owner explicitly
   authorizes it in their own words. Groups that allow reuse take
   earlier green results on the same inputs and toolchain; package units
-  include their transitive architecture dependencies. It writes one record per commit and signs a
+  include their transitive architecture dependencies. A red browser,
+  service, unit or acceptance test is rerun alone 20 times in the same run:
+  if it passes every time, its item is recorded as `flaky` and an ordinary
+  gate passes; a `--release` gate refuses it, and so does the check of the
+  result before a release, except for a dev version. More than five red
+  tests in one item, or a log that does not account for every test, are red
+  without a rerun, and reruns not done within 15 minutes are red. It writes one record per commit and signs a
   result of it with the release signing key; `tools/gate/post.sh` puts
   that result on the pushed commit (a commit comment and the `pf-gate`
   status). `tools/gate/README.md` has the groups, the record and the

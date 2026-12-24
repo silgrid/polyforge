@@ -14,14 +14,13 @@ import {
   QUIT_LAUNCHER_SEARCH, QUIT_STATUS, REMOVE_WORKSTATION, STATUS, TEST_WORKSTATION, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, LocalOpView, QuitView } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS,
-  githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import { channelsFrom, DEFAULT_UPDATE_CHANNEL, isDevVersion, isUpdateChannel } from '@polyforge/contract';
 import type {
   ClientWorkstation, SshTarget, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
+import { pageName, TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { isHostOpOwnerAlive, parseHostCert } from '@polyforge/host';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { appDisplayName, applicationMenu, nameApp } from './app-menu.ts';
@@ -32,7 +31,7 @@ import { menuBarIcon } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, channelChoices, channelOf, readChannelChoice, saveChannelChoice, selectedChannel, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
-import { cleanupInterruptedOp, darwinHostPaths } from './darwin-host.ts';
+import { cleanupInterruptedOp, darwinHostPaths, stationLogExcerpt } from './darwin-host.ts';
 import { parseHostOpState } from './hostop-transport.ts';
 import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
@@ -60,7 +59,8 @@ import {
   windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
-import { allowsAppNavigation, allowsPermission, isFeedbackIssuePage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
+import { createPreviewWindows, oncePerSecond } from './preview-windows.ts';
+import { allowsAppNavigation, allowsPermission, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
   // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
@@ -103,26 +103,27 @@ function lockImageWindow(window: Electron.BrowserWindow, url: string) {
   window.webContents.on('will-attach-webview', event => event.preventDefault());
 }
 
+/** The windows of the previews host pages opened, one for each address. */
+const previewWindows = createPreviewWindows();
+/** Links off a host, from its page (网页 tabs among it) and from preview windows alike. */
+const openInBrowser = oncePerSecond(url => void shell.openExternal(url));
+
 /**
- * A host's preview (renderer preview-link.ts, PreviewDialog.tsx: a port's 新窗口 or a ⌘-click beside its 网页 tab) in
- * a window of its own: the host page's session, so its login reaches /preview/<port>/, and no preload, so
- * the dev server's page gets no bridge. It stays on that host name's /preview/ pages (its own origin's or its preview
+ * A host's preview or static page (renderer preview-link.ts, WebTab.tsx: 新窗口 or a ⌘-click beside its 网页 tab) in
+ * a window of its own: the host page's session, so its login reaches /preview/<port>/ and /files/, and no preload, so
+ * the page there gets no bridge. It stays on that host name's such pages (its own origin's or its preview
  * origin's); a new window it asks for opens the same way. Where else it may go is previewExit's (B3): the host's own page
- * brings that host's app window to the front (`showHost`), a new window for another site opens in the system browser —
- * at most one a second, so a script that opens them in a loop opens one — and anything else is refused.
+ * brings that host's app window to the front (`showHost`), a new window for another site opens in the system browser
+ * (openInBrowser), and anything else is refused.
  */
 function openPreview(origin: string, profile: Electron.Session, url: string, showHost: () => void) {
-  const window = new BrowserWindow({ width: 1200, height: 800, title: '端口', autoHideMenuBar: true,
+  const window = new BrowserWindow({ width: 1200, height: 800, title: '网页', autoHideMenuBar: true,
     webPreferences: { ...isolatedPreferences, session: profile } });
   const contents = window.webContents;
-  let handedOut = 0;
   const leave = (next: string, how: 'navigate' | 'window') => {
     const where = previewExit(origin, next, how);
     if (where === 'host') showHost();
-    if (where === 'browser' && Date.now() - handedOut >= 1_000) {
-      handedOut = Date.now();
-      void shell.openExternal(next);
-    }
+    if (where === 'browser') openInBrowser(next);
     return where;
   };
   contents.setWindowOpenHandler(({ url: next }) => {
@@ -134,7 +135,16 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
   });
   contents.on('will-redirect', event => { if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault(); });
   contents.on('will-attach-webview', event => event.preventDefault());
+  // What a page without a title is called, until the page's own replaces it. The page already shown keeps its title:
+  // Electron reports no title that stays the same.
+  let shown = '';
+  contents.on('did-navigate-in-page', (_event, address, isMainFrame) => { if (isMainFrame) shown = address; });
+  contents.on('did-navigate', (_event, address) => {
+    if (address !== shown) window.setTitle(pageName(URL.parse(address)?.pathname ?? '') ?? '网页');
+    shown = address;
+  });
   void window.loadURL(url);
+  return window;
 }
 const supportsLocal = app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64';
 const darwinPaths = darwinHostPaths(app.getPath('home'));
@@ -316,11 +326,11 @@ function certView(cert: string | undefined): { fingerprint256: string; validTo?:
 /** Every host as `viewer`'s page sees it: this Mac's own always named first, then the remote ones in the order added. */
 function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
   // This Mac's own row is always there, whether it is installed and running or not: the launcher offers its
-  // 安装/启动/打开 by `localPhase`.
+  // 安装/重新安装/启动/打开 by `localPhase`.
   const rows: ClientWorkstation[] = supportsLocal ? [{
     id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID,
     status: darwinLocal?.running ? 'online' : 'offline',
-    localPhase: existsSync(darwinPaths.current) ? darwinLocal?.running ? 'running' : 'stopped' : 'absent',
+    localPhase: darwinLocal?.unfinished ? 'unfinished' : existsSync(darwinPaths.current) ? darwinLocal?.running ? 'running' : 'stopped' : 'absent',
   }] : [];
   for (const row of remotes.list()) {
     const saved = statuses.get(row.id);
@@ -355,16 +365,16 @@ function launcherForeground() {
 }
 
 const localKinds = new Set(['install', 'upgrade', 'rollback', 'uninstall']);
-/** The dead-owner host-op record under darwinPaths.hostOp, read as the launcher's interrupted view. */
+/** The dead-owner host-op record that waits for resume or clean, as the launcher's view; a stuck one is darwinLocal.op()'s. */
 function localHostInterrupted(): LocalOpView | null {
   if (!existsSync(darwinPaths.hostOp)) return null;
   try {
     const state = parseHostOpState(readFileSync(darwinPaths.hostOp, 'utf8'));
-    if (isHostOpOwnerAlive(state) || !localKinds.has(state.kind)) return null;
+    if (state.phase === 'stuck' || isHostOpOwnerAlive(state) || !localKinds.has(state.kind)) return null;
     const kind = state.kind as NonNullable<LocalOpView['interrupted']>['kind'];
     const info = { id: state.id, kind, step: state.step, startedAt: state.startedAt,
       ...(state.from !== undefined && { from: state.from }), ...(state.to !== undefined && { to: state.to }),
-      resumable: state.phase !== 'stuck' };
+      resumable: true };
     return { kind, startedAt: state.startedAt, step: state.step, interrupted: info };
   } catch { return null; }
 }
@@ -652,13 +662,12 @@ function createHostView(id: WorkstationId, origin: string, cert?: string): HostV
   };
 
   contents.setWindowOpenHandler(({ url }) => {
-    // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
-    // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 ›
-    // 手机) to the Android app's download page, 反馈 to isFeedbackIssuePage's two; nothing else leaves.
+    // An image of the page in a window of its own (imageWindow).
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
-    // A dev server's preview on this host (/preview/<port>/): the browser has no login there, so it opens in the app.
-    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
-    if (url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url) || isFeedbackIssuePage(url)) void shell.openExternal(url);
+    // A preview or static page of this host: the browser has no login there, so it opens in the app. A web page off the
+    // host, from the page itself or a 网页 tab in it, opens in the browser; anything else goes nowhere.
+    if (isPreviewPage(origin, url)) previewWindows.open(origin, url, () => openPreview(origin, contents.session, url, showHost));
+    else if (isExternalWebPage(origin, url)) openInBrowser(url);
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));
@@ -844,7 +853,8 @@ async function openNativeLocal(): Promise<WorkstationResult> {
     session: () => host.contents.session });
   if (!signedIn.ok) {
     dropHost(host);
-    return signedIn;
+    const log = signedIn.code === 'unreachable' ? stationLogExcerpt(darwinPaths) : '';
+    return { ...signedIn, ...(log && { log }) };
   }
   const loaded = await loadHost(host);
   if (loaded.ok) present(host);
@@ -902,7 +912,11 @@ async function startUp() {
   const tell = (message: string, busy = false) => { if (active()) contents.send(STATUS, message, busy); };
   await page.ready.catch(() => {});
   if (invalid) tell(WORKSTATION_COPY.launcher.invalidList(basename(invalid)));
-  if (!target) return;
+  if (!target) {
+    // The local row's operation view reaches the page only through announce.
+    announce();
+    return;
+  }
   const row = remotes.get(target)!;
   let done = false;
   const reveal = setTimeout(() => {
@@ -1609,7 +1623,11 @@ void app.whenReady().then(() => {
         });
         return response === 1 ? { deleteData: checkboxChecked } : undefined;
       },
-      open: () => { if (darwinLocal?.running) void openHost(LOCAL_ID); else openWindow(); },
+      open: () => {
+        if (darwinLocal?.unfinished) showLauncher();
+        else if (darwinLocal?.running) void openHost(LOCAL_ID);
+        else openWindow();
+      },
       quitApp: () => app.quit(),
       login: app,
       blocker: powerSaveBlocker,

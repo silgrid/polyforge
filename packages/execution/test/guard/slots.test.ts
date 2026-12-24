@@ -78,3 +78,70 @@ for (const kind of ['task', 'heavy'] as const) {
     assert.deepEqual(order, ['a/1', 'a/2', 'b/1']);
   });
 }
+
+/** A gate whose grants are recorded in order; `take` settles its promise into the record. */
+function gateWorld() {
+  const slots = new Slots({ job: 1, task: 1, heavy: 1 });
+  const granted: string[] = [];
+  const take = (key: string, exclusive = false, signal?: AbortSignal) =>
+    slots.gate.acquire(key, { who: key, command: key, exclusive }, signal).then(() => { granted.push(key); });
+  const names = (rows: { who: string }[]) => rows.map(row => row.who);
+  const state = () => { const { held, waiting } = slots.gate.snapshot(); return { held: names(held), waiting: names(waiting) }; };
+  return { slots, gate: slots.gate, granted, take, state };
+}
+
+test('an exclusive command waits for the shared ones, later shared ones queue behind it and start together after it', async () => {
+  const { gate, granted, take, state } = gateWorld();
+  await Promise.all([take('s1'), take('s2')]);
+  const all = [take('gate', true), take('s3'), take('s4'), take('s5')];
+  assert.deepEqual(state(), { held: ['s1', 's2'], waiting: ['gate', 's3', 's4', 's5'] });
+  gate.release('s1');
+  assert.deepEqual(state().held, ['s2']);
+  gate.release('s2');
+  assert.deepEqual(state(), { held: ['gate'], waiting: ['s3', 's4', 's5'] });
+  gate.release('gate');
+  await Promise.all(all);
+  assert.deepEqual(granted, ['s1', 's2', 'gate', 's3', 's4', 's5']);
+  assert.deepEqual(state(), { held: ['s3', 's4', 's5'], waiting: [] });
+});
+
+test('exclusive commands run one at a time in arrival order, with what came between them between them', async () => {
+  const { gate, take, state } = gateWorld();
+  await take('a', true);
+  const rest = [take('b', true), take('s1'), take('s2'), take('c', true)];
+  assert.deepEqual(state().held, ['a']);
+  gate.release('a');
+  assert.deepEqual(state().held, ['b']);
+  gate.release('b');
+  assert.deepEqual(state(), { held: ['s1', 's2'], waiting: ['c'] });
+  gate.release('s1');
+  gate.release('s2');
+  await Promise.all(rest);
+  assert.deepEqual(state(), { held: ['c'], waiting: [] });
+});
+
+test('an exclusive command that leaves the queue frees the ones behind it, aborted or released', async () => {
+  for (const leave of ['abort', 'release'] as const) {
+    const { gate, take, state } = gateWorld();
+    await take('s1');
+    const stop = new AbortController();
+    const gone = take('gate', true, stop.signal), behind = take('s2');
+    if (leave === 'abort') stop.abort(); else gate.release('gate');
+    await assert.rejects(gone);
+    await behind;
+    assert.deepEqual(state(), { held: ['s1', 's2'], waiting: [] }, leave);
+    stop.abort();
+    gate.release('s1');
+    gate.release('s2');
+    await take('next', true);
+    assert.deepEqual(state(), { held: ['next'], waiting: [] }, leave);
+  }
+});
+
+test('a paused host still lets the commands of its running steps through the gate', async () => {
+  const { slots, take, state } = gateWorld();
+  assert.deepEqual(slots.pause(), { running: 0 });
+  await take('s1');
+  assert.deepEqual(state().held, ['s1']);
+  assert.deepEqual(slots.pause(), { running: 0 });
+});

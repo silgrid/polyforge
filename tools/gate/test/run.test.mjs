@@ -2,8 +2,8 @@
 // namespaces, otherwise in a temporary container copied from the current
 // container's image and mounts; arguments and the exit code pass through.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -21,9 +21,11 @@ function fixture(t) {
   assert.ok(existsSync(runSh), 'tools/gate/run.sh must exist');
   copyFileSync(runSh, join(root, 'tools', 'gate', 'run.sh'));
   chmodSync(join(root, 'tools', 'gate', 'run.sh'), 0o755);
+  cpSync(join(gateDir, 'lib'), join(root, 'tools', 'gate', 'lib'), { recursive: true });
   const gateArgs = join(root, 'gate-args');
   executable(join(root, 'tools', 'gate', 'gate.sh'), `#!/bin/sh
 { for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> "$GATE_ARGS"
+[ -z "\${GATE_FLAKY:-}" ] || echo "偶发 1 条：$GATE_FLAKY"
 exit "\${GATE_RC:-0}"
 `);
   const logs = { docker: join(root, 'docker-calls'), unshare: join(root, 'unshare-calls') };
@@ -52,8 +54,22 @@ if [[ \${1:-} == run ]]; then
 fi
 exit 3
 `);
+  // pf's list has two pages; its writes are logged, and fail when PF_FAILS is set
+  executable(join(bin, 'pf'), `#!/usr/bin/env bash
+[[ $1 != --json ]] || shift
+if [[ $1 == queue ]]; then
+  if [[ " $* " == *" --after next "* ]]; then cat "$PF_TICKETS"; else echo '{"items":[],"next_cursor":"next"}'; fi
+  exit 0
+fi
+{ for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\036'; } >> "$PF_LOG"
+[[ -z \${PF_FAILS:-} ]] || { echo 'pf: AUTH-403' >&2; exit 1; }
+[[ $2 != create ]] || echo '{"slug":"polyforge#8"}'
+`);
   const env = {
     ...process.env,
+    PF_WI_ID: '',
+    PF_LOG: join(root, 'pf-calls'),
+    PF_TICKETS: join(root, 'tickets.json'),
     PATH: `${bin}:${process.env.PATH}`,
     HOME: join(root, 'home'),
     GATE_ARGS: gateArgs,
@@ -131,4 +147,74 @@ test('no namespaces and no inspectable container: run.sh exits non-zero and says
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /docker inspect|current container/i);
   assert.equal(f.records(f.logs.docker).some((call) => call[0] === 'run'), false);
+});
+
+const flakyTest = '[phone-412-ui-execution] › test/mobile-run-pane.spec.ts › 队列：开聊把话填进会话';
+function flakyGate(t, tickets = []) {
+  const f = fixture(t);
+  writeFileSync(f.env.PF_TICKETS, JSON.stringify({ items: tickets, next_cursor: '' }));
+  const list = join(f.root, 'flaky.tsv');
+  writeFileSync(list, `G8.test-browser\t${flakyTest}\t${'1'.repeat(40)}\t/logs/test-browser.log\n`);
+  const calls = () => existsSync(f.env.PF_LOG)
+    ? readFileSync(f.env.PF_LOG, 'utf8').split('\x1e').filter(Boolean).map((call) => call.split(SEP).slice(0, -1)) : [];
+  return { ...f, calls, run: (extra = {}) => f.run([], { FAKE_UNSHARE_RC: '0', GATE_FLAKY: list, ...extra }) };
+}
+
+test('a flaky test becomes a draft ticket, whatever the gate ended with', (t) => {
+  for (const rc of ['0', '1']) {
+    const f = flakyGate(t, [{ slug: 'polyforge#7', goal: `门禁偶发：${flakyTest}`, status: 'done' }]);
+    const r = f.run({ GATE_RC: rc });
+    assert.equal(r.status, Number(rc), r.stderr);
+    const calls = f.calls();
+    assert.equal(calls.length, 1, r.stdout + r.stderr);
+    assert.deepEqual(calls[0].slice(0, 7), ['file', 'create', '--project', 'polyforge', '--goal', `门禁偶发：${flakyTest}`, '--content']);
+    assert.equal(calls[0].length, 8, 'no lane: a draft');
+    assert.match(calls[0][7], /G8\.test-browser[^]*1{40}[^]*\/logs\/test-browser\.log/);
+    assert.match(r.stdout, /polyforge#8/);
+  }
+});
+
+test('while its ticket is open a flaky test only adds a comment to it', (t) => {
+  const f = flakyGate(t, [{ slug: 'polyforge#7', goal: `门禁偶发：${flakyTest}`, status: 'parked' }]);
+  assert.equal(f.run().status, 0);
+  const calls = f.calls();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].slice(0, 4), ['file', 'comment', 'polyforge#7', '--body']);
+  assert.match(calls[0][4], /\/logs\/test-browser\.log/);
+});
+
+test('a ticket that cannot be filed is printed and leaves the gate its exit code', (t) => {
+  const f = flakyGate(t);
+  for (const rc of ['0', '1']) {
+    const r = f.run({ PF_FAILS: '1', GATE_RC: rc });
+    assert.equal(r.status, Number(rc));
+    assert.match(r.stderr, /AUTH-403/);
+  }
+});
+
+test('inside a workflow step, or without a flaky test, no ticket is filed', (t) => {
+  const f = flakyGate(t);
+  assert.equal(f.run({ PF_WI_ID: 'wi_1' }).status, 0);
+  assert.equal(f.run({ GATE_FLAKY: '' }).status, 0);
+  assert.deepEqual(f.calls(), []);
+});
+
+test('a signal to run.sh ends the gate, whose own processes can still be interrupted', async (t) => {
+  const f = fixture(t);
+  executable(join(f.root, 'tools', 'gate', 'gate.sh'), `#!/usr/bin/env bash
+trap 'kill "$!"; echo stopped > "$GATE_ARGS"; exit 143' TERM
+grep SigIgn /proc/self/status > "$GATE_ARGS.ignored"
+sleep 60 & wait
+`);
+  const child = spawn('bash', [join(f.root, 'tools', 'gate', 'run.sh')], { cwd: f.root, env: f.env, stdio: ['ignore', 'pipe', 'inherit'] });
+  child.stdout.resume();
+  const ended = new Promise((resolve) => child.on('exit', resolve));
+  for (const until = Date.now() + 20000; !(existsSync(`${f.gateArgs}.ignored`) && readFileSync(`${f.gateArgs}.ignored`, 'utf8'));) {
+    assert.ok(Date.now() < until, 'the gate starts');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  child.kill('SIGTERM');
+  assert.equal(await ended, 143);
+  assert.equal(readFileSync(f.gateArgs, 'utf8'), 'stopped\n');
+  assert.equal(parseInt(readFileSync(`${f.gateArgs}.ignored`, 'utf8').split(/\s+/)[1], 16) & 2, 0, 'SIGINT is not ignored');
 });

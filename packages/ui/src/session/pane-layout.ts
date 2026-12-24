@@ -1,4 +1,5 @@
 import type { Session } from '@polyforge/contract';
+import { baseName, basePort, previewTarget } from '../kit/preview-link.ts';
 
 export const maxPanes = 4;
 export const dividerSize = 10;
@@ -6,29 +7,25 @@ export const minPaneHeight = 230;
 
 export type Axis = 'columns' | 'rows';
 /**
- * A 网页 tab (端口; desktop only): a dev server's page in an iframe of the host page through
- * /preview/<port><path> (WebTab.tsx). One per port; its id `web:<port>` never names a session (session ids are
- * [A-Za-z0-9_-]). `path` is the page's place under /preview/<port>, `title` its document's title or 「端口 <port>」.
+ * A 网页 tab (desktop only): a page of the host's preview origin in an iframe of the host page (WebTab.tsx). One per
+ * `base` (preview-link.ts previewTarget): a dev server's port, `/preview/<port>`, or a static page's folder or file,
+ * `/files/<workspace>/<name>`. Its id — `web:<port>`, `web:<base>` — never names a session (session ids are
+ * [A-Za-z0-9_-]). `path` is the page's place under `base`, `title` its document's title or the base's name, `loads` how
+ * often the owner opened an address in it again (each loads the page anew).
  */
-export type WebTab = { kind: 'web'; id: string; port: number; path: string; title: string };
+export type WebTab = { kind: 'web'; id: string; base: string; path: string; title: string; loads: number };
 export type Tab = Session | WebTab;
 export const isWebTab = (tab: Tab | undefined): tab is WebTab => (tab as WebTab | undefined)?.kind === 'web';
 export const isSessionTab = (tab: Tab | undefined): tab is Session => Boolean(tab) && !isWebTab(tab);
-export const webTabId = (port: number) => `web:${port}`;
-const maxWebPath = 2_048;
-const validPort = (port: number) => Number.isInteger(port) && port >= 1 && port <= 65_535;
-/**
- * A path under /preview/<port> as a URL keeps it: from its slash, no whitespace, not another host's `//`, and already in
- * its resolved form, so no `..` (`%2e%2e` included) leaves the port for another one or the host's API (previewTarget
- * resolves a typed or linked one first).
- */
-export function validWebPath(port: number, path: string): boolean {
-  if (!path.startsWith('/') || path.startsWith('//') || path.length > maxWebPath || /\s/.test(path)) return false;
-  const url = URL.parse(`/preview/${port}${path}`, 'http://host');
-  return !!url && `${url.pathname}${url.search}${url.hash}` === `/preview/${port}${path}` && !/%(?:2f|5c)/i.test(url.pathname);
+/** A path under `base` in its resolved form, so nothing leaves the port or the static page's folder. */
+function validWebPath(base: string, path: string): boolean {
+  const target = previewTarget(`${base}${path}`);
+  return target?.base === base && target.path === path;
 }
-export function webTab(port: number, path = '/', title = `端口 ${port}`): WebTab {
-  return { kind: 'web', id: webTabId(port), port, path: validWebPath(port, path) ? path : '/', title };
+/** The tab a preview address opens in; undefined for one no tab shows. */
+export function webTab(address: string): WebTab | undefined {
+  const target = previewTarget(address);
+  return target && { kind: 'web', id: `web:${basePort(target.base) ?? target.base}`, ...target, title: baseName(target.base), loads: 0 };
 }
 export type Pane = { kind: 'pane'; id: number; tabs: Tab[]; active?: string };
 export type Split = { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: PaneNode; second: PaneNode };
@@ -42,9 +39,10 @@ export type PaneAction =
   | { type: 'open'; row: Tab; pane?: number; fallbackToSelected?: boolean; after?: string }
   /**
    * A 网页 tab's page moved (its path) or named itself (its title, kept when absent); the tab stays where it is. A path
-   * the page did not report itself (a reply's link to an open port) moves the page there (WebTab.tsx).
+   * the page did not report itself (a reply's link to an open tab) moves the page there (WebTab.tsx); `reload` loads it
+   * anew even where it is.
    */
-  | { type: 'web-page'; id: string; path: string; title?: string }
+  | { type: 'web-page'; id: string; path: string; title?: string; reload?: boolean }
   /** Puts `row` in the place of the tab `id` and makes it active; without that tab it opens `row` in `pane`. */
   | { type: 'replace'; id: string; row: Session; pane: number }
   | { type: 'close-tab'; pane: number; id: string }
@@ -102,16 +100,17 @@ function refreshTabs(node: PaneNode, rows: Map<string, Session>): PaneNode {
   return { ...node, tabs: node.tabs.map(row => isSessionTab(row) ? rows.get(row.id) ?? row : row) };
 }
 
-function updateWebTab(node: PaneNode, id: string, path: string, title: string | undefined): PaneNode {
+function updateWebTab(node: PaneNode, action: Extract<PaneAction, { type: 'web-page' }>): PaneNode {
+  const { id, path, title, reload = false } = action;
   if (node.kind === 'split') {
-    const first = updateWebTab(node.first, id, path, title);
-    const second = updateWebTab(node.second, id, path, title);
+    const first = updateWebTab(node.first, action);
+    const second = updateWebTab(node.second, action);
     return first === node.first && second === node.second ? node : { ...node, first, second };
   }
   const index = node.tabs.findIndex(row => row.id === id);
   const tab = node.tabs[index];
-  if (!isWebTab(tab) || (tab.path === path && (title ?? tab.title) === tab.title) || !validWebPath(tab.port, path)) return node;
-  return { ...node, tabs: node.tabs.with(index, { ...tab, path, title: title ?? tab.title }) };
+  if (!isWebTab(tab) || (!reload && tab.path === path && (title ?? tab.title) === tab.title) || !validWebPath(tab.base, path)) return node;
+  return { ...node, tabs: node.tabs.with(index, { ...tab, path, title: title ?? tab.title, loads: tab.loads + (reload ? 1 : 0) }) };
 }
 
 export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout {
@@ -120,7 +119,7 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
   if (action.type === 'restore') return { ...action.layout, reveal: reveal + 1 };
   if (action.type === 'refresh') return { ...layout, tree: refreshTabs(tree, action.rows) };
   if (action.type === 'web-page') {
-    const updated = updateWebTab(tree, action.id, action.path, action.title);
+    const updated = updateWebTab(tree, action);
     return updated === tree ? layout : { ...layout, tree: updated };
   }
   if (action.type === 'replace') {
@@ -209,8 +208,9 @@ export function placePanes(tree: PaneNode, width: number, height: number, paneWi
   return items;
 }
 
-// A saved layout keeps session ids, each 网页 tab as `web:<port><path>` and each page tab as its id (an older page finds no
-// session by those and skips them); restoring maps the ids back to the current session list.
+// A saved layout keeps session ids, each 网页 tab as its id and path — `web:<port><path>`, a static page's
+// `web:/files/<workspace>/…` — and each page tab as its id (an older page finds no session by those and skips them);
+// restoring maps the ids back to the current session list.
 export type SavedPaneNode =
   | { kind: 'pane'; id: number; tabs: string[]; active?: string }
   | { kind: 'split'; id: number; axis: Axis; ratio: number; even: boolean; first: SavedPaneNode; second: SavedPaneNode };
@@ -224,6 +224,14 @@ function saveNode(node: PaneNode): SavedPaneNode {
 
 export function savePaneLayout({ tree, selected, nextId }: PaneLayout): SavedPaneLayout {
   return { tree: saveNode(tree), selected, nextId };
+}
+
+/** The 网页 tab a saved layout names; undefined for a session's id and for an address not in its resolved form. */
+function savedWebTab(id: string): WebTab | undefined {
+  const [, port, files] = /^web:(?:([1-9][0-9]{0,4}\/.*)|(\/files\/.*))$/s.exec(id) ?? [];
+  const address = port ? `/preview/${port}` : files;
+  const tab = address ? webTab(address) : undefined;
+  return tab && `${tab.base}${tab.path}` === address ? tab : undefined;
 }
 
 const validId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
@@ -244,11 +252,8 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       if (++panes > maxPanes || !Array.isArray(node.tabs)) return undefined;
       const tabs: Tab[] = [];
       for (const id of node.tabs) {
-        const saved = typeof id === 'string' ? /^web:([1-9][0-9]{0,4})(\/.*)$/s.exec(id) : null;
-        const web = saved && validPort(Number(saved[1])) && validWebPath(Number(saved[1]), saved[2]) ? webTab(Number(saved[1]), saved[2]) : undefined;
-        const row = web ? (placed.has(web.id) ? undefined : web)
-          : typeof id === 'string' && !saved && !placed.has(id) ? rows.get(id) : undefined;
-        if (!row) continue;
+        const row = typeof id === 'string' ? savedWebTab(id) ?? rows.get(id) : undefined;
+        if (!row || placed.has(row.id)) continue;
         placed.add(row.id);
         tabs.push(row);
       }

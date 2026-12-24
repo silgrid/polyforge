@@ -16,6 +16,7 @@ import {
 import type { AcpTotals, AcpUpdate } from '../parse/index.ts';
 import { allowAll, sameAccess } from '../access/index.ts';
 import type { Access, StepAccess } from '../access/index.ts';
+import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { stepEnv } from '../runtime/proc/stepenv.ts';
 import { projectImageBlocks } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
@@ -599,6 +600,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     if (turn) turn.resolveDone();
     turn = undefined;
     segment = undefined;
+    noteStepProcesses(input.dispatch?.env, child.pid);
     frames.closeInput();
     stopTimer = setTimeout(() => { if (!exited) child.kill('SIGTERM'); }, 500);
     killTimer = setTimeout(() => { if (!exited) child.kill('SIGKILL'); }, 1500);

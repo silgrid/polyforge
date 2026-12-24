@@ -3,21 +3,11 @@ import type { AppFileResult, AppFileSource, MobileAccessBridge, PageBridge, SshF
 // The app checks and installs its own updates from its menu, so the page never reads or drives them.
 import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
 
-export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
-/** GitHub's device-code page, which 设置 › 主机 › Git 与 GitHub opens for a gh login (packages/host/src/github.ts). */
-export const githubDeviceUrl = 'https://github.com/login/device';
-/**
- * 反馈's two GitHub pages (renderer/feedback): the repository's new-issue form, prefilled through its title and body
- * query, and the signed-in user's own issues there. Keep in step with pf-core feedback ISSUE_NEW_URL and MY_ISSUES_URL
- * (the page bundle does not import pf-core).
- */
-export const feedbackIssueNewUrl = 'https://github.com/silgrid/polyforge/issues/new';
-export const feedbackMyIssuesUrl = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 /** The Android app's download page, which 「下载安卓 App」 opens (设置 › 主机 › 对外访问 › 手机, the pairing page; renderer/settings/android-app.ts). */
 export const androidDownloadUrl = 'https://polyforge.silgrid.ai/#android';
 /**
- * Tailscale's login site, whose login, admin-console and HTTPS-enable pages 设置 › 主机 › 对外访问 opens: only `https:` on
- * exactly this host (main/workstation-url.ts isTailscaleLoginPage).
+ * Tailscale's login site, which the launcher's dialogs link to: only `https:` on exactly this host
+ * (main/workstation-url.ts isTailscaleLoginPage).
  */
 export const tailscaleLoginHost = 'login.tailscale.com';
 
@@ -46,10 +36,11 @@ export type ClientWorkstation = {
    */
   proxy?: 'system' | 'direct';
   /**
-   * This Mac's own host row: 'absent' (not installed), 'stopped' (installed, the supervisor not running) or 'running'.
-   * Present whenever the list names this Mac's host; the launcher and that host's page offer 安装/启动/打开 by it. An older page ignores it.
+   * This Mac's own host row: 'absent' (not installed), 'unfinished' (an operation stopped halfway: only installing again
+   * goes on), 'stopped' (installed, the supervisor not running) or 'running'. Present whenever the list names this Mac's
+   * host; the launcher and that host's page offer 安装/重新安装/启动/打开 by it. An older page ignores it.
    */
-  localPhase?: 'absent' | 'stopped' | 'running';
+  localPhase?: 'absent' | 'unfinished' | 'stopped' | 'running';
   /**
    * A saved host on a tailnet (*.ts.net): this app has no node that reaches it, so the row only says it needs
    * migrating and offers its removal, never an open. Absent for every other host.
@@ -75,6 +66,8 @@ export type WorkstationFailure = {
   retryAfter?: number;
   /** code === 'tls' 时：服务器叶证书，供用户核对后回传 cert 重试/添加。 */
   certificate?: { pem: string; fingerprint256: string; validTo?: string };
+  /** This Mac's own host did not start: the end of its station log. */
+  log?: string;
 };
 export type WorkstationResult<T extends object = object> = ({ ok: true } & T) | WorkstationFailure;
 
@@ -112,7 +105,7 @@ export type ClientWorkstations = {
   /** Shows `id` in the app's window, signing in with its saved key first; the calling page is detached and kept. */
   open(id: WorkstationId): Promise<WorkstationResult>;
   /**
-   * This Mac's own host only: starts the launcher's 安装 or 启动 and shows the launcher in place of the calling page; its
+   * This Mac's own host only: starts the launcher's 安装 (重新安装 as well) or 启动 and shows the launcher in place of the calling page; its
    * row there has the progress, the failure and 重试. Absent in an older Mac app.
    */
   localAction?(action: 'install' | 'start'): Promise<WorkstationResult>;

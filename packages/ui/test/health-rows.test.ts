@@ -119,7 +119,7 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
   ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
-  ['native-services', 'host'], ['native-tailscale', 'host'], ['host-cert', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'], ['session-skills', 'host'],
+  ['native-services', 'host'], ['native-tailscale', 'host'], ['host-cert', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'], ['xcode-tools', 'host'], ['session-skills', 'host'],
   ['origin:npm', 'host'], ['origin:github', 'host'], ['linux-sandbox', 'host'],
 ];
 
@@ -131,7 +131,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
       harnesses: { pi: { found: true, version: '0.70.0' }, claude: { found: false } } },
     harnessNode: { node: '/n', version: '24.1.0', npm: '/npm', requirements: [] },
     services: { supervisor: unit, aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving', certExpiry: 30,
-    disk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, installDisk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
+    disk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, installDisk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022', xcodeToolsMissing: true,
     skills: [{ skill: 'polyforge', place: '~/.claude/skills', outcome: 'kept' }],
     origins: (['npm', 'github'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     linuxSandbox: { restricted: false, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" },
@@ -240,6 +240,13 @@ test('the state and install disks: above 70% 提醒, from 95% 需要处理', () 
   assert.equal(disk(70 * GiB, 30 * GiB).status, 'pass');
   const install = byId(healthRows({ installDisk: { totalBytes: 100, usedBytes: 96, availableBytes: 4 } }), 'install-disk')!;
   assert.deepEqual([install.title, install.status], ['安装目录磁盘', 'fail']);
+});
+
+test('a Mac without the Xcode command line tools gets a row with the command to copy; no other host has one', () => {
+  assert.deepEqual(byId(healthRows({ xcodeToolsMissing: true }), 'xcode-tools'), { id: 'xcode-tools', group: 'host', title: 'Xcode 命令行工具',
+    status: 'fail', summary: '没有安装 Xcode 命令行工具，git 用不了；在终端运行 xcode-select --install。',
+    action: { kind: 'copy', label: '复制命令', text: 'xcode-select --install' } });
+  assert.equal(byId(healthRows({}), 'xcode-tools'), undefined);
 });
 
 test('the umask row: 0022 is 正常 with the modes new files and folders get; one that hides them from other users is 提醒', () => {

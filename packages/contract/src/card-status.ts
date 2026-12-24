@@ -43,26 +43,66 @@ export type LocalRunFacts = {
   /** The host parked the run after its butler twice made no progress. */
   stuck?: boolean;
   parkWhy?: string; unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string;
+  /** A test command of its step waits for the host's exclusive one. */
+  gated?: boolean;
   /** The ticket butler's process state on this host, with why it is down. */
   butler?: { state: string; reason?: string };
 };
 export type LocalManualFacts = { wi: string; project: string; slug?: string; state: string };
 /** A ticket this host is to run and has not opened: `reason` why it still waits, `failed` why its start failed. */
 export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string };
+/** A project's ready queue as this host last read it. */
+export type LocalQueueFacts = {
+  project: string;
+  /** The host starts the project's ready tickets by itself (`butler.auto_run`). */
+  auto: boolean;
+  /** Why the queue could not be read since. */
+  unread?: string;
+  /** Its tickets that nobody submitted and no run took; `reason`: what holds one, and with auto_run why it has not started. */
+  tickets: { wi: string; reason?: string }[];
+};
 /** What one Cell reports to the work-item service for state derivation. */
 export type LocalCardFacts = {
   runs: LocalRunFacts[]; manual: LocalManualFacts[]; submitted: LocalSubmittedFacts[];
   questions: string[];
+  queues?: LocalQueueFacts[];
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
-  aiStatus?: string; versionTicket?: boolean; submitted?: Pick<LocalSubmittedFacts, 'reason' | 'failed'>;
+  aiStatus?: string; versionTicket?: boolean; submitted?: Pick<LocalSubmittedFacts, 'waiting' | 'reason' | 'failed'>;
+  /** A ready ticket: its workflow, its predecessors not done, and its place in the project's queue on this host. */
+  ready?: Pick<LocalQueueFacts, 'auto' | 'unread'> & {
+    workflow: boolean; blockers: readonly Blocker[]; listed?: { reason?: string };
+    /** An earlier run of it still lies on this host: auto_run passes it by, a submit moves the run away. */
+    ran?: boolean;
+  };
   hasQuestion?: boolean; manualState?: 'executing' | 'paused';
   run?: Omit<LocalRunFacts, 'wi' | 'project' | 'slug' | 'step'>;
 };
 /** What 「重试」 on a card does: submit the ticket again, or restart its butler. */
 export type CardRetry = 'submit' | 'butler';
 export type CardState = { status: CardStatusValue; group: CardGroupValue; reason?: string; retry?: CardRetry };
+export type Blocker = { slug: string; status: string };
+const ended: Record<string, string> = { failed: '已失败', canceled: '已取消' };
+/** What a ticket waits for: the predecessors not done, apart those that ended and will not be. */
+export function waitingWords(blockers: readonly Blocker[]): string | undefined {
+  const open = blockers.filter(({ status }) => !ended[status]).map(({ slug }) => slug);
+  return [...blockers.filter(({ status }) => ended[status]).map(({ slug, status }) => `前置票 ${slug} ${ended[status]}`),
+    ...(open.length ? [`等 ${open.join('、')} 完成`] : [])].join('；') || undefined;
+}
+/** Whether a ticket's card and page offer 「开跑」: only a ready one that says nothing against it. */
+export const startable = (status: string, reason?: string) => status === 'ready' && !reason;
+/**
+ * A ready ticket nobody submitted. `ready` without a reason is one a person may start; every other one has its reason:
+ * what blocks it or, with auto_run, why the host has not started it yet.
+ */
+function readyState({ workflow, auto, blockers, listed, unread, ran }: NonNullable<CardStatusFacts['ready']>): CardState {
+  if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，不能开跑：要先在会话里审查一次' };
+  const held = waitingWords(blockers) ?? listed?.reason;
+  if (!auto) return { status: 'ready', group: 'queue', ...(held ? { reason: held } : {}) };
+  return { status: 'queued', group: 'queue', reason: held ?? (ran ? '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'
+    : listed ? '轮到时自动开跑' : unread ?? '就绪队列里还没有它，主机每分钟看一次，轮到时自动开跑') };
+}
 /** The first matching row of the status table, or undefined when no row makes a card. */
 export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined {
   if (facts.versionTicket) return undefined;
@@ -91,28 +131,31 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     if (run.status === 'active' && (run.butler?.state === 'starting' || run.butler?.state === 'restarting')) {
       return { status: 'butler_starting', group: 'running' };
     }
-    if (run.status === 'active') return { status: 'running', group: 'running' };
+    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}) };
   }
   if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
+  if (facts.ready) return readyState(facts.ready);
   if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue' };
   if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue' };
   if (facts.aiStatus === 'parked' && !local) return { status: 'parked', group: 'waiting' };
   return undefined;
 }
-/** A work item row's display status: the card table first, then the AIHub status fallback. */
-export function deriveWorkItemStatus(facts: CardStatusFacts): WorkItemDisplayStatus {
-  if (!facts.versionTicket) {
-    const card = deriveCardStatus(facts);
-    if (card) return card.status;
+/** A work item's display status and why: the card table first, then the AIHub status fallback. */
+export function deriveWorkItemState(facts: CardStatusFacts): { status: WorkItemDisplayStatus; reason?: string } {
+  // A version ticket makes no card; ready, its page follows the cards' rule.
+  const card = deriveCardStatus(facts) ?? (facts.ready && readyState(facts.ready));
+  if (card) {
+    // A card says these two by its `waiting` mark.
+    const reason = card.reason ?? (card.status === 'queued' ? facts.submitted?.waiting ? '等空位' : '正在开跑' : undefined);
+    return { status: card.status, ...(reason ? { reason } : {}) };
   }
   switch (facts.aiStatus) {
-    case 'draft': return 'draft';
-    case 'needs_owner': return 'awaiting_release';
+    case 'needs_owner': return { status: 'awaiting_release' };
     case 'ready': case 'running': case 'paused': case 'parked': case 'wrapping': case 'done': case 'canceled': case 'failed':
-      return facts.aiStatus;
-    default: return 'draft';
+      return { status: facts.aiStatus };
+    default: return { status: 'draft' };
   }
 }

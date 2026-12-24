@@ -25,6 +25,11 @@ test('a question wins over leave-waiting but a finished run wins over the questi
   assert.deepEqual([state(history(started()), {}, { hasQuestion: true }), state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), {}, { hasQuestion: true })?.status],
     [{ status: 'awaiting_answer', group: 'waiting' }, 'wrapping']);
 });
+test('a step whose test command waits for the whole gate says so on its running card', () => {
+  const h = history(started());
+  const facts = localRunFacts(h.run, h.ledger, { claimed: true, projectMapped: true, gated: true });
+  assert.deepEqual(deriveCardStatus({ run: facts }), { status: 'running', group: 'running', reason: '等全套门禁跑完' });
+});
 test('a manual pause, rework exhaustion, an old accept and executing runs map from the ledger', () => {
   assert.deepEqual([state(history(started(), ended(), parked('owner 暂停'))),
     state(history(started(), ended(), { kind: 'decision', action: 'rework', target: 'build', why: '测试没过' })),
@@ -63,7 +68,7 @@ test('a ticket butler that is down shows why, whatever its run waits for', () =>
 test('a run returned to its draft is a draft, a finished old run makes no card, and the last rows fill from host facts', () => {
   assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' })?.status, 'draft');
   assert.equal(state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), { claimed: false }), undefined);
-  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: {} }),
+  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: { waiting: false } }),
     deriveCardStatus({ aiStatus: 'needs_owner' }), deriveCardStatus({ aiStatus: 'parked' })],
   [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queue' },
     { status: 'awaiting_analysis', group: 'queue' }, { status: 'parked', group: 'waiting' }]);

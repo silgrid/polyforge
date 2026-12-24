@@ -37,7 +37,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const hub = await recordingHub(t, ({ uri, body, method }) => {
     const json = (data: unknown, status = 200) => ({ status, body: JSON.stringify(data) });
     const req = body.length ? JSON.parse(body.toString()) : {};
-    if (uri.includes('/ready-queue')) return json({ items: [{ ...item, held_by: held ? 'component taken by another ticket' : '' }] });
+    if (uri.includes('/ready-queue')) return json({ items: [{ ...item, held_by: held ? 'component demo:core is taken by demo#9 (running)' : '' }] });
     if (uri.endsWith('/projects/demo')) return json({ repos: [{ name: 'present' }, { name: 'missing' }] });
     if (uri.endsWith('/claim') && failClaim) return json({ code: 'CORE-500', detail: 'down' }, 500);
     if (uri.endsWith('/claim')) return json({ claim: { repos: [{ name: 'present', url: source }] }, work_item: { ...item, lane_pin: req.lane_pin } });
@@ -92,9 +92,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     assert.equal(res.status, status, `${path}: ${doc.detail ?? ''}`);
     return doc;
   }
-  const refused = await call('/jobs/demo%231/claim', {}, 409);
-  assert.equal(refused.extra.reason, 'CLAIM_HELD');
-  held = false;
   await mkdir(join(root, '.repo/present/.git'), { recursive: true });
   const queued = await call('/jobs/demo%231/claim', {});
   assert.equal(queued.work_item_id, item.id);
@@ -102,12 +99,17 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(queued.capsule_path, join(root, 'data/cells/default/capsules', item.id));
   assert.deepEqual(queued.missing_repos, ['missing']);
   assert.equal(queued.state, 'queued');
+  assert.match(queued.queued_reason, /demo#9/);
   assert.equal(hub.seen.some(r => r.uri.endsWith('/claim')), false);
   await call('/jobs/wi_local/resume-paused', {}, 404);
   await call('/jobs/wi_local/wrap', {}, 404);
   await call('/jobs/wi_local/overrides', undefined, 404);
   assert.equal((await call('/jobs/wi_local/answer', { answer_text: 'wait', answered_by: 'usr_root' }, 409)).extra.reason, 'WAKE_BY_CLAIM');
-  const run = await call('/run/start', { wi: item.slug });
+  held = false;
+  const engineHub = station.services.hub('default') as Connection;
+  await engineHub.projects.rowFor('demo')!.driver.refresh();
+  await t.waitFor(() => assert.equal(engineHub.guard.get(item.id).status, 'active'), { timeout: 20_000 });
+  const run = await call('/run/show', { wi: item.id });
   const expect = { step: run.step, round: run.round };
   const parked = await call('/run/decide', { wi: item.id, expect, action: 'park', why: 'owner choice' });
   assert.equal(parked.run.status, 'needs_owner');
@@ -144,14 +146,22 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(door.status, 'parked');
   assert.equal(door.park, 'paused');
   await call('/jobs/wi_local/answer', { ...input, wake: door.park }, 409);
-  await call('/jobs/wi_local/resume-paused', {}, 409);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 1);
+  // `pf resume` opens the owner's own pause by itself and goes on without any words.
+  const words = (await mail.inbox(address)).length;
+  assert.deepEqual(await call('/jobs/wi_local/resume-paused', {}), { resumed: true, work_item_id: item.id, outcome: 'attached' });
+  assert.equal(clean, false);
+  assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
+  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 2);
+  assert.equal((await mail.inbox(address)).length, words);
+  await call('/jobs/wi_local/pause', {});
+  assert.equal(clean, true);
   assert.equal((await mail.inbox(address)).some(m => m.text === input.answer_text), false);
   clean = false;
   const resumed = await call('/jobs/wi_local/answer', { ...input, wake: door.park });
   assert.equal(resumed.status, 'recorded');
   assert.equal((await mail.inbox(address)).filter(m => m.text === input.answer_text).length, 1);
-  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 2);
+  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
 
   await call('/jobs/wi_local/pause', {});
   assert.equal(clean, true);
@@ -161,7 +171,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   await station.start();
   engine = station.engine();
   assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
-  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
+  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 4);
 
   const decide = (why: string) => {
     const { step, round } = station.services.hub('default').guard.get(item.id);
@@ -218,7 +228,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(await readFile(join(dir, '..', old, 'local-only'), 'utf8'), 'keep');
   assert.ok(!(await readdir(dir)).includes('local-only'));
   assert.equal((await call('/run/show', { wi: item.id })).seq, before.run.seq + 1);
-  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
+  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 4);
 
   // The page answers a run that waits without a question by its work item id.
   const route = signedIn(executionPages(station.services, { lanes: {} as never, custom: '' }));

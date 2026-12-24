@@ -42,7 +42,7 @@ export const queueCards = () => [
   waits('wi_fail', 'polyforge#610', 'start_failed', '发版工具剩余四处：升级说明收编、续跑读状态', { reason: '主机已暂停', retry: 'submit' }),
   waits('wi_line', 'polyforge#611', 'queued', '编码成检查：集成时的标题要带票号', { reason: '前置票还没完成：polyforge#610', waitingFor: ['polyforge#610', 'polyforge#612'] }),
   waits('wi_take', 'sandbox#90', 'queued', '备份提醒改成每周一次', { waiting: 'taking' }),
-  waits('wi_ready', 'polyforge#612', 'ready', '票收尾补漏：临时目录里的仓库副本不挡关票', { priority: 'urgent', waitingFor: ['polyforge#599'] }),
+  waits('wi_ready', 'polyforge#612', 'ready', '票收尾补漏：临时目录里的仓库副本不挡关票', { priority: 'urgent' }),
   waits('wi_ask', 'polyforge#633', 'awaiting_analysis', '清理跟进台账：6 条逐条了结，让整套单元测试在 pf-dev 上能全绿', { priority: 'high', butlerMade: true, approval: true, verdict: 'pass',
     brief: { what: '修好两处小问题，让整套单元测试在这台主机上能稳定全绿，再改掉三份过时说明。', why: '测试读到了主机自己装的工具和配置，所以总有几条红，真问题容易被盖住。',
       after: '六条各有结论；测试的红只剩另一张票负责的那条。' } }),

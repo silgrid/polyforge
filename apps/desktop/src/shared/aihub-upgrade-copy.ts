@@ -25,7 +25,7 @@ export const AIHUB_UPGRADE_COPY = {
     change: '更改 SSH 登录…',
     forget: '忘记 SSH 登录',
     saved: (login: string) => `SSH 登录：${login}`,
-    none: '这台 Mac 上还没有这台 AIHub 的 SSH 登录，检查和升级都要用它。',
+    none: '想在这台 Mac 上升级这个 AIHub，才需要设置 SSH 登录。平时使用不受影响。',
     title: '设置 AIHub 的 SSH 登录',
     hint: (host: string) => `用 root 登录 AIHub 所在的服务器 ${host}。登录信息只存在这台 Mac 上，只用来检查和升级这台 AIHub。`,
     prefilled: '已按同一台服务器上主机的 SSH 登录预填。',

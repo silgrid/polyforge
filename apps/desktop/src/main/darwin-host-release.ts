@@ -147,7 +147,7 @@ export async function darwinReaddress(paths: DarwinHostPaths, address: string): 
 
 export type DarwinOpView = { done?: 'committed' | 'rolled-back' | 'failed'; step?: string; code?: string };
 
-/** Reads the operation's record and event log in hostop's own format; the result is the last event only. */
+/** Reads the operation's record and event log in hostop's own format; the result is the last event only. A record of another operation says nothing of this one. */
 export async function readDarwinOp(paths: DarwinHostPaths, id: string): Promise<DarwinOpView> {
   const events = parseHostOpEvents(await readFile(join(paths.hostDir, 'ops', `${id}.jsonl`), 'utf8').catch(() => ''));
   const last = events.at(-1);
@@ -155,5 +155,6 @@ export async function readDarwinOp(paths: DarwinHostPaths, id: string): Promise<
     return { done: last.ev, ...(last.code && { code: last.code }) };
   }
   const text = await readFile(paths.hostOp, 'utf8').catch(() => null);
-  return { step: text ? parseHostOpState(text).step : last?.step };
+  const record = text ? parseHostOpState(text) : undefined;
+  return { step: record?.id === id ? record.step : last?.step };
 }

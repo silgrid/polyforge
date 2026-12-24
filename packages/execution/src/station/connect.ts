@@ -24,7 +24,7 @@ import { revalidation } from './revalidate.ts';
 import { InvalidSettings, projectDrivers } from './projects.ts';
 import { openParkDoor } from '../verbs/answer.ts';
 import { localRunFacts, ownerPaused, parkNote } from './card-facts.ts';
-import { refusalReason, ticketStarts } from './starts.ts';
+import { claimHeld, refusalReason, ticketStarts } from './starts.ts';
 import { laneSessionPort } from '../workflow/lane-session.ts';
 
 const exec = promisify(execFile);
@@ -319,19 +319,18 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   async function submit(ref: string, models?: string[]) {
     const raw = await client.getWorkItemRaw(ref);
     if (!raw) throw new PfError('CORE-404', `Work item ${ref} not found`);
-    const item: api.WorkItem & { waiting_for?: api.WaitingBlocker[]; repo_inventory?: { name: string }[] } = JSON.parse(raw.toString());
+    const item: api.WorkItem & { repo_inventory?: { name: string }[] } = JSON.parse(raw.toString());
     const { id, project } = item;
     const checked = workspace(project);
     admission(project);
     const at = new Date().toISOString();
-    function reject(reason: string, detail: string): never {
-      const error = new PfError('CORE-409', detail, new GoRawJSON(JSON.stringify({ reason })));
+    const heldBy = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id)?.claim.heldBy;
+    // Any other hold or a predecessor not done lifts while the submission waits; this one never does here.
+    if (heldBy?.startsWith('waits for the primary host ')) {
+      const error = claimHeld(heldBy);
       rejected(id, project, error, at);
       throw error;
     }
-    if (item.waiting_for?.length) reject('DEPENDENCY_BLOCKED', 'work item has unfinished blockers');
-    const row = (await client.readyItems(project, machine, contentFactsOf)).find(entry => entry.item.id === id);
-    if (row?.claim.heldBy) reject('CLAIM_HELD', row.claim.heldBy);
     const config = await settings(project);
     const submitted = await claims.submit(id, models);
     const repositories = item.repo_inventory?.length ? item.repo_inventory : await projectRepos(project).catch(() => []);
@@ -755,12 +754,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
         claimed: claims.sessionID(run.wi) !== undefined,
         projectMapped: mapped.includes(run.lane.project),
+        gated: slots.gate.snapshot().waiting.some(row => row.wi === run.wi && !row.exclusive),
         butler: projects.rowFor(run.lane.project, run.wi)?.view(),
         ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
       })),
       manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
       submitted: pendingStarts().map(({ at: _at, ...row }) => row),
       questions,
+      queues: [...projects.rows.values()].map(({ pair, autoStart, driver }) => ({ project: pair.project, auto: autoStart, ...driver.queue() })),
     };
   }
   /** The tickets this host is to run and has not opened, less those a person holds by hand. */

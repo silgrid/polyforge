@@ -1,7 +1,7 @@
 {
-  "commit": "64abcfc04475557b4412adce706bad91751946ad",
-  "describe": "v0.3.0-dev.20261221.3-395-g64abcfc04",
-  "pf_under_test": "polyforge#637: shipped lanes with done",
+  "commit": "19c698a126a1144fb036f66f90fb3836d36331f3",
+  "describe": "v0.3.0-dev.20261224.3-50-g19c698a12",
+  "pf_under_test": "this tree's pf",
   "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes",
-  "recorded_at": "2026-12-23T19:03:15.241Z"
+  "recorded_at": "2026-12-24T15:27:46.585Z"
 }

@@ -53,11 +53,12 @@ const text = (value: unknown) => typeof value === 'string' && value ? value : un
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const list = (value: unknown) => Array.isArray(value) ? value : [];
 
-/** An owner-inbox question as the run views ask it: `title` the message's text, `slug` the work item it names. */
+/** An owner-inbox question as the run views ask it: `title` the first line of the message's text, `body` the rest, `slug` the work item it names. */
 function pending(value: unknown, cell: string, project: string): ButlerPending | undefined {
   const row = record(value);
   const id = text(row.id);
-  const title = text(row.title);
+  const [title, ...rest] = (text(row.title) ?? '').trim().split('\n');
+  const body = [...rest, text(row.body) ?? ''].join('\n').trim();
   const slug = text(row.slug);
   if (!id || !title || !slug || !isoTime(row.at)) return;
   const options = list(row.options).flatMap(item => {
@@ -66,7 +67,7 @@ function pending(value: unknown, cell: string, project: string): ButlerPending |
     const label = text(option.label);
     return key && label ? [{ id: key, label, ...(option.recommended === true ? { recommended: true } : {}) }] : [];
   });
-  return { id, at: row.at, title, options, cell, project, slug, ...(text(row.body) ? { body: text(row.body) } : {}),
+  return { id, at: row.at, title, options, cell, project, slug, ...(body ? { body } : {}),
     ...(validStep(row.step) ? { step: row.step } : {}),
   };
 }

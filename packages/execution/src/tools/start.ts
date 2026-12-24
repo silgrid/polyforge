@@ -265,13 +265,14 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     return pending;
   }
   async function close(session: string, cause?: string) {
-    cleanup(session);
     const entry = issued.get(session);
     issued.delete(session);
     entry?.stopBrief?.();
     entry?.dispatch.revoke();
     try { await sessions?.stop({ kind: 'user' }, { id: session }); }
     finally {
+      // Not before: its commands may still wind down, and the next exclusive one would start beside them.
+      cleanup(session);
       await options.mailbox?.expireDispatch?.(session, 'dispatch-ended', undefined, { retainFormal: cause === 'station_restart' });
       if (entry) await cleanupDispatch(entry.wi, entry.dispatch.env);
     }

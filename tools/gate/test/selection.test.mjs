@@ -112,7 +112,9 @@ test('only green units with matching transitive trees, shared inputs and toolcha
   };
   const all = [...packages].sort();
   assert.deepEqual(run({ RED: 'd' }), all);
-  assert.deepEqual(run(), ['d']);
+  const first = join(records, '1.txt');
+  writeFileSync(first, read(first).replace(/^(item\tG8\.unit-a\t0\t\S+\t)run/m, '$1flaky'));
+  assert.deepEqual(run(), ['a', 'd'], 'neither a red nor a flaky unit is reused');
   assert.deepEqual(run(), []);
   put('packages/a/src/new.ts', 'x'); commit();
   assert.deepEqual(run(), ['a', 'b', 'c', 'contract', 'ui']);

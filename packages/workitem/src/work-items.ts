@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts, object as record,
-  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemStatus, displayStatusReads, workItemDisplayStatuses,
-  type CardRow, type CardsTruncated, type CardStatusFacts, type ContextUsage, type LocalCardFacts, type PrepAction, type Service, type SubmitReply, type SubmitStage,
+  emptyLocalCardFacts, deriveCardStatus, deriveWorkItemState, displayStatusReads, workItemDisplayStatuses,
+  type Blocker, type CardRow, type CardsTruncated, type CardStatusFacts, type ContextUsage, type LocalCardFacts, type PrepAction, type Service, type SubmitReply, type SubmitStage,
   type WorkItemDisplayStatus } from '@polyforge/contract';
 import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
@@ -281,13 +281,14 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
   const review = (status === wistatus.StatusDraft || status === wistatus.StatusNeedsOwner) && typeof row.content === 'string'
     ? ticketReviewOf(row.content) : null;
   // 「前置被搁置」: a dependency blocker parked for a person (the work item waits on it, nothing runs it meanwhile)
-  const parked = parkedPredecessors(waitingFor(row.waiting_for)).slice(0, 20).map(w => w.slug);
+  const blockers = waitingFor(row.waiting_for);
+  const parked = parkedPredecessors(blockers).slice(0, 20).map(w => w.slug);
   return { id, slug, project: pair.project, profile: pair.profile,
     status, goal: cappedText(row.goal, 16_000) ?? '', ...(bundle ? { bundle_name: bundle } : {}),
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
     ...(source ? { source } : {}), ...(approval ? { approval: true } : {}), ...(version ? { version } : {}),
     ...(brief ? { brief } : {}), ...(review ? { review } : {}),
-    ...(parked.length ? { blockerParked: parked } : {}) };
+    ...(blockers.length ? { blockers } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 
@@ -295,7 +296,7 @@ type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 function cardWorkRow(value: unknown, pair: Scoped) {
   const item = workRow(value, pair), row = record(value);
   if (!item || !row) return;
-  const priority = line(row.priority, 64), waiting = waitingFor(row.waiting_for).map(blocker => blocker.slug);
+  const priority = line(row.priority, 64), waiting = (item.blockers ?? []).map(blocker => blocker.slug);
   // The AIHub names the blockers of a ready ticket only: one waiting on a person has them in its body.
   const after = item.status === wistatus.StatusNeedsOwner && typeof row.content === 'string' ? afterDependenciesOf(row.content, pair.project) : waiting;
   return { ...item, ...(priority ? { priority: priority as CardRow['priority'] } : {}), waiting, after };
@@ -904,18 +905,21 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
-  function cardFactsFor(item: { id: string; status: string; project: string; version?: string },
+  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; blockers?: readonly Blocker[] },
     facts: LocalCardFacts): CardStatusFacts {
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
     const run = facts.runs.find(same), manual = facts.manual.find(same);
     const submitted = facts.submitted.find(same);
+    const queue = facts.queues?.find(entry => entry.project === item.project), listed = queue?.tickets.find(row => row.wi === item.id);
+    const ready = item.status === wistatus.StatusReady ? { workflow: Boolean(item.bundle_name), auto: queue?.auto ?? false, blockers: item.blockers ?? [],
+      ...(queue?.unread ? { unread: queue.unread } : {}), ...(listed ? { listed } : {}), ...(run && !run.returnedToDraft ? { ran: true } : {}) } : undefined;
     const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
       ownerPaused: run.ownerPaused, ...(run.stuck ? { stuck: true } : {}), ...(run.parkWhy ? { parkWhy: run.parkWhy } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
-      ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.butler ? { butler: run.butler } : {}) };
+      ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.gated ? { gated: true } : {}), ...(run.butler ? { butler: run.butler } : {}) };
     return {
       aiStatus: item.status, versionTicket: Boolean(item.version),
-      submitted, hasQuestion: facts.questions.includes(item.id),
+      submitted, ...(ready ? { ready } : {}), hasQuestion: facts.questions.includes(item.id),
       ...(manual ? { manualState: manual.state === 'paused' ? 'paused' as const : 'executing' as const } : {}),
       ...(runFacts ? { run: runFacts } : {}),
     };
@@ -1008,7 +1012,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         if (!state) continue;
         const job = jobs.get(wi);
         const step = job?.currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
-        const waiting = state.status === 'queued' && submitted ? (submitted.waiting ? 'waiting' : 'taking') : undefined;
+        const waiting = state.status === 'queued' && submitted ? (submitted.waiting ? 'waiting' : submitted.reason ? undefined : 'taking') : undefined;
         out.push({
           key: `wi:${cell.profile}:${wi}`, wi, profile: cell.profile, workspace: workspaceOf.get(`${cell.profile}\n${project}`) ?? cell.cwd,
           project, ...(row?.slug || slug ? { slug: row?.slug ?? slug } : {}), ...(row?.goal ? { goal: row.goal } : {}),
@@ -1089,8 +1093,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const items = page.items.map(item => {
       const job = jobs.get(JSON.stringify([item.profile, item.id, item.slug]));
       const facts = factsByProfile.get(item.profile) ?? emptyLocalCardFacts();
-      const withStep = { ...item, ...(job?.currentStep ? { currentStep: job.currentStep } : {}) };
-      return { ...withStep, displayStatus: deriveWorkItemStatus(cardFactsFor(item, facts)) };
+      const { blockers: _blockers, ...shown } = item;
+      const withStep = { ...shown, ...(job?.currentStep ? { currentStep: job.currentStep } : {}) };
+      return { ...withStep, displayStatus: deriveWorkItemState(cardFactsFor(item, facts)).status };
     }).filter(item => view === 'all' || displays.includes(item.displayStatus));
     const report = failureReport(page.failures, workUnavailable);
     if (!page.read && page.failures.length) return { items: [], unavailable: workUnavailable, ...report };
@@ -1373,9 +1378,10 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const predates = read instanceof PfRefusal && (read.code === 'HTTP-404' || read.code === 'HTTP-405');
         const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
-        const facts = cardFactsFor(item, (await localFacts(cell)).facts), displayReason = deriveCardStatus(facts)?.reason;
-        return { item: { ...item, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
-          displayStatus: deriveWorkItemStatus(facts), ...(displayReason ? { displayReason } : {}) } };
+        const { blockers: _blockers, ...shown } = item;
+        const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, (await localFacts(cell)).facts));
+        return { item: { ...shown, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
+          displayStatus, ...(displayReason ? { displayReason } : {}) } };
       }
     }
 

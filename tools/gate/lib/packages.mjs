@@ -56,9 +56,9 @@ if (GATE_REUSE === '1' && existsSync(GATE_RECORDS)) {
   });
   for (const { path, text } of records.sort((a, b) => b.date.localeCompare(a.date))) {
     for (const row of lines(text)) {
-      const [kind, key, rc, log, , hash] = row.split('\t');
+      const [kind, key, rc, log, from, hash] = row.split('\t');
       const name = key?.slice(3);
-      if (kind === 'item' && key.startsWith('G8.') && rc === '0' && hash && hashes.get(name) === hash && !results.has(name)) {
+      if (kind === 'item' && key.startsWith('G8.') && rc === '0' && from !== 'flaky' && hash && hashes.get(name) === hash && !results.has(name)) {
         results.set(name, [rc, log, path]);
       }
     }

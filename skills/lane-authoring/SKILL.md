@@ -95,7 +95,7 @@ pf step run --label unit-red --unit parser --expect fail -- npm test
 pf step run --label unit-green --unit parser --expect pass -- npm test
 ```
 
-多仓可指定 `--repo`，重命令加 `--heavy`。工具记入 `evidence.jsonl`，
+多仓可指定 `--repo`，重命令加 `--heavy`，计划标了独占的用 `--exclusive`。工具记入 `evidence.jsonl`，
 包括证据 `id`、步骤、轮次、会话、标签、单元、预期、`argv`、`cwd`、
 各仓 `heads[repo]` 的 `head` 和 `clean`、实际 `exit`、起止时间、
 日志位置 `artifacts/runs/<n>.log` 和 `sha256`。不要手写证据行。
@@ -244,7 +244,7 @@ artifacts/review.md；复审只核对旧问题和修复引入的问题，其余�
 
 ```markdown steps/verify.md
 执行 pf step plan --tier light，按计划逐条用 pf step run --label plan-light
-留证据，重命令加 --heavy。把提交、证据号、退出码和失败分析写到
+留证据，重命令加 --heavy，计划标了独占的用 --exclusive。把提交、证据号、退出码和失败分析写到
 artifacts/verify/report.md；有红如实报告。
 ```
 

@@ -547,7 +547,8 @@ a green tag as proof that a different tree passed.
   diagnostics. A group name is present only when a group is declared
   (the repository's grouping convention, polyforge#244).
 - **Run.** Execute each command with `pf step run` and the lane's evidence
-  label. Take a heavy slot for heavy commands. A tracked
+  label. Take a heavy slot for heavy commands; run one the plan marks
+  exclusive with `--exclusive`. A tracked
   `.polyforge/Dockerfile.verify` adds explicit Docker build and run commands;
   the planner does not run them, maintain cache volumes, reap expired
   containers or set resource limits. A missing prerequisite or incomplete
@@ -555,7 +556,10 @@ a green tag as proof that a different tree passed.
   example `TestCellAddedAtRuntimeByReload` once saw a Docker client only
   on the host. `make test` remains a developer target.
 - **Judge.** Inspect every exit, log and head. Use the integration lane's
-  isolation and attribution rules for failures. Record known reds and their
+  isolation and attribution rules for failures. The local gate lists the
+  tests it found flaky in its run directory's `flaky.tsv`; an ordinary gate
+  passes with them, a `--release` gate does not, and only a dev version is
+  released with them. Record known reds and their
   settlement, not just a summary colour. The batch record, not a plan digest
   or tag, identifies the verified commits. `tools/green-tag latest` and
   `tools/gate-id` are read-only inspection tools.

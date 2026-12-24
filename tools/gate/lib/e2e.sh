@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# e2e.sh dev|network|list <suite>: the Go acceptance harness (test/e2e-parallel.sh) against this tree's binaries
-# (GATE_BIN).
+# e2e.sh dev|network|list <suite>|rerun dev|network|<suite> <test>: the Go acceptance harness
+# (test/e2e-parallel.sh) against this tree's binaries (GATE_BIN).
 #   dev       every test that runs nowhere else, the development entry (this tree's TS station from source), the
 #             harness's E2E_JOBS; the two tests that read the live npm registry and vuln.go.dev left to `network`, the
 #             tests of a suite to `list`, the documentation tests Q.docs-pins runs to it; the harness's durations are
@@ -10,6 +10,7 @@
 #             do) against the release entry, in six parallel lanes, each its own workspace, logs and durations cache;
 #             the split is balanced by the durations kept across gates in $GATE_RECORDS/e2e-durations, read directly
 #             (replaced as a whole by mv; list never copies or writes it), the names it does not know dealt evenly
+#   rerun M T one test T alone, against the entry its run M (dev, network or a suite) has
 # A suite without a marked test fails the run.
 # The release entry is the workstation service from source with its in-process engine, a direct argv (the harness
 # knows the engine process by its last element, src.ts); station-env.mjs gives each station process a free port.
@@ -48,6 +49,11 @@ save_durations() {
   rm -f "$tmp"
   return 1
 }
+# release_entry WORKSPACE: the release entry, serving WORKSPACE.
+release_entry() {
+  mkdir -p "$1"
+  echo "ts /usr/bin/env PF_STATION_PASSWORD=gate-station PF_STATION_WORKSPACE=$1 $GATE_NODE --import $PWD/tools/gate/lib/station-env.mjs --conditions=source $PWD/apps/station/src/src.ts"
+}
 case $mode in
   dev)
     elsewhere=$(suite_tests kill9 && suite_tests entry && docs_pins) || exit 1
@@ -81,11 +87,8 @@ case $mode in
       }' <(printf '%s\n' "$names") "${durs[@]}"
     run_lane() {
       local i=$1
-      local ws=$GATE_OUT/station-workspace-$suite.$i
-      mkdir -p "$ws"
-      local engine="ts /usr/bin/env PF_STATION_PASSWORD=gate-station PF_STATION_WORKSPACE=$ws $GATE_NODE --import $PWD/tools/gate/lib/station-env.mjs --conditions=source $PWD/apps/station/src/src.ts"
       env "${env[@]}" XDG_CACHE_HOME="$shards/$i.cache" E2E_JOBS=1 E2E_LOGS="$GATE_OUT/e2e-$suite.lane$i.d" \
-        E2E_RUN="^($(paste -sd'|' < "$shards/$i"))\$" ENGINE_UNDER_TEST="$engine" \
+        E2E_RUN="^($(paste -sd'|' < "$shards/$i"))\$" ENGINE_UNDER_TEST="$(release_entry "$GATE_OUT/station-workspace-$suite.$i")" \
         sh test/e2e-parallel.sh > "$GATE_OUT/e2e-$suite.lane$i.out" 2>&1
     }
     pids=()
@@ -106,5 +109,9 @@ case $mode in
     (( fail )) && exit 1
     [ "$got" = "$want" ] || { echo "e2e.sh: $suite has $want tests, the lanes ran ${got:-?}"; exit 1; }
     echo "e2e.sh: $suite: all $want ran ($lanes lanes)" ;;
-  *) echo 'usage: e2e.sh dev|network|list <suite>' >&2; exit 2 ;;
+  rerun)
+    of=${2:?usage: e2e.sh rerun <run> <test>} name=${3:?usage: e2e.sh rerun <run> <test>}
+    [[ $of == dev || $of == network ]] || env+=(ENGINE_UNDER_TEST="$(release_entry "$GATE_OUT/station-workspace-$of.0")")
+    exec env "${env[@]}" E2E_JOBS=1 E2E_RUN="^$name\$" sh test/e2e-parallel.sh ;;
+  *) echo 'usage: e2e.sh dev|network|list <suite>|rerun <run> <test>' >&2; exit 2 ;;
 esac

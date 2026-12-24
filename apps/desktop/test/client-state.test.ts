@@ -63,6 +63,9 @@ test('only known, valid saved values are taken', () => {
   // The files panel's tree beside the file: its width and whether it is hidden.
   assert.deepEqual(decodeClientState({ fileTreeWidth: 240, fileTreeHidden: true }), { fileTreeWidth: 240, fileTreeHidden: true });
   assert.deepEqual(decodeClientState({ fileTreeWidth: -1, fileTreeHidden: 'yes' }), {});
+  // The workflow edit page's conversation column, as a share of the page.
+  assert.deepEqual(decodeClientState({ workflowSessionShare: 0.62 }), { workflowSessionShare: 0.62 });
+  for (const workflowSessionShare of [0, 1, -0.2, 480, '0.5']) assert.deepEqual(decodeClientState({ workflowSessionShare }), {});
   // The sidebar's 已注销的工作空间 fold.
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: true }), { deletedWorkspacesFolded: true });
   assert.deepEqual(decodeClientState({ deletedWorkspacesFolded: false }), { deletedWorkspacesFolded: false });
@@ -197,6 +200,27 @@ test('a save settles with the host\'s answer: stored, refused, not reached, or n
   station.replies.write = 200;
   await store.save({ compact: false });
   assert.deepEqual(station.patches().at(-1), { compact: false }, 'a refused value is not sent again');
+});
+
+test('a change that waits for the host shows once stored; one not stored changes nothing and is not sent again', async () => {
+  const station = workstation({ sessionHideRules: ['a', 'b'] });
+  const store = new ClientStateStore(station.request);
+  await assert.rejects(store.saveFirst({ sessionHideRules: ['a'] }), /没有保存：还没读到主机上的界面设置。/);
+  assert.deepEqual(station.patches(), []);
+  await store.load();
+  for (const [reply, reason] of [[503, /没有保存：主机答复 HTTP 503，请再试一次。/], [0, /没有保存：连不上主机，请再试一次。/]] as const) {
+    station.replies.write = reply;
+    await assert.rejects(store.saveFirst({ sessionHideRules: ['a'] }), reason);
+    assert.deepEqual(store.snapshot().sessionHideRules, ['a', 'b']);
+  }
+  station.replies.write = 200;
+  await store.save({ compact: true });
+  assert.deepEqual(station.patches().at(-1), { compact: true });
+  const saving = store.saveFirst({ sessionHideRules: ['a'] });
+  assert.deepEqual(store.snapshot().sessionHideRules, ['a', 'b'], 'not shown before the host stored it');
+  await saving;
+  assert.deepEqual(store.snapshot().sessionHideRules, ['a']);
+  assert.deepEqual(station.saved(), { sessionHideRules: ['a'], compact: true });
 });
 
 test('detaching saves what is pending and stops saving until the next load', async () => {

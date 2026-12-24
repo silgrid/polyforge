@@ -37,6 +37,7 @@ function FixtureSession({ copyId, onBusy, draft, tick }: { copyId: string; onBus
 function Fixture() {
   const drafts = useRef<Record<string, string>>({});
   const [composers, setComposers] = useState<Record<string, string>>({});
+  const [sessionShare, setSessionShare] = useState<number>();
   function updateComposer(sessionId: string, update: (current: ComposerState) => ComposerState) {
     const previous = { draft: drafts.current[sessionId] ?? '', attachments: [], references: [] };
     const next = update(previous);
@@ -55,7 +56,7 @@ function Fixture() {
           return { id: 'wf-session-1', title: '', cwd: `/data/custom-workflows/_drafts/${request.id}`,
             harness: request.harness, archived: false, workspace: null, general: false, kind: 'workflow' };
         }}
-        updateComposer={updateComposer}
+        updateComposer={updateComposer} sessionShare={sessionShare} onSessionShare={setSessionShare}
         renderSession={(_session, copyId, onBusy, tick) => <FixtureSession copyId={copyId} onBusy={onBusy} draft={composers['wf-session-1'] ?? ''} tick={tick} />} />
     </div></div></div>
     <ToastHost />

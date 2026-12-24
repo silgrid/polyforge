@@ -1,15 +1,16 @@
-// 网页 tab (端口): a dev server's page inside the host page, on a desktop — a browser or
+// 网页 tab: a dev server's page or a workspace's static page inside the host page, on a desktop — a browser or
 // the Mac app — whose host names a preview origin (web-tab-context.ts): the iframe loads the frame page there
-// (/frame/?to=/preview/<port><path>, packages/files/src/preview-frame.ts), which holds the dev page in a frame of its
-// own. The preview origin is another origin than this page, so the dev page reaches neither this page's window (the
+// (/frame/?to=<the address>, packages/files/src/preview-frame.ts), which holds the shown page in a frame of its
+// own. The preview origin is another origin than this page, so the shown page reaches neither this page's window (the
 // Mac app's bridges are on it) nor the host's API with the owner's login. The frame page tells this page by
-// postMessage what it cannot read across origins — the dev page's path and title, the host's own error page — and
-// moves the dev page back, forward, to a reload or to another path of the port when this page asks; its messages are
-// shown, never obeyed, and a path is taken only on the tab's own port. A toolbar goes back, forward, reloads, shows and
-// takes an address on the same port and opens the page in a window of its own. Before loading, the tab asks the host's
-// port list; a port not on it is asked of the host itself, whose own page becomes this page's state in the chosen
-// theme: nobody listening (404) or no answer (502) list the usual causes and check again every 5 s, coming back to the
-// page the user was on; a refused port (403) or an expired login (401) says the host's words and waits for 重试. A frame
+// postMessage what it cannot read across origins — the shown page's path and title, the host's own error page — and
+// moves it back, forward, to a reload or to another path of the tab's base (preview-link.ts previewTarget) when this
+// page asks; its messages are shown, never obeyed, and a path is taken only under the tab's own base. A toolbar goes
+// back, forward, reloads, shows and takes an address under the same base and opens the page in a window of its own.
+// A static page loads at once, and the host's error page for it says the host's words and waits for 重试. For a port the
+// tab first asks the host's port list; a port not on it is asked of the host itself, whose own page becomes this page's
+// state in the chosen theme: nobody listening (404) or no answer (502) list the usual causes and check again every 5 s,
+// coming back to the page the user was on; a refused port (403) or an expired login (401) waits for 重试. A frame
 // page that never reports means the preview port does not reach the host (a tunnel, a proxy or a firewall that passes
 // only the host's port). The tab stays mounted while another tab of its pane is shown, so switching back does not
 // reload the page.
@@ -19,8 +20,7 @@ import { hostJson } from '../kit/host-login.ts';
 import { usePhone } from '../kit/mobile-shell.ts';
 import { PreviewOriginContext } from '../kit/web-tab-context.ts';
 import type { PaneAction, WebTab } from './pane-layout.ts';
-import { validWebPath } from './pane-layout.ts';
-import { atPreviewOrigin, previewList, previewTarget } from '../kit/preview-link.ts';
+import { atPreviewOrigin, baseName, basePort, previewList, previewTarget, readableAddress, writtenAddress } from '../kit/preview-link.ts';
 import { Button, EmptyState } from '../kit/ui/index.ts';
 import './web-tab.css';
 
@@ -37,7 +37,7 @@ const sandbox = 'allow-scripts allow-same-origin allow-forms allow-popups allow-
  * never reported.
  */
 type State = { kind: 'checking' } | { kind: 'live' } | { kind: 'unreachable' } | { kind: 'closed'; status: number; title: string; detail: string };
-/** Nobody listening or no answer: a server that may come up, so the usual causes and a check every 5 s. */
+/** A port nobody listens on or that does not answer: a server that may come up, so the usual causes and a check every 5 s. */
 const passing = (status: number) => status === 404 || status === 502;
 
 /** The host's own preview page in `doc` (its pf-preview-error marker) as the tab's state; undefined for a dev server's. */
@@ -48,8 +48,6 @@ function hostPage(doc: Document, port: number): State | undefined {
     title: doc.querySelector('h1')?.textContent?.trim() || `端口 ${port} 打不开`, detail: doc.querySelector('p')?.textContent?.trim() ?? '' };
 }
 
-/** The tab's page as an address on this host: /preview/<port><path>. */
-const address = (port: number, path: string) => `/preview/${port}${path}`;
 const text = (value: unknown, fallback: string) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : fallback;
 
 export function WebTabView({ tab, active, dispatch }: { tab: WebTab; active: boolean; dispatch: Dispatch<PaneAction> }) {
@@ -62,9 +60,9 @@ export function WebTabView({ tab, active, dispatch }: { tab: WebTab; active: boo
 }
 
 function ElsewhereWebTab({ tab, active, phone, origin }: { tab: WebTab; active: boolean; phone: boolean; origin: string | null | undefined }) {
-  return <div className="web-tab" hidden={!active} data-port={tab.port}>
+  return <div className="web-tab" hidden={!active} data-base={tab.base}>
     <EmptyState className="web-tab-empty" title={tab.title}
-      actions={<a className="desktop-button" href={atPreviewOrigin(address(tab.port, tab.path), phone ? undefined : origin)}
+      actions={<a className="desktop-button" href={atPreviewOrigin(`${tab.base}${tab.path}`, phone ? undefined : origin)}
         target="_blank" rel="noopener noreferrer">打开网页</a>}>
       {phone ? '网页标签只在桌面显示。' : origin === undefined ? '正在读取主机的预览端口…' : '这台主机没有预览端口，网页标签打不开，可以在新页面打开。'}
     </EmptyState>
@@ -72,17 +70,26 @@ function ElsewhereWebTab({ tab, active, phone, origin }: { tab: WebTab; active: 
 }
 
 function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active: boolean; dispatch: Dispatch<PaneAction>; origin: string }) {
-  const { port } = tab;
+  const { base } = tab;
+  const port = basePort(base);
+  const name = baseName(base);
+  const address = `${base}${tab.path}`;
   const frame = useRef<HTMLIFrameElement>(null);
-  const [state, setState] = useState<State>({ kind: 'checking' });
+  // Only a port is asked after before its page loads.
+  const starting: 'checking' | 'live' = port ? 'checking' : 'live';
+  const [state, setState] = useState<State>({ kind: starting });
   // The frame page's first address: later moves are the page's own, so the tab's path never reloads it. `load` counts
-  // fresh loads of the same address (重试).
+  // fresh loads of the same address (重试, the address opened again).
   const [source, setSource] = useState(() => ({ path: tab.path, load: 0 }));
   const [ready, setReady] = useState(false);
+  // What the owner typed; else the address bar shows the page's address for reading, and is copied and taken as it is.
   const [draft, setDraft] = useState<string>();
+  const shownAddress = readableAddress(address);
+  const written = (text: string) => text === shownAddress ? address : writtenAddress(text.trim(), base);
   const [invalid, setInvalid] = useState(false);
-  // The path this tab last saw its own page at: another (a reply's link to this port) moves the page there.
+  // The path this tab last saw its own page at: another (a reply's link to this base) moves the page there.
   const reported = useRef(tab.path);
+  const loads = useRef(tab.loads);
   // The page the user is on, for a check after the server came back (the frame is gone while closed).
   const latest = useRef(tab.path);
   latest.current = tab.path;
@@ -90,14 +97,20 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
     setSource(current => ({ path, load: current.load + 1 }));
     setReady(false);
   };
+  /** Loads `path` as a new tab would: a port is asked after first. */
+  const restart = (path: string) => {
+    reload(path);
+    setState({ kind: starting });
+  };
   useEffect(() => {
-    if (tab.path === reported.current) return;
+    if (tab.path === reported.current && tab.loads === loads.current) return;
     reported.current = tab.path;
-    reload(tab.path);
-    setState({ kind: 'checking' });
-  }, [tab.path, port]);
+    loads.current = tab.loads;
+    restart(tab.path);
+  }, [tab.path, tab.loads]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const check = useCallback(async (signal?: AbortSignal) => {
+    if (!port) return;
     let state: State = { kind: 'live' };
     try {
       const listed = previewList(await hostJson('/api/preview/ports', { signal, timeoutMs: 8_000 }))?.ports;
@@ -105,14 +118,14 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
       // a dev server then, but one that just came up answers as itself, and the frame loads it. A list the page cannot
       // read says nothing: the frame tries, and the host's page in it explains.
       if (listed && !listed.some(row => row.port === port)) {
-        const answer = await fetch(address(port, latest.current), { signal, credentials: 'same-origin', cache: 'no-store' });
+        const answer = await fetch(`${base}${latest.current}`, { signal, credentials: 'same-origin', cache: 'no-store' });
         state = hostPage(new DOMParser().parseFromString(await answer.text(), 'text/html'), port) ?? state;
       }
     } catch {
       // Unreadable: the frame tries.
     }
     if (!signal?.aborted) setState(state);
-  }, [port]);
+  }, [base, port]);
 
   useEffect(() => {
     if (state.kind !== 'checking') return;
@@ -123,7 +136,7 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
 
   // Nobody listening or no answer: check again every 5 s while the tab is shown; a server that comes up loads at once,
   // at the page the user was on.
-  const retrying = state.kind === 'closed' && passing(state.status);
+  const retrying = !!port && state.kind === 'closed' && passing(state.status);
   useEffect(() => {
     if (!retrying || !active) return;
     const timer = setInterval(() => {
@@ -141,18 +154,18 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
       if (event.origin !== origin || !frame.current || event.source !== frame.current.contentWindow || data?.pf !== 'web-tab') return;
       if (data.kind === 'ready') setReady(true);
       else if (data.kind === 'closed') {
-        setState({ kind: 'closed', status: typeof data.status === 'number' ? data.status : 502, title: text(data.title, `端口 ${port} 打不开`),
+        setState({ kind: 'closed', status: typeof data.status === 'number' ? data.status : 502, title: text(data.title, `${name} 打不开`),
           detail: text(data.detail, '') });
       } else if (data.kind === 'page' && typeof data.path === 'string') {
         const target = previewTarget(data.path);
-        if (!target || target.port !== port || !validWebPath(port, target.path)) return;
+        if (target?.base !== base) return;
         reported.current = target.path;
-        dispatch({ type: 'web-page', id: tab.id, path: target.path, title: text(data.title, `端口 ${port}`) });
+        dispatch({ type: 'web-page', id: tab.id, path: target.path, title: text(data.title, name) });
       }
     };
     window.addEventListener('message', hear);
     return () => window.removeEventListener('message', hear);
-  }, [state.kind, origin, port, dispatch, tab.id]);
+  }, [state.kind, origin, base, name, dispatch, tab.id]);
 
   // The frame page reports at once; without a word the preview port does not reach the host.
   useEffect(() => {
@@ -163,15 +176,12 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
 
   const tell = (command: 'back' | 'forward' | 'reload' | 'go', path?: string) =>
     frame.current?.contentWindow?.postMessage({ pf: 'web-tab', command, ...(path !== undefined && { path }) }, origin);
-  const retry = () => {
-    reload(tab.path);
-    setState({ kind: 'checking' });
-  };
-  const openWindow = () => window.open(atPreviewOrigin(address(port, tab.path), origin), '_blank', 'noopener');
+  const retry = () => restart(tab.path);
+  const openWindow = () => window.open(atPreviewOrigin(address, origin), '_blank', 'noopener');
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const target = previewTarget((draft ?? address(port, tab.path)).trim());
-    if (!target || target.port !== port) {
+    const target = previewTarget(written(draft ?? shownAddress));
+    if (target?.base !== base) {
       setInvalid(true);
       return;
     }
@@ -180,40 +190,46 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
     reported.current = target.path;
     dispatch({ type: 'web-page', id: tab.id, path: target.path });
     if (state.kind === 'live' && ready) {
-      tell('go', address(port, target.path));
+      tell('go', `${base}${target.path}`);
       return;
     }
-    reload(target.path);
-    setState({ kind: 'checking' });
+    restart(target.path);
   };
   const live = state.kind === 'live' && ready;
-  const frameSource = `${origin}/frame/?to=${encodeURIComponent(address(port, source.path))}`;
+  const frameSource = `${origin}/frame/?to=${encodeURIComponent(`${base}${source.path}`)}`;
 
-  return <div className="web-tab" hidden={!active} data-port={port}>
-    <form className="web-tab-toolbar" onSubmit={submit} aria-label={`端口 ${port} 的网页工具条`}>
+  return <div className="web-tab" hidden={!active} data-base={base}>
+    <form className="web-tab-toolbar" onSubmit={submit} aria-label={`${name} 的网页工具条`}>
       <button type="button" className="shell-button shell-icon-button" aria-label="后退" title="后退" disabled={!live}
         onClick={() => tell('back')}>←</button>
       <button type="button" className="shell-button shell-icon-button" aria-label="前进" title="前进" disabled={!live}
         onClick={() => tell('forward')}>→</button>
       <button type="button" className="shell-button shell-icon-button" aria-label="刷新" title="刷新"
         onClick={live ? () => tell('reload') : retry}>↻</button>
-      <input className="web-tab-address" aria-label="网页地址" spellCheck={false} value={draft ?? address(port, tab.path)}
-        aria-invalid={invalid || undefined} title={invalid ? `只能打开 /preview/${port}/ 下的地址` : undefined}
-        onChange={event => { setDraft(event.target.value); setInvalid(false); }} onBlur={() => { if (!invalid) setDraft(undefined); }} />
+      <input className="web-tab-address" aria-label="网页地址" spellCheck={false} value={draft ?? shownAddress}
+        aria-invalid={invalid || undefined} title={invalid ? port ? `只能打开 ${base}/ 下的地址` : `只能打开 ${readableAddress(base)} 里的网页、文本和图片` : undefined}
+        onChange={event => { setDraft(event.target.value); setInvalid(false); }} onBlur={() => { if (!invalid) setDraft(undefined); }}
+        onCopy={event => {
+          const { value, selectionStart, selectionEnd } = event.currentTarget;
+          const selected = value.slice(selectionStart ?? 0, selectionEnd ?? value.length);
+          if (!selected) return;
+          event.clipboardData.setData('text/plain', written(selected));
+          event.preventDefault();
+        }} />
       <button type="button" className="shell-button shell-icon-button" aria-label="在新窗口打开" title="在新窗口打开" onClick={openWindow}>↗</button>
     </form>
     {state.kind === 'closed' ? <EmptyState className="web-tab-empty" title={state.title}
       actions={<><Button onClick={retry}>重试</Button><Button onClick={openWindow}>在新窗口打开</Button></>}>
-      {passing(state.status) ? <>
+      {retrying ? <>
         <span>每 5 秒自动重试。常见原因：</span>
         <span className="web-tab-causes">{causes.map(cause => <span key={cause}>{cause}</span>)}</span>
       </> : state.detail}
     </EmptyState>
       : state.kind === 'unreachable' ? <EmptyState className="web-tab-empty" title={`预览端口连不上（${new URL(origin).host}）`}
         actions={<><Button onClick={retry}>重试</Button><Button onClick={openWindow}>在新窗口打开</Button></>}>
-        网页标签从主机的预览端口载入开发页。经 SSH 隧道、外层代理访问主机，或主机前有防火墙时，预览端口也要转发、放行。
+        网页标签从主机的预览端口载入网页。经 SSH 隧道、外层代理访问主机，或主机前有防火墙时，预览端口也要转发、放行。
       </EmptyState>
       : state.kind === 'checking' ? <p className="web-tab-checking muted" role="status">正在连接端口 {port}…</p>
-      : <iframe ref={frame} key={source.load} className="web-tab-frame" src={frameSource} title={`端口 ${port} 的网页`} sandbox={sandbox} />}
+      : <iframe ref={frame} key={source.load} className="web-tab-frame" src={frameSource} title={`${name} 的网页`} sandbox={sandbox} />}
   </div>;
 }

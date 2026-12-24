@@ -3,7 +3,7 @@
 // conversation stands under them, a filter per project, and 「队列」 with the tickets that have not run. The fake host answers
 // the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
 import { expect, test } from '@playwright/test';
-import type { Page, TestInfo } from '@playwright/test';
+import type { Locator, Page, TestInfo } from '@playwright/test';
 import { broadcast, cardOf, composer, conversation, longHistory, openPane as openWorld, pane, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
   thread, tool, toQueue, toRunning, world } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
@@ -201,7 +201,7 @@ test('队列页签：五种状态分三段，照主机的顺序，各有自己�
   await expect(queueCard(page, 'polyforge#611').locator('p')).toHaveText(['前置票还没完成：polyforge#610', '等 polyforge#612 完成']);
   await expect(queueCard(page, 'sandbox#90').locator('p')).toHaveText(['正在开跑']);
   await expect(buttons('polyforge#611')).toHaveCount(0);
-  await expect(queueCard(page, 'polyforge#612')).toHaveText(/就绪优先级 紧急.*等 polyforge#599 完成/);
+  await expect(queueCard(page, 'polyforge#612')).toHaveText(/就绪优先级 紧急/);
   await expect(buttons('polyforge#612')).toHaveText(['开跑']);
   await expect(queueCard(page, 'polyforge#633').locator('.queue-tag')).toHaveText(['审查通过', '优先级 高', '自动建']);
   await expect(queueCard(page, 'polyforge#633').locator('dt')).toHaveText(['做什么', '为什么', '做完后']);
@@ -224,6 +224,85 @@ test('队列页签：五种状态分三段，照主机的顺序，各有自己�
   await toRunning(page);
   await toQueue(page);
   await expect(filter.getByRole('button', { name: /^sandbox/ })).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('被占的、等前置的票只写在等什么，没有「开跑」，开没开自动开跑都一样；开着时马上轮到的也没有；没被挡的就绪票才有', async ({ page }) => {
+  const line = (n: number, status: string, more: Record<string, unknown>) => ({ ...queueCards()[1]!, key: `wi:default:wi_${n}`, wi: `wi_${n}`, slug: `polyforge#${n}`,
+    goal: `第 ${n} 张`, status, reason: undefined, waitingFor: undefined, ...more });
+  await openWorld(page, { ...queueWorld(), cards: [line(1, 'queued', { reason: '等 polyforge#9 做完：都改 client-renderer' }), line(2, 'queued', { reason: '等 polyforge#1 完成', waitingFor: ['polyforge#1'] }),
+    line(3, 'queued', { reason: '轮到时自动开跑' }), line(4, 'ready', {}), line(5, 'ready', { reason: '等 polyforge#1 完成', waitingFor: ['polyforge#1'] }),
+    line(6, 'ready', { reason: '前置票 polyforge#1 已失败', waitingFor: ['polyforge#1'] }), line(7, 'ready', { reason: '没有工作流，不能开跑：要先在会话里审查一次', noWorkflow: true })] });
+  await toQueue(page);
+  const notes = { 1: '等 polyforge#9 做完：都改 client-renderer', 2: '等 polyforge#1 完成', 3: '轮到时自动开跑', 5: '等 polyforge#1 完成', 6: '前置票 polyforge#1 已失败',
+    7: '没有工作流，不能开跑：要先在会话里审查一次' };
+  for (const [n, note] of Object.entries(notes)) {
+    await expect(queueCard(page, `polyforge#${n}`).locator('p')).toHaveText([note]);
+    await expect(queueCard(page, `polyforge#${n}`).locator('.desktop-button')).toHaveCount(0);
+  }
+  await expect(queueCard(page, 'polyforge#4').locator('.desktop-button')).toHaveText(['开跑']);
+  await queueCard(page, 'polyforge#2').getByRole('button', { name: /^polyforge#2 / }).click();
+  const flyout = page.getByRole('dialog', { name: '运行详情 polyforge#2' });
+  await expect(flyout.locator('.run-flyout-reason')).toHaveText('等 polyforge#1 完成');
+  await expect(flyout.getByText(/没有此工单的运行记录|正在开跑/)).toHaveCount(0);
+});
+
+/** A card's colours as painted, and the contrast of each text on it with what is behind the text. */
+const painted = (card: Locator) => card.evaluate(node => {
+  const canvas = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
+  const rgb = (color: string) => { canvas.clearRect(0, 0, 1, 1); canvas.fillStyle = color; canvas.fillRect(0, 0, 1, 1); return [...canvas.getImageData(0, 0, 1, 1).data]; };
+  const light = (color: string) => rgb(color).slice(0, 3).map(part => part / 255).map(part => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4)
+    .reduce((sum, part, index) => sum + part * [.2126, .7152, .0722][index]!, 0);
+  const behind = (element: Element): string => { const color = getComputedStyle(element).backgroundColor; return rgb(color)[3] ? color : behind(element.parentElement!); };
+  const texts = [...node.querySelectorAll('*')].filter(part => [...part.childNodes].some(child => child.nodeType === 3 && child.textContent!.trim()));
+  const style = getComputedStyle(node);
+  return { background: rgb(style.backgroundColor).join(), border: rgb(style.borderTopColor).join(), line: style.borderTopStyle,
+    contrast: Math.min(...texts.map(part => { const [a, b] = [light(getComputedStyle(part).color), light(behind(part))].sort((x, y) => y - x); return (a! + .05) / (b! + .05); })) };
+});
+
+test('草稿灰底虚线、排队淡黄、没跑起来红、运行淡绿：三套主题下都分得清、读得清，悬停有变化，展开的仍是蓝边', async ({ page }) => {
+  const running = world({ wi: 'wi_run', slug: 'polyforge#700', goal: '自带 AIHub' });
+  await openWorld(page, { ...running, cards: [...running.cards, ...queueCards()] });
+  const away = () => page.mouse.move(5, 5);
+  const run = pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /^polyforge#700/ });
+  const blue = () => page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'));
+    probe.style.color = 'var(--blue)';
+    const value = getComputedStyle(probe).color;
+    probe.remove();
+    return value;
+  });
+  for (const theme of ['light', 'mist', 'dark']) {
+    await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme);
+    await toRunning(page);
+    await away();
+    const kinds: Record<string, Awaited<ReturnType<typeof painted>>> = { running: await painted(run) };
+    await expect(run).toHaveAttribute('aria-pressed', 'true');
+    await expect(run).toHaveCSS('border-top-color', await blue());
+    await run.hover();
+    expect((await painted(run)).background, `${theme} running hover`).not.toBe(kinds.running!.background);
+    await toQueue(page);
+    for (const [kind, ref] of Object.entries({ failed: 'polyforge#610', queued: 'polyforge#611', ready: 'polyforge#612', draft: 'polyforge#634' })) {
+      const card = queueCard(page, ref);
+      await away();
+      kinds[kind] = await painted(card);
+      await card.hover();
+      const hovered = await painted(card);
+      expect(hovered.background, `${theme} ${kind} hover`).not.toBe(kinds[kind]!.background);
+      expect(hovered.contrast, `${theme} ${kind} hover text`).toBeGreaterThanOrEqual(4.5);
+      // One ground for the whole card: its button lays none over it.
+      await expect(card.locator('.queue-card-open')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+    }
+    for (const [kind, { contrast }] of Object.entries(kinds)) expect(contrast, `${theme} ${kind} text`).toBeGreaterThanOrEqual(4.5);
+    const { running: green, failed, queued, ready, draft } = kinds;
+    expect(ready, theme).toEqual({ ...queued, contrast: ready!.contrast });
+    expect(new Set([green, failed, queued, draft].map(look => look!.background)).size, theme).toBe(4);
+    expect([draft!.line, queued!.line, failed!.line], theme).toEqual(['dashed', 'solid', 'solid']);
+    const card = queueCard(page, 'polyforge#611');
+    await card.getByRole('button', { name: /^polyforge#611/ }).click();
+    await expect(card).toHaveCSS('border-top-color', await blue());
+    await page.keyboard.press('Escape');
+  }
+  await themes(page, 'QUEUE_SHOTS', 'desktop-2-colours');
 });
 
 test('「确认并开跑」连按只提交一次，成功后在排队中；被领走后的下一次读取出现在运行态；「开跑」同一个动作', async ({ page }) => {

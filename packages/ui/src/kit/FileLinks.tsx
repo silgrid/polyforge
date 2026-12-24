@@ -1,23 +1,31 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { MouseEvent, ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import { fileLinkName, ownWwwAddress, resolveFileLink } from './file-link.ts';
 import type { FileLinkTarget, FileMatch, FileSearchResult, WorkspaceSearchResult } from './file-link.ts';
 import { useOpenInFiles } from './open-in-files.ts';
 import type { OpenInFilesResult } from './open-in-files.ts';
+import { previewTarget } from './preview-link.ts';
 import { readSessionRoute, sessionRouteFailure } from './session-upload.ts';
 import { SessionIcon } from './SessionIcon.tsx';
+import { OpenWebTabContext } from './web-tab-context.ts';
+import type { OpenWebTab } from './web-tab-context.ts';
 
-/** Opens a reply's file in the files panel; none outside a session's messages (a file's own Markdown preview, say). */
-type OpenFileLink = (target: FileLinkTarget) => void;
+/**
+ * Opens a reply's file in the files panel; none outside a session's messages (a file's own Markdown preview, say).
+ * `apart`: a www/ page goes to a page of its own rather than a 网页 tab.
+ */
+type OpenFileLink = (target: FileLinkTarget, apart?: boolean) => void;
 const FileLinkContext = createContext<OpenFileLink | undefined>(undefined);
 export const FileLinkProvider = FileLinkContext.Provider;
 export const useFileLinkOpen = () => useContext(FileLinkContext);
 
+const apart = (event: MouseEvent) => event.metaKey || event.ctrlKey || event.shiftKey;
+
 /** A reply's file path (SafeSessionMarkdown.tsx): link-coloured, a button that opens it in the files panel. */
 export function FileLinkButton({ target, open, children }: { target: FileLinkTarget; open: OpenFileLink; children: ReactNode }) {
   const name = fileLinkName(target);
-  return <button type="button" className="session-file-link" aria-label={name} title={name} onClick={() => open(target)}>
+  return <button type="button" className="session-file-link" aria-label={name} title={name} onClick={event => open(target, apart(event))}>
     {children}</button>;
 }
 
@@ -27,7 +35,7 @@ export function FileLinkButton({ target, open, children }: { target: FileLinkTar
  */
 export function FileLinkIcon({ target, open }: { target: FileLinkTarget; open: OpenFileLink }) {
   const name = fileLinkName(target);
-  return <button type="button" className="session-file-link-icon" aria-label={name} title={name} onClick={() => open(target)}>
+  return <button type="button" className="session-file-link-icon" aria-label={name} title={name} onClick={event => open(target, apart(event))}>
     <SessionIcon name="file" /></button>;
 }
 
@@ -57,14 +65,6 @@ type Notice =
   | { kind: 'message'; text: string }
   | { kind: 'choose'; target: FileLinkTarget; matches: FileMatch[]; truncated: boolean };
 
-/**
- * A workspace's static page (www/) in a page of its own: through the page's own host, which sends the browser on to its
- * preview origin (packages/files/src/www.ts).
- */
-function openPage(href: string): void {
-  window.open(href, '_blank', 'noopener,noreferrer');
-}
-
 /** A superseded click's further opens: nothing happens, and its outcome is not shown. */
 const superseded: OpenInFilesResult = { ok: false, reason: 'no-session', message: '' };
 
@@ -75,17 +75,28 @@ const superseded: OpenInFilesResult = { ok: false, reason: 'no-session', message
  */
 export function useFileLinks(session: { id: string; cwd: string; workspace: string | null }) {
   const openInFiles = useOpenInFiles();
+  // Read at the click: the page's function is another one with every render, and `open` stays the same for the replies.
+  const webTab = useRef<OpenWebTab>(undefined);
+  webTab.current = useContext(OpenWebTabContext);
   const [notice, setNotice] = useState<Notice>();
   const serial = useRef(0);
   const search = useRef<AbortController>(undefined);
   const { id, cwd } = session;
   const root = session.workspace ?? cwd;
 
-  const open = useMemo<OpenFileLink | undefined>(() => openInFiles && (target => {
+  const open = useMemo<OpenFileLink | undefined>(() => openInFiles && ((target, apart) => {
     const mine = ++serial.current;
     const current = () => mine === serial.current;
     search.current?.abort();
     const controller = search.current = new AbortController();
+    /**
+     * A workspace's static page (www/): in a 网页 tab where the page has them, else in a page of its own through the
+     * page's own host, which sends the browser on to its preview origin (packages/files/src/www.ts).
+     */
+    const openPage = (href: string) => {
+      if (webTab.current && !apart && previewTarget(href)) webTab.current(href);
+      else window.open(href, '_blank', 'noopener,noreferrer');
+    };
     setNotice(undefined);
     // Opened within the click itself where it can be, so no popup blocker takes it for a script's window.
     const own = ownWwwAddress({ sessionId: id, cwd, root }, target.path);

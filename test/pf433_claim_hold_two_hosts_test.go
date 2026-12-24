@@ -2,8 +2,8 @@ package test
 
 // pf433_claim_hold_two_hosts_test.go: two hosts on one AIHub submit, at the
 // same moment, two work items whose analysis found a shared component:
-// only one starts, the other is refused CLAIM_HELD; a work item on another
-// component starts beside it; once the first is done the held one goes.
+// only one starts, the other's claim is refused CLAIM_HELD and it waits; a
+// work item on another component starts beside it; once the first is done the held one goes.
 
 import (
 	"encoding/json"
@@ -186,11 +186,13 @@ func TestTwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 		t.Fatalf("the held work item is %s, want ready", got)
 	}
 
-	// A known hold must also be refused by a fresh submit, without queuing.
+	// Submitted again while held, it is queued behind the winner.
 	code, out := pf433Submit(t, hosts[lost], loser)
-	if code != 1 || (!strings.Contains(out, "CLAIM_HELD") && !strings.Contains(out, "component demo:core is taken by")) || strings.Contains(out, "accepted") {
+	if code != 0 {
 		t.Fatalf("submit during component hold: exit %d: %s", code, out)
 	}
+	assertQueuedTarget(t, hosts[lost], loser, out)
+	assertQueuedBehind(t, out, w161Slug(t, inst, winner))
 
 	// another component is free: host B starts z beside the winner
 	plan(1, z)

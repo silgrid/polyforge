@@ -69,7 +69,7 @@ func TestGateGroupsRepoDeclaration(t *testing.T) {
 		t.Fatal(err)
 	}
 	conf := string(raw)
-	for _, want := range []string{"full_command=bash tools/gate/run.sh", "host=full-1", "heavy=full-1"} {
+	for _, want := range []string{"full_command=bash tools/gate/run.sh", "host=full-1", "exclusive=full-1"} {
 		if !strings.Contains(conf, want) {
 			t.Fatalf("verify-scope.conf must declare %q", want)
 		}

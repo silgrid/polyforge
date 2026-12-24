@@ -619,7 +619,7 @@ test('手机上的实际工单页能点开看会话，步骤浮框关闭按钮 4
   await context.close();
 });
 
-test('待人确认的运行在工单页就地答复，答复后变灰并写明你的回答', async ({ page }) => {
+test('待人确认的运行在工单页就地答复，答复后只留一行你的回答', async ({ page }) => {
   const { acks } = await mock(page, { ownerAsk: true, pane: true });
   await openRunningItem(page);
   const execution = detail(page).getByRole('region', { name: '执行步骤', exact: true });
@@ -630,8 +630,7 @@ test('待人确认的运行在工单页就地答复，答复后变灰并写明�
   await page.keyboard.press('Escape');
   expect(acks).toEqual([]);
   await ask.getByRole('button', { name: '按建议：跑一遍' }).click();
-  await expect(ask).toHaveAttribute('data-done', 'true');
-  await expect(ask).toContainText('→ 你：跑一遍');
+  await expect(execution.locator('.butler-ask')).toHaveText('已回答：跑一遍');
   expect(acks).toEqual([{ id: 'q1', reply: 'yes' }]);
 });
 
