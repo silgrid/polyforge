@@ -35,9 +35,11 @@ export function StepFlyoutFixture({ renderStep }: { renderStep: (session: string
   const ledger = useMemo(() => (query.get('back') === '1' ? [...changes, ...sentBack] : changes).map(([time, change], index) => ({ seq: index + 1, at: time, change })), []);
   const view = useMemo(() => runSteps({ header, ledger, now: Date.parse(at(0, 59)), skip: ['publish'] }), [ledger]);
   const step = view.steps.find(item => item.id === shown);
+  // More fallbacks than the panel has room for.
+  const backups = Array.from({ length: Number(query.get('backups') ?? 1) - 1 }, (_, index) => `pi:fixture/spare-model-${index}`);
   const [own, setOwn] = useState<Record<string, Partial<JobDispatchStep>>>({});
   const row = (id: string): JobDispatchStep => ({ id, status: 'pending', skippable: true, canOverrideModels: true,
-    effective: ['claude:claude-opus-5-5:high', 'pi:fixture/swift'], source: 'step', ...own[id] });
+    effective: ['claude:claude-opus-5-5:high', 'pi:fixture/swift', ...backups], source: 'step', ...own[id] });
   const settings = step && <StepSettings client={{ key: 'w', view: async () => ({ wi: 'w', posture: 'running', steps: [row(step.id)] }),
     save: async (id: string, change: JobDispatchChange) => {
       const models = change.action === 'models' ? change.models : undefined;

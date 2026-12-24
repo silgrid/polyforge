@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
-import type { LaneHeader, Session, Transport } from '@polyforge/contract';
+import { parseCandidate } from '@polyforge/contract';
+import type { LaneHeader, RunMembers, Session, Transport } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
@@ -13,7 +14,7 @@ import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
 
-export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader };
+export type RunSnapshot = { run: Run; ledger: readonly LedgerEntry[]; header: LaneHeader; members?: RunMembers };
 /** Its next round never comes: nothing of a step can be set any more. */
 export const runEnded = ({ status }: Pick<Run, 'status'>) => status === 'done' || status === 'fail';
 export type RunSettings = {
@@ -313,9 +314,19 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, 
   </section>;
 }
 
-/** What the sessions of a ticket's steps and butler say of its steps: their names, their rounds as shown here, the ticket. */
-export function useTicketWords(ledger: readonly LedgerEntry[] | undefined, title: string | undefined, { stepLabel }: WorkLabels): TicketWords {
-  return useMemo(() => ({ stepLabel, title, ...(ledger && { roundOf: turnRounds(ledger) }) }), [ledger, title, stepLabel]);
+/** What the sessions of a ticket's steps and butler say of it: its title, its steps' names and rounds as shown here, who writes letters. */
+export function useTicketWords(snapshot: RunSnapshot | undefined, title: string | undefined, { stepLabel }: WorkLabels): TicketWords {
+  return useMemo(() => {
+    if (!snapshot) return { stepLabel, title };
+    const { ledger, members } = snapshot;
+    // A step session is not in the page's session list: its Harness is the one the ledger says it started with.
+    const harnesses = new Map(ledger.flatMap(({ change }) => {
+      const harness = change.kind === 'step.started' && change.model ? parseCandidate(change.model)?.harness : undefined;
+      return change.kind === 'step.started' && harness ? [[change.session, harness] as const] : [];
+    }));
+    return { stepLabel, title, roundOf: turnRounds(ledger), harnessOf: session => harnesses.get(session),
+      members: new Map([...Object.entries(members?.agents ?? {}).map(([step, id]) => [id, step] as const), ...(members?.butler ? [[members.butler, 'butler'] as const] : [])]) };
+  }, [snapshot, title, stepLabel]);
 }
 
 function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers }) {
@@ -366,7 +377,7 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
     root.current?.querySelector<HTMLTextAreaElement>('.ticket-butler-session textarea')?.focus();
   };
   const { question, onAnswer, waiting } = answers;
-  const words = useTicketWords(snapshot.ledger, props.title, labels);
+  const words = useTicketWords(snapshot, props.title, labels);
   return <TicketWordsContext value={words}><div ref={root} className="run-view">
     {summary && <p className="run-muted run-executor">{[summary.executor && `执行人 ${summary.executor}`,
       summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}

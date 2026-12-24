@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { errorText, parseCandidate } from '@polyforge/contract';
 import type { JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '@polyforge/contract';
 import { writeRefused } from '@polyforge/ui/kit/browser';
@@ -92,6 +92,19 @@ function NextRound({ row, posture, models, save, readOnly, onSaved, stepLabel, s
   const [state, setState] = useState<{ saving?: true; note?: string; error?: string }>({});
   // The switch shows the owner's choice at once; a refused write puts the host's value back.
   const [skip, setSkip] = useState<boolean>();
+  // In a flyout, down to its bottom edge, whatever height its head wraps to.
+  useLayoutEffect(() => {
+    const dialog = open && box.current?.closest('dialog');
+    if (!dialog) return;
+    const fit = () => {
+      const top = panel.current!.getBoundingClientRect().top;
+      panel.current!.style.maxHeight = `${dialog.getBoundingClientRect().bottom - top - 12}px`;
+    };
+    fit();
+    const resize = new ResizeObserver(fit);
+    resize.observe(dialog);
+    return () => resize.disconnect();
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     panel.current?.focus({ preventScroll: true });

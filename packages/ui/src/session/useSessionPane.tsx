@@ -16,7 +16,7 @@ import { useFileLinks } from '../kit/FileLinks.tsx';
 import type { OpenDialog } from './SessionDialog.tsx';
 import { MessageRow, StreamRate, StreamedReply } from './SessionMessage.tsx';
 import type { Blocks, MessageActions } from './SessionMessage.tsx';
-import { TicketInputRow, useTicketMembers } from './TicketInput.tsx';
+import { TicketInputRow, TicketWordsContext, useTicketMembers } from './TicketInput.tsx';
 import { TurnActivity } from './TurnActivity.tsx';
 import { reuseHistory } from './history-reuse.ts';
 import { historyBefore, keepLoadedHistory } from './session-history.ts';
@@ -226,6 +226,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const { id } = session;
   const { key } = connection;
   const workflow = session.kind === 'workflow';
+  const { harnessOf } = useContext(TicketWordsContext);
   const unavailable = record ? undefined : runtimeCapability(session.harness, connection.claude, connection.harnesses);
   // What this page showed of the session last time it was open: shown at once while the first read brings it up to date.
   const [cached] = useState(() => cachedHistory(`${key}:${id}`));
@@ -1665,7 +1666,9 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const quiet = phone ? quietTimes(messages) : undefined;
   const pendingText = pending?.text;
   const pendingMessage = useMemo<Message>(() => ({ role: 'user', text: pendingText ?? '' }), [pendingText]);
-  const harness = session.harness === 'pi' ? 'pi' : harnessLabel(session.harness);
+  // A step's record knows its Harness from the run only.
+  const known = session.harness === 'unknown' ? harnessOf?.(id) ?? 'unknown' : session.harness;
+  const harness = known === 'pi' ? 'pi' : harnessLabel(known);
   const state = status.awaiting ? '等待权限或输入' : status.running ? '运行中' : paused ? '已暂停' : '空闲';
   const needsConfirmation = status.awaiting && dialogs.some(({ dialog }) => dialog.method === 'confirm');
   // A turn at work with nothing to show yet: no reply streaming and no call of its own running.

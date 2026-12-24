@@ -1219,6 +1219,24 @@ test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文
   await expect(from(popover, '你').locator('.session-message-text')).toHaveText('按建议：跑一遍');
 });
 
+test('票管家会话: 地址簿不在读到的那一页里，步骤的来信照样写步骤名；步骤会话的回复写实际的 Harness', async ({ page }) => {
+  const initial = defaultRun(), butlerId = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
+  const members = { agents: { review: reviewer }, butler: butlerId };
+  await routeWorkItem(page);
+  await resetHost(page, { rows: rowsWith(), runs: { wi_run473: { ...initial, members } } });
+  const letter = (id: string, by: string, source: string) => ({ role: 'user', requestId: id, text: letterText({ id, from: `session:${by}`, source }, '缺一条测试，已退回。') });
+  await routeHistory(page, 'ticket-butler-473', [letter('m-1', reviewer, 'step'), { role: 'assistant', text: '收到。' }]);
+  await routeHistory(page, 'step-review', [letter('m-2', butlerId, 'agent'), { role: 'assistant', text: '正在补测试。' }]);
+  await connect(page);
+  const butler = await openConversation(page);
+  await expect(from(butler, '审查').locator('.session-message-text')).toHaveText('缺一条测试，已退回。');
+  await stepCell(page, '审查').click();
+  const box = stepFlyout(page);
+  await expect(from(box, '票管家')).toBeVisible();
+  await expect(box.locator('.session-turn-head')).toHaveText('Claude Code');
+  await expect(page.locator('body')).not.toContainText(reviewer);
+});
+
 test('普通会话的消息不写是谁发的', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page);

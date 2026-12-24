@@ -1,4 +1,4 @@
-import { laneOps, ownerInbox, OwnerLocalAddress, type Operation } from '@polyforge/contract';
+import { laneOps, ownerInbox, OwnerLocalAddress, type Operation, type RunMembers } from '@polyforge/contract';
 import { ensureLaneSession, listLaneSessions, ownerReply } from '@polyforge/execution';
 import { LaneError, type workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
@@ -29,7 +29,9 @@ export function executionPages(services: StationServices, { lanes, custom, settl
       // host's generic failure.
       const run = runOf(hub, call.params.wi);
       if (run.lane.project !== project) throw new HttpError(404, 'Unknown run');
-      json(call.res, 200, { run, ledger: hub.guard.ledger(run.wi) });
+      const { agents, butler } = hub.guard.members(run.wi);
+      const members: RunMembers = { agents, butler };
+      json(call.res, 200, { run, ledger: hub.guard.ledger(run.wi), members });
     },
   };
   function bind(row: Operation, run: (call: PageCall, body: Data) => Promise<unknown>) {

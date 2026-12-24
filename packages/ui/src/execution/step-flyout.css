@@ -20,8 +20,7 @@
 .step-flyout-rounds button[aria-pressed='true'] { background: var(--blue-bg); color: var(--blue); }
 .step-flyout-rounds button:focus-visible { outline-offset: -2px; }
 .step-flyout-model > .run-step-settings-section { margin-inline-start: auto; }
-/* The panel keeps to the flyout, whose percentages these are. */
-.step-flyout .step-next-panel { inset-inline-end: 16px; max-height: calc(100% - 104px); }
+.step-flyout .step-next-panel { inset-inline-end: 16px; }
 
 .step-flyout-session { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 .step-flyout-session > .session-view { flex: 1; min-height: 0; }
@@ -41,4 +40,4 @@
 .step-flyout[data-phone] .step-flyout-facts { order: 1; flex: 1 0 100%; }
 .step-flyout[data-phone] .step-flyout-model { padding-inline-end: 10px; }
 .step-flyout[data-phone] .step-flyout-rounds button { min-height: 44px; }
-.step-flyout[data-phone] .step-next-panel { inset-inline: 12px; width: auto; max-width: none; max-height: calc(100% - 190px); }
+.step-flyout[data-phone] .step-next-panel { inset-inline: 12px; width: auto; max-width: none; }

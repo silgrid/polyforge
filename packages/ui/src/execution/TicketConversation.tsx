@@ -131,7 +131,7 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
   const hint = down || starting ? '票管家起来后才能发消息' : !opening && !shown && (sessionError || butler.read?.error) ? '会话没读到，现在不能发消息'
     : row.status === 'stuck' || (stopped && !question) ? '告诉票管家接下来怎么做'
     : question ? '也可以直接打字回答' : '给票管家发消息';
-  const title = cardTitle(row), words = useTicketWords(snapshot?.ledger, title, labels);
+  const title = cardTitle(row), words = useTicketWords(snapshot, title, labels);
   return <TicketWordsContext value={words}><section ref={root} className="run-conv" aria-label="票管家对话">
     <header className="run-conv-head">
       {onBack && <button type="button" className="run-icon-button run-conv-back" aria-label="返回卡片列表" onClick={onBack}>‹</button>}

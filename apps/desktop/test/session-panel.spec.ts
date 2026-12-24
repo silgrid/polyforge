@@ -3,7 +3,7 @@ import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { Server } from 'node:http';
 import { expect, test } from '@playwright/test';
-import type { APIRequestContext, Page } from '@playwright/test';
+import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { createServer as createVite } from 'vite';
 import type { ViteDevServer } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -388,9 +388,7 @@ test('步骤浮框：一步的事实、下一轮和会话；Esc 和 ✕ 关掉�
   await expect(flyout(page).getByText('会话 step-build-1')).toBeVisible();
   await expect(flyout(page).getByText(/决定台账|整票决定|历次会话/)).toHaveCount(0);
   await expect(flyout(page).getByRole('button', { name: '关闭步骤浮框' })).toBeFocused();
-  // Beside the panel, which stays usable: another step shows in the same flyout.
-  const [box, side] = [(await flyout(page).boundingBox())!, (await page.getByRole('complementary', { name: '面板' }).boundingBox())!];
-  expect(Math.round(side.x - box.x - box.width)).toBe(12);
+  // The panel beside it stays usable: another step shows in the same flyout.
   await step(page, '验证').click();
   await expect(flyout(page)).toHaveAccessibleName('验证 · 第 1 轮');
   await expect(state(page)).toHaveText('停下等你');
@@ -439,15 +437,11 @@ test('步骤浮框在大窗口里宽 696、高是面板内的 80%；窄窗口里
   await page.setViewportSize({ width: 1440, height: 900 });
   await openFlyoutPage(page);
   await step(page, '构建').click();
-  const box = async () => (await flyout(page).boundingBox())!;
-  const side = async () => (await page.getByRole('complementary', { name: '面板' }).boundingBox())!;
-  const rounded = async () => { const { y, width, height } = await box(); return [y, width, height].map(Math.round); };
-  await expect.poll(rounded).toEqual([12, 696, Math.round((900 - 24) * .8)]);
+  // 12 px from the panel (420 wide) on its left, from its top and from the window.
+  const box = async () => { const { x, y, width, height } = (await flyout(page).boundingBox())!; return [x, y, width, height].map(Math.round); };
+  await expect.poll(box).toEqual([1440 - 420 - 12 - 696, 12, 696, Math.round((900 - 24) * .8)]);
   await page.setViewportSize({ width: 1024, height: 700 });
-  await expect.poll(rounded).toEqual([12, 1024 - 420 - 24, Math.round((700 - 24) * .8)]);
-  const [fly, panel] = [await box(), await side()];
-  expect(fly.x).toBeGreaterThanOrEqual(12);
-  expect(fly.x + fly.width).toBeLessThanOrEqual(panel.x);
+  await expect.poll(box).toEqual([12, 12, 1024 - 420 - 24, Math.round((700 - 24) * .8)]);
   await flyout(page).getByRole('button', { name: '关闭步骤浮框' }).click();
   await expect(flyout(page)).toHaveCount(0);
 });
@@ -503,6 +497,38 @@ test('步骤浮框：下一轮的面板改首选、备用和跳过，按钮上�
   await expect(state(page)).toHaveText('已跳过');
   await expect(facts(page)).toHaveText('未设上限');
   await expect(flyout(page).getByText('这一步跳过了，没有结果。')).toBeVisible();
+});
+
+for (const width of [760, 830, 900]) test(`步骤浮框：窗口宽 ${width}、头部折行、备用很多时，面板不伸出浮框，跳过开关看得到、点得到`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 560 });
+  await openFlyoutPage(page, '&back=1&backups=8');
+  await step(page, '构建').click();
+  await next(page).click();
+  await expect(nextPanel(page).locator('.pf-settings-candidates > li')).toHaveCount(9);
+  const rect = (root: Locator) => root.evaluate(el => { const { top, bottom, left, right } = el.getBoundingClientRect(); return { top, bottom, left, right }; });
+  await expect.poll(async () => (await rect(flyout(page))).bottom - (await rect(nextPanel(page))).bottom).toBeGreaterThanOrEqual(0);
+  const skip = nextPanel(page).getByRole('switch', { name: '跳过 构建' });
+  // Without a scroll: the chain scrolls over it.
+  const [box, panel] = [await rect(skip), await rect(nextPanel(page))];
+  expect(box.top).toBeGreaterThanOrEqual(panel.top);
+  expect(box.bottom).toBeLessThanOrEqual(panel.bottom);
+  await page.mouse.click((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+  await expect(page.getByLabel('已保存')).toHaveText('build:skip');
+  await nextPanel(page).getByRole('button', { name: '添加备用模型' }).click();
+  await expect(nextPanel(page).getByRole('group', { name: '添加备用模型' })).toBeInViewport();
+});
+
+test('步骤浮框在 320 宽的手机上：模型的来源写全，不省略', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 700 });
+  await openFlyoutPage(page, '&backups=1');
+  await step(page, '构建').click();
+  await next(page).click();
+  for (const text of ['来自项目配置', '首选用不了时才用']) {
+    const note = nextPanel(page).getByText(text).first();
+    await expect(note).toBeVisible();
+    expect(await note.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+  }
+  expect(await nextPanel(page).evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
 });
 
 test('步骤浮框在手机上占满屏，后面的页面点不到，按钮高 44 px', async ({ page }) => {
