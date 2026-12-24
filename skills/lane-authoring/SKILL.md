@@ -1,6 +1,6 @@
 ---
 name: lane-authoring
-description: 在 Polyforge 工作空间新建、复制、修改、校验或恢复自定义工作流车道（workflow lane、LANE.md、步骤说明、交接和证据）。Claude 与 Pi 共用。
+description: 在 Polyforge 主机上新建、复制、修改、校验或恢复自定义工作流车道（workflow lane、LANE.md、步骤说明、交接和证据）。Claude 与 Pi 共用。
 ---
 
 # 帮用户写一条车道
@@ -10,15 +10,17 @@ description: 在 Polyforge 工作空间新建、复制、修改、校验或恢�
 
 ## 先确定改哪里
 
-1. 确认工作空间、车道名、交付目标。问清成功时交付什么，失败时退到哪里，
+1. 确认车道名、交付目标。问清成功时交付什么，失败时退到哪里，
    哪些决定必须交给人。用户只想调整一步时，不要重写整条车道。
-2. 先看 `<工作空间>/.polyforge/workflows/<lane>/`。**同名的内置车道和自定义车道不能并存**，会报冲突。
-   有同名已安装车道就先读 `LANE.md` 和它引用的文件，保留无关修改。
-3. 从零写：创建该目录，按下面的例子写 `LANE.md` 与 `steps/*.md`。
-   从工厂车道改：工厂文件在 Bundle 里，只读。用工作流页的「克隆并编辑」创建
-   编辑副本，或把车道和它引用的说明一起复制到工作空间；引用共享文件时也要让
-   已安装车道内的相对路径成立。想保留原车道可另起名，同时改目录名和头里的 `lane`。
-4. 改过的本地副本就是自己的，不做上游合并。发布到注册表是另一个动作，先把差异给用户看。
+2. 先运行 `pf workflows list`。`lanes` 是这台主机的全部车道，所有项目共用；`custom_dir` 是
+   自定义车道的目录，下文写作 `<custom_dir>`。**车道名不能和内置车道相同**：同名的副本保存不了。
+   同名的自定义车道已经有了，就先读 `LANE.md` 和它引用的文件，保留无关修改。
+3. 从零写：创建 `<custom_dir>/<车道名>/`，按下面的例子写 `LANE.md` 与 `steps/*.md`。
+   从内置车道改：内置车道在主机包里，只读。用工作流页的「克隆并编辑」创建
+   编辑副本，或把车道和它引用的说明一起复制到 `<custom_dir>/<新名字>/`，再改头里的 `lane`；
+   引用的 `_shared/…` 说明也要一起复制，让新目录内的相对路径成立。
+   `<custom_dir>` 下以 `_` 开头的目录由主机管理，不要手改；只有 `_shared/` 可以自己放共用说明。
+4. 自定义车道是独立的一份，内置车道更新不会并进来。
 
 ## 头只写工具要读的事实
 
@@ -143,7 +145,8 @@ verdict: redo
 
 ## develop 示例：一张票从实现到收尾
 
-这是可独立复制的教学版。每个代码块的文件名相对于 `develop/`。
+这是可独立复制的教学版。每个代码块的文件名相对于 `develop/`。`develop` 是内置车道的名字，
+实际写时换一个，目录名和头里的 `lane` 一起改。
 
 ```markdown LANE.md
 ---
@@ -247,15 +250,18 @@ artifacts/verify/report.md；有红如实报告。
 
 ## 校验、交付与恢复
 
-在工作空间根目录执行（换成实际车道目录）：
+换成实际车道目录执行：
 
 ```sh
-pf workflows validate .polyforge/workflows/develop
+pf workflows validate <custom_dir>/my-develop
 ```
 
-编辑副本位于 `.polyforge/workflows/_drafts/<wf_id>/`。在副本内自检时直接运行
-`pf workflows validate .polyforge/workflows/_drafts/<wf_id>`：校验从副本的 `LANE.md`
-头部读取车道名，`_shared/…` 先用副本或车道自带的，没有时读 `.polyforge/workflows/_shared`。
+编辑副本位于 `<custom_dir>/_drafts/<wf_id>/`，在副本内自检时把这个目录交给
+`pf workflows validate`：校验从副本的 `LANE.md` 头部读取车道名。
+`_shared/…` 先用副本或车道自带的，没有时读 `<custom_dir>/_shared/`。
+
+**编辑副本引用的每个 `_shared/…` 说明，都要放在副本自己的目录里。** 保存只看副本里的文件，
+缺了会报文件不存在；而 `pf workflows validate` 能在 `<custom_dir>/_shared/` 找到它，会照样通过。
 
 按退出码报告结果；失败先修再跑。比如：
 
@@ -272,5 +278,5 @@ pf workflows validate .polyforge/workflows/develop
 工作流页也可在编辑副本里编辑头与正文，保存时做格式校验。新认领的票使用当时的文件；
 已运行的票继续用认领时冻结的快照，改文件不会让它中途换流程。
 要恢复时先保留本地修改、确认用户意图：编辑副本可「放弃改动」回到已保存内容；
-内置工作流只读，可在工作流页显式更新或重装；自定义车道删除后可重新安装内置或
-注册表版本。仅本地有的车道没有工厂回退，需从备份或版本库取回。
+详情页的版本历史可以从旧版本重新编辑。内置车道只读，随主机升级更新；自定义车道删除后
+不能在页面上找回，需从备份或版本库取回。

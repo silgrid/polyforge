@@ -14,7 +14,7 @@ exits 2.
 
 Delivery has no verb (`verbs/ship.md`). Use `pf workflows` to list,
 inspect or validate a lane (`verbs/workflow.md`). Use the Workflows page
-to create, clone or edit a copy, install or update built-ins, discard unsaved copies or delete one. The newcomer mainline is the
+to create, clone or edit a copy, discard unsaved copies or delete a custom lane. The newcomer mainline is the
 Polyforge Mac app: `docs/getting-started.md` — the
 app, its local host and built-in AIHub, a Linux remote host added by the
 app's wizard, a workspace bound to an AIHub project, and what a work item

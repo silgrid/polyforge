@@ -2,45 +2,47 @@
 
 ## Triggers
 
-- EN: list installed lanes, inspect a workflow, write or change a lane's copy, clone or delete one, update or reinstall a built-in, or work in a workflow session
-- 中文：有哪些已安装工作流、查看车道、新建或修改工作流副本、克隆或删除工作流、更新或重装内置工作流、编辑工作流副本
+- EN: list this host's lanes, inspect a workflow, write or change a lane's copy, clone or delete one, or work in a workflow session
+- 中文：有哪些工作流、查看车道、新建或修改工作流副本、克隆或删除工作流、编辑工作流副本
 
 ## Commands
 
 ```
-pf workflows list [--cwd <dir>]
-pf workflows show <lane|lane-dir> [--cwd <dir>]
-pf workflows validate [--workspace <dir>] [<lane-dir>...]
+pf workflows list
+pf workflows show <lane|lane-dir>
+pf workflows validate [<lane-dir>...]
 ```
 
 For `LANE.md` use the shared [lane-authoring skill](../../lane-authoring/SKILL.md).
-All workflows are installed locally in the selected workspace: the host's
-built-in lanes are initialized into `.polyforge/workflows/_installed/`
-(read-only content library and manifest) and custom lanes live in
-`.polyforge/workflows/<lane>/`. Do not edit underscore entries by hand.
-Built-ins are read-only in place: clone under a new name to edit, and only
-`lane-authoring` / the 工作流 page writes the custom copy. Validate after
+A host has one set of workflows, shared by every workspace and project: the
+built-in lanes are read from the host package and change with a host upgrade;
+custom lanes live in `<custom_dir>/<lane>/`, where `custom_dir` is a field of
+`pf workflows list`. A project picks its default workflow and the models of
+each step in its settings (Settings › AIHub › 项目 › 工作流).
+Do not edit underscore entries under `<custom_dir>` by hand, except `_shared/`.
+Built-ins are read-only: clone under a new name to edit, and only
+`lane-authoring` / the 工作流 page writes the custom lane. Validate after
 editing; review decisions and evidence requirements separately with the user.
+Saving refuses a built-in's name. When a host upgrade ships a built-in with the
+name of an existing custom lane, the custom one keeps running until it is renamed.
 Saving and validating refuse a key the header or a step does not have, and a
-`done:` entry no step `owes`; a lane that is already installed still reads and runs.
-Pass a directory such as `./notes` for an offline check that never initializes
-or writes a workspace; passing `.polyforge/workflows/_drafts/<wf_id>` checks
-that edit copy, reading the lane name from its `LANE.md` header and preferring
-the copy's or lane's own `_shared/…`, falling back to `.polyforge/workflows/_shared`
-when it is absent. A name selects an installed
-lane through the station; validation does not run steps or call the registry.
+`done:` entry no step `owes`; a lane saved earlier still reads and runs.
+Pass a directory such as `./notes` for an offline check that writes nothing;
+passing `<custom_dir>/_drafts/<wf_id>` checks that edit copy, reading the lane
+name from its `LANE.md` header. A brief under `_shared/…` is the copy's or
+lane's own, else the one in `_shared/` of the directory that holds the lanes.
+A name selects a lane of the host through the station; validation does not run
+steps or call the registry.
 
 The 工作流 page opens create/edit/clone as a persistent workflow session bound
-to a copy under `.polyforge/workflows/_drafts/<wf_id>/`: per-file autosave
+to a copy under `<custom_dir>/_drafts/<wf_id>/`: per-file autosave
 writes only the copy, saving needs explicit confirmation and a new version
 (`YYYYMMDD.N`, UTC) is recorded when content changed, history compares and can
-start from an older version, and unsaved copies are listed for discard. It
-updates/reinstalls/deletes built-ins and runs analysis.
-Copies are not installed or claimable until saved; autosave never installs a
-lane. There is no share button and no factory-restore/copy-overwrite flow; a
-same-name custom lane is protected and a built-in deletion survives host
-upgrades. A claim already in progress keeps its pinned snapshot, and old pins
-recover exact content from the local library or registry archive.
+start from an older version, and unsaved copies are listed for discard. It also
+deletes custom lanes and runs analysis for a project.
+Copies are not claimable until saved. A claim already in progress keeps its
+pinned snapshot, and old pins recover exact content from the ticket's own
+snapshot, the host's content library or the registry archive.
 
 ## Reach
 

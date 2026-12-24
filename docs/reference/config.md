@@ -137,7 +137,8 @@ including its mappings, **not** the directory or its contents.
 Registration sets up the layout: workspace notes (`AGENTS.md`, else
 `CLAUDE.md`), `.repo/`, `capsules/`, `scratch/` and `www/`. Retry layout
 initialization from the workspace page if it fails after registration.
-A workspace's local lanes live in `.polyforge/workflows/<lane>/`.
+Workflow lanes are the host's, not a workspace's: see
+[the workflow contract](workflow-contract.md#user-lanes).
 
 ### Project binding
 
