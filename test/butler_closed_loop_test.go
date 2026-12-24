@@ -879,7 +879,7 @@ func butlerLoopWakeBytes(t *testing.T, inst *v1Install, d *v1Daemon, wi, dir str
 	if err != nil {
 		t.Fatal(err)
 	}
-	lanePath := "# " + wi + " — " + filepath.Join(dir, "lane", "LANE.md")
+	lanePath := "# " + wi + " — " + filepath.Join(d.capsuleDir(wi), "lane", "LANE.md")
 	minBytes, maxBytes, wakes := 0, 0, 0
 	for _, row := range butlerJournal(t, d) {
 		if row["type"] != "butler_prompt" {

@@ -25,14 +25,14 @@ const PF_MAIN = fileURLToPath(new URL('../../../../apps/pf/src/main.ts', import.
 
 test('a relative data override roots the cell step directory without moving the client socket', T, async t => {
   const root = await mkdtemp(join(tmpdir(), 'step-root-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const config = join(root, 'config.toml');
   await writeFile(config, '[hub.default]\nserver = "http://127.0.0.1:9"\n', { mode: 0o600 });
   const env = { HOME: root, PATH: process.env.PATH, POLYFORGE_DATA_DIR: join(root, 'client') };
   const launch = parseEngineArgs(['--data-dir', 'daemon', '--config', config, '--workflows-dir', WORKFLOWS,
     '--api-key', 'fixture', '--machine-id', 'fixture', '--pi-bin', '/nonexistent/pi', '--heartbeat-every', '0']);
   const engine = await createEngine(launch, { env, home: root, cwd: root, log() {} });
-  t.after(() => engine.shutdown('test'));
+  later(t, () => engine.shutdown('test'));
   await engine.start();
   assert.equal(engine.socket, join(root, 'client', 'daemon.sock'));
   assert.ok((await stat(join(root, 'daemon/harness/cells/default/step-agent'))).isDirectory());
@@ -40,7 +40,7 @@ test('a relative data override roots the cell step directory without moving the 
 
 test('command_path unset: step_path is the PATH the station hands its engine, so pf doctor finds the go in ~/.local/bin', T, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-step-path-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const home = join(dir, 'home');
   const xdg = join(home, '.config');
   const conf = join(xdg, 'polyforge');
@@ -70,8 +70,8 @@ test('command_path unset: step_path is the PATH the station hands its engine, so
     '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0',
   ]);
   const engine = await createEngine(launch, { env, home, cwd: dir, log: () => {} });
+  later(t, () => engine.shutdown('test'));
   await engine.start();
-  t.after(() => engine.shutdown('test'));
 
   const res = await engine.router.dispatch({ method: 'GET', path: '/status', body: null }, { kind: 'user', profile: 'default' });
   const status = JSON.parse(Buffer.from(res.body ?? []).toString('utf8'));

@@ -2009,24 +2009,6 @@ func w348NoJobs(t *testing.T, h *w348Host, what string) {
 	}
 }
 
-func w348SetAside(t *testing.T, h *w348Host) []string {
-	t.Helper()
-	var out []string
-	for _, profile := range []string{"default", "alpha"} {
-		dir := filepath.Join(h.dataDir, "cells", profile, "capsules")
-		ents, err := os.ReadDir(dir)
-		if err != nil {
-			t.Fatalf("read %s: %v", dir, err)
-		}
-		for _, e := range ents {
-			if strings.Contains(e.Name(), ".quarantined.") {
-				out = append(out, filepath.Join(profile, e.Name()))
-			}
-		}
-	}
-	return out
-}
-
 // A shared cwd must not make a run visible in the other hub's recovery tree.
 func w348WantCapsule(t *testing.T, h *w348Host, inst *v1Install, profile, wi, project string) {
 	t.Helper()
@@ -2131,7 +2113,7 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("answer %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
 	}
-	if aside := w348SetAside(t, h); len(aside) != 0 {
+	if aside := asideScenes(t, filepath.Join(shared, "capsules", "*")); len(aside) != 0 {
 		t.Fatalf("a Cell set a capsule of the shared directory aside: %v", aside)
 	}
 }
@@ -2184,7 +2166,7 @@ func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	waitHeld(t, alphaAfter, 30*time.Second)
 	w348WantCapsule(t, h, def, "default", wiDef, "e2e")
 	w348WantCapsule(t, h, alpha, "alpha", wiAlpha, "alpha-only")
-	if aside := w348SetAside(t, h); len(aside) != 0 {
+	if aside := asideScenes(t, filepath.Join(shared, "capsules", "*")); len(aside) != 0 {
 		t.Fatalf("a Cell's recovery set a capsule of the shared directory aside: %v (log tail: %s)", aside, h.logTail())
 	}
 
@@ -2203,7 +2185,7 @@ func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	if st := alpha.wiStatus(t, wiAlpha); st != "done" {
 		t.Fatalf("alpha's restored item did not wrap: %s (log tail: %s)", st, h.logTail())
 	}
-	if aside := w348SetAside(t, h); len(aside) != 0 {
+	if aside := asideScenes(t, filepath.Join(shared, "capsules", "*")); len(aside) != 0 {
 		t.Fatalf("a capsule of the shared directory was set aside after the answers: %v", aside)
 	}
 }

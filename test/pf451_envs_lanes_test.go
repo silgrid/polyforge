@@ -68,7 +68,7 @@ func TestStepEnvDeployKeepsTheCredentialOutOfTheStep(t *testing.T) {
 	}
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 
-	capsule := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
+	capsule := d.capsuleDir(wi)
 	deployOut, _ := os.ReadFile(filepath.Join(capsule, "artifacts", "deploy.txt"))
 	if !strings.Contains(string(deployOut), "env dev (personal) at "+remote.head[:12]+": ok") || !strings.Contains(string(deployOut), "exit=0") {
 		t.Fatalf("pf step env deploy printed:\n%s\n%s", deployOut, d.logTail())

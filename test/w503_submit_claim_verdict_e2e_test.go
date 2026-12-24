@@ -161,7 +161,7 @@ func TestSubmitBehindAnUnfinishedBlockerIsQueuedUnclaimed(t *testing.T) {
 	if inst.wiStatus(t, wi) != "ready" || pf468Claimer(t, inst, wi) != "" {
 		t.Fatalf("%s behind an unfinished blocker is %s, claimed by %q", wi, inst.wiStatus(t, wi), pf468Claimer(t, inst, wi))
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(submitCapsule(d, wi)), ".claims", wi)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(laneCapsule(d, wi)), ".claims", wi)); !os.IsNotExist(err) {
 		t.Fatalf("a queued submit staged a claim: %v", err)
 	}
 }

@@ -529,7 +529,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
 
 test('a clone that fails after the claim shows why and opens on a retry without a restart or a second claim; a paused host opens nothing', T, async t => {
   const hub = await ticketHub(t, ['wi_clone']);
-  const { w, c, card, refresh, opened } = await ticketWorld(t, hub);
+  const { w, c, ws, card, refresh, opened } = await ticketWorld(t, hub);
   const remote = join(w.dir, 'app');
   hub.repos.push({ name: 'app', url: remote });
   await c.submit('wi_clone');
@@ -548,7 +548,7 @@ test('a clone that fails after the claim shows why and opens on a retry without 
   assert.equal((await card('wi_clone')).status, 'start_failed');
   w.services.slots.resume();
   assert.deepEqual(c.retryClaimed('wi_clone'), { accepted: true, work_item_id: 'wi_clone', state: 'queued', queued_reason: 'starting on this host',
-    machine_id: 'm-routes', capsule_path: join(c.root, 'wi_clone') });
+    machine_id: 'm-routes', capsule_path: join(ws, 'capsules/p-1') });
   await opened('wi_clone');
   assert.equal(new Set(hub.claims).size, 1);
   assert.equal((await card('wi_clone')).status, 'butler_starting');

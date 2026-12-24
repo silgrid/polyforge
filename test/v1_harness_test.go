@@ -1332,6 +1332,16 @@ func (d *v1Daemon) capsuleDir(wi string) string {
 	return filepath.Join(d.workspace, "capsules", wiPathName(d.t, d.inst, wi))
 }
 
+// asideScenes lists what was set aside of a capsule, beside where it was.
+func asideScenes(t *testing.T, capsule string) []string {
+	t.Helper()
+	scenes, err := filepath.Glob(capsule + ".quarantined.*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return scenes
+}
+
 // wiPathName answers the capsule directory / delivery branch name of wi —
 // "<project>-<seq>" — from its aihub record.
 func wiPathName(t *testing.T, inst *v1Install, wi string) string {

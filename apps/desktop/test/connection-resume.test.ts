@@ -59,6 +59,7 @@ async function cuttingProxy(t: TestContext, upstream: () => number) {
         answer.on('end', () => req.socket.destroy());
         return;
       }
+      // An idle kept-alive connection that `cut` closed could still take the page's next request, which then got no answer.
       const streaming = String(answer.headers['content-type'] ?? '').startsWith('text/event-stream');
       res.writeHead(answer.statusCode!, streaming ? answer.headers : { ...answer.headers, connection: 'close' });
       res.on('close', () => { if (!res.writableEnded) forward.destroy(); });

@@ -129,7 +129,11 @@ func readBoundarySession(t *testing.T, d *v1Daemon, dir string, c boundaryChange
 	if err := json.Unmarshal(data, &meta); err != nil {
 		t.Fatal(err)
 	}
-	if meta.ID == "" || meta.ID != c.Session || meta.Dispatch != "step" || meta.Cwd != dir {
+	home, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if meta.ID == "" || meta.ID != c.Session || meta.Dispatch != "step" || meta.Cwd != home {
 		t.Fatalf("step session %+v for %+v", meta, c)
 	}
 	history := filepath.Join(root, "history.jsonl")
