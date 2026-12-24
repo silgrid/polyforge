@@ -306,6 +306,21 @@ test('custom writes do not trigger the claim crash point', async t => {
   assert.equal((await lanes.read('note')).header.lane, 'note');
 });
 
+test('a claim killed between its briefs and its header is not a frozen lane; the same claim again completes it', async t => {
+  const { factory, root, custom, lanes } = await setup(t);
+  const dest = join(root, 'claimed');
+  const code = "import { workflow } from '@polyforge/workflow'; const [factory, custom, dest] = process.argv.slice(1); await workflow({ factory, custom }).lanes.snapshot('alpha', dest);";
+  const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, custom, dest], {
+    cwd: join(import.meta.dirname, '../../..'), encoding: 'utf8', env: { ...process.env, PF_CRASH_AT: 'lane.briefs-published' },
+  });
+  assert.equal(run.signal, 'SIGKILL', run.stderr);
+  assert.deepEqual([existsSync(join(dest, 'steps/work.md')), existsSync(join(dest, 'LANE.md'))], [true, false]);
+  const { pin } = await lanes.read('alpha');
+  await assert.rejects(lanes.frozen(dest, pin));
+  await lanes.snapshot('alpha', dest);
+  assert.deepEqual((await lanes.frozen(dest, pin)).pin, pin);
+});
+
 test('writes and removals check the opened content and refuse stale or missing identities', async t => {
   const { lanes } = await setup(t);
   const files = laneFiles('gamma', false), hash = contentHash(files), wrong = 'sha256:' + '0'.repeat(64);
