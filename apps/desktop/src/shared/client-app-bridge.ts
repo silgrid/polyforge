@@ -47,7 +47,7 @@ export type ClientWorkstation = {
   proxy?: 'system' | 'direct';
   /**
    * This Mac's own host row: 'absent' (not installed), 'stopped' (installed, the supervisor not running) or 'running'.
-   * Present whenever the list names this Mac's host; the launcher offers 安装/启动/打开 by it. An older page ignores it.
+   * Present whenever the list names this Mac's host; the launcher and that host's page offer 安装/启动/打开 by it. An older page ignores it.
    */
   localPhase?: 'absent' | 'stopped' | 'running';
   /**
@@ -111,6 +111,11 @@ export type ClientWorkstations = {
   abort?(attempt: string): Promise<void>;
   /** Shows `id` in the app's window, signing in with its saved key first; the calling page is detached and kept. */
   open(id: WorkstationId): Promise<WorkstationResult>;
+  /**
+   * This Mac's own host only: starts the launcher's 安装 or 启动 and shows the launcher in place of the calling page; its
+   * row there has the progress, the failure and 重试. Absent in an older Mac app.
+   */
+  localAction?(action: 'install' | 'start'): Promise<WorkstationResult>;
   /** Changes the name, address or key; a new address of the shown host reopens it; `options.open` opens it after saving. */
   update(id: WorkstationId, change: WorkstationChange, options?: { open?: boolean }): Promise<WorkstationResult>;
   /** Removes a remote host from this Mac: never 'local', never the one shown. */
@@ -362,6 +367,7 @@ export const CLIENT_WORKSTATIONS = {
   test: 'client-workstations:test',
   add: 'client-workstations:add',
   open: 'client-workstations:open',
+  localAction: 'client-workstations:local-action',
   update: 'client-workstations:update',
   remove: 'client-workstations:remove',
   signInAgain: 'client-workstations:sign-in-again',

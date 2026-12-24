@@ -513,6 +513,10 @@ export const WORKSTATION_COPY = {
     pendingRepin: '正在重新钉证书…',
   },
   localHost: {
+    /** By `localPhase`: the mark in the host menu and on this host's page, then the button on that page and the launcher. */
+    phase: { absent: '未安装', stopped: '未启动' },
+    action: { absent: '安装', stopped: '启动', running: '打开' },
+    actionFailed: '无法操作本机主机，请重试。',
     notRunning: '本机主机未在运行',
     startInterrupted: '上次本机主机操作中断；请选择续跑或清理记录。',
     interruptedTitle: '上次操作中断，没有完成',

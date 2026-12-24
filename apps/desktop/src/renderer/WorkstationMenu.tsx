@@ -12,7 +12,7 @@ import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
 type MenuIcon = ComponentType<{ name: 'station' | 'check' | 'plus' | 'more' }>;
-const { menu, offline: offlineCopy, manual: manualCopy } = WORKSTATION_COPY;
+const { menu, offline: offlineCopy, manual: manualCopy, localHost } = WORKSTATION_COPY;
 
 export type WorkstationMenuProps = {
   /** The menu's <details>, so the page can close it when a dialog or the settings open. */
@@ -57,8 +57,12 @@ function shortOrigin(origin: string) {
     return origin;
   }
 }
+/** This Mac's own host that does not run: not installed, or not started. */
+const idleLocal = (row: ClientWorkstation) => row.localPhase === 'absent' || row.localPhase === 'stopped' ? row.localPhase : undefined;
 /** The row's badge by its offline reason: unreachable, certificate, key and version failures each say which. */
 function macBadge(row: ClientWorkstation) {
+  const idle = idleLocal(row);
+  if (idle) return localHost.phase[idle];
   if (row.status === 'host-mismatch') return offlineCopy.badge['host-mismatch'];
   if (row.status !== 'offline') return undefined;
   return (row.offlineReason && offlineCopy.badge[row.offlineReason as keyof typeof offlineCopy.badge]) || menu.offline;
@@ -118,6 +122,8 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     const row = phone ? phoneList?.find(item => item.id === id) : hosts?.rows?.find(item => item.id === id);
     if (!row || row.current || !(phone || hosts)) return close();
     if (waiting) return;
+    // Nothing to open yet: its page has 安装 or 启动.
+    if (!phone && idleLocal(row as ClientWorkstation)) return manage(id);
     let result;
     if (phone) {
       setPhoneOpening(row as AppHost);
