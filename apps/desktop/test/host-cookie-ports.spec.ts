@@ -1,5 +1,5 @@
 // carries: packages/identity/src/auth.ts, apps/station/src/station.ts, packages/identity/src/devices.ts
-// Two hosts at one address on two ports (one server, two Docker hosts: apps/station/README.md 同一台服务器上的多台主机),
+// Two hosts at one address on two ports (one server, two hosts),
 // two real host services opened in one browser. A browser keeps cookies by host name, not by port (RFC 6265 §8.5), so
 // a browser's login must carry the port in its cookie's name: one plain pi_web_session per host name would let each
 // login overwrite the other host's, signing in to one signing the other out, and a phone browser's 30-day pairing (a
