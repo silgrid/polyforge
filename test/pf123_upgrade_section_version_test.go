@@ -1,6 +1,6 @@
 package test
 
-// carries: docs/upgrade.md, docs/upgrade.d/*, test/w254_docs_set_acceptance_test.go, test/pf123_upgrade_section_version_test.go, internal/contracttest/pf101_forensics_skill_contract_test.go, internal/contracttest/pf118_upgrade_section_contract_test.go
+// carries: docs/upgrade.md, docs/upgrade.d/*, test/w254_docs_set_acceptance_test.go, test/pf123_upgrade_section_version_test.go
 
 // pf123_upgrade_section_version_test.go (AC4): every
 // section appended to docs/upgrade.md after the latest tag shares one

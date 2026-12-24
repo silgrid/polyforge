@@ -23,12 +23,7 @@ package test
 // (artifacts/e2e-scenarios.md). The docs-only nature of this work item
 // shows in the scenario shape: the project's real interfaces here are
 // the doc files themselves and the `pf help` surface that points into
-// them — no daemon, no aihub, no harness is spawned. Two guarantees
-// live in their packages instead (one fact one place):
-// the sixteen glossary terms in internal/polyforge/cli
-// (TestDocsConceptsCarriesSixteenTerms) and the bundle chapter's worked
-// example through the real loader in internal/polyforge/driver
-// (TestDocsBundleExampleLoadsThroughTheDaemonPath).
+// them — no daemon, no aihub, no harness is spawned.
 
 import (
 	"crypto/sha256"

@@ -176,7 +176,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     } catch (failed) {
       if (!active.current) return;
       setError(failedOf(failed));
-      // The last answer no longer speaks for the host; a missed poll of a start keeps it.
+      // An older answer says nothing about the host now; a missed poll of a start keeps it.
       if (announceLoading) setStatus(undefined);
     } finally {
       if (active.current && announceLoading) setLoading(undefined);

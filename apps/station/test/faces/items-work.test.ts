@@ -1,7 +1,7 @@
 // carries: packages/workitem/src/work-items.ts apps/station/src/assemble.ts apps/station/src/faces/items.ts apps/station/test/faces/items-station.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
@@ -823,7 +823,7 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
 });
 
 // `pf --json watch <wi> --once` as pf answered it against the PUBLIC AIHub (2026-12-02), scrubbed: test/fixtures.
-const snapshots: Record<string, Record<string, unknown>> = JSON.parse(await readFile(new URL('../fixtures/pf-watch-snapshots.json', import.meta.url), 'utf8'));
+const snapshots: Record<string, Record<string, unknown>> = JSON.parse(readFileSync(new URL('../fixtures/pf-watch-snapshots.json', import.meta.url), 'utf8'));
 const snapshot = (prefix: string) => {
   const key = Object.keys(snapshots).find(name => name.startsWith(prefix));
   assert.ok(key, prefix);

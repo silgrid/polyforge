@@ -160,7 +160,7 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 - 下载失败（断网，或主机已更新、旧分块 404）时，原位置显示「无法加载…」和「重新加载」。浏览器在同一个页面里不会再次请求失败过的模块，所以只能重新加载页面。这类失败不会触发启动标记的 fatal。
 - 分块的样式不单独成文件：`scripts/vite-lazy-styles.mjs` 把导入方里的 `import './lazy-styles.ts?of=<视图>'` 换成该视图用到的 CSS，按原先静态导入的位置留在页面唯一的样式表里，层叠顺序不变。新增按需加载的视图时，在导入方原来 import 它的位置写这一行。
 - 分块和主脚本一样放在 `assets/` 下、按内容哈希命名，主机的静态服务同样压缩并长期缓存；service worker 安装时只预缓存首屏文件，分块在第一次使用时缓存。
-- 测试：`test/lazy-views.spec.ts`（桌面：每个入口、占位、404、文件栏焦点、Mac 应用的添加远程主机）和 `test/mobile-lazy-views.spec.ts`（手机三档）。
+- 测试：`test/lazy-views.spec.ts`（桌面：每个入口、占位、404、文件栏焦点、Mac 应用的添加远程主机）和 `test/mobile-lazy-views.spec.ts`（手机）。
 
 ### Mac 原生本机主机（仅主进程）
 
@@ -519,7 +519,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 - 顶部判定：正在读取… / 已暂停（页面隐藏）/ 问题：N（有错误为红，否则黄）/ 等待主机… / 正常。问题只在有时列出，先错误后警告：调试请求超时、变慢、登录失效、HTTP 错误、网络错误、应答不对；HTTP/1.1 下本浏览器至少占了 6 个连接中的 5 个（黄）或 6 个（红，只计已等待 1 秒以上的请求）；本页请求超过 25 秒；连接断开超过 2 秒（与连接条同一门槛）；事件流断开待重连；事件流 4 秒无数据（错过两次心跳，第三次时页面重开事件流）；主机上没有本页的流或会话的观看者（只用请求发出前就有的事实核对）；积压 ≥ 1 MiB；主机流数 ≥ 56；面板打开后主机拒绝过新流；会话运行时启动或消息等待 ≥ 30 秒；10 分钟内有运行时被系统强制结束。判定在 `debug/debug-state.ts`，每条的临界都有单测。
 - 「复制 JSON」：`{kind: 'polyforge-debug/1', copiedAt, page, server, poll, issues, versions?}`；`page.outages` 是本页最近 20 次断开（开始时间、时长，进行中为 null、涉及的链路，不含原因原文），`page.stream.ends` 是事件流各种结束原因的次数；主机应答按白名单重建，会话只放 id（问题文字里也是），不含标题、流 id、地址和错误原文；版本只放页面已读到的（主机 Bundle 版本、手机应用自己的版本），不为此新增请求。
 - 打开时焦点到它的 ✕「关闭调试栏」；Escape 在右侧栏内时关闭它，焦点回到图标（与另外四个面板相同）；宽屏下输入框里的 Escape 照旧。面板渲染出错只显示「调试面板无法显示，请关闭后重新打开。」，不影响页面。
-- 测试：`test/debug-state.test.ts`、`test/page-debug.test.ts`、`test/resources-state.test.ts`（单测），`test/debug-panel.spec.ts`、`test/host-resources.spec.ts`（桌面）、`test/mobile-debug-panel.spec.ts`（手机三档）、`test/debug-pool.spec.ts`（真实主机上开到第 6 个标签复现 10-21 的连接占满）。
+- 测试：`test/debug-state.test.ts`、`test/page-debug.test.ts`、`test/resources-state.test.ts`（单测），`test/debug-panel.spec.ts`、`test/host-resources.spec.ts`（桌面）、`test/mobile-debug-panel.spec.ts`（手机）。
 - 不开面板的 HTTP/1.1 提示：页面按 HTTP/1.1 加载（`protocolOf`，与面板「协议」一栏同一判断），且本页事件流打开时主机在首帧里给的「本登录此刻打开的流数」（`{type:'stream', id, mine}`，含本条，与调试快照的 `mine` 同一计数）≥ 5 时，连接状态条的位置显示「本浏览器已开 N 个主机页面，HTTP/1.1 下可能卡住，请关闭多余的标签页或窗口」，带 ✕；连接条有断线或「已重新连接」要说时先让给它。不发请求、不加定时器（`packages/ui/src/kit/browser/page-stream.ts` 的 `loginStreams`，`src/renderer/ConnectionBar.tsx`）；h2 下、主机不给计数（旧主机）时都不出现。关掉后本页这次不再出现，刷新后重新判断。局限：只有作为第 5 个及以后打开（或断线重连）的页面会提示，之前打开的页面握手时数不到 5，不提示。测试：`test/connection-status.test.ts`、`test/page-debug.test.ts`（单测），`test/pool-hint.spec.ts`（真实主机，纯 HTTP 与 h2 各一路），`test/mobile-connection-bar.spec.ts`（手机三档）。
 
 ## 运行态

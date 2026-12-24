@@ -1,8 +1,5 @@
 // Command runner runs a call list through the frozen Go AIHub client
-// against a live AIHub and prints the results (polyforge#286 dev.29 B3):
-// packages/hub/test/aihub-live.test.ts runs the same list through the
-// TS client against a second AIHub started the same way and compares the
-// two, normalized for what a store generates (ids, stamps, keys).
+// against a live AIHub and prints the results; tools/scenario starts it.
 //
 //	runner --base URL --key-file F --machine-id ID --seed-hex HEX < calls.json > results.json
 //

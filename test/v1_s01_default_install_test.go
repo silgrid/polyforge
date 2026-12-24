@@ -176,10 +176,18 @@ func TestDefaultInstallSmoke(t *testing.T) { // suite: kill9
 	if inst.bareHasPath(t, wi, "repos") {
 		t.Error("task repos entered capsule history before restart")
 	}
+	ledger, err := os.ReadFile(filepath.Join(capDir, "ledger.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	d.crash()
 	d.start()
+	time.Sleep(5 * time.Second) // allow a duplicate dispatch to surface
 	if after := checkSealedSession(t, d, wi, capDir, 60*time.Second); !slices.Equal(after, sessions) {
 		t.Errorf("restart changed dispatches: %v -> %v", sessions, after)
+	}
+	if again, err := os.ReadFile(filepath.Join(capDir, "ledger.jsonl")); err != nil || !slices.Equal(again, ledger) {
+		t.Errorf("restart changed the finished run's ledger (%v)", err)
 	}
 	if st := d.status(t); len(st.Jobs) != 0 {
 		t.Errorf("restart resurrected sealed jobs: %+v", st.Jobs)
