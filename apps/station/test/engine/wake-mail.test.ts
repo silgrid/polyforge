@@ -117,6 +117,7 @@ async function world(t: TestContext, options: {
   });
   const acpStart = acp.start.bind(acp);
   acp.start = async input => { exits.set(input.id!, input.onExit as never); return acpStart(input); };
+  // The fixture logs a prompt a moment after the letter in it counts as delivered: wait for the text, then read.
   const acpPrompts = async () => (await readFile(acpLog, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean)
     .map(line => JSON.parse(line)).filter(e => e.kind === 'recv' && e.message?.method === 'session/prompt')
     .map(e => e.message.params.prompt[0].text as string);
@@ -561,6 +562,7 @@ test('a real ACP woken step receives letters at the boundary and after it exits'
   const w = await world(t, { acp: true });
   const first = await w.sendButler('gamma', 'first acp letter');
   await until(async () => (await w.butlerBox().status(first.id)).state === 'delivered', 'first ACP letter delivered');
+  await until(async () => (await w.acpPrompts()).some(text => text.includes('first acp letter')), 'first ACP letter prompted');
   const prompts = await w.acpPrompts();
   assert.ok(prompts.length >= 2);
   assert.ok(prompts[0]!.startsWith('还没正式轮到你，是 butler 的消息叫醒了你。'));
@@ -570,7 +572,7 @@ test('a real ACP woken step receives letters at the boundary and after it exits'
   await until(() => live(w, 'gamma') === false, 'first ACP wake closed');
   const second = await w.sendButler('gamma', 'second acp letter');
   await until(async () => (await w.butlerBox().status(second.id)).state === 'delivered', 'resumed ACP letter delivered');
-  assert.ok((await w.acpPrompts()).some(text => text.includes('second acp letter')));
+  await until(async () => (await w.acpPrompts()).some(text => text.includes('second acp letter')), 'second ACP letter prompted');
 });
 
 test('an idle current ACP step opens a new reply for a member letter', async t => {
@@ -583,7 +585,7 @@ test('an idle current ACP step opens a new reply for a member letter', async t =
   const sent = await w.sendStep('beta', 'gamma', 'answer for gamma');
   await until(async () => (await w.station.mailbox.local({ kind: 'step', address: `session:${w.fixed('beta')}` }).status(sent.id)).state === 'delivered',
     'idle ACP current receives mail');
-  assert.ok((await w.acpPrompts()).some(text => text.includes('answer for gamma')));
+  await until(async () => (await w.acpPrompts()).some(text => text.includes('answer for gamma')), 'answer for gamma prompted');
   w.held[0]!.release();
 });
 

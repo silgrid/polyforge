@@ -265,7 +265,8 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   failClaim = false;
   station.services.hub('default').retryClaimed!(item.id);
   await started();
-  assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2);
+  // The kept words reach the new capsule just after its run is live.
+  await t.waitFor(async () => assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2));
 
   // Ended elsewhere: what waited for the ticket goes back and nobody is asked any more.
   const human = station.services.mailbox.local({ kind: 'user' });
