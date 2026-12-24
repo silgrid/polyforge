@@ -2,7 +2,7 @@
 // machine the AIHub knows, flat, with its slots and whether it takes work; anyone else the machines that run a work item
 // they may read. 「N 张 ›」 shows 执行 narrowed to that machine.
 import type { DashboardMachine, DashboardMachines } from '@polyforge/contract';
-import { laterText, liveUnsupportedText } from './model.ts';
+import { laterText } from './model.ts';
 import { formatDuration } from '../../kit/format.ts';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError, SettingsJump } from './parts.tsx';
@@ -14,12 +14,12 @@ const roles: Readonly<Record<string, string>> = { interactive: '收消息', runn
 const drains: Readonly<Record<string, string>> = { upgrade: '升级前已摘下', connection: '切换密钥中，暂不领新工单', remote: '已摘下' };
 
 /** Its slots in use and in all, the queued submits after them; why none when its version sends no live summary. */
-function slotsText(machine: DashboardMachine, unsupported: boolean) {
+function slotsText(machine: DashboardMachine) {
   if (machine.live) {
     const { busy, max, pending } = machine.live.slots;
     return `${busy}/${max}${pending ? ` · 等待 ${pending}` : ''}`;
   }
-  return unsupported ? '—' : `该机器版本不上报${machine.version ? `（${machine.version}）` : ''}`;
+  return `该机器版本不上报${machine.version ? `（${machine.version}）` : ''}`;
 }
 
 function heartbeat(machine: DashboardMachine) {
@@ -42,7 +42,6 @@ export function PoolsPage({ profile, onMachine, token }: { profile: string; onMa
     <GapNote gap={answer} retry={read.refresh} />
     {read.error && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}
     {answer.admin ? <>
-      {answer.live === 'unsupported' && <p className="dash-banner" data-tone="note">{liveUnsupportedText}（槽位与摘下状态也是）。</p>}
       <p className="dash-summary">{answer.machines.length} 台机器 · 失联 {answer.machines.filter(machine => machine.stale).length} · 心跳超过
         {` ${formatDuration(answer.staleAfter * 1000, true)} `}算失联{(() => {
           const reporting = answer.machines.filter(machine => machine.live && !machine.stale);
@@ -58,7 +57,7 @@ export function PoolsPage({ profile, onMachine, token }: { profile: string; onMa
           <td data-label="启动方式">{machine.launcher ?? '—'}</td>
           <td data-label="版本"><code>{machine.version ?? '—'}</code></td>
           <td data-label="心跳"><span className={machine.stale ? 'dash-bad' : undefined}>{heartbeat(machine)}</span></td>
-          <td data-label="槽位">{slotsText(machine, answer.live === 'unsupported')}</td>
+          <td data-label="槽位">{slotsText(machine)}</td>
           <td data-label="状态">{machine.stale ? <span className="dash-bad">失联</span> : machine.live?.drain
             ? <span className="dash-warn">{drains[machine.live.drain] ?? machine.live.drain}</span> : machine.live ? '正常' : '—'}</td>
           <td data-label="正在执行">{machine.items.length ? <button type="button" className="dash-link" onClick={() => onMachine(machine.id)}>

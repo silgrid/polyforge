@@ -24,7 +24,6 @@ const shownChars = 2000;
 
 const projectsText = {
   lastMaintainer: '项目至少要保留一名维护者。',
-  unsupported: 'AIHub 版本过旧，不支持项目管理。',
   keyRejected: 'AIHub 不接受此连接的 AIHub 密钥。',
   daemon: '无法连接 Polyforge 服务（pf daemon），请稍后重试。',
   busy: '此 AIHub 正有一项项目操作进行中，请稍后再试。',
@@ -61,22 +60,15 @@ function serverAddress(value: unknown): string | undefined {
   } catch { /* not an address */ }
 }
 
-/**
- * Why the user a Cell's key answers for cannot be told: its AIHub has no whoami route (the router's own `404 page not
- * found`, pf's HTTP-404). The projects and team-messages pages both say so.
- */
-export const whoamiUnsupported = '这个 AIHub 版本不支持识别本人账号（缺 whoami），请升级 AIHub。';
-
 /** `pf whoami` in process: the answer's JSON, or pf's refusal. */
 export function readWhoami(pf: Accounts['pf'], at: { profile: string; cwd: string }, timeoutMs: number): Promise<unknown> {
   return settled(pf.hub('whoami', at, async ctx => jsonOf(await whoamiOp(ctx)), { timeoutMs }));
 }
 
-/** `pf whoami`'s answer, as every page reads it: the key's user, `missing` for an AIHub without the route, else unreadable. */
-export function whoamiOf(result: unknown): { me: ProjectsMe } | { missing: true } | { unreadable: true } {
+/** `pf whoami`'s answer, as every page reads it: the key's user, or unreadable. */
+export function whoamiOf(result: unknown): { me: ProjectsMe } | { unreadable: true } {
   const me = result instanceof PfRefusal ? undefined : meOf(result);
-  if (me) return { me };
-  return result instanceof PfRefusal && result.code === 'HTTP-404' ? { missing: true } : { unreadable: true };
+  return me ? { me } : { unreadable: true };
 }
 
 /** Who a Cell's AIHub key answers for (`pf whoami`): the user, or undefined for an answer of another shape. */
@@ -168,19 +160,10 @@ export function projectOf(value: unknown, me: ProjectsMe | undefined):
   };
 }
 
-function createBlock(me: ProjectsMe | undefined, unsupported: boolean): string | undefined {
-  if (unsupported) return projectsText.unsupported;
+function createBlock(me: ProjectsMe | undefined): string | undefined {
   if (!me) return '无法确认此 AIHub 上的账号。';
   if (me.kind === 'machine') return '机器账号不能新建项目。';
   if (me.projectScope) return '此 AIHub 连接的密钥只限一个项目，不能新建项目。';
-}
-
-/**
- * An AIHub without the projects face has no GET /api/v1/me (`HTTP-404`), and an old admin search reads `search` as a user id
- * (`CORE-404`). Transition: delete at the v0.3.0 release (see ProjectsIssue).
- */
-function unsupportedAnswer(result: unknown): result is PfRefusal {
-  return result instanceof PfRefusal && (result.code === 'HTTP-404' || result.code === 'CORE-404');
 }
 
 /** The sentence a refusal shows, by what was asked; undefined for the generic one. */
@@ -189,8 +172,6 @@ function refusalText(action: Action, result: PfRefusal): string | undefined {
   if (code === 'CORE-409' && result.extra?.reason === 'LAST_MAINTAINER') return projectsText.lastMaintainer;
   if (code === 'AUTH-401') return projectsText.keyRejected;
   if (code?.startsWith('DAEMON-')) return projectsText.daemon;
-  if ((action === 'search' || action === 'list') && unsupportedAnswer(result)) return projectsText.unsupported;
-  if (code === 'HTTP-404' || code === 'HTTP-405') return projectsText.unsupported;
   switch (action) {
     case 'create':
       if (code === 'CORE-409') return '项目名已被占用，请换一个名称。';
@@ -237,18 +218,14 @@ function failure(action: Action, result: PfRefusal) {
   const write = action === 'create' || action === 'max-running' || action.startsWith('member-') || action.startsWith('repo-');
   const extra: Data = { detail: result.reason(), ...(typeof result.extra?.reason === 'string' ? { reason: result.extra.reason } : {}) };
   const text = refusalText(action, result);
-  if (text === projectsText.unsupported) extra.unsupported = true;
   if (result.declined) {
-    return rejected(result, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`,
-      { write, extra, ...(text === projectsText.unsupported ? { status: 501 } : {}) });
+    return rejected(result, text ?? `pf 拒绝了请求${result.code ? `（${result.code}）` : ''}。`, { write, extra });
   }
   return rejected(result, write ? projectsText.writeUnknown : text ?? '无法读取项目信息。', { write, extra });
 }
 
 function issueOf(action: Action, result: PfRefusal): ProjectsIssue {
-  const error = failure(action, result);
-  return { reason: error.detail === projectsText.unsupported ? 'unsupported' : 'unavailable', error: error.detail,
-    ...(result.code && { code: result.code }), detail: result.reason() };
+  return { reason: 'unavailable', error: failure(action, result).detail, ...(result.code && { code: result.code }), detail: result.reason() };
 }
 
 function byStatusThenName(a: ProjectRow, b: ProjectRow): number {
@@ -404,9 +381,6 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
     const who = whoamiOf(result);
     if ('me' in who) return { me: who.me };
     if (!(result instanceof PfRefusal)) return { issue: { reason: 'unavailable', error: '无法识别此 AIHub 返回的账号信息。' } };
-    // An AIHub without whoami: still read (its rows read-only, like an old AIHub), with the reason that names it.
-    if ('missing' in who) return { issue: { reason: 'unsupported', error: whoamiUnsupported, code: result.code, detail: result.reason() } };
-    if (unsupportedAnswer(result)) return { issue: { reason: 'unsupported', error: projectsText.unsupported, code: result.code, detail: result.reason() } };
     return { issue: issueOf('whoami', result) };
   }
 
@@ -416,23 +390,12 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
       return { ...base, canCreate: false, createBlock: projectsText.inactive, issue: { reason: 'inactive', error: projectsText.inactive } };
     }
     const [who, listed] = await Promise.all([whoami(profile), read('projects list', profile, ctx => projectsList(ctx, { showDeactivated: true }), listTimeoutMs)]);
-    const unsupported = who.issue?.reason === 'unsupported';
-    const block = createBlock(who.me, unsupported);
+    const block = createBlock(who.me);
     const hub: ProjectsHub = { ...base, ...(who.me ? { me: who.me } : {}), canCreate: !block, ...(block ? { createBlock: block } : {}) };
-    if (listed instanceof PfRefusal) {
-      // An old AIHub refuses a non-admin's project list (AUTH-403): with no /api/v1/me either, it is old.
-      // Transition: delete at the v0.3.0 release (see ProjectsIssue).
-      const issue = unsupported ? who.issue! : issueOf('list', listed);
-      return { ...hub, issue };
-    }
+    if (listed instanceof PfRefusal) return { ...hub, issue: issueOf('list', listed) };
     const items = record(listed)?.items;
     if (!Array.isArray(items)) return { ...hub, issue: who.issue ?? { reason: 'unavailable', error: '无法识别此 AIHub 返回的项目列表。' } };
-    const projects = items.flatMap(raw => {
-      const parsed = projectOf(raw, who.me);
-      if (!parsed) return [];
-      // An old AIHub is shown read-only: without whoami nothing can be derived. Transition: delete at the v0.3.0 release.
-      return [unsupported ? { ...parsed.row, canManage: false } : parsed.row];
-    }).sort(byStatusThenName);
+    const projects = items.flatMap(raw => projectOf(raw, who.me)?.row ?? []).sort(byStatusThenName);
     return { ...hub, projects, ...(who.issue ? { issue: who.issue } : {}) };
   }
 
@@ -466,8 +429,7 @@ export function createProjects({ pf, cwd, registry: registryRead, builtin }: Acc
   function detailOf(profile: string, value: unknown, who: { me?: ProjectsMe; issue?: ProjectsIssue }): ProjectDetail | undefined {
     const parsed = projectOf(value, who.me);
     if (!parsed) return;
-    const unsupported = who.issue?.reason === 'unsupported';
-    return { profile, project: unsupported ? { ...parsed.row, canManage: false } : parsed.row, members: parsed.members,
+    return { profile, project: parsed.row, members: parsed.members,
       repos: parsed.repos, ...(parsed.reposBlock ? { reposBlock: parsed.reposBlock } : {}), ...(who.issue ? { issue: who.issue } : {}) };
   }
 

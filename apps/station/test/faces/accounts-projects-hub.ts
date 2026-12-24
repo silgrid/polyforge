@@ -1,9 +1,8 @@
 // The AIHubs the project route tests run against (test/station-fake.ts): one world for every Cell — the registry rows
 // (`cells`) and, per Cell, an AIHub (`hubs[<profile>]`: who its key is, its users and projects) — answered the way AIHub
 // does now (GET /api/v1/me, the user search, self-service project creation, display names on member
-// rows, LAST_MAINTAINER, a project PATCH replacing the whole repo list, descriptions included), or, for a hub marked
-// `old`, the way an AIHub without it does (no /api/v1/me: its router's "404 page not found", admin-only lists and
-// creation, a search read as a user id). A refusal writes nothing. `faults["<profile>/<op>"]` (or `faults["<op>"]`)
+// rows, LAST_MAINTAINER, a project PATCH replacing the whole repo list, descriptions included).
+// A refusal writes nothing. `faults["<profile>/<op>"]` (or `faults["<op>"]`)
 // replaces one op's answer — ops: cell-list, whoami, users-search, projects-list, projects-get, projects-create,
 // projects-patch, members-add (a member PATCH that adds or changes one), members-remove, users-list, users-create,
 // api-keys-create (users.ts: an admin's routes; a key's plaintext answered once) — with `{refuse: code,
@@ -47,8 +46,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     const memberOf = (project: any, id = me.id) => project.members.find((member: any) => member.user_id === id);
     const row = (member: any) => {
       const user = hub.users.find((candidate: any) => candidate.id === member.user_id);
-      return hub.old ? { user_id: member.user_id, role: member.role }
-        : { ...member, display_name: user?.display_name ?? '', user_type: user?.user_type ?? 'human' };
+      return { ...member, display_name: user?.display_name ?? '', user_type: user?.user_type ?? 'human' };
     };
     const shown = (project: any) => ({ ...project, members: project.members.map(row) });
     const find = (key: string) => hub.projects.find((project: any) => project.name === key || project.id === key);
@@ -73,8 +71,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
       return ok({ primary_machine_id: hub.primary });
     }
     if (req.method === 'GET' && req.path === '/api/v1/me') {
-      return faulted(req.profile, 'whoami', () => hub.old ? { status: 404, text: '404 page not found' }
-        : ok({ id: me.id, primary_machine_id: hub.primary, display_name: me.display_name, user_type: me.user_type, role: me.role, ...(hub.scope ? { project_scope: hub.scope } : {}) }));
+      return faulted(req.profile, 'whoami', () => ok({ id: me.id, primary_machine_id: hub.primary, display_name: me.display_name, user_type: me.user_type, role: me.role, ...(hub.scope ? { project_scope: hub.scope } : {}) }));
     }
     if (req.path === '/api/v1/users' || req.path === '/api/v1/api-keys') {
       const op = req.path === '/api/v1/api-keys' ? 'api-keys-create' : req.method === 'GET' ? 'users-list' : 'users-create';
@@ -101,7 +98,6 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     }
     if (req.method === 'GET' && req.path === '/api/v1/users/search') {
       return faulted(req.profile, 'users-search', () => {
-        if (hub.old) return admin ? refuse('CORE-404', 'user search') : refuse('AUTH-403', 'admin role required');
         if (!admin && !hub.projects.some((project: any) => scoped(project) && memberOf(project)?.role === 'maintainer')) {
           return refuse('AUTH-403', 'user search needs an admin or a project maintainer');
         }
@@ -114,7 +110,6 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     }
     if (req.method === 'GET' && req.path === '/api/v1/projects') {
       return faulted(req.profile, 'projects-list', () => {
-        if (hub.old && !admin) return refuse('AUTH-403', 'admin role required');
         const all = req.query.get('include_deactivated') === '1';
         const items = hub.projects.filter((project: any) => readable(project) && (all || project.status === 'active')).map(shown);
         return ok({ items, total: items.length });
@@ -129,11 +124,11 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
     if (req.method === 'POST' && req.path === '/api/v1/projects') {
       return faulted(req.profile, 'projects-create', () => {
         const name = String(body?.name ?? '');
-        if (me.user_type === 'machine' || (hub.old && !admin) || (hub.scope && !admin)) return refuse('AUTH-403', 'creating a project needs a human user with an unscoped key');
+        if (me.user_type === 'machine' || (hub.scope && !admin)) return refuse('AUTH-403', 'creating a project needs a human user with an unscoped key');
         if (!/^[a-z0-9][a-z0-9-_]{0,39}$/.test(name)) return refuse('CORE-400', `invalid project name ${name}`);
         if (hub.projects.some((project: any) => project.name === name)) return refuse('CORE-409', `project ${name} already exists`);
         const project = { id: `prj_${name}`, name, description: body?.description ?? '', status: 'active', repos: [],
-          members: hub.old ? [] : [{ user_id: me.id, role: 'maintainer' }], created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' };
+          members: [{ user_id: me.id, role: 'maintainer' }], created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' };
         hub.projects.push(project);
         return ok(shown(project));
       });
@@ -162,7 +157,7 @@ export function projectsHub(dir: string, world: World): FakeStation & { world: W
           next.splice(0, next.length, ...next.filter((member: any) => member.user_id !== user));
         }
         const maintainers = (list: any[]) => list.filter(member => member.role === 'maintainer').length;
-        if (!hub.old && maintainers(project.members) > 0 && maintainers(next) === 0) {
+        if (maintainers(project.members) > 0 && maintainers(next) === 0) {
           return refuse('CORE-409', `project "${project.name}" would be left without a maintainer: make another member maintainer first`,
             { reason: 'LAST_MAINTAINER' });
         }

@@ -58,9 +58,8 @@ const insideOf = (path, parent) => path === parent || path.startsWith(`${parent}
 // `whoami`, `projects list|get|create|patch --repos-json`, `projects members add|set-role|remove` and `users search`. AIHub's
 // rules hold: an admin or the project's maintainer manages members and repos, only humans are searched, a human with an
 // unscoped key creates and becomes maintainer, and no write leaves a project that had a maintainer without one.
-// `reset({ projects })` takes `{ users, cells }`; a cell is `{ profile, state, server, me, old?, scope?, projects: [{ name,
-// description?, status?, members: [[userId, role]], repos?: [{ name, url, description? }] }] }`, `old` an AIHub without
-// project management.
+// `reset({ projects })` takes `{ users, cells }`; a cell is `{ profile, state, server, me, scope?, projects: [{ name,
+// description?, status?, members: [[userId, role]], repos?: [{ name, url, description? }] }] }`.
 const projectUsers = [
   { id: 'usr_me', name: '张三', type: 'human', admin: false }, { id: 'usr_li', name: '李四', type: 'human' },
   { id: 'usr_li2', name: '李四', type: 'human' }, { id: 'usr_wang', name: '王五', type: 'human' },
@@ -74,7 +73,7 @@ const projectCells = [{ profile: 'default', state: 'serving', server: 'https://h
     repos: [{ name: 'workbench', url: 'git@git.example.test:team/workbench.git' }] },
 ] }];
 const projectText = {
-  unsupported: 'AIHub 版本过旧，不支持项目管理。', lastMaintainer: '项目至少要保留一名维护者。',
+  lastMaintainer: '项目至少要保留一名维护者。',
   manage: '只有项目维护者或管理员能管理成员。', inactive: '此 AIHub 当前未运行，无法读取项目。',
   manageRepos: '只有项目维护者或管理员能管理仓库。',
   repoUnwritable: '此项目有仓库的名称或地址为空或带首尾空白，pf 无法原样写回，暂不能在此修改仓库。',
@@ -110,17 +109,15 @@ function createProjectsHub(options = {}, aihub, created) {
     return { id: row.id, displayName: row.name, kind: row.type, admin: Boolean(row.admin), ...(cell.scope ? { projectScope: cell.scope } : {}) };
   };
   const roleOf = (cell, project) => project.members.find(member => member.id === cell.me)?.role ?? null;
-  const manages = (cell, project) => !cell.old && (meOf(cell).admin && (!cell.scope || cell.scope === project.id) || roleOf(cell, project) === 'maintainer');
+  const manages = (cell, project) => meOf(cell).admin && (!cell.scope || cell.scope === project.id) || roleOf(cell, project) === 'maintainer';
   const visible = cell => cell.projects.filter(project => (!cell.scope || cell.scope === project.id) && (meOf(cell).admin || roleOf(cell, project)));
   const row = (cell, project) => ({ id: project.id, name: project.name, status: project.status,
-    ...(project.description ? { description: project.description } : {}), myRole: cell.old ? null : roleOf(cell, project),
+    ...(project.description ? { description: project.description } : {}), myRole: roleOf(cell, project),
     memberCount: project.members.length, canManage: manages(cell, project), maxRunning: project.max_running });
-  const unsupported = { reason: 'unsupported', error: projectText.unsupported, code: 'HTTP-404', detail: 'HTTP-404: 404 page not found' };
   const detail = (cell, project) => ({ profile: cell.profile, project: row(cell, project), members: project.members.map(member => ({
-    id: member.id, displayName: cell.old ? member.id : user(member.id)?.name ?? member.id, kind: cell.old ? 'unknown' : user(member.id)?.type ?? 'human',
-    role: member.role, me: !cell.old && member.id === cell.me })), repos: structuredClone(project.repos),
-    ...(reposUnwritable(project.repos) ? { reposBlock: projectText.repoUnwritable } : {}),
-    ...(cell.old ? { issue: unsupported } : {}) });
+    id: member.id, displayName: user(member.id)?.name ?? member.id, kind: user(member.id)?.type ?? 'human',
+    role: member.role, me: member.id === cell.me })), repos: structuredClone(project.repos),
+    ...(reposUnwritable(project.repos) ? { reposBlock: projectText.repoUnwritable } : {}) });
   const refuse = (response, status, error, extra = {}) => send(response, { error, ...extra, ok: false, outcome: 'refused' }, status);
 
   function list() {
@@ -135,11 +132,6 @@ function createProjectsHub(options = {}, aihub, created) {
       if (cell.state !== 'serving' && cell.state !== 'degraded') {
         return { ...base, canCreate: false, createBlock: projectText.inactive, issue: { reason: 'inactive', error: projectText.inactive } };
       }
-      if (cell.old) {
-        const admin = user(cell.me).admin;
-        return { ...base, canCreate: false, createBlock: projectText.unsupported, issue: unsupported,
-          ...(admin ? { projects: cell.projects.map(project => row(cell, project)) } : {}) };
-      }
       const me = meOf(cell);
       const block = me.kind === 'machine' ? '机器账号不能新建项目。' : cell.scope ? '此 AIHub 连接的密钥只限一个项目，不能新建项目。' : undefined;
       const projects = visible(cell).map(project => row(cell, project))
@@ -152,13 +144,12 @@ function createProjectsHub(options = {}, aihub, created) {
     const cell = cells.find(item => item.profile === (method === 'POST' ? input?.profile : searchParams.get('profile')));
     if (pathname === '/api/settings/projects' && method === 'GET') return send(response, list());
     if (pathname === '/api/settings/projects/detail' && method === 'GET') {
-      const project = cell && (cell.old && user(cell.me).admin ? cell.projects : visible(cell)).find(item => item.name === searchParams.get('project'));
+      const project = cell && visible(cell).find(item => item.name === searchParams.get('project'));
       if (!project) return send(response, { error: '项目不存在，或你已不是该项目的成员。', code: 'CORE-404', detail: 'CORE-404: project not found' }, 404);
       return send(response, detail(cell, project));
     }
     if (pathname === '/api/settings/projects/users' && method === 'GET') {
       if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
-      if (cell.old) return send(response, { error: projectText.unsupported, unsupported: true }, 501);
       if (!meOf(cell).admin && !cell.projects.some(project => roleOf(cell, project) === 'maintainer')) {
         return send(response, { error: '只有项目维护者或管理员能搜索用户。', code: 'AUTH-403' }, 403);
       }
@@ -178,7 +169,7 @@ function createProjectsHub(options = {}, aihub, created) {
       return refuse(response, status, body.error, body);
     }
     if (input.action === 'create') {
-      if (cell.old || !cell.me || meOf(cell).kind === 'machine' || cell.scope) {
+      if (!cell.me || meOf(cell).kind === 'machine' || cell.scope) {
         return refuse(response, 403, '此 AIHub 账号不能新建项目（机器账号或只限一个项目的密钥）。', { code: 'AUTH-403' });
       }
       if (!newProjectName.test(input.name ?? '')) return refuse(response, 400, '项目名只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。');
@@ -273,10 +264,10 @@ function createProjectsHub(options = {}, aihub, created) {
     if (pathname === '/api/settings/users' && method === 'GET') {
       return send(response, { cells: cells.filter(cell => cell.state === 'serving' || cell.state === 'degraded').map(cell => ({
         profile: cell.profile, ...(cell.server ? { server: cell.server } : {}), ...(cell.builtin ? { builtin: true } : {}),
-        ...(cell.old ? { issue: unsupported } : { me: meOf(cell) }) })) });
+        me: meOf(cell) })) });
     }
     const cell = cells.find(item => item.profile === (method === 'POST' ? input?.profile : searchParams.get('profile')));
-    const admin = cell && !cell.old && meOf(cell).admin;
+    const admin = cell && meOf(cell).admin;
     const notAdmin = { error: '只有 AIHub 管理员能管理用户。', code: 'AUTH-403', detail: 'AUTH-403: admin role required' };
     if (pathname === '/api/settings/users/list' && method === 'GET') {
       if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);

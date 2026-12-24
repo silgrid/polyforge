@@ -7,7 +7,7 @@
 // Reach: a data-plane read — refused inside a workflow step or a task agent (stepctx, before any request), and the
 // station's /aihub proxy refuses a step or task token; a step agent holds no AIHub key.
 
-import { api, decode, ERROR_CODES } from '../../../../contract/index.ts';
+import { api, decode } from '../../../../contract/index.ts';
 import { asPfError, diagnosticString, PfError } from '@polyforge/kernel';
 import type { AihubClient } from '../../aihub/index.ts';
 
@@ -41,35 +41,15 @@ export function fleetLiveCheck(input: FleetLiveInput): void {
 
 const text = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 
-/**
- * fleetLive: AIHub's live view of the fleet the key may see. An AIHub without the route (it predates dev.31) answers
- * CORE-404 and the read fails naming that cause; with mine, an answer that does not echo it is refused (an older
- * AIHub ignores the parameter and would answer every job unfiltered). Neither falls back to another read.
- * Transition code for a rollback to an older AIHub: delete both refusals once no supported AIHub predates
- * /fleet/live (every shared and built-in AIHub runs v0.3.0 dev.31 or later).
- */
+/** fleetLive: AIHub's live view of the fleet the key may see; a failed read falls back to no other. */
 export const fleetLive: Op<FleetLiveInput, FleetLiveResult> = async (ctx, input) => {
   fleetLiveCheck(input);
-  const mine = input.mine ?? '';
-  let raw: RawJSON | null;
-  try {
-    raw = await ctx.hub.fleetLiveRaw({ project: input.project ?? '', mine, machine: input.machine ?? '' });
-  } catch (e) {
-    const ae = asPfError(e);
-    if (ae !== null && ae.code === ERROR_CODES.ErrCoreNotFound) {
-      throw new PfError(ae.code, `fleet live: this AIHub has no live fleet view (GET /api/v1/fleet/live answered ${diagnosticString(ae.detail)}: the AIHub predates it) — upgrade the AIHub`);
-    }
-    throw e;
-  }
-  const body = raw ?? Buffer.alloc(0);
+  const body = await ctx.hub.fleetLiveRaw({ project: input.project ?? '', mine: input.mine ?? '', machine: input.machine ?? '' }) ?? Buffer.alloc(0);
   let live: api.FleetLive;
   try {
     live = decode(api.FleetLive, text(body)) ?? ({ machines: [] } as unknown as api.FleetLive);
   } catch (e) {
     throw new Error(`fleet live: the AIHub's answer is not a fleet live view: ${(e as Error).message}`, { cause: e });
-  }
-  if (mine !== '' && (live.mine ?? '') !== mine) {
-    throw new Error(`fleet live --mine: this AIHub does not filter by "mine" (its answer does not echo mine=${mine}: it predates it) — upgrade the AIHub, or run without --mine`);
   }
   return { raw: body, live };
 };

@@ -60,12 +60,11 @@ export type AttentionRow = Row & { reasons: AttentionReason[] };
 
 /**
  * Why nothing could be read: `inactive` the AIHub connection is not serving, `stopped` the host's built-in AIHub is not
- * running, `keyRejected` the AIHub refused the host's key (AUTH-401), `unsupported` the AIHub predates the dashboard's
- * reads, `mineUnsupported` (lens=mine) it predates the `mine` filter of dev.31 — 运维视角 still reads —,
+ * running, `keyRejected` the AIHub refused the host's key (AUTH-401), `unsupported` the AIHub predates the summary list,
  * `unavailable` pf or the AIHub failed (`detail`: what 「复制详情」 copies).
  */
 export type DashboardIssue = {
-  reason: 'inactive' | 'stopped' | 'keyRejected' | 'unsupported' | 'mineUnsupported' | 'unavailable'; error: string; code?: string; detail?: string;
+  reason: 'inactive' | 'stopped' | 'keyRejected' | 'unsupported' | 'unavailable'; error: string; code?: string; detail?: string;
 };
 /** A part of an answer that could not be read while the rest could: the sentence, its one-line cause, 「复制详情」. */
 export type DashboardGap = { unavailable?: string; reason?: string; detail?: string };
@@ -97,7 +96,7 @@ export type DashboardOverview = DashboardGap & {
   projects?: DashboardProject[];
   counts: {
     running: number | null; paused: number | null; parked: number | null; ready: number | null;
-    /** from the live summaries (null: the AIHub has none, `live`): the rate-limited jobs */
+    /** from the live summaries (null: not read): the rate-limited jobs */
     throttled: number | null;
     capped: DashboardStatus[];
   };
@@ -106,8 +105,6 @@ export type DashboardOverview = DashboardGap & {
    * and the jobs stale machines still hold
    */
   slots?: { busy: number; max: number; staleJobs: number };
-  /** `unsupported`: the AIHub predates the live view (`/fleet/live`), so the numbers from it are absent */
-  live?: 'unsupported';
   /**
    * How long the queued executable work items have waited, in seconds, nearest rank over the ones read: from their
    * updated_at, so approximate (a later change of the item restarts it). Absent: nothing queued, or lens=mine.
@@ -128,8 +125,7 @@ export type DashboardOverview = DashboardGap & {
  * at most 25 rows in the AIHub's order (newest first), paged at the AIHub (lens=mine with its own filter); `nextCursor`:
  * the page after it, passed back as `cursor` unchanged; a queued page may hold fewer than 25 rows (registered work items,
  * without a lane, are left out). Running: every running work item at once (up to 200, `capped` past that),
- * each with its live summary — the page pages, filters and groups them itself; `live: 'unsupported'` when the AIHub
- * predates the live view.
+ * each with its live summary — the page pages, filters and groups them itself.
  */
 export type DashboardActive = DashboardGap & {
   profile: string; status: DashboardStatus; lens: DashboardLens; readAt: string;
@@ -137,7 +133,6 @@ export type DashboardActive = DashboardGap & {
   items?: Row[];
   nextCursor?: string;
   capped?: true;
-  live?: 'unsupported';
 };
 
 /** GET /api/dashboard/item?profile&wi: one work item as its detail shows it (404 when the key cannot read it). */
@@ -157,7 +152,7 @@ export type DashboardMachine = {
   heartbeatAt?: string; heartbeatAgeSeconds?: number; stale: boolean; items: string[];
   /**
    * its live summary: its slots and drain (`upgrade`, `connection`, `remote`; '' = taking work); absent when it
-   * sends none (a version before dev.31, or the AIHub predates the live view)
+   * sends none (a version before dev.31)
    */
   live?: { slots: DashboardSlots; drain: string };
 };
@@ -170,7 +165,7 @@ export type DashboardSlots = { busy: number; max: number; pending: number; tasks
  * else: the machines that hold a running or paused work item they may read (from at most 200 of each; `capped`: more).
  */
 export type DashboardMachines = DashboardGap & { profile: string; readAt: string; issue?: DashboardIssue } & (
-  | { admin: true; machines: DashboardMachine[]; staleAfter: number; live?: 'unsupported' }
+  | { admin: true; machines: DashboardMachine[]; staleAfter: number }
   | { admin: false; holders: { machine: string; items: string[] }[]; capped?: true });
 
 /** One job of AIHub's live view: its work item, the machine running it and its live summary. */
@@ -182,12 +177,11 @@ export type DashboardLiveMachine = { id: string; ageSeconds: number; stale: bool
 /**
  * GET /api/dashboard/live?profile[&project][&lens][&machine]: AIHub's live view of the fleet (`pf fleet live`),
  * the jobs of the work items the key may read and, for an admin's unscoped key, every machine reporting one. Read at
- * most once every 10 s, shared by every page. `unsupported`: the AIHub predates the view (nothing else is read).
+ * most once every 10 s, shared by every page.
  */
 export type DashboardLive = DashboardGap & {
   profile: string; lens: DashboardLens; readAt: string;
   issue?: DashboardIssue;
-  unsupported?: true;
   /** the AIHub's clock, whether this is its admin view, and after how many seconds a summary counts as stale */
   asOf?: string; admin?: boolean; staleAfter?: number;
   machines: DashboardLiveMachine[]; jobs: DashboardLiveJob[];

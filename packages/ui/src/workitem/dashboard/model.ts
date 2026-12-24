@@ -122,9 +122,6 @@ export const stepText = (live: Pick<RowLive, 'step' | 'round'>, label: (step: st
 export const unreportedText = (row: Pick<Row, 'unreported'>) =>
   row.unreported ? `该机器版本不上报${row.unreported.version ? `（${row.unreported.version}）` : ''}` : undefined;
 
-/** Why no running row has a live face: the AIHub predates the live view. */
-export const liveUnsupportedText = '此 AIHub 版本不提供实时数据：步骤、模型与限流要 AIHub 升级后才有';
-
 /** A work item's number within its project (`acme#5` → `#5`). */
 export const itemNumber = (row: Pick<Row, 'slug' | 'project'>) =>
   row.slug.startsWith(`${row.project}#`) ? row.slug.slice(row.project.length) : row.slug;

@@ -80,9 +80,7 @@ const queueVerb: Verb = {
     'user of the AIHub key): reported = you filed it, assigned = assigned to\n' +
     'you (a claim assigns the claiming machine\'s operator), ran = its session\n' +
     'is on a machine you operate (so running or paused), any = one of those.\n' +
-    'AIHub filters (?mine=) and echoes the value; an AIHub that predates the\n' +
-    'filter ignores it and answers every work item, so an answer without the\n' +
-    'echo is refused (exit 1), never shown. It is one of the filters\n' +
+    'AIHub filters (?mine=) and echoes the value. It is one of the filters\n' +
     '(<filters>) and cannot be combined with --ready.\n\n' +
     '--summary reads aihub\'s summary list (GET /api/v1/work-items/summary):\n' +
     'the same rows and table without the ticket bodies — no content,\n' +
@@ -111,7 +109,7 @@ const queueVerb: Verb = {
     fs.var(new StringList(), 'attr', 'filter <path>=<value>: the attr at the dot path is that string, passed to aihub as ' +
       '?attr=<path>:<value> (repeatable, all must hold; split at the first \'=\'; list mode only)');
     fs.string('mine', '', 'filter: only your own work items — any|reported|assigned|ran, passed to aihub as ?mine= ' +
-      '(list mode only; an AIHub whose answer does not echo it is refused)');
+      '(list mode only)');
     fs.int('limit', 0, 'cap the list at N items (1..200; default list mode only — ' +
       'cannot be combined with --ready; omitted = the server\'s default cap)');
     fs.bool('summary', false, 'list the summary rows only — no content, attrs, labels or comments ' +

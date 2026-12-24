@@ -1,8 +1,7 @@
 // fleet.test.ts — `pf fleet live` in-process against a fake station (ARCH-TELEMETRY §4.3,
 // §6 acceptance 6): one GET /api/v1/fleet/live through the station's /aihub proxy with the filters passed, the
-// answer as is under --json, the admin and member tables; --mine refused locally when it is not one of the four values
-// and refused when the answer does not echo it (an older AIHub ignores it); an AIHub without the route is named; and
-// the verb is refused inside a workflow step and a task agent, nothing sent.
+// answer as is under --json, the admin and member tables; --mine refused locally when it is not one of the four values;
+// and the verb is refused inside a workflow step and a task agent, nothing sent.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -105,38 +104,11 @@ test('fleet live: a member\'s view names what it leaves out; no job is said so',
   }
 });
 
-test('fleet live --mine: an answer without the echo (an older AIHub ignores mine) is refused, never shown unfiltered', T, async () => {
+test('fleet live: a bad --mine, an unknown action or a stray argument send nothing', T, async () => {
   const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, 'GET /aihub/api/v1/fleet/live?mine=ran': { status: 200, body: memberAnswer(new Date()) } });
-  try {
-    for (const argv of [['fleet', 'live', '--mine', 'ran'], ['--json', 'fleet', 'live', '--mine', 'ran']]) {
-      const r = await runPf(argv, { ...sc.env, PF_DAEMON_SOCKET: st.socket });
-      assert.equal(r.code, 1, argv.join(' '));
-      assert.equal(r.stdout, '');
-      const text = 'fleet live --mine: this AIHub does not filter by "mine" (its answer does not echo mine=ran: it predates it) — upgrade the AIHub, or run without --mine';
-      assert.equal(r.stderr, `pf: ${text}\n`, 'a plain refusal: the same line under --json');
-    }
-  } finally {
-    await st.close();
-    sc.cleanup();
-  }
-});
-
-test('fleet live: an AIHub without the view (CORE-404) is named; a bad --mine, an unknown action or a stray argument send nothing', T, async () => {
-  const sc = await scratch();
-  const st = await startStation(sc.dir, {
-    'GET /profiles': noIndex,
-    'GET /aihub/api/v1/fleet/live': { status: 404, body: '{"code":"CORE-404","detail":"no such route"}' },
-  });
+  const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
   try {
     const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-    const old = await runPf(['fleet', 'live'], env);
-    assert.deepEqual(old, {
-      code: 1,
-      stdout: '',
-      stderr: 'pf: CORE-404: fleet live: this AIHub has no live fleet view (GET /api/v1/fleet/live answered "no such route": the AIHub predates it) — upgrade the AIHub\n',
-    });
-    st.seen.length = 0;
     assert.deepEqual(await runPf(['fleet', 'live', '--mine', 'mine'], env), {
       code: 1, stdout: '', stderr: 'pf: fleet live: --mine "mine" is not one of any|reported|assigned|ran\n',
     });

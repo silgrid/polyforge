@@ -70,12 +70,6 @@ pf fleet alerts config [--group G] [--machine-lost-minutes N] [--rate-limit-minu
 
 ## Refusals to relay word for word
 
-- `CORE-404 … this AIHub has no live fleet view … the AIHub predates it —
-  upgrade the AIHub`: the AIHub is older than the view. Say so; there is
-  no other read to fall back to.
-- `fleet live --mine: this AIHub does not filter by "mine" …`: an older
-  AIHub would have answered everything unfiltered, so pf refused. Offer
-  the same read without `--mine`.
 - `HTTP-404: fleet alerts: this AIHub has no alerts … — upgrade the
   AIHub`: the AIHub is older than alerts.
 - `AUTH-403` on `alerts config` with a flag: only an AIHub admin writes

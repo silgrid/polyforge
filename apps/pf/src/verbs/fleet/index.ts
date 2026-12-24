@@ -28,9 +28,7 @@ const fleetVerb: Verb = {
     '--project narrows to one project (name or id), --machine to one machine.\n' +
     '--mine keeps the jobs of work items you filed (reported), that are\n' +
     'assigned to you (assigned), that run on a machine you operate (ran), or\n' +
-    'any of them (any). An AIHub that predates the view answers CORE-404 and\n' +
-    'the verb fails; one that does not echo --mine is refused rather than shown\n' +
-    'unfiltered. --json prints AIHub\'s answer as is.\n\n' +
+    'any of them (any). --json prints AIHub\'s answer as is.\n\n' +
     'alerts lists the open alert records (--all: the cleared ones of the last\n' +
     '30 days too). No host looks for new ones at present: the records an\n' +
     'earlier host opened stay readable. A machine-lost record shows only to\n' +

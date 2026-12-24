@@ -2,7 +2,7 @@
 // wait out a rate-limit backoff, from AIHub's live view (GET /api/dashboard/live, every 10 s).
 // A model's row opens 执行 at running filtered by it. The 24-hour and version tables need dispatch records, a later release.
 import type { DashboardLens, DashboardLive } from '@polyforge/contract';
-import { byModel, laterText, liveUnsupportedText } from './model.ts';
+import { byModel, laterText } from './model.ts';
 import { HostError } from '@polyforge/ui/kit/browser';
 import { GapNote, Loading, ReadError } from './parts.tsx';
 import { dashboardPaths, readDashboard, refreshMs, usePolledRead } from './reads.ts';
@@ -30,7 +30,7 @@ export function ModelsPage({ profile, lens, project, onModel, token }: {
     {read.error && <ReadError error={read.error} retry={read.refresh} what="刷新失败" />}
     <section className="dash-card" aria-labelledby="dash-models-now">
       <h3 className="dash-card-head" id="dash-models-now">现在在跑</h3>
-      {answer.unsupported ? <p className="dash-empty">{liveUnsupportedText}。</p> : rows.length
+      {rows.length
         ? <table className="dash-table dash-compact" aria-labelledby="dash-models-now">
           <thead><tr><th scope="col">harness · 模型</th><th scope="col">在跑</th><th scope="col">限流中</th></tr></thead>
           <tbody>{rows.map(row => <tr key={row.model}>

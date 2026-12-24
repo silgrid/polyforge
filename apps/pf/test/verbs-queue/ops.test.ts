@@ -127,7 +127,7 @@ test('queueItems: every mapped project, a deactivated one skipped, rows marked t
 });
 
 // --mine: AIHub filters the list by the key's user and echoes the value it applied
-const minePage = (mine: string | null) => page.slice(0, -1) + (mine === null ? '' : `,"mine":"${mine}"`) + '}';
+const minePage = (mine: string) => page.slice(0, -1) + `,"mine":"${mine}"}`;
 
 test('queue --mine: each of any, reported, assigned and ran goes to AIHub as ?mine=, the echoed page byte for byte', { timeout: 10_000 }, async () => {
   for (const mine of ['any', 'reported', 'assigned', 'ran']) {
@@ -140,17 +140,6 @@ test('queue --mine: each of any, reported, assigned and ran goes to AIHub as ?mi
   }
 });
 
-test('queue --mine: an answer that does not echo it (an AIHub before the filter) or echoes another value is refused, never returned', { timeout: 10_000 }, async () => {
-  const { ctx, hubSeen } = fakeCtx({
-    'GET /api/v1/work-items/summary?mine=any': { body: minePage(null) },
-    'GET /api/v1/work-items?mine=ran&project=p': { body: minePage('any') },
-  });
-  await assert.rejects(queue(ctx, { readable: true, summary: true, mine: 'any' }),
-    /^Error: queue --mine: this AIHub does not filter the list by owner \(its answer does not echo mine=any: the AIHub predates the filter\) — upgrade the AIHub, or list without --mine$/);
-  await assert.rejects(queue(ctx, { project: 'p', mine: 'ran' }), /^Error: queue --mine: this AIHub does not filter the list by owner \(its answer does not echo mine=ran:/);
-  assert.deepEqual(hubSeen, ['GET /api/v1/work-items/summary?mine=any', 'GET /api/v1/work-items?mine=ran&project=p']);
-});
-
 test('queue --mine: a value outside the four, or beside --ready, is refused before anything is sent', { timeout: 10_000 }, async () => {
   const { ctx, hubSeen } = fakeCtx({});
   await assert.rejects(queue(ctx, { readable: true, mine: 'everyone' }), /^Error: queue: --mine must be any, reported, assigned or ran \(got "everyone"\)$/);
@@ -160,14 +149,14 @@ test('queue --mine: a value outside the four, or beside --ready, is refused befo
   assert.deepEqual(hubSeen, []);
 });
 
-test('queueItems --mine: every mapped project\'s query carries it; a project whose answer does not echo it fails the read naming it', { timeout: 10_000 }, async () => {
+test('queueItems --mine: every mapped project\'s query carries it', { timeout: 10_000 }, async () => {
   const mapping = planOf({ '/ws/a': ['p', 'q'] });
   const { ctx, hubSeen } = fakeCtx({
     'GET /api/v1/work-items?mine=assigned&project=p': { body: minePage('assigned') },
-    'GET /api/v1/work-items?mine=assigned&project=q': { body: minePage(null) },
+    'GET /api/v1/work-items?mine=assigned&project=q': { body: minePage('assigned') },
   });
   const facts = async () => ({ reachable: false, laneRoots: null });
-  await assert.rejects(queueItems(ctx, mapping, { mine: 'assigned' }, facts), /^WrappedError: queue: project q: queue --mine: this AIHub does not filter the list by owner/);
+  assert.equal((await queueItems(ctx, mapping, { mine: 'assigned' }, facts)).length, 2);
   assert.deepEqual(hubSeen.filter((k) => k.includes('/work-items')), ['GET /api/v1/work-items?mine=assigned&project=p', 'GET /api/v1/work-items?mine=assigned&project=q']);
 });
 

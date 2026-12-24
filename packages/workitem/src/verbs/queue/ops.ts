@@ -107,28 +107,12 @@ async function queueSummaries(hub: AihubClient, filter: WorkItemFilter): Promise
 
 /**
  * One project's read — or, with project "", the read of every project the key may read: its ready queue, summary page
- * or list page. With mine the answer must echo it: an AIHub that predates the filter ignores ?mine= and answers the
- * whole list without the echo, which is refused, never shown as the caller's own (the `queue --mine:` prefix is
- * matched by the workstation; keep it).
+ * or list page.
  */
 async function readProject(hub: AihubClient, project: string, ready: boolean, summary: boolean, filter: WorkItemFilter): Promise<RawJSON | null> {
   const f = { ...filter, project };
   if (ready) return hub.readyQueueRaw(project);
-  const raw = summary ? await queueSummaries(hub, f) : await hub.listWorkItemsFilteredRaw(f);
-  const mine = filter.mine ?? '';
-  if (mine !== '' && mineEcho(raw) !== mine) {
-    throw new Error(`queue --mine: this AIHub does not filter the list by owner (its answer does not echo mine=${mine}: the AIHub predates the filter) — upgrade the AIHub, or list without --mine`);
-  }
-  return raw;
-}
-
-/** The mine a list answer echoes: undefined when the answer is not an object carrying one. */
-function mineEcho(raw: Uint8Array | null): string | undefined {
-  try {
-    return answerStrings(parseOrdered(bytes(raw)), ['mine'], 'mineEcho').mine || undefined;
-  } catch {
-    return undefined;
-  }
+  return summary ? queueSummaries(hub, f) : hub.listWorkItemsFilteredRaw(f);
 }
 
 /** The next_cursor of a list answer: undefined when the answer is not an object carrying one (Go: a nil *string). */
