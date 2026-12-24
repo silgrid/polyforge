@@ -12,7 +12,7 @@ const isProjectBook = (part: Part): part is 'ticketMemory' => part === 'ticketMe
 
 /**
  * 「手册」 of one project's ticket butlers: the project's own book (kept in AIHub, shared by its members) and this
- * host's copy of the two shipped parts, each of which can go back to its shipped one. A ticket butler reads them when
+ * host's copy of the two shipped parts, shared by every project on it, each of which can go back to its shipped one. A ticket butler reads them when
  * its process starts.
  */
 export function ButlerHandbook({ cell, project, onClose }: { cell: string; project: string; onClose: () => void }) {
@@ -59,7 +59,7 @@ export function ButlerHandbook({ cell, project, onClose }: { cell: string; proje
     {!read ? <p role="status">正在读取手册…</p> : read.error !== undefined ? <p className="run-error" role="alert">无法读取手册：{read.error}</p> : <>
       <p className="run-muted">{isProjectBook(part)
         ? `存在 AIHub，项目成员共用${value![part].updatedAt ? ` · 最近更新 ${dateMinute(value![part].updatedAt)}` : ''}`
-        : `本机副本，随主机版本发布${value![part].modified ? ' · 已修改' : ''}${value![part].factoryUpdated ? ' · 出厂有更新' : ''}`}</p>
+        : `本机所有项目共用${value![part].modified ? ' · 已修改' : ''}${value![part].factoryUpdated ? ' · 出厂有更新' : ''}`}</p>
       <textarea className="butler-handbook-text" aria-label={labels[part]} value={text} rows={18}
         onChange={event => { const next = event.target.value; setDrafts(current => ({ ...current, [part]: next })); setState({}); }} />
     </>}

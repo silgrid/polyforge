@@ -110,7 +110,7 @@ export function LaneAnalysisDialog({ lane, places, readOnly, client, onClose, on
       .then(value => { if (!controller.signal.aborted) { setAnalysis(value); choose(choicesOf(value)); setState({}); } },
         error => { if (!controller.signal.aborted && !connectionLost(error)) setState({ error: errorText(error) }); });
     return () => controller.abort();
-  }, [place.workspace, place.profile, place.project, lane]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [place.profile, place.project, lane]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // A running analysis is read again until its task has ended.
   useEffect(() => {

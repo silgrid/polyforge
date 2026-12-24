@@ -5,7 +5,7 @@ import { WorkflowCopyEditor } from '@polyforge/ui';
 import { registerRefreshParticipant } from './refresh-check.ts';
 
 export type WorkflowEditorPlace = { copyId: string; title?: string; harness: Harness };
-export type WorkflowSessionRequest = { workspace: string; project: string; profile?: string; id: string; harness: Harness };
+export type WorkflowSessionRequest = { id: string; harness: Harness };
 export type EnsureWorkflowSession = (request: WorkflowSessionRequest) => Promise<Session>;
 export type RenderWorkflowSession = (session: Session, copyId: string, onBusy: (busy: boolean) => void, statusTick?: number) => ReactNode;
 
@@ -13,9 +13,9 @@ export type RenderWorkflowSession = (session: Session, copyId: string, onBusy: (
  * The workflow edit page shell: it opens the copy's session through the connection and puts the panel in the right
  * column through the app's slot, so the workflow packages never import the session package.
  */
-export function WorkflowEditor({ copyId, title, harness, workspace, project, profile, ensureSession, renderSession,
+export function WorkflowEditor({ copyId, title, harness, ensureSession, renderSession,
   client, onSaved, onDiscarded, onBack }: {
-  copyId: string; title?: string; harness: Harness; workspace: string; project: string; profile?: string;
+  copyId: string; title?: string; harness: Harness;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
   onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void;
 }) {
@@ -42,13 +42,13 @@ export function WorkflowEditor({ copyId, title, harness, workspace, project, pro
     setState({ busy: true });
     const open = ensure.current;
     if (!open) { setState({ busy: false, error: '工作流会话不可用。' }); return; }
-    open({ workspace, project, ...(profile ? { profile } : {}), id: copyId, harness }).then(session => {
+    open({ id: copyId, harness }).then(session => {
       if (active) setState({ busy: false, session });
     }, error => {
       if (active) setState({ busy: false, error: errorText(error) });
     });
     return () => { active = false; };
-  }, [workspace, project, profile, copyId, harness]);
+  }, [copyId, harness]);
   const onSavedRef = useRef(onSaved); onSavedRef.current = onSaved;
   const onDiscardedRef = useRef(onDiscarded); onDiscardedRef.current = onDiscarded;
   return <section className="wf-editor" aria-label="工作流编辑页">

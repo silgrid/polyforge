@@ -190,7 +190,7 @@ function ProjectPanel({ cell, data, read, refresh, onWrite, navigate, target, pr
   const canManage = project.canManage && !issue;
   const maxRunning = project.maxRunning;
   const settingsOf = (shown: Parameters<typeof ProjectSettingsTab>[0]['tab']) => <ProjectSettingsTab tab={shown} state={settingsState}
-    canManage={canManage} catalogs={props.harnessCatalogs} workspaces={props.workspaces} workspacesRead={props.workspacesRead}
+    canManage={canManage} catalogs={props.harnessCatalogs}
     profile={data.profile} project={project.name} initialWorkflow={target.workflow}
     renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
     hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={() => navigate('models', { section: 'auth' })} />;

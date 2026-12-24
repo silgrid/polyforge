@@ -900,14 +900,14 @@ async function openCreate(page: Page) {
   return page.getByRole('dialog', { name: '建工单' });
 }
 
-test('建工单：主机与工作空间都没有工作流时，弹窗说明到哪里加一条，不再有「初始化车道」', async ({ page }) => {
+test('建工单：主机没有工作流时，弹窗说明到哪里加一条，不再有「初始化车道」', async ({ page }) => {
   await mock(page, { noLanes: true });
   await page.goto(url);
   const dialog = await openCreate(page);
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane.locator('option')).toHaveText(['先不选，存为草稿']);
   await expect(lane).toHaveValue('');
-  await expect(dialog.getByRole('note').filter({ hasText: '这个项目还没有可用的工作流：在「工作流」页新建一条' })).toBeVisible();
+  await expect(dialog.getByRole('note').filter({ hasText: '还没有工作流：在「工作流」页新建一条。' })).toBeVisible();
   await expect(dialog.getByRole('note').filter({ hasText: '默认工作流 develop 在本机不可用。' })).toBeVisible();
   await expect(dialog.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
 });
@@ -918,21 +918,20 @@ test('建工单：标题与目标必填，默认选中 develop，没选工作流
   const dialog = await openCreate(page);
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' })).toHaveValue(pairKey('public', 'polyforge'));
   await expect(dialog.getByRole('combobox', { name: 'AIHub · 项目' }).locator('option')).toHaveText(['public.polyforge', 'lab.sandbox']);
-  // 「工作流」, one list: this host's installed lanes, then the workspace's local lanes (one an installed lane of its
-  // name shadows is not offered: it never runs).
+  // 「工作流」, one list: this host's built-in lanes, then its custom ones.
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('develop');
   await expect(lane.locator('option')).toHaveText(['先不选，存为草稿', 'develop · 已安装', 'epic · 已安装', 'integrate · 已安装',
     'release · 已安装', 'docs-review · 本地', 'nope · 本地']);
   expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['工作流']);
   await expect(dialog.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
-  // An installed lane runs on this host: no hint; a local one says it runs only where the workspace is mapped.
+  // An installed lane runs on this host: no hint; a custom one says it runs only on this host.
   await lane.selectOption('epic');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await lane.selectOption('docs-review');
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toBeVisible();
   await lane.selectOption('');
-  expect(requests).toContain(`GET /api/lanes?${new URLSearchParams({ workspace: home, project: 'polyforge' })}`);
+  expect(requests.filter(request => request.startsWith('GET /api/lanes'))).toEqual(['GET /api/lanes']);
   await expect(dialog.getByText('仅本主机可执行', { exact: false })).toHaveCount(0);
   await expect(dialog.getByRole('checkbox')).toHaveCount(0);
   const register = dialog.getByRole('button', { name: '存为草稿', exact: true });

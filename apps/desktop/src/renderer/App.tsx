@@ -146,7 +146,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex, removedWorkspaceLabel,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, narrow,
-    activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, sessionWorkspace, dataScope,
+    activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey, openInFiles, quoteTarget,
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, quoteTeamMessage, updateSessionComposer, open,
@@ -324,8 +324,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
           }} />
         </div>}
         {workflowsOpen && <div className="shell-center-page">
-          <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
-            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
+          <WorkflowPage key={connection?.key} blocked={dataBlocked}
+            revision={workspaceRevision} configure={dataConnectionAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             onOpenProjectSettings={target => openSettings('projects', { cell: target.cell, project: target.project, section: 'workflows', ...(target.workflow ? { workflow: target.workflow } : {}) })}
             updateComposer={connection ? (sessionId, update) => updateSessionComposer(connection.key, sessionId, update) : undefined}

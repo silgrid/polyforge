@@ -230,10 +230,6 @@ export class CallContext<Init extends CallInit = CallInit> {
     return this.#mapping(profile);
   }
 
-  async routedCellPlanLocal(): Promise<{ plan: Plan; file: string }> {
-    return this.#mapping(await this.#resolve(true));
-  }
-
   async candidateCells(): Promise<string[] | null> {
     if (this.step || this.task) return null;
     await this.cellProfile();
@@ -249,12 +245,6 @@ export class CallContext<Init extends CallInit = CallInit> {
     copy.#index = this.#index;
     copy.#profile = profile;
     return copy;
-  }
-
-  async dirCandidates(dir: string): Promise<CwdCandidate[] | null> {
-    if (this.explicitProfile() || this.step || this.task) return null;
-    const rows = await this.hostIndex().catch(() => this.#diskIndex());
-    return candidates(rows, dir);
   }
 
   #route(): StationRoute {

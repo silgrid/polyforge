@@ -29,8 +29,8 @@ export type LaneAnalysis = {
 };
 export type AnalysisRow = { id: string; version: string | null; created_at: string; state: LaneAnalysis['state']; verdict: LaneAnalysis['verdict'];
   rows: number; suggestions: number };
-/** Where an analysis runs: the workspace, its AIHub (Cell profile) and the project the station's task runs for. */
-export type AnalysisPlace = { workspace: string; profile: string; project: string };
+/** Where an analysis runs: the AIHub (Cell profile) and the project the station's task runs for. */
+export type AnalysisPlace = { profile: string; project: string };
 
 const states = new Set(['running', 'done', 'failed']);
 const verdicts = new Set(['insufficient', 'none', 'ask']);
@@ -44,8 +44,8 @@ function analysisOf(value: unknown): LaneAnalysis {
     error: typeof row.error === 'string' ? row.error : '' } as LaneAnalysis;
 }
 
-const placeQuery = (place: Pick<AnalysisPlace, 'workspace' | 'profile'>, extra: Record<string, string> = {}) =>
-  new URLSearchParams({ workspace: place.workspace, profile: place.profile, ...extra }).toString();
+const placeQuery = (place: AnalysisPlace, extra: Record<string, string> = {}) =>
+  new URLSearchParams({ profile: place.profile, ...extra }).toString();
 
 export async function startAnalysis(place: AnalysisPlace, input: { lane: string; version?: string; allProjects?: boolean; since?: string }):
   Promise<LaneAnalysis> {
@@ -70,5 +70,5 @@ export function improvementPrompt(suggestions: readonly Suggestion[]): string {
     `   建议改动：${s.change}`,
     ...s.expected ? [`   预期：${s.expected}（指标 ${s.metric}）`] : [`   预期改善：${s.metric}`],
   ].join('\n'));
-  return `请基于当前编辑副本处理下面 ${suggestions.length} 条改进意见：逐条说明改动，把修改应用到当前副本即可；不要执行命令、跑测试或修改已安装的工作流；保存前请用 pf workflows validate 自检，保存由用户确认。\n\n${lines.join('\n\n')}`;
+  return `请基于当前编辑副本处理下面 ${suggestions.length} 条改进意见：逐条说明改动，把修改应用到当前副本即可；不要执行命令、跑测试或修改已保存的工作流；保存前请用 pf workflows validate 自检，保存由用户确认。\n\n${lines.join('\n\n')}`;
 }
