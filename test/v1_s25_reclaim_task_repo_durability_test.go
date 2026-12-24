@@ -56,18 +56,7 @@ func reclaimReview(t *testing.T, d *v1Daemon, wi, dir string) {
 	if out := d.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
 		t.Fatalf("answer: %q", out)
 	}
-	waitUntil(t, 30*time.Second, "dead capsule never quarantined", func() bool {
-		entries, err := os.ReadDir(filepath.Dir(dir))
-		if err != nil {
-			return false
-		}
-		for _, e := range entries {
-			if strings.HasPrefix(e.Name(), wi+".quarantined.") {
-				return true
-			}
-		}
-		return false
-	})
+	waitUntil(t, 30*time.Second, "dead capsule never quarantined", func() bool { return len(asideScenes(t, d.capsuleDir(wi))) > 0 })
 }
 
 func waitReclaimedReview(t *testing.T, dir string, round int, bound time.Duration) {

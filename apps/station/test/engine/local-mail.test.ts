@@ -667,3 +667,35 @@ function wire(station: any) {
   return station;
 }
 function stationServicesW(...args: Parameters<typeof stationServices>): ReturnType<typeof stationServices> { return wire(stationServices(...args)); }
+
+test("an owner's answers to one ticket are kept in the order they came, even while the first still waits for its capsule", async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-formal-order-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const adapter: Adapter = { available: async () => true, async start() { throw new Error('no sessions in this fixture'); } };
+  const station = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const root = join(state, 'capsules'), scope = { hub: 'demo', project: 'demo' };
+  const reads: PromiseWithResolvers<void>[] = [];
+  station.bindExecutionCell('demo', { root, placeCapsule: async wi => {
+    if (wi === 'other') return;
+    const read = Promise.withResolvers<void>();
+    reads.push(read);
+    if (reads.length > 1) read.resolve();
+    await read.promise;
+  } });
+  const reply = (id: string, wi = 'wi') => station.replyOwnerAnswer({ scope, text: id,
+    mail: { id, from: 'butler:demo/demo', to: 'owner', text: '?', at: new Date().toISOString(), read: false, ref: { wi } } });
+  const kept = () => ownerAnswers(root, 'wi').map(answer => answer.text);
+  const first = reply('first'), second = reply('second');
+  await reply('third', 'other');
+  assert.deepEqual(kept(), [], 'another ticket does not wait');
+  reads[0]!.resolve();
+  await Promise.all([first, second]);
+  assert.deepEqual(kept(), ['first', 'second']);
+
+  reads.length = 0;
+  const lost = assert.rejects(reply('fourth'), /AIHub is away/), next = reply('fifth');
+  await new Promise(resolve => setImmediate(resolve));
+  reads[0]!.reject(new Error('AIHub is away'));
+  await Promise.all([lost, next]);
+  assert.deepEqual(kept(), ['first', 'second', 'fifth'], 'a failed one is refused to its sender and holds up nothing');
+});

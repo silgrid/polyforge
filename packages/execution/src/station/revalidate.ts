@@ -1,6 +1,6 @@
 import { existsSync, renameSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { draftReason, type Guard } from '../index.ts';
+import { draftReason, quarantineCapsule, type Guard } from '../index.ts';
 import { asPfError, at } from '@polyforge/kernel';
 import { releaseEvents } from './watch.ts';
 
@@ -48,10 +48,9 @@ export function revalidation({ root, guard, claims, verify, lost, log }: Options
     await guard.discard(wi, () => {
       const last = guard.ledger(wi).at(-1)?.seq ?? 0;
       record(wi, last, missing);
-      const suffix = `.quarantined.${Date.now()}`;
-      for (const path of [join(dirname(root), 'git', `${wi}.git`), join(root, wi)]) {
-        if (existsSync(path)) renameSync(path, path + suffix);
-      }
+      const gitDir = join(dirname(root), 'git', `${wi}.git`);
+      if (existsSync(gitDir)) renameSync(gitDir, `${gitDir}.quarantined.${Date.now()}`);
+      quarantineCapsule(root, wi);
       claims.forget(wi);
     });
     return true;

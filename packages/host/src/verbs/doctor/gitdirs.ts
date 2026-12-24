@@ -19,7 +19,7 @@
 // needs: one list per mapped project for many owners, per id otherwise; only
 // a terminal work item's entry is walked.
 
-import { lstatSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, lstatSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
 import { CapsuleJSON, DirArtifacts, DirRepos, CapsuleIdentity as Identity, projectOfRef } from '@polyforge/contract/host';
@@ -130,6 +130,16 @@ function removeAll(p: string): Error | null {
   } catch (e) {
     return pathError('unlinkat', p, e);
   }
+}
+
+/** Removes the Cell's links (`<cell-dir>/capsules/<wi>`) to capsules that are gone, but for a daemon job's; a capsule that lives there is no link. */
+function pruneCapsuleLinks(dataDir: string, live: Set<string>): string[] {
+  const root = join(dataDir, 'capsules');
+  if (!existsSync(root)) return [];
+  const gone = readdirSync(root, { withFileTypes: true })
+    .filter((e) => e.isSymbolicLink() && !live.has(e.name) && !existsSync(join(root, e.name))).map((e) => join(root, e.name));
+  for (const link of gone) rmSync(link, { force: true });
+  return gone;
 }
 
 /** Go statDir: an entry's own mtime, the floor of its newest change. */
@@ -474,6 +484,8 @@ export async function capsuleRetentionCheck(r: DoctorRun, dataDir: string, now: 
   } else if (r.pruneCapsules) {
     detail += '; nothing to prune';
   }
+  const links = r.pruneCapsules && r.sockOK ? pruneCapsuleLinks(dataDir, live) : [];
+  if (links.length > 0) detail += '; links to missing capsules removed: ' + links.join('; ');
   for (const d of dirs) if (d.err !== '') allErrs.push(d.path + ': ' + d.err);
   if (allErrs.length > 0) {
     status = 'warn';
