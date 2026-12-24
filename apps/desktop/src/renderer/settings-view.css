@@ -37,7 +37,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   background: var(--surface);
 }
 .pf-settings :where(select) { min-height: calc(28px * var(--pf-ui-scale, 1)); }
-.pf-settings .pf-settings-content select { background-color: var(--sub); box-shadow: 0 0 2px rgb(0 0 0 / .12); }
+.pf-settings :where(.pf-settings-content) select { background-color: var(--sub); box-shadow: 0 0 2px rgb(0 0 0 / .12); }
 .pf-settings :where(button, input, select):disabled { cursor: not-allowed; opacity: .62; }
 .pf-settings .pf-inline-field { padding-block: 6px; }
 .pf-settings .pf-inline-field label { display: grid; gap: 6px; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: center; }

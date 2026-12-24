@@ -81,7 +81,7 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   await expectSettingsPage(page, '对外访问');
 });
 
-test('card rows: a section\'s title above its card; the label and its 「?」 on the left, the controls on one right edge', async ({ page }) => {
+test('card rows: a section\'s title above its card; the label on the left, the controls on one right edge; a select tints under the pointer', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
@@ -90,10 +90,8 @@ test('card rows: a section\'s title above its card; the label and its 「?」 on
   await expect(sectionTitle).toBeVisible();
   // The title line is the title alone.
   await expect(settingsPage(page).locator('.pf-settings-page-head')).toHaveText('使用偏好');
-  const row = settings(page).locator('.pf-set-row', { hasText: '显示已过滤的会话' });
+  const row = settings(page).locator('.pf-set-row', { hasText: '显示已隐藏的会话' });
   const label = row.locator('.pf-set-row-label');
-  const tip = row.getByRole('button', { name: '说明：仍列出被隐藏规则命中的会话。', exact: true });
-  await expect(tip).toBeVisible();
   const [labelBox, controlBox] = await Promise.all([label.boundingBox(), row.locator('.pf-set-row-control').boundingBox()]);
   const contentRight = await row.evaluate(node => { const box = node.getBoundingClientRect(); const style = getComputedStyle(node);
     return box.right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth); });
@@ -104,4 +102,9 @@ test('card rows: a section\'s title above its card; the label and its 「?」 on
   const ends = await settings(page).locator('.pf-settings-page:not([hidden]) .pf-set-row-control').evaluateAll(cells =>
     [...new Set(cells.map(cell => Math.round(cell.getBoundingClientRect().right)))]);
   expect(ends).toHaveLength(1);
+  await go(page, '终端');
+  const font = settings(page).getByRole('combobox', { name: '字体', exact: true });
+  await expect(font).toHaveCSS('background-color', 'rgb(245, 245, 246)');
+  await font.hover();
+  await expect(font).toHaveCSS('background-color', 'rgb(236, 236, 239)');
 });
