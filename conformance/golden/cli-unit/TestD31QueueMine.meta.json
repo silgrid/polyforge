@@ -1,0 +1,7 @@
+{
+  "commit": "eda3489196f5786f31581a0df1abdae3a39dfdca",
+  "describe": "v0.3.0-dev.20261223.3-175-geda348919",
+  "pf_under_test": "polyforge#649: no code for an AIHub older than dev.31",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestD31QueueMine,TestAihubFaceVerbExitCodeGoldens",
+  "recorded_at": "2026-12-24T10:42:30.130Z"
+}

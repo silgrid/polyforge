@@ -1,7 +1,7 @@
 {
-  "commit": "f9f1e9bbea52c222e090ccf17748d3c8a7f06658",
-  "describe": "v0.3.0-dev.20261221.3-395-gf9f1e9bbe",
-  "pf_under_test": "polyforge#635 B: submit takes a reviewed ticket",
-  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --drop <file> --only TestAihubFaceVerbExitCodeGoldens,TestDaemonFaceVerbExitCodeGoldens,TestDaemonRequestsCarryTheResolvedProfile,TestDaemonVerbJSONPassthrough,TestHelpRegistryListsTheExtensionsTopic,TestPF233HelpFileNamesRedo,TestPF27SubmitAnalysisCheck,TestSubmitGuidanceByVia,TestSubmitHumanOutputStatesPlacement,TestSubmitHumanOutputUnknownSilent,TestSubmitHumanOutputWarnsMissingClones,TestVerbSubmitModels,TestVerbSubmitPrecheckRefusesTerminal,TestW18SubmitAcceptanceCheckReadsTheRoutedMapping,TestW291SharedCwdRoutesByProject,TestW291SharedCwdWithoutProjectIsRefused,TestW30SubmitNamesDeactivatedProject,TestW350UnreadableIndexFailsBusinessClosed,TestW460SubmitAcceptanceCheck,TestW47SubmitAnalysisCheckSparesProgressTicket,TestW516ShippedLanesAcceptance,TestW516SubmitFollowsTheLaneAcceptance,TestW72FileAnalysisConfirmRemovesMarker",
-  "recorded_at": "2026-12-23T19:04:08.134Z"
+  "commit": "eda3489196f5786f31581a0df1abdae3a39dfdca",
+  "describe": "v0.3.0-dev.20261223.3-175-geda348919",
+  "pf_under_test": "polyforge#649: no code for an AIHub older than dev.31",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestD31QueueMine,TestAihubFaceVerbExitCodeGoldens",
+  "recorded_at": "2026-12-24T10:42:30.130Z"
 }
