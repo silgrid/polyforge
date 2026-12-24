@@ -18,7 +18,7 @@ import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 
 // 设置 › AIHub › 项目: each AIHub's projects I can see on the left, one project's members and repos on
-// the right (lanes are installed for every project, on the 工作流 page). AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
+// the right (lanes are the host's, on the 工作流 page). AIHub decides every permission; the page offers what the host derived (canManage, canCreate, reposBlock)
 // and shows a refusal in the host's words. Every change is made in place (inline.tsx); removing a member or a repo asks
 // first. A key the AIHub refused offers 「更换密钥 ›」, straight to that AIHub's key field on 连接 (S13).
 
@@ -341,7 +341,7 @@ function ProjectPanelBody({ cell, data, read, onRetry, onWrite, navigate, sectio
     </div>
     {tab !== 'overview' && <div role="tabpanel">
       <ProjectSettingsTab tab={tab} state={settingsState} canManage={project.canManage && !issue} catalogs={props.harnessCatalogs}
-        workspaces={props.workspaces} workspacesRead={props.workspacesRead} profile={data.profile} project={project.name}
+        profile={data.profile} project={project.name}
         initialWorkflow={workflow}
         renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
         hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={onOpenConnections} />

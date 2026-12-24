@@ -83,26 +83,16 @@ function withoutEmpty<T extends object>(value: T): T | undefined {
   return entries.length ? Object.fromEntries(entries) as T : undefined;
 }
 
-function lanesQuery(workspaces: SettingsViewProps['workspaces'], profile: string, project: string) {
-  const found = workspaces?.workspaces.find(workspace => !workspace.disabled && workspace.bindings.some(binding =>
-    binding.profile === profile && binding.projects.includes(project)));
-  return found ? { workspace: found.path, profile, project } : undefined;
-}
-
 type WorkflowLane = { name: string; source: 'factory' | 'workspace'; header?: LaneHeader; error?: string };
 
-/** The workspace's installed and local workflows for this project, read from the host's lane list. */
-function useWorkflowLanes(workspaces: SettingsViewProps['workspaces'], profile: string, project: string) {
-  const query = lanesQuery(workspaces, profile, project);
-  const key = query ? JSON.stringify(query) : '';
-  const [state, setState] = useState<{ loading: boolean; lanes?: WorkflowLane[]; error?: string }>({ loading: Boolean(query) });
+/** The host's workflows, built-in and custom: one set for every project. */
+function useWorkflowLanes() {
+  const [state, setState] = useState<{ loading: boolean; lanes?: WorkflowLane[]; error?: string }>({ loading: true });
   const [readTick, setReadTick] = useState(0);
   useEffect(() => {
-    if (!query) { setState({ loading: false }); return; }
     const controller = new AbortController();
     setState(previous => ({ loading: true, lanes: previous.lanes, error: undefined }));
-    const params = new URLSearchParams(query);
-    hostJson(`/api/lanes?${params}`, { signal: controller.signal }).then(row => {
+    hostJson('/api/lanes', { signal: controller.signal }).then(row => {
       if (controller.signal.aborted) return;
       const entries = Array.isArray(row.lanes) ? row.lanes as LaneEntry[] : [];
       const lanes = entries.filter(entry => entry.source === 'factory' || entry.source === 'workspace')
@@ -113,8 +103,8 @@ function useWorkflowLanes(workspaces: SettingsViewProps['workspaces'], profile: 
       if (!controller.signal.aborted) setState({ loading: false, error: errorText(failure) });
     });
     return () => controller.abort();
-  }, [key, readTick]); // eslint-disable-line react-hooks/exhaustive-deps -- one read per workspace·project, again only on retry
-  return { query, ...state, reload: () => setReadTick(value => value + 1) };
+  }, [readTick]);
+  return { ...state, reload: () => setReadTick(value => value + 1) };
 }
 
 /*
@@ -257,26 +247,20 @@ function UnavailableRow({ lane, step, canManage, saving, onRemove }: {
   </li>;
 }
 
-function WorkflowsTab({ state, canManage, catalogs, hostModels, workspaces, workspacesRead, profile, project, initialWorkflow, renderLaneGraph, stepUsesSession, onOpenConnections }: {
+function WorkflowsTab({ state, canManage, catalogs, hostModels, initialWorkflow, renderLaneGraph, stepUsesSession, onOpenConnections }: {
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
-  hostModels?: readonly string[]; workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
-  profile: string; project: string;
+  hostModels?: readonly string[];
   initialWorkflow?: string; renderLaneGraph?: SettingsViewProps['renderLaneGraph'];
   stepUsesSession?: SettingsViewProps['stepUsesSession']; onOpenConnections?: () => void;
 }) {
   const settings = state.record?.settings ?? {};
   const workflows = settings.workflows ?? {};
-  const read = useWorkflowLanes(workspaces, profile, project);
+  const read = useWorkflowLanes();
   const [selection, setSelection] = useState<{ lane?: string; step?: string }>({});
   const selectId = useId();
-  if (!workspaces || !read.query || read.error || !read.lanes) return <PageBody>
+  if (read.error || !read.lanes) return <PageBody>
     <SettingsSection title="步骤">
-      {!workspaces ? (workspacesRead
-        ? <ReadState loading={workspacesRead.loading} error={workspacesRead.error && '无法读取工作空间。'}
-          detail={workspacesRead.error} what="工作空间" />
-        : <ReadState loading what="工作空间" />)
-        : !read.query ? <Empty>项目还没有绑定这台主机的工作空间。</Empty>
-        : read.error ? <ReadState error={read.error} what="工作流" onRetry={read.reload} />
+      {read.error ? <ReadState error={read.error} what="工作流" onRetry={read.reload} />
         : <ReadState loading what="工作流" />}
     </SettingsSection>
   </PageBody>;
@@ -497,12 +481,11 @@ function MemoryTab({ state, canManage }: { state: ProjectSettingsState; canManag
 }
 
 /** The four project settings tabs, sharing one read of the project's AIHub settings. */
-export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces, workspacesRead, profile, project, hostModels,
+export function ProjectSettingsTab({ tab, state, canManage, catalogs, profile, project, hostModels,
   initialWorkflow, renderHandbook, renderLaneGraph, stepUsesSession, onOpenConnections }: {
   renderHandbook?: SettingsViewProps['renderHandbook'];
   tab: Exclude<ProjectTab, 'overview'>;
   state: ProjectSettingsState; canManage: boolean; catalogs: SettingsViewProps['harnessCatalogs'];
-  workspaces: SettingsViewProps['workspaces']; workspacesRead?: SettingsViewProps['workspacesRead'];
   profile: string; project: string; hostModels?: readonly string[];
   initialWorkflow?: string; renderLaneGraph?: SettingsViewProps['renderLaneGraph'];
   stepUsesSession?: SettingsViewProps['stepUsesSession']; onOpenConnections?: () => void;
@@ -512,7 +495,7 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces
   return <div className="pf-project-settings-tab" data-tab={tab}>
     {state.error && state.record && <ErrorDetail className="pf-settings-error" detail={state.detail}>{state.error}</ErrorDetail>}
     {tab === 'workflows' && <WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels}
-      workspaces={workspaces} workspacesRead={workspacesRead} profile={profile} project={project} initialWorkflow={initialWorkflow}
+      initialWorkflow={initialWorkflow}
       renderLaneGraph={renderLaneGraph} stepUsesSession={stepUsesSession} onOpenConnections={onOpenConnections} />}
     {tab === 'butler' && <ButlerTab profile={profile} project={project} renderHandbook={renderHandbook} state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels} onOpenConnections={onOpenConnections} />}
     {tab === 'memory' && <MemoryTab state={state} canManage={canManage} />}

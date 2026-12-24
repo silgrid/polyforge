@@ -2,10 +2,11 @@ import { laneClient } from '@polyforge/contract';
 import { readProjectSettings } from '@polyforge/ui/hub';
 import { sceneRequest } from '@polyforge/ui/kit/browser';
 
-export const pageLanes = (scope: { workspace: string; project: string; profile?: string }) => laneClient(sceneRequest, scope);
+/** The host's one workflow set. */
+export const pageLanes = laneClient(sceneRequest);
 
-export async function availableLanes(workspace: string, project: string, signal: AbortSignal) {
-  const entries = await laneClient(request => sceneRequest({ ...request, signal }), { workspace, project }).list();
+export async function availableLanes(signal: AbortSignal) {
+  const entries = await laneClient(request => sceneRequest({ ...request, signal })).list();
   signal.throwIfAborted();
   return entries.filter(entry => entry.source !== 'registry' && !entry.error);
 }

@@ -1038,7 +1038,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,
     setCenterPage, conversations, stationMenu, harnessOptions, reportTeamUnread, panel, panelOpen, butlers,
     jobsOpened, attention, cards, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, placed, panes,
-    groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, sessionWorkspace, dataScope, dataConnectionAction,
+    groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,
     openInFiles, quoteTarget, referenceTarget, openWorkItem, sessionRefs, openTask, pickable, quoteTeamMessage,
     updateSessionComposer, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,

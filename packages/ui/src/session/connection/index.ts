@@ -321,11 +321,7 @@ export class Workstation {
       return session;
     }
     if (action === 'ensureWorkflowSession') {
-      const session = await state.api.ensureWorkflowSession({
-        workspace: input.workspace as string, project: input.project as string,
-        ...(input.profile !== undefined ? { profile: input.profile as string } : {}),
-        id: input.id as string, harness: input.harness as Harness,
-      });
+      const session = await state.api.ensureWorkflowSession({ id: input.id as string, harness: input.harness as Harness });
       if (this.active !== state) throw this.switched();
       state.workflowSessions.set(session.id, session);
       return session;
