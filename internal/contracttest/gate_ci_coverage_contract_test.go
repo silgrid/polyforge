@@ -9,7 +9,7 @@ package test
 //     signed-result check and no test, only on pushes to main;
 //   - .polyforge/verify-scope.conf: the full tier is the gate wrapper, and
 //     the gate runs the Go units, the acceptance harness and the
-//     fragments-composed check it used to declare.
+//     fragments-composed check.
 //
 // Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestGate' -count=1
 
