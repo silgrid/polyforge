@@ -163,17 +163,17 @@ export function projectProgram(options: ProgramOptions) {
       waiting.set(wi, wait);
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
       const why = claim.heldBy ? refusalWords(claimHeld(claim.heldBy))! : judgement.reason;
-      const submitted = starts.submission(wi) !== undefined;
+      const submitted = starts.submission(wi) !== undefined, taken = !submitted && options.taking(wi);
       if (judgement.claim) {
         next.add(wi);
         if (!ready.has(wi)) bus.publish(wiTopic, 'wi.ready', { wi, lane: item.bundle_name });
-        if (submitted || (autoRun && !options.taking(wi))) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
+        if (submitted || (autoRun && !taken)) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
       } else if (submitted) starts.wait(wi, why);
       if (!submitted && !autoRun) starts.leave(wi);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
         const failure = starts.failure(wi);
-        const reason = failure ? `没跑起来：${failure}` : !judgement.claim ? why
+        const reason = failure ? `没跑起来：${failure}` : !judgement.claim ? why : taken ? '正在被会话领取，等结果'
           : submitted || autoRun ? starts.reason(wi) ?? '还在等空位' : '没有提交，项目也没开自动开跑';
         bus.publish(wiTopic, 'wi.held', { wi, reason });
         options.remind(item, reason);

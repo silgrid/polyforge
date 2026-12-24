@@ -345,6 +345,8 @@ test('auto_run keeps away from a ticket being claimed for a session; one somebod
   x.set(row('a'), row('b'));
   const b = await x.start();
   assert.deepEqual(x.opened, ['b']);
+  await tick(t, 31 * 60_000);
+  assert.deepEqual(x.reminded, [['a', '正在被会话领取，等结果']]);
   x.submit('a');
   await b.refresh();
   assert.deepEqual(x.opened, ['b', 'a']);

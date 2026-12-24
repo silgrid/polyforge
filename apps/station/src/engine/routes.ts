@@ -206,6 +206,7 @@ export const executionRoutes = [
   jobTicket(socket.postJobsAnswer, route, async ({ c, body }, wi) => {
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
+    if (!c.guard.list().some(run => run.wi === wi)) return c.answerMore(wi, body.answer_text, body.answered_by);
     const run = c.guard.get(wi);
     const park = c.parkOf(run);
     if (park && !body.wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park, wake: park };
