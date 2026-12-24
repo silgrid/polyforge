@@ -17,6 +17,8 @@ import { pathWithout } from '../../../../test/ts/path.mts';
 const run = promisify(execFile);
 const hostPath = pathWithout('agy');
 let serial = 0;
+// The unit runs name an agy that is not there (tools/unit-env.mjs); these tests install and find their own.
+delete process.env.PF_STATION_AGY;
 
 async function scratch(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-agy-install-'));
