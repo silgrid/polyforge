@@ -65,13 +65,13 @@ export async function loadLane(dir: string, name: string, shared?: string): Prom
   return files;
 }
 
-export function validateLaneFiles(name: string, files: LaneFiles) {
+export function validateLaneFiles(name: string, files: LaneFiles, read = parseHeader) {
   if (!files || typeof files['LANE.md'] !== 'string') throw new Error('LANE.md is missing');
   for (const path of Object.keys(files)) {
     relativeFile(path);
     if (typeof files[path] !== 'string') throw new Error(`文件内容不是文本：${path}`);
   }
-  return validateHeader(files['LANE.md'], Object.keys(files), name);
+  return validateHeader(files['LANE.md'], Object.keys(files), name, read);
 }
 
 function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEntry {
