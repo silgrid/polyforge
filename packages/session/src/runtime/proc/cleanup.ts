@@ -9,6 +9,7 @@ import { performance } from 'node:perf_hooks';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { PfError } from '@polyforge/kernel';
 import { procEnviron, procListAll, procStat, procStillListed, type ProcStat } from './procinfo_linux.ts';
+import { darwinProcesses, darwinStepProcesses, forgetStepProcesses } from './procinfo_darwin.ts';
 
 /**
  * The inter-poll pause of the bounded waits: each poll re-reads process state (a group-empty proof walks the
@@ -70,6 +71,7 @@ export async function cleanup(target: CleanupTarget, boundMs: number): Promise<C
     }
     for (const pid of rest) rep.survivors.push(pid);
   }
+  forgetStepProcesses(target.stepToken);
   if (rep.survivors.length > 0) {
     return { report: rep, err: new PfError('', `${ErrCleanupIncomplete}: [${rep.survivors.join(' ')}]`) };
   }
@@ -83,6 +85,18 @@ export async function cleanup(target: CleanupTarget, boundMs: number): Promise<C
 async function procExists(pid: number): Promise<boolean> {
   const st = await procStat(pid);
   return st !== null && st.state !== 'Z';
+}
+
+/** How many of the pids are alive; on a Mac one list answers for all of them, and a failed one counts them all. */
+async function countLive(pids: readonly number[]): Promise<number> {
+  if (process.platform === 'darwin') {
+    if (pids.length === 0) return 0;
+    const live = await darwinProcesses().catch(() => null);
+    return live === null ? pids.length : live.filter(p => pids.includes(p.pid)).length;
+  }
+  let live = 0;
+  for (const pid of pids) if (await procExists(pid)) live++;
+  return live;
 }
 
 /** Maps fn over items with at most `limit` calls in flight, answers in item order. */
@@ -129,8 +143,7 @@ async function sweepMarked(marked: readonly number[], boundMs: number): Promise<
 async function waitPids(pids: readonly number[], boundMs: number): Promise<void> {
   const deadline = performance.now() + boundMs;
   for (;;) {
-    let live = 0;
-    for (const pid of pids) if (await procExists(pid)) live++;
+    const live = await countLive(pids);
     if (live === 0 || performance.now() > deadline) return;
     await sleep(cleanupPollMs);
   }
@@ -155,6 +168,9 @@ export async function killGroup(pgid: number, boundMs: number): Promise<void> {
  * with an unreadable stat, makes emptiness unprovable.
  */
 async function groupEmpty(pgid: number): Promise<boolean> {
+  if (process.platform === 'darwin') {
+    return darwinProcesses().then(live => live.every(p => p.pgrp !== pgid), () => false);
+  }
   let pids: number[];
   try {
     pids = await procListAll();
@@ -189,9 +205,14 @@ async function waitGroupEmpty(pgid: number, boundMs: number): Promise<boolean> {
 /**
  * The live marked processes (their environments carry BOTH PF_WI_ID=<wi> and PF_DAEMON_ID=<daemonID>).
  * Excludes this process (and pid 1, outside procListAll). Unreadable environments (another uid, an exit
- * race) are skipped: not provably ours.
+ * race) are skipped: not provably ours. On a Mac also what noteStepProcesses wrote down for the step, and the
+ * descendants of all these.
  */
 export async function scanEnvMarker(wi: string, daemonID: string, stepToken?: string): Promise<number[]> {
+  if (process.platform === 'darwin') {
+    const markers = [`PF_WI_ID=${wi}`, `PF_DAEMON_ID=${daemonID}`, ...stepToken === undefined ? [] : [`PF_STEP_TOKEN=${stepToken}`]];
+    return darwinStepProcesses(markers, stepToken).catch(() => []);
+  }
   const self = process.pid;
   let pids: number[];
   try {
