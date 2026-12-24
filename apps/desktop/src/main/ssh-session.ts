@@ -247,7 +247,7 @@ export class SshConnection {
     flush?: () => void): Promise<Execution & { close(): void }> {
     return new Promise((resolve, reject) => {
       if (!this.open) return reject(coded('The SSH connection is closed.', 'ssh-closed'));
-      this.client.exec(remoteCommand(script), {}, (error, channel) => {
+      const started = (error: Error | undefined, channel: Ssh2Channel) => {
         if (error) return reject((error as Error & { code?: unknown }).code !== undefined ? error : Object.assign(error, { code: 'ssh-closed' }));
         if (!this.open) {
           channel.close();
@@ -272,7 +272,13 @@ export class SshConnection {
           close: () => channel.close(),
           done,
         });
-      });
+      };
+      try { this.client.exec(remoteCommand(script), {}, started); }
+      catch (error) {
+        // ssh2 throws only when its socket refuses writes: the connection is over, its 'close' still to come.
+        this.closing = true;
+        reject(error);
+      }
     });
   }
 
