@@ -430,12 +430,14 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     for (const { message, ...row } of options.sessions ?? []) rows.set(row.id, { harness: 'pi', ...row, context: [user(message ?? row.name)], running: false });
     for (const [id, modified] of Object.entries(options.modified ?? {})) if (rows.has(id)) rows.get(id).modified = modified;
     // The sidebar's marks (station/src/station.ts): each row's latest message time (`lastMessageAt`, two hours
-    // ago unless given; a row whose messages grew since the last list read gets the read's time), how far it was seen
-    // (`seenAt`, up to its latest message unless given) and `archived` ids.
+    // ago unless given; a row whose messages grew since the last list read gets the read's time), its message count
+    // (`messageCounts`, the messages it holds unless given; null: not counted yet), how far it was seen (`seenAt`, up to
+    // its latest message unless given) and `archived` ids.
     const earlier = Date.now() - 2 * 3_600_000;
     for (const row of rows.values()) {
       row.lastMessageAt = options.lastMessageAt?.[row.id] ?? earlier;
       row.counted = row.context.length;
+      row.messages = options.messageCounts?.[row.id];
       row.seenAt = options.seenAt?.[row.id] ?? row.lastMessageAt;
       row.archived = (options.archived ?? []).includes(row.id);
     }
@@ -1302,8 +1304,9 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           return json(response, {
             sessions: [...rows.values()].filter(row => !row.kind && (row.context.length || row.harness === 'claude' || row.harness === 'antigravity'))
               // The host's name: the session's title, else its first message, else 新会话 (station.ts).
-              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, seenAt, archived }) => ({ id, cwd, harness,
+              .map(({ id, cwd, name, context, harness, modified, lastMessageAt, messages, seenAt, archived }) => ({ id, cwd, harness,
                 name: name ?? context[0]?.content[0].text ?? '新会话', archived, lastMessageAt, seenAt,
+                ...(messages !== null && { messageCount: messages ?? context.filter(row => row.role === 'user' || row.role === 'assistant').length }),
                 workspace: matchSpace(cwd) ?? null, general: cwd === workspaceRoot, ...(modified ? { modified } : {}),
                 ...(deletedAt(cwd) ? { deletedWorkspace: deletedAt(cwd) } : {}) })),
             defaultCwd: workspaceRoot,

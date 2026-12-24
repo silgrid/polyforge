@@ -22,7 +22,7 @@ test('flush false or exception blocks without throwing and still flushes the res
 test('a dirty participant without flush blocks until cleaned', async () => {
   let dirty = true; register({ id: 'workflow-copy:wf_2', dirty: () => dirty }); register({ id: 'workflow-session:wf_2', dirty: () => dirty });
   const blocked = await prepareRefresh(); assert.equal(blocked.ok, false);
-  if (!blocked.ok) { assert.match(blocked.reason, /工作流副本有未保存改动/); assert.match(blocked.reason, /工作流会话回复中/); assert.doesNotMatch(blocked.reason, /workflow-copy|workflow-session|wf_2/); }
+  if (!blocked.ok) { assert.deepEqual(blocked.parts, ['工作流副本有未保存改动', '工作流会话回复中']); assert.match(blocked.reason, /工作流副本有未保存改动/); assert.match(blocked.reason, /工作流会话回复中/); assert.doesNotMatch(blocked.reason, /workflow-copy|workflow-session|wf_2/); }
   dirty = false; assert.deepEqual(await prepareRefresh(), { ok: true });
 });
 test('duplicate registration shares one slot and unregister is idempotent', async () => {

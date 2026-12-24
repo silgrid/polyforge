@@ -50,7 +50,7 @@ CLIENT_DESKTOP=(apps/desktop/test/desktop-smoke.mjs)
 # tests read (native-ordinary-install) and tools/dev-build.sh (dev-client-identity); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
-  'apps/hostop/*' tools/dev-build.sh)
+  'apps/hostop/*' tools/dev-build.sh tools/unit-env.mjs)
 CLIENT_BROWSER_READS=(test/ts/github-fixture.mts 'apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the station checks' own test files (the globs their commands run)
@@ -118,7 +118,7 @@ verify_item() {
       sub service-typecheck "$apps/station" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
     service-test) inputs test/fixtures/teardown.ts 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
-        test/ts/hub.mts test/ts/path.mts 'test/fixtures/transcripts/*' 'test/fixtures/butler/*' conformance/tables/candidate-vectors.json &&
+        test/ts/hub.mts test/ts/path.mts 'test/fixtures/transcripts/*' 'test/fixtures/butler/*' conformance/tables/candidate-vectors.json tools/unit-env.mjs &&
       sub service-test "$apps/station" npm test ;;
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
     # install-mac.sh (site/).

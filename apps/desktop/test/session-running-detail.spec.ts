@@ -895,6 +895,19 @@ test('a running steerable sub-agent takes a steer: listed at once as 正在发�
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
 
+test.describe('on a phone', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('刷新页面 asks before it loses an unsent steer', async ({ page, request }) => {
+    const input = (await openSteerDrawer(page, request)).getByLabel('插话内容');
+    await input.fill('换个思路');
+    // A press or the focus outside the detail closes it, its box with it: the click alone, as a reload the page starts
+    // by itself finds the box.
+    await page.getByRole('button', { name: '刷新页面', exact: true, includeHidden: true }).dispatchEvent('click');
+    // The closed drawer hides the question it holds.
+    await expect(page.getByRole('dialog', { name: '刷新页面？', exact: true, includeHidden: true })).toContainText('刷新后会丢：插话。');
+  });
+});
+
 test('a steer the host refuses stays listed with why, 重试 and 改后重发; one with an unknown outcome says so', async ({ page, request }) => {
   const drawer = await openSteerDrawer(page, request);
   const box = drawer.getByRole('form', { name: '插话' });

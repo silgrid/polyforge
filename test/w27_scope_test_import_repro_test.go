@@ -3,6 +3,7 @@
 package test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -21,9 +22,12 @@ func TestScopedSelectionIncludesTestOnlyImporters(t *testing.T) {
 	w25e2eWrite(t, dir, "internal/polyforge/runtime/runtime.go", "package runtime\n\nfunc Value() int { return 2 }\n")
 	w25e2eCommit(t, dir, "change runtime")
 	r := projectPlan(t, dir, base, "light")
-	want := "GOWORK=off go test -count=1 ./internal/common/bar ./internal/polyforge/driver ./internal/polyforge/runtime\n" +
-		`GOWORK=off go run ./tools/affected-specs -run -base "` + base + `"`
-	if got := strings.Join(r.phase("scoped"), "\n"); r.full() || got != want {
-		t.Fatalf("changed package and both its normal and test-only importers: %s", got)
+	want := "GOWORK=off go test -count=1 ./internal/common/bar ./internal/polyforge/driver ./internal/polyforge/runtime"
+	scoped := r.phase("scoped")
+	// The rest of the phase is what the shipped conf declares for these paths.
+	tests := slices.DeleteFunc(slices.Clone(scoped), func(c string) bool { return !strings.HasPrefix(c, "GOWORK=off go test ") })
+	specs := slices.Contains(scoped, `GOWORK=off go run ./tools/affected-specs -run -base "`+base+`"`)
+	if got := strings.Join(tests, "\n"); r.full() || got != want || !specs {
+		t.Fatalf("changed package and both its normal and test-only importers: %s", strings.Join(scoped, "\n"))
 	}
 }

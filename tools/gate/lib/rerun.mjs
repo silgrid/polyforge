@@ -4,7 +4,7 @@
 // names, one a line; 1: one was red again, or the log does not account for every test of the item (then nothing is
 // rerun: what never ran cannot be called passed). Run in the repository root by gate_rerun_failed (lib/rerun.sh).
 import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { delimiter, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -86,7 +86,7 @@ const commands = (reds, argv, passed, how) => [...Map.groupBy(reds, (red) => arg
 function plan(item, log) {
   const { GATE_OUT } = process.env;
   const text = readFileSync(log, 'utf8');
-  const nodeTests = (cwd, env = {}) => {
+  const nodeTests = (cwd) => {
     const script = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).scripts['test:unit'].split('&&');
     // the runs stop at the first red one: with a summary for each, the last is the red one
     const node = [process.execPath, ...script.at(-1).match(/--\S+/g)];
@@ -97,9 +97,9 @@ function plan(item, log) {
       return group.every(({ title, file }) => green.some((name) => (title === file ? name !== file : name === title)));
     };
     const alone = ({ title, file, top }) => [...node, ...(title === file ? [] : [`--test-name-pattern=^${escape(top)}$`]), file];
-    return reds && { reds, reruns: [...commands(reds, alone, passed, { cwd, env }),
+    return reds && { reds, reruns: [...commands(reds, alone, passed, { cwd }),
       // the red log does not tell when a crash of the file kept the tests after the red one from running
-      ...commands(reds, ({ file }) => [...node, file], passed, { cwd, env, runs: 1 })] };
+      ...commands(reds, ({ file }) => [...node, file], passed, { cwd, runs: 1 })] };
   };
   const acceptance = (mode, logs) => {
     const reds = acceptanceReds(logs);
@@ -110,7 +110,7 @@ function plan(item, log) {
     .map((f) => readFileSync(join(GATE_OUT, f), 'utf8')));
   if (item.startsWith('G8.unit-')) {
     const workspace = item.slice('G8.unit-'.length);
-    return nodeTests(workspace === 'pf' ? 'apps/pf' : `packages/${workspace}`, unitTmp());
+    return nodeTests(workspace === 'pf' ? 'apps/pf' : `packages/${workspace}`);
   }
   switch (item) {
     case 'G0.go-units': {
@@ -135,14 +135,6 @@ function plan(item, log) {
   }
 }
 
-// The unit runner gives the workspaces a short real directory for a TMPDIR that is a symlink (tools/test-unit.sh).
-let tmp;
-function unitTmp() {
-  if (!process.env.TMPDIR || !lstatSync(process.env.TMPDIR).isSymbolicLink()) return {};
-  tmp ??= mkdtempSync('/tmp/pf-gate-rerun-');
-  return { TMPDIR: tmp };
-}
-
 function main(item, log, tests) {
   const { reds, reruns } = plan(item, log) ?? {};
   if (!reds) { console.log('日志里取不全红的测试'); return 1; }
@@ -165,9 +157,5 @@ function main(item, log, tests) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  try {
-    process.exitCode = main(...process.argv.slice(2));
-  } finally {
-    if (tmp) rmSync(tmp, { recursive: true, force: true });
-  }
+  process.exitCode = main(...process.argv.slice(2));
 }

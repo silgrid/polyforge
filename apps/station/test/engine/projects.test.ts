@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout } from 'node:timers/promises';
 import { harnessFacts, type Catalog, type HarnessFacts } from '@polyforge/contract';
 import { Guard } from '@polyforge/execution';
 import { AihubError } from '@polyforge/hub';
@@ -376,6 +376,31 @@ test('shutdown waits for the ticket butler process to exit', async t => {
   await projects.stop();
   assert.ok(children[0].exitCode !== null || children[0].signalCode !== null);
   assert.equal(projects.rows.size, 0);
+});
+
+test('shutdown waits for the butler of a ticket that just ended, up or still coming up', async t => {
+  const up = await setup(t, ['pi:local/small']);
+  up.projects.syncTicket({ wi: 'wi_t', removed: true });
+  assert.equal(up.projects.tickets.size, 0);
+  await up.projects.stop();
+  assert.ok(up.children[0].exitCode !== null || up.children[0].signalCode !== null);
+
+  const coming = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
+  const starting = Promise.withResolvers<void>(), start = coming.station.sessions.start;
+  t.mock.method(coming.station.sessions, 'start', async (...args: Parameters<typeof start>) => {
+    starting.resolve();
+    await setTimeout(50);
+    return start(...args);
+  });
+  await coming.guard.open('wi_t', lane, {});
+  void coming.projects.rowFor('demo', 'wi_t')!.attach().catch(() => {});
+  await starting.promise;
+  coming.projects.syncTicket({ wi: 'wi_t', removed: true });
+  await coming.projects.stop();
+  const settled = [coming.children.length, coming.station.sessions.hosts.size];
+  await setTimeout(200);
+  assert.deepEqual([coming.children.length, coming.station.sessions.hosts.size], settled, 'nothing starts or ends after the stop');
+  assert.equal(settled[1], 0);
 });
 
 test('a ticket butler without a runnable candidate reports why and starts no session', async t => {

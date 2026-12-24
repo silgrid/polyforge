@@ -29,6 +29,7 @@ export * from '../session-place.ts';
 export * from '../session-time.ts';
 export * from '../sidebar-width.ts';
 export * from '../transport.ts';
+export * from '../unsent-draft.ts';
 export * from '../useSessionOptions.ts';
 export * from '../web-tab-context.ts';
 export * from '../work-ref.ts';

@@ -633,6 +633,7 @@ test('a woken process that exits before replying cannot spin the station', async
     return original(input);
   };
   await w.sendButler('gamma', 'three');
+  await until(() => live(w, 'gamma') === false, 'gamma down again');
   await tick(500);
   assert.ok(wakes <= 10, `wake spun ${wakes} times`);
   assert.equal(live(w, 'gamma'), false);

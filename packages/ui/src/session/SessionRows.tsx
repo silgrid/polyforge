@@ -8,9 +8,10 @@ import { InlineField } from '../kit/settings/inline.tsx';
 import { absoluteTime, relativeTime, useNow } from '../kit/session-time.ts';
 
 // The sidebar's session rows, after pi-web's session list (components/SessionSidebar.tsx SessionItem): the title over
-// the time of its latest message, a status before the title — a spinner while it runs (muted while only background
-// work runs), amber while it waits for an answer, a green dot for messages the owner has not seen (ActivityMark, the session's tab shows the same) — and, on
-// hover, a 「⋯」 menu to rename it in place, archive it or delete it. An archived row (the 已归档 list) offers 恢复 instead.
+// the time of its latest message, its message count and its Harness, a status before the title — a spinner while it runs
+// (muted while only background work runs), amber while it waits for an answer, a green dot for messages the owner has not
+// seen (ActivityMark, the session's tab shows the same) — and, on hover, a 「⋯」 menu to rename it in place, archive it or
+// delete it. An archived row (the 已归档 list) offers 恢复 instead.
 
 /**
  * A session's status mark (session-activity.ts): a spinner while it runs, amber while it waits for an answer, a green
@@ -34,12 +35,6 @@ function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; i
   return activity ? <ActivityMark activity={activity} /> : <span className="shell-session-status"><Icon name="session" /></span>;
 }
 
-/** The time of a session's latest message: relative, the absolute time in its tooltip. */
-function MessageTime({ at }: { at: number }) {
-  const now = useNow();
-  return <time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{relativeTime(at, now)}</time>;
-}
-
 type SessionRowActions =
   /** `busy`: why it cannot be archived now (it runs); a running one can be renamed, and deleted after it is stopped. */
   | { kind: 'listed'; onRename: (name: string) => Promise<void>; onArchive: () => void; onDelete: () => void; busy?: string }
@@ -53,9 +48,13 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
   const button = useRef<HTMLButtonElement>(null);
   const field = useRef<HTMLDivElement>(null);
   const refocus = useRef(false);
-  const statusId = useId();
+  const descriptionId = useId();
+  const now = useNow();
   const harness = row.harness === 'pi' ? 'pi' : harnessLabel(row.harness);
   const at = row.lastMessageAt;
+  // The line under the title is cut in a narrow sidebar: its tooltip and the row's description have it whole.
+  const ago = at === undefined ? undefined : relativeTime(at, now);
+  const facts = [ago, row.messageCount !== undefined && `${row.messageCount} 条消息`, harness].filter(Boolean).join(' · ');
 
   useEffect(() => {
     // The name starts selected, as pi-web's rename does (the field took the focus as it opened).
@@ -85,13 +84,15 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
         }} />
     </div> : <button ref={button} type="button" className="shell-button shell-session-row" aria-current={current ? 'true' : undefined}
       title={row.title} aria-label={`${row.title} ${harnessLabel(row.harness)}${row.archived ? ' · 已归档' : ''}`}
-      aria-describedby={activity ? statusId : undefined} onClick={onOpen}>
+      aria-describedby={descriptionId} onClick={onOpen}>
       {status}
       <span className="shell-session-text">
         <span className="shell-session-title">{row.title}</span>
-        <small className="shell-session-meta">{at !== undefined && <><MessageTime at={at} /><span aria-hidden="true"> · </span></>}{harness}</small>
+        <small className="shell-session-meta" title={facts}>
+          {at !== undefined && <><time dateTime={new Date(at).toISOString()} title={`最新消息：${absoluteTime(at)}`}>{ago}</time> · </>}
+          {row.messageCount !== undefined && <>{row.messageCount} 条 · </>}{harness}</small>
       </span>
-      {activity && <span id={statusId} className="shell-visually-hidden">{activityText[activity]}</span>}
+      <span id={descriptionId} className="shell-visually-hidden">{activity ? `${facts} · ${activityText[activity]}` : facts}</span>
     </button>}
     {listed && !renaming && <RailMenu icon={icon} label={`${row.title} 会话菜单`} note={listed.busy} items={[
       { label: '重命名', run: () => setRenaming(true) },

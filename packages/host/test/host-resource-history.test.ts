@@ -95,7 +95,9 @@ test('the sampler reads every interval until stopped, then leaves no timer behin
   let clock = start;
   const sampler = startResourceSampler({ cgroup: join(root, 'cgroup'), proc: join(root, 'proc') },
     { intervalMs: 20, now: () => (clock += 5_000) });
-  for (let tries = 0; tries < 200 && sampler.history.size().fine < 3; tries++) {
+  // A sample can read the counter just before its update: go on until one has seen it rise.
+  const risen = () => sampler.history.window('5m', clock).points.some(point => (point.cpuCores ?? 0) > 0);
+  for (let tries = 0; tries < 200 && (sampler.history.size().fine < 3 || !risen()); tries++) {
     const before = sampler.history.size().fine;
     usage += 2_500_000;
     await write();
@@ -107,7 +109,7 @@ test('the sampler reads every interval until stopped, then leaves no timer behin
   assert.ok(count >= 3, `${count} points`);
   const points = sampler.history.window('5m', clock).points;
   assert.ok(points.every(point => point.rxPerSec === 0 && point.readPerSec === 0 && point.seconds === 5));
-  assert.ok(points.some(point => (point.cpuCores ?? 0) > 0));
+  assert.ok(risen());
   await new Promise(resolve => setTimeout(resolve, 80));
   assert.equal(sampler.history.size().fine, count, 'no read after stop');
 });

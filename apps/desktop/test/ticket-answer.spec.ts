@@ -497,6 +497,22 @@ test('工单页的运行区照旧：没有选项的提问用自己的答复框�
   await expect(detail.getByText('在这里发出的话是正式答复。', { exact: true })).toBeVisible();
 });
 
+test.describe('手机', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('工单页的答复框里有没发的字时，「刷新页面」先问一句', async ({ page }) => {
+    const row = { id: 'wi_a', slug: 'polyforge#500', project: 'polyforge', profile: 'default', status: 'running', goal: '登录页修复', bundle_name: 'develop', updatedAt: at(0) };
+    await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')
+      ? { pairs: [{ profile: 'default', project: 'polyforge' }], items: [row] } : { item: { ...row, content: '# 登录页修复' } } }));
+    await openPane(page, world({ pending: [wording] }));
+    await (await openTicket(page)).getByRole('button', { name: '打开工单' }).click();
+    const detail = page.getByRole('region', { name: '工单详情', exact: true });
+    await ask(detail, /新按钮叫什么/).getByRole('textbox', { name: '答复' }).fill('叫「再来一次」');
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await page.getByRole('button', { name: '刷新页面', exact: true }).click();
+    await expect(page.getByRole('dialog', { name: '刷新页面？', exact: true })).toContainText('刷新后会丢：工单的答复。');
+  });
+});
+
 test('票已退回草稿的提问：「卡住了，等你」留一行，点开到工单页回答', async ({ page }) => {
   const draft = { id: 'wi_a', slug: 'polyforge#500', project: 'polyforge', profile: 'default', status: 'draft', goal: '登录页修复',
     bundle_name: 'develop', updatedAt: at(0) };

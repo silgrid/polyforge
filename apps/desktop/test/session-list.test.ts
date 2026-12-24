@@ -27,14 +27,14 @@ test('the transport lists names, archive marks and message times, and renames, a
   };
   const workstation = new Workstation(origin => new PageTransport(origin, true, fetch as typeof globalThis.fetch), () => {});
   replies.push([200, { enabled: false, authenticated: true }], [200, { sessions: [
-    { id: 's1', cwd: '/workspace', harness: 'pi', general: true, name: '发布检查', archived: false, lastMessageAt: 1_000, seenAt: 900 },
+    { id: 's1', cwd: '/workspace', harness: 'pi', general: true, name: '发布检查', archived: false, lastMessageAt: 1_000, messageCount: 12, seenAt: 900 },
     { id: 's2', cwd: '/workspace', harness: 'pi', general: true, name: '旧会话', archived: true },
   ], defaultCwd: '/workspace' }], [200, { harnesses: [{ id: 'pi', state: 'ready' }, { id: 'claude', state: 'ready' }] }]);
   const connected = await workstation.call('connect', { address: 'https://station.test', auth: 'none', password: '' });
   assert.ok(connected.ok);
   const { key, list } = connected.value as Connection;
-  assert.deepEqual(list.sessions.map(row => [row.title, row.archived, row.lastMessageAt, row.seenAt]),
-    [['发布检查', false, 1_000, 900], ['旧会话', true, undefined, undefined]], 'times the host omits are left out');
+  assert.deepEqual(list.sessions.map(row => [row.title, row.archived, row.lastMessageAt, row.messageCount, row.seenAt]),
+    [['发布检查', false, 1_000, 12, 900], ['旧会话', true, undefined, undefined, undefined]], 'what the host omits is left out');
 
   replies.push([200, { ok: true, sessionId: 's1', name: '改名', archived: false }]);
   assert.deepEqual(await workstation.call('renameSession', { key, id: 's1', name: ' 改名 ' }), { ok: true, value: '改名' });

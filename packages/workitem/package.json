@@ -22,7 +22,7 @@
     "@polyforge/session": "0.0.0"
   },
   "scripts": {
-    "test:unit": "node --conditions=source --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\"",
+    "test:unit": "node --conditions=source --import=../../tools/unit-env.mjs --test --test-timeout=60000 --test-force-exit \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json"
   }
 }

@@ -15,6 +15,7 @@ import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
 import '../kit/settings/inline.css';
 import './team-messages.css';
 import { useReadAgain } from '../kit/after-outage.ts';
+import { useUnsentDraft } from '../kit/unsent-draft.ts';
 
 const endpoint = '/api/team-messages';
 const groupsEndpoint = '/api/team-groups';
@@ -328,6 +329,7 @@ function LocalMessages({ open, local, listWidth, onOpenWorkItem }: {
   const [selected, setSelected] = useState<string>();
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState('');
+  useUnsentDraft('团队消息', Boolean(draft.trim()));
   const [replyTo, setReplyTo] = useState<LocalMail>();
   const [error, setError] = useState<string>();
   const [sending, setSending] = useState(false);
@@ -554,6 +556,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
   const [bindings, setBindings] = useState(() => new Map<string, string>());
   const [selected, setSelected] = useState<string>();
   const [drafts, setDrafts] = useState(() => new Map<string, string>());
+  useUnsentDraft('团队消息', [...drafts.values()].some(text => text.trim()));
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
   const [histories, setHistories] = useState(() => new Map<string, Message[]>());
   const [confirmed, setConfirmed] = useState(() => new Map<string, Message[]>());

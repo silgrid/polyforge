@@ -9,7 +9,7 @@ import { mergePreferences } from '@polyforge/ui/kit/state';
 import type { useDesktop } from '../useDesktop.tsx';
 
 export function SettingsPageView({ state, debugPanel }: { state: ReturnType<typeof useDesktop>; debugPanel: (active: boolean) => React.ReactNode }) {
-  const { transport, origin, adoptWorkspaces, settings, setSettings, clientState,
+  const { transport, origin, adoptWorkspaces, settings, setSettings, setSettingsShown, clientState,
     clientStore, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, connection,
     loadWorkspaces, workspaceState, workspaceIndex, all, station, localStation, settingsScope,
     workstationSettings, sessionDefaults, managedConnections, usersAccess, connections,
@@ -65,7 +65,7 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
         sessionDefaults.onRefreshSessionDefaults?.();
         managedConnections.refresh();
       } : undefined}
-      onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })}
+      onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })} onShown={setSettingsShown}
       debugPanel={debugPanel}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
       claudeLoginEnabled={Boolean(connection)}

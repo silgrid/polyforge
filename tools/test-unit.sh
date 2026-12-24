@@ -13,15 +13,8 @@
 set -uo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root" || exit
-# A step session's TMPDIR can be a short symlink to a long capsule path: the workspaces get a short real directory
-# instead, because tests compare their temporary paths with realpath and unix sockets have a path bound.
 cleanup=()
 trap '(( ${#cleanup[@]} == 0 )) || rm -rf "${cleanup[@]}"' EXIT
-if [[ -L ${TMPDIR:-} ]]; then
-  tmp=$(mktemp -d /tmp/pf-test-unit-XXXXXX) || exit 1
-  export TMPDIR=$tmp
-  cleanup+=("$tmp")
-fi
 mapfile -t all < <(npm query .workspace | node -e '
   let text = "";
   process.stdin.on("data", chunk => { text += chunk; }).on("end", () => {

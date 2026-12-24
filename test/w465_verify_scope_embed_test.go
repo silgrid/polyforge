@@ -104,6 +104,10 @@ func TestScopeEngineLightThisRepoFreshClone(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "clone")
 	w25e2eGit(t, filepath.Dir(dir), "clone", "-q", src, dir)
 	w465AssertAbsent(t, dir, "webui/dist")
+	// Without the verification image the plan names its commands as they are: a clone in a temporary directory has no
+	// path the Docker outside a containerised test host could mount.
+	w25e2eGit(t, dir, "rm", "-q", ".polyforge/Dockerfile.verify")
+	w25e2eGit(t, dir, "commit", "-q", "-m", "plan on the host")
 	base := w25e2eGit(t, dir, "rev-parse", "HEAD")
 	rel := "internal/common/atomicfile/atomicfile.go"
 	body, err := os.ReadFile(filepath.Join(dir, rel))

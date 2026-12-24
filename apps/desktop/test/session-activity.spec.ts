@@ -50,7 +50,7 @@ async function marks(page: Page, name: string, activity: 'running' | 'awaiting' 
   if (activity) {
     await expect(inRow).toHaveAttribute('data-activity', activity, { timeout: 12_000 });
     await expect(inTab).toHaveAttribute('data-activity', activity);
-    await expect(row(page, name)).toHaveAccessibleDescription(words[activity]);
+    await expect(row(page, name)).toHaveAccessibleDescription(new RegExp(` · ${words[activity]}$`));
     await expect(tab(page, name)).toHaveAccessibleDescription(words[activity]);
   } else {
     await expect(inRow).toHaveCount(0, { timeout: 12_000 });
