@@ -308,7 +308,7 @@ function CellAdd({ onAdd, onRefresh, onAdded, onCancel }: {
   onCancel: () => void;
 }) {
   const [failed, setFailed] = useState(false);
-  return <RowForm label="添加 AIHub" submit="连接" values={blankCell} onClose={left => { setFailed(false); if (!left) onCancel(); }}
+  return <RowForm label="添加 AIHub" submit="连接" values={blankCell} onClose={() => { setFailed(false); onCancel(); }}
     onSave={async ({ id, server, apiKey }) => {
       if (!onAdd) throw new Error('当前连接不支持添加 AIHub。');
       setFailed(false);

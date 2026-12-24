@@ -55,11 +55,11 @@ type FormProps<V extends Record<string, unknown>> = {
 
 /** The form; only Esc and 「取消」 close it (`onClose`), never the focus leaving it. */
 export function RowForm<V extends Record<string, unknown>>({ label, submit, onClose, children, ...form }: FormProps<V> & {
-  label: string; submit: string; onClose: (left: false) => void;
+  label: string; submit: string; onClose: () => void;
 }) {
   return <div className="pf-set-row pf-set-form" ref={reveal}>
-    <InlineGroup adding autoFocus keepOnLeave label={label} onCancel={() => onClose(false)} {...form}>
-      {children}<FormKeys submit={submit} onCancel={() => onClose(false)} />
+    <InlineGroup adding autoFocus keepOnLeave label={label} onCancel={onClose} {...form}>
+      {children}<FormKeys submit={submit} onCancel={onClose} />
     </InlineGroup>
   </div>;
 }
