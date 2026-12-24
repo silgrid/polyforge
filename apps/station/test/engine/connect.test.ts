@@ -67,7 +67,7 @@ project.b.hub = "default"
   t.after(async () => { await engine.shutdown('test'); rmSync(root, { recursive: true, force: true }); });
   await engine.start();
   const c = services.hub('default') as Connection;
-  const unreadable = { code: 'DAEMON-414', detail: '项目设置读不到（AIHub 不可达或设置不合法）' };
+  const unreadable = { code: 'DAEMON-414', detail: '项目设置读不到（AIHub 不可达或拒绝读取）' };
   const invalid = { code: 'DAEMON-414', detail:
     '项目设置不合法：Invalid project settings: settings.models (allowed: memory_policy, butler, default_workflow, workflows)' };
   assert.deepEqual(await c.settings('b'), { memory_policy: { record: ['decision'] } });

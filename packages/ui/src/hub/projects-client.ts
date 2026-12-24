@@ -1,6 +1,6 @@
 // 设置 → Polyforge → 项目: the host's /api/settings/projects routes (packages/hub/src/projects.ts); the shapes and the
 // repo input rules are @polyforge/contract's (packages/contract/src/projects.ts).
-import { client, pageProjectSettings, parseProjectSettings } from '@polyforge/contract';
+import { client, pageProjectSettings, settingsProblems } from '@polyforge/contract';
 import type { ProjectDetail, ProjectUser, ProjectsList, ProjectSettings, ProjectWrite } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
 import { hostJson, sceneRequest } from '../kit/host-login.ts';
@@ -29,9 +29,8 @@ export async function writeProject(input: ProjectWrite): Promise<{ detail?: Proj
   return body.detail === undefined ? {} : { detail: body.detail as ProjectDetail };
 }
 
-
-/** One project's stored settings and the revision a write replaces. */
-export type ProjectSettingsRecord = { settings: ProjectSettings; settings_rev: number };
+/** One project's stored settings and the revision a write replaces; no `settings` while they hold `problems`. */
+export type ProjectSettingsRecord = { settings?: ProjectSettings; settings_rev: number; problems?: ReturnType<typeof settingsProblems> };
 
 const settingsCall = client(sceneRequest);
 
@@ -40,7 +39,8 @@ function settingsRecord(value: unknown): ProjectSettingsRecord {
   if (!row || !row.settings || typeof row.settings !== 'object' || Array.isArray(row.settings)) throw new Error('主机未返回项目设置。');
   const rev = row.settings_rev;
   if (typeof rev !== 'number' || !Number.isSafeInteger(rev) || rev < 0) throw new Error('主机未返回项目设置的版本。');
-  return { settings: parseProjectSettings(row.settings), settings_rev: rev };
+  const problems = settingsProblems(row.settings);
+  return problems.unknown.length || problems.invalid !== undefined ? { problems, settings_rev: rev } : { settings: problems.rest, settings_rev: rev };
 }
 
 /** Reads a project's AIHub settings through the station route. */

@@ -3,6 +3,7 @@
 // reaches none of them.
 import { record, type Harness } from '@polyforge/contract';
 import { isoTime, validStep } from '@polyforge/contract';
+import type { SettingsProblems } from '@polyforge/contract';
 import { hostJson } from '@polyforge/ui/kit/browser';
 import { client, ownerInbox } from '@polyforge/contract';
 import { sceneRequest } from '@polyforge/ui/kit/browser';
@@ -22,6 +23,8 @@ export type ButlerPending = {
 export type ButlerRow = {
   cell: string; project: string;
   pending: ButlerPending[];
+  /** Its settings cannot be used now, so none of its tickets starts; the problems where AIHub answered them. */
+  unread?: { reason: string } & Partial<SettingsProblems>;
   /** The latest archived ticket butler session per work item. */
   ended?: ButlerEnded[];
   /** The running ticket butler of the work item a `?wi=` read names. */

@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
+import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, settingsProblems, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -21,7 +21,7 @@ import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
-import { projectDrivers } from './projects.ts';
+import { InvalidSettings, projectDrivers } from './projects.ts';
 import { openParkDoor } from '../verbs/answer.ts';
 import { localRunFacts, ownerPaused, parkNote } from './card-facts.ts';
 import { refusalReason, ticketStarts } from './starts.ts';
@@ -215,7 +215,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }
   }
   const file = configFile(cfg.configPath);
-  const settingsUnreadable = '项目设置读不到（AIHub 不可达或设置不合法）';
+  const settingsUnreadable = '项目设置读不到（AIHub 不可达或拒绝读取）';
   const settings = async (project: string) => {
     const cwd = workspace(project);
     // A hand edit can invalidate a project before the next mapping reload.
@@ -227,7 +227,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const pending = pendingProjectSettings(cfg.hostDataDir, hub, project);
     const merge = (raw: unknown) => {
       try { return parseProjectSettings(raw); }
-      catch (error) { throw new PfError('DAEMON-414', `项目设置不合法：${errorText(error)}`); }
+      catch (error) { throw new InvalidSettings(`项目设置不合法：${errorText(error)}`, settingsProblems(raw)); }
     };
     let record;
     try { record = await client.getProjectSettings(project); }

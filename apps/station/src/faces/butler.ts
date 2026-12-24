@@ -45,10 +45,13 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
     return item && withUsage(item);
   }
-  async function view({ pair }: ReturnType<typeof row>, wanted?: string) {
+  type Mapped = Pick<ReturnType<typeof row>, 'pair'>;
+  async function view({ pair }: Mapped, wanted?: string) {
     const item = { cell: pair.profile, project: pair.project, cwd: pair.workspace };
     const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
+    const unread = services.hubs.get(item.cell)?.projects.unread.get(item.project);
     return { ...item,
+      ...(unread && { unread: { reason: unread.reason, ...unread.problems } }),
       ended: endedRows(item.cell, item.project, wanted),
       ...(wanted !== undefined && { ticket: ticketView(item.cell, item.project, wanted) }),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
@@ -65,7 +68,8 @@ export function butlerPages(services: StationServices, state: string): PageBindi
   return {
     'GET /api/butler': async call => {
       const wanted = call.url.searchParams.get('wi') ?? undefined;
-      const rows = await Promise.all([...services.hubs.values()].flatMap(h => [...h.projects.rows.values()].map(driver => view(driver, wanted))));
+      const rows = await Promise.all([...services.hubs.values()].flatMap(({ projects }) =>
+        [...new Map<string, Mapped>([...projects.rows, ...projects.unread]).values()].map(item => view(item, wanted))));
       call.verify();
       json(call.res, 200, { handoverThreshold: services.threshold(), rows });
     },

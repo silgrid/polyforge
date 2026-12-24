@@ -72,11 +72,11 @@ export const catalogs = {
   claude: [{ id: 'claude-opus-5-5', name: 'Opus 5.5', efforts: ['low', 'medium', 'high'] }],
 };
 /** Signs in with `butler` as the host's state and opens the panel; answers what the page sends to a session from then on. */
-export async function openPane(page: Page, butler: Record<string, unknown>) {
+export async function openPane(page: Page, butler: Record<string, unknown>, cells: Record<string, unknown>[] = []) {
   // A second call signs in again.
   await page.context().clearCookies();
   const projects = (butler.rows as { project: string }[]).map(row => row.project);
-  expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells: [], harnessCatalogs: catalogs },
+  expect((await page.request.post('/__fixture/reset', { data: { butler, settings: { cells, harnessCatalogs: catalogs },
     workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects }] }],
       cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } } })).ok()).toBe(true);
   const prompts: string[] = [];

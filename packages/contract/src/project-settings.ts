@@ -35,6 +35,17 @@ export function configInvalid(key: string, reason = 'Invalid config.toml', hint 
   throw Object.assign(new Error(`${reason}: ${key}${hint}`), { key });
 }
 
+/** Where the entry a check refused stands, for settingsProblems; kept off the error, since the table may hold a secret. */
+const places = new WeakMap<object, { table: object; name: string; unknown: boolean }>();
+
+function checkEntry(table: object, name: string, unknown: boolean, check: () => void): void {
+  try { check(); }
+  catch (error) {
+    if (!places.has(error as Error)) places.set(error as Error, { table, name, unknown });
+    throw error;
+  }
+}
+
 export function configRequireValue(ok: boolean, key: string, reason = 'Invalid config.toml'): void {
   if (!ok) configInvalid(key, reason);
 }
@@ -46,13 +57,14 @@ function table(value: unknown, key: string, reason: string): asserts value is Re
 export function configFields<T>(schema: ConfigSchema<T>, required: readonly (keyof T & string)[] = [], reason = 'Invalid config.toml'): ConfigCheck {
   return (value, path) => {
     table(value, path, reason);
-    for (const key of required) configRequireValue(Object.hasOwn(value, key), `${path}.${key}`, reason);
     for (const [key, v] of Object.entries(value)) {
-      if (!Object.hasOwn(schema, key)) {
-        configInvalid(`${path}.${key}`, reason, ` (allowed: ${Object.keys(schema).join(', ')})`);
-      }
-      schema[key as keyof T](v, `${path}.${key}`);
+      const known = Object.hasOwn(schema, key);
+      checkEntry(value, key, !known, () => {
+        if (!known) configInvalid(`${path}.${key}`, reason, ` (allowed: ${Object.keys(schema).join(', ')})`);
+        schema[key as keyof T](v, `${path}.${key}`);
+      });
     }
+    for (const key of required) configRequireValue(Object.hasOwn(value, key), `${path}.${key}`, reason);
   };
 }
 
@@ -60,8 +72,10 @@ export function configNamed(valid: (key: string) => boolean, check: ConfigCheck,
   return (value, path) => {
     table(value, path, reason);
     for (const [key, v] of Object.entries(value)) {
-      configRequireValue(valid(key), `${path}.${key}`, reason);
-      check(v, `${path}.${key}`);
+      checkEntry(value, key, false, () => {
+        check(v, `${path}.${key}`);
+        configRequireValue(valid(key), `${path}.${key}`, reason);
+      });
     }
   };
 }
@@ -69,7 +83,7 @@ export function configNamed(valid: (key: string) => boolean, check: ConfigCheck,
 export function configList(check: ConfigCheck, nonempty = false, reason = 'Expected list'): ConfigCheck {
   return (value, key) => {
     if (!Array.isArray(value) || (nonempty && !value.length)) configInvalid(key, reason);
-    value.forEach((v, i) => check(v, `${key}[${i}]`));
+    value.forEach((v, i) => checkEntry(value, String(i), false, () => check(v, `${key}[${i}]`)));
   };
 }
 
@@ -162,4 +176,34 @@ const parse = configFields<ProjectSettings>(projectSettingsSchema('Invalid proje
 export function parseProjectSettings(value: unknown, key = 'settings'): ProjectSettings {
   parse(value, key);
   return value as ProjectSettings;
+}
+
+/** What keeps stored settings from being read: every unknown key found, and the first known key without a valid value. */
+export interface SettingsProblems { unknown: string[]; invalid?: string }
+
+/**
+ * Names what the strict parse refuses: each refused entry leaves a copy, which is parsed again. `rest` is the settings
+ * without the unknown keys, everything else as it was; a step or memory policy that held nothing else goes with them,
+ * for it may not be empty. No `rest` beside an `invalid`.
+ */
+export function settingsProblems(value: unknown): SettingsProblems & { rest?: ProjectSettings } {
+  const copy = structuredClone(value);
+  const unknown: string[] = [];
+  const emptied = new Set<string>();
+  let invalid: string | undefined;
+  for (;;) {
+    try {
+      const rest = parseProjectSettings(copy);
+      return { unknown, ...(invalid === undefined ? { rest } : { invalid }) };
+    } catch (error) {
+      const { key } = error as { key: string };
+      const place = places.get(error as Error);
+      const name = key.replace(/^settings\./, '');
+      if (place?.unknown) unknown.push(name);
+      else if (!emptied.has(key)) invalid ??= name;
+      if (!place) return { unknown, invalid };
+      Reflect.deleteProperty(place.table, place.name);
+      if (place.unknown && !Object.keys(place.table).length) emptied.add(key.slice(0, -place.name.length - 1));
+    }
+  }
 }

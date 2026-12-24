@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { configChecks, configFields, defaultWorkflow, parseProjectSettings, type ProjectSettings } from '../src/project-settings.ts';
+import { configChecks, configFields, defaultWorkflow, parseProjectSettings, settingsProblems, type ProjectSettings } from '../src/project-settings.ts';
 
 const sample: ProjectSettings = {
   memory_policy: { record: ['决定'], skip: [] },
@@ -40,6 +40,28 @@ test('project settings reject unknown keys and any hub binding', () => {
     return true;
   });
   refuses({ default_workflow: 'develop', extra: true }, 'settings.extra');
+});
+
+test('settingsProblems names every unknown key and leaves the rest as it was', () => {
+  assert.deepEqual(settingsProblems(sample), { unknown: [], rest: sample });
+  const stored = { ...sample, old: 1, butler: { project: { models: ['pi:a'] }, ...sample.butler },
+    workflows: { develop: { step: { ...sample.workflows!.develop!.step, 'a.b': { skip: true, wait: 5 } } } } };
+  const before = structuredClone(stored);
+  const found = settingsProblems(stored);
+  assert.deepEqual(found.unknown.sort(), ['butler.project', 'old', 'workflows.develop.step.a.b.wait']);
+  assert.deepEqual(found.rest, { ...sample, workflows: { develop: { step: { ...sample.workflows!.develop!.step, 'a.b': { skip: true } } } } });
+  assert.deepEqual(stored, before);
+});
+
+test('settingsProblems drops a step or memory policy that held only unknown keys, and names an invalid value without a rest', () => {
+  assert.deepEqual(settingsProblems({ memory_policy: { keep: [] }, butler: { project: {} }, workflows: { develop: { step: { build: { wait: 5 } } } } }),
+    { unknown: ['memory_policy.keep', 'butler.project', 'workflows.develop.step.build.wait'], rest: { butler: {}, workflows: { develop: { step: {} } } } });
+  assert.deepEqual(settingsProblems({ old: 1, butler: { auto_run: 'yes' } }), { unknown: ['old'], invalid: 'butler.auto_run' });
+  assert.deepEqual(settingsProblems({ butler: { auto_run: 'yes', project: {}, file: ['x', { old: 1 }], ticket: { old: 1 } }, workflows: 1, old: 1 }),
+    { unknown: ['butler.project', 'butler.file[1].old', 'butler.ticket.old', 'old'], invalid: 'butler.auto_run' });
+  assert.deepEqual(settingsProblems([]), { unknown: [], invalid: 'settings' });
+  assert.deepEqual(settingsProblems({ butler: { ticket: {} } }), { unknown: [], invalid: 'butler.ticket.models' });
+  assert.deepEqual(settingsProblems({ memory_policy: {} }), { unknown: [], invalid: 'memory_policy' });
 });
 
 test('project settings reject the retired top-level model keys and name the key', () => {

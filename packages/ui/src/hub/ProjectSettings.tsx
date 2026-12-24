@@ -78,6 +78,27 @@ export function useProjectSettings(profile: string, project: string) {
 
 export type ProjectSettingsState = ReturnType<typeof useProjectSettings>;
 
+/** Why this project's settings cannot be read, and the button that writes them back without the keys nobody knows. */
+export function SettingsProblem({ problems: { unknown, invalid, rest }, state, canManage }: {
+  problems: NonNullable<ProjectSettingsRecord['problems']>; state: ProjectSettingsState; canManage: boolean;
+}) {
+  const [error, setError] = useState<string>();
+  async function clear(rest: ProjectSettings) {
+    setError(undefined);
+    try { await state.save(rest); } catch (failure) { setError(errorText(failure)); }
+  }
+  return <section className="pf-project-problem" aria-label="项目设置有问题">
+    <p>项目设置有问题，修好之前这个项目的工单不会开跑。</p>
+    {unknown.length > 0 && <>
+      <p>不认识的项：</p>
+      <ul aria-label="不认识的项">{unknown.map(key => <li key={key}><code>{key}</code></li>)}</ul>
+    </>}
+    {invalid !== undefined && <p>没有写或值不合法：<code>{invalid}</code>。{unknown.length > 0 && '这一项改好之后，才能清掉不认识的项。'}</p>}
+    {canManage && rest && <Button size="small" disabled={state.saving} onClick={() => void clear(rest)}>清掉这几项</Button>}
+    {error && <ErrorDetail className="pf-settings-error">{error}</ErrorDetail>}
+  </section>;
+}
+
 function withoutEmpty<T extends object>(value: T): T | undefined {
   const entries = Object.entries(value).filter(([, item]) => item !== undefined && item !== null && !(Array.isArray(item) && !item.length));
   return entries.length ? Object.fromEntries(entries) as T : undefined;
@@ -509,6 +530,7 @@ export function ProjectSettingsTab({ tab, state, canManage, catalogs, workspaces
 }) {
   if (state.loading && !state.record) return <ReadState loading what="项目设置" />;
   if (state.error && !state.record) return <ReadState error={state.error} detail={state.detail} what="项目设置" onRetry={state.reload} />;
+  if (state.record?.problems) return <Empty>先修好上面写的问题，才能看和改这一页。</Empty>;
   return <div className="pf-project-settings-tab" data-tab={tab}>
     {state.error && state.record && <ErrorDetail className="pf-settings-error" detail={state.detail}>{state.error}</ErrorDetail>}
     {tab === 'workflows' && <WorkflowsTab state={state} canManage={canManage} catalogs={catalogs} hostModels={hostModels}

@@ -3,6 +3,10 @@
 .pf-projects-workflow-select { width: min(360px, 100%); min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--text); font: inherit; }
 .pf-projects-workflow-missing { margin: 0; }
+.pf-project-problem { display: grid; justify-items: start; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+  background: var(--amber-bg); overflow-wrap: anywhere; }
+.pf-project-problem > * { margin: 0; }
+.pf-project-problem ul { padding-inline-start: 20px; }
 .pf-project-graph > .wf-graph-scroll { min-width: 0; background: var(--sub); border-color: var(--line); }
 .pf-project-graph > .wf-graph-scroll svg { color: var(--text); }
 .pf-projects-unavailable { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }

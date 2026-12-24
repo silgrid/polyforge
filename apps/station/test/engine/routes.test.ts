@@ -17,7 +17,10 @@ import { releaseEvents, type Connection } from '@polyforge/execution';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import { assembleCalls } from '../../src/assemble.ts';
 import { serveItems } from '../faces/items-fixture.ts';
-import { stubScope } from '../data-routes.ts';
+import { serveRoute, stubScope } from '../data-routes.ts';
+import { signedIn } from '../faces/accounts-page.ts';
+import { butlerPages } from '../../src/faces/butler.ts';
+import { projectSettingsPages } from '../../src/faces/project-settings.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
@@ -377,7 +380,8 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
     goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
     bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
   const state = { tickets, claims: [] as string[], blocked: new Set<string>(), repos: [] as { name: string; url: string }[],
-    claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>) };
+    claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>),
+    put: undefined as undefined | ((settings: Record<string, unknown>, rev: number) => void) };
   const hub = await recordingHub(t, async ({ uri, body }) => {
     const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
     if (uri.includes('/ready-queue')) {
@@ -406,6 +410,11 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
       const items = Object.values(tickets).filter(row => !status || row.status === status);
       return json({ items, total: items.length, next_cursor: '' });
+    }
+    if (uri === '/api/v1/projects/p/settings') {
+      const req = JSON.parse(body.toString());
+      state.put?.(req.settings, req.expected_rev);
+      return json({ id: 'p', name: 'p', status: 'active', settings: req.settings, settings_rev: req.expected_rev + 1 });
     }
     if (/^\/api\/v1\/projects\/p$/.test(uri)) {
       const value = settings();
@@ -665,6 +674,34 @@ test('stored settings that still hold butler.project refuse the project by that 
   settings = { butler: { auto_run: true } };
   await c.reconcile();
   await opened('wi_old');
+});
+
+test('a project whose settings cannot be used is listed with the reason, and a page write that repairs them starts its ticket at once', T, async t => {
+  let settings: Record<string, unknown> | undefined;
+  const hub = await ticketHub(t, ['wi_old'], () => settings);
+  const { w, c, opened } = await ticketWorld(t, hub);
+  const served = await serveRoute(t, signedIn({ ...butlerPages(w.services, w.dir), ...projectSettingsPages(w.services) }));
+  const row = async () => (await served.raw('/api/butler')).body.rows;
+  const base = { cell: 'default', project: 'p', cwd: join(w.dir, 'ws'), ended: [], pending: [] };
+  assert.deepEqual(await row(), [{ ...base, unread: { reason: '项目设置读不到（AIHub 不可达或拒绝读取）' } }]);
+  settings = { butler: { auto_run: true, project: { models: ['pi:local/small'] } }, memory_policy: { record: ['bug'] } };
+  await c.reconcile();
+  assert.deepEqual(await row(), [{ ...base, unread: { unknown: ['butler.project'],
+    reason: '项目设置不合法：Invalid project settings: settings.butler.project (allowed: auto_run, file, ticket)' } }]);
+  assert.deepEqual([c.projects.rows.size, hub.claims], [0, []]);
+  hub.state.put = value => { settings = value; };
+  const repaired = { butler: { auto_run: true }, memory_policy: { record: ['bug'] } };
+  const saved = await served.raw('/api/projects/default/p/settings', { method: 'PUT', headers: { origin: 'https://station.test' }, body: { settings: repaired, expected_rev: 1 } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  await opened('wi_old');
+  assert.deepEqual(await row(), [base]);
+  settings = { butler: { auto_run: 'yes' } };
+  await c.reconcile();
+  assert.ok(c.projects.rows.get('p'), 'its running ticket keeps the driver');
+  assert.equal((await row())[0].unread.invalid, 'butler.auto_run');
+  settings = repaired;
+  await c.reconcile();
+  assert.deepEqual((await row()).map((item: { unread?: unknown }) => item.unread), [undefined]);
 });
 
 test('returned-to-draft ticket shows one taking card again after resubmission', T, async t => {
