@@ -9,7 +9,7 @@ import { errorText } from '@polyforge/kernel';
 import { refusalWords } from '@polyforge/workitem';
 import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { consumeOwnerAnswer, pendingOwnerAnswers } from '../station/owner-answers.ts';
-import { claimHeld, type TicketStarts } from '../station/starts.ts';
+import { claimHeld, type StartTicket, type TicketStarts } from '../station/starts.ts';
 import { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './stuck.ts';
 
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'> & { slug?: string }; claim: ReadyItem['claim'] };
@@ -133,6 +133,8 @@ export function projectProgram(options: ProgramOptions) {
   const wiTopic = topics.wi(hub, project);
   const waiting = new Map<string, { since: number; reminded: boolean }>();
   let ready = new Set<string>();
+  /** With auto_run, the ready tickets of the last read that nobody submitted, each with what holds it. */
+  let line: (StartTicket & { reason?: string })[] = [];
   let stopped = true;
   let timer: NodeJS.Timeout | undefined;
   let unlisten = () => {};
@@ -153,12 +155,14 @@ export function projectProgram(options: ProgramOptions) {
     if (!rows) {
       // No permission is not an empty queue: what was submitted keeps its place.
       for (const wi of starts.kept(project)) starts.wait(wi, '没有权限读这个项目的就绪队列');
+      line = [];
       return;
     }
     const caps = options.capabilities();
     const open = new Set(guard.list().filter(run => run.lane.project === project && !returnedToDraft(run)).map(run => run.wi));
     const present = new Set<string>();
     const next = new Set<string>();
+    const lined: typeof line = [];
     for (const { item, claim } of readyOrder(rows, r => ({
       waitedBy: r.claim.waitedBy, priority: r.item.priority, createdAt: r.item.created_at,
     }))) {
@@ -168,6 +172,8 @@ export function projectProgram(options: ProgramOptions) {
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
       const why = claim.heldBy ? refusalWords(claimHeld(claim.heldBy))! : judgement.reason;
       const submitted = starts.submission(wi) !== undefined, taken = !submitted && options.taking(wi);
+      const held = !judgement.claim ? why : taken ? '正在被会话领取，等结果' : undefined;
+      if (autoRun && !submitted) lined.push({ wi, project, ...(item.slug && { slug: item.slug }), ...(held && { reason: held }) });
       if (judgement.claim) {
         next.add(wi);
         if (!ready.has(wi)) bus.publish(wiTopic, 'wi.ready', { wi, lane: item.bundle_name });
@@ -181,8 +187,7 @@ export function projectProgram(options: ProgramOptions) {
       waiting.set(wi, wait);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
-        const reason = failure ? `没跑起来：${failure}` : !judgement.claim ? why : taken ? '正在被会话领取，等结果'
-          : starts.reason(wi) ?? '还在等空位';
+        const reason = failure ? `没跑起来：${failure}` : held ?? starts.reason(wi) ?? '还在等空位';
         bus.publish(wiTopic, 'wi.held', { wi, reason });
         options.remind(item, reason);
       }
@@ -191,6 +196,7 @@ export function projectProgram(options: ProgramOptions) {
     for (const wi of waiting.keys()) if (!present.has(wi)) waiting.delete(wi);
     options.keep(new Set(waiting.keys()));
     ready = next;
+    line = lined;
     for (const wi of starts.kept(project)) if (!present.has(wi) && !open.has(wi)) await starts.settle(wi);
   }
 
@@ -232,10 +238,20 @@ export function projectProgram(options: ProgramOptions) {
     finally { filing = false; }
   }
 
+  /** Whether a run took the ticket, which the last read may still list. */
+  function taker() {
+    const opened = new Set(guard.list().filter(run => !returnedToDraft(run)).map(run => run.wi));
+    return (wi: string) => opened.has(wi);
+  }
   /** The claimable tickets of the last read that no run took since. */
   function claimable() {
-    const opened = new Set(guard.list().filter(run => !returnedToDraft(run)).map(run => run.wi));
-    return [...ready].filter(wi => !opened.has(wi));
+    const opened = taker();
+    return [...ready].filter(wi => !opened(wi));
+  }
+  /** The tickets auto_run is to start that nobody submitted and no run took since, with why each has not started. */
+  function lined() {
+    const opened = taker();
+    return line.filter(({ wi }) => !opened(wi)).map(row => ({ ...row, reason: row.reason ?? starts.reason(row.wi) ?? '轮到时自动开跑' }));
   }
 
   async function start() {
@@ -253,8 +269,9 @@ export function projectProgram(options: ProgramOptions) {
     unlisten();
     waiting.clear();
     ready.clear();
+    line = [];
   }
-  return { start, stop, refresh, claimable };
+  return { start, stop, refresh, claimable, lined };
 }
 
 /** One ticket's event driver: wakes its ticket butler session only for that ticket. */

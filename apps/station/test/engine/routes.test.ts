@@ -327,7 +327,8 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
     }
     if (uri.includes('/work-items/summary')) {
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
-      const items = Object.values(tickets).filter(row => row.status === status).map(({ content: _c, attrs: _a, ...row }) => row);
+      const items = Object.values(tickets).filter(row => row.status === status).map(({ content: _c, attrs: _a, ...row }) =>
+        ({ ...row, ...(state.blocked.has(row.id) && { waiting_for: [{ slug: 'p#9', status: 'running' }] }) }));
       return json({ items, total: items.length, next_cursor: '' });
     }
     if (uri.endsWith('/session-claim') || uri.endsWith('/claim')) {
@@ -341,7 +342,7 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
     }
     if (/\/work-items\/wi_/.test(uri)) {
       const row = tickets[Object.keys(tickets).find(wi => uri.includes(wi)) ?? ''];
-      return row ? json({ ...row, ...(state.blocked.has(row.id) && { waiting_for: [{ slug: 'p#9' }] }) }) : json({ code: 'CORE-404', detail: 'missing' }, 404);
+      return row ? json({ ...row, ...(state.blocked.has(row.id) && { waiting_for: [{ slug: 'p#9', status: 'running' }] }) }) : json({ code: 'CORE-404', detail: 'missing' }, 404);
     }
     if (uri.includes('/work-items')) {
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
@@ -489,7 +490,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   assert.equal((await card('wi_race')).status, 'queued', 'the card is there before the queue answers');
   release();
   await submitting;
-  await t.waitFor(async () => assert.equal((await card('wi_race')).reason, '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'), { timeout: 20_000 });
+  await t.waitFor(async () => assert.equal((await card('wi_race')).reason, 'CLAIM_HELD'), { timeout: 20_000 });
   hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'down' });
   await refresh();
   await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CORE-503/), { timeout: 20_000 });
@@ -760,6 +761,35 @@ test('auto_run leaves a ticket alone while its session claim is unanswered, and 
   await c.verify();
   await refresh();
   await opened('wi_hand');
+});
+
+test('with auto_run a held ticket nobody submitted and one behind a predecessor are in line on their cards alone; off, both are ready', T, async t => {
+  let settings: Record<string, unknown> = { butler: { auto_run: true } };
+  const hub = await ticketHub(t, ['wi_held', 'wi_behind'], () => settings);
+  hub.held.wi_held = 'component p:core is taken by p#7 (running)';
+  hub.blocked.add('wi_behind');
+  const { w, c, card, refresh, opened } = await ticketWorld(t, hub);
+  await refresh();
+  const cards = async () => Promise.all(['wi_held', 'wi_behind'].map(async wi => { const { status, reason, waitingFor } = await card(wi); return [status, reason ?? waitingFor]; }));
+  assert.deepEqual(await cards(), [['queued', '等 p#7 做完：都改 core'], ['queued', ['p#9']]]);
+  const { submitted, queue } = (await w.call('GET', '/status', user())).json();
+  assert.deepEqual([submitted ?? [], queue.pending, c.starts.list()], [[], 0, []]);
+  settings = {};
+  await c.projects.reconcile();
+  assert.deepEqual(await cards(), [['ready', undefined], ['ready', ['p#9']]]);
+  settings = { butler: { auto_run: true } };
+  await c.projects.reconcile();
+  assert.equal((await card('wi_held')).status, 'queued');
+  // A ticket AIHub took back or gave to another host since the last read of the queue is not in this host's line.
+  for (const status of ['draft', 'canceled', 'running']) {
+    hub.tickets.wi_held.status = status;
+    assert.notEqual((await card('wi_held'))?.status, 'queued', status);
+  }
+  hub.tickets.wi_held.status = 'ready';
+  delete hub.held.wi_held;
+  await refresh();
+  await opened('wi_held');
+  assert.deepEqual((await c.cardFacts()).submitted, []);
 });
 
 const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';

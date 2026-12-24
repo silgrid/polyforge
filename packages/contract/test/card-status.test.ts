@@ -26,7 +26,9 @@ test('each status table row yields its status, group and reason', () => {
     [W({ status: 'needs_owner', awaiting: 'owner', stuck: true }, { hasQuestion: true }), { status: 'stuck', group: 'waiting' }],
     [W({ status: 'needs_owner', awaiting: 'owner' }, { hasQuestion: true }), { status: 'awaiting_answer', group: 'waiting' }],
     [{ aiStatus: 'needs_owner' }, { status: 'awaiting_analysis', group: 'queue' }],
-    [{ aiStatus: 'ready' }, { status: 'ready', group: 'queue' }], [{ aiStatus: 'draft' }, { status: 'draft', group: 'queue' }],
+    [{ aiStatus: 'ready' }, { status: 'ready', group: 'queue' }], [{ aiStatus: 'ready', behind: true }, { status: 'queued', group: 'queue' }],
+    [{ aiStatus: 'ready', behind: true, submitted: { failed: 'clone failed' } }, { status: 'start_failed', group: 'queue', reason: 'clone failed', retry: 'submit' }],
+    [{ aiStatus: 'draft' }, { status: 'draft', group: 'queue' }],
     [{ aiStatus: 'draft', run: run({ status: 'needs_owner', awaiting: null, returnedToDraft: true }) }, { status: 'draft', group: 'queue' }],
     [{ aiStatus: 'parked' }, { status: 'parked', group: 'waiting' }],
   ];

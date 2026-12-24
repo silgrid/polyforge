@@ -180,7 +180,7 @@ test('a ticket held elsewhere waits with the reason and starts once it is free; 
   await tick(t, 60_000);
   assert.equal(x.reads.length, 2);
   assert.deepEqual(x.opened, []);
-  assert.deepEqual(x.store().list().map(({ wi, slug, waiting, reason }) => [wi, slug, waiting, reason]), [['a', 'toy#a', false, '还轮不到这张票，等占着的票放开后才能开跑（claim_for）'],
+  assert.deepEqual(x.store().list().map(({ wi, slug, waiting, reason }) => [wi, slug, waiting, reason]), [['a', 'toy#a', false, 'claim_for'],
     ['c', 'toy#c', false, 'it needs the capability "unknown", which no repository of the project declares']]);
   x.set(row('a'));
   x.notify('wi/local/toy', 'landings.changed');
@@ -265,7 +265,7 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
   const x = setup(t);
   x.set(row('a'));
   x.submit('a');
-  for (const [error, reason] of [[refused('CLAIM_HELD'), '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'], [new AihubTransportError('connect refused')],
+  for (const [error, reason] of [[refused('CLAIM_HELD'), 'CLAIM_HELD'], [new AihubTransportError('connect refused')],
     [new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]] as const) {
     x.world.open = async () => { throw error; };
     const b = await x.start();
@@ -375,6 +375,36 @@ test('auto_run keeps away from a ticket being claimed for a session; one somebod
   x.submit('a');
   await b.refresh();
   assert.deepEqual(x.opened, ['b', 'a']);
+});
+
+test('auto_run says why each ready ticket nobody submitted has not started; off, nothing is said', async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  x.world.paused = true;
+  x.world.open = () => Promise.reject(refused('CLAIM_HELD'));
+  x.set(row('held', 'component toy:core is taken by toy#9 (running)'), row('next'), row('run'), row('asked', 'component toy:core is taken by toy#9 (running)'));
+  await x.open('run');
+  x.submit('asked');
+  const b = await x.start();
+  const said = () => b.lined().map(({ wi, slug, reason }) => [wi, slug, reason]).filter(([wi]) => wi !== 'asked');
+  assert.deepEqual(said(), [['held', 'toy#held', '等 toy#9 做完：都改 core'], ['next', 'toy#next', '主机已暂停，到「管理主机」恢复后才能开跑']]);
+  assert.deepEqual(x.store().list().map(entry => entry.wi), ['asked'], 'only what was submitted is in the line');
+  x.world.paused = false;
+  await b.refresh();
+  await setImmediate();
+  assert.deepEqual(said().at(-1), ['next', 'toy#next', 'CLAIM_HELD']);
+  x.set(row('held'));
+  x.world.open = x.open;
+  await b.refresh();
+  await setImmediate();
+  assert.deepEqual([x.opened, b.lined()], [['next', 'held'], []]);
+  x.set(row('late', 'component toy:core is taken by toy#9 (running)'));
+  await b.refresh();
+  assert.deepEqual(said().map(([wi]) => wi), ['late']);
+  b.stop();
+  assert.deepEqual(b.lined(), []);
+  x.options.settings = { auto_run: false };
+  assert.deepEqual((await x.start()).lined(), []);
 });
 
 test('turning auto_run off takes the unclaimed tickets nobody submitted out of the line', async t => {

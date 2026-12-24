@@ -479,6 +479,30 @@ test('a work item detail says why a submitted ticket has not started, and nothin
   assert.deepEqual(await read(), ['queued', '前置票还没完成：polyforge#280']);
 });
 
+test('with auto_run a ready ticket behind a predecessor is in line, on its card, in the list and in its detail alike', async t => {
+  const project = 'polyforge';
+  let facts: LocalCardFacts = { ...emptyLocalCardFacts(), autoRun: [project] };
+  const f = await fixture(t, { facts: () => facts });
+  const item = (n: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_l${n}`, slug: `${project}#${n}`, status: 'ready', bundle_name: 'quick-fix',
+    created_at: rowCreated, waiting_for: [{ slug: `${project}#9`, status: 'running' }], ...extra });
+  const items = [item(1), item(2, { bundle_name: null }), item(3, { waiting_for: null }), item(4), item(5), item(6, { status: 'draft' })];
+  await f.replies({ queue: { json: { items } }, 'ops status': { json: { queue: {}, jobs: [] } }, 'file show': { json: items[0] } });
+  // wi_l4 ran here before; the host read wi_l5 as next in line and wi_l6 before it went back to a draft.
+  const run = { wi: 'wi_l4', project, status: 'needs_owner' as const, awaiting: 'owner' as const, returnedToDraft: false, claimed: false, ownerPaused: false };
+  const auto = { project, waiting: false, reason: '轮到时自动开跑', auto: true as const };
+  facts = { ...facts, runs: [run], submitted: [{ wi: 'wi_l5', ...auto }, { wi: 'wi_l6', ...auto }, { wi: 'wi_gone', ...auto }] };
+  const shown = async () => {
+    const { cards } = (await f.raw(`${prefix}/cards`)).body, list = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items;
+    for (const entry of cards) assert.equal(list.find((other: any) => other.id === entry.wi)?.displayStatus, entry.status, entry.wi);
+    const { displayStatus, displayReason } = (await f.raw(`${prefix}/work-items/wi_l1?profile=fixture-cell`)).body.item;
+    return [Object.fromEntries(cards.map((entry: any) => [entry.wi, [entry.status, entry.waiting ?? entry.reason ?? '']])), displayStatus, displayReason];
+  };
+  const rest = { wi_l2: ['ready', ''], wi_l3: ['ready', ''], wi_l4: ['ready', ''], wi_l6: ['draft', ''] };
+  assert.deepEqual(await shown(), [{ ...rest, wi_l1: ['queued', ''], wi_l5: ['queued', '轮到时自动开跑'] }, 'queued', '等 polyforge#9 完成']);
+  facts = emptyLocalCardFacts();
+  assert.deepEqual(await shown(), [{ ...rest, wi_l1: ['ready', ''], wi_l5: ['ready', ''] }, 'ready', undefined]);
+});
+
 test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
   const f = await fixture(t, { pairs: multi });
   const body = '**做什么：** 关掉遥测\n**为什么：** 用户要求\n**做完后：** 不再上报\n\n## 分析\n\n### 4. 并发与依赖\n\n- 依赖：after #12\n\n## 方案审查\n\n结论：改后通过\n';

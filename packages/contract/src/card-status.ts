@@ -48,15 +48,22 @@ export type LocalRunFacts = {
 };
 export type LocalManualFacts = { wi: string; project: string; slug?: string; state: string };
 /** A ticket this host is to run and has not opened: `reason` why it still waits, `failed` why its start failed. */
-export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string };
+export type LocalSubmittedFacts = { wi: string; project: string; slug?: string; waiting: boolean; reason?: string; failed?: string;
+  /** Nobody submitted it: the host starts it by the project's auto_run, as of its last read of the ready queue. */
+  auto?: true;
+};
 /** What one Cell reports to the work-item service for state derivation. */
 export type LocalCardFacts = {
   runs: LocalRunFacts[]; manual: LocalManualFacts[]; submitted: LocalSubmittedFacts[];
   questions: string[];
+  /** The projects whose ready tickets this host starts by itself. */
+  autoRun?: string[];
 };
 export const emptyLocalCardFacts = (): LocalCardFacts => ({ runs: [], manual: [], submitted: [], questions: [] });
 export type CardStatusFacts = {
   aiStatus?: string; versionTicket?: boolean; submitted?: Pick<LocalSubmittedFacts, 'reason' | 'failed'>;
+  /** A ready ticket the host starts by itself once its predecessors are done. */
+  behind?: boolean;
   hasQuestion?: boolean; manualState?: 'executing' | 'paused';
   run?: Omit<LocalRunFacts, 'wi' | 'project' | 'slug' | 'step'>;
 };
@@ -97,6 +104,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };
   if (facts.submitted?.failed) return { status: 'start_failed', group: 'queue', reason: facts.submitted.failed, retry: 'submit' };
   if (facts.submitted) return { status: 'queued', group: 'queue', ...(facts.submitted.reason ? { reason: facts.submitted.reason } : {}) };
+  if (facts.behind) return { status: 'queued', group: 'queue' };
   if (facts.aiStatus === 'needs_owner') return { status: 'awaiting_analysis', group: 'queue' };
   if (facts.aiStatus === 'ready' || facts.aiStatus === 'draft') return { status: facts.aiStatus, group: 'queue' };
   if (facts.aiStatus === 'parked' && !local) return { status: 'parked', group: 'waiting' };
