@@ -1,5 +1,5 @@
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-import { feedbackIssueNewUrl, feedbackMyIssuesUrl, tailscaleLoginHost } from '../shared/client-app-bridge.ts';
+import { tailscaleLoginHost } from '../shared/client-app-bridge.ts';
 import { parseOrigin } from '../shared/workstation-install.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
@@ -52,17 +52,17 @@ export function isPreviewPage(origin: string, address: string): boolean {
 
 /**
  * Whether a subframe of the host page at `origin` may show `address`: the 网页 tab (renderer WebTab.tsx) — its preview
- * origin's frame page (/frame/) or previews, on the host's scheme and name but another port. Never the page's own
- * origin: a dev page in a frame of it would reach the app's bridges on the page's window through `parent`.
+ * origin's frame page (/frame/), previews or static pages (/files/), on the host's scheme and name but another port.
+ * Never the page's own origin: such a page in a frame of it would reach the app's bridges on the page's window through `parent`.
  */
 export function isWebTabFrame(origin: string, address: string): boolean {
   const url = URL.parse(address);
-  return !!url && url.origin !== origin && onHostName(origin, url) && (url.pathname === '/frame/' || previewPath(url));
+  return !!url && url.origin !== origin && onHostName(origin, url) && (url.pathname === '/frame/' || previewPath(url) || filesPath(url));
 }
 
 /**
- * Whether `address` is a web page off the host at `origin`, which the Mac app hands to the system browser from a preview
- * window (previewExit): http(s) of another origin, no credentials. Another scheme stays refused.
+ * Whether `address` is a web page off the host at `origin`, which the Mac app hands to the system browser when the host
+ * page or a preview window (previewExit) opens it in a new window: http(s) of another origin, no credentials. Another scheme stays refused.
  */
 export function isExternalWebPage(origin: string, address: string): boolean {
   const url = URL.parse(address);
@@ -84,22 +84,12 @@ export function previewExit(origin: string, address: string, how: 'navigate' | '
 }
 
 /**
- * Whether `address` is a page of Tailscale's login site a host page may open in the browser: `https:` on exactly
+ * Whether `address` is a page of Tailscale's login site the launcher's dialogs may open in the browser: `https:` on exactly
  * tailscaleLoginHost at its default port, no credentials. A subdomain, a look-alike host or another scheme is not one.
  */
 export function isTailscaleLoginPage(address: string): boolean {
   const url = URL.parse(address);
   return Boolean(url && url.protocol === 'https:' && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password);
-}
-
-/**
- * Whether `address` is one of 反馈's GitHub pages a host page may open in the browser: the new-issue form with any query
- * (the prefilled report), or exactly the user's own issues list. Another path, host, port or scheme is not one.
- */
-export function isFeedbackIssuePage(address: string): boolean {
-  const url = URL.parse(address);
-  if (!url || url.username || url.password || url.hash) return false;
-  return `${url.origin}${url.pathname}` === feedbackIssueNewUrl || url.href === feedbackMyIssuesUrl;
 }
 
 /**

@@ -307,6 +307,21 @@ export const SubmittedJob: GoType<SubmittedJob> = go.struct("cli.SubmittedJob", 
   go.field("profile", go.string, 'omitempty'),
 ]);
 
+/** One command that holds the host's test gate or waits for it (packages/execution guard GateRow). */
+export interface TestGateRow { who: string; command: string; exclusive: boolean; since: string; wi?: string }
+export const TestGateRow: GoType<TestGateRow> = go.struct("cli.TestGateRow", () => [
+  go.field("who", go.string),
+  go.field("command", go.string),
+  go.field("exclusive", go.bool),
+  go.field("since", go.string),
+  go.field("wi", go.string, 'omitempty'),
+]);
+export interface TestGate { held: TestGateRow[] | null; waiting: TestGateRow[] | null }
+export const TestGate: GoType<TestGate> = go.struct("cli.TestGate", () => [
+  go.field("held", go.slice(TestGateRow)),
+  go.field("waiting", go.slice(TestGateRow)),
+]);
+
 /** cli.StatusResponse */
 export interface StatusResponse {
   machine_id: string; // MachineID string
@@ -331,6 +346,7 @@ export interface StatusResponse {
   machine_face?: Record<string, unknown> | null; // MachineFace map[string]interface {}
   tasks?: TaskSummary | null; // Tasks *task.Summary
   background_model_calls?: BackgroundCalls | null; // BackgroundModelCalls *cli.BackgroundCalls
+  test_gate?: TestGate | null;
   execution_disabled?: string; // ExecutionDisabled string
   cells?: ProfileInfo[] | null; // Cells []cli.ProfileInfo
   contract?: ContractRange | null;
@@ -358,6 +374,7 @@ export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusRespo
   go.field("machine_face", go.map(go.any), 'omitempty'),
   go.field("tasks", go.ptr(TaskSummary), 'omitempty'),
   go.field("background_model_calls", go.ptr(BackgroundCalls), 'omitempty'),
+  go.field("test_gate", go.ptr(TestGate), 'omitempty'),
   go.field("execution_disabled", go.string, 'omitempty'),
   go.field("cells", go.slice(ProfileInfo), 'omitempty'),
   go.field("contract", go.ptr(ContractRange), 'omitempty'),

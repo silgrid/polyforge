@@ -222,6 +222,8 @@ export type JobDetail = {
   context?: ContextUsage;
   updatedAt?: string;
 };
+/** Where a run's members get their letters: each step's mailbox id and its ticket butler's. */
+export type RunMembers = { agents: Record<string, string>; butler: string };
 export type JobCandidate = { harness: Harness; model: string; effort?: string };
 /** One step of `pf override <wi>`: the overlay aspects and what its next dispatch takes. */
 export type JobDispatchStep = {

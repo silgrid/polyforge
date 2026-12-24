@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { waitingWords } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
@@ -72,6 +73,7 @@ export function ticketStarts(options: StartOptions) {
   /** Takes an unclaimed ticket nobody asks for any more out of the line. */
   const leave = (wi: string) => { if (claims.sessionID(wi) === undefined) starting.get(wi)?.stop.abort(); };
   const wait = (wi: string, reason: string) => { waits.set(wi, reason); };
+  /** Why this host takes no ticket of the project now, as a card shows it. */
   function refusal(project: string) {
     try { options.admission(project); } catch (error) { return shown(error); }
   }
@@ -120,8 +122,8 @@ export function ticketStarts(options: StartOptions) {
     if (submission(wi)?.at !== at || claims.sessionID(wi) !== undefined) return;
     if (item?.status !== 'ready') { cancel(wi); return; }
     if (starting.has(wi)) return;
-    const blockers = (item.waiting_for ?? []).map(row => row.slug).filter(Boolean).join('、');
-    wait(wi, blockers ? `前置票还没完成：${blockers}` : '前置票还没完成，或它的仓库已不在项目里');
+    const blockers = (item.waiting_for ?? []).flatMap(({ slug, status = '' }) => slug ? [{ slug, status }] : []);
+    wait(wi, waitingWords(blockers) ?? '前置票还没完成，或它的仓库已不在项目里');
   }
 
   /** The submitted, starting and failed tickets of a project, which only a re-read may drop. */
@@ -158,7 +160,7 @@ export function ticketStarts(options: StartOptions) {
     return true;
   }
 
-  return { submit, submission, drop, cancel, leave, wait, launch, claimedOf, settle, kept, list, retry,
+  return { submit, submission, drop, cancel, leave, wait, refusal, launch, claimedOf, settle, kept, list, retry,
     claimed: (wi: string) => { claimed.add(wi); }, reason: (wi: string) => waits.get(wi), failure: (wi: string) => failures.get(wi)?.reason };
 }
 export type TicketStarts = ReturnType<typeof ticketStarts>;

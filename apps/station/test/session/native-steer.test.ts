@@ -107,8 +107,8 @@ function fixtureServer(requests: Wire[], state: { hung: boolean; nested: string 
     if (prompt === 'agent bg steps') return call('Agent', { description: 'steps child', prompt: 'child steps', run_in_background: true });
     if (prompt === 'agent bg final') return call('Agent', { description: 'final child', prompt: 'child final', run_in_background: true });
     if (prompt === 'agent bg hang') return call('Agent', { description: 'hanging bg child', prompt: 'child hang', run_in_background: true });
-    if (prompt === 'agent hang') return call('Agent', { description: 'hanging child', prompt: 'child hang' });
-    if (prompt === 'agent nested') return call('Agent', { description: 'nested child', prompt: 'child nested' });
+    if (prompt === 'agent hang') return call('Agent', { description: 'hanging child', prompt: 'child hang', run_in_background: false });
+    if (prompt === 'agent nested') return call('Agent', { description: 'nested child', prompt: 'child nested', run_in_background: false });
     if (prompt === 'steer it') {
       const started = messages.map(textOf).map(text => /Started background agent ([0-9a-f-]{36}) \(general-purpose\): steps child/.exec(text)?.[1])
         .filter(Boolean).at(-1);

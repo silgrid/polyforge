@@ -612,7 +612,7 @@ test('Pi CLI RPC: the host stops a background command, the wake-up becomes a not
       chunk({}, 'tool_calls');
     };
     if (said === 'run a long command') call('bg_run', { command: 'sleep 30; echo late' });
-    else if (said === 'ask an agent') call('Agent', { description: 'Say hello', prompt: 'say hello', subagent_type: 'explore' });
+    else if (said === 'ask an agent') call('Agent', { description: 'Say hello', prompt: 'say hello', subagent_type: 'explore', run_in_background: false });
     else chunk({ content: said.includes('say hello') ? 'hello from the child' : 'ok' }, 'stop');
   });
   const extensions = createPiExtensions({ root: fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/', import.meta.url)) });
@@ -752,7 +752,7 @@ test('Pi CLI RPC: a soft point runs under the access policy extension: 按需确
     }
     if ((match = /^run: (.*)$/s.exec(said))) return call('bash', { command: match[1] });
     if ((match = /^bg: (.*)$/s.exec(said))) return call('bg_run', { command: match[1] });
-    if ((match = /^agent: (.*)$/s.exec(said))) return call('Agent', { description: 'run a command', prompt: `child runs: ${match[1]}`, subagent_type: 'explore' });
+    if ((match = /^agent: (.*)$/s.exec(said))) return call('Agent', { description: 'run a command', prompt: `child runs: ${match[1]}`, subagent_type: 'explore', run_in_background: false });
     chunk({ content: 'ok' }, 'stop');
   });
   const cwd = join(root, 'worktree');

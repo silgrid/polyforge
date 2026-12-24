@@ -46,6 +46,32 @@ async function fixture(t: TestContext, { timeouts = {} }: { timeouts?: Partial<G
   return { root, home, state, github, release, make, ctl, calls, gh: join(home, '.local', 'bin', 'gh') };
 }
 
+test('an Apple silicon Mac installs gh from the macOS zip and signs in', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-github-mac-'));
+  const [home, state] = [join(root, 'home'), join(root, 'state')];
+  await Promise.all([mkdir(join(home, '.fake-gh'), { recursive: true }), mkdir(state)]);
+  // macOS's tar reads zip archives, GNU tar does not.
+  const tar = join(root, 'tar');
+  await writeFile(tar, `#!/bin/sh
+[ "$1 $3 $5" = '-xf -C --no-same-owner' ] || exit 64
+exec python3 -I -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extract(sys.argv[2], sys.argv[3])' "$2" "$6" "$4"
+`, { mode: 0o755 });
+  const release = ghRelease(fakeGh, '2.108.0', 'macOS_arm64');
+  const service = createGitHub({ state, workspace: join(root, 'workspace'), home, env: {}, request: release.request,
+    platform: 'darwin', arch: 'arm64', tar, timeouts: { stallMs: 1000, codeWaitMs: 5000 } });
+  t.after(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
+  const signal = new AbortController().signal;
+  const status = () => service.read({ kind: 'user' }, { verify, fresh: false }, signal);
+  assert.equal((await status()).issue, undefined);
+  await writeFile(join(home, '.fake-gh', 'version'), '2.108.0');
+  await service.change({ kind: 'user' }, { body: { action: 'login' }, verify }, signal);
+  const code = await until(status, now => now.job?.code !== undefined || ended(now), 'a device code');
+  assert.equal(code.job?.code, 'ABCD-1234', JSON.stringify(code.job));
+  assert.deepEqual(code.gh, { state: 'ready', version: '2.108.0' });
+  assert.equal(release.calls.at(-1), 'https://github.com/cli/cli/releases/download/v2.108.0/gh_2.108.0_macOS_arm64.zip');
+  assert.deepEqual(scratch(home), []);
+});
+
 async function preinstall(home: string) {
   await mkdir(join(home, '.local', 'bin'), { recursive: true });
   await copyFile(fakeGh, join(home, '.local', 'bin', 'gh'));

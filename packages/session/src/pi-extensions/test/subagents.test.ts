@@ -30,22 +30,25 @@ import { fakePi, groupAlive, pollUntil } from './helpers.ts';
 type Context = { after(fn: () => unknown): void };
 const fakeChild = fileURLToPath(new URL('./fixtures/fake-pi-rpc.mjs', import.meta.url));
 
-async function setup(t: Context, graceMs = 2_000, extra: { abortWaitMs?: number } = {}) {
+async function setup(t: Context, graceMs = 2_000, extra: { abortWaitMs?: number; wakeTimeoutMs?: number; hostEnv?: NodeJS.ProcessEnv } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-subagents-'));
   const fake = fakePi();
   const agents = registerSubagents(fake.pi, {
-    root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs, wakePollMs: 10, inboxScanMs: 50, ...extra,
+    root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs, wakePollMs: 10, inboxScanMs: 50, hostEnv: {}, ...extra,
   })!;
   const ctx = fake.ctx('session-1', root);
   later(t, () => rm(root, { recursive: true, force: true }));
   later(t, () => fake.emit('session_shutdown', ctx));
   await fake.emit('session_start', ctx);
   const updates: ToolResult[] = [];
-  const call = (params: Record<string, unknown>, signal?: AbortSignal) =>
+  /** The Agent tool as the model calls it. */
+  const agent = (params: Record<string, unknown>, signal?: AbortSignal) =>
     fake.tools.get('Agent')!.execute('tool-1', params, signal, update => updates.push(update), ctx);
+  /** In the foreground unless the test asks for the background: most tests here read the call's own result. */
+  const call = (params: Record<string, unknown>, signal?: AbortSignal) => agent({ run_in_background: false, ...params }, signal);
   const steer = (agentId: string, message: unknown) =>
     fake.tools.get('steer_subagent')!.execute('tool-s', { agent_id: agentId, message }, undefined, undefined, ctx);
-  return { root, fake, agents, ctx, call, steer, updates };
+  return { root, fake, agents, ctx, agent, call, steer, updates };
 }
 
 const argvOf = (sessionFile: string) => JSON.parse(readFileSync(join(sessionFile, '..', 'argv.json'), 'utf8')) as string[];
@@ -277,11 +280,11 @@ test('an Agent call whose child passed the line limit fails with that reason', a
   const root = await mkdtemp(join(tmpdir(), 'pf-subagents-limit-'));
   later(t, () => rm(root, { recursive: true, force: true }));
   const fake = fakePi();
-  registerSubagents(fake.pi, { root, spawn: () => ({ pid: 2 ** 22 + 5, start: null, ready: Promise.resolve(), stop: async () => {},
+  registerSubagents(fake.pi, { root, hostEnv: {}, spawn: () => ({ pid: 2 ** 22 + 5, start: null, ready: Promise.resolve(), stop: async () => {},
     stdin: new PassThrough(), done: Promise.resolve({ code: null, signal: 'SIGKILL', reason: 'line-limit' as const }) }) });
   const ctx = fake.ctx('session-1', root);
   await fake.emit('session_start', ctx);
-  await assert.rejects(fake.tools.get('Agent')!.execute('tool-1', { description: 'huge', prompt: 'huge' }, undefined, undefined, ctx),
+  await assert.rejects(fake.tools.get('Agent')!.execute('tool-1', { description: 'huge', prompt: 'huge', run_in_background: false }, undefined, undefined, ctx),
     /^Error: Agent failed: The subagent wrote an output line longer than 32 MiB and was stopped\.$/);
 });
 
@@ -312,6 +315,48 @@ test('a background Agent returns at once, writes running and completed entries, 
   assert.deepEqual(options, { deliverAs: 'followUp', triggerTurn: true });
   const record = JSON.parse(readFileSync(join(root, 'subagents', 'session-1', running.agentId, 'agent.json'), 'utf8'));
   assert.equal(record.status, 'completed');
+});
+
+const statusOf = (result: ToolResult) => (result.details as { status: string }).status;
+const wakesOf = (fake: ReturnType<typeof fakePi>) => fake.messages.map(({ message, options }) =>
+  [message.customType, /completed: (.*)/.exec(message.content)?.[1], options?.deliverAs, options?.triggerTurn]);
+
+test('a session\'s Agent calls run in the background by default: each of several wakes the session once, as it ends', async t => {
+  const { agent, fake, agents } = await setup(t);
+  const started = await Promise.all([['one', 'sa2:wait 600'], ['two', 'ok'], ['three', 'sa2:wait 300']]
+    .map(([description, prompt]) => agent({ description, prompt })));
+  assert.deepEqual(started.map(statusOf), ['running', 'running', 'running']);
+  assert.ok(started.every(result => /do not wait or poll for it/.test(result.content[0].text)));
+  await pollUntil(() => fake.messages.length >= 3, 'three wakes', 20_000);
+  await agents.settled();
+  assert.deepEqual(wakesOf(fake).sort(), ['one', 'three', 'two'].map(name => [SUBAGENT_NOTIFICATION_TYPE, name, 'followUp', true]));
+});
+
+test('agents that end while the session stays busy are queued as follow-ups once the wait for idle is over', async t => {
+  const { agent, fake, agents } = await setup(t, 2_000, { wakeTimeoutMs: 300 });
+  fake.idle = false;
+  await agent({ description: 'one', prompt: 'ok' });
+  await agent({ description: 'two', prompt: 'ok' });
+  await agents.settled();
+  assert.deepEqual(wakesOf(fake).sort(), ['one', 'two'].map(name => [SUBAGENT_NOTIFICATION_TYPE, name, 'followUp', true]));
+});
+
+test('a workflow step\'s Agent calls default to the background too, and its tools say the same as a session\'s', async t => {
+  const { agent, fake, agents } = await setup(t, 2_000, { hostEnv: { PF_STEP: 'build' } });
+  const result = await agent({ description: 'unit', prompt: 'ok' });
+  assert.equal(statusOf(result), 'running');
+  await agents.settled();
+  assert.deepEqual(wakesOf(fake), [[SUBAGENT_NOTIFICATION_TYPE, 'unit', 'followUp', true]]);
+  assert.equal(statusOf(await agent({ description: 'unit', prompt: 'ok', run_in_background: false })), 'completed');
+  const session = (await setup(t)).fake;
+  const words = (from: typeof fake) => ['Agent', 'get_subagent_result'].map(name => {
+    const tool = from.tools.get(name)!;
+    // The list of types differs: a step has no custom ones to manage.
+    return JSON.stringify([tool.description.split('Available subagent_type')[0], tool.promptGuidelines, tool.parameters]);
+  });
+  assert.deepEqual(words(fake), words(session));
+  assert.match(words(fake)[0], /in the background by default[\s\S]*end your turn/);
+  assert.doesNotMatch(words(fake).join(), /timeout_seconds|[Ww]ith wait/);
 });
 
 test('the host stops a background Agent with SIGTERM to its guard: stopped entry and a wake', async t => {
@@ -546,7 +591,7 @@ test('steer_subagent errors: invalid message, unknown id, another session, alrea
   await assert.rejects(steer(doneId, 'hi'), new RegExp(`Agent ${doneId} has already finished \\(completed\\)`));
   // A running agent of another session is unknown here.
   const fake2 = fakePi();
-  const other = registerSubagents(fake2.pi, { root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs: 2_000 })!;
+  const other = registerSubagents(fake2.pi, { root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs: 2_000, hostEnv: {} })!;
   const ctx2 = fake2.ctx('session-2', root);
   await fake2.emit('session_start', ctx2);
   later(t, () => fake2.emit('session_shutdown', ctx2));

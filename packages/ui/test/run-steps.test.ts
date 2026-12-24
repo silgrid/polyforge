@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { LaneStep } from '@polyforge/contract';
-import { budgetToMs, nextRound, runSteps, type RunStepsInput } from '../src/execution/run-steps.ts';
+import { budgetToMs, nextRound, runSteps, turnRounds, type RunStepsInput } from '../src/execution/run-steps.ts';
 
 type LedgerEntry = RunStepsInput['ledger'][number];
 type Change = LedgerEntry['change'];
@@ -144,4 +144,13 @@ test('step budgets convert to milliseconds, concatenated units included', () => 
   assert.deepEqual(view.steps.map(step => [step.id, step.budgetMs]),
     [['build', 5_400_000], ['verify', undefined]]);
   assert.equal(Object.hasOwn(view.steps[0]!, 'budget'), false);
+});
+
+test('the rounds a step is shown by are its starts, not the run\'s turns, which its decisions raise too', () => {
+  const roundOf = turnRounds(trace([
+    ['10:00:00', start('s1', 'build')], ['10:01:00', end('s1')], ['10:02:00', { kind: 'decision', action: 'next', target: 'review', why: '进入审查' }],
+    ['10:03:00', start('s2', 'review')], ['10:04:00', end('s2')], ['10:05:00', { kind: 'decision', action: 'rework', target: 'build', why: '退回' }],
+    ['10:06:00', start('s3', 'build')],
+  ]));
+  assert.deepEqual([roundOf('build', 1), roundOf('review', 3), roundOf('build', 5), roundOf('build', 4)], [1, 1, 2, undefined]);
 });

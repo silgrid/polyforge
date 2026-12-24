@@ -19,8 +19,8 @@
     `-e <pi-extensions/policy/index.ts>`，环境里放 `PF_PI_POLICY` 与 `PF_PI_POLICY_NONCE`（§12）。必须收到策略扩展的启动证明；
     **启动失败（包括策略或 Bundle 扩展加载失败）就是本会话失败，不退回不带扩展启动**（Bundle 扩展的失败照样记进自检，之后的会话不再带它们，但仍带策略）。
   - 主机自己的环境里即使有 `PF_PI_POLICY`/`PF_PI_POLICY_NONCE` 也会被删掉：只有软约束点的启动才设置它们。
-- 终端里的 `pi`、工作项步骤的 Pi（pf 自己的 agent 目录）都不加载：加载点只有主机原生会话
-  （`adapters/pi.ts` 的 `nativeArgs`），以及策略下的子代理（§8、§12.5）。
+- 工作项步骤的 Pi（pf 自己的 agent 目录，环境里有 `PF_STEP`）只加载 `subagents`，不加载 `bg-tasks`。
+- 终端里的 `pi` 不加载：加载点只有主机原生会话（`adapters/pi.ts` 的 `nativeArgs`）、步骤会话，以及策略下的子代理（§8、§12.5）。
 - 环境变量 `POLYFORGE_SUBAGENT=1` 时 `subagents` 什么都不注册、不发握手：子 Pi 的环境带着它（§8），
   所以子代理即使在 bash 里自己跑 `pi -e …/subagents/index.ts` 也起不了子代理。主机自检与原生会话不带它。
 - 兼容：Pi 1.4.0 与 1.7.0 都实测过（`test/native.test.ts`）。扩展只用两版类型定义里都有的 API：
@@ -93,7 +93,7 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 | `bytesWritten` | number\|null | 日志字节数 |
 | `logPath` | string | 日志绝对路径 |
 | `wrapperPid` | number | 包装进程 pid，也是进程组 id |
-| `wrapperStart` | number\|null | 包装进程 starttime（`/proc/<pid>/stat` 第 22 字段） |
+| `wrapperStart` | number\|null | 包装进程 starttime（`/proc/<pid>/stat` 第 22 字段；Mac 上是 `ps -o lstart=` 的秒数） |
 
 写入时机：`bg_run` 在包装进程装好 SIGTERM 处理后写 `running`；结束写终态（模型调用 `bg_stop` 时立即写
 `stopped`）；`session_start` 把本会话遗留的 `running` 记录（包装进程已不在）写成 `interrupted`（不唤醒）；
@@ -175,6 +175,14 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 - 后台 agent 的工具立即返回，`details.background === true`、`status === 'running'`；之后的进度只走 entry。
 - 前台 agent 的结果正文（成功时）或错误原因（失败/停止时）末尾附上期间页面发来的插话（§4.4），格式同 §6。
 
+### 5.1 前台还是后台
+
+`run_in_background` 不写就是后台；`false` 是前台：这一轮等到它结束。会话和工作流步骤同一条规则。派完就结束这一轮，每个 agent
+结束时的通知（§6）各开新的一轮；没有阻塞等结果的工具。步骤的一轮结束后，还有后台 agent 在跑就不收场：进程留着，中途来的信照常
+开一轮处理，最后一个 agent 结束、它唤醒的那一轮也做完，步骤才收场（`packages/session/index.ts` 的 `finish`）。
+
+### 5.2 `steer_subagent`
+
 `steer_subagent{agent_id, message}`（模型工具）：成功时结果正文
 `Steer queued for agent <id>. It reaches the agent after its current step ends, …`，
 `details: {kind:'polyforge-subagent-steer', agentId, disposition:'queued'}`。失败时工具抛错（`isError`），正文是英文原因：
@@ -202,7 +210,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 
 ## 7. 主机 → 扩展：停止与读取
 
-- **停止**：主机先读 `/proc/<pid>/stat` 第 22 字段，与 entry 的 `wrapperStart` / `childStart` 一致才向
+- **停止**：主机先读进程的 starttime（同 `wrapperStart` 的读法），与 entry 的 `wrapperStart` / `childStart` 一致才向
   `wrapperPid` / `childPid` 发 **SIGTERM**（只发给这个 pid，不发给进程组）。
   - 后台任务：包装进程上报 `stopped` 并 SIGKILL 整组 → 扩展写 `stopped` entry 并唤醒模型（模型自己调用
     `bg_stop` 时不唤醒，见 §6）。
@@ -278,7 +286,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 - 继续本会话一个**已结束**的 agent：子 Pi 用同一个 `--session-dir <agent 目录> --session-id <agentId>` 再起，
   Pi 打开同一个会话文件续写，新的 `prompt` 接在它的完整历史后面（Pi 1.4.0、1.7.0 实测）。`agentId` 不变。
 - 模型与思考等级与新建 agent 相同：缺省用**父会话当前的**（owner 12-02），「子代理模型」设为主机默认回退链时用它解析出的（§9.3）；profile 用它第一次运行时的
-  （`agent.json` 的 `subagentType`），`subagent_type` 省略或相同，否则拒绝。`run_in_background` 照常可选。
+  （`agent.json` 的 `subagentType`），`subagent_type` 省略或相同，否则拒绝。前台还是后台同 §5.1。
 - 依据 `agent.json`（dev.26 起前台、后台都写）。拒绝（工具出错，正文给模型）：
   | 情况 | 正文开头 |
   |---|---|
@@ -293,7 +301,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 - entry：同一个 `agentId` 重新写 `running`（`toolCallId` 是这次的调用），结束写终态；主机按 `taskId` 覆盖，页面列表重新出现这一条。
 - 计入 §9.3 的数量。
 
-### 9.2 `get_subagent_result{agent_id, wait?, timeout_seconds?}`
+### 9.2 `get_subagent_result{agent_id}`
 
 - 返回本会话一个 agent 的状态与结果（正文给模型），`details = {kind:'polyforge-subagent-result', agentId, status}`。
   `status`：`running`、`completed`、`failed`、`stopped`、`interrupted`。
@@ -302,10 +310,8 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
   失败/停止的 `Error:`；结束的 `Result:`（≤32 KiB，同通知）；运行中的 `Latest reply so far:`（≤4 KiB）。
 - 来源：本进程启动过的运行在内存里（含已结束的最近 64 个）；其余从 `agent.json` + 会话文件读（Pi 重启后也能取）。
   本会话另一个 Pi 进程正在跑的，只报记录（`running`，注明在别的进程）。
-- `wait: true`：等到结束或 `timeout_seconds`（缺省 600，1–3600）为止。超时**不是错误**：报 `running` 并提示再调用。
-  父会话 Stop（工具的 abort signal）只结束等待（工具出错 `the wait was stopped; agent <id> goes on.`），agent 继续。
-  上限的理由：等待期间父会话这一轮一直占着；结束通知照样会来，不需要更长的等待。
-- **去重**：模型经本工具拿到某个运行的终态结果后，这次运行的结束通知（§6）不再发送；等空闲期间才拿到的也算
+- 立即返回，不等待：等待会一直占着父会话这一轮。后台 agent 还在运行时，正文提示结束时会有通知、不要等也不要轮询。
+- **去重**：模型经本工具拿到某个运行的终态结果后，这次运行的结束通知（§6）不再发送；通知等会话空闲期间拿到的也算
   （唤醒循环每次检查）。未经本工具取结果的，照常通知。
 - 拒绝：`agent_id` 不是路径段、本会话没有、别的会话的、有目录无记录——正文同 §9.1（前缀 `get_subagent_result:`）。
 

@@ -202,6 +202,7 @@ test('a draft or waiting ticket moves to ready first, its edges before, an appro
 });
 
 const blocked = () => new AihubError('CORE-409', 'unfinished blocker', new GoRawJSON('{"reason":"DEPENDENCY_BLOCKED"}'));
+const heldBack = () => new AihubError('CORE-409', 'component alpha:core is taken by alpha#3 (running)', new GoRawJSON('{"reason":"CLAIM_HELD"}'));
 
 test('a ticket with no workflow is refused as AIHub refuses it, before it moves', T, async (t) => {
   for (const status of ['draft', 'needs_owner']) {
@@ -217,12 +218,12 @@ test('a ticket with no workflow is refused as AIHub refuses it, before it moves'
 });
 
 test('a refused claim puts the ticket back where it was and keeps no session; one that was ready stays', T, async (t) => {
-  for (const status of ['draft', 'needs_owner', 'ready']) {
+  for (const [status, refusal] of [['draft', blocked()], ['needs_owner', blocked()], ['ready', blocked()], ['ready', heldBack()]] as const) {
     const { dir, hub, make } = await setup(t);
     hub.status = status;
-    hub.fail.set('claim-before', blocked());
+    hub.fail.set('claim-before', refusal);
     const s = make();
-    await assert.rejects(s.claim('alpha#1'), (e: any) => e.code === 'CORE-409' && e.detail === 'unfinished blocker' && JSON.parse(e.extra.text).reason === 'DEPENDENCY_BLOCKED');
+    await assert.rejects(s.claim('alpha#1'), (e: any) => e.code === 'CORE-409' && e.detail === refusal.detail && e.extra.text === refusal.extra!.text);
     assert.equal(hub.status, status);
     assert.equal(hub.ops().includes('transition'), status !== 'ready');
     assert.equal(s.holds('wi_1'), false);

@@ -4,28 +4,21 @@ import type { SubagentStatus, SubagentToolCall } from './runtime.ts';
 import type { TranscriptSummary } from './records.ts';
 
 /**
- * `get_subagent_result{agent_id, wait?, timeout_seconds?}`: the status, result and a transcript summary of an agent
- * this session started (PROTOCOL.md §9).
+ * `get_subagent_result{agent_id}`: the status, result and a transcript summary of an agent this session started
+ * (PROTOCOL.md §9).
  *
- * - Without `wait` it answers at once: running agents report their progress so far.
- * - With `wait` it holds this tool call until the agent ends or `timeout_seconds` pass (default 600, at most 3600),
- *   then answers as without it; a timeout is no error (status `running`, call again to keep waiting). The parent's
- *   Stop ends the wait only; the agent goes on. The bound keeps one turn from being held indefinitely; the completion
- *   notification still comes when the agent ends, so a longer wait is never needed.
+ * - It answers at once and never waits, which would hold the session's turn: a running agent reports its progress so
+ *   far, and its completion notification opens a turn when it ends.
  * - An ended result the model received here is not announced again: the completion notification is dropped.
  */
 
 export const RESULT_TOOL_NAME = 'get_subagent_result';
 export const RESULT_DETAILS_KIND = 'polyforge-subagent-result';
-export const RESULT_WAIT_DEFAULT_SECONDS = 600;
-export const RESULT_WAIT_MAX_SECONDS = 3600;
 /** The excerpt of a running agent's latest reply. */
 const PROGRESS_TEXT_MAX_BYTES = 4 * 1024;
 
 export interface ResultParams {
   agentId: string;
-  wait: boolean;
-  timeoutMs: number;
 }
 
 export function parseResultParams(params: Record<string, unknown>): ResultParams {
@@ -33,13 +26,7 @@ export function parseResultParams(params: Record<string, unknown>): ResultParams
   if (typeof agentId !== 'string' || !isPathSegment(agentId)) {
     throw new Error(`${RESULT_TOOL_NAME}: agent_id must be the id an Agent call returned`);
   }
-  const wait = params.wait;
-  if (wait !== undefined && typeof wait !== 'boolean') throw new Error(`${RESULT_TOOL_NAME}: wait must be a boolean`);
-  const timeout = params.timeout_seconds;
-  if (timeout !== undefined && (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout < 1 || timeout > RESULT_WAIT_MAX_SECONDS)) {
-    throw new Error(`${RESULT_TOOL_NAME}: timeout_seconds must be a whole number from 1 to ${RESULT_WAIT_MAX_SECONDS}`);
-  }
-  return { agentId, wait: wait === true, timeoutMs: (timeout ?? RESULT_WAIT_DEFAULT_SECONDS) * 1000 };
+  return { agentId };
 }
 
 /** What is known of one agent, from this process (`live`) or from its record and session file. */
@@ -70,7 +57,7 @@ function seconds(ms: number): string {
 
 /** The tool result: text for the model, small details for the host. */
 export function resultOutput(snapshot: ResultSnapshot, input: {
-  now: number; maxResultBytes: number; summary?: TranscriptSummary; waited?: { timedOut: boolean; ms: number };
+  now: number; maxResultBytes: number; summary?: TranscriptSummary;
 }): ToolResult {
   const { agentId, status } = snapshot;
   const running = status === 'running';
@@ -93,9 +80,7 @@ export function resultOutput(snapshot: ResultSnapshot, input: {
     lines.push(`transcript: ${snapshot.sessionFile}${counts}`);
   }
   if (snapshot.elsewhere) lines.push('It runs in another Pi process on this session: only its record is visible here.');
-  if (input.waited?.timedOut) {
-    lines.push(`Still running after waiting ${seconds(input.waited.ms)}; call ${RESULT_TOOL_NAME} again (with wait) to keep waiting. The session is also notified when it ends.`);
-  }
+  if (running && snapshot.live && snapshot.background) lines.push('This session is notified with its result when it ends; do not wait or poll for it.');
   if (status === 'interrupted') lines.push('', 'It was interrupted: the Pi process that ran it exited. Agent{resume} continues it.');
   if ((status === 'failed' || status === 'stopped') && snapshot.error) lines.push('', `Error: ${snapshot.error}`);
   const text = snapshot.lastText || (!running ? summary?.lastText ?? '' : '');

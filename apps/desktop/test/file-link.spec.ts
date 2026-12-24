@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/files.ts, packages/ui/src/kit/FileLinks.tsx, packages/ui/src/kit/preview-link.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/files/file-explorer.css, packages/ui/src/kit/file-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/open-in-files.ts, packages/files/src/files.ts
+// carries: apps/station/src/faces/files.ts, packages/ui/src/kit/FileLinks.tsx, packages/ui/src/kit/preview-link.ts, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/files/file-explorer.css, packages/ui/src/kit/file-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/open-in-files.ts, packages/files/src/files.ts, packages/ui/src/session/WebTab.tsx, packages/ui/src/kit/web-tab-context.ts
 // A reply's file paths open in the files panel: inline code that reads as a path and a Markdown link to a
 // local file are links named 「在文件浏览器中打开 X」; a click finds the file (the session directory, else the host's search
 // by suffix) and opens it there at its line; several matches are offered, a miss and a path outside the workspace are
@@ -7,13 +7,14 @@
 // file routes over real files (packages/files/src/files.ts); screenshots go to PF_FILELINK_SHOTS when it is set.
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { readSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '@polyforge/files';
-import { download as transfer } from '../../station/src/faces/files.ts';
+import { createWww, download as transfer, serveFrame } from '../../station/src/faces/files.ts';
 import { pageFailure } from '../../station/src/faces/http.ts';
 import { HttpError } from '../../station/src/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -307,8 +308,72 @@ async function wwwCase(page: Page, phone: boolean) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(phone ? 390 : 1280);
 }
 
-test('a path in the workspace\'s www/ opens its /files/ page, relative or absolute; other paths still open in the files panel', async ({ page }) => {
+test('on a host without a preview origin a path in the workspace\'s www/ opens its /files/ page, relative or absolute; other paths still open in the files panel', async ({ page }) => {
   await wwwCase(page, false);
+});
+
+test.describe('on a host with a preview origin', () => {
+  const slow = { timeout: 20_000 };
+  let previewServer: Server;
+  let preview: string;
+  test.beforeAll(async () => {
+    // As the station's preview origin: the 网页 tab's frame page and the workspaces' www/.
+    const www = createWww({ workspaces: () => places().filter(place => place.name !== 'alpha') });
+    previewServer = createServer((req, res) => {
+      const url = new URL(req.url ?? '/', preview);
+      if (url.pathname.startsWith('/files/')) void www.serve(req, res, url, new URL(origin));
+      else if (url.pathname.startsWith('/frame/')) serveFrame(req, res, url, new URL(origin));
+      else res.writeHead(404).end();
+    });
+    previewServer.listen(0, '127.0.0.1');
+    await once(previewServer, 'listening');
+    const address = previewServer.address();
+    if (!address || typeof address === 'string') throw new Error('Missing preview server port');
+    preview = `http://127.0.0.1:${address.port}`;
+  });
+  test.afterAll(async () => { await new Promise(resolve => previewServer?.close(resolve)); });
+
+  test('a path in a workspace\'s www/ opens in a 网页 tab, ⌘/Ctrl- or Shift-clicked in a page of its own, as a PDF does', async ({ page }) => {
+    for (const [path, text] of [['www/report/index.html', '<!doctype html><title>测试报告</title><h1>测试报告</h1>'], ['www/plan.pdf', '%PDF-1.4'],
+      ['../gmi-ws/www/other.html', '<!doctype html><title>别处的页</title><h1>别处的页</h1>']]) {
+      mkdirSync(dirname(join(work, path)), { recursive: true });
+      writeFileSync(join(work, path), text);
+    }
+    expect((await page.request.post(`${origin}/__fixture/reset`, { data: { previewPorts: [], previewOrigin: preview } })).ok()).toBe(true);
+    const elsewhere = join(root, 'gmi-ws/www/other.html');
+    await openReply(page, { text: `报告 \`www/report/index.html\`，也就是 \`/fixture/work/www/report/index.html\`；网页地址 /files/work/report/ 。计划 \`www/plan.pdf\`，别处 \`${elsewhere}\`。`,
+      first: 'www/report/index.html' });
+    // The page knows the preview origin: 网页 tabs open.
+    await expect(thread(page).getByRole('link', { name: '/files/work/report/', exact: true })).toHaveAttribute('href', `${preview}/files/work/report/`, slow);
+    const popups: string[] = [];
+    page.context().on('page', opened => popups.push(opened.url()));
+    const webTabs = page.locator('.pane-tab[data-kind="web"]').getByRole('tab');
+    const shown = (base: string) => page.frameLocator(`.web-tab[data-base="${base}"] iframe`).frameLocator('iframe').getByRole('heading');
+    const back = () => page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
+    for (const name of ['www/report/index.html', '/fixture/work/www/report/index.html']) {
+      await fileLink(page, name).click();
+      await expect(shown('/files/work/report')).toHaveText('测试报告', slow);
+      await expect(webTabs).toHaveText(['测试报告'], slow);
+      await expect(page.locator('.web-tab:not([hidden])').getByLabel('网页地址')).toHaveValue('/files/work/report/index.html', slow);
+      await back();
+      await expect(fileLink(page, name)).toBeVisible(slow);
+    }
+    // Another registered workspace's, found by the host.
+    await fileLink(page, elsewhere).click();
+    await expect(shown('/files/gmi-ws/other.html')).toHaveText('别处的页', slow);
+    await expect(webTabs).toHaveText(['测试报告', '别处的页'], slow);
+    await back();
+    expect(popups).toEqual([]);
+    for (const [name, path, modifiers] of [['www/report/index.html', '/files/work/report/index.html', ['ControlOrMeta']],
+      ['www/report/index.html', '/files/work/report/index.html', ['Shift']], ['www/plan.pdf', '/files/work/plan.pdf', []]] as const) {
+      const [popup] = await Promise.all([page.context().waitForEvent('page'), fileLink(page, name).click({ modifiers: [...modifiers] })]);
+      await expect.poll(() => new URL(popup.url()).pathname, slow).toBe(path);
+      await popup.close();
+    }
+    await expect(webTabs).toHaveCount(2);
+    await expect(explorer(page)).toBeHidden();
+    await expect(page.locator('.session-notices')).toBeEmpty();
+  });
 });
 
 test.describe('phone app 390', () => {

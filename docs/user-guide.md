@@ -134,7 +134,7 @@ The order the system actually runs:
    reason means the start failed: fix the cause and press 「重试」. A ticket
    you submitted (or any ready one, with 「就绪就开跑」 on) that has not started
    after 30 minutes also leaves one reminder in your local messages, until it
-   starts or stops waiting.
+   starts or stops waiting; one that waits for a predecessor leaves none.
 3. **Answer.** The 「运行态」 panel shows the running tickets as cards and, under
    them, the ticket butler's conversation of the one you choose; it opens on the
    first ticket that waits for you. Pick an option of the question there, or type

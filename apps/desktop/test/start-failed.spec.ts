@@ -38,6 +38,33 @@ test('没跑起来的票：工单页写原因，「重试」提交一次，排�
   expect(await writes(page)).toEqual([{ prep: { wi: 'wi_fail', profile: 'default', workspace: '/fixture/work', action: 'submit' } }]);
 });
 
+test('就绪的票：被挡着或项目自动开跑时，工单页只写原因没有「开跑」；没被挡的才有', async ({ page }) => {
+  const { detail, set } = await openFailed(page, { displayStatus: 'ready', displayReason: '等 polyforge#599 完成' });
+  const held = detail.getByRole('group', { name: '还不能开跑' });
+  await expect(held).toHaveText('已经就绪，现在还不能开跑等 polyforge#599 完成');
+  await expect(held.getByRole('button')).toHaveCount(0);
+  await shot(page, 'desktop-ready-held');
+  set({ displayStatus: 'queued', displayReason: '轮到时自动开跑' });
+  await broadcast(page);
+  const line = detail.getByRole('group', { name: '排队中' });
+  await expect(line).toHaveText('轮到时自动开跑');
+  await expect(detail.getByRole('button', { name: '开跑', exact: true })).toHaveCount(0);
+  set({ displayStatus: 'ready', displayReason: '正在读就绪队列' });
+  await broadcast(page);
+  await expect(held).toHaveText('已经就绪，现在还不能开跑正在读就绪队列');
+  // The queue is read: the host tells the page, which reads the ticket again.
+  set({ displayStatus: 'ready', displayReason: undefined });
+  await broadcast(page);
+  const free = detail.getByRole('group', { name: '还没开跑' });
+  await expect(free).toContainText('已经就绪，还没开跑');
+  // Refused because it is held after all: the page says why, and offers what cannot work no more.
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'after_ready', error: '只能在 mac 上跑' } }), { times: 1 });
+  set({ displayStatus: 'ready', displayReason: '这张票只能在执行人的主力主机上跑' });
+  await free.getByRole('button', { name: '开跑', exact: true }).click();
+  await expect(held).toHaveText('已经就绪，现在还不能开跑这张票只能在执行人的主力主机上跑');
+  await expect(page.getByText('polyforge#610 没有开跑：只能在 mac 上跑')).toBeVisible();
+});
+
 test('重试又被拒：换成新的原因，同一句只写一遍，不叫人点「开跑」', async ({ page }) => {
   const { box } = await openFailed(page);
   const next = '这台主机现在不接新票';
@@ -95,6 +122,15 @@ test('开跑失败后又等你确认的票：照常显示说明和「确认并�
 
 test.describe('手机', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('就绪而被挡着的票：原因看得全，没有「开跑」', async ({ page }) => {
+    const { detail } = await openFailed(page, { displayStatus: 'ready', displayReason: `等 ${Array.from({ length: 12 }, (_, n) => `polyforge#${600 + n}`).join('、')} 完成` });
+    const held = detail.getByRole('group', { name: '还不能开跑' });
+    await expect(held).toContainText('polyforge#611 完成');
+    await expect(detail.getByRole('button', { name: '开跑', exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    await held.scrollIntoViewIfNeeded();
+    await shot(page, 'phone-ready-held');
+  });
   test('原因看得全，「重试」高 44', async ({ page }) => {
     const { box } = await openFailed(page);
     await expect(box.getByText(reason, { exact: true })).toBeVisible();

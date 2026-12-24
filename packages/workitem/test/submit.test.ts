@@ -176,11 +176,17 @@ test('an approval AIHub refuses names who may give it: the reporter may not', as
 test("a claim's refusal keeps the page's words through the restated error; an unknown one has none", async () => {
   const held = world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, 'component a is taken by alpha#3 (running)', new GoRawJSON('{"reason":"CLAIM_HELD"}')) });
   await assert.rejects(held.submit(), /^PfError: CORE-409: alpha#1 was not submitted — aihub refused the claim; nothing stays queued: component a is taken by alpha#3 \(running\)$/);
-  assert.equal(await onPage(held.submit()), '还轮不到这张票，等占着的票放开后才能开跑（component a is taken by alpha#3 (running)）');
+  assert.equal(await onPage(held.submit()), '等 alpha#3 做完：都改 a');
   const claimed = async (reason: string, detail: string) =>
     onPage(world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, detail, new GoRawJSON(JSON.stringify({ reason }))) }).submit());
   assert.equal(await claimed('CLAIM_HELD', 'waits for the primary host mac of its executor Ann (usr_a)'),
     '这张票只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）');
+  for (const [detail, words] of [
+    ['component polyforge:client-renderer is taken by polyforge#653 (running)', '等 polyforge#653 做完：都改 client-renderer'],
+    ['foundational polyforge#643 goes first on component polyforge:execution', '等 polyforge#643 做完：它是底层改动，先跑'],
+    ['project polyforge runs 3 work items, its max_running', '项目同时最多跑 3 张，等空位'],
+    ['a hold no host knows yet', 'a hold no host knows yet'],
+  ]) assert.equal(await claimed('CLAIM_HELD', detail), words);
   assert.equal(await claimed('ALREADY_HELD', 'the work item is already held by session s'), '这张票已经在跑，不用再开');
   const unknown = world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, 'not claimable') });
   assert.equal(await onPage(unknown.submit()), undefined);

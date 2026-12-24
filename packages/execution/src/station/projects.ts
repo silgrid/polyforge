@@ -453,11 +453,13 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         failure = error;
       }
       if (closed) break;
-      const old = rows.get(project);
+      const old = rows.get(project), told = unread.get(project)?.reason;
       if (failure?.code === 'DAEMON-414') {
         unread.set(project, { pair: { profile: hub, project, workspace: cwd }, reason: failure.detail,
           ...(failure instanceof InvalidSettings && { problems: failure.problems }) });
       } else unread.delete(project);
+      // A program tells its own reads; what only this line-up decides is told here.
+      if (unread.get(project)?.reason !== told || (old && !config && !unread.has(project))) bus.publish(topics.wi(hub, project), 'queue.changed', {});
       if (failure) {
         if (failure.code === 'DAEMON-414') {
           log(`${hub}/${project}: ${errorText(failure)}`);

@@ -122,7 +122,7 @@ test('使用偏好 draws 入门\'s steps left in place: the last closes 设置 a
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('a hide rule typed is kept while the focus is elsewhere; one the host does not take away says why', async ({ page }) => {
+test('a hide rule typed is kept while the focus is elsewhere; one the host does not take away stays listed and says why', async ({ page }) => {
   await signIn(page);
   await open(page);
   await go(page, '使用偏好');
@@ -136,10 +136,29 @@ test('a hide rule typed is kept while the focus is elsewhere; one the host does 
   await rules.getByRole('button', { name: '添加', exact: true }).click();
   const remove = rules.getByRole('button', { name: '删除规则 内部', exact: true });
   await expect(remove).toBeVisible();
-  await page.route('**/api/client-state', route => route.request().method() === 'GET' ? route.fallback()
-    : route.fulfill({ status: 500, json: { error: '磁盘满了。' } }));
+  // The host answers once told to: the rule is listed all the while it has not.
+  let answer = () => {};
+  const asked = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/client-state', async route => {
+    if (route.request().method() === 'GET') return route.fallback();
+    await asked;
+    await route.fulfill({ status: 500, json: { error: '磁盘满了。' } });
+  });
+  const sent = page.waitForRequest(request => request.method() === 'PATCH' && request.url().endsWith('/api/client-state'));
   await remove.click();
-  await expect(rules.getByRole('alert')).toHaveText('未能保存到主机（HTTP 500），下次改动时会再试。');
+  await sent;
+  await expect(remove).toBeVisible();
+  answer();
+  await expect(rules.getByRole('alert')).toHaveText('没有保存：主机答复 HTTP 500，请再试一次。');
+  await expect(remove).toBeVisible();
+  await page.unroute('**/api/client-state');
+  // Another change does not take the rule away behind the page's back.
+  await rules.getByRole('switch', { name: '显示已隐藏的会话' }).check();
+  await expect.poll(() => saved(page)).toMatchObject({ sessionHideRules: ['内部'], showFilteredSessions: true });
+  await remove.click();
+  await expect(remove).toHaveCount(0);
+  await expect(rules.getByRole('alert')).toHaveCount(0);
+  await expect.poll(async () => (await saved(page)).sessionHideRules).toEqual([]);
 });
 
 test('终端 is one card, its 字号 a number that saves on the host, and a preview that follows it', async ({ page }) => {

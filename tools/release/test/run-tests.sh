@@ -1130,7 +1130,6 @@ no 'dev-release.sh site：--version 与线上 index 不同 → 拒绝' env MIRRO
 ok 'dev-release.sh site：拒绝原因是版本（镜像目录可读）' bash -c 'out=$(env MIRROR="$1" bash "$2" site --channel rc --version 0.3.0-dev.27 --dry-run 2>&1); [[ $out == *"只能是线上 index 的版本 0.3.0-dev.26"* ]]' _ "$T/li" "$KIT/dev-release.sh"
 no 'dev-release.sh site：没有 --channel → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --dry-run
 no 'dev-release.sh site：拒绝 dev 频道' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --channel dev --dry-run
-ok '产品版本规则：生成产物与规则源逐字节一致' node "$KIT/gen-release-order.mjs" --check
 ok '产品版本规则：JS 副本和 Python 段的漂移均会被拒，检查不改文件' bash -c '
   set -e
   repo=$1; copy=$2
@@ -1414,23 +1413,10 @@ ok 'knob-audit apk：未导出组件读的裸 extra 报「在包里，只经未�
 ok 'knob-audit apk：清单里没有的组件仍报「不在包里」' bash -c '[[ $1 == *"PASS apk: GoneActivity（debug）不在包里"* ]]' _ "$KAO"
 
 # ---------------------------------------------------------------- RELFLOW, RELFLOW2: environment outside the kit
-# The kit lives in the monorepo: no private key path, VM host or account, mirror, origin or local path of this
-# machine; they come from the release config (lib/config.sh). plan-repo §9 P2, every file (docs too, which use
-# placeholders): no root-home, workspace or ssh key path. Synthetic values exercise the fixed-string check below.
-p2_hits() {   # p2_hits KIT VALUE...: the P2 grep over KIT, the release config's values as fixed strings
-  local kit=$1 v
-  shift
-  : > "$T/p2-values"
-  for v; do v=${v%%/*}; v=${v%%:*}; [[ -z $v ]] || printf '%s\n' "$v" >> "$T/p2-values"; done
-  (cd "$kit" && grep -rnIE '/roo[t]/|osp-w[s]|\.ss[h]/' --exclude-dir=state --exclude-dir=__pycache__ .
-   [[ ! -s $T/p2-values ]] || grep -rnIF -f "$T/p2-values" --exclude-dir=state --exclude-dir=__pycache__ .)
-}
-p2_clean() { local hits; hits=$(p2_hits "$@"); [[ -z $hits ]] || { printf '%s\n' "$hits"; return 1; }; }
-ok 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径' p2_clean "$KIT"
-# The VM helpers are installed byte for byte (the VM, the mirror and the rehearsal run the same file): their comments
-# name neither the publishing account nor the hosts, which the release config gives (lib/config.sh).
-ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名（中性占位）' bash -c '! grep -nE "pfpub|silgrid|polyforge\.[a-z]" "$@"' \
-  _ "$VM_KIT/files/pf-channel" "$VM_KIT/files/pf-channel-ssh"
+# The cases that only read the repository's files are repo-checks.sh's: a work item runs them before its merge.
+# shellcheck source=repo-checks.sh
+. "$HERE/repo-checks.sh"
+ok '只读仓库文件的几项（repo-checks.sh）' bash "$HERE/repo-checks.sh"
 
 # ---------------------------------------------------------------- B7: the VM's daily self-check
 # pf-vm-selfcheck against a temp channel root, in a network namespace of its own where a TLS server on 127.0.0.1:443
@@ -2022,9 +2008,10 @@ VMS_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/packag
 VMS_RC=$?
 ok 'verify-mac.py --static：缺一个标记、多一个已删的标记 → 失败，两处一次列出' bash -c '[[ $1 != 0 && $2 == *"检查更新…"* && $2 == *autoUpdater* ]]' _ "$VMS_RC" "$VMS_OUT"
 # PREVIEW: a host's /preview/<port>/ in a BrowserWindow of its own (main/index.ts openPreview, the build's text
-# here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/;
+# here): the host page's session, no preload, every navigation, redirect and new window kept to that origin's /preview/
+# and /files/, one window for each address the host page opens (previewWindows);
 # PORTS: where else it may go is previewExit's — the host's own page to its window (showHost), a new
-# window for another site to the system browser at most once a second. verify-mac lets that one window be a
+# window for another site, the host page's own too, to the system browser at most once a second (openInBrowser). verify-mac lets that one window be a
 # BrowserWindow, locked so, and no other; and a subframe of a host page goes only to the 网页 tab's pages on the host's
 # preview origin (another origin than the page, whose window holds the app's bridges).
 VMP=$T/vmp
@@ -2059,23 +2046,28 @@ function previewExit(origin, address, how) {
   if (allowsAppNavigation(origin, address)) return "host";
   return how === "window" && isExternalWebPage(origin, address) ? "browser" : "refuse";
 }
+function oncePerSecond(open, now = Date.now) {
+  let last = -Infinity;
+  return (address) => {
+    if (now() - last < 1e3) return;
+    last = now();
+    open(address);
+  };
+}
+const openInBrowser = oncePerSecond((url) => void electron.shell.openExternal(url));
 function openPreview(origin, profile, url, showHost) {
   const window = new electron.BrowserWindow({
     width: 1200,
     height: 800,
-    title: "端口",
+    title: "网页",
     autoHideMenuBar: true,
     webPreferences: { ...isolatedPreferences, session: profile }
   });
   const contents = window.webContents;
-  let handedOut = 0;
   const leave = (next, how) => {
     const where = previewExit(origin, next, how);
     if (where === "host") showHost();
-    if (where === "browser" && Date.now() - handedOut >= 1e3) {
-      handedOut = Date.now();
-      void electron.shell.openExternal(next);
-    }
+    if (where === "browser") openInBrowser(next);
     return where;
   };
   contents.setWindowOpenHandler(({ url: next }) => {
@@ -2090,8 +2082,11 @@ function openPreview(origin, profile, url, showHost) {
   });
   contents.on("will-attach-webview", (event) => event.preventDefault());
   void window.loadURL(url);
+  return window;
 }
-    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
+    if (isPreviewPage(origin, url)) previewWindows.open(origin, url, () => openPreview(origin, contents.session, url, showHost));
+    else if (isExternalWebPage(origin, url)) openInBrowser(url);
+    return { action: "deny" };
 JS
 ok 'verify-mac.py --static：预览窗口（openPreview：主机页的会话、无 preload、只留在同源 /preview/）是唯一另一个 BrowserWindow → 0' \
   python3 -I "$LIB/smoke/verify-mac.py" --static "$VMP/out" "$VMS/package.json"
@@ -2102,7 +2097,7 @@ vmp_variant() {   # vmp_variant NAME SED: a copy of VMP's build with one edit; v
 no 'verify-mac.py --static：预览窗口带 preload → 失败' vmp_variant preload 's|webPreferences: { ...isolatedPreferences, session: profile }|webPreferences: { ...isolatedPreferences, session: profile, preload: "/x.js" }|'
 no 'verify-mac.py --static：预览窗口的导航不再限于同源 /preview/ → 失败' vmp_variant navigate 's|    if (leave(event.url, "navigate") !== "preview") event.preventDefault();|    leave(event.url, "navigate");|'
 no 'verify-mac.py --static：页面自己跳到别的网站也交给系统浏览器 → 失败' vmp_variant navigate-out 's|  return how === "window" \&\& isExternalWebPage(origin, address)|  return isExternalWebPage(origin, address)|'
-no 'verify-mac.py --static：交给系统浏览器不再限速 → 失败' vmp_variant unthrottled 's| \&\& Date.now() - handedOut >= 1e3||'
+no 'verify-mac.py --static：交给系统浏览器不再限速 → 失败' vmp_variant unthrottled '/if (now() - last < 1e3) return;/d'
 no 'verify-mac.py --static：isExternalWebPage 放行带账号密码的地址 → 失败' vmp_variant credentials 's/url.username || url.password || url.protocol/url.protocol/'
 no 'verify-mac.py --static：主机页的子框架任意导航（开发页挨着应用桥）→ 失败' vmp_variant subframe 's#: isWebTabFrame(origin, event.url))) event.preventDefault();#: true)) event.preventDefault();#'
 no 'verify-mac.py --static：主机页的子框架可以重定向到任意地址 → 失败' vmp_variant subframe-redirect 's#    if (event.isMainFrame ? allowsAppNavigation(origin, event.url) : isWebTabFrame(origin, event.url)) return;#    if (!event.isMainFrame || allowsAppNavigation(origin, event.url)) return;#'
@@ -2111,7 +2106,8 @@ no 'verify-mac.py --static：onHostName 不再比主机名 → 失败' vmp_varia
 no 'verify-mac.py --static：预览窗口放行任意新窗口 → 失败' vmp_variant open 's|    return { action: "deny" };|    return { action: "allow" };|'
 no 'verify-mac.py --static：isPreviewPage 不再限于主机名 → 失败' vmp_variant origin 's/return !!url \&\& onHostName(origin, url) \&\& (previewPath(url) || filesPath(url));/return !!url \&\& (previewPath(url) || filesPath(url));/'
 no 'verify-mac.py --static：/files/ 页面不再限于 /files/<工作空间>/ → 失败' vmp_variant files 's|^const filesPath = (url) => /^\\/files\\/\[^/\]+\\//.test(url.pathname)|const filesPath = (url) => /^\\//.test(url.pathname)|'
-no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);|    openPreview(origin, contents.session, url, showHost);|'
+no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) previewWindows|    previewWindows|'
+no 'verify-mac.py --static：主机页把任何地址都交给系统浏览器 → 失败' vmp_variant host-out 's|    else if (isExternalWebPage(origin, url)) openInBrowser(url);|    else openInBrowser(url);|'
 no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
@@ -2383,18 +2379,7 @@ eq 'verify_hits：tools/netns-run.sh 是经它跑的 browser、e2e 与 station �
   'test-browser test-e2e-workstation bundle-test segfetch-test site-test' vh tools/netns-run.sh
 eq 'verify_hits：playwright.config.ts 也是 test-unit 的输入（playwright-slots.test.ts 读它的 SLOT_PORTS）' yes has \
   "$(vh apps/desktop/playwright.config.ts)" test-unit
-# The guard: every existing path a check's tests name by a relative path (followed through the apps/ modules they reach)
-# is one of its inputs (test/inputs-reach.mjs; it reads the globs verify_inputs prints).
-for n in "${VERIFY_ITEMS[@]}"; do verify_inputs "$n" | sed "s|^|$n\t|"; done > "$T/inputs.tsv"
-# tools/test-station.sh (npm run test:station: the gates' G8, CI) runs the station-side checks by the same commands
-ts_cmds() {   # ts_cmds: "name<TAB>wrapper<TAB>command" of each of test-station.sh's suites: what precedes its bash -c
-  # ("${netns[@]}" or nothing: whether it runs without a network) and the bash -c '…' argument
-  sed -n "s/^ *suite \([a-z-]*\) \(.*\)bash -c '\(.*\)'\$/\1\t\2\t\3/p" "$REPO/tools/test-station.sh"
-}
-vi_cmds() {   # vi_cmds: the same for verify-items.sh's three station checks (name without -test)
-  sed -n "s/^ *sub \(bundle\|segfetch\|site\)-test \"\$apps\" \(.*\)bash -c '\(.*\)' ;;\$/\1\t\2\t\3/p" "$LIB/verify-items.sh"
-}
-ok 'test-station.sh：三段的命令（含是否经 netns）与 verify-items.sh 的 station 三项逐字相同' bash -c '[[ $(wc -l <<< "$1") == 3 && "$1" == "$2" ]]' _ "$(ts_cmds)" "$(vi_cmds)"
+verify_inputs_table > "$T/inputs.tsv"
 ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
   out=$(timeout 20 bash "$1" bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
 # test-station.sh's two lanes on a fake tree (TS): the script, a netns-run.sh that only runs its command, the scripts the
@@ -2476,7 +2461,6 @@ ok 'test-station.sh：两路时整组被 SIGKILL → 各路的进程都不剩，
   [[ $rc == 137 && -z $left && -n $dir ]] && grep -qx "output of segfetch" "$dir/segfetch.log" ||
     { echo "rc=$rc left=$left dir=$dir"; echo "$out"; exit 1; }
   rm -rf "$dir"' _ "$TS/run.sh" "$TS/station.log"
-ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
 ok 'inputs-reach.mjs：拿掉 site-test 的两个 VM 文件输入会逐一报出漏项' bash -c '
   grep -vE "^site-test[[:space:]]tools/release/vm/(lib/stage.mjs|files/Caddyfile.tmpl)\$" "$2" > "$3"
   (( $(wc -l < "$2") - $(wc -l < "$3") == 2 )) || exit 3
@@ -2552,23 +2536,6 @@ eq 'verify_plan：判法什么都没输出 → 10 项全跑（不是都复用）
 sed 's/^\(item\tG8\.test-desktop\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
 cp "$T/rec-fail.txt" "$REC"
 eq 'verify_plan：那次失败的项（test-desktop=1）重跑，其余复用' 'test-desktop:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_GO")"
-# The repository's release_check= lines (a work item's light verification runs one when its paths change): each names one
-# of verify's checks run by lib/run-check.sh, every path it lists is an input of that check (what L1 ran for a path is what
-# the release reuses or reruns for it), or it is the kit's own self-test.
-rc_drift() {   # rc_drift CONF: the release_check lines of CONF that drift from verify's checks (nothing: none)
-  bash -c '. "$1"; . "$2"
-    while IFS="|" read -r name globs cmd; do
-      name=${name#release_check=}
-      if [[ $name == release-selftest ]]; then [[ $cmd == "bash tools/release/test/run-tests.sh" ]] || echo "$name: $cmd"; continue; fi
-      [[ " ${VERIFY_ITEMS[*]} " == *" $name "* ]] || { echo "$name: not a check of verify"; continue; }
-      [[ $cmd == "bash tools/release/lib/run-check.sh $name" ]] || echo "$name: $cmd"
-      IFS=, read -r -a gs <<< "$globs"
-      for g in "${gs[@]}"; do [[ " $(verify_hits "${g//\*/x}") " == *" $name "* ]] || echo "$name: $g is not one of its inputs"; done
-    done < <(grep "^release_check=" "$3")' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"
-}
-eq 'release_check：仓库的每一条都对得上 verify 的一项（名字、命令、路径都是它的输入）或发布工具自测' '' rc_drift "$REPO/.polyforge/verify-scope.conf"
-eq 'release_check：仓库声明了桌面冒烟、发布工具自测' 'test-desktop release-selftest' \
-  bash -c 'sed -n "s/^release_check=\([^|]*\)|.*/\1/p" "$1" | tr "\n" " " | sed "s/ $//"' _ "$REPO/.polyforge/verify-scope.conf"
 printf 'release_check=test-desktop|apps/site/src/*|bash tools/release/lib/run-check.sh test-desktop\nrelease_check=nope|a/*|bash tools/release/lib/run-check.sh nope\n' > "$T/rc-drift.conf"
 ok 'release_check：路径不是那一项的输入、名字不是 verify 的项 → 都报出来' bash -c '
   [[ $1 == *"test-desktop: apps/site/src/* is not one of its inputs"* && $1 == *"nope: not a check of verify"* ]]' _ "$(rc_drift "$T/rc-drift.conf")"
@@ -2651,7 +2618,7 @@ gr_record() {   # gr_record COMMIT RC: a release run's record of COMMIT, every g
     while read -r g; do printf 'item\t%s.x\t%s\t/l\trun\n' "$g" "$2"; done < "$GR/groups"; } > "$GR/records/$1.txt"
 }
 gr_sign() { rm -f "$GR/records/$1.result"; node "$REPO/tools/gate/result.mjs" sign "$GR/records/$1.txt" "$GR/records/$1.result" < "$GR/key.pem"; }
-grc() { RELEASE_GATE_RECORDS=$GR/records bash -c '. "$1"; GATE_RECORDS=$RELEASE_GATE_RECORDS gate_result_check "$2" "$3"' _ "$LIB/common.sh" "$@"; }
+grc() { RELEASE_GATE_RECORDS=$GR/records bash -c '. "$1"; GATE_RECORDS=$RELEASE_GATE_RECORDS gate_result_check "$2" "$3" "${4:-}"' _ "$LIB/common.sh" "$@"; }
 no 'gate_result_check：没有签名结果 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
 ok 'gate_result_check：没有结果时说出要跑 tools/gate/gate.sh --release' bash -c '[[ $1 == *"tools/gate/gate.sh --release"* ]]' _ "$(grc "$FR_C2" "$GR/pub.pem" 2>&1)"
 gr_record "$FR_C2" 0 && gr_sign "$FR_C2"
@@ -2664,6 +2631,15 @@ cp "$GR/records/$FR_C2.txt" "$GR/c1.txt" && sed -i "s/^commit\t.*/commit\t$FR_C1
 no 'gate_result_check：别的提交的结果放在本提交名下 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
 gr_record "$FR_C2" 1 && gr_sign "$FR_C2"
 no 'gate_result_check：签名对，但有失败项 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
+# a flaky item (red, then green in every rerun) is let through for a dev version and for nothing else
+gr_record "$FR_C2" 0 && sed -i 's/^\(item\tG8\.x\t.*\)run$/\1flaky/' "$GR/records/$FR_C2.txt" && gr_sign "$FR_C2"
+ok 'gate_result_check：dev 版，有偶发项 → 通过' grc "$FR_C2" "$GR/pub.pem" 0.3.0-dev.20261224.4
+for v in 0.3.0-rc.6 0.3.0 ''; do no "gate_result_check：版本「$v」，有偶发项 → 拒绝" grc "$FR_C2" "$GR/pub.pem" "$v"; done
+sed -i 's/^release\tyes$/release\tno/' "$GR/records/$FR_C2.txt" && gr_sign "$FR_C2"
+no 'gate_result_check：dev 版，不是 --release 跑的 → 拒绝' grc "$FR_C2" "$GR/pub.pem" 0.3.0-dev.20261224.4
+gr_record "$FR_C2" 1 && gr_sign "$FR_C2"
+no 'gate_result_check：dev 版，有失败项 → 拒绝' grc "$FR_C2" "$GR/pub.pem" 0.3.0-dev.20261224.4
+ok 'preflight：核对门禁结果时带上要发的版本号' grep -qF 'gate_result_check "$(release_head)" "$GATE_PUBKEY" "$VERSION"' "$LIB/steps/preflight.sh"
 ok 'preflight：发布（非演练）要求本地门禁的签名结果，钉住的公钥是发版签名公钥' bash -c '
   grep -q "verdict .提交有本地门禁的有效签名结果" "$1" && grep -q "pinned_gate_key" "$1"' _ "$LIB/steps/preflight.sh"
 eq '只发主页（stage --site-only）：实跑与 dry-run 都核对本地门禁的签名结果' 2 grep -cF 'gate_result_check "$(release_head)" "$GATE_PUBKEY"' "$LIB/steps/stage.sh"

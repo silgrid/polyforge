@@ -19,7 +19,7 @@ const bundle = (code: string) => components() + transformSync(`const { React, cr
   const { useMemo, useState } = React;
   const root = createRoot(document.querySelector('main')!);
   ${code}`, { loader: 'tsx', format: 'iife' }).code;
-const openNext = (root: Locator) => root.locator('summary', { hasText: '下次模型' }).first().click();
+const openNext = (root: Locator) => root.getByRole('button', { name: /^下一轮/ }).click();
 
 const saves = (page: Page) => page.evaluate(() => (window as unknown as {
   saves: { step: string; change: { action: string; models?: { harness: string; model: string; effort?: string }[] } }[];
@@ -72,27 +72,32 @@ test('单步设置：找不到步骤、preparation、不能改模型与目录提
     </>);
   `) });
   await expect(page.locator('#missing')).toContainText('没有这一步的设置');
-  await expect(page.locator('#missing').locator('details')).toHaveCount(0);
+  await expect(page.locator('#missing').getByRole('button')).toHaveCount(0);
   await expect(page.locator('#readloading')).toContainText('正在读取步骤设置…');
-  await expect(page.locator('#readloading').locator('details')).toHaveCount(0);
+  await expect(page.locator('#readloading').getByRole('button')).toHaveCount(0);
   await expect(page.locator('#readerror').getByRole('alert')).toContainText('无法读取步骤设置：读不到设置');
-  await expect(page.locator('#readerror').locator('details')).toHaveCount(0);
+  await expect(page.locator('#readerror').getByRole('button')).toHaveCount(0);
+  // One button and, in its panel, no control that works: the reason is written there.
   const prep = page.locator('#prep');
   await expect(prep).toContainText('Opus 5.5');
   await openNext(prep);
-  const prepSkip = prep.getByRole('checkbox', { name: '跳过 review' });
+  await expect(prep.getByRole('button')).toHaveCount(1);
+  await expect(prep.getByRole('switch', { name: '跳过 review' })).toBeDisabled();
+  await expect(prep.getByRole('dialog', { name: '下一轮怎么跑' })).toContainText('工单开始运行后才能调整');
   const build = page.locator('#build');
+  await page.keyboard.press('Escape');
+  await expect(prep.getByRole('dialog')).toHaveCount(0);
   await openNext(build);
   await expect(build).toContainText('build 已完成且不会再次派发');
-  await expect(prep.getByRole('button')).toHaveCount(0);
-  await expect(prepSkip).toBeDisabled();
-  await expect(prepSkip).toHaveAttribute('title', '工单开始运行后才能调整');
-  await expect(build.getByRole('button')).toHaveCount(0);
-  await expect(build.getByRole('checkbox', { name: '跳过 build' })).toBeDisabled();
-  await openNext(page.locator('#loading'));
+  await expect(build).toContainText('此步骤不可跳过');
+  await expect(build.getByRole('button')).toHaveCount(1);
+  await expect(build.getByRole('switch', { name: '跳过 build' })).toBeDisabled();
+  await page.keyboard.press('Escape');
   await openNext(page.locator('#error'));
-  await expect(page.locator('#loading')).toContainText('正在读取模型…');
   await expect(page.locator('#error')).toContainText('无法读取模型目录。');
+  await page.keyboard.press('Escape');
+  await openNext(page.locator('#loading'));
+  await expect(page.locator('#loading')).toContainText('正在读取模型…');
   await expect(page.locator('#loading').getByRole('button', { name: '重读' })).toBeVisible();
 });
 
@@ -142,8 +147,8 @@ test('切步再切回不残留草稿；aria-current 跟随运行中的步骤；�
   await openNext(settings);
   await expect(first().getByRole('button', { name: '选择 Harness' })).toHaveText('Claude Code');
   await expect(deletes()).toHaveCount(4);
-  await settings.getByRole('button', { name: '添加模型' }).click();
-  const add = settings.getByRole('group', { name: '添加模型', exact: true });
+  await settings.getByRole('button', { name: '添加备用模型' }).click();
+  const add = settings.getByRole('group', { name: '添加备用模型', exact: true });
   await add.getByRole('checkbox', { name: /^Model 5/ }).check();
   await page.keyboard.press('Enter');
   await expect.poll(async () => (await saves(page)).length).toBe(1);
@@ -159,9 +164,9 @@ test('切步再切回不残留草稿；aria-current 跟随运行中的步骤；�
 test('能跳过时开关提示会跳过，跳过后的步骤写原样', async ({ page }) => {
   await openOne(page);
   await openNext(page.getByRole('region', { name: '步骤设置' }));
-  const box = page.getByRole('checkbox', { name: '跳过 review' });
+  const box = page.getByRole('switch', { name: '跳过 review' });
   await expect(box).toBeEnabled();
-  await expect(box).toHaveAttribute('title', '跳过后，此步骤不再派发');
+  await expect(page.getByTitle('跳过后，此步骤不再派发')).toContainText('下一次轮到它时直接过');
 });
 
 test('重排候选保留各自档位，删除保留其余行档位', async ({ page }) => {
@@ -205,7 +210,8 @@ test('父组件重画保留已选的新 Harness 草稿', async ({ page }) => {
   await harness.click();
   await page.getByRole('option', { name: /^Pi/ }).click();
   await expect(harness).toHaveText('Pi');
-  await page.getByRole('button', { name: /^poll/ }).click();
+  // Not a press, which would close the panel.
+  await page.getByRole('button', { name: /^poll/ }).dispatchEvent('click');
   await page.waitForTimeout(200);
   await expect(harness).toHaveText('Pi');
 });
@@ -213,7 +219,7 @@ test('父组件重画保留已选的新 Harness 草稿', async ({ page }) => {
 test('保存被拒时添加面板保留，原因显示在行下', async ({ page }) => {
   await openOne(page, { saveError: '主机不让' });
   await openNext(page.getByRole('region', { name: '步骤设置' }));
-  await page.getByRole('button', { name: '添加模型' }).click();
+  await page.getByRole('button', { name: '添加备用模型' }).click();
   await page.getByRole('checkbox', { name: /^Fast/ }).check();
   await page.keyboard.press('Enter');
   await expect(page.getByText('主机不让')).toBeVisible();

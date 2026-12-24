@@ -1072,10 +1072,10 @@ func TestOldLayoutIsRefusedAtStartup(t *testing.T) {
 	served, output, code := h.boot(20 * time.Second)
 	if served {
 		h.stop()
-		t.Fatalf("the new runtime started on a pre-Cell data directory (no layout-version); it must refuse and name `pf migrate cell-layout`")
+		t.Fatalf("the new runtime started on a pre-Cell data directory (no layout-version); it must refuse and name the release that migrates it")
 	}
-	if code == 0 || !strings.Contains(output, "pf migrate cell-layout") {
-		t.Fatalf("the old-layout refusal must name `pf migrate cell-layout`; exit %d (log %q)", code, output)
+	if code == 0 || !strings.Contains(output, "pf migrate cell-layout") || !strings.Contains(output, "release v0.2.4") {
+		t.Fatalf("the old-layout refusal must name `pf migrate cell-layout` and the release that has it; exit %d (log %q)", code, output)
 	}
 	if w348Exists(filepath.Join(h.dataDir, "cells", "default")) {
 		t.Fatalf("the refused startup wrote Cell state under cells/default")

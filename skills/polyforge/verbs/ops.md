@@ -1,16 +1,18 @@
-# ops — environments and forced session recovery
+# ops — host status, exclusive commands, environments and forced session recovery
 
 ## Triggers
 
-- EN: list environments, set a variable, end a stuck holder's session
-- 中文：列环境、设置变量、强制接管卡住的会话
+- EN: what runs on this host, run the whole gate alone, list environments, set a variable, end a stuck holder's session
+- 中文：主机在跑什么、独占机器跑全套门禁、列环境、设置变量、强制接管卡住的会话
 
 ## Command
 
-For host activity use `pf watch --host`. Change host limits in Settings.
+For host activity use `pf watch --host` or `pf ops status`. Change host limits in Settings.
 Do not deploy or force-end a session without explicit authorization.
 
 ```
+pf ops status                                        # this host's jobs, and which test commands run or wait for their turn
+pf ops exclusive -- <command> [args]...              # run a whole gate alone: waits for the running test commands, later ones wait for it; exits as the command does
 pf ops end-session <wi> --reason <text>              # force-end a stuck holder's session
 pf ops envs [list] [--project <p>]                   # the environments the project's repositories declare; each variable and credential set or MISSING on this host
 pf ops envs show <env>                               # one environment: its commands, its values (set or missing, never shown), the last deploy here
@@ -18,6 +20,12 @@ pf ops envs set <env> NAME=VALUE                     # this host's value of a va
 pf ops envs credential set <env> NAME                # this host's value of a credential, from stdin only
 pf ops envs deploy <env> [--commit <c>] [--wi <wi>]  # deploy a personal environment on this host now; prints ok / failed / timeout and the redacted output tail; exit 1 unless ok
 ```
+
+A whole test gate a session runs by hand goes through `pf ops exclusive`:
+run beside the tickets' tests it fails or slows down for no fault of the
+change. It may wait minutes before the command starts, so run it in the
+background; `pf ops status` says whom it waits for. Do not use it for
+ordinary tests: every ticket's tests on the host stand still meanwhile.
 
 A credential's value is the owner's to type: never put one on a command
 line, in a file you write, or in the conversation — tell the owner to run

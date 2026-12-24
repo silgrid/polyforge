@@ -9,7 +9,9 @@ import type { ToolPrincipal, ToolOptions } from './index.ts';
 
 export type CommandInput = {
   phase: 'begin'; argv: string[]; label?: string; unit?: string; repo?: string;
-  cwd?: string; heavy?: boolean; expect?: 'pass' | 'fail';
+  cwd?: string; heavy?: boolean; exclusive?: boolean; expect?: 'pass' | 'fail';
+  /** How long the command may wait for its turn, in ms; then the answer carries `waiting` and nothing is held. */
+  wait?: number;
 } | { phase: 'end'; id: string; exit: number };
 
 type Pending = Omit<Evidence, 'ended' | 'sha256' | 'exit'>;
@@ -19,6 +21,7 @@ export function commands(options: ToolOptions) {
   function release(key: string) {
     pending.delete(key);
     guard.slots.release('heavy', key);
+    guard.slots.gate.release(key);
   }
   function cleanup(session: string) {
     for (const [key, row] of pending) if (row.session === session) release(key);
@@ -28,7 +31,7 @@ export function commands(options: ToolOptions) {
     const dir = capsuleDir(root, run.wi);
     const key = (id: string) => `${hub}/${run.wi}/${id}`;
     if (input.phase === 'begin') {
-      const { repo, label, unit, expect, argv, heavy } = input;
+      const { repo, label, unit, expect, argv, heavy, exclusive = false, wait } = input;
       if (!Array.isArray(argv) || !argv[0] || !argv.every(a => typeof a === 'string')) throw new Error('Command required');
       if (expect && !['pass', 'fail'].includes(expect)) throw new Error('Invalid expectation');
       const target = frozenLane(run.lane).repos.find(r => r.name === repo);
@@ -41,14 +44,28 @@ export function commands(options: ToolOptions) {
       closeSync(openSync(join(dir, log), 'wx'));
       const row = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run, {}), started: '' };
       pending.set(key(id), row);
+      // The host ends a long wait itself: a caller that hung up instead could miss a turn granted in that moment.
+      const late = new AbortController();
+      const timer = wait ? setTimeout(() => late.abort(), wait) : undefined;
+      const turn = signal ? AbortSignal.any([signal, late.signal]) : late.signal;
+      let waiting = exclusive ? '还在等正在跑的测试收尾' : '还在等全套门禁';
       try {
-        if (heavy) await guard.slots.acquire('heavy', key(id), signal);
+        await guard.slots.gate.acquire(key(id), { who: `${typeof run.lane.slug === 'string' ? run.lane.slug : run.wi} ${run.step}`,
+          command: argv.join(' ').slice(0, 200), exclusive, wi: run.wi }, turn);
+        waiting = '还在等重任务名额';
+        if (heavy) await guard.slots.acquire('heavy', key(id), turn);
+        clearTimeout(timer);
         if (!pending.has(key(id))) throw new Error('Step ended');
         row.heads = await heads(run, cwd);
         if (!pending.has(key(id))) throw new Error('Step ended');
+        signal?.throwIfAborted();
         row.started = new Date().toISOString();
         return { id, log, cwd, path: join(dir, log) };
-      } catch (error) { release(key(id)); throw error; }
+      } catch (error) {
+        release(key(id));
+        if (late.signal.aborted && error === late.signal.reason) return { id, waiting };
+        throw error;
+      } finally { clearTimeout(timer); }
     }
     const row = pending.get(key(input.id));
     if (!row || row.session !== run.session) throw new Error('Unknown command');

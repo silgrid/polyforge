@@ -5,7 +5,8 @@
 // open through the page's own host in a new tab (SafeSessionMarkdown.tsx): the path is relative, so the browser, the
 // phone and the Mac app each reach it through the address they reach the host by. Unlike file paths (file-link.ts),
 // plain text is scanned for these. A workspace's static page, /files/<workspace>/…, is such a link too: the host serves
-// it from that workspace's www/ on its preview origin (packages/files/src/www.ts) and has no 网页 tab for it.
+// it from that workspace's www/ on its preview origin (packages/files/src/www.ts). Both kinds open in a 网页 tab on a
+// desktop (previewTarget).
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
 /** Who started a listener (端口): a session by id, the host's terminal, a step by its work item. */
@@ -92,16 +93,84 @@ function visit(node: Parent): void {
 }
 
 /**
- * The port and the path under /preview/<port> a preview address names (previewHref), for a 网页 tab, its dot segments
- * resolved (`%2e%2e` too); undefined for none, and for one that resolves out of its port (another port, the host's API).
+ * The files of a www/ a 网页 tab shows by extension: pages, texts and pictures of the host's type table
+ * (packages/files/src/www.ts contentTypes). A PDF, a sound, a film and whatever the browser saves does not open in the
+ * tab's sandboxed frame.
  */
-export function previewTarget(text: string): { port: number; path: string } | undefined {
+const tabFiles = new Set(['html', 'htm', 'css', 'js', 'mjs', 'json', 'map', 'txt', 'md', 'csv', 'xml', 'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp',
+  'avif', 'ico']);
+const maxAddress = 2_048;
+
+/**
+ * What a static page's address belongs to: its first name under the workspace — a folder of www/ or a file right in it
+ * — or the workspace itself for www/'s own page. Keep in step with the frame page's `baseOf` (packages/files/src/preview-frame.ts).
+ */
+function filesBase(pathname: string): string | undefined {
+  const [named, workspace, first] = /^(\/files\/[^/]+)\/([^/]*)/.exec(pathname) ?? [];
+  if (!workspace) return;
+  if (pathname === `${workspace}/` || pathname === `${workspace}/index.html`) return workspace;
+  return first ? named : undefined;
+}
+
+/** `base`: `/preview/<port>`, or a static page's folder or file (filesBase); `path`: the rest of the address, empty or from `/`, `?` or `#`. */
+export type PreviewTarget = { base: string; path: string };
+
+/**
+ * What a preview address (previewHref) shows in a 网页 tab: the base its tab is of and the path under it, dot segments
+ * resolved (`%2e%2e` too). Undefined for none, for one that resolves out of its port (another port, the host's API) and
+ * for a file no tab shows (tabFiles).
+ */
+export function previewTarget(text: string): PreviewTarget | undefined {
   const href = previewHref(text);
-  const port = portOf(href && /^\/preview\/([^/]+)\//.exec(href)?.[1]);
-  const url = href && port ? URL.parse(href, 'http://host') : null;
-  const root = `/preview/${port}`;
-  if (!url || !url.pathname.startsWith(`${root}/`) || /%(?:2f|5c)/i.test(url.pathname)) return;
-  return { port: port!, path: `${url.pathname.slice(root.length)}${url.search}${url.hash}` };
+  const url = href ? URL.parse(href, 'http://host') : null;
+  if (!href || !url || /%(?:2f|5c)/i.test(url.pathname)) return;
+  const files = href.startsWith('/files/');
+  const base = files ? filesBase(url.pathname) : /^\/preview\/[^/]+/.exec(href)![0];
+  if (!base || !(url.pathname.startsWith(`${base}/`) || (files && url.pathname === base))) return;
+  // Without a letter it is no extension but the end of a folder's name written without its slash (`v1.2`, a date).
+  const extension = files ? /\.([^./]*[a-z][^./]*)$/i.exec(url.pathname)?.[1] : undefined;
+  if (extension !== undefined && !tabFiles.has(extension.toLowerCase())) return;
+  const path = `${url.pathname.slice(base.length)}${url.search}${url.hash}`;
+  return path.startsWith('//') || path.length > maxAddress ? undefined : { base, path };
+}
+
+/**
+ * `address` for reading: its escaped words, spaces and punctuation as they are. What would mean something else in an
+ * address, is not seen or is no text stays escaped.
+ */
+export function readableAddress(address: string): string {
+  return address.replace(/(?:%[0-9a-f]{2})+/gi, escaped => {
+    try {
+      return decodeURIComponent(escaped).replace(/[!-/:-@[-`{-~]|[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/gu, char =>
+        `%${Array.from(new TextEncoder().encode(char), byte => byte.toString(16).toUpperCase().padStart(2, '0')).join('%')}`);
+    } catch {
+      return escaped;
+    }
+  });
+}
+
+/** The address `text` stands for in a tab of `base` that shows it by readableAddress: the base as it is, the rest escaped. */
+export function writtenAddress(text: string, base: string): string {
+  const shown = readableAddress(base);
+  return (text.startsWith(shown) ? `${base}${text.slice(shown.length)}` : text)
+    .replace(/[^\x21-\x7e]+/g, words => encodeURIComponent(words.toWellFormed()));
+}
+
+/** The port of a dev server's base; undefined for a static page's. */
+export const basePort = (base: string) => portOf(/^\/preview\/([^/]+)$/.exec(base)?.[1]);
+
+/** What a page of `base` without a title is called: 端口 N, or its folder's or file's name. */
+export function baseName(base: string): string {
+  const port = basePort(base);
+  if (port) return `端口 ${port}`;
+  const name = base.split('/').at(-1)!;
+  try { return decodeURIComponent(name); } catch { return name; }
+}
+
+/** baseName for a static page's path, a file no tab shows among them; undefined for any other path. */
+export function pageName(pathname: string): string | undefined {
+  const base = filesHref(pathname) && filesBase(pathname);
+  return base ? baseName(base) : undefined;
 }
 
 const ownerId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);

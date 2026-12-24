@@ -81,7 +81,9 @@ workspace. Pi
 steps receive that file as an appended system prompt when Pi's native
 ancestor context loader does not already load it (avoiding duplicates),
 while retaining their independent agent directory, skill and tool
-restrictions; managed Pi subagents receive the same rules once. Claude
+restrictions; managed Pi subagents receive the same rules once. A Pi step's
+subagents run in the background by default: its reply can end while they run,
+and the step waits for them (Handoff, below). Claude
 Code steps keep their isolation flags and receive the workspace rules once
 in the step brief. Antigravity steps receive the mapped workspace rules once
 in the step brief as well, and run under its ACP policy with the
@@ -151,9 +153,12 @@ pf step run --repo api --label plan-light --heavy -- go test ./...
 ```
 
 `pf step run [--repo NAME] [--label LABEL] [--unit ID] [--expect pass|fail]
-[--heavy] -- PROGRAM [ARG ...]` runs in the step session, in the selected
+[--heavy] [--exclusive] -- PROGRAM [ARG ...]` runs in the step session, in the selected
 repo or the caller's working directory. `--heavy` takes a shared slot for
-this command. The CLI returns the command's exit code: `--expect fail`
+this command. `--exclusive`, for a command the plan marks `exclusive`, runs
+it alone on the host: it waits for the commands already running, and every
+later command waits for it. Exit 75 with a line saying what the command
+still waits for means it has not run: run it again unchanged. The CLI returns the command's exit code: `--expect fail`
 records intent, not a conversion of a failed command to success.
 
 The station assigns an evidence ID and a log under `artifacts/runs/<n>.log`.

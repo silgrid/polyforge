@@ -1,10 +1,14 @@
-// 端口: what opens a dev server's page in a 网页 tab of the selected pane (App.tsx, WebTab.tsx). The page provides it on
-// a desktop — a browser or the Mac app — when the host names a preview origin (the host's name on another port, where a
-// dev page is of another origin than this page and its window); without it a preview address opens in a page of its own.
+// What opens a page of the host's preview origin — a dev server's or a static one — in a 网页 tab of the selected pane
+// (App.tsx, WebTab.tsx). The page provides it on a desktop — a browser or the Mac app — when the host names a preview
+// origin (the host's name on another port, where such a page is of another origin than this page and its window);
+// without it a preview address opens in a page of its own.
 import { createContext } from 'react';
 
-/** Opens /preview/<port><path> in a 网页 tab: the port's tab when one is open, else a new one in the selected pane. */
-export type OpenWebTab = (port: number, path?: string) => void;
+/**
+ * Opens an address a 网页 tab shows (preview-link.ts previewTarget): the open tab of its port, folder or file goes there
+ * and loads it anew, else a new tab in the selected pane.
+ */
+export type OpenWebTab = (address: string) => void;
 
 export const OpenWebTabContext = createContext<OpenWebTab | undefined>(undefined);
 

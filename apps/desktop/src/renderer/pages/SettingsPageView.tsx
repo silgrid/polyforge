@@ -82,8 +82,8 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
           .map(key => [key, next[key as keyof typeof next]])) as Partial<typeof next>);
       }}
       sessionFilter={{ hideRules: clientState.sessionHideRules, showFiltered: clientState.showFilteredSessions, recentDays: clientState.sessionRecentDays }}
-      onChangeSessionFilter={patch => clientStore.save({
-        ...(patch.hideRules && { sessionHideRules: patch.hideRules }),
+      // The hide rules listed are the ones the host holds: one added or taken away shows once stored.
+      onChangeSessionFilter={patch => patch.hideRules ? clientStore.saveFirst({ sessionHideRules: patch.hideRules }) : clientStore.save({
         ...(patch.showFiltered !== undefined && { showFilteredSessions: patch.showFiltered }),
         ...(patch.recentDays !== undefined && { sessionRecentDays: patch.recentDays }),
       })}

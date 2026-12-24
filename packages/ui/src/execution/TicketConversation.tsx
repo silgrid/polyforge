@@ -10,7 +10,8 @@ import { RetryButton } from './RetryButton.tsx';
 import { readRun } from './run-client.ts';
 import { nextRound, type RunStepView } from './run-steps.ts';
 import { cardRef, cardTitle, moveInRow } from './RunCards.tsx';
-import { useRunSteps, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
+import { runEnded, useRunSteps, useTicketWords, type RunSettingsHook, type RunSnapshot, type RunTicketButler } from './RunView.tsx';
+import { TicketWordsContext } from '@polyforge/ui/session/pane';
 import { StepFlyout } from './StepFlyout.tsx';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
@@ -47,7 +48,7 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
     const box = strip.current!, now = view.defaultStep && stepCell(box.parentElement, view.defaultStep);
     if (now) box.scrollLeft = now.offsetLeft - (box.clientWidth - now.offsetWidth) / 2;
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const open = view.steps.find(step => step.id === shown);
+  const open = view.steps.find(step => step.id === shown), openRun = snapshot.header.steps.find(step => step.id === shown)?.run;
   return <>
     <div ref={strip} className="run-conv-steps" role="group" aria-label="步骤" onKeyDown={moveInRow}>{view.steps.map(step => {
       const waiting = step.id === waitingId, back = step.reworks > 0 && step.state !== 'done';
@@ -63,13 +64,14 @@ function Steps({ snapshot, wi, profile, labels, catalogs, useSettings, renderSte
         <small data-back={back && !waiting || undefined}>{note}</small>
       </button>;
     })}</div>
-    {open && <StepFlyout step={open} run={snapshot.header.steps.find(step => step.id === open.id)!.run} ledger={snapshot.ledger}
-      waiting={open.id === waitingId} labels={labels} catalogs={catalogs} settings={settings?.render(open.id, true)} renderStep={renderStep}
+    {open && <StepFlyout step={open} run={openRun!} ledger={snapshot.ledger}
+      waiting={open.id === waitingId} labels={labels} catalogs={catalogs} renderStep={renderStep}
+      settings={runEnded(snapshot.run) ? undefined : settings?.render(open.id, openRun === 'session')}
       anchor={panel} phone={phone} opener={() => stepCell(panel.current, open.id)} onClose={() => onStep(undefined)} />}
   </>;
 }
 
-/** The questions put to the owner, after the last message: the answered ones greyed where they stood. */
+/** The questions put to the owner, after the last message: of an answered one the owner's words, where it stood. */
 function Asks({ answers, labels, alone, reveal, onSpeak }: {
   answers: Answers; labels: WorkLabels; alone: boolean;
   /** Bring the first open question into view once: the ticket was just opened with it. */
@@ -129,8 +131,8 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
   const hint = down || starting ? '票管家起来后才能发消息' : !opening && !shown && (sessionError || butler.read?.error) ? '会话没读到，现在不能发消息'
     : row.status === 'stuck' || (stopped && !question) ? '告诉票管家接下来怎么做'
     : question ? '也可以直接打字回答' : '给票管家发消息';
-  const title = cardTitle(row);
-  return <section ref={root} className="run-conv" aria-label="票管家对话">
+  const title = cardTitle(row), words = useTicketWords(snapshot, title, labels);
+  return <TicketWordsContext value={words}><section ref={root} className="run-conv" aria-label="票管家对话">
     <header className="run-conv-head">
       {onBack && <button type="button" className="run-icon-button run-conv-back" aria-label="返回卡片列表" onClick={onBack}>‹</button>}
       <div className="run-conv-who"><b title={cardRef(row)}>{cardRef(row)}</b>{labels.workStatus({ value: row.status })}</div>
@@ -167,5 +169,5 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
           <button type="submit" className="primary" aria-label="发送" disabled>↑</button></form>
       </>}
     </div>
-  </section>;
+  </section></TicketWordsContext>;
 }

@@ -141,7 +141,7 @@ export function createButler(options, sessions) {
       const wi = decodeURIComponent(pathname.slice('/api/polyforge/runs/'.length));
       const found = state.runs?.[wi];
       if (found && found.hub === searchParams.get('hub') && found.project === searchParams.get('project')) {
-        return send(response, { run: found.run, ledger: found.ledger });
+        return send(response, { run: found.run, ledger: found.ledger, members: found.members ?? { agents: {}, butler: '' } });
       }
       return send(response, { error: `Run not open: ${wi}` }, 404);
     }

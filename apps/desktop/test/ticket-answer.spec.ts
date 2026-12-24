@@ -42,14 +42,15 @@ test('点选项：提问在票的对话里就地答，只发一次正式答复�
   await shot(page, 'desktop-question');
   await question.getByRole('button', { name: '按建议：跑一遍' }).click();
   await expect(question).toHaveAttribute('data-done', 'true');
-  await expect(question).toContainText('→ 你：跑一遍');
+  // One line is left of it: neither its words nor its buttons.
+  await expect(question).toHaveText('已回答：跑一遍');
   await expect(question.getByRole('button')).toHaveCount(0);
   await expect(question).toBeFocused();
   await expect(composer(page)).toHaveAttribute('placeholder', '给票管家发消息');
   await expect(page.getByText('polyforge#500 已转到「运行中」')).toBeVisible();
   await expect(pane(page).getByRole('region', { name: '运行中' }).getByRole('button', { name: /^polyforge#500/ })).toBeVisible();
   await expect(tool(page).locator('.shell-tool-attention-count')).toHaveCount(0);
-  await expect(question).toContainText('→ 你：跑一遍');
+  await expect(question).toContainText('已回答：跑一遍');
   await shot(page, 'desktop-answered');
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q1', reply: 'yes' }]);
   expect(prompts).toEqual([]);
@@ -62,7 +63,7 @@ test('打字：直接打字答最新的一条提问，只发一次正式答复�
   await expect(detail.getByText('在这里发出的话是正式答复，答的是「新按钮叫什么？」。', { exact: true })).toBeVisible();
   await composer(page).fill('叫「重试」');
   await composer(page).press('Enter');
-  await expect(ask(detail, /新按钮叫什么/)).toContainText('→ 你：叫「重试」');
+  await expect(ask(detail, /新按钮叫什么/)).toContainText('已回答：叫「重试」');
   await expect(ask(detail, /冒烟测试/)).not.toHaveAttribute('data-done', 'true');
   await expect(composer(page)).toHaveValue('');
   await expect(composer(page)).toBeFocused();
@@ -92,7 +93,7 @@ test('我来说：点的是哪条就答哪条，打到一半又来新提问也�
   await expect(ask(detail, /新按钮叫什么/)).toBeVisible();
   await expect(detail.getByText('在这里发出的话是正式答复，答的是「发布前要跑冒烟测试吗？」。', { exact: true })).toBeVisible();
   await composer(page).press('Enter');
-  await expect(ask(detail, /冒烟测试/)).toContainText('→ 你：只跑登录');
+  await expect(ask(detail, /冒烟测试/)).toContainText('已回答：只跑登录');
   expect(sent).toEqual([{ id: 'q1', reply: '只跑登录' }]);
   // The next one: chosen, then answered elsewhere while a newer one is open.
   const later = { ...naming, id: 'q3', at: at(3), title: '日志要留吗？' };
@@ -102,7 +103,7 @@ test('我来说：点的是哪条就答哪条，打到一半又来新提问也�
   await expect(detail.getByText('在这里发出的话是正式答复，答的是「日志要留吗？」。', { exact: true })).toBeVisible();
   await composer(page).fill('留着');
   await composer(page).press('Enter');
-  await expect(ask(detail, /日志要留吗/)).toContainText('→ 你：留着');
+  await expect(ask(detail, /日志要留吗/)).toContainText('已回答：留着');
   expect(sent).toEqual([{ id: 'q1', reply: '只跑登录' }, { id: 'q3', reply: '留着' }]);
   expect(prompts).toEqual([]);
 });
@@ -136,7 +137,7 @@ test('点了选项又马上回车：写明上一条还在发送，那一条发�
   const busy = detail.getByRole('alert').filter({ hasText: '上一条答复还在发送，请稍候。' });
   await expect(busy).toBeVisible();
   release();
-  await expect(ask(detail, /冒烟测试/)).toContainText('→ 你：直接发布');
+  await expect(ask(detail, /冒烟测试/)).toContainText('已回答：直接发布');
   await expect(busy).toHaveCount(0);
   await expect(composer(page)).toHaveValue('叫「重试」');
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q1', reply: 'no' }]);
@@ -207,12 +208,12 @@ test('没有选项的提问只有文字，用输入框答；票停着时没有�
   await expect(question.locator('button, textarea')).toHaveCount(0);
   await composer(page).fill('叫「再来一次」');
   await composer(page).press('Enter');
-  await expect(question).toContainText('→ 你：叫「再来一次」');
+  await expect(question).toContainText('已回答：叫「再来一次」');
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q2', reply: '叫「再来一次」' }]);
   expect(prompts).toEqual([]);
   await openPane(page, world({ pending: [wording], waiting: false }));
   await ask(await openTicket(page), /新按钮叫什么/).getByRole('button', { name: '已读' }).click();
-  await expect(ask(conversation(page), /新按钮叫什么/)).toContainText('→ 你：已读');
+  await expect(ask(conversation(page), /新按钮叫什么/)).toContainText('已回答：已读');
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q2' }]);
 });
 
@@ -254,16 +255,90 @@ test('票停着但没有提问：打字是给票的正式答复；票接着跑�
   await expect(stopped).toBeVisible();
 });
 
-test('答过的提问变灰后票又停下：仍写「票停着等你」', async ({ page }) => {
+test('答过的提问留一行，票接着跑还在；票管家又做了决定就没了，也不变回未答；又停下时写「票停着等你」', async ({ page }) => {
   const state = world({ pending: [smoke] });
   await openPane(page, state);
-  const detail = await openTicket(page);
-  await ask(detail, /冒烟测试/).getByRole('button', { name: '直接发布' }).click();
-  await expect(ask(detail, /冒烟测试/)).toContainText('→ 你：直接发布');
-  await expect(detail.getByText('票停着等你。')).toHaveCount(0);
-  await stopAgain(page, state);
-  await expect(detail.getByText('票停着等你。')).toBeVisible();
-  await expect(ask(detail, /冒烟测试/)).toHaveAttribute('data-done', 'true');
+  // The inbox lists the question to the end: what the page knows it answered never asks again.
+  const inbox = await (await page.request.get('/api/inbox?for=owner&unread=true')).json() as unknown[];
+  expect(inbox).toHaveLength(1);
+  await page.route('**/api/inbox?*', route => route.fulfill({ json: inbox }));
+  const { run, ledger } = state.runs.wi_a!, later: Record<string, unknown>[] = [];
+  await page.route('**/api/polyforge/runs/wi_a?*', route => route.fulfill({ json: { run, ledger: [...ledger, ...later.map((change, index) =>
+    ({ seq: ledger.length + 1 + index, at: at(30), change }))] } }));
+  const detail = await openTicket(page), question = ask(detail, /冒烟测试/), stopped = detail.getByText('票停着等你。');
+  await question.getByRole('button', { name: '直接发布' }).click();
+  await expect(question).toHaveText('已回答：直接发布');
+  later.push({ kind: 'run.resumed' });
+  await broadcast(page);
+  // The page read that record: the run it answered is not the last one any more.
+  await expect(stopped).toBeVisible();
+  await expect(question).toHaveText('已回答：直接发布');
+  later.push({ kind: 'decision', action: 'park', why: '又停下' });
+  await broadcast(page);
+  await expect(question).toHaveCount(0);
+  await expect(stopped).toBeVisible();
+});
+
+test('多行的提问：第一行是标题，其余照原来的换行是正文', async ({ page }) => {
+  await openPane(page, world({ pending: [{ ...smoke, title: '过目一下？\n- 改了什么：按钮\n\n报告：artifacts/verify/report.md' }] }));
+  const question = (await openTicket(page)).getByRole('article', { name: '待你确认：过目一下？', exact: true });
+  await expect(question.getByRole('heading')).toHaveText('过目一下？');
+  const body = question.locator('.butler-ask-body');
+  expect(await body.evaluate(node => (node as HTMLElement).innerText)).toBe('- 改了什么：按钮\n\n报告：artifacts/verify/report.md\n我的建议：跑一遍。');
+  // Whatever else names the question names it by that line.
+  const note = '在这里发出的话是正式答复，答的是「过目一下？」。';
+  await expect(conversation(page).getByText(note, { exact: true })).toBeVisible();
+  await question.getByRole('button', { name: '直接发布' }).click();
+  await expect(conversation(page).locator('.butler-ask')).toHaveText('已回答：直接发布');
+});
+
+test('多行的提问没有卡片时：「卡住了，等你」那一行只写第一行，读屏也是', async ({ page }) => {
+  await openPane(page, { ...world({ pending: [{ ...smoke, title: '过目一下？\n报告：artifacts/verify/report.md' }] }), cards: [], runs: {} });
+  const line = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: '票管家提问 过目一下？', exact: true });
+  await expect(line.locator('.run-card-title')).toHaveText('过目一下？');
+});
+
+test('运行记录还没读到就作答：那一行在记录读到后按同样的规矩，票管家再做决定就没了', async ({ page }) => {
+  const state = world({ pending: [smoke] }), { run, ledger } = state.runs.wi_a!, later: unknown[] = [];
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/polyforge/runs/wi_a?*', async route => { await gate; await route.fulfill({ json: { run, ledger: [...ledger, ...later] } }); });
+  await openPane(page, state);
+  const question = ask(await openTicket(page), /冒烟测试/);
+  await question.getByRole('button', { name: '直接发布' }).click();
+  await expect(question).toHaveText('已回答：直接发布');
+  release();
+  await expect(stepCell(page, '构建')).toBeVisible();
+  await expect(question).toHaveText('已回答：直接发布');
+  later.push(...[{ kind: 'run.resumed' }, { kind: 'decision', action: 'park', why: '又停下' }].map((change, index) => ({ seq: ledger.length + 1 + index, at: at(30), change })));
+  await broadcast(page);
+  await expect(conversation(page).getByText('票停着等你。')).toBeVisible();
+  await expect(question).toHaveCount(0);
+});
+
+test('很长的链接不把提问撑宽：右栏最窄和加宽时都在对话区里，没有横向滚动', async ({ page }) => {
+  const link = `https://example.org/${'a'.repeat(180)}`;
+  await openPane(page, world({ pending: [{ ...smoke, title: `看一下 ${link}\n报告在 ${link}`, options: [{ id: 'yes', label: `按这个来 ${link}` }] }] }));
+  const question = ask(await openTicket(page), /看一下/);
+  await expect(question).toBeVisible();
+  const handle = page.getByRole('separator', { name: '调整右栏宽度', exact: true });
+  const widths: number[] = [];
+  for (const key of ['Home', 'End']) {
+    await handle.press(key);
+    let last = -1;
+    await expect.poll(async () => { const was = last; last = (await pane(page).boundingBox())!.width; return last === was; }).toBe(true);
+    widths.push(last);
+    const fits = () => question.evaluate(node => {
+      const box = node.getBoundingClientRect(), log = node.closest('.session-thread')!, room = log.getBoundingClientRect();
+      return { inside: box.left >= room.left && box.right <= room.right, scrolls: log.scrollWidth - log.clientWidth, spills: node.scrollWidth - node.clientWidth };
+    });
+    await expect.poll(fits).toEqual({ inside: true, scrolls: 0, spills: 0 });
+  }
+  expect(Math.abs(widths[0]! - widths[1]!)).toBeGreaterThan(100);
+  await question.getByRole('button', { name: /按这个来/ }).click();
+  const line = conversation(page).locator('.butler-ask');
+  await expect(line).toHaveText(`已回答：按这个来 ${link}`);
+  expect((await line.boundingBox())!.height).toBeLessThan(44);
 });
 
 test('答复没发出去：字留在输入框并写原因；答复不收附件', async ({ page }) => {
@@ -415,7 +490,7 @@ test('工单页的运行区照旧：没有选项的提问用自己的答复框�
   const question = ask(await open(world({ pending: [wording] })), /新按钮叫什么/);
   await question.getByRole('textbox', { name: '答复' }).fill('叫「再来一次」');
   await question.getByRole('button', { name: '答复', exact: true }).click();
-  await expect(question).toContainText('→ 你：叫「再来一次」');
+  await expect(question).toContainText('已回答：叫「再来一次」');
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q2', reply: '叫「再来一次」' }]);
   const detail = await open(world());
   await expect(detail.getByRole('region', { name: '需要人处理' })).toContainText('票停着等你。在下面票管家的输入框里写怎么做，它就接着跑。');
@@ -437,7 +512,7 @@ test('票已退回草稿的提问：「卡住了，等你」留一行，点开�
   await expect(question.getByRole('button', { name: '我来说' })).toHaveCount(0);
   await question.getByRole('textbox', { name: '答复' }).fill('只跑登录');
   await question.getByRole('button', { name: '答复', exact: true }).click();
-  await expect(question).toContainText('→ 你：只跑登录');
+  await expect(question).toContainText('已回答：只跑登录');
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q1', reply: '只跑登录' }]);
 });
 
@@ -457,11 +532,11 @@ test('390 宽：点开卡片就能看到提问并完成回答，按钮高 44', a
   }
   await shot(page, 'phone-question');
   await question.getByRole('button', { name: '按建议：跑一遍' }).tap();
-  await expect(question).toContainText('→ 你：跑一遍');
+  await expect(question).toContainText('已回答：跑一遍');
   await composer(page).fill('叫「重试」');
   await shot(page, 'phone-typing');
   await page.getByRole('region', { name: '票管家会话', exact: true }).getByRole('button', { name: '发送', exact: true }).tap();
-  await expect(ask(detail, /新按钮叫什么/)).toContainText('→ 你：叫「重试」');
+  await expect(ask(detail, /新按钮叫什么/)).toContainText('已回答：叫「重试」');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   expect(await writes(page)).toEqual([{ action: 'ack', id: 'q1', reply: 'yes' }, { action: 'ack', id: 'q2', reply: '叫「重试」' }]);
   expect(prompts).toEqual([]);

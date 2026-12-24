@@ -42,7 +42,7 @@ export const queueCards = () => [
   waits('wi_fail', 'polyforge#610', 'start_failed', '发版工具剩余四处：升级说明收编、续跑读状态', { reason: '主机已暂停', retry: 'submit' }),
   waits('wi_line', 'polyforge#611', 'queued', '编码成检查：集成时的标题要带票号', { reason: '前置票还没完成：polyforge#610', waitingFor: ['polyforge#610', 'polyforge#612'] }),
   waits('wi_take', 'sandbox#90', 'queued', '备份提醒改成每周一次', { waiting: 'taking' }),
-  waits('wi_ready', 'polyforge#612', 'ready', '票收尾补漏：临时目录里的仓库副本不挡关票', { priority: 'urgent', waitingFor: ['polyforge#599'] }),
+  waits('wi_ready', 'polyforge#612', 'ready', '票收尾补漏：临时目录里的仓库副本不挡关票', { priority: 'urgent' }),
   waits('wi_ask', 'polyforge#633', 'awaiting_analysis', '清理跟进台账：6 条逐条了结，让整套单元测试在 pf-dev 上能全绿', { priority: 'high', butlerMade: true, approval: true, verdict: 'pass',
     brief: { what: '修好两处小问题，让整套单元测试在这台主机上能稳定全绿，再改掉三份过时说明。', why: '测试读到了主机自己装的工具和配置，所以总有几条红，真问题容易被盖住。',
       after: '六条各有结论；测试的红只剩另一张票负责的那条。' } }),
@@ -110,6 +110,16 @@ export const longHistory = (page: Page, session: string, count = 40) => page.rou
   sessionId: session, context: { entryIds: Array.from({ length: count }, (_, index) => `m${index}`), hasMore: false,
     messages: Array.from({ length: count }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', ...(index % 2 ? {} : { requestId: `r${index}` }),
       content: [{ type: 'text', text: `第 ${index} 条记录` }] })) } } }));
+/** An input of a ticket butler's session, as the host writes one event into it. */
+export const wake = (kind: string, data: object) => JSON.stringify({ hub: 'default', project: 'polyforge', events: [{ kind, wi: 'wi_run473', data }] });
+/** What the host wrote into a session, as the page reads it back. */
+export async function routeHistory(page: Page, session: string, messages: { role: string; text: string; requestId?: string; timestamp?: number }[]) {
+  await page.route(`**/api/sessions/${session}**`, route => {
+    if (route.request().method() !== 'GET' || new URL(route.request().url()).pathname !== `/api/sessions/${session}`) return route.continue();
+    return route.fulfill({ json: { sessionId: session, context: { hasMore: false, entryIds: messages.map((_, index) => `m${index}`),
+      messages: messages.map(({ text, ...message }) => ({ ...message, content: [{ type: 'text', text }] })) } } });
+  });
+}
 /** In the three themes, where `env` names a directory. */
 export async function shot(page: Page, env: string, name: string) {
   const dir = process.env[env];

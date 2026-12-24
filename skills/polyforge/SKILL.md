@@ -119,6 +119,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | cut a release / publish a version / deploy it / 发版 / 发布新版本 / 部署上线 / 确认发版 | `verbs/file.md` (`file release`: the milestone's version ticket, its gate, a maintainer's confirmation) | AIHub |
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
 | environment declarations and values / 环境变量与凭据 | `verbs/ops.md` | daemon |
+| run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
 | agent mailbox / 给管家或会话发消息 | `verbs/message.md` | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | any alerts / is a machine down / which model keeps rate-limiting / where alerts go / change an alert threshold / 有没有告警 / 哪台主机失联 / 哪个模型一直限流 / 告警发到哪个群 / 改告警阈值 | `verbs/fleet.md` (`pf fleet alerts`; `pf fleet alerts config` writes the settings, an AIHub admin only) | AIHub |
@@ -212,7 +213,7 @@ where the result will appear.
 3. A work item shown as `queued/preparing` is submitted but not yet registered
    with a monitor — normal for a few seconds, not an error.
 4. **A follow-up promise needs a means.** When you promise the owner to do
-   something once work finishes ("I'll submit the next one when this
+   something once work finishes ("I'll file the next one when this
    is merged"), say in the same reply how you will learn that it is due — one
    of these two, never neither:
    - **Start a monitor** when the session outlives the wait: use the host's
@@ -221,7 +222,7 @@ where the result will appear.
      or `pf watch <wi> --once`, and exit when the work finishes or gets stuck
      — a terminal such as failed, parked or candidates exhausted — which wakes the session. It may also perform a
      mechanical action the owner has already approved for that exact case
-     (e.g. `pf submit` the next ticket once its blocker is done) only
+     (e.g. `pf wrap` an unbound parent once its children are done) only
      when the trigger is mechanically decidable and the action adds no new
      judgment; otherwise it only notifies.
    - **Point at the work item view** when it cannot: a one-shot sub-agent

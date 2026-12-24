@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import type { Session } from '@polyforge/contract';
-import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '@polyforge/ui/session/model';
+import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab } from '@polyforge/ui/session/model';
 import { decodeClientState } from '@polyforge/ui/kit/state';
 import { defaultPreferences, fontStackProblem, mergePreferences, rangePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '@polyforge/ui/kit/state';
 
@@ -52,8 +52,9 @@ test('sessions that are gone are skipped and the selection falls back', () => {
   assert.equal(restored.selected, 0);
 });
 
-// 网页 tabs (端口): literal tabs here, so this file runs against a pane-layout.ts without them too.
-const web = (port: number, path = '/', title = `端口 ${port}`) => ({ kind: 'web' as const, id: `web:${port}`, port, path, title });
+const web = (port: number, path = '/', title = `端口 ${port}`) =>
+  ({ kind: 'web' as const, id: `web:${port}`, base: `/preview/${port}`, path, title, loads: 0 });
+const pageTab = (base: string, path: string, title: string) => ({ kind: 'web' as const, id: `web:${base}`, base, path, title, loads: 0 });
 
 test('a 网页 tab is saved as web:<port><path>, comes back where it was, and is one per port', () => {
   let layout = reducePanes(initialPaneLayout, { type: 'open', row: row('a') });
@@ -79,11 +80,11 @@ test('a 网页 tab is saved as web:<port><path>, comes back where it was, and is
 test('a 网页 tab follows its page: path and title change in place; another host\'s path is ignored', () => {
   let layout = reducePanes(initialPaneLayout, { type: 'open', row: web(8080) });
   layout = reducePanes(layout, { type: 'open', row: row('a') });
-  const moved = reducePanes(layout, { type: 'web-page', id: 'web:8080', path: '/docs/', title: 'Docs' } as never);
+  const moved = reducePanes(layout, { type: 'web-page', id: 'web:8080', path: '/docs/', title: 'Docs' });
   assert.deepEqual(listPanes(moved.tree)[0].tabs[0], web(8080, '/docs/', 'Docs'));
   assert.equal(listPanes(moved.tree)[0].active, 'a', 'the active tab stays');
   for (const path of ['//evil.test/', 'docs', '/a b', '/../5174/', '/%2e%2e/api/sessions']) {
-    assert.equal(reducePanes(moved, { type: 'web-page', id: 'web:8080', path, title: 'x' } as never), moved, path);
+    assert.equal(reducePanes(moved, { type: 'web-page', id: 'web:8080', path, title: 'x' }), moved, path);
   }
 });
 
@@ -94,6 +95,49 @@ test('malformed 网页 entries are skipped like a gone session', () => {
   const [pane] = listPanes(restorePaneLayout(saved, rows())!.tree);
   assert.deepEqual(pane.tabs, [web(3000)]);
   assert.equal(pane.active, 'web:3000');
+});
+
+test('a static page\'s 网页 tab is one per folder or file, saved as web: and its address, and comes back where it was', () => {
+  const report = pageTab('/files/acme/%E6%8A%A5%E5%91%8A%201', '/a.html?x=1#b', '报告 1');
+  const file = pageTab('/files/acme/plan.html', '', 'plan.html');
+  const home = pageTab('/files/acme', '/', 'acme');
+  assert.deepEqual(webTab('/files/acme/%E6%8A%A5%E5%91%8A%201/a.html?x=1#b'), report);
+  let layout = initialPaneLayout;
+  for (const tab of [row('a'), report, file, home, pageTab('/files/other/%E6%8A%A5%E5%91%8A%201', '', '报告 1'), web(5173)]) {
+    layout = reducePanes(layout, { type: 'open', row: tab });
+  }
+  layout = reducePanes(layout, { type: 'open', row: webTab('/files/acme/%E6%8A%A5%E5%91%8A%201/b.html')! });
+  assert.equal(listPanes(layout.tree)[0].active, report.id);
+  const saved = JSON.parse(JSON.stringify(savePaneLayout(layout)));
+  assert.deepEqual(saved.tree.tabs, ['a', 'web:/files/acme/%E6%8A%A5%E5%91%8A%201/a.html?x=1#b', 'web:/files/acme/plan.html', 'web:/files/acme/',
+    'web:/files/other/%E6%8A%A5%E5%91%8A%201', 'web:5173/']);
+  const [restored] = listPanes(restorePaneLayout(saved, rows('a'))!.tree);
+  assert.deepEqual(restored.tabs, listPanes(layout.tree)[0].tabs);
+  assert.equal(restored.active, report.id);
+});
+
+test('a 网页 tab opened again loads anew where it is or at the new address; its page stays under its base', () => {
+  const tab = pageTab('/files/acme/report', '/', 'report');
+  const layout = reducePanes(initialPaneLayout, { type: 'open', row: tab });
+  const web = (value: typeof layout) => listPanes(value.tree)[0].tabs[0];
+  const again = reducePanes(layout, { type: 'web-page', id: tab.id, path: '/', reload: true });
+  assert.deepEqual(web(again), { ...tab, loads: 1 });
+  assert.deepEqual(web(reducePanes(again, { type: 'web-page', id: tab.id, path: '/b.html', reload: true })), { ...tab, path: '/b.html', loads: 2 });
+  // The page's own moves load nothing.
+  assert.deepEqual(web(reducePanes(layout, { type: 'web-page', id: tab.id, path: '/b.html', title: 'B' })), { ...tab, path: '/b.html', title: 'B' });
+  for (const path of ['/../other/', '/%2e%2e/other/', '-other/', '/a%2fb', '//x/', '/a b', '/a.pdf']) {
+    assert.equal(reducePanes(layout, { type: 'web-page', id: tab.id, path, reload: true }), layout, path);
+  }
+});
+
+test('a saved static page address that is none, or not in its resolved form, is dropped', () => {
+  const saved = { tree: { kind: 'pane', id: 0, tabs: ['web:/files/acme', 'web:/files/acme/../x/', 'web:/files/acme/report/%2e%2e/x/',
+    'web:/files/acme/report/a%2fb', 'web:/files/acme/a%5cb/', 'web:/files/acme/re port/', 'web:/files//report/', 'web:/files/acme/报告/',
+    'web:/files/acme/plan.pdf', 'web:/preview/5173/', 'web:/api/sessions', 'web:/files/acme/report/', 'web:/files/acme/report/b.html'],
+    active: 'web:/files/acme/report' }, selected: 0, nextId: 1 };
+  const [pane] = listPanes(restorePaneLayout(saved, rows())!.tree);
+  assert.deepEqual(pane.tabs, [pageTab('/files/acme/report', '/', 'report')]);
+  assert.equal(pane.active, 'web:/files/acme/report');
 });
 
 test('a tab opened after another goes right beside it; one already open stays where it is', () => {

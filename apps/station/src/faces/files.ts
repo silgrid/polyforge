@@ -4,7 +4,7 @@ import { connect, type Socket } from 'node:net';
 import { pipeline, type Duplex } from 'node:stream';
 import { pipeline as stream } from 'node:stream/promises';
 import { pfConfigEnvironment } from '@polyforge/contract/host';
-import { withUserBin } from '@polyforge/kernel';
+import { withHomebrewBin, withUserBin } from '@polyforge/kernel';
 import { sessionCookie } from '@polyforge/identity/host';
 import {
   WorkspaceShell as Terminal, createPreview as previewService, createWww as staticFiles, files as service,
@@ -21,7 +21,7 @@ export class WorkspaceShell extends Terminal {
       for (const key of [...pfConfigEnvironment, 'IS_SANDBOX']) {
         if (process.env[key] !== undefined) env[key] = process.env[key];
       }
-      return { env, path: withUserBin({ PATH: path }, home).PATH! };
+      return { env, path: withHomebrewBin(withUserBin({ PATH: path }, home).PATH!, home) };
     } });
   }
 }

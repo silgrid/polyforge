@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/main/workstation-url.ts, apps/desktop/src/shared/client-app-bridge.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isFeedbackIssuePage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from '../src/main/workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, HOST_PAGE_PERMISSIONS, isExternalWebPage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from '../src/main/workstation-url.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 const { err } = WORKSTATION_COPY;
@@ -100,7 +100,7 @@ test('a host session grants its own origin the clipboard (write and read) and no
   }
 });
 
-test('设置 → 对外访问 opens only https pages on exactly login.tailscale.com in the browser', () => {
+test('the launcher\'s dialogs open only https pages on exactly login.tailscale.com in the browser', () => {
   for (const address of ['https://login.tailscale.com/a/1f2e3d4c5b6a', 'https://login.tailscale.com/admin/machines',
     'https://login.tailscale.com/f/serve?node=n1234', 'https://LOGIN.tailscale.com/a/x', 'https://login.tailscale.com:443/a/x']) {
     assert.equal(isTailscaleLoginPage(address), true, address);
@@ -110,23 +110,6 @@ test('设置 → 对外访问 opens only https pages on exactly login.tailscale.
     'https://login.tailscale.com./a/x', 'https://login-tailscale.com/a/x', 'https://tailscale.com/', 'javascript:alert(1)',
     'wss://login.tailscale.com/', 'login.tailscale.com/a/x', '']) {
     assert.equal(isTailscaleLoginPage(address), false, address);
-  }
-});
-
-test('a feedback issue page is the repository\'s new-issue form or the user\'s own issues, on github.com over https only', () => {
-  for (const address of [
-    'https://github.com/silgrid/polyforge/issues/new?title=x&body=y', 'https://github.com/silgrid/polyforge/issues/new',
-    'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me',
-  ]) {
-    assert.equal(isFeedbackIssuePage(address), true, address);
-  }
-  for (const address of [
-    'http://github.com/silgrid/polyforge/issues/new', 'https://github.com/other/polyforge/issues/new', 'https://github.com/silgrid/polyforge/issues/1',
-    'https://github.com/silgrid/polyforge/issues/new/choose', 'https://github.com.example.com/silgrid/polyforge/issues/new',
-    'https://user@github.com/silgrid/polyforge/issues/new', 'https://github.com:8443/silgrid/polyforge/issues/new',
-    'https://gist.github.com/silgrid/polyforge/issues/new', 'https://github.com/silgrid/polyforge/issues?q=is%3Aopen', 'javascript:alert(1)', '',
-  ]) {
-    assert.equal(isFeedbackIssuePage(address), false, address);
   }
 });
 
@@ -158,14 +141,16 @@ test('a preview the Mac app opens in a window of its own: the host name\'s /prev
   }
 });
 
-test('a host page\'s subframe goes only to its preview origin\'s frame page and previews: another origin than the page', { timeout: 10_000 }, () => {
+test('a host page\'s subframe goes only to its preview origin\'s frame page, previews and static pages: another origin than the page', { timeout: 10_000 }, () => {
   const origin = 'http://127.0.0.1:30143';
   for (const address of ['http://127.0.0.1:30144/frame/?to=%2Fpreview%2F5173%2F', 'http://127.0.0.1:30144/preview/5173/',
-    'http://127.0.0.1:30144/preview/5173/a?b#c']) {
+    'http://127.0.0.1:30144/preview/5173/a?b#c', 'http://127.0.0.1:30144/frame/?to=%2Ffiles%2Facme%2Freport%2F',
+    'http://127.0.0.1:30144/files/acme/report/', 'http://127.0.0.1:30144/files/acme/plan.html?a#b']) {
     assert.equal(isWebTabFrame(origin, address), true, address);
   }
   // The page's own origin never: a dev page in a frame of it would reach the app's bridges through `parent`.
   for (const address of [`${origin}/preview/5173/`, `${origin}/frame/?to=%2Fpreview%2F5173%2F`, `${origin}/app/`,
+    `${origin}/files/acme/report/`, 'http://127.0.0.1:30144/files/', 'http://127.0.0.1:30144/files/acme%2f..%2fapp/', 'http://localhost:30144/files/acme/x',
     'http://127.0.0.1:30144/app/', 'http://127.0.0.1:30144/api/sessions', 'http://127.0.0.1:30144/frame/x', 'http://127.0.0.1:30144/frame',
     'http://localhost:30144/preview/5173/', 'https://127.0.0.1:30144/preview/5173/', 'http://u:p@127.0.0.1:30144/preview/5173/',
     'https://example.com/', 'about:blank', 'javascript:alert(1)', 'not a url', '']) {
@@ -173,9 +158,10 @@ test('a host page\'s subframe goes only to its preview origin\'s frame page and 
   }
 });
 
-test('a link out of a preview the Mac app hands to the system browser: http(s) of another origin, no credentials', { timeout: 10_000 }, () => {
+test('a link out of a host page or a preview the Mac app hands to the system browser: http(s) of another origin, no credentials', { timeout: 10_000 }, () => {
   const origin = 'https://office.example.com:8443';
-  for (const address of ['https://vitejs.dev/guide/', 'http://example.com/', 'https://office.example.com/docs', 'http://office.example.com:8443/x']) {
+  for (const address of ['https://vitejs.dev/guide/', 'http://example.com/', 'https://office.example.com/docs', 'http://office.example.com:8443/x',
+    'https://github.com/login/device', 'https://github.com/silgrid/polyforge/issues/new?title=x&body=y', 'https://login.tailscale.com/a/1f2e3d4c5b6a']) {
     assert.equal(isExternalWebPage(origin, address), true, address);
   }
   for (const address of [`${origin}/app/`, `${origin}/preview/5173/`, 'https://user:pw@example.com/', 'file:///etc/passwd', 'javascript:alert(1)',

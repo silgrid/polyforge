@@ -392,7 +392,8 @@ before acknowledging the source.
 ## Execution model
 
 1. **Assemble.** The station shares one event bus, session service, mailbox
-   and pool of job, task and heavy-command slots. It builds a guard and run
+   and pool of job, task and heavy-command slots, with the gate that lets
+   one exclusive command run without the others. It builds a guard and run
    tools per hub, restores that hub's runs, then starts one program per project.
    A project name alone does not identify a connection.
 2. **Submit.** `pf submit` makes the ticket's capsule directory and writes the
@@ -402,8 +403,8 @@ before acknowledging the source.
    `station/starts.ts`) rereads the ready queue at once, then every minute and
    after changes to the project's tickets; it opens each submitted ticket this
    host may claim, and every claimable one when `butler.auto_run` is on. A ticket held
-   elsewhere, a paused host or an unreachable AIHub keeps its place with the
-   reason on its card; a refused claim or a failed start shows 「没跑起来」 and
+   elsewhere or behind an unfinished one, a paused host or an unreachable AIHub keeps its
+   place with the reason on its card; a refused claim or a failed start shows 「没跑起来」 and
    waits for a retry. The program also files the scheduled tickets and reminds
    the owner of a ticket asked for that waits 30 minutes; it holds no session and no model.
 3. **Claim.** `/run/start` binds a work item to a capsule, its repos, frozen

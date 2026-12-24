@@ -2,11 +2,15 @@
 // killed at the test's end: its own process group while node has not reaped it (each is started detached, its own
 // session) and every process carrying the test's unique markers — never anything else.
 import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { readdirSync, readFileSync, readlinkSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import type { TestContext } from 'node:test';
+import { macPs } from '../../src/pi-extensions/common.ts';
+import { darwinPs } from '../../src/runtime/proc/procinfo_darwin.ts';
 import { procStat } from '../../src/runtime/proc/procinfo_linux.ts';
 import { scanEnvMarker } from '../../src/runtime/proc/cleanup.ts';
 
@@ -127,4 +131,29 @@ export async function readPid(file: string, boundMs = 10_000): Promise<number> {
   }, boundMs);
   if (!ok) throw new Error(`no pid in ${file}`);
   return pid;
+}
+
+/**
+ * This test's process as if on a Mac: ps answers in macOS's format about the machine's real processes, and hides the
+ * environment of all but Node, as macOS hides that of its own programs.
+ */
+export function onMac(t: TestContext): void {
+  const ps = (args: readonly string[]) => {
+    const environment = args.includes('-E');
+    const rows: string[] = [];
+    for (const pid of readdirSync('/proc').filter(name => /^\d+$/.test(name))) {
+      try {
+        const stat = readFileSync(`/proc/${pid}/stat`, 'latin1');
+        const [state, ppid, pgrp] = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+        const node = environment && readlinkSync(`/proc/${pid}/exe`) === process.execPath;
+        rows.push(environment
+          ? `${pid.padStart(5)} command ${node ? readFileSync(`/proc/${pid}/environ`, 'utf8').replaceAll('\0', ' ').replaceAll('\n', '\\012') : ''}`
+          : `${pid.padStart(5)} ${ppid.padStart(5)} ${pgrp.padStart(5)} ${state === 'S' ? 'Ss' : state}  `);
+      } catch { /* another user's, or gone while the list is read */ }
+    }
+    return `${rows.join('\n')}\n`;
+  };
+  t.mock.property(process, 'platform', 'darwin');
+  t.mock.method(macPs, 'read', ps);
+  t.mock.method(darwinPs, 'read', async (args: string[]) => ps(args));
 }

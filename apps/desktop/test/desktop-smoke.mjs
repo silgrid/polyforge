@@ -423,9 +423,18 @@ try {
   // The 网页 tab (main/index.ts isWebTabFrame): a subframe of the host page loads the host's preview origin — its name on
   // another port — where a dev page reaches none of the app's bridges on the page's window nor its login cookie; the
   // page's own origin and any other address never load in a frame of it.
-  const { origin: previewOrigin } = await serve((req, res) => html(res, `<h1>dev ${req.url}</h1>`), { tls: false });
+  const previewReads = [];
+  const { origin: previewOrigin } = await serve((req, res) => {
+    previewReads.push(req.url);
+    if (req.url === '/files/acme/tall/') return html(res, '<p style="height:4000px">上</p><h2 id="b">下</h2><p style="height:4000px"></p>');
+    if (req.url !== '/files/acme/untitled/') return html(res, `<h1>dev ${req.url}</h1><a href="https://example.com/from-tab" target="_blank" rel="noreferrer">站外</a>`);
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end('<!doctype html><p>没有标题</p>');
+  }, { tls: false });
   const devAt = `${previewOrigin}/preview/5173/`;
-  const blockedAt = [`${office.origin}/preview/5173/`, `${previewOrigin}/api/sessions`, `${other}/preview/5173/`];
+  const reportAt = `${previewOrigin}/files/acme/report/`;
+  const blockedAt = [`${office.origin}/preview/5173/`, `${previewOrigin}/api/sessions`, `${other}/preview/5173/`,
+    `${office.origin}/files/acme/report/`];
   await remote.evaluate(addresses => {
     for (const address of addresses) {
       const frame = document.createElement('iframe');
@@ -433,11 +442,12 @@ try {
       frame.src = address;
       document.body.append(frame);
     }
-  }, [devAt, ...blockedAt]);
+  }, [devAt, reportAt, ...blockedAt]);
   await expect.poll(async () => {
     const frame = remote.frames().find(each => each.url() === devAt);
     return frame ? frame.locator('h1').textContent().catch(() => null) : null;
   }).toBe('dev /preview/5173/');
+  await expect.poll(() => remote.frames().some(each => each.url() === reportAt)).toBe(true);
   const devFrame = remote.frames().find(each => each.url() === devAt);
   assert.deepEqual(await devFrame.evaluate(() => {
     const reach = read => { try { return typeof read(); } catch { return 'blocked'; } };
@@ -711,27 +721,26 @@ try {
     await expect.poll(() => app.evaluate(() => globalThis.desktopSmokeNavigations)).toContainEqual([event, target, true]);
     assert.deepEqual(await visible(app), [officeApp]);
   }
-  const popupResults = await app.evaluate(({ webContents }, [source, ...targets]) => {
-    const contents = webContents.getAllWebContents().find(item => item.getURL() === source);
-    return contents.executeJavaScript(`${JSON.stringify(targets)}.map(url => window.open(url) === null)`);
-  }, [officeApp, `${office.origin}/app/details`, `${other}/app/`]);
-  assert.deepEqual(popupResults, [true, true]);
-  assert.equal(office.pages.some(request => request.url === '/outside'), false);
-  assert.equal(office.pages.some(request => request.url === '/app/redirect'), true);
-
-  // 设置 → GitHub's device-code page, the version popover's release notes, 设置 → 对外访问's Tailscale login page and
-  // 「下载安卓 App」 (设置 › 主机 › 对外访问 › 手机, the pairing page), all target=_blank links, go to the system browser
-  // (shell.openExternal, recorded here instead); any other address, a near miss included, opens nowhere.
-  const external = ['https://github.com/login/device', 'https://github.com/silgrid/polyforge/releases', 'https://login.tailscale.com/a/1f2e3d4c5b6a',
-    'https://polyforge.silgrid.ai/#android'];
+  // Web pages off the host, from target=_blank links and window.open, go to the system browser (shell.openExternal,
+  // recorded here instead), at most one a second; an address with credentials or of another scheme opens nowhere.
   assert.equal(await app.evaluate(({ shell }) => {
     globalThis.desktopSmokeExternal = [];
     const record = async url => { globalThis.desktopSmokeExternal.push(url); };
     shell.openExternal = record;
     return shell.openExternal === record;
   }), true);
+  const handedOut = () => app.evaluate(() => globalThis.desktopSmokeExternal);
+  const popupResults = await app.evaluate(({ webContents }, [source, ...targets]) => {
+    const contents = webContents.getAllWebContents().find(item => item.getURL() === source);
+    return contents.executeJavaScript(`${JSON.stringify(targets)}.map(url => window.open(url) === null)`);
+  }, [officeApp, `${office.origin}/app/details`, `${other}/app/`]);
+  assert.deepEqual(popupResults, [true, true]);
+  await expect.poll(handedOut).toEqual([`${other}/app/`]);
+  assert.equal(office.pages.some(request => request.url === '/outside'), false);
+  assert.equal(office.pages.some(request => request.url === '/app/redirect'), true);
+
   const windowsBefore = (await windowState(app)).length;
-  const linkResults = await app.evaluate(({ webContents }, [source, targets]) => {
+  const openLinks = targets => app.evaluate(({ webContents }, [source, targets]) => {
     const contents = webContents.getAllWebContents().find(item => item.getURL() === source);
     return contents.executeJavaScript(`${JSON.stringify(targets)}.map(url => {
       const link = Object.assign(document.createElement('a'), { href: url, target: '_blank', rel: 'noreferrer noopener' });
@@ -740,18 +749,27 @@ try {
       link.remove();
       return window.open(url) === null;
     })`, true);
-  }, [officeApp, [...external, 'https://github.com/login/device/', 'https://github.com/login/device?user_code=ABCD-1234',
-    'http://github.com/login/device', 'https://github.com.example.com/login/device', 'https://example.com/',
-    'http://login.tailscale.com/a/1f2e3d4c5b6a', 'https://login.tailscale.com.example.com/a/1f2e3d4c5b6a',
-    'https://evil.login.tailscale.com/a/1f2e3d4c5b6a', 'https://user@login.tailscale.com/a/1f2e3d4c5b6a',
-    'https://login.tailscale.com:8443/a/1f2e3d4c5b6a', 'https://polyforge.silgrid.ai/', 'https://polyforge.silgrid.ai/#android-old',
-    'http://polyforge.silgrid.ai/#android', 'https://polyforge.silgrid.ai/download#android']]);
-  assert.deepEqual(linkResults, Array(18).fill(true));
-  // Each allowed address twice, the link's and window.open's, in whatever order they arrive; nothing else.
-  await expect.poll(async () => (await app.evaluate(() => globalThis.desktopSmokeExternal)).sort())
-    .toEqual([...external, ...external].sort());
+  }, [officeApp, targets]);
+  await delay(1_100);
+  assert.deepEqual(await openLinks(['https://user@example.com/a', 'https://user:pw@example.com/a', 'mailto:a@example.com', 'file:///etc/passwd',
+    `${office.origin}/api/sessions`]), Array(5).fill(true));
   await delay(300);
-  assert.equal((await app.evaluate(() => globalThis.desktopSmokeExternal)).length, 8);
+  assert.deepEqual(await handedOut(), [`${other}/app/`]);
+  // The first of a burst alone (the link's or window.open's), then the next once the second is over.
+  assert.deepEqual(await openLinks(['https://github.com/login/device', 'https://github.com/login/device', 'https://github.com/login/device']), Array(3).fill(true));
+  await expect.poll(handedOut).toEqual([`${other}/app/`, 'https://github.com/login/device']);
+  await delay(1_100);
+  assert.deepEqual(await openLinks(['http://example.com/docs?x=1#a']), [true]);
+  await expect.poll(handedOut).toEqual([`${other}/app/`, 'https://github.com/login/device', 'http://example.com/docs?x=1#a']);
+  // A link of a page in a 网页 tab's frame, without a referrer, goes there too.
+  await delay(1_100);
+  await remote.evaluate(address => {
+    document.body.append(Object.assign(document.createElement('iframe'), { className: 'smoke-frame', src: address }));
+  }, reportAt);
+  await expect.poll(() => remote.frames().some(each => each.url() === reportAt)).toBe(true);
+  await remote.frames().find(each => each.url() === reportAt).evaluate(() => document.querySelector('a').click());
+  await expect.poll(async () => (await handedOut()).at(-1)).toBe('https://example.com/from-tab');
+  await remote.evaluate(() => { for (const frame of document.querySelectorAll('.smoke-frame')) frame.remove(); });
   assert.equal((await windowState(app)).length, windowsBefore);
   assert.deepEqual(await visible(app), [officeApp]);
 
@@ -770,6 +788,46 @@ try {
     .map(name => navigator.permissions.query({ name }).then(status => `${name}=${status.state}`)))),
   ['clipboard-read=granted', 'clipboard-write=granted', 'geolocation=denied', 'notifications=denied', 'camera=denied']);
   assert.equal(await remote.evaluate(() => Notification.requestPermission()), 'denied');
+
+  // A static page the host page opens in a window of its own (openPreview): one for each address, loaded anew when it is
+  // opened again; its title is the page's, or its folder's name.
+  const previewWindows = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map(window => [window.webContents.getURL(), window.getTitle()]).sort());
+  const untitledAt = `${previewOrigin}/files/acme/untitled/`;
+  const readsOf = path => previewReads.filter(read => read === path).length;
+  const before = readsOf('/files/acme/report/');
+  await openLinks([reportAt]); // the link's and window.open's: the same window
+  await openLinks([untitledAt]);
+  await expect.poll(previewWindows, { timeout: 20_000 }).toEqual([[reportAt, '远端页面'], [untitledAt, 'untitled']]);
+  const loaded = readsOf('/files/acme/untitled/');
+  await openLinks([untitledAt]);
+  await expect.poll(() => readsOf('/files/acme/untitled/')).toBeGreaterThan(loaded);
+  assert.ok(readsOf('/files/acme/report/') > before);
+  // Loaded anew, a page keeps its own title.
+  const again = readsOf('/files/acme/report/');
+  await openLinks([reportAt]);
+  await expect.poll(() => readsOf('/files/acme/report/')).toBeGreaterThan(again);
+  await delay(500);
+  assert.deepEqual(await previewWindows(), [[reportAt, '远端页面'], [untitledAt, 'untitled']]);
+  // An address with a fragment is loaded anew too, wherever in the page its window is, and shows that place.
+  const tallAt = `${previewOrigin}/files/acme/tall/#b`;
+  const inTall = script => app.evaluate(({ BrowserWindow }, text) => BrowserWindow.getAllWindows()
+    .find(window => window.webContents.getURL().includes('/files/acme/tall/'))?.webContents.executeJavaScript(text), script);
+  await openLinks([tallAt]);
+  await expect.poll(() => inTall('scrollY'), { timeout: 20_000 }).toBeGreaterThan(3_000);
+  for (const elsewhere of ['scrollTo(0, 0)', 'location.hash = "top"; scrollTo(0, 0)']) {
+    await inTall(elsewhere);
+    const tall = readsOf('/files/acme/tall/');
+    await openLinks([tallAt]);
+    await expect.poll(async () => [readsOf('/files/acme/tall/') > tall, await inTall('scrollY > 3000 && location.hash')], { timeout: 20_000 }).toEqual([true, '#b']);
+    assert.deepEqual((await previewWindows()).filter(([url]) => url.includes('/tall/')), [[tallAt, '远端页面']]);
+  }
+  assert.equal((await previewWindows()).length, 3);
+  await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.close(); });
+  await expect.poll(previewWindows).toEqual([]);
+  await openLinks([untitledAt]);
+  await expect.poll(previewWindows, { timeout: 20_000 }).toEqual([[untitledAt, 'untitled']]);
+  await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.close(); });
+  await expect.poll(previewWindows).toEqual([]);
 
   // 「连接设置」 shows the host list over hidden windows; a theme chosen meanwhile shows on the launcher; a row reopens
   // the cached window.
@@ -925,7 +983,7 @@ try {
   assert.equal((await client(plainPage, `test(${JSON.stringify({ origin: vault.origin, key: vault.key })})`)).code, 'tls');
   await quit(app);
   for (const end of tunnels) end.destroy();
-  console.log('PASS: SSH login bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a closed session refused, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an untrusted HTTPS host refused, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site, Android app download) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  console.log('PASS: SSH login bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a closed session refused, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an untrusted HTTPS host refused, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, web pages off the host in the system browser at most one a second, a static page in a window of its own, one for each address and named by its title or folder, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } catch (error) {
   await evidence.fail(error);
   throw error;

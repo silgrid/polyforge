@@ -1,4 +1,4 @@
-import { parseAddress, parseAgentAddress, type AgentLocalAddress, type UserHubAddress } from '@polyforge/contract';
+import { letterText, parseAddress, parseAgentAddress, type AgentLocalAddress, type UserHubAddress } from '@polyforge/contract';
 
 export type Project = { hub: string; project: string };
 export type LocalAddress = 'owner' | 'user:owner@localhost' | `butler:${string}/${string}` | `session:${string}`;
@@ -46,8 +46,7 @@ export type Query = { since?: string; unread?: boolean };
 /** The prompt/history text of a delivered local message: formal owner words stay verbatim; ordinary mail names its id and sender. */
 export function deliveryText(message: Message): string {
   if (formalOwner(message)) return message.text;
-  const source = message.source ? ` source=${message.source}` : '';
-  return `[local message id=${message.id} from=${String(message.from)}${source}]\n${message.text}\n\nReply with id ${message.id} (pf msg reply ${message.id} --text <text>, or 回信 in the UI).`;
+  return letterText({ id: message.id, from: String(message.from), source: message.source }, message.text);
 }
 export interface Mailbox {
   /** `to`: who really got it; a butler that is not up passes its mail on to the owner. */

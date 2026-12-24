@@ -10,7 +10,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { compareVersions } from '@polyforge/contract';
 import { conflictingWorkspace } from '@polyforge/workspace';
 import {
-  download, fetchBytes, linuxArch, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runLong, seconds,
+  download, fetchBytes, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, releaseTarget, runLong, seconds,
   urlCredentials,
 } from './tool-install.ts';
 import { messageOf, runFile, StepFailure, type Ran } from '@polyforge/kernel';
@@ -18,7 +18,7 @@ import type { Long, Origin } from './tool-install.ts';
 
 // Settings → 主机 → Git 与 GitHub (sections account and gh): the host's gh and its github.com login. gh is installed on demand as the one file
 // ~/.local/bin/gh (on the image's PATH, so the browser terminal, the pf daemon and the work-item steps find the same
-// gh) from the official cli/cli release tarball, checked against that release's checksums file. The login is GitHub's
+// gh) from the official cli/cli release archive, checked against that release's checksums file. The login is GitHub's
 // device flow, `gh auth login --web`: gh prints a one-time code and https://github.com/login/device, the page shows
 // both, and gh polls GitHub until the owner authorized it. Then `gh auth setup-git` makes git's HTTPS credentials come
 // from gh. gh keeps the token where gh's own lookup puts it (GH_CONFIG_DIR, else $XDG_CONFIG_HOME/gh, else
@@ -112,19 +112,24 @@ export type GitHubOptions = {
   timeouts?: Partial<GitHubTimeouts>;
   platform?: NodeJS.Platform;
   arch?: string;
+  /** Test only: a stand-in for the Mac's tar, which reads zip archives. */
+  tar?: string;
 };
 
 export function createGitHub({ state, workspace, registeredWorkspaces, home = homedir(), env: baseEnv = process.env, request = fetch,
-  timeouts: overrides = {}, platform = process.platform, arch: nodeArch = process.arch }: GitHubOptions) {
+  timeouts: overrides = {}, platform = process.platform, arch: nodeArch = process.arch,
+  tar = '/usr/bin/tar' }: GitHubOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const prefix = join(home, '.local');
   const ghPath = join(prefix, 'bin', 'gh');
   const pidFile = join(state, pidFileName);
-  const arch = linuxArch(platform, nodeArch);
+  const target = releaseTarget(platform, nodeArch);
+  const mac = platform === 'darwin';
+  const noBrowser = mac ? '/usr/bin/false' : '/bin/false';
   const env = passEnv({
     HOME: home, PATH: `${join(prefix, 'bin')}:/usr/local/bin:/usr/bin:/bin`, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TERM: 'dumb',
     NO_COLOR: '1', GH_NO_UPDATE_NOTIFIER: '1', GH_NO_EXTENSION_UPDATE_NOTIFIER: '1', GH_PROMPT_DISABLED: '1',
-    GH_SPINNER_DISABLED: '1', BROWSER: '/bin/false', GH_BROWSER: '/bin/false',
+    GH_SPINNER_DISABLED: '1', BROWSER: noBrowser, GH_BROWSER: noBrowser,
   }, baseEnv, ['GH_CONFIG_DIR', 'XDG_CONFIG_HOME', 'XDG_DATA_HOME', 'XDG_STATE_HOME', 'XDG_CACHE_HOME', 'TMPDIR', ...proxyKeys]);
   const configDir = env.GH_CONFIG_DIR || (env.XDG_CONFIG_HOME ? join(env.XDG_CONFIG_HOME, 'gh') : join(home, '.config', 'gh'));
   const shown = (path: string) => path === home ? '~' : path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
@@ -137,7 +142,7 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
 
   /** Why this host cannot install gh or log in, if it cannot. */
   function issue(): string | undefined {
-    if (!arch) return `此主机平台（${platform}/${nodeArch}）没有可安装的 gh。`;
+    if (!target) return `此主机平台（${platform}/${nodeArch}）没有可安装的 gh。`;
     if (!isAbsolute(home)) return 'gh 的安装目录 ~/.local 必须在工作空间之外。';
     const conflict = conflictingWorkspace(prefix, registeredWorkspaces ? registeredWorkspaces() : [workspace]);
     if (conflict) return `gh 的安装目录 ~/.local 必须在工作空间 ${conflict} 之外。`;
@@ -296,7 +301,7 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
     current.step = 'resolve';
     const version = await latestVersion(signal);
     current.version = version;
-    const asset = `gh_${version}_linux_${arch}.tar.gz`;
+    const asset = `gh_${version}_${target}.${mac ? 'zip' : 'tar.gz'}`;
     const base = `${releases}/download/v${version}`;
     current.step = 'download';
     current.received = 0;
@@ -322,11 +327,12 @@ export function createGitHub({ state, workspace, registeredWorkspaces, home = ho
         fail(`${asset} 与 GitHub 官方校验和不一致，已拒绝安装。`, `地址：${base}/${asset}\n期望 sha256：${expected}\n实际 sha256：${actual}`);
       }
       current.step = 'extract';
-      const member = `gh_${version}_linux_${arch}/bin/gh`;
-      const extracted = await run('tar', ['-xzf', tarball, '-C', scratch, '--no-same-owner', member], timeouts.extractMs, signal);
+      const member = `gh_${version}_${target}/bin/gh`;
+      const [command, flags] = mac ? [tar, '-xf'] : ['tar', '-xzf'];
+      const extracted = await run(command, [flags, tarball, '-C', scratch, '--no-same-owner', member], timeouts.extractMs, signal);
       signal.throwIfAborted();
       if (extracted.code !== 0) {
-        const { reason, detail } = commandFailure(`tar -xzf ${asset}`, extracted, timeouts.extractMs);
+        const { reason, detail } = commandFailure(`tar ${flags} ${asset}`, extracted, timeouts.extractMs);
         fail(`解压 gh 失败：${reason.replaceAll(scratch, '<临时目录>')}。`, detail.replaceAll(scratch, '<临时目录>'));
       }
       const binary = join(scratch, member);

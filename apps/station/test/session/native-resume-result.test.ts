@@ -1,7 +1,7 @@
 // carries: packages/session/src/pi-extensions/subagents/* packages/session/src/pi-extensions/common.ts
 // SA2 of Pi subagent v2 with a real Pi, opt-in like native.test.ts: PF_STATION_PI_TEST_REAL=1, PF_PI_EXTENSIONS_TEST_BINS
 // (comma-separated; default PF_STATION_PI or `pi`). The model is a local OpenAI-compatible fixture server: no real key,
-// no network. Covers get_subagent_result while running and after the end (with wait, and no second announcement), the
+// no network. Covers get_subagent_result while running and after the end (and no second announcement), the
 // subagent limit from <data root>/settings.json (enforced, and a change applies to the next spawn), and Agent{resume}
 // continuing the child's history with the parent's current model.
 import assert from 'node:assert/strict';
@@ -88,23 +88,24 @@ function fixtureServer(requests: Wire[], state: { agent?: string; second?: strin
     if (prompt.startsWith('Background agent')) return say('noted');
     if (last?.role === 'tool') {
       const result = textOf(last);
-      // The `sa2 start` script: start, hit the limit, read it running, wait for it.
+      // The `sa2 start` script: start, hit the limit, read it running, stay busy until it ended, read it again.
       const started = /Started background agent ([0-9a-f-]{36})/.exec(result);
       if (prompt === 'sa2 start' && started) {
         state.agent = started[1];
-        return call('Agent', { description: 'over the limit', prompt: 'child done', run_in_background: true });
+        return call('Agent', { description: 'over the limit', prompt: 'child done' });
       }
       if (prompt === 'sa2 start' && /already runs 1 subagents \(limit 1/.test(result)) return call('get_subagent_result', { agent_id: state.agent });
-      if (prompt === 'sa2 start' && / running: remember/.test(result)) return call('get_subagent_result', { agent_id: state.agent, wait: true });
+      if (prompt === 'sa2 start' && / running: remember/.test(result)) return call('bash', { command: 'sleep 5; echo rested' });
+      if (prompt === 'sa2 start' && /rested/.test(result)) return call('get_subagent_result', { agent_id: state.agent });
       if (prompt === 'sa2 pair' && started && !state.second) {
         state.second = started[1];
-        return call('Agent', { description: 'pair two', prompt: 'child pause', run_in_background: true });
+        return call('Agent', { description: 'pair two', prompt: 'child pause' });
       }
       return say(`tool said: ${result.slice(0, 200)}`);
     }
-    if (prompt === 'sa2 start') return call('Agent', { description: 'remember', prompt: 'child slow ALPHA', run_in_background: true });
-    if (prompt === 'sa2 pair') return call('Agent', { description: 'pair one', prompt: 'child pause', run_in_background: true });
-    if (prompt === 'sa2 resume') return call('Agent', { description: 'recall', prompt: 'child recall', resume: state.agent });
+    if (prompt === 'sa2 start') return call('Agent', { description: 'remember', prompt: 'child slow ALPHA' });
+    if (prompt === 'sa2 pair') return call('Agent', { description: 'pair one', prompt: 'child pause' });
+    if (prompt === 'sa2 resume') return call('Agent', { description: 'recall', prompt: 'child recall', resume: state.agent, run_in_background: false });
     if (prompt === 'sa2 resume unknown') return call('Agent', { description: 'recall', prompt: 'child recall', resume: randomUUID() });
     return say('hello');
   });
@@ -223,7 +224,7 @@ for (const bin of bins) {
     await rpc.idle();
 
     // 1. Start a background agent; a second spawn is over the limit (1); get_subagent_result reads it running, then
-    //    waits for its end. Its result came through the tool: no notification follows.
+    //    ended, within the same turn. Its result came through the tool: no notification follows.
     let from = await rpc.prompt('sa2 start');
     const agentId = script.agent!;
     assert.ok(agentId, 'the first agent started');

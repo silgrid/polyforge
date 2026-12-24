@@ -27,7 +27,7 @@ test('Dockerfile emits plain commands, not a host run or a cached volume', async
   save(w.repo, '.polyforge/Dockerfile.verify', 'FROM scratch');
   save(w.repo, '.polyforge/verify-scope.conf', 'stack=none\nfast_gate=echo check');
   commit(w.repo);
-  const result = await plan(lane.repos, w.dir, { tier: 'fast' });
+  const result = await plan(lane.repos, w.dir, { tier: 'fast' }, true, async () => undefined);
   assert.deepEqual(result.commands.map(c => c.argv.slice(0, 2)), [['docker', 'build'], ['docker', 'run']]);
 });
 

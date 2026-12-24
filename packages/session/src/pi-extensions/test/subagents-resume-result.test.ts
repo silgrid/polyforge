@@ -13,7 +13,7 @@ import type { PiContext, ToolResult } from '../common.ts';
 import { registerSubagents } from '../subagents/index.ts';
 import { SUBAGENT_LIMIT, readSubagentSettings } from '../subagents/settings.ts';
 import { summarizeTranscript } from '../subagents/records.ts';
-import { RESULT_WAIT_DEFAULT_SECONDS, parseResultParams } from '../subagents/result.ts';
+import { parseResultParams } from '../subagents/result.ts';
 import { SUBAGENT_ENTRY_TYPE, SUBAGENT_NOTIFICATION_TYPE, parseAgentParams } from '../subagents/runtime.ts';
 import { fakePi, pollUntil } from './helpers.ts';
 
@@ -34,10 +34,11 @@ async function setup(t: Context, root?: string) {
   });
   await fake.emit('session_start', ctx);
   let calls = 0;
-  const call = (params: Record<string, unknown>, at: PiContext = ctx, signal?: AbortSignal) =>
-    fake.tools.get('Agent')!.execute(`tool-${++calls}`, params, signal, undefined, at);
-  const result = (params: Record<string, unknown>, signal?: AbortSignal, at: PiContext = ctx) =>
-    fake.tools.get('get_subagent_result')!.execute(`result-${++calls}`, params, signal, undefined, at);
+  // In the foreground unless the test asks for the background.
+  const call = (params: Record<string, unknown>, at: PiContext = ctx) =>
+    fake.tools.get('Agent')!.execute(`tool-${++calls}`, { run_in_background: false, ...params }, undefined, undefined, at);
+  const result = (params: Record<string, unknown>, at: PiContext = ctx) =>
+    fake.tools.get('get_subagent_result')!.execute(`result-${++calls}`, params, undefined, undefined, at);
   return { root, fake, agents, ctx, call, result };
 }
 
@@ -110,7 +111,7 @@ test('Agent{resume} refuses unknown, malformed, foreign, unrecorded and running 
   assert.equal(textOf(await call({ description: 'd', prompt: 'sa2:history after', resume: elsewhere })), 'history=["sa2:history after"]');
 });
 
-test('get_subagent_result: progress while running, the result with wait, no second announcement, a bounded wait', async t => {
+test('get_subagent_result answers at once: progress while running, the result after the end, no second announcement', async t => {
   const { call, result, fake, agents } = await setup(t);
   const started = await call({ description: 'slow work', prompt: 'sa2:wait 1600', run_in_background: true });
   const agentId = detailsOf(started).agentId;
@@ -118,13 +119,11 @@ test('get_subagent_result: progress while running, the result with wait, no seco
   assert.equal(detailsOf(now).status, 'running');
   assert.match(textOf(now), new RegExp(`^Agent ${agentId} \\(general-purpose, background\\) running: slow work`));
   assert.match(textOf(now), /running for \d+\.\ds/);
-  // The parent is busy while it waits in this tool (Pi's isIdle() is false during a tool call): the wake waits too.
+  assert.match(textOf(now), /This session is notified with its result when it ends; do not wait or poll for it\./);
+  // It ends while the session is busy (Pi's isIdle() is false during a turn): the wake waits, the result is there to read.
   fake.idle = false;
-  // A bounded wait that runs out: still running, said so, no error.
-  const short = await result({ agent_id: agentId, wait: true, timeout_seconds: 1 });
-  assert.equal(detailsOf(short).status, 'running');
-  assert.match(textOf(short), /Still running after waiting 1\.\ds; call get_subagent_result again \(with wait\)/);
-  const done = await result({ agent_id: agentId, wait: true });
+  await pollUntil(() => fake.entriesOf(SUBAGENT_ENTRY_TYPE).some(entry => entry.agentId === agentId && entry.status === 'completed'), 'its end');
+  const done = await result({ agent_id: agentId });
   fake.idle = true;
   assert.equal(detailsOf(done).status, 'completed');
   assert.match(textOf(done), /Result:\nwaited 1600/);
@@ -141,15 +140,8 @@ test('get_subagent_result: progress while running, the result with wait, no seco
   assert.match(textOf(await result({ agent_id: detailsOf(other).agentId })), /completed: quick[\s\S]*Result:\nchild result for ok/);
 });
 
-test('get_subagent_result: a stopped wait leaves the agent running; a failed agent reports its error', async t => {
+test('get_subagent_result: a failed agent reports its error', async t => {
   const { call, result, agents } = await setup(t);
-  const started = await call({ description: 'long', prompt: 'sa2:wait 600', run_in_background: true });
-  const controller = new AbortController();
-  const waiting = result({ agent_id: detailsOf(started).agentId, wait: true }, controller.signal);
-  setTimeout(() => controller.abort(), 100);
-  await assert.rejects(waiting, /the wait was stopped; agent .* goes on/);
-  const after = await result({ agent_id: detailsOf(started).agentId, wait: true });
-  assert.equal(detailsOf(after).status, 'completed');
   const failed = await call({ description: 'broken', prompt: 'error', run_in_background: true });
   await agents.settled();
   const answer = await result({ agent_id: detailsOf(failed).agentId });
@@ -172,7 +164,7 @@ test('get_subagent_result after a restart reads the record and the transcript; u
   assert.match(textOf(answer), /— 1 user \/ 1 assistant messages, 0 tool calls/);
   assert.match(textOf(answer), /Result:\nhistory=\["sa2:history kept"\]/);
   await assert.rejects(second.result({ agent_id: randomUUID() }), /no agent .* was started in this session/);
-  await assert.rejects(second.result({ agent_id: agentId }, undefined, second.fake.ctx('session-2', root)), /belongs to another session/);
+  await assert.rejects(second.result({ agent_id: agentId }, second.fake.ctx('session-2', root)), /belongs to another session/);
   await assert.rejects(second.result({ agent_id: '../etc' }), /agent_id must be the id/);
 });
 
@@ -253,10 +245,8 @@ test('turned off, Agent calls are refused; a published default-chain model repla
 test('parameters: resume and get_subagent_result are checked', () => {
   assert.deepEqual(parseAgentParams({ description: 'd', prompt: 'p', resume: ' abc ' }), { description: 'd', prompt: 'p', resume: 'abc' });
   assert.throws(() => parseAgentParams({ description: 'd', prompt: 'p', resume: '' }), /resume must be/);
-  assert.deepEqual(parseResultParams({ agent_id: 'a' }), { agentId: 'a', wait: false, timeoutMs: RESULT_WAIT_DEFAULT_SECONDS * 1000 });
-  assert.deepEqual(parseResultParams({ agent_id: 'a', wait: true, timeout_seconds: 3600 }), { agentId: 'a', wait: true, timeoutMs: 3_600_000 });
-  for (const params of [{}, { agent_id: '' }, { agent_id: 'a/b' }, { agent_id: 'a', wait: 'yes' }, { agent_id: 'a', timeout_seconds: 0 },
-    { agent_id: 'a', timeout_seconds: 3601 }, { agent_id: 'a', timeout_seconds: 1.5 }]) {
+  assert.deepEqual(parseResultParams({ agent_id: 'a' }), { agentId: 'a' });
+  for (const params of [{}, { agent_id: '' }, { agent_id: 'a/b' }]) {
     assert.throws(() => parseResultParams(params), Error, JSON.stringify(params));
   }
 });
@@ -265,8 +255,7 @@ test('the extension registers get_subagent_result and Agent\'s resume with their
   const { fake } = await setup(t);
   const schema = fake.tools.get('get_subagent_result')!.parameters as any;
   assert.deepEqual(schema.required, ['agent_id']);
-  assert.deepEqual(Object.keys(schema.properties), ['agent_id', 'wait', 'timeout_seconds']);
-  assert.equal(schema.properties.timeout_seconds.maximum, 3600);
+  assert.deepEqual(Object.keys(schema.properties), ['agent_id']);
   const agent = fake.tools.get('Agent')!;
   assert.equal((agent.parameters as any).properties.resume.type, 'string');
   assert.doesNotMatch(agent.description, /at most 4/);

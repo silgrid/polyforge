@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
+import type { LocalQueueFacts } from '@polyforge/contract';
 import { readyOrder } from '@polyforge/contract/host';
 export * from './ready.ts';
 import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge/hub';
@@ -133,6 +134,9 @@ export function projectProgram(options: ProgramOptions) {
   const wiTopic = topics.wi(hub, project);
   const waiting = new Map<string, { since: number; reminded: boolean }>();
   let ready = new Set<string>();
+  /** The ready tickets of the last read that nobody submitted, each with what holds it, for the cards alone. */
+  let read: Pick<LocalQueueFacts, 'unread' | 'tickets'> = {};
+  let told = '';
   let stopped = true;
   let timer: NodeJS.Timeout | undefined;
   let unlisten = () => {};
@@ -152,13 +156,17 @@ export function projectProgram(options: ProgramOptions) {
     if (stopped) return;
     if (!rows) {
       // No permission is not an empty queue: what was submitted keeps its place.
-      for (const wi of starts.kept(project)) starts.wait(wi, '没有权限读这个项目的就绪队列');
+      const unread = '没有权限读这个项目的就绪队列';
+      for (const wi of starts.kept(project)) starts.wait(wi, unread);
+      read = { ...read, unread };
+      tell();
       return;
     }
     const caps = options.capabilities();
     const open = new Set(guard.list().filter(run => run.lane.project === project && !returnedToDraft(run)).map(run => run.wi));
     const present = new Set<string>();
     const next = new Set<string>();
+    const tickets: NonNullable<typeof read.tickets> = [];
     for (const { item, claim } of readyOrder(rows, r => ({
       waitedBy: r.claim.waitedBy, priority: r.item.priority, createdAt: r.item.created_at,
     }))) {
@@ -168,6 +176,8 @@ export function projectProgram(options: ProgramOptions) {
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
       const why = claim.heldBy ? refusalWords(claimHeld(claim.heldBy))! : judgement.reason;
       const submitted = starts.submission(wi) !== undefined, taken = !submitted && options.taking(wi);
+      const held = !judgement.claim ? why : taken ? '正在被会话领取，等结果' : undefined;
+      if (!submitted) tickets.push({ wi, ...(held && { reason: held }) });
       if (judgement.claim) {
         next.add(wi);
         if (!ready.has(wi)) bus.publish(wiTopic, 'wi.ready', { wi, lane: item.bundle_name });
@@ -181,8 +191,7 @@ export function projectProgram(options: ProgramOptions) {
       waiting.set(wi, wait);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
-        const reason = failure ? `没跑起来：${failure}` : !judgement.claim ? why : taken ? '正在被会话领取，等结果'
-          : starts.reason(wi) ?? '还在等空位';
+        const reason = failure ? `没跑起来：${failure}` : held ?? starts.reason(wi) ?? '还在等空位';
         bus.publish(wiTopic, 'wi.held', { wi, reason });
         options.remind(item, reason);
       }
@@ -191,6 +200,8 @@ export function projectProgram(options: ProgramOptions) {
     for (const wi of waiting.keys()) if (!present.has(wi)) waiting.delete(wi);
     options.keep(new Set(waiting.keys()));
     ready = next;
+    read = { tickets };
+    tell();
     for (const wi of starts.kept(project)) if (!present.has(wi) && !open.has(wi)) await starts.settle(wi);
   }
 
@@ -198,6 +209,8 @@ export function projectProgram(options: ProgramOptions) {
   function refresh() {
     tail = tail.then(() => stopped ? undefined : discover()).catch(error => {
       for (const wi of starts.kept(project)) starts.wait(wi, errorText(error));
+      read = { ...read, unread: errorText(error) };
+      if (!stopped) tell();
       onError(error);
     });
     return tail;
@@ -232,10 +245,28 @@ export function projectProgram(options: ProgramOptions) {
     finally { filing = false; }
   }
 
+  /** Whether a run took the ticket, which the last read may still list. */
+  function taker() {
+    const opened = new Set(guard.list().filter(run => !returnedToDraft(run)).map(run => run.wi));
+    return (wi: string) => opened.has(wi);
+  }
   /** The claimable tickets of the last read that no run took since. */
   function claimable() {
-    const opened = new Set(guard.list().filter(run => !returnedToDraft(run)).map(run => run.wi));
-    return [...ready].filter(wi => !opened.has(wi));
+    const opened = taker();
+    return [...ready].filter(wi => !opened(wi));
+  }
+  /** The last read as the cards show it. */
+  function queue(): typeof read {
+    const opened = taker();
+    return { ...read, ...(read.tickets && { tickets: read.tickets.filter(({ wi }) => !opened(wi))
+      .map(({ wi, reason = autoRun ? starts.reason(wi) : undefined }) => ({ wi, ...(reason && { reason }) })) }) };
+  }
+  /** Has the pages read the cards again when what they say of the queue changed. */
+  function tell() {
+    const now = JSON.stringify(queue());
+    if (now === told) return;
+    told = now;
+    bus.publish(wiTopic, 'queue.changed', {});
   }
 
   async function start() {
@@ -253,8 +284,9 @@ export function projectProgram(options: ProgramOptions) {
     unlisten();
     waiting.clear();
     ready.clear();
+    read = {};
   }
-  return { start, stop, refresh, claimable };
+  return { start, stop, refresh, claimable, queue };
 }
 
 /** One ticket's event driver: wakes its ticket butler session only for that ticket. */

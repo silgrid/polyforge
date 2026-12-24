@@ -1,4 +1,4 @@
-// AF_UNIX, HTTP/1.1, origin-form request targets; every answer is framed by Content-Length (the clients — pf's
+// AF_UNIX, HTTP/1.1, origin-form request targets; every answer but a held one is framed by Content-Length (the clients — pf's
 // udsExchange and the launcher's node:http — read it). One station per socket: a live listener refuses the start, a
 // dead one (ECONNREFUSED: the predecessor was killed -9) is unlinked. The socket is born 0600 — umask(0o177) on the main thread around the
 // bind — so only the station's uid reaches the user face. A client that half-closes after its request still gets a
@@ -105,6 +105,7 @@ async function serve(router: Router, tokens: TokenResolver, req: IncomingMessage
   const method = req.method ?? 'GET';
   const target = req.url ?? '/';
   const body = await readBody(req);
+  if (waitsForTurn(target, body)) endWithCaller(req, res);
   let answer: EngineResponse;
   try {
     const t = parseTarget(target);
@@ -115,6 +116,24 @@ async function serve(router: Router, tokens: TokenResolver, req: IncomingMessage
     answer = answerErrorOf(e);
   }
   writeAnswer(req, res, answer);
+}
+
+/** The requests that wait for the host's test gate: a caller that is gone must not keep its place. Every other one goes on without its caller. */
+function waitsForTurn(target: string, body: Uint8Array): boolean {
+  if (target !== '/step/run') return target === '/ops/exclusive';
+  try { return JSON.parse(Buffer.from(body).toString())?.phase === 'begin'; }
+  catch { return false; }
+}
+
+/**
+ * A killed caller reads like one that only finished sending. An empty write tells them apart: it puts nothing on the
+ * wire, and fails, which ends the exchange, only when nobody is there.
+ */
+function endWithCaller(req: IncomingMessage, res: ServerResponse): void {
+  const finished = () => { req.socket.write(''); };
+  if (req.socket.readableEnded) return finished();
+  req.socket.once('end', finished);
+  res.once('close', () => req.socket.off('end', finished));
 }
 
 /** The request's headers, one value each (Go r.Header.Get: the first). */
@@ -145,6 +164,12 @@ function writeAnswer(req: IncomingMessage, res: ServerResponse, a: EngineRespons
   const noBody = req.method === 'HEAD' || a.status === 204 || a.status === 304 || (a.status >= 100 && a.status < 200);
   if (noBody) {
     res.end();
+    return;
+  }
+  if (a.hold) {
+    if (req.socket.readableEnded) return void res.destroy();
+    req.socket.once('end', () => res.destroy());
+    res.write(a.body);
     return;
   }
   res.setHeader('content-length', a.body.length);

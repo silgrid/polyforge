@@ -109,7 +109,9 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
     </header>
     {row.reason && <p className="run-muted run-flyout-reason">{row.reason}</p>}
     {!wi ? <TaskDetail row={row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />
-      : <RunView key={key} hub={row.profile} project={row.project} wi={wi} labels={labels} renderStep={renderStep} asks={asks} onAnswered={onAnswered}
+      // Still in line, with the reason above and nothing asked: there is no run to show.
+      : row.status === 'queued' && !row.waiting && !asks?.length ? undefined
+      : <RunView key={key} hub={row.profile} project={row.project} wi={wi} title={title} labels={labels} renderStep={renderStep} asks={asks} onAnswered={onAnswered}
         takingOver={row.waiting} />}
     {phone && openTicket && <div className="run-actions run-flyout-actions">{openTicket}</div>}
   </div>;

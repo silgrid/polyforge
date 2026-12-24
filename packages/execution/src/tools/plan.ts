@@ -4,11 +4,12 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { CapabilitiesFile, parseCapabilities, type Capability } from '@polyforge/contract/host';
 import { CapabilityCheckTimeoutMs, CheckEnvAllowlist, runCheck } from '@polyforge/hub/host';
 import { doc, planDeclarations, goScope, matches, sourceTests, suites, text, type Scope } from './scope.ts';
+import { dockerPath, selfMounts, type SelfMounts } from './mounts.ts';
 import type { Repo, ToolInputs } from './index.ts';
 
 type Options = ToolInputs['/step/plan'];
 export type PlanCommand = {
-  name: string; repo: string; cwd: string; argv: string[]; heavy: boolean; timeout?: string;
+  name: string; repo: string; cwd: string; argv: string[]; heavy: boolean; exclusive?: true; timeout?: string;
   phase: 'fast' | 'full' | 'scoped' | 'supplement'; group?: string; requiresEnv?: string[]; requiresCmd?: string[];
 };
 const declaration = '.polyforge/verify-scope.conf';
@@ -50,7 +51,7 @@ function capabilityHost(repo: Repo) {
     },
   };
 }
-async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, allFiles: string[], capabilities: ReturnType<typeof capabilityHost>) {
+async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean, allFiles: string[], capabilities: ReturnType<typeof capabilityHost>, mounts: SelfMounts) {
   const { root, files, stack, conf, diagnostics, paths } = s;
   const commands: PlanCommand[] = [];
   const hostCommands = new Set<PlanCommand>();
@@ -66,7 +67,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
     const fields = (key: string) => conf.all(key).filter(v => v.startsWith(name + '|')).flatMap(v => v.slice(name.length + 1).split(','));
     const group = conf.all('group').find(v => v.split('|')[1] === name)?.split('|')[0];
     const command: PlanCommand = { name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: conf.all('heavy').includes(name),
-      timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group };
+      ...(conf.all('exclusive').includes(name) && { exclusive: true as const }), timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group };
     commands.push(command);
     if (onHost || conf.all('host').includes(name)) hostCommands.add(command);
   }
@@ -176,8 +177,15 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
   if (container.length && allFiles.includes('.polyforge/Dockerfile.verify')) {
     const tag = `pf-verify-${repo.name.toLowerCase()}`;
     const workdir = join('/repo', relative(repo.dir, root));
-    for (const cmd of container) cmd.argv = ['docker', 'run', '--rm', '-v', `${repo.dir}:/repo`, '-w', workdir, tag, ...cmd.argv];
-    commands.unshift({ name: 'build', repo: repo.name, cwd: root, heavy: true, phase: 'fast', argv: ['docker', 'build', '-f', '.polyforge/Dockerfile.verify', '-t', tag, '.'] });
+    try {
+      const source = await dockerPath(repo.dir, mounts);
+      for (const cmd of container) cmd.argv = ['docker', 'run', '--rm', '-v', `${source}:/repo`, '-w', workdir, tag, ...cmd.argv];
+      commands.unshift({ name: 'build', repo: repo.name, cwd: root, heavy: true, phase: 'fast', argv: ['docker', 'build', '-f', '.polyforge/Dockerfile.verify', '-t', tag, '.'] });
+    } catch (error) {
+      // On an empty directory some checks pass (a formatter finds no fault in no files): they fail here instead.
+      const reason = `cannot mount ${repo.dir} into the verification container: ${(error as Error).message.trim()}`;
+      for (const cmd of container) cmd.argv = ['sh', '-c', 'printf "%s\\n" "$1" >&2; exit 1', 'sh', reason];
+    }
   }
   return { commands, uncovered: extra?.uncovered ?? [], deferred };
 }
@@ -203,7 +211,7 @@ function supplement(repos: Repo[], dir: string, only?: string): PlanCommand[] {
   }
   return result;
 }
-export async function plan(repos: Repo[], dir: string, options: Options, audit = true) {
+export async function plan(repos: Repo[], dir: string, options: Options, audit = true, mounts = selfMounts) {
   const { tier = 'light', repo: only, checkCarries } = options;
   if (!['light', 'full', 'fast'].includes(tier)) throw new Error('Unknown tier');
   if (only && !repos.some(r => r.name === only)) throw new Error(`Unknown repository: ${only}`);
@@ -232,7 +240,7 @@ export async function plan(repos: Repo[], dir: string, options: Options, audit =
       const scope = { root, conf, stack, paths: local(paths), files: local(files).filter(f => !/(^|\/)testdata\//.test(f)), full: full || invalid, diagnostics };
       if (prefix && !scope.paths.length && !checkCarries && tier !== 'full') continue;
       const allFiles = files.filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length)).filter(f => !/(^|\/)node_modules\//.test(f));
-      const report = await analyze(scope, repo, tier, audit, allFiles, capabilities);
+      const report = await analyze(scope, repo, tier, audit, allFiles, capabilities, mounts);
       commands.push(...report.commands);
       deferred.push(...report.deferred);
       uncovered[repo.name + (prefix ? '/' + prefix.slice(0, -1) : '')] = report.uncovered;

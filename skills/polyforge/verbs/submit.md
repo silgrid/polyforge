@@ -172,12 +172,18 @@ it), starts it and answers without waiting for the claim. Three lines:
 - ``queued: <reason> — nothing is claimed yet; follow it, and any later refusal,
   with `pf watch <id>` ``. The reason is `starting on this host` when it starts
   now, `waiting for a free execution slot` when every slot is busy, else what it
-  waits for, in the card's own words (Chinese for the usual ones: a paused host,
-  another ticket's hold, a missing workspace or workflow).
+  waits for, in the card's own words (Chinese for the usual ones: a predecessor
+  not done, another ticket's hold, a paused host, a missing workspace or
+  workflow).
 
-From then on a hold by another ticket, an unreachable AIHub or a paused host
-only makes it wait: the host tries again by itself, at least every minute, and
-the card shows the reason. A start that fails shows 「没跑起来：<reason>」 with 「重试」 on the
+One submit is enough. A predecessor not done, a hold by another ticket, an
+unreachable AIHub or a paused host only makes the ticket wait, from the submit
+on: the host tries again by itself, at least every minute, and starts it once
+the cause is gone; the card shows the reason. An `--after` predecessor that fails
+or is canceled sends the ticket back to `needs_owner` and drops the submission. A
+child that does so does not: the ticket keeps waiting, its reason reads
+「前置票 <child> 已失败」 or 「已取消」, and it goes on only once the child is
+detached (`pf file edit <child> --parent ""`). A start that fails shows 「没跑起来：<reason>」 with 「重试」 on the
 card. When the claim itself was refused the ticket is still `ready`, and after
 the cause is fixed `pf submit <id>` starts it as well; when the claim went through
 and a later part failed (a clone, say), this host holds the ticket and 「重试」 or a
@@ -218,8 +224,9 @@ came back on the spot or at a later claim.
 | `DAEMON-409` | The work item is already active or queued on this daemon, or a `pf wrap` / `pf pause` landed while this submit's claim was materializing | Wait for the running attempt; after a wrap or pause, `pf watch <id> --once` shows where it stands. |
 | `DAEMON-409` `execution is disabled on this Cell: <reason>` | This Cell's execution is closed — the reason names why: no `[workspace]` mapping (`no workspace configured …`), or its last workspace was removed while the submit was on its way (exit 1; nothing was claimed or kept queued) | Nothing was submitted. Relay the reason and its fix as it reads (add the mapping and reload); `pf doctor` checks the mapping. Submit again once the Cell admits work; queries, cancel and running work go on meanwhile. |
 | `DAEMON-410` (`SHUTTING_DOWN`) | The daemon is shutting down | Wait for the shutdown to finish and the daemon to restart, then submit again. |
-| `CORE-409` `DEPENDENCY_BLOCKED` | aihub refused the claim: a blocker of the work item (an `--after` edge, or a child of a bundle-bound parent — `waiting_for` entries with `via: "child"`) is not merged yet (exit 1). The message reads `<slug> was not submitted — aihub refused the claim; nothing stays queued: …; waiting for <blocker> (<status>) — wait until the blocker is merged (done), then pf submit <slug> again, or remove the edge: pf file dep rm <blocker> <slug>`; when it waits for a child the guidance follows each entry's via: `…, or detach the child: pf file edit <child> --parent ""` (with the edge clause too only when an edge is also unfinished) | Nothing was submitted or kept queued. Tell the user which blocker or child it waits for and its status; submit again once it is done, or — only if the owner says the dependency is wrong — `pf file dep rm <blocker> <id>` for an edge, or — only if the owner says the child no longer belongs to it — `pf file edit <child> --parent ""` for a child, then submit. If you promised the owner to submit again once it is done, how you learn the blocker is done is SKILL.md's follow-up rule (`Rules for you`, rule 4) — a monitor may run `pf submit` only with the owner's prior approval for that exact action. |
-| `CORE-4xx` (other) | aihub refused the claim for another reason, e.g. `NOT_CLAIMABLE` / `ALREADY_HELD` (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: <aihub's detail>`) | Nothing was submitted or kept queued; relay aihub's reason. Another session holding it: see the recovery section below. |
+| `CORE-409` `CLAIM_HELD` `… waits for the primary host <m> of its executor …` | This host is not the primary host of the ticket's executor, so it could never start it. Checked once the predecessors are done: before that the ticket is queued, and its card names the host afterwards (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: …`) | Nothing was submitted or kept queued. Submit it on that host, or change the executor (`pf file edit <id> --assignee <usr>`) when the owner says so. |
+| `CORE-409` `DEPENDENCY_BLOCKED` (`--session`, or a predecessor added after the host last read the queue) | aihub refused the claim: a blocker of the work item (an `--after` edge, or a child of a bundle-bound parent — `waiting_for` entries with `via: "child"`) is not done. An ordinary submit does not end here: it is queued behind the blocker | Tell the user which blocker or child it waits for and its status; submit or claim again once it is done, or — only if the owner says the dependency is wrong — `pf file dep rm <blocker> <id>` for an edge, or — only if the owner says the child no longer belongs to it — `pf file edit <child> --parent ""` for a child. |
+| `CORE-4xx` (other) | aihub refused the claim for another reason, e.g. `NOT_CLAIMABLE` / `ALREADY_HELD`, or with `--session` another ticket's hold (`CLAIM_HELD`) (exit 1; `<slug> was not submitted — aihub refused the claim; nothing stays queued: <aihub's detail>`) | Nothing was submitted or kept queued; relay aihub's reason. Another session holding it: see the recovery section below. |
 | `CORE-403` `PROJECT_DEACTIVATED` | aihub refused the claim: the work item's project is deactivated (read-only on the server) | Nothing was submitted or kept queued; the refusal names the project and the restore command (Settings › AIHub › Projects, a maintainer or an admin). Restore first, then submit again. |
 | `DAEMON-400` | Malformed request body | Fix the invocation. |
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | In a shared directory (one directory several Cells map, each with its own projects), the argument is a `wi_…` id (it names no project) or a slug whose project picks none of those Cells — local refusal, exit 1, nothing sent | Nothing was submitted. Name the work item as `<project>#<seq>`; `--profile` only when the owner names the Cell — if the owner did not say which project or Cell, ask, never pick one yourself. |

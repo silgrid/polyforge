@@ -117,8 +117,22 @@ func TestGateSQLFrozenScriptRefusesShippedEditsAndAllowsRetired(t *testing.T) {
 		t.Fatalf("a comment-only edit of a tag-shipped dir must be refused, got %v\n%s", err, out)
 	}
 
+	env = append(gateSQLFrozenEnv(""), "XDG_CONFIG_HOME="+filepath.Join(tmp, "no-config"))
+	if out, err := run(); err == nil || !strings.Contains(out, "deploy/sql/v0.3.0") || !strings.Contains(out, "没有发布配置，只比对了 tag") {
+		t.Fatalf("a host without a release config must refuse it by the tag and say so, got %v\n%s", err, out)
+	}
 	git("checkout", "v0.3.0", "--", "deploy/sql/v0.3.0")
 	git("checkout", recorded, "--", "deploy/sql/v0.3.1")
+	git("commit", "-q", "-m", "restore the shipped dirs")
+	if out, err := run(); err != nil || !strings.Contains(out, "没有发布配置，只比对了 tag") {
+		t.Fatalf("a host without a release config passes unchanged tag dirs and says what it compared, got %v\n%s", err, out)
+	}
+	env = gateSQLFrozenEnv(filepath.Join(tmp, "no-release.env"))
+	if out, err := run(); err == nil || !strings.Contains(out, "no-release.env") {
+		t.Fatalf("a named release config that is missing must fail, got %v\n%s", err, out)
+	}
+	env = gateSQLFrozenEnv(cfg)
+
 	edit("deploy/sql/v2.4.0/upgrade.sql", "SELECT 2; -- comment\n")
 	edit("deploy/sql/v2.20.8/upgrade.sql", "SELECT 3; -- comment\n")
 	if out, err := run(); err != nil {
