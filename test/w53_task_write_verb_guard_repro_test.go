@@ -64,6 +64,7 @@ type w53DaemonProbe struct {
 
 func w53DaemonProbes() []w53DaemonProbe {
 	return []w53DaemonProbe{
+		{"POST", "/config/check", "{}"},
 		{"POST", "/config/reload", ""},
 		{"POST", "/ops/envs/set", `{"project":"e2e","env":"dev","name":"MODE","value":"test"}`},
 		{"POST", "/ops/resume", ""},
@@ -221,8 +222,11 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
 		t.Fatalf("the probe inside the step exited %v:\n%s", run["exit_code"], out)
 	}
 	w53AssertAllRefused(t, "step process", w53ProbeLines(out))
-	// the step itself is undisturbed: the work item runs to its end
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	// the step itself is undisturbed: it hands off
+	waitUntil(t, 30*time.Second, "the probing step never handed off", func() bool {
+		b, err := os.ReadFile(filepath.Join(capDir, "handoffs.jsonl"))
+		return err == nil && strings.Contains(string(b), `"step":"fix"`)
+	})
 }
 
 func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {

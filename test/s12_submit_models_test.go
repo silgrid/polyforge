@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +127,8 @@ func TestManualModelsSurviveReclaim(t *testing.T) {
 		t.Fatalf("missing daemon-side manual record: %v", err)
 	}
 
+	// The list the ticket was submitted with outlives a project edit too.
+	setFixtureProject(t, d, stepModels("review", "pi:fixture/s12-n1"))
 	d.crash()
 	if err := os.RemoveAll(capA); err != nil {
 		t.Fatal(err)
@@ -136,6 +139,9 @@ func TestManualModelsSurviveReclaim(t *testing.T) {
 	d2.pf(t, "answer", wi, "--text", "continue")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	wantDispatchModels(t, d2, wi, capA, "fix=pi:fixture/s12-r1", "review=pi:fixture/s12-r1", "review=pi:fixture/s12-r1")
+	if got := waitModelRun(t, capA, "done", "", time.Second).Settings; !slices.Equal(got.Models, []string{"pi:fixture/s12-r1", "pi:fixture/s12-r2"}) || len(got.Step) != 0 {
+		t.Fatalf("the reclaim did not keep the submitted models: %+v", got)
+	}
 	if step := d2.watch(t, wi).Execution.Steps["review"]; step.Status != "done" {
 		t.Fatalf("reclaimed review: %+v", step)
 	}

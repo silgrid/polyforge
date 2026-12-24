@@ -26,6 +26,8 @@ type modelRun struct {
 	Status, Step, Session string
 	Rework                int
 	Settings              struct {
+		Models    []string
+		Step      map[string]struct{ Models []string }
 		Overrides map[string]struct {
 			Models []string
 			Skip   bool

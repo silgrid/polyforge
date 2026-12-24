@@ -129,14 +129,27 @@ func TestPiKill9MidTurnIsExitOther(t *testing.T) {
 	if pid != v26bAgentPID(t, capDir, 1) {
 		t.Fatalf("the parked turn's process %d is not dispatch 1's", pid)
 	}
+	claim := inst.sessionOf(t, wi).Fingerprint
+	if claim == "" {
+		t.Fatal("running work item carries no session")
+	}
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill -9 %d: %v", pid, err)
 	}
 	waitUntil(t, 60*time.Second, "guard did not record the mid-turn death", func() bool { return len(boundaryFailures(t, capDir)) > 0 })
+	if after := inst.sessionOf(t, wi).Fingerprint; after != claim {
+		t.Fatalf("same-machine recovery changed the claim's session: %q -> %q", claim, after)
+	}
 	if got := boundaryFailures(t, capDir); len(got) != 1 || got[0] != "exit_other" {
 		t.Errorf("fix failure causes %v, want one exit_other", got)
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	if after := inst.sessionOf(t, wi).Fingerprint; after != "" {
+		t.Fatalf("wrapped work item still names session %q", after)
+	}
+	if !inst.bareHasPath(t, wi, "ledger.jsonl") {
+		t.Fatal("sealed chain misses the dispatch ledger")
+	}
 	starts := boundaryStarts(t, capDir, "fix")
 	if len(boundaryFailures(t, capDir)) != 1 || len(starts) != 2 || starts[0].Session == "" || starts[0].Session != starts[1].Session || starts[0].Model != starts[1].Model {
 		t.Fatalf("want one death and a same-model resume: %+v", boundaryLedger(t, capDir))

@@ -146,6 +146,22 @@ test('没绑工作流的票按项目的默认工作流检查，只在通过和�
   assert.deepEqual([w.hub.tickets.get('proj#42')!.status, w.hub.tickets.get('proj#42')!.bundle], ['draft', null]);
 });
 
+test('项目没设默认工作流：绑 develop', T, async t => {
+  const { w, ticket, review } = await world(t);
+  ticket({ bundle: null });
+  const r = await review({ content: conclusion('通过') });
+  assert.deepEqual([r.code, r.json.bound_bundle, w.hub.tickets.get('proj#42')!.bundle], [200, 'develop', 'develop'], r.body);
+});
+
+test('票自己指定的工作流优先于项目默认', T, async t => {
+  const { w, ticket, review } = await world(t);
+  writeLane(w.wf, 'mine', 'steps:\n  - { id: build, run: session, brief: work.md }\n');
+  w.hub.projectSettings.set('proj', { default_workflow: 'gone' });
+  ticket({ bundle: 'mine' });
+  const r = await review({ content: conclusion('通过') });
+  assert.deepEqual([r.code, r.json.bound_bundle, w.hub.tickets.get('proj#42')!.bundle], [200, undefined, 'mine'], r.body);
+});
+
 test('另一台机器正占着分析租约：什么都不写；租约到期后重跑就过', T, async t => {
   const { w, ticket, review } = await world(t);
   const before = structuredClone(ticket());
