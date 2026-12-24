@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { SessionIcon } from '../kit/SessionIcon.tsx';
 import { elapsed } from './session-running.ts';
 import { useNow } from '../kit/session-time.ts';
@@ -13,8 +13,16 @@ const kindLabel = { agent: '子 Agent', bash: '后台命令', monitor: '监视' 
  * terminal icon, its 任务 badge and teal (session-running-detail.css). Each opens its card in the transcript, or — Pi
  * background work with a detail of its own — the detail drawer.
  */
-function RunningItems({ items, reveal, onOpen, onDetail, close }: Omit<BackgroundProps, 'onGone'> & { close: () => void }) {
+function RunningItems({ items, reveal, asked, onOpen, onDetail, close, focusToggle }: Omit<BackgroundProps, 'onGone'>
+  & { close: () => void; focusToggle: () => void }) {
   useEffect(() => { if (reveal) close(); }, [reveal, close]); // The list would cover the card.
+  // So it would a question's card that comes while it is open; a detail over it stays, with the focus it has.
+  const known = useRef(asked);
+  useEffect(() => {
+    if (!asked || asked === known.current) return;
+    if (document.activeElement?.closest('.session-running')) focusToggle();
+    close();
+  }, [asked, close, focusToggle]);
   const now = useNow(1_000, items.some(item => item.startedAt !== undefined || item.waiting));
   return <ul className="session-running" aria-label="运行中的子 Agent 和任务">
     {items.map(item => {
@@ -48,6 +56,7 @@ export function SessionState({ word, tone }: { word: string; tone?: string }) {
 type BackgroundProps = {
   items: RunningItem[]; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
   reveal?: { key: string }; // The card the transcript is asked to show.
+  asked?: string; // The latest question above the composer.
   /** Takes the focus the button or its popover held when the last item ends and both go. */
   onGone: () => void;
 };
@@ -63,7 +72,7 @@ export function SessionBackground(props: BackgroundProps) {
 function BackgroundButton({ items, onGone, ...list }: BackgroundProps) {
   return <SessionPopover label={`后台：${items.length} 个子 Agent 或任务在运行`} buttonClassName="session-background"
     buttonContent={<>后台 {items.length}</>} popoverClassName="session-running-popover session-popover" onGone={onGone}
-    wide maxWidth={Infinity} under=".session-running-detail">
-    {({ close }) => <RunningItems items={items} {...list} close={close} />}
+    wide under=".session-running-detail">
+    {api => <RunningItems items={items} {...list} {...api} />}
   </SessionPopover>;
 }

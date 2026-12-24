@@ -123,7 +123,15 @@ function closeDialog(doc: Document) {
 }
 
 function closePopover(doc: Document) {
-  const top = [...doc.querySelectorAll<HTMLElement>('[popover]')].filter(element => element.matches(':popover-open')).at(-1);
+  const open = [...doc.querySelectorAll<HTMLElement>('[popover]')].filter(element => element.matches(':popover-open'));
+  // A background task's detail lies over the list it was opened from, which comes later in the page: its own close button.
+  const detail = open.findLast(element => element.matches('[role="dialog"][popover="manual"]') && shown(element));
+  const close = detail?.querySelector<HTMLElement>('button[aria-label^="关闭"]');
+  if (close) {
+    close.click();
+    return true;
+  }
+  const top = open.at(-1);
   if (!top) return false;
   top.hidePopover();
   return true;
@@ -144,7 +152,7 @@ function closeMenu(doc: Document) {
     trigger.click();
     return true;
   }
-  // An in-page detail shown as a dialog (a background task's detail): its own close button.
+  // An in-page detail shown as a dialog (a run's detail): its own close button.
   const detail = [...doc.querySelectorAll<HTMLElement>('[role="dialog"]:not(dialog):not([popover])')].filter(shown).at(-1);
   const close = detail?.querySelector<HTMLElement>('button[aria-label^="关闭"]');
   if (close) {
