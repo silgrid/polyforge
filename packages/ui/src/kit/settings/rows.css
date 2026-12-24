@@ -11,7 +11,7 @@
 .pf-settings .pf-set-under { background: var(--sub); }
 .pf-settings .pf-set-under .pf-set-row { padding-inline: 32px 16px; }
 .pf-settings :is(.pf-fold, .pf-set-under, .pf-set-form) { scroll-margin-block: 16px; }
-.pf-settings .pf-set-card > :last-child.pf-set-under, .pf-settings .pf-set-card > :last-child .pf-set-under:last-child { border-end-start-radius: 9px; border-end-end-radius: 9px; }
+.pf-settings .pf-set-card > :is(.pf-set-under, .pf-set-scroll):last-child, .pf-settings .pf-set-card > .pf-fold:last-child > .pf-set-under { border-end-start-radius: 9px; border-end-end-radius: 9px; }
 /* The form's fields share the line with its keys; what is wrong with them runs under both. */
 .pf-settings .pf-set-form > .pf-inline-group { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 0; }
 .pf-set-form .pf-inline-group > :is(.pf-inline-control, .pf-inline-stack) { flex: 1 1 130px; }
