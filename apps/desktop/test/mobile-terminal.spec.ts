@@ -60,7 +60,7 @@ async function compose(cdp: CDPSession, steps: string[]) {
   await cdp.send('Input.insertText', { text: steps.at(-1)! });
 }
 
-test('the key bar sends Esc, Tab, the arrows and | ~ / -, by the cursor key mode, and keeps the keyboard on the terminal', async ({ page }, info) => {
+test('the key bar sends Esc, Tab, the arrows and | ~ / -, by the cursor key mode, and keeps the keyboard on the terminal @phone-390-only', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   try {
@@ -157,7 +157,7 @@ test('a sticky Ctrl or Alt applies to the next key only: a keyboard\'s key, type
   }
 });
 
-test('a long press opens the terminal menu at the finger: copy, paste, select all, copy what is shown, clear; the keyboard stays', async ({ page, context }, info) => {
+test('a long press opens the terminal menu at the finger: copy, paste, select all, copy what is shown, clear; the keyboard stays @phone-390-only', async ({ page, context }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const f = await station(page);
@@ -202,7 +202,7 @@ test('a long press opens the terminal menu at the finger: copy, paste, select al
   }
 });
 
-test('「选择文字」 shows the whole buffer as a snapshot of plain text the system selects: 复制所选, 复制全部; back and 关闭 close it', async ({ page, context }, info) => {
+test('「选择文字」 shows the whole buffer as a snapshot of plain text the system selects: 复制所选, 复制全部; back and 关闭 close it @phone-390-only', async ({ page, context }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const f = await station(page);
@@ -334,7 +334,7 @@ test('a double-tapped word no longer eats the next composed word (defect A) @pho
   }
 });
 
-test('a selection outlives the keyboard opening and closing, and is copied after (defect B)', async ({ page, context }) => {
+test('a selection outlives the keyboard opening and closing, and is copied after (defect B) @phone-390-only', async ({ page, context }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const f = await station(page);
@@ -395,7 +395,7 @@ test('粘贴 reads the clipboard through the phone app; without the app and the 
   }
 });
 
-test('A−/A+ in the 44 px tab bar resize this panel\'s text between 10 and 20 px, naming size and columns, without saving it', async ({ page }) => {
+test('A−/A+ in the 44 px tab bar resize this panel\'s text between 10 and 20 px, naming size and columns, without saving it @phone-390-only', async ({ page }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   try {

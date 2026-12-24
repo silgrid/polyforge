@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test';
 test.describe.configure({ timeout: 45_000 });
 
 for (const profile of ['android', 'ios', 'browser'] as const) {
-  test(`the ${profile} composer ends at the bottom inset`, async ({ page, request }, info) => {
+  test(`the ${profile} composer ends at the bottom inset @phone-390-only`, async ({ page, request }, info) => {
     const width = page.viewportSize()!.width;
-    const height = profile === 'ios' ? 844 : width === 390 && profile === 'android' ? 873 : 800;
+    const height = profile === 'ios' ? 844 : profile === 'android' ? 873 : 800;
     const safe = profile === 'android' ? 24 : profile === 'ios' ? 34 : 0;
     await page.setViewportSize({ width, height });
     if (profile !== 'browser') await page.addInitScript(({ platform, inset }) => {

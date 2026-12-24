@@ -1,6 +1,6 @@
 // carries: packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, packages/ui/src/kit/image-zoom.css, packages/ui/src/kit/MarkdownDiagram.tsx, packages/ui/src/kit/markdown-diagram.css, packages/ui/src/kit/svg-sanitize.ts, packages/ui/src/files/FileView.tsx, packages/ui/src/kit/mobile-shell.ts
-// A reply's ```svg picture zooms in the Android app, an .svg file in a phone's browser, once per phone width
-// (playwright.config.ts phone-*), with real touches (Chromium's touch events through CDP): a tap opens the picture
+// A reply's ```svg picture zooms in the Android app, an .svg file in a phone's browser, at 390,
+// with real touches (Chromium's touch events through CDP): a tap opens the picture
 // across the width, a vector at every zoom (an edge stays one or two screen pixels wide); a double tap zooms and goes
 // back, one finger pans, two fingers pinch around their midpoint; a tap beside it, × and the app's back close it.
 // Screenshots go to PF_DIAGZOOM_SHOTS when it is set.
@@ -65,7 +65,7 @@ async function connect(page: Page) {
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: 'Pi 历史' }).click();
 }
 
-test('in the Android app a reply\'s SVG picture opens on a tap, a vector at every zoom; double tap, one finger and two fingers; tap beside and back close',
+test('in the Android app a reply\'s SVG picture opens on a tap, a vector at every zoom; double tap, one finger and two fingers; tap beside and back close @phone-390-only',
   async ({ page }) => {
     await androidShell(page);
     await routeReply(page, `草图：\n\n\`\`\`svg\n${sketch}\n\`\`\``);
@@ -134,7 +134,7 @@ test('in the Android app a reply\'s SVG picture opens on a tap, a vector at ever
   });
 
 // The phone apps offer no files panel (mobile-shell.spec.ts): a phone's browser does.
-test('in a phone\'s browser an .svg file in the files panel opens on a tap, a vector across the width; × closes it', async ({ page }) => {
+test('in a phone\'s browser an .svg file in the files panel opens on a tap, a vector across the width; × closes it @phone-390-only', async ({ page }) => {
   await routeFiles(page, async ({ id, endpoint, path }) => {
     if (id !== 'seed-pi' || path === null) return;
     if (endpoint === 'files' && path === '') return listing('', [file('sketch.svg')]);

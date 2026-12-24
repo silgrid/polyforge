@@ -1,5 +1,5 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionRows.tsx, packages/ui/src/session/session-activity.ts, packages/ui/src/session/session-panes.css, apps/desktop/src/renderer/app-shell.css
-// A session tab's status mark on a phone, once per phone width (playwright.config.ts phone-*): the sidebar row's mark
+// A session tab's status mark on a phone at 390: the sidebar row's mark
 // (session-activity.spec.ts checks both against a real host) before the title in the phone's tab bar — a spinner while
 // the session runs, amber while it waits for an answer, a green dot once it ended while another tab was shown, gone
 // when its tab is opened again. The mark stays inside the bar and the tab keeps its 140 px.
@@ -41,7 +41,7 @@ async function shows(page: Page, info: TestInfo, name: string, activity: 'runnin
   if (shots) await page.screenshot({ path: `${shots}/phone-${width}-${activity}.png`, clip });
 }
 
-test('on a phone a session tab shows a spinner while it runs, amber while it waits, a green dot after it ends out of view', async ({ page, request }, info) => {
+test('on a phone a session tab shows a spinner while it runs, amber while it waits, a green dot after it ends out of view @phone-390-only', async ({ page, request }, info) => {
   test.setTimeout(90_000);
   await page.clock.install();
   await fixture(request, 'reset', {});

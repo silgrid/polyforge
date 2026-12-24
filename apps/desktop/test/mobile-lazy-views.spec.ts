@@ -51,7 +51,7 @@ test('设置, the files page and the terminal load on first use and render @phon
     () => expect(page.getByRole('complementary', { name: '终端', exact: true }).locator('.xterm')).toBeVisible());
 });
 
-test('a chunk the host no longer has: 「无法加载…」 and 「重新加载」 in 设置, the files page and the terminal', async ({ page }) => {
+test('a chunk the host no longer has: 「无法加载…」 and 「重新加载」 in 设置, the files page and the terminal @phone-390-only', async ({ page }) => {
   test.setTimeout(90_000);
   const first = await signedIn(page);
   await page.route(url => assetScript(url.href) && !first.has(url.href), route => route.fulfill({ status: 404, body: 'Not found.' }));

@@ -8,7 +8,7 @@ import { dashState, routeDashboard } from './aihub-dashboard-fixture.ts';
 import { androidShim } from './android-shim.ts';
 import { longThread } from './turn-rail.ts';
 
-/** A real phone's screen height at each width the phone projects run (playwright.config.ts uses 800 for all three). */
+/** A real phone's screen height at each width the phone projects run (playwright.config.ts uses 800 for all). */
 export const phoneHeights: Readonly<Record<number, number>> = { 360: 780, 390: 844, 412: 915 };
 
 /** The project's phone width at its real height. */

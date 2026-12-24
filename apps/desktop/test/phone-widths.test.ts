@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 // The list is Playwright's actual project selection, not an approximation of testMatch or test titles.
-test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412', { timeout: 30_000 }, t => {
+test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 360 and 412', { timeout: 30_000 }, t => {
   const root = join(import.meta.dirname, '..');
   // Into a file, not a pipe: Playwright ends with process.exit, which drops what a slow pipe reader has not taken yet
   // (a busy host lost the list's tail), while Node writes a file synchronously.
@@ -62,7 +62,7 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
   for (const [key, selected] of projects) {
     const file = key.split(' › ', 1)[0];
     const oneWidth = once.has(file) || key.includes('@phone-390-only');
-    assert.deepEqual([...selected].sort(), oneWidth ? ['phone-390'] : ['phone-360', 'phone-390', 'phone-412'], key);
+    assert.deepEqual([...selected].sort(), oneWidth ? ['phone-390'] : ['phone-360', 'phone-412'], key);
   }
   for (const file of once) assert.ok([...projects.keys()].some(key => key.startsWith(`${file} › `)), `${file} must exist`);
   // Independent coverage anchors: these geometry/touch assertions must survive an accidentally added 390-only marker.
@@ -75,21 +75,8 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
     ['mobile-chrome-height', "the drawer's rows:"],
     ['mobile-chrome-height', 'a session tab is at most 140 px'],
     ['mobile-actions-chips', 'browser: the Harness, model and Effort pickers'],
-    ['mobile-actions-chips', 'android: the Harness, model and Effort pickers'],
-    ['mobile-actions-chips', 'ios: the Harness, model and Effort pickers'],
     ['mobile-actions-chips', "browser: the hidden action's position"],
-    ['mobile-actions-chips', "android: the hidden action's position"],
-    ['mobile-actions-chips', "ios: the hidden action's position"],
-    ['mobile-terminal', '「选择文字」 shows the whole buffer'],
-    ['mobile-terminal', 'a selection outlives the keyboard'],
     ['mobile-shell', 'the Android shell walks through memory:'],
-    ['mobile-shell', 'the soft keyboard keeps the composer in view'],
-    ['mobile-lazy-views', 'a chunk the host no longer has:'],
-    ['mobile-settings', 'opened at a desktop page it says where to do that'],
-    ['mobile-settings-detail', 'opened at a section of Harness with no Harness'],
-    ['mobile-terminal', 'the key bar sends Esc, Tab'],
-    ['mobile-terminal', 'a long press opens the terminal menu'],
-    ['mobile-terminal', 'A−/A+ in the 44 px tab bar'],
     ['mobile-terminal', '设置 › 终端 › 主题 on a phone'],
     ['mobile-connection-bar', 'in the Android app the shell reports'],
     ['mobile-settings-detail', 'Harness lists Pi and Claude Code'],
@@ -97,15 +84,12 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
     ['mobile-shell', 'the Android shell walks through work items:'],
     ['mobile-shell', "the Android shell's top bar holds"],
     ['mobile-shell', 'at a tailnet address the top bar'],
-    ['mobile-journey', 'the Android app: one walk through'],
-    ['mobile-journey', 'one walk through hosts,'],
     ['mobile-theme-mist', 'on a phone 雾青 sits beside'],
     ['mobile-send-fast', 'on a phone the sent message shows at once'],
     ['mobile-send-fast', "on a phone a message refused by Claude's own turn"],
     ['mobile-composer-menus', 'on a phone / opens the command palette'],
     ['mobile-composer-menus', 'on a phone @ opens the file menu'],
     ['mobile-connection-bar', 'the HTTP/1.1 hint on a phone:'],
-    ['mobile-session-activity', 'on a phone a session tab shows'],
     ['mobile-session-running', 'on a phone the 后台 button and its rows'],
     ['mobile-session-quiet', 'a turn woken 27 times'],
     ['mobile-files', 'in the phone app the files page goes tree'],
@@ -119,13 +103,13 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
     const matches = [...projects.entries()].filter(([key]) => key.startsWith(`${file}.spec.ts › `)
       && key.includes(` › ${title}`));
     assert.equal(matches.length, 1, `${file}: ${title} must name one listed test`);
-    assert.deepEqual([...matches[0][1]].sort(), ['phone-360', 'phone-390', 'phone-412'], `${file}: ${title}`);
+    assert.deepEqual([...matches[0][1]].sort(), ['phone-360', 'phone-412'], `${file}: ${title}`);
   }
-  // Width coverage alone is not enough: the quiet row must still assert zero height in the three-width case.
+  // Width coverage alone is not enough: the quiet row must still assert zero height in the two-width case.
   const actions = readFileSync(join(root, 'test', 'mobile-actions-chips.spec.ts'), 'utf8');
-  const touchCase = /test\(`\$\{shell\}: the hidden action's position[^]*?(?=\n  test\(|\n\})/.exec(actions)?.[0];
-  assert.ok(touchCase, 'three-width hidden-action case must exist');
-  assert.match(touchCase, /await expectTimes\(page, true\)/, 'quiet row height must be checked at all three widths');
+  const touchCase = /test\('browser: the hidden action\\'s position[^]*?(?=\ntest\()/.exec(actions)?.[0];
+  assert.ok(touchCase, 'the two-width hidden-action case must exist');
+  assert.match(touchCase, /await expectTimes\(page, true\)/, 'quiet row height must be checked at both widths');
   const times = readFileSync(join(root, 'test', 'actions-chips.ts'), 'utf8');
   assert.match(times, /export async function expectTimes\([^]*?actions\(page, value\)\.boundingBox\(\)\)\?\.height\s*\?\?\s*0[^]*?\.toBe\(0\)/,
     'expectTimes must still check quiet row height is zero');

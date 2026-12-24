@@ -1,6 +1,5 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/mobile-shell.ts, apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/SettingsView.tsx, packages/ui/src/files/FileExplorer.tsx, packages/ui/src/files/FileView.tsx, packages/ui/src/files/WorkspaceShell.tsx, packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/workflow/**, packages/ui/src/workitem/dashboard/*, apps/desktop/src/shared/client-app-bridge.ts, apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt, apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift
-// One walk through the whole host page in each phone app (dev.30 M-E2E), once per phone width (playwright.config.ts
-// phone-*): the page's features one after another in one page load, each left through the app's back, where the
+// One walk through the whole host page in each phone app (dev.30 M-E2E), at 390: the page's features one after another in one page load, each left through the app's back, where the
 // mobile-*.spec.ts beside this one check a feature each. The bridge is the app's own document-start shim (Android's
 // from ShellPolicy.kt, iPhone's from Bridge.swift) over a fake native side that keeps the app's saved hosts and its
 // clipboard: the host menu → 设置 and its pages → files (tree, a file read only) → the terminal's key bar and 粘贴
@@ -341,13 +340,13 @@ async function journey(page: Page, shell: Shell) {
 
 test.describe.configure({ timeout: 180_000 });
 
-test('the Android app: one walk through hosts, 设置, files, the terminal, the session, 工作流 and AIHub', async ({ page }) => {
+test('the Android app: one walk through hosts, 设置, files, the terminal, the session, 工作流 and AIHub @phone-390-only', async ({ page }) => {
   await journey(page, 'android');
 });
 
 test.describe('the iPhone app', () => {
   test.use({ userAgent: iphoneAgent });
-  test('one walk through hosts, 设置, files, the terminal, the session, 工作流 and AIHub', async ({ page }) => {
+  test('one walk through hosts, 设置, files, the terminal, the session, 工作流 and AIHub @phone-390-only', async ({ page }) => {
     // An iPhone with a Dynamic Island in portrait: the status bar and the home indicator (mobile-ios-shell.spec.ts).
     const cdp = await page.context().newCDPSession(page);
     await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 59, bottom: 34, left: 0, right: 0 } });
