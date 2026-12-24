@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { cursorOf, dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
+import { expectNoArrows } from './scope-picker.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const settingsCell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
@@ -175,6 +176,7 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   for (const [name, all] of [['工作流', '全部工作流'], ['步骤', '全部步骤'], ['harness', '全部 harness'], ['模型', '全部模型'], ['机器', '全部机器'], ['分组', '不分组']]) {
     await expect(toolbar.getByRole('combobox', { name, exact: true }).locator('option').first()).toHaveText(all);
   }
+  await expectNoArrows(page);
   // a grouping chosen still says what it does (「按机器分组」, not 「机器」)
   await expect(toolbar.getByRole('combobox', { name: '分组', exact: true }).locator('option')).toHaveText(
     ['不分组', '按项目分组', '按工作流分组', '按机器分组', '按步骤分组', '按 harness 分组', '按模型分组']);

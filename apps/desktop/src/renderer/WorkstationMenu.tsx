@@ -11,7 +11,7 @@ import { shortHostName } from '@polyforge/ui/kit/browser';
 import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
-type MenuIcon = ComponentType<{ name: 'station' | 'chevron' | 'check' | 'plus' | 'more' }>;
+type MenuIcon = ComponentType<{ name: 'station' | 'check' | 'plus' | 'more' }>;
 const { menu, offline: offlineCopy, manual: manualCopy } = WORKSTATION_COPY;
 
 export type WorkstationMenuProps = {
@@ -163,7 +163,7 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
   }} {...menuClosing}>
     <summary className="shell-button" aria-label={menu.summary(name)} title={current?.origin ?? own.origin}
       aria-description={dot === 'on' ? undefined : dotText[dot]}>
-      <Icon name="station" /><span>{name}</span><Icon name="chevron" />
+      <Icon name="station" /><span>{name}</span>
       <span className="shell-station-dot" data-state={dot} aria-hidden="true" />
     </summary>
     <div className="shell-station-popover" role="group" aria-label={TERM.host} aria-busy={waiting || undefined}>

@@ -6,7 +6,7 @@ import { Button } from '../kit/ui/Button.tsx';
 
 // A split pane's empty state (App.tsx): 「选择会话」's dialog and the 「新建会话」 menu beside it.
 
-type PickerIcon = ComponentType<{ name: 'session' | 'arrow' | 'search' | 'plus' | 'chevron' | 'workspace' }>;
+type PickerIcon = ComponentType<{ name: 'session' | 'arrow' | 'search' | 'plus' | 'workspace' }>;
 
 /**
  * 「在当前窗格打开会话」's body: a search over the sessions, each row a title of at most two lines over one line of
@@ -145,7 +145,7 @@ export function NewSessionMenu({ workspaces, disabled, onCreate, onAddWorkspace,
       aria-haspopup="menu" aria-expanded={Boolean(open)} aria-controls={menuId}
       // A click pins a menu the pointer opened, and closes one it pinned.
       onClick={event => setOpen(current => current === 'hover' ? 'click' : current ? undefined : event.detail === 0 ? 'keys' : 'click')}>
-      新建会话<Icon name="chevron" /></Button>
+      新建会话</Button>
     <div ref={menu} id={menuId} popover="manual" className="pane-new-session-menu" role="menu"
       aria-label={workspaces?.length ? '选择工作空间新建会话' : '还没有工作空间'}>
       {workspaces?.length ? workspaces.map(item => <button key={item.path} type="button" role="menuitem" tabIndex={-1} className="shell-button"

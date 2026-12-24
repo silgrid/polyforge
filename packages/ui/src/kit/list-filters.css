@@ -12,7 +12,7 @@
   min-width: 0;
   max-width: 100%;
   min-height: calc(30px * var(--pf-ui-scale, 1));
-  padding: 3px 20px 3px 7px;
+  padding: 3px 7px;
   border: 1px solid var(--line);
   border-radius: 5px;
   background-color: var(--sub);
@@ -25,15 +25,6 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   text-align: start;
-  background-image: linear-gradient(45deg, transparent 50%, currentColor 51%), linear-gradient(135deg, currentColor 50%, transparent 51%);
-  background-position: right 10px center, right 6px center;
-  background-size: 4px 4px;
-  background-repeat: no-repeat;
-}
-/* The buttons' hover tint (style.css, a `background` shorthand) keeps the chevron. */
-button.list-filter-select:hover:not(:disabled) {
-  background: linear-gradient(45deg, transparent 50%, currentColor 51%) right 10px center / 4px 4px no-repeat,
-    linear-gradient(135deg, currentColor 50%, transparent 51%) right 6px center / 4px 4px no-repeat, var(--hover);
 }
 
 .checkbox-select { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }

@@ -10,7 +10,7 @@ import { ActivityMark } from './SessionRows.tsx';
 import { WebTabView } from './WebTab.tsx';
 import './session-panes.css';
 
-type PaneIcon = ComponentType<{ name: 'plus' | 'grid' | 'close' | 'arrow' | 'chevron' | 'check' }>;
+type PaneIcon = ComponentType<{ name: 'plus' | 'grid' | 'close' | 'arrow' | 'check' }>;
 type Props = {
   layout: PaneLayout;
   dispatch: Dispatch<PaneAction>;
@@ -96,7 +96,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
     data-selected={selected} data-session={activeSession?.id ?? ''}
     onFocusCapture={select} onPointerDownCapture={event => { if (event.button === 0) select(); }}>
     <div className="pane-tabbar">
-      {narrow && !phone && panes.length > 1 && <PaneMenu switcher button={<><Icon name="grid" /><Icon name="chevron" /></>}>
+      {narrow && !phone && panes.length > 1 && <PaneMenu switcher button={<Icon name="grid" />}>
         {panes.map((item, index) => <button key={item.id} type="button" className="shell-button"
           aria-current={item.id === pane.id ? 'true' : undefined} onClick={event => {
             if (item.id === pane.id) {

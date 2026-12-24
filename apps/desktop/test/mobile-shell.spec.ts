@@ -456,7 +456,7 @@ test('a host switch that throws says 切换主机失败 with its reason, and the
 // Before the menu first opens the button has only the page's own address: a tailnet name is its first label, as the
 // session's place line does (session-place.ts), the full address in its title; opened, the app's name for the host, cut
 // to its first label too when it is a tailnet name, as is every row's name and address in the list. The button shows its
-// icon, its state's dot, the name and the chevron; the name gives way with an ellipsis, then below 370 px the icon, never
+// icon, its state's dot and the name; the name gives way with an ellipsis, then below 370 px the icon, never
 // the tools.
 test('at a tailnet address the top bar\'s host button shows the short name, from the page\'s address and then the app\'s list, never a tailnet suffix',
   async ({ page }) => {
