@@ -36,7 +36,9 @@ Copies are not claimed by work items, and per-file autosave writes only the copy
 requires the user's confirmation, waits while its workflow session is replying,
 and records a new version (`YYYYMMDD.N`, UTC) only when the content changed;
 version history, comparison and starting from an older version read the
-content library. Keep every brief you reference in the files you save.
+content library. A copy must carry every brief it names, `_shared/…` ones
+included: a save looks only inside the copy, though `pf workflows validate`
+also finds the ones in `<custom_dir>/_shared/`.
 
 The common and ticket butler handbooks are separate. An edited
 `_butler/common.md` or `_butler/ticket.md` under `<custom_dir>`

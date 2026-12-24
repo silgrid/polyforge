@@ -260,6 +260,9 @@ pf workflows validate <custom_dir>/my-develop
 `pf workflows validate`：校验从副本的 `LANE.md` 头部读取车道名。
 `_shared/…` 先用副本或车道自带的，没有时读 `<custom_dir>/_shared/`。
 
+**编辑副本引用的每个 `_shared/…` 说明，都要放在副本自己的目录里。** 保存只看副本里的文件，
+缺了会报文件不存在；而 `pf workflows validate` 能在 `<custom_dir>/_shared/` 找到它，会照样通过。
+
 按退出码报告结果；失败先修再跑。比如：
 
 - `format: 2` → 当前需要 `format: 1`，按版本 1 的字段检查整份头。
