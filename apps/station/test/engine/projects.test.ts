@@ -892,6 +892,42 @@ test('a ticket row marks removal during its running turn, archives on round end,
   assert.equal(station.sessions.store.sessions.get(parkedSession)?.archived, true);
 });
 
+test('a ticket that opens again while its last butler is still replying gets a new butler, handed the words that waited', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const replying = Promise.withResolvers<void>(), settle = Promise.withResolvers<void>();
+  t.after(() => settle.resolve());
+  let first = true;
+  const { guard, projects, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false,
+    async beforeSettle() {
+      if (!first) return;
+      first = false;
+      replying.resolve();
+      await settle.promise;
+    },
+  });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const handed = t.mock.method(station.mailbox, 'handOver');
+  await guard.open('wi_r', lane, {});
+  await setImmediate();
+  t.mock.timers.tick(0);
+  await replying.promise;
+  const old = projects.rowFor('demo', 'wi_r')!, oldId = old.view().sessionId!;
+  await guard.discard('wi_r', () => {});
+  assert.equal(projects.rowFor('demo', 'wi_r'), old, 'the row waits for the turn to end');
+  const before = handed.mock.callCount();
+  await guard.open('wi_r', { ...lane }, {});
+  const row = projects.rowFor('demo', 'wi_r')!;
+  assert.notEqual(row, old);
+  assert.equal(handed.mock.callCount(), before + 1);
+  await t.waitFor(() => assert.equal(station.sessions.store.sessions.get(oldId)?.archived, true));
+  settle.resolve();
+  await setImmediate();
+  assert.equal(projects.rowFor('demo', 'wi_r'), row, 'the end of the old turn leaves the new row alone');
+  t.mock.timers.tick(1_000);
+  await setImmediate();
+  await t.waitFor(() => assert.equal(prompts.length, 2));
+});
+
 test('a parked ticket releases its process at round end and resumes the same session on the next wake', async t => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let guardRef: Awaited<ReturnType<typeof setup>>['guard'] | undefined;
