@@ -4,7 +4,7 @@ import { errorText } from '@polyforge/contract';
 import { ConfirmDialog } from '@polyforge/ui/kit/components';
 import { changeGitIdentity, conditionText, readGitIdentity } from '@polyforge/ui/host/git-identity';
 import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '@polyforge/ui/host/git-identity';
-import { AddLine, FoldRow, GroupField, InlineGroup, RemoveButton, useFold } from '@polyforge/ui/kit/components';
+import { AddRow, FoldRow, GroupField, InlineGroup, RemoveButton, useFold } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
 import { Button, Empty, HelpTip, Icon, ObjectPage, PageNotices, ReadState, ScrollList, SettingBlock, SettingRow, SettingsSection, TabPanel, usePageTab } from '@polyforge/ui/kit/components';
 import { SettingsGitHub } from '@polyforge/ui/host';
@@ -149,11 +149,11 @@ export function GitIdentitySection({ connected, revision }: { connected: boolean
           <SettingRow label="邮箱"><GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={emailProblem} /></SettingRow>
         </InlineGroup>
       </FoldRow>)}</ScrollList>}
-      {editable && <AddLine<RuleDraft> label="添加规则" groupLabel="新规则" values={{ remote: '', name: '', email: '' }}
+      {editable && <AddRow<RuleDraft> label="添加规则" groupLabel="新规则" values={{ remote: '', name: '', email: '' }}
         onSave={({ remote, name, email }) => change({ action: 'add', remote, email, ...(name && { name }) })}>
         <RemoteField /><RuleName />
         <GroupField name="email" label="邮箱" layout="bare" maxLength={254} validate={emailProblem} placeholder="邮箱" />
-      </AddLine>}
+      </AddRow>}
     </SettingsSection>}
     {!phone && status.manual.length > 0 && <SettingsSection title="手工配置（只读）">
       <ScrollList>{status.manual.map(entry => <FoldRow key={entry.path} {...fold(entry.path)} name={<code>{entry.path}</code>}

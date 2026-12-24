@@ -7,7 +7,7 @@ import { HostError, hostJson } from '../../kit/host-login.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { ConfirmDialog } from '../../kit/ui/index.ts';
 import { GroupField, GroupSecret, InlineField, InlineSecret, useInlineGroup } from '../../kit/settings/inline.tsx';
-import { AddLine, RemoveButton } from '../../kit/settings/rows.tsx';
+import { AddRow, RemoveButton } from '../../kit/settings/rows.tsx';
 import { Button, Empty, ReadState, StatusBadge } from '../../kit/settings/ui.tsx';
 import { ScrollList, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import './settings-harness-env.css';
@@ -162,12 +162,12 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
         </ul></ScrollList> : <SettingBlock><Empty>还没有环境变量。</Empty></SettingBlock>)}
         {revealError && <SettingBlock><p className="pf-settings-error" role="alert">{revealError}</p></SettingBlock>}
         {editable && (full ? <SettingBlock><p className="pf-settings-muted" role="note">每个 Harness 最多 {maxEntries} 个环境变量。</p></SettingBlock>
-          : <AddLine<{ name: string; value: string }> label="添加变量" groupLabel="新环境变量" values={{ name: '', value: '' }}
+          : <AddRow<{ name: string; value: string }> label="添加变量" groupLabel="新环境变量" values={{ name: '', value: '' }}
             validate={draft => names.has(draft.name.trim()) ? `已有 ${draft.name.trim()}，请直接修改它的值。` : undefined}
             onSave={draft => write('set', draft.name.trim(), draft.value)}>
             <GroupField name="name" label="变量名" layout="bare" mono maxLength={128} validate={nameProblem} placeholder="变量名" />
             <NewValue />
-          </AddLine>)}
+          </AddRow>)}
       </>}
     {removing && <ConfirmDialog title={`删除 ${removing}？`} danger busy={busy} confirmLabel="删除"
       message={<>删除后，新开的 {label} 会话和步骤不再带这个变量。{removeError && <span className="pf-settings-error" role="alert">{removeError}</span>}</>}

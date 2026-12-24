@@ -1,23 +1,28 @@
-/* A desktop's settings lists (rows.tsx): rows that open in place, the add form on one line. */
+/* What a desktop's settings row opens under itself (rows.tsx), and the lists whose rows do. */
+.pf-settings .pf-set-list { margin: 0; padding: 0; list-style: none; }
+.pf-settings :is(.pf-set-list > li + li, .pf-set-list + .pf-set-row, .pf-set-scroll > * + *, .pf-set-under, .pf-set-under + *,
+  :is(.pf-set-row, .pf-fold, .pf-set-block, .pf-inline-group) + .pf-fold, .pf-fold + :is(.pf-set-row, .pf-set-block)) {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
 .pf-settings .pf-fold > .pf-set-row { padding-block: 4px; }
-.pf-settings :is(.pf-set-row, .pf-fold, .pf-set-block, .pf-inline-group) + .pf-fold,
-.pf-settings .pf-fold + :is(.pf-set-row, .pf-set-block), .pf-settings :is(.pf-fold-item, .pf-settings-pi-authorizations) + .pf-fold-item,
-.pf-settings :is(.pf-set-row, .pf-fold, .pf-set-block, ul) + .pf-add-line { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
-.pf-settings .pf-fold-name { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; text-align: start; overflow-wrap: anywhere; }
-.pf-settings .pf-fold-name > small { display: block; }
+.pf-settings .pf-fold-name { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: start; overflow-wrap: anywhere; }
+.pf-settings :is(.pf-fold-name, .pf-set-row-label) small { display: block; }
 .pf-settings button.pf-fold-name { min-height: 38px; cursor: pointer; }
 .pf-settings button.pf-fold-name:hover { background: none; color: var(--blue); }
-.pf-settings .pf-fold-body { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); background: var(--sub); }
-.pf-settings .pf-fold-body .pf-set-row { padding-inline: 32px 16px; }
-.pf-settings .pf-fold, .pf-settings .pf-add-line { scroll-margin-block: 20px; }
-.pf-settings .pf-add-line { padding: 8px 16px; }
-.pf-settings .pf-add-line > .pf-inline-add { margin: 0; }
-.pf-settings .pf-add-line .pf-inline-add-button { padding: 0; }
-.pf-settings .pf-add-line .pf-inline-group { display: flex; flex-wrap: wrap; align-items: center; padding: 0; }
-.pf-settings .pf-add-line .pf-inline-control { flex: 1 1 130px; }
-.pf-settings .pf-add-line .pf-inline-error { flex-basis: 100%; }
-.pf-settings .pf-add-line :is(.pf-inline-add-button > svg, .pf-inline-revert, .pf-inline-group-foot:not(:has(.pf-inline-error, .pf-inline-spin))) { display: none; }
+.pf-settings .pf-set-under { background: var(--sub); }
+.pf-settings .pf-set-under .pf-set-row { padding-inline: 32px 16px; }
+.pf-settings :is(.pf-fold, .pf-set-under, .pf-set-form) { scroll-margin-block: 16px; }
+.pf-settings .pf-set-card > :last-child.pf-set-under, .pf-settings .pf-set-card > :last-child .pf-set-under:last-child { border-end-start-radius: 9px; border-end-end-radius: 9px; }
+/* The form's fields share the line with its keys; what is wrong with them runs under both. */
+.pf-settings .pf-set-form > .pf-inline-group { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 0; }
+.pf-set-form .pf-inline-group > :is(.pf-inline-control, .pf-inline-stack) { flex: 1 1 130px; }
+.pf-set-form .pf-inline-group:has(> .pf-inline-stack) { align-items: end; }
+.pf-set-form .pf-inline-group > .pf-inline-control:has(> select) { flex: 0 1 auto; }
+.pf-set-form-keys { display: flex; flex: none; gap: 8px; }
+.pf-set-form :is(.pf-inline-error, .pf-inline-group-foot, .desktop-error-detail) { order: 1; flex: 1 0 100%; margin: 0; text-align: start; }
+.pf-set-form .pf-inline-status, .pf-set-form .pf-inline-group-foot:not(:has(.pf-inline-error)) { display: none; }
+/* Two add rows side by side, until one opens. */
 .pf-settings .pf-add-bar { display: flex; flex-wrap: wrap; align-items: center; }
-.pf-settings .pf-add-bar > .pf-add-line:has(.pf-inline-group) { flex: 1 1 100%; }
+.pf-settings .pf-add-bar > .pf-set-row { border-top: 0; }
+.pf-settings .pf-add-bar > .pf-set-form { flex: 1 1 100%; }
 /* A title that only repeats its tab's: read out, not shown. */
 .pf-settings:not([data-phone]) .pf-set-untitled > .pf-set-group-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -3,7 +3,7 @@ import { errorText } from '@polyforge/contract';
 import { copyText } from '../kit/clipboard.ts';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../kit/ui/index.ts';
 import { GroupField, GroupSelect, useInlineGroup } from '../kit/settings/inline.tsx';
-import { AddRow, FoldRow, Under } from '../kit/settings/unfold.tsx';
+import { AddRow, FoldRow, Under } from '../kit/settings/rows.tsx';
 import { createUser, displayNameProblem, emailProblem, issueKey, listKeys, readUsers, revokeKey } from './users-client.ts';
 import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from '@polyforge/contract';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
@@ -103,15 +103,15 @@ function UserRow({ cell, user, me, shared, open, onToggle, onKeys }: {
   const [key, setKey] = useState<IssuedKey>();
   const facts = [shared && user.id, user.kind === 'machine' && kindText.machine, roleText[user.role], `${user.keys} 个密钥`].filter(Boolean).join(' · ');
   return <li aria-label={user.displayName}>
-    <FoldRow label={<>{user.displayName}{me && '（我）'}</>} sub={facts} open={open} onToggle={onToggle}
-      under={<>{key && <NewKey user={user} issued={key} onDone={() => setKey(undefined)} />}
-        {open && <UserKeys key={user.keys} cell={cell} user={user} about={[!shared && user.id, user.email].filter(Boolean).join(' · ')} onRevoked={onKeys} />}</>}>
+    <FoldRow name={<>{user.displayName}{me && '（我）'}</>} note={facts} open={open} onToggle={onToggle} control={<>
       <Button size="small" disabled={action.pending || Boolean(key)} onClick={() => void action.run(async () => {
         setKey(await issueKey(cell.profile, user.id));
         onKeys();
       })}>发密钥</Button>
-      {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
+      {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}</>}>
+      <UserKeys key={user.keys} cell={cell} user={user} about={[!shared && user.id, user.email].filter(Boolean).join(' · ')} onRevoked={onKeys} />
     </FoldRow>
+    {key && <NewKey user={user} issued={key} onDone={() => setKey(undefined)} />}
   </li>;
 }
 
@@ -119,7 +119,7 @@ function UserKeys({ cell, user, about, onRevoked }: { cell: UsersCell; user: Aih
   const { data, error, reload } = useList(cell.profile, listKeys);
   const confirm = useConfirmAction<string>();
   const keys = data?.filter(key => key.user_id === user.id && !key.revoked_at);
-  return <Under ready={data}>
+  return <>
     {about && <div className="pf-set-row"><span className="pf-set-value">{about}</span></div>}
     {!keys ? <SettingBlock><ReadState loading={!error} error={error} what="密钥" onRetry={reload} /></SettingBlock>
       : !keys.length && <div className="pf-set-row"><span className="pf-set-value">还没有密钥</span></div>}
@@ -128,7 +128,7 @@ function UserKeys({ cell, user, about, onRevoked }: { cell: UsersCell; user: Aih
     </SettingRow>)}
     <ConfirmActionDialog action={confirm} title={`吊销 ${confirm.subject}？`} confirmLabel="吊销" points={['用这个密钥的主机会马上连不上，不能恢复。']}
       onConfirm={id => revokeKey(cell.profile, id)} done={() => { reload(); onRevoked(); }} />
-  </Under>;
+  </>;
 }
 
 /** The new key, shown this once: 「复制」 and 「我已保存」, which drops it from the page for good. */

@@ -12,7 +12,7 @@ import { ansiKeys, terminalTheme, terminalThemeChoices } from '@polyforge/ui/kit
 import type { TerminalThemeChoice } from '@polyforge/ui/kit/state';
 import { themeChoices, useResolvedTheme } from '@polyforge/ui/kit/theme';
 import type { Theme } from '@polyforge/ui/kit/theme';
-import { AddLine, GroupField, InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, RemoveButton, useInstant } from '@polyforge/ui/kit/components';
+import { AddRow, GroupField, InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, RemoveButton, useInstant } from '@polyforge/ui/kit/components';
 import { Button, choices, HelpTip, Icon, ObjectPage, ScrollList, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import './settings-interface.css';
 
@@ -45,9 +45,9 @@ function SessionFilterRows({ filter, onChange }: { filter: SettingsSessionFilter
     {rules.length > 0 && <ScrollList>{rules.map(rule => <SettingRow key={rule} label={`隐藏含「${rule}」的会话`}>
       {onChange && <RemoveButton label={`删除规则 ${rule}`} onClick={() => void onChange({ hideRules: rules.filter(item => item !== rule) })} />}
     </SettingRow>)}</ScrollList>}
-    {onChange && <AddLine label="添加隐藏规则" values={{ word: '' }} onSave={({ word }) => onChange({ hideRules: hideRules([...rules, word]) })}>
+    {onChange && <AddRow label="添加隐藏规则" values={{ word: '' }} onSave={({ word }) => onChange({ hideRules: hideRules([...rules, word]) })}>
       <GroupField name="word" label="关键词" layout="bare" placeholder="关键词" validate={word => !word.trim() ? '填关键词' : hideRules([...rules, word]).length > rules.length ? undefined : '已有这条规则，或规则已满'} />
-    </AddLine>}
+    </AddRow>}
   </>;
 }
 const widths = choices([['narrow', '窄'], ['moderate', '适度'], ['tiled', '平铺']]);

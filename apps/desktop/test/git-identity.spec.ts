@@ -142,7 +142,7 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   const include = manual.getByRole('button', { name: /^~\/\.gitconfig-gmicloud/ });
   await expect(include).toContainText(`<${company}>`);
   await include.click();
-  await expect(manual.locator('.pf-fold-body code')).toHaveText([
+  await expect(manual.locator('.pf-set-under code')).toHaveText([
     '远程地址 https://github.com/GMISWE/**', '远程地址 git@github.com:GMISWE/**',
   ]);
   await expect(manual.getByRole('textbox')).toHaveCount(0);

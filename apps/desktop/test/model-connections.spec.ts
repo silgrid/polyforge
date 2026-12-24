@@ -308,7 +308,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     await dialog.getByRole('button', { name: '刷新', exact: true }).click();
     await expect(form).toHaveCount(0);
     // 「添加 API Key」 sits beside 「添加连接」 under the list.
-    expect((await addKey.boundingBox())!.y).toBe((await add.boundingBox())!.y);
+    expect(Math.abs((await addKey.boundingBox())!.y - (await add.boundingBox())!.y)).toBeLessThan(1);
     await addKey.click();
     await expect(keyForm.getByLabel('显示名称')).toHaveCount(0);
     await keyForm.getByRole('combobox', { name: '预设服务商' }).selectOption('openai');

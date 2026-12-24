@@ -8,7 +8,7 @@ import type { ConnectionDraft, ConnectionEdit, ConnectionHarness, ConnectionMode
   ModelProbeResult, SetModelsInput } from '../../kit/settings/connection-types.ts';
 import { GroupField, GroupSecret, GroupSelect, InlineAdd, InlineGroup, useInlineGroup } from '../../kit/settings/inline.tsx';
 import type { InlinePhase } from '../../kit/settings/inline.tsx';
-import { AddLine, FoldRow, RemoveButton } from '../../kit/settings/rows.tsx';
+import { AddRow, FoldRow, RemoveButton } from '../../kit/settings/rows.tsx';
 import { usePhone } from '../../kit/mobile-shell.ts';
 import { ModelPicker, pickOf } from '../../kit/model-picker.tsx';
 import type { ProbeState } from '../../kit/model-picker.tsx';
@@ -98,7 +98,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
           placeholder={hasApiKey ? '已配置' : '待配置'} />
       </SettingRow>
     </InlineGroup>;
-  return <section className={fold ? 'pf-fold-item' : 'pf-settings-connection'} aria-label={`连接 ${name}`}>
+  return <section className={fold ? undefined : 'pf-settings-connection'} aria-label={`连接 ${name}`}>
     {fold ? <FoldRow {...fold} name={name} note={[address, connection.lastCheck && `最近测试：${dateMinute(connection.lastCheck)}`].filter(Boolean).join(' · ')} control={<>{badge}{check}
       {onRemove && <RemoveButton label={`删除连接 ${name}`} disabled={disabled || removing} onClick={ask} />}</>}>{editor}</FoldRow> : <>
       <SettingRow label={<span className="pf-settings-harness-connection-name"><strong>{name}</strong>{badge}</span>}>{check}</SettingRow>
@@ -161,8 +161,8 @@ export function AddConnection({ harness, disabled, onAdd, onProbe, onAdded }: {
     onAdded?.(draft.name);
   }
 
-  if (!phone) return <AddLine label="添加连接" groupLabel={pi ? '添加连接' : '添加 Claude Code 网关'} values={values} disabled={disabled || !onAdd}
-    validate={draft => !draft.apiKey ? '请输入 API Key。' : undefined} onSave={save}><LineFields pi={pi} /></AddLine>;
+  if (!phone) return <AddRow label="添加连接" groupLabel={pi ? '添加连接' : '添加 Claude Code 网关'} values={values} disabled={disabled || !onAdd}
+    validate={draft => !draft.apiKey ? '请输入 API Key。' : undefined} onSave={save}><LineFields pi={pi} /></AddRow>;
   return <InlineAdd label="添加连接" groupLabel={pi ? '添加连接' : '添加 Claude Code 网关'} values={values}
     disabled={disabled || !onAdd} className="pf-settings-connection-add"
     onOpenChange={open => { if (open) probed.current = undefined; }}
@@ -211,7 +211,7 @@ export function AddProviderKey({ disabled, authorizations, onSave }: {
 }) {
   const blocked = (provider: string) => authorizations?.some(row => row.provider === provider && row.method !== 'api-key');
   const phone = usePhone();
-  const Add: typeof InlineAdd = phone ? InlineAdd : AddLine;
+  const Add: typeof InlineAdd = phone ? InlineAdd : AddRow;
   return <Add<KeyDraft> label="添加 API Key" values={{ provider: '', providerKey: '' }} disabled={disabled || !onSave}
     className="pf-settings-connection-add"
     validate={draft => !draft.provider ? '请选择预设服务商。' : blocked(draft.provider) ? '此服务商已用其他方式授权，请在 Pi 中管理。'

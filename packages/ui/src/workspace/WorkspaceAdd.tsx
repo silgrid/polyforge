@@ -7,7 +7,7 @@ import type { CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceDirector
 import { CommandOutcomeUnknown, errorText, validBrowseWorkspacePath } from '@polyforge/contract';
 import { aihubName, call } from '@polyforge/ui/kit/browser';
 import { Button, Dialog, ErrorDetail, GroupField, ReadState, ScrollList, SettingBlock, SettingsCard, toast, useClosed } from '@polyforge/ui/kit/components';
-import { AddRow } from '../kit/settings/unfold.tsx';
+import { AddRow } from '../kit/settings/rows.tsx';
 import {
   WORKSPACE_ADD_COPY, breadcrumbs, canCreateInside, canFixFolder, canModifyFolder, editSubmitLabel, editTitle, fixLabel,
   folderBaseName, folderDeleteFailed, folderDeleteStarted, folderDeleteSucceeded, folderEditFailed, folderEditStarted,

@@ -230,11 +230,11 @@ test('an iPhone (platform ios) is listed as iPhone next to the Android phones, a
   const iphone = phoneRow(page, 'iPhone 16');
   await expect(iphone).toContainText(/^iPhone 16 最近登录/);
   await iphone.getByRole('button', { name: /^iPhone 16/ }).click();
-  await expect(iphone.locator('.pf-fold-body')).toHaveText(/^iPhone · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
+  await expect(iphone.locator('.pf-set-under')).toHaveText(/^iPhone · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
   // One row is open at a time.
   await phoneRow(page, 'Pixel 7').getByRole('button', { name: /^Pixel 7/ }).click();
   await expect(phoneRow(page, 'Pixel 7')).toContainText(/Android · 添加于/);
-  await expect(iphone.locator('.pf-fold-body')).toHaveCount(0);
+  await expect(iphone.locator('.pf-set-under')).toHaveCount(0);
   await expectFits(page, 'list-ios');
   await shoot(page, testInfo, 'list-ios');
   await iphone.getByRole('button', { name: '移除 iPhone 16', exact: true }).click();
@@ -249,7 +249,7 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
     devices: [row('0011223344556677', 'iPhone · 主屏幕', { platform: 'web' }), row('8899aabbccddeeff', 'Pixel 7')] });
   const browser = phoneRow(page, 'iPhone · 主屏幕');
   await browser.getByRole('button', { name: /^iPhone · 主屏幕/ }).click();
-  await expect(browser.locator('.pf-fold-body')).toHaveText(/^浏览器 · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
+  await expect(browser.locator('.pf-set-under')).toHaveText(/^浏览器 · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
 
   await block(page).getByRole('button', { name: '添加手机' }).click();
   await expect.poll(() => devices.urls.length).toBe(1);

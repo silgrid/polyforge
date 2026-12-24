@@ -3,7 +3,7 @@ import { errorText } from '@polyforge/contract';
 import { dateMinute } from '@polyforge/ui/kit/browser';
 import { readHandbook, restoreHandbook, saveHandbook, type Handbook, type HandbookPart } from './butler-client.ts';
 import { Button, SettingBlock } from '@polyforge/ui/kit/components';
-import { Under } from '../kit/settings/unfold.tsx';
+import { Under } from '../kit/settings/rows.tsx';
 
 type Part = HandbookPart;
 const labels: Record<Part, string> = {
@@ -48,7 +48,7 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
 
   const facts = value && (isProjectBook(part) ? value[part].updatedAt && `最近更新 ${dateMinute(value[part].updatedAt)}`
     : ['本机所有项目共用', value[part].modified && '已修改', value[part].factoryUpdated && '出厂有更新'].filter(Boolean).join(' · '));
-  return <Under label="手册内容" ready={read}><SettingBlock className="butler-handbook">
+  return <Under label="手册内容"><SettingBlock className="butler-handbook">
     <div className="pf-inline-segments" role="radiogroup" aria-label="手册">
       {parts.map(item => <label key={item} data-checked={part === item || undefined}>
         <input type="radio" name="handbook-part" checked={part === item} onChange={() => { setPart(item); setState({}); }} />
