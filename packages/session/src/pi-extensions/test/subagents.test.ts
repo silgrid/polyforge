@@ -30,22 +30,25 @@ import { fakePi, groupAlive, pollUntil } from './helpers.ts';
 type Context = { after(fn: () => unknown): void };
 const fakeChild = fileURLToPath(new URL('./fixtures/fake-pi-rpc.mjs', import.meta.url));
 
-async function setup(t: Context, graceMs = 2_000, extra: { abortWaitMs?: number } = {}) {
+async function setup(t: Context, graceMs = 2_000, extra: { abortWaitMs?: number; wakeTimeoutMs?: number; hostEnv?: NodeJS.ProcessEnv } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-subagents-'));
   const fake = fakePi();
   const agents = registerSubagents(fake.pi, {
-    root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs, wakePollMs: 10, inboxScanMs: 50, ...extra,
+    root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs, wakePollMs: 10, inboxScanMs: 50, hostEnv: {}, ...extra,
   })!;
   const ctx = fake.ctx('session-1', root);
   later(t, () => rm(root, { recursive: true, force: true }));
   later(t, () => fake.emit('session_shutdown', ctx));
   await fake.emit('session_start', ctx);
   const updates: ToolResult[] = [];
-  const call = (params: Record<string, unknown>, signal?: AbortSignal) =>
+  /** The Agent tool as the model calls it. */
+  const agent = (params: Record<string, unknown>, signal?: AbortSignal) =>
     fake.tools.get('Agent')!.execute('tool-1', params, signal, update => updates.push(update), ctx);
+  /** In the foreground unless the test asks for the background: most tests here read the call's own result. */
+  const call = (params: Record<string, unknown>, signal?: AbortSignal) => agent({ run_in_background: false, ...params }, signal);
   const steer = (agentId: string, message: unknown) =>
     fake.tools.get('steer_subagent')!.execute('tool-s', { agent_id: agentId, message }, undefined, undefined, ctx);
-  return { root, fake, agents, ctx, call, steer, updates };
+  return { root, fake, agents, ctx, agent, call, steer, updates };
 }
 
 const argvOf = (sessionFile: string) => JSON.parse(readFileSync(join(sessionFile, '..', 'argv.json'), 'utf8')) as string[];
@@ -314,6 +317,58 @@ test('a background Agent returns at once, writes running and completed entries, 
   assert.equal(record.status, 'completed');
 });
 
+const statusOf = (result: ToolResult) => (result.details as { status: string }).status;
+const wakesOf = (fake: ReturnType<typeof fakePi>) => fake.messages.map(({ message, options }) =>
+  [message.customType, /completed: (.*)/.exec(message.content)?.[1], options?.deliverAs, options?.triggerTurn]);
+
+test('a session\'s Agent calls run in the background by default: each of several wakes the session once, as it ends', async t => {
+  const { agent, fake } = await setup(t);
+  const started = await Promise.all([['third', 'sa2:wait 2000'], ['first', 'ok'], ['second', 'sa2:wait 1000']]
+    .map(([description, prompt]) => agent({ description, prompt })));
+  assert.deepEqual(started.map(statusOf), ['running', 'running', 'running']);
+  assert.ok(started.every(result => /do not wait or poll for it/.test(result.content[0].text)));
+  await pollUntil(() => fake.messages.length === 3, 'three wakes', 20_000);
+  assert.deepEqual(wakesOf(fake), ['first', 'second', 'third'].map(name => [SUBAGENT_NOTIFICATION_TYPE, name, 'followUp', true]));
+});
+
+test('agents that end while the session stays busy are queued as follow-ups once the wait for idle is over', async t => {
+  const { agent, fake, agents } = await setup(t, 2_000, { wakeTimeoutMs: 300 });
+  fake.idle = false;
+  await agent({ description: 'one', prompt: 'ok' });
+  await agent({ description: 'two', prompt: 'ok' });
+  await agents.settled();
+  assert.deepEqual(wakesOf(fake).sort(), ['one', 'two'].map(name => [SUBAGENT_NOTIFICATION_TYPE, name, 'followUp', true]));
+});
+
+test('in a workflow step an Agent call always waits for the result, run_in_background or not, and nothing wakes the step', async t => {
+  const { agent, fake, agents } = await setup(t, 2_000, { hostEnv: { PF_STEP: 'build' } });
+  for (const background of [{}, { run_in_background: true }, { run_in_background: false }]) {
+    const result = await agent({ description: 'unit', prompt: 'ok', ...background });
+    assert.equal(statusOf(result), 'completed');
+    assert.equal((result.details as any).background, false);
+    assert.equal(result.content[0].text, 'child result for ok');
+  }
+  await agents.settled();
+  assert.deepEqual(fake.messages, []);
+});
+
+test('what the tools say: a session dispatches and ends its turn, a step waits; neither offers a blocking read', async t => {
+  const wordsOf = async (hostEnv: NodeJS.ProcessEnv) => {
+    const { fake } = await setup(t, 2_000, { hostEnv });
+    const tool = fake.tools.get('Agent')!;
+    const result = fake.tools.get('get_subagent_result')!;
+    return { agent: [tool.description, ...tool.promptGuidelines ?? [], (tool.parameters as any).properties.run_in_background.description].join('\n'),
+      all: JSON.stringify([tool, result]) };
+  };
+  const session = await wordsOf({});
+  assert.match(session.agent, /in the background by default/);
+  assert.match(session.agent, /end your turn/);
+  const step = await wordsOf({ PF_STEP: 'build' });
+  assert.match(step.agent, /no effect in a workflow step/);
+  assert.doesNotMatch(step.agent, /end your turn|by default: the tool returns/);
+  for (const { all } of [session, step]) assert.doesNotMatch(all, /timeout_seconds|With wait|with wait/);
+});
+
 test('the host stops a background Agent with SIGTERM to its guard: stopped entry and a wake', async t => {
   const { call, fake, agents } = await setup(t);
   await call({ description: 'hang', prompt: 'hang', run_in_background: true });
@@ -546,7 +601,7 @@ test('steer_subagent errors: invalid message, unknown id, another session, alrea
   await assert.rejects(steer(doneId, 'hi'), new RegExp(`Agent ${doneId} has already finished \\(completed\\)`));
   // A running agent of another session is unknown here.
   const fake2 = fakePi();
-  const other = registerSubagents(fake2.pi, { root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs: 2_000 })!;
+  const other = registerSubagents(fake2.pi, { root, invocation: { command: process.execPath, args: [fakeChild] }, graceMs: 2_000, hostEnv: {} })!;
   const ctx2 = fake2.ctx('session-2', root);
   await fake2.emit('session_start', ctx2);
   later(t, () => fake2.emit('session_shutdown', ctx2));

@@ -34,8 +34,9 @@ async function setup(t: Context) {
   });
   await fake.emit('session_start', ctx);
   let calls = 0;
+  // In the foreground unless the test asks for the background.
   const call = (params: Record<string, unknown>, at: PiContext = ctx) =>
-    fake.tools.get('Agent')!.execute(`tool-${++calls}`, params, undefined, undefined, at);
+    fake.tools.get('Agent')!.execute(`tool-${++calls}`, { run_in_background: false, ...params }, undefined, undefined, at);
   const agentDir = (agentId: string) => join(data, 'subagents', 'session-1', agentId);
   const prompts = (agentId: string) => readFileSync(join(agentDir(agentId), 'commands.jsonl'), 'utf8').trim().split('\n')
     .map(line => JSON.parse(line)).filter(command => command.type === 'prompt').map(command => command.message as string);
