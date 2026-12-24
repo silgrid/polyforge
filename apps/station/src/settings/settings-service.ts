@@ -232,10 +232,10 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
     },
     async modelReferences(provider: string, ids: readonly string[]) {
       try {
-        const factory = await ready(() => pf.local('workflows', { cwd }, cli => cli.workflowsDir(), { timeoutMs: readTimeoutMs }));
-        if (!factory) return;
+        const roots = await ready(() => pf.local('workflows', { cwd }, cli => cli.laneRoots(), { timeoutMs: readTimeoutMs }));
+        if (!roots) return;
         const ws = spaces.resolve(cwd);
-        const lanes = await inspectLanes(factory, ws?.path ?? '');
+        const lanes = await inspectLanes(roots);
         const chain = file.read('host').value.default_models;
         const projects: ProjectSettings[] = [];
         for (const [project, binding] of Object.entries(ws?.projects ?? {})) {

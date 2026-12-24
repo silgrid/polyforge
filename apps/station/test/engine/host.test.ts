@@ -111,6 +111,7 @@ test('a station answers GET /status on its socket, and SIGTERM ends it 0', T, as
     assert.equal(doc.queue.max_concurrent, defaultMaxConcurrentJobs());
     assert.equal(doc.queue.max_configured, defaultMaxConcurrentJobs());
     assert.equal(doc.workflows_dir, WORKFLOWS);
+    assert.equal(doc.custom_workflows_dir, join(w.dataDir, 'custom-workflows'));
     assert.equal(doc.cells[0].profile, 'default');
     assert.equal(doc.tasks.limit > 0, true);
     assert.equal((await stat(w.sock)).isSocket(), true);

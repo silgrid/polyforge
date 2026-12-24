@@ -1,12 +1,12 @@
 import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { X509Certificate } from 'node:crypto';
 import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { matchWorkspace, nameProviders } from '@polyforge/contract';
+import { matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
 import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
 import { createGitHub, createHostHealth, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
 import { hostTlsPaths } from '@polyforge/host';
@@ -29,7 +29,7 @@ import { createHarnesses } from '@polyforge/session/service';
 import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile } from '@polyforge/settings';
-import { initializeWorkspace } from '@polyforge/workflow';
+import { customWorkflowsDir, workflow } from '@polyforge/workflow';
 import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
@@ -48,7 +48,7 @@ import { serveApp } from './static.ts';
 import { isHarness, validId } from '@polyforge/session/service';
 import type { Harness, Session } from '@polyforge/session/service';
 import { executionPages } from './faces/execution.ts';
-import { butlerPf, laneCopyBinding } from '@polyforge/execution';
+import { butlerPf, laneCopyCwd, laneSessionPort } from '@polyforge/execution';
 import { butlerPages } from './faces/butler.ts';
 import { createLaneAnalysis } from './faces/lane-analysis.ts';
 
@@ -113,6 +113,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const factory = config.factoryWorkflows ?? 'workflows';
+  const custom = config.customWorkflows ?? customWorkflowsDir(state);
   // The station's pf (assemble.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? withRegistry(offlinePf());
   const file = configFile(pf.configPath);
@@ -134,25 +135,16 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     busy: path => services.sessions.busyHolds(path),
     sessions: path => [...store.sessions.values()].filter(session => inside(session.cwd, path)).length,
   } });
-  const initPromises = new Map<string, Promise<unknown>>();
-  function ensureWorkspace(path: string): Promise<unknown> {
-    let pending = initPromises.get(path);
-    if (!pending) {
-      const task = initializeWorkspace(factory, path).finally(() => {
-        if (initPromises.get(path) === pending) initPromises.delete(path);
-      });
-      pending = task;
-      task.catch(() => undefined);
-      initPromises.set(path, pending);
-    }
-    return pending;
-  }
-  for (const row of workspaces.registered() ?? []) {
-    if (workspaces.disabledAt(row.path) || !existsSync(row.path)) continue;
-    ensureWorkspace(row.path).catch(error => runtime?.log?.(`workflow init ${row.path}: ${errorText(error)}`));
+  // An edit copy's session works outside every workspace. The path alone decides: a saved or discarded copy's session stays readable.
+  function draftRoot(cwd: string): string | undefined {
+    const drafts = join(existsSync(custom) ? realpathSync(custom) : custom, '_drafts');
+    const [id] = relative(drafts, cwd).split(sep);
+    return workflowIdPattern.test(id) ? join(drafts, id) : undefined;
   }
   function directoryRoot(cwd: string, history = false): string {
     if (cwd === workspace) return workspace;
+    const draft = draftRoot(cwd);
+    if (draft) return draft;
     const root = workspaces.workspaceOf(cwd) ?? (history ? workspaces.removedWorkspace(cwd)?.path : undefined);
     if (!root || workspaces.protectedPath(root)) throw new HttpError(403, '目录不在可用的工作空间内。');
     return root;
@@ -231,7 +223,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     ...(launch?.claudeBin && { claude: createClaudeAdapter(() => launch.claudeBin) }),
   };
   const services = stationServices({ state, workspace, adapters, stepAdapters,
-    workflowBinding: laneCopyBinding,
+    workflowCopyDir: id => laneCopyCwd(custom, id),
     limits: { stallWindowMs: launch?.stallWindowMs || undefined, stepTimeoutMs: launch?.stepTimeoutMs || undefined },
     workspaceFor(session) {
       const refusal = fileReadOnly(session.cwd);
@@ -250,6 +242,10 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const stationTeam = createStationTeam(pf, entry => services.directReplies.remember(entry));
   services.teamSend = input => stationTeam.send({ kind: 'user' }, input, new AbortController().signal);
   const { store, hosts, hostFor } = services.sessions;
+  // A save or rename cut off by a kill is put right once, before the first page reads the workflows.
+  const { lanes, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions) });
+  const settled = lanes.reconcile()
+    .catch(error => runtime?.log?.(`workflows ${custom}: ${errorText(error)}`));
   // A settings write can change any session's catalog; the next read of each is fresh.
   const catalogsChanged = <T>(result: T): T => {
     for (const host of hosts.values()) host.forgetCatalog();
@@ -485,8 +481,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     '* /preview/{path...}': previewOrigin,
   };
   const pages: PageBindings = {
-    ...executionPages(services, factory, path => !!workspaces.registered()?.some(w => w.path === path && !workspaces.disabledAt(path)),
-      { ensure: ensureWorkspace }), ...extra?.pages,
+    ...executionPages(services, { lanes, custom, settled }), ...extra?.pages,
     'GET /': redirect,
     'HEAD /': redirect,
     'GET /app': app,
@@ -509,7 +504,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       return connection ? [connection.machine] : [];
     } }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
-    ...butlerPages(services, state),
+    ...butlerPages(services, state, handbook),
     ...projectSettingsPages(services),
     'GET /api/sessions/{id}/images/{name}': image,
     'HEAD /api/sessions/{id}/images/{name}': image,
@@ -1077,7 +1072,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   async function close(): Promise<void> {
     if (closing) return;
     closing = true;
-    const pendingInit = [...initPromises.values()];
     const harnessesClosed = harnesses.close();
     const accountClosed = claudeAccount.close();
     const agyAccountClosed = agyAccount.close();
@@ -1096,7 +1090,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       listener.close(() => resolve());
       listener.closeAllConnections();
     })));
-    await Promise.allSettled([harnessesClosed, accountClosed, agyAccountClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, ...pendingInit]);
+    await Promise.allSettled([harnessesClosed, accountClosed, agyAccountClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, settled]);
   }
 
   void services.reconcile();
