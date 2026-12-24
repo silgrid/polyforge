@@ -314,9 +314,10 @@ command heavy. Each such command, not the whole session, occupies a slot.
   include their transitive architecture dependencies. A red browser,
   service, unit or acceptance test is rerun alone 20 times in the same run:
   if it passes every time, its item is recorded as `flaky` and an ordinary
-  gate passes; a `--release` gate, and the check of a release's result,
-  refuse it. More than five red tests in one item, or a log that does not
-  account for every test, are red without a rerun. It writes one record per commit and signs a
+  gate passes; a `--release` gate refuses it, and so does the check of the
+  result before a release, except for a dev version. More than five red
+  tests in one item, or a log that does not account for every test, are red
+  without a rerun, and reruns not done within 15 minutes are red. It writes one record per commit and signs a
   result of it with the release signing key; `tools/gate/post.sh` puts
   that result on the pushed commit (a commit comment and the `pf-gate`
   status). `tools/gate/README.md` has the groups, the record and the

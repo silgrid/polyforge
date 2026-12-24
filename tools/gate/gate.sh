@@ -85,7 +85,8 @@ export PATH
 mkdir -p "$GATE_BIN"
 codes=$out/codes.tsv grouplines=$out/groups.tsv
 : > "$codes"; : > "$grouplines"
-rm -rf -- "$out/results"; mkdir -p "$out/results"
+# an earlier run into the same --out leaves nothing the reruns would read as this one's
+rm -rf -- "$out/flaky.tsv" "$out"/e2e-*.lane*.out "$out/results"; mkdir -p "$out/results"
 say "门禁 ${commit:0:12}（基准 ${base:0:12}）：prep ${groups[*]}；日志 $out"
 
 GATE_SELECTED[prep]=1

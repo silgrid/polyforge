@@ -557,7 +557,8 @@ a green tag as proof that a different tree passed.
 - **Judge.** Inspect every exit, log and head. Use the integration lane's
   isolation and attribution rules for failures. The local gate lists the
   tests it found flaky in its run directory's `flaky.tsv`; an ordinary gate
-  passes with them, a release's `--release` gate does not. Record known reds and their
+  passes with them, a `--release` gate does not, and only a dev version is
+  released with them. Record known reds and their
   settlement, not just a summary colour. The batch record, not a plan digest
   or tag, identifies the verified commits. `tools/green-tag latest` and
   `tools/gate-id` are read-only inspection tools.

@@ -76,6 +76,9 @@ test('a log that leaves some test unaccounted for names none', () => {
   assert.equal(acceptanceReds([acceptanceLog.replace('567/628', '560/628')]), null, 'seven tests never ran');
   assert.equal(goReds(goLog.replace('\t0.002s', ' [build failed]')), null);
   assert.equal(goReds(`panic: runtime error\n${goLog}`), null, 'the tests after a panic never ran');
+  for (const end of ['fatal error: all goroutines are asleep - deadlock!', 'exit status 2']) {
+    assert.equal(goReds(goLog.replace('\nFAIL\nFAIL\t', `\n${end}\nFAIL\t`)), null, `the package ended with ${end}, not with its own FAIL`);
+  }
 });
 
 test('each item that is rerun is one of the gate and keeps its isolation', () => {
@@ -97,19 +100,25 @@ test('each item that is rerun is one of the gate and keeps its isolation', () =>
 });
 
 /** A repository with this gate, a table of prep and GROUP.ITEM, and a fake acceptance harness whose RED runs are red. */
-function gate(t, { item = ['G2', 'e2e', 'netns'], first = acceptanceLog } = {}) {
+function gate(t, { item = ['G2', 'e2e', 'netns'], first = acceptanceLog, limit } = {}) {
   const root = tempDir(t), state = tempDir(t), bin = join(state, 'bin'), data = join(state, 'data');
   const put = (file, body, mode = 0o644) => { mkdirSync(join(file, '..'), { recursive: true }); writeFileSync(file, body, { mode }); };
   cpSync(gateDir, join(root, 'tools/gate'), { recursive: true, filter: (src) => !src.endsWith('/test') });
   cpSync(join(repo, 'tools/release/lib'), join(root, 'tools/release/lib'), { recursive: true });
+  if (limit) {
+    const file = join(root, 'tools/gate/lib/rerun.sh');
+    writeFileSync(file, read(file).replace(/^GATE_RERUN_LIMIT=900\b/m, `GATE_RERUN_LIMIT=${limit}`));
+  }
   put(join(root, '.polyforge/verify-scope.conf'), 'env_umask=022\n');
   put(join(root, 'package-lock.json'), '{}\n');
   put(join(root, 'tools/gate/groups.tsv'), text(
     ['group', 'prep', 'never', 'always'].join('\t'), ['item', 'prep', 'npm', 'cmd', 'host', 'true'].join('\t'),
     ['group', item[0], 'tree', 'always'].join('\t'), ['item', item[0], item[1], 'cmd', item[2], 'sh test/e2e-parallel.sh'].join('\t'),
     'queue\tbefore\tprep', `lane\tone\t${item[0]}`));
-  // run N of the harness is red when STATE/red has the line N; the whole package's red run prints STATE/first
+  // run N of the harness is red when STATE/red has the line N; the whole package's red run prints STATE/first; a rerun
+  // hangs when STATE/hang exists
   put(join(root, 'test/e2e-parallel.sh'), `n=$(($(cat "$STATE/n" 2>/dev/null || echo 0) + 1)); echo "$n" > "$STATE/n"
+if [ -n "\${E2E_RUN:-}" ] && [ -e "$STATE/hang" ]; then sleep 600 & echo $! > "$STATE/hang"; wait; fi
 if grep -qx "$n" "$STATE/red"; then
   [ -n "\${E2E_RUN:-}" ] || cat "$STATE/first"
   exit 1
@@ -147,7 +156,7 @@ printf 'ok\\te2e\\t1 tests (0 skipped)\\t1s (E2E_JOBS=1)\\n'
   };
   const verify = (...args) => spawnSync(process.execPath, [join(gateDir, 'result.mjs'), 'verify', '--public-key', join(state, 'public.pem'),
     '--commit', commit, ...args, join(data, 'gate-records', `${commit}.result`)], { encoding: 'utf8' });
-  return { run, verify, commit };
+  return { run, verify, commit, state };
 }
 
 test('red once and then green 20 times: flaky, which an ordinary gate passes and a release gate does not', (t) => {
@@ -162,6 +171,7 @@ test('red once and then green 20 times: flaky, which an ordinary gate passes and
   const strict = g.verify('--release');
   assert.equal(strict.status, 1);
   assert.match(strict.stderr, /flaky: G2\.e2e/);
+  assert.doesNotMatch(g.verify('--release', '--allow-flaky').stderr, /flaky/, 'the one thing a dev release is let off');
 
   const release = g.run([1], '--release', '--no-reuse');
   assert.equal(release.code, 1, release.log);
@@ -180,6 +190,28 @@ test('red again in a rerun is red', (t) => {
     assert.deepEqual(r.record.map((f) => [f[2], f[4]]), [['1', 'run']]);
     assert.equal(g.verify().status, 1);
   }
+});
+
+test('a second run into the same directory does not take the first one\'s flaky list', (t) => {
+  const g = gate(t);
+  const first = g.run([1], '--no-reuse');
+  assert.equal(first.code, 0, first.log);
+  const again = g.run([1, 2], '--no-reuse', '--out', first.out);
+  assert.equal(again.code, 1, again.log);
+  assert.deepEqual(again.record.map((f) => [f[2], f[4]]), [['1', 'run']]);
+  assert.equal(existsSync(join(first.out, 'flaky.tsv')), false);
+});
+
+test('reruns that do not end within the limit are red, and nothing of them stays behind', (t) => {
+  const g = gate(t, { limit: 1 });
+  writeFileSync(join(g.state, 'hang'), '');
+  const r = g.run([1]);
+  assert.equal(r.code, 1, r.log);
+  assert.match(r.log, /G2\.e2e 真红：复跑没在 \d+ 分钟内跑完/);
+  assert.deepEqual(r.record.map((f) => [f[2], f[4]]), [['1', 'run']]);
+  assert.equal(r.flaky, null);
+  assert.match(read(join(gateDir, 'lib/rerun.sh')), /^GATE_RERUN_LIMIT=900$/m, 'a quarter of an hour in the real gate');
+  assert.throws(() => process.kill(Number(read(join(g.state, 'hang'))), 0), { code: 'ESRCH' });
 });
 
 test('more than five red tests, or a log without their names, are not rerun', (t) => {
@@ -226,28 +258,57 @@ function rerun(t, root, item, output, env = {}) {
   return { code: r.status, log: r.stdout + r.stderr, tests: existsSync(join(out, 'tests')) ? read(join(out, 'tests')) : null };
 }
 
-test('a red Node test is rerun by its name, alone; a name the file does not have is no pass', (t) => {
+/** A workspace with TESTS in its one test file, run once; ran(NAME) in them counts NAME's runs. */
+function workspace(t, tests) {
   const root = tempDir(t), ws = join(root, 'packages/demo');
   mkdirSync(join(ws, 'test'), { recursive: true });
   writeFileSync(join(ws, 'package.json'), JSON.stringify({ scripts: { 'test:unit': 'node --test --test-timeout=60000 "test/*.test.mjs"' } }));
   writeFileSync(join(ws, 'test/a.test.mjs'), `import { appendFileSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 const ran = (name) => { appendFileSync('ran', name + '\\n'); return readFileSync('ran', 'utf8').split('\\n').filter((l) => l === name).length; };
-test('parent', async (t) => { await t.test('first', () => {}); await t.test('red (once) [a+b]', () => { if (ran('red') === 1) throw new Error('red'); }); });
-test('green', () => { ran('green'); });
-`);
+${tests}`);
   const first = spawnSync(process.execPath, ['--test', 'test/a.test.mjs'], { cwd: ws, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined } });
   assert.equal(first.status, 1);
-  const r = rerun(t, root, 'G8.unit-demo', first.stdout);
+  return { root, first: first.stdout, ran: (name) => read(join(ws, 'ran')).split('\n').filter((l) => l === name).length };
+}
+
+test('a red Node test is rerun by its name, alone, and then once with its whole file', (t) => {
+  const { root, first, ran } = workspace(t, `test('parent', async (t) => { await t.test('first', () => {}); await t.test('red (once) [a+b]', () => { if (ran('red') === 1) throw new Error('red'); }); });
+test('green', () => { ran('green'); });
+`);
+  const r = rerun(t, root, 'G8.unit-demo', first);
   assert.equal(r.code, 0, r.log);
   assert.equal(r.tests, 'test/a.test.mjs › red (once) [a+b]\n');
-  const ran = read(join(ws, 'ran')).trim().split('\n');
-  assert.equal(ran.filter((l) => l === 'red').length, 21);
-  assert.equal(ran.filter((l) => l === 'green').length, 1, 'only the red test ran again');
+  assert.equal(ran('red'), 22);
+  assert.equal(ran('green'), 2, 'the first run and the whole file');
+});
 
-  const gone = rerun(t, root, 'G8.unit-demo', first.stdout.replaceAll('red (once) [a+b]', 'renamed'));
+test('a test that a crash of its file kept from running is not passed by the red one', (t) => {
+  const { root, first } = workspace(t, `test('red once', () => { if (ran('red') === 1) throw new Error('red'); });
+test('crash', async () => { await new Promise((resolve) => setTimeout(resolve, 300)); process.exit(1); });
+test('never ran', () => { throw new Error('broken'); });
+`);
+  assert.deepEqual(nodeReds(first).map(({ title }) => title), ['red once'], 'the log tells nothing of the crash');
+  const r = rerun(t, root, 'G8.unit-demo', first);
+  assert.equal(r.code, 1, r.log);
+  assert.equal(r.tests, null);
+});
+
+test('every red Node test must be seen to pass, and a file without a test is no pass', (t) => {
+  const { root, first } = workspace(t, `test('parent', async (t) => {
+  const n = ran('parent');
+  await t.test('one', () => { if (n === 1) throw new Error('red'); });
+  await t.test('two', () => { if (n === 1) throw new Error('red'); });
+});
+`);
+  assert.equal(rerun(t, root, 'G8.unit-demo', first).tests, 'test/a.test.mjs › one\ntest/a.test.mjs › two\n');
+  const gone = rerun(t, root, 'G8.unit-demo', first.replaceAll('two (', 'renamed ('));
   assert.equal(gone.code, 1, gone.log);
-  assert.equal(gone.tests, null);
+
+  writeFileSync(join(root, 'packages/demo/test/empty.test.mjs'), '');
+  const file = 'test/empty.test.mjs';
+  const empty = rerun(t, root, 'G8.unit-demo', text('ℹ tests 1', '', '✖ failing tests:', '', `test at ${file}:1:1`, `✖ ${file} (9.1ms)`, "  'test failed'"));
+  assert.equal(empty.code, 1, empty.log);
 });
 
 test('red browser tests are rerun in their own project, 20 times each', (t) => {
@@ -264,6 +325,11 @@ test('red browser tests are rerun in their own project, 20 times each', (t) => {
   assert.match(calls[0], /^test --project=phone-412-ui-execution test\/mobile-run-pane\.spec\.ts:202:1 --repeat-each=20 --workers=1 --max-failures=1 /);
   assert.match(calls[1], /^test --project=desktop-ui-settings test\/harness-installation\.spec\.ts:344:3 /);
   assert.equal(r.tests.split('\n').length, 3);
+  const [, , red] = browserLog.split('\n');
+  const sameLine = browserLog.replace(/\n    \[desktop.*\n/, `\n${red.replace('队列', '另一条')}\n`);
+  assert.equal(rerun(t, root, 'G8.test-browser', sameLine).code, 1, 'two tests declared on one line owe 40 passes');
+  playwright(40);
+  assert.equal(rerun(t, root, 'G8.test-browser', sameLine).code, 0);
   playwright(19);
   assert.equal(rerun(t, root, 'G8.test-browser', browserLog).code, 1);
 });

@@ -6,12 +6,12 @@
 tools/gate/run.sh [gate.sh 的参数...]              # 完整档（full_command=bash tools/gate/run.sh）
 tools/gate/gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
 tools/gate/post.sh [--repo OWNER/NAME] COMMIT        # 推送之后，把签名结果贴到提交上
-node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --commit SHA [--groups tools/gate/groups.tsv] [--release] RESULT
+node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --commit SHA [--groups tools/gate/groups.tsv] [--release [--allow-flaky]] RESULT
 ```
 
 - `run.sh` 在能建挂载和网络命名空间（`unshare -n -m true`）时直接执行 `gate.sh`；不能时用 `docker inspect "$(hostname)"` 取当前容器的镜像和全部挂载，开一个临时容器跑（`--rm --init`、SYS_ADMIN/NET_ADMIN/apparmor、`--shm-size 1g`、antigravity 目录 tmpfs、node 链接、去掉镜像里的 polyforge、UTC/C.UTF-8、原样传 `HOME`、固定成 `$HOME/.local/bin` 加系统路径的 `PATH`），参数和退出码原样传递。`docker inspect` 取不到就非 0 退出并写明缺什么。
-- 调用时把超时设到 25 分钟以上（门禁约 11 分钟，步骤里的 Bash 默认 10 分钟）；有红的测试时还要加上复跑的时间（见「偶发」）。
-- 有偶发项时，`run.sh` 跑完给每条偶发测试建一张草稿票「门禁偶发：<测试名>」，同名的票还开着就只加一条评论（`lib/flaky-tickets.mjs`）；建不成只打印，不改退出码。工作流步骤里（有 `PF_WI_ID`）不建，由车道读清单处理。
+- 调用时把超时设到 25 分钟以上（门禁约 11 分钟，步骤里的 Bash 默认 10 分钟）；有红的测试时另加复跑，最多 15 分钟（见「偶发」）。
+- 有偶发项时，`run.sh` 跑完给每条偶发测试建一张草稿票「门禁偶发：<测试名>」，同名的票还开着就只加一条评论（`lib/flaky-tickets.mjs`）；建不成只打印，不改退出码。工作流步骤里（有 `PF_WI_ID`）不建：集成车道的 full-gate 步骤读清单建票，同名票开着时由票管家补评论（`workflows/integrate/steps/full-gate.md`）。
 
 - 在要验证的提交的**干净 checkout** 里跑（HEAD 就是被验证的提交；有改动或未跟踪文件就拒绝）。跑的是这个提交自己的 `tools/gate/`。
 - 读发布配置（`PF_RELEASE_CONFIG`，默认 `~/.config/polyforge-release/release.env`，同发布工具）：记录与签名结果写在它的数据目录 `gate-records/`，签名用 `PF_RELEASE_SIGNING_KEY`。
@@ -53,17 +53,19 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 全部分路跑完后，界面（`G8.test-browser`）、服务（`G8.service-test`）、单元（`G0.go-units`、`G8.test-unit`、`G8.unit-*`）和验收测试（`G2.e2e`、`G2.e2e-network`、`G3.kill9`、`G6.entry`）里红了的项，从日志取出红的测试名，每条用原来的方式单独连跑 20 次（`lib/rerun.sh`、`lib/rerun.mjs`，输出在 `<组>.<项>.rerun.log`）：
 
+- Node 的测试 20 次之外，再把它所在的文件整个跑一遍，也要全绿：日志看不出文件是否在红的那条之后崩溃、漏跑了后面的测试。
 - 全过：这一项是「偶发」，记录里退出码写 0、来源写 `flaky`；测试名、提交、日志路径写进本次目录的 `flaky.tsv`，结尾打印一行。
 - 有一次红，或一项里红的超过 5 条：真红，退出码不变。
-- 日志不能说明这一项的每条测试都跑过时也算真红，不复跑：取不出测试名、Playwright 报 `did not run`（串行文件里红的那条之后的测试）、`a && b` 的后半段没跑、Go 包编译失败或 panic。
+- 日志不能说明这一项的每条测试都跑过时也算真红，不复跑：取不出测试名、Playwright 报 `did not run`（串行文件里红的那条之后的测试）、`a && b` 的后半段没跑、Go 包编译失败、panic 或没跑到自己的 `FAIL` 行就退出。
+- 所有项的复跑合计最多 15 分钟（`lib/rerun.sh` 的 `GATE_RERUN_LIMIT`；步骤里一条命令的窗口约 29 分钟，门禁本身约 11 分钟）：到点就结束还在跑的，没跑完的项都算真红，写明「复跑没在 15 分钟内跑完」。
 
-普通门禁放行偶发，`--release` 一条都不收：退出 1，核对也不通过。来源 `flaky` 会一直带着：普通门禁整组复用时仍写 `flaky`；`--release` 的整组复用、verify 和包单测的按项复用都不取它，重跑。其余的项红了就是红。
+普通门禁放行偶发，`--release` 一条都不收：退出 1，核对也不通过。只有发 dev 版（`X.Y.Z-dev.日期.N`）时，发布工具的 preflight 用 `result.mjs verify --release --allow-flaky` 核对，单单放行偶发，其他要求不变；rc 和正式版照旧拒绝。来源 `flaky` 会一直带着：普通门禁整组复用时仍写 `flaky`；`--release` 的整组复用、verify 和包单测的按项复用都不取它，重跑。其余的项红了就是红。
 
 ## 记录与签名结果
 
 - 记录 `gate-records/<提交>.txt`（`lib/record.sh`）：`commit`、工具链与环境行、`recorded`、`work`、`release yes|no`、每组一行 `group <组> <指纹> <run|来源记录>`、每项一行 `item <组.项> <退出码> <日志> <run|flaky|来源记录> [包指纹]`（只有 `G8.unit-<包>` 带末列）。发版 verify 按项复用其中 `G8.<verify 项名>`（`tools/release/lib/verify-items.sh` 的 `verify_plan`）。
 - 签名结果 `gate-records/<提交>.result`（`result.mjs`）：纯文本 payload 加最后一行 `signature <base64>`（对 payload 字节的 Ed25519 签名，发版签名私钥）。payload 第一行是类型标记 `polyforge-gate-result/1`，之后是 commit、recorded、release、工具链与环境行的 sha256（不带本机路径）、node/npm/go 版本、每组来源、每项退出码与来源、`result pass|fail`。发版信封只收 JSON 对象的 payload，所以两种签名互相冒充不了（`test/result.test.mjs` 两个方向都测）。
-- 核对（`result.mjs verify`，CI 与发版 preflight 同一段代码）：签名对钉住的公钥、标记对、commit 是这个提交、`groups.tsv` 列的组都在（`--release` 时 release 组也要在，且 `release yes`）、每项都是 0（`--release` 时没有一项的来源是 `flaky`）。
+- 核对（`result.mjs verify`，CI 与发版 preflight 同一段代码）：签名对钉住的公钥、标记对、commit 是这个提交、`groups.tsv` 列的组都在（`--release` 时 release 组也要在，且 `release yes`）、每项都是 0（`--release` 时没有一项的来源是 `flaky`，发 dev 版除外）。
 - 公钥钉在 `release-public.pem`（发版签名公钥，key id `dev-1a312310322d2bf5`；测试核对它与客户端钉的、发布工具的 `DEV_KEY_ID` 一致）。
 
 ## 贴到 GitHub 与 CI
@@ -74,7 +76,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 ## 发版与批次
 
 1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：`tools/gate/gate.sh --release`。
-2. 全 0、没有偶发后推送 F（main）。
+2. 全 0、没有偶发后推送 F（main）；发 dev 版可以有偶发。
 3. `tools/gate/post.sh F`。
 4. 直接发版：`tools/release/dev-release.sh …`。preflight 要求 F 有有效的签名结果（`gate_result_check`），verify 按项复用 G8；不等 CI。演练只提示不拒绝。
 
