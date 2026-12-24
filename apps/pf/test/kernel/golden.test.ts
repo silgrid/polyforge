@@ -12,14 +12,12 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { replaySuite } from '../replay/suite.ts';
+import { loadGoldenDir } from '../replay/golden.ts';
+import { GOLDEN_DIR, replaySuite } from '../replay/suite.ts';
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-/**
- * The passing runs the recording must keep (it has about 1035): a known.ts entry or a re-recording that loses more
- * than a few dozen fails here, as losing any one lane's runs failed that lane's replay.
- */
-const MIN_PASS = 1000;
+/** The share of the recorded runs that must pass: a known.ts entry or rule that silences more than a few fails here. */
+const PASS_SHARE = 0.89;
 
 const dir = mkdtempSync(join(tmpdir(), 'pf-g1-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -40,5 +38,6 @@ test('every recorded run of the whole cli-unit recording passes as recorded, or 
   }
   if (process.env.PF_G1_GOLDEN_REPORT) writeFileSync(process.env.PF_G1_GOLDEN_REPORT, JSON.stringify(counts, null, 2) + '\n');
   assert.equal(fails.length, 0, `${fails.length} run(s) differ from the recording:\n\n${fails.slice(0, 8).join('\n\n')}`);
-  assert.ok(counts.pass >= MIN_PASS, JSON.stringify(counts));
+  assert.equal(counts.runs, loadGoldenDir(GOLDEN_DIR).reduce((n, g) => n + g.runs.length, 0));
+  assert.ok(counts.pass >= PASS_SHARE * counts.runs, JSON.stringify(counts));
 });

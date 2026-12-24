@@ -1352,7 +1352,6 @@ conformance/golden/cli-unit/TestAihubServerVerbHelpOnlyExitGoldens.meta.json	rep
 conformance/golden/cli-unit/TestAihubUnreachableExits1.jsonl	repo	-	conformance/golden/cli-unit/TestAihubUnreachableExits1.jsonl	-
 conformance/golden/cli-unit/TestAnswerRelaysTheWords.jsonl	repo	-	conformance/golden/cli-unit/TestAnswerRelaysTheWords.jsonl	-
 conformance/golden/cli-unit/TestC5FileCreateExclusiveRefusal.jsonl	repo	-	conformance/golden/cli-unit/TestC5FileCreateExclusiveRefusal.jsonl	-
-conformance/golden/cli-unit/TestC5OpsIntegrateIsGone.jsonl	repo	-	conformance/golden/cli-unit/TestC5OpsIntegrateIsGone.jsonl	-
 conformance/golden/cli-unit/TestCellRotateKeyRefusalsKeepTheOldKey.jsonl	repo	-	conformance/golden/cli-unit/TestCellRotateKeyRefusalsKeepTheOldKey.jsonl	-
 conformance/golden/cli-unit/TestCellRotateKeyVerifiesThenWritesAndApplies.jsonl	repo	-	conformance/golden/cli-unit/TestCellRotateKeyVerifiesThenWritesAndApplies.jsonl	-
 conformance/golden/cli-unit/TestConfigListReadsMemoryPolicy.jsonl	repo	-	conformance/golden/cli-unit/TestConfigListReadsMemoryPolicy.jsonl	-
@@ -1432,7 +1431,6 @@ conformance/golden/cli-unit/TestFileCreateInferenceOutsideKeepsRequiredFlagError
 conformance/golden/cli-unit/TestFileCreateInferenceSingleProject.jsonl	repo	-	conformance/golden/cli-unit/TestFileCreateInferenceSingleProject.jsonl	-
 conformance/golden/cli-unit/TestFollowUpResolvesLikeAnyCellCommand.jsonl	repo	-	conformance/golden/cli-unit/TestFollowUpResolvesLikeAnyCellCommand.jsonl	-
 conformance/golden/cli-unit/TestHelpExtensionsIndexesTheExtendingSubsections.jsonl	repo	-	conformance/golden/cli-unit/TestHelpExtensionsIndexesTheExtendingSubsections.jsonl	-
-conformance/golden/cli-unit/TestHelpGroupsAreExplicitMetadata.jsonl	repo	-	conformance/golden/cli-unit/TestHelpGroupsAreExplicitMetadata.jsonl	-
 conformance/golden/cli-unit/TestHelpRegistryListsTheExtensionsTopic.jsonl	repo	-	conformance/golden/cli-unit/TestHelpRegistryListsTheExtensionsTopic.jsonl	-
 conformance/golden/cli-unit/TestHelpRegistryListsTheExtensionsTopic.meta.json	repo	-	conformance/golden/cli-unit/TestHelpRegistryListsTheExtensionsTopic.meta.json	-
 conformance/golden/cli-unit/TestInitVerb.jsonl	repo	-	conformance/golden/cli-unit/TestInitVerb.jsonl	-
@@ -1484,7 +1482,6 @@ conformance/golden/cli-unit/TestProjectsDeleteTypedError.jsonl	repo	-	conformanc
 conformance/golden/cli-unit/TestProjectsDeleteYes.jsonl	repo	-	conformance/golden/cli-unit/TestProjectsDeleteYes.jsonl	-
 conformance/golden/cli-unit/TestProjectsListViewSelectsDeactivated.jsonl	repo	-	conformance/golden/cli-unit/TestProjectsListViewSelectsDeactivated.jsonl	-
 conformance/golden/cli-unit/TestQueueListsWorkItemsOnMissingLanes.jsonl	repo	-	conformance/golden/cli-unit/TestQueueListsWorkItemsOnMissingLanes.jsonl	-
-conformance/golden/cli-unit/TestRemovedStepVerbsAreUnknownCommands.jsonl	repo	-	conformance/golden/cli-unit/TestRemovedStepVerbsAreUnknownCommands.jsonl	-
 conformance/golden/cli-unit/TestRepoClonesCleanAndPlainSilent.jsonl	repo	-	conformance/golden/cli-unit/TestRepoClonesCleanAndPlainSilent.jsonl	-
 conformance/golden/cli-unit/TestRepoClonesCoveredInFlightSilent.jsonl	repo	-	conformance/golden/cli-unit/TestRepoClonesCoveredInFlightSilent.jsonl	-
 conformance/golden/cli-unit/TestRepoClonesDelivery404Warns.jsonl	repo	-	conformance/golden/cli-unit/TestRepoClonesDelivery404Warns.jsonl	-
