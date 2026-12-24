@@ -1,6 +1,6 @@
 // The Host data-dir layout port against
 // internal/polyforge/cellcfg/layout_test.go, plus TS-only cases pinning
-// the refusal texts byte for byte (layout.go's fmt.Errorf formats) and
+// the refusal texts byte for byte and
 // initLayout's file. Fresh temp dirs only.
 
 import { test, type TestContext } from 'node:test';
@@ -19,7 +19,7 @@ function tempDir(t: TestContext): string {
   return d;
 }
 
-const hint = 'run `pf migrate cell-layout` (plan) then `pf migrate cell-layout --apply` with the daemon stopped';
+const hint = (dir: string) => `stop the host, run \`pf migrate cell-layout --apply --data-dir ${dir}\` with the pf of GitHub release v0.2.4 (the last one that has it), then start the host again`;
 
 test('TestCheckLayout: fresh, initialized, pre-Cell refused naming the migration, mismatching version refused', (t) => {
   const fresh = tempDir(t);
@@ -29,7 +29,7 @@ test('TestCheckLayout: fresh, initialized, pre-Cell refused naming the migration
 
   const old = tempDir(t);
   fs.writeFileSync(path.join(old, 'daemon-id'), 'm-x\n', { mode: 0o600 });
-  assert.throws(() => checkLayout(old), (err: Error) => err.message.includes('pf migrate cell-layout'));
+  assert.throws(() => checkLayout(old), (err: Error) => err.message.includes('pf migrate cell-layout') && err.message.includes('release v0.2.4'));
 
   const other = tempDir(t);
   fs.writeFileSync(path.join(other, LayoutVersionFile), 'cells-v9\n', { mode: 0o644 });
@@ -38,19 +38,19 @@ test('TestCheckLayout: fresh, initialized, pre-Cell refused naming the migration
 
 // --- TS-only: the exact texts and files ---
 
-test('TS: the refusal texts are layout.go\'s, byte for byte', (t) => {
+test('TS: the refusal texts name a way out that this release leaves open', (t) => {
   const old = tempDir(t);
   fs.writeFileSync(path.join(old, 'daemon-id'), 'm-x\n');
   fs.mkdirSync(path.join(old, 'events'));
   fs.symlinkSync('/nonexistent', path.join(old, 'git'));
   assert.deepEqual(oldLayoutItems(old), ['daemon-id', 'events', 'git']);
   assert.throws(() => checkLayout(old), {
-    message: `data dir ${old} carries the pre-Cell layout (daemon-id, events, git) and no layout-version: ${hint}`,
+    message: `data dir ${old} carries the pre-Cell layout (daemon-id, events, git) and no layout-version: ${hint(old)}`,
   });
   const other = tempDir(t);
   fs.writeFileSync(path.join(other, LayoutVersionFile), 'cells-v9\n');
   assert.throws(() => checkLayout(other), {
-    message: `data dir ${other} has layout version "cells-v9", this runtime needs "cells-v1": upgrade or downgrade pf to match, or ${hint}`,
+    message: `data dir ${other} has layout version "cells-v9", this runtime needs "cells-v1": start the Polyforge version that wrote it`,
   });
   const dirVersion = tempDir(t);
   fs.mkdirSync(path.join(dirVersion, LayoutVersionFile));

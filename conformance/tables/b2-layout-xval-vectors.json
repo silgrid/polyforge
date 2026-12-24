@@ -7143,7 +7143,7 @@
       "path": "data"
      },
      "go": {
-      "err": "\"data dir <root>/33/data carries the pre-Cell layout (daemon-id, events, git) and no layout-version: run `pf migrate cell-layout` (plan) then `pf migrate cell-layout --apply` with the daemon stopped\""
+      "err": "\"data dir <root>/33/data carries the pre-Cell layout (daemon-id, events, git) and no layout-version: stop the host, run `pf migrate cell-layout --apply --data-dir <root>/33/data` with the pf of GitHub release v0.2.4 (the last one that has it), then start the host again\""
      }
     },
     {
@@ -7245,7 +7245,7 @@
       "path": "data"
      },
      "go": {
-      "err": "\"data dir <root>/34/data has layout version \\\"cells-v9\\\", this runtime needs \\\"cells-v1\\\": upgrade or downgrade pf to match, or run `pf migrate cell-layout` (plan) then `pf migrate cell-layout --apply` with the daemon stopped\""
+      "err": "\"data dir <root>/34/data has layout version \\\"cells-v9\\\", this runtime needs \\\"cells-v1\\\": start the Polyforge version that wrote it\""
      }
     },
     {
