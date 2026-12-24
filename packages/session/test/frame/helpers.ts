@@ -32,12 +32,19 @@ export interface Capsule {
   wi: string;
   home: string;
   env: NodeJS.ProcessEnv;
+  /** The fakes started in it. */
+  pids: number[];
 }
 
 /** A capsule the fake runs in, with its plan (FAKEPI_PLANS/<wi>.json) and a private HOME. */
 export async function capsule(t: TestContext, plan: object = { actions: [] }): Promise<Capsule> {
   const dir = await mkdtemp(join(tmpdir(), 'hx2-capsule-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  const pids: number[] = [];
+  // Its fakes go first: one still writing here makes the removal fail, and a failed hook ends the hooks after it.
+  t.after(async () => {
+    pids.forEach(killGroup);
+    await rm(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
   const wi = 'wi_hx2';
   const plans = join(dir, '.plans');
   const home = join(dir, '.home');
@@ -48,7 +55,7 @@ export async function capsule(t: TestContext, plan: object = { actions: [] }): P
   const env: NodeJS.ProcessEnv = { ...process.env, PF_WI_ID: wi, FAKEPI_PLANS: plans, FAKEPI_TEST_PID: String(process.pid), HOME: home };
   delete env.CLAUDE_CONFIG_DIR;
   delete env.NODE_ENV;
-  return { dir, wi, home, env };
+  return { dir, wi, home, env, pids };
 }
 
 /** Starts a process in its own group (killed with the group when the test ends). */
@@ -72,7 +79,9 @@ export async function startFake(t: TestContext, c: Capsule, persona: 'pi' | 'cla
     ? ['--mode', 'rpc', '--session-dir', c.dir]
     : ['-p', '--output-format', 'stream-json', '--verbose', '--include-partial-messages', '--input-format', 'stream-json'];
   args.push('--session-id', '0b6e3f5c-6c1f-4f7e-9a2e-3d1c2b4a5e6f');
-  return start(t, fakepiBin(), args, c.dir, { ...c.env, PF_STEP: 'build', PF_ROUND: String(round), PF_CAPSULE: c.dir });
+  const child = start(t, fakepiBin(), args, c.dir, { ...c.env, PF_STEP: 'build', PF_ROUND: String(round), PF_CAPSULE: c.dir });
+  if (child.pid) c.pids.push(child.pid);
+  return child;
 }
 
 /** The fake's own journal lines (logs/fakepi.jsonl or logs/fakeclaude.jsonl). */
