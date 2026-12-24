@@ -255,10 +255,10 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 		{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 12000}, w222Env("review"),
 	}, nil)
 	// The scripted butler must not jump from the fix hand-off to review
-	// while the configuration is broken. Its next step after fix is an
-	// unknown id, so the guard refuses that decision and the operator's
-	// checkpoint below stays the one in charge; the answer then starts
-	// review directly, and review's hand-off closes the run.
+	// while the configuration is broken. Its step list starts with an
+	// unknown id, so the run-open wake does nothing and the fix hand-off
+	// is not advanced; the answer starts review directly and review's
+	// hand-off closes the run.
 	prepareSessionPlan(t, inst, wi)
 	rawPlan, err := os.ReadFile(filepath.Join(inst.planDir, wi+".json"))
 	if err != nil {
@@ -268,7 +268,7 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	if err := json.Unmarshal(rawPlan, &plan); err != nil {
 		t.Fatal(err)
 	}
-	plan["project_steps"] = json.RawMessage(`["fix","unknown-step","review"]`)
+	plan["project_steps"] = json.RawMessage(`["unknown-step","review"]`)
 	if rawPlan, err = json.Marshal(plan); err != nil {
 		t.Fatal(err)
 	}
@@ -280,6 +280,8 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 		t.Fatalf("submit: %s", out)
 	}
 	dir := filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
+	waitGateStart(t, dir)
+	d.pf(t, "agent", "start", "--role", "step", wi, "fix")
 	firstDispatch(t, dir, a)
 	cfg := d.configPath()
 	valid := string(w22Read(t, cfg))
@@ -297,6 +299,16 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	waitUntil(t, 120*time.Second, "no review checkpoint", func() bool {
 		r := gateRun(t, dir)
 		return r.Step == "fix" && r.Awaiting == "butler" && r.Session == ""
+	})
+	// Let the fix hand-off wake finish before the operator checkpoint, so
+	// the two operator decisions do not race a butler decision.
+	waitUntil(t, 30*time.Second, "the fix hand-off wake settled", func() bool {
+		for _, row := range butlerJournal(t, d) {
+			if row["type"] == "butler_error" && row["wi"] == wi && row["event"] == "step.handed_off" {
+				return true
+			}
+		}
+		return false
 	})
 	d.pf(t, "run", "decide", wi, "--next", "review", "--why", "fix handed off", "--expect", "fix@1")
 	d.pf(t, "run", "decide", wi, "--park", "--question", "Repair the workspace configuration and continue?", "--why", "Workspace repair: "+msg, "--expect", "review@2")
