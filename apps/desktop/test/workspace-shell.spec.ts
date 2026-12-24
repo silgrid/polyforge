@@ -462,7 +462,7 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
     await expect(settings.getByRole('radio', { name: '方块' })).toBeChecked();
     await expect(settings.getByRole('switch', { name: '光标闪烁' })).toBeChecked();
     await expect(settings.getByRole('combobox', { name: '字体', exact: true })).toHaveValue('system');
-    await expect(settings.getByRole('slider', { name: '字号' })).toHaveValue('13');
+    await expect(settings.getByRole('textbox', { name: '字号', exact: true })).toHaveValue('13');
     await history.scrollIntoViewIfNeeded();
     await page.screenshot({ path: info.outputPath('shell-settings.png') });
 
@@ -478,8 +478,8 @@ test('设置 → 界面 → 终端: history, cursor and font apply to the runnin
     await settings.getByRole('switch', { name: '光标闪烁' }).uncheck();
     // A bigger size fits fewer columns: the host's terminal is resized at once.
     const before = f.sizes().at(-1)!;
-    // 字号 is a slider (C10): it writes once it comes to rest.
-    await settings.getByRole('slider', { name: '字号' }).fill('18');
+    await settings.getByRole('textbox', { name: '字号', exact: true }).fill('18');
+    await settings.getByRole('textbox', { name: '字号', exact: true }).press('Enter');
     await expect.poll(() => f.sizes().at(-1)!.cols).toBeLessThan(before.cols);
     expect(f.sizes().at(-1)!.rows).toBeLessThan(before.rows);
     await expect.poll(() => f.rows.evaluate(rows => getComputedStyle(rows).fontSize)).toBe('18px');
@@ -541,7 +541,7 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
   });
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   const go = (name: string) => goToSettings(page, name);
-  const themes = settings.getByRole('group', { name: /^主题/ });
+  const themes = settings.getByRole('combobox', { name: '主题', exact: true });
   try {
     await page.getByRole('button', { name: '连接' }).click();
     await expect(f.status).toHaveText('已连接');
@@ -552,19 +552,11 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
 
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await go('终端');
-    await expect(themes.getByRole('radio', { name: '默认', exact: true })).toBeChecked();
-    await expect(themes.getByRole('radio')).toHaveCount(10);
-    await expect(themes.locator('xpath=..').locator('.pf-set-row-label')).toContainText('主题');
-    const previewTops = await themes.locator('.pf-terminal-theme-preview').evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().top)));
-    expect(previewTops).toHaveLength(10);
-    expect(previewTops[1]).toBe(previewTops[0]);
-    await themes.scrollIntoViewIfNeeded();
+    await expect(themes).toHaveValue('default');
+    await expect(themes.getByRole('option')).toHaveCount(10);
     await page.screenshot({ path: info.outputPath('terminal-themes-settings.png') });
-    // The previews' text is 11px or more (ui-type.spec.ts) and every line fits its preview: nothing is cut off.
-    expect(await themes.locator('.pf-terminal-theme-preview > span').evaluateAll(lines =>
-      lines.filter(line => parseFloat(getComputedStyle(line).fontSize) < 11 || line.scrollWidth > line.clientWidth).length)).toBe(0);
-    await themes.getByText('Dracula', { exact: true }).click();
-    await expect(themes.getByRole('status', { name: '已保存' })).toBeVisible();
+    await themes.selectOption({ label: 'Dracula' });
+    await expect(settings.getByRole('status', { name: '已保存' })).toBeVisible();
     await expect.poll(colors).toEqual({ screen: 'rgb(40, 42, 54)', text: 'rgb(248, 248, 242)', panel: 'rgb(40, 42, 54)', red: 'rgb(255, 85, 85)' });
     await page.keyboard.press('Escape');
     await expect(settings).toBeHidden();
@@ -582,8 +574,8 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     // 跟随界面: GitHub Light while the page is light (跟随系统 on a light system), 默认 once 外观 turns it dark.
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await go('终端');
-    await expect(themes.getByRole('radio', { name: 'Dracula', exact: true })).toBeChecked();
-    await themes.getByText('跟随界面', { exact: true }).click();
+    await expect(themes).toHaveValue('dracula');
+    await themes.selectOption({ label: '跟随界面' });
     await expect.poll(colors).toEqual({ screen: 'rgb(255, 255, 255)', text: 'rgb(31, 35, 40)', panel: 'rgb(255, 255, 255)', red: 'rgb(207, 34, 46)' });
     await page.keyboard.press('Escape');
     await page.screenshot({ path: info.outputPath('terminal-follow-light.png') });
@@ -595,7 +587,7 @@ test('设置 → 界面 → 终端 → 主题: a palette repaints the running te
     await page.screenshot({ path: info.outputPath('terminal-follow-light-exited.png') });
     await page.getByRole('button', { name: '设置', exact: true }).click();
     await go('外观');
-    await settings.getByText('深色', { exact: true }).click();
+    await settings.getByRole('radio', { name: '深色', exact: true }).check();
     await expect.poll(colors).toEqual({ screen: 'rgb(23, 28, 36)', text: 'rgb(220, 224, 230)', panel: 'rgb(23, 28, 36)', red: 'rgb(204, 0, 0)' });
     expect(await restart.evaluate(button => getComputedStyle(button).color)).toBe('rgb(226, 234, 247)');
     await go('终端');

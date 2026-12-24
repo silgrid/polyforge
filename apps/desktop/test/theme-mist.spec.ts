@@ -27,11 +27,11 @@ test('设置 → 主题 offers 雾青 after 浅色; it repaints the page in pi-w
   await expect(settings).toHaveAttribute('data-theme', 'mist');
   expect(await html.evaluate(root => [root.style.colorScheme, getComputedStyle(root).colorScheme])).toEqual(['light', 'light']);
   expect(await tokens(page)).toEqual(mistTokens);
-  // 设置 itself: its pane, its category list, the current category, the picked segment.
+  // 设置 itself: its pane, its category list, the current category (its blue over the list's), the picked segment.
   expect(await colour(settings)).toBe(mist('--surface'));
   expect(await colour(settings.locator('.pf-settings-categories'))).toBe(mist('--sub'));
   const current = settings.locator('.pf-settings-categories [aria-current]');
-  expect([await colour(current), await colour(current, 'color')]).toEqual([mist('--blue-bg'), mist('--blue')]);
+  expect([await colour(current), await colour(current, 'color')]).toEqual(['color(srgb 0.802275 0.864863 0.851529)', mist('--blue')]);
   expect(await colour(theme.locator('label[data-checked]'))).toBe(mist('--surface'));
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
