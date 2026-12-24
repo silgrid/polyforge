@@ -99,6 +99,13 @@ Do not expose the service's resume or bus snapshot hooks as step operations.
   a reset can pick up outstanding work. The durable source is
   `mailbox/<escaped-address>.jsonl`.
 
+`service.notices(prefix)` lists the system notices in `user:owner@localhost` whose id
+starts with `prefix`, and `service.retract(id)` takes one back. That appends
+`{"retract": id}` to the box: the message stays in the file and in the arrival order,
+so a `since` that names it still works, but no listing returns it.
+`service.mailed()` is the set of local boxes the owner has exchanged ordinary mail
+with, in either direction.
+
 ## Directory and addresses
 
 `@polyforge/contract` exports the address grammar: `agent:<UUID>@localhost`

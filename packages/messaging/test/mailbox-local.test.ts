@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, copyFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -587,4 +587,47 @@ test('a butler that comes up takes only the letters of its own ticket', async t 
   await f.service.migrate(scope, { session: idA, generation: 1 }, 'wi_a');
   assert.deepEqual(rows(f.state, `session:${idA}`).filter(row => typeof row.text === 'string').map(row => row.text), ['wi_a']);
   assert.deepEqual((await f.service.for({ kind: 'butler' }, scope).inbox(from, { unread: true })).map(row => row.text), ['wi_b']);
+});
+
+/** A state directory whose owner box is the one a version without withdrawal wrote: 13 reminders, a letter and a delivery failure. */
+function oldBox(t: TestContext) {
+  const f = fixture(t);
+  copyFileSync(join(import.meta.dirname, 'testdata', 'owner-box-before-retract.jsonl'),
+    join(f.state, 'mailbox', encodeURIComponent('user:owner@localhost') + '.jsonl'));
+  return f;
+}
+
+test('a withdrawn reminder leaves the box for good and keeps its place for a cursor', async t => {
+  const f = oldBox(t);
+  const service = f.start();
+  const ids = async (from = service, query = {}) => (await from.local(user).inbox(query)).map(m => m.id);
+  const reminders = service.notices('ready-wait:');
+  assert.equal(reminders.length, 13);
+  assert.equal((await ids()).length, 15);
+  const [first, second, third] = reminders;
+  service.retract(second!.id);
+  service.retract(second!.id);
+  assert.equal(rows(f.state, 'user:owner@localhost').filter(row => row.retract === second!.id).length, 1);
+  for (const box of [service, f.start()]) {
+    assert.equal(box.notices('ready-wait:').length, 12);
+    assert.ok(!(await ids(box)).includes(second!.id));
+    assert.ok(!(await ids(box, { unread: true })).includes(second!.id));
+    // A reader whose cursor is the withdrawn reminder goes on after it instead of reading the whole box again.
+    assert.equal((await ids(box, { since: second!.id }))[0], third!.id);
+    assert.equal((await ids(box, { since: second!.id })).length, 13);
+  }
+  assert.equal((await service.local(user).inbox()).find(m => m.id === first!.id)?.read, true);
+  await service.local(user).read(second!.id);
+});
+
+test('the owner has mailed a session once either of them wrote to the other', async t => {
+  const f = oldBox(t);
+  const service = f.start();
+  assert.deepEqual([service.mailed().has(`session:${idA}`), service.mailed().has('session:never')], [true, false]);
+  const third = '2faf1898-ea66-41bb-8a09-6fa48381bdee', fourth = '3faf1898-ea66-41bb-8a09-6fa48381bdee';
+  await service.local(user).send({ to: `agent:${third}@localhost`, text: 'hello' });
+  await service.local({ kind: 'agent', address: `agent:${third}@localhost` }).send({ to: `agent:${fourth}@localhost`, text: 'aside' });
+  for (const box of [service, f.start()]) {
+    assert.deepEqual([box.mailed().has(`session:${third}`), box.mailed().has(`session:${fourth}`)], [true, false]);
+  }
 });

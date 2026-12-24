@@ -404,7 +404,7 @@ before acknowledging the source.
    elsewhere, a paused host or an unreachable AIHub keeps its place with the
    reason on its card; a refused claim or a failed start shows 「没跑起来」 and
    waits for a retry. The program also files the scheduled tickets and reminds
-   the owner after 30 minutes; it holds no session and no model.
+   the owner of a ticket asked for that waits 30 minutes; it holds no session and no model.
 3. **Claim.** `/run/start` binds a work item to a capsule, its repos, frozen
    settings and a lane snapshot; the guard hook keeps exactly one ticket butler
    row for every open ticket, so the butler starts with the run. It wakes for

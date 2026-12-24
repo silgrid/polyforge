@@ -49,6 +49,8 @@ function setup(t: TestContext) {
   // What AIHub and the claim journal answer; `open` decides how one start ends.
   const status = new Map<string, string>(), claims = new Map<string, string>();
   const opened: string[] = [], reminded: string[][] = [], changed: string[] = [];
+  // The owner's box: it outlives a restart.
+  const box = new Set<string>();
   const world = { paused: false, stopping: false, taking: undefined as string | undefined, open: async (wi: string, _signal?: AbortSignal): Promise<unknown> => open(wi) };
   const starts = () => ticketStarts({ root, log() {}, waitingForSlot: () => false, stopping: () => world.stopping,
     claims: { sessionID: wi => claims.has(wi) ? 'held' : undefined, projectOf: wi => claims.get(wi), pending: () => [...claims.keys()] },
@@ -62,7 +64,9 @@ function setup(t: TestContext) {
     queue: { async ready(project, machine) { reads.push([project, machine]); return rows; } },
     capabilities: () => ({ declared: new Set(['gpu']), have: new Set() }),
     taking: wi => world.taking === wi,
-    remind: (item, reason) => { reminded.push([item.id, reason]); }, onError: error => errors.push(error),
+    remind: (item, reason) => { reminded.push([item.id, reason]); box.add(item.id); },
+    reminded: wi => box.has(wi),
+    keep: wis => { for (const wi of box) if (!wis.has(wi)) box.delete(wi); }, onError: error => errors.push(error),
   };
   const ticket: Omit<TicketButlerOptions, 'wi'> = { ...scope, root, bus, guard, async park() {},
     async turn(input) { turns.push(input); }, onError: error => errors.push(error) };
@@ -82,7 +86,7 @@ function setup(t: TestContext) {
     await butler.start();
     return butler;
   }
-  return { root, bus, guard, notify, open, options, ticket, world, status, claims, opened, reminded, changed, start, restart, store, submit, startTicket, turns, errors, reads, set: (...list: typeof rows) => { rows = list; } };
+  return { root, bus, guard, notify, open, options, ticket, world, status, claims, opened, reminded, box, changed, start, restart, store, submit, startTicket, turns, errors, reads, set: (...list: typeof rows) => { rows = list; } };
 }
 
 test('a ticket wake list excludes progress, normal tools, slot churn and heartbeats', async t => {
@@ -455,6 +459,7 @@ test('blocked work is reminded once per uninterrupted wait, preserving the wait 
   const x = setup(t);
   const primary = 'waits for the primary host m1 of its executor Ann (usr_a)';
   x.set(row('blocked', primary));
+  x.submit('blocked');
   const b = await x.start();
   const read = x.options.queue.ready;
   x.options.queue.ready = async () => { throw new Error('offline'); };
@@ -470,17 +475,71 @@ test('blocked work is reminded once per uninterrupted wait, preserving the wait 
   assert.equal(x.reminded.length, 1);
 });
 
-test('the half-hour reminder says a claimable ticket was not submitted, waits for a slot or failed, and keeps capability reasons', async t => {
+test('the half-hour reminder says a submitted ticket waits for a slot or failed, and leaves one nobody submitted alone', async t => {
   const x = setup(t);
-  x.set(row('idle'), row('gpu', '', ['gpu']), row('slot'), row('bad'));
-  x.submit('slot'); x.submit('bad');
+  x.set(row('idle'), row('gpu', '', ['gpu']), row('slot'), row('bad'), row('lacks', '', ['gpu']));
+  for (const wi of ['slot', 'bad', 'lacks']) x.submit(wi);
   x.world.open = wi => wi === 'bad' ? Promise.reject(new Error('no lane')) : new Promise(() => {});
   const b = await x.start();
   await tick(t, 31 * 60_000);
-  assert.deepEqual(x.reminded.slice().sort(), [['bad', '没跑起来：no lane'], ['gpu', 'this host lacks the capabilities gpu'],
-    ['idle', '没有提交，项目也没开自动开跑'], ['slot', '还在等空位']]);
+  assert.deepEqual(x.reminded.slice().sort(), [['bad', '没跑起来：no lane'], ['lacks', 'this host lacks the capabilities gpu'],
+    ['slot', '还在等空位']]);
   await b.refresh();
-  assert.equal(x.reminded.length, 4);
+  assert.equal(x.reminded.length, 3);
+});
+
+test('the half hour counts from the submission, not from when the ticket became ready', async t => {
+  const x = setup(t);
+  x.set(row('late', 'held'));
+  const b = await x.start();
+  await tick(t, 120 * 60_000);
+  x.submit('late');
+  await b.refresh();
+  await tick(t, 29 * 60_000);
+  assert.equal(x.reminded.length, 0);
+  await tick(t, 60_000);
+  assert.deepEqual(x.reminded.map(([wi]) => wi), ['late']);
+});
+
+test('a restart does not remind again of a ticket whose reminder is still in the box, and the reminder goes once the ticket runs', async t => {
+  const x = setup(t);
+  x.set(row('a', 'held'), row('b', 'held'));
+  x.submit('a'); x.submit('b');
+  const before = await x.start();
+  await tick(t, 31 * 60_000);
+  assert.deepEqual([x.reminded.length, [...x.box]], [2, ['a', 'b']]);
+  before.stop();
+  x.restart();
+  const after = await x.start();
+  await tick(t, 31 * 60_000);
+  assert.deepEqual([x.reminded.length, [...x.box]], [2, ['a', 'b']]);
+  const ready = x.options.queue.ready;
+  x.options.queue.ready = async () => undefined;
+  await after.refresh();
+  x.options.queue.ready = async () => { throw new Error('offline'); };
+  await after.refresh();
+  assert.deepEqual([...x.box], ['a', 'b'], 'a queue nobody could read takes nothing back');
+  x.options.queue.ready = ready;
+  await x.open('a');
+  await after.refresh();
+  assert.deepEqual([...x.box], ['b']);
+  x.set();
+  x.status.set('b', 'canceled');
+  await after.refresh();
+  assert.deepEqual([...x.box], []);
+});
+
+test('turning auto_run off takes back the reminder of a ticket nobody submitted', async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  x.set(row('a', 'held'));
+  const on = await x.start();
+  await tick(t, 31 * 60_000);
+  assert.deepEqual([...x.box], ['a']);
+  on.stop();
+  x.options.settings = { auto_run: false };
+  await x.start();
+  assert.deepEqual([...x.box], []);
 });
 
 test('only the primary files ready at threshold, respecting lane periods and stable count or UTC keys', async t => {

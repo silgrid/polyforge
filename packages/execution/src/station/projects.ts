@@ -64,6 +64,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       return undefined;
     }
   }
+  /** This AIHub's reminders of tickets that have not started. */
+  const reminders = () => station.mailbox.notices('ready-wait:').filter(m => m.hub === hub);
   const primary = async () => JSON.parse(String(await client.me())).primary_machine_id;
   const driverKey = (cwd: string, config: Partial<ProjectSettings>) => JSON.stringify([cwd, config.butler]);
   function rowFor(project: string): ReturnType<typeof createProgram> | undefined;
@@ -79,7 +81,13 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         const at = new Date().toISOString();
         void station.mailbox.ingest({ id: `ready-wait:${hub}:${item.id}:${at}`, from: 'user:owner@localhost', to: 'user:owner@localhost',
           text: `${item.slug || item.id} 就绪超过 30 分钟还没开跑：${reason}`, at, read: false, status: 'delivered', source: 'system',
-          notice: true, hub, project, ref: { wi: item.id } }).catch(onError);
+          notice: true, hub, project, ref: { wi: item.id }, ...(item.slug && { slug: item.slug }), reason }).catch(onError);
+      },
+      reminded: wi => reminders().some(m => m.project === project && m.ref?.wi === wi),
+      keep(wis) {
+        const mine = reminders().filter(m => m.project === project);
+        const newest = new Map(mine.map(m => [m.ref?.wi, m.id]));
+        for (const { id, ref } of mine) if (!wis.has(ref?.wi ?? '') || newest.get(ref?.wi) !== id) station.mailbox.retract(id);
       },
       filing: { primary, count: async ([cmd, ...args]) => (await promisify(execFile)(cmd, args, { cwd, signal: abort.signal })).stdout,
         async createReady({ project, lane, goal, idem }) {
@@ -462,7 +470,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       if (config) await ensure(project, cwd, config);
       else removeTickets(project);
     }
-    if (!closed) for (const run of guard.list()) syncTicket(run);
+    if (closed) return;
+    for (const run of guard.list()) syncTicket(run);
+    // No program answers for the reminders of a project this host does not run.
+    for (const { id, project } of reminders()) if (!rows.has(project!) && !unread.has(project!)) station.mailbox.retract(id);
   }
   async function stop() {
     closed = true;

@@ -108,6 +108,24 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   assert.equal(localInbox.status, 200);
   assert.ok(localInbox.body.messages.some((row: { id: string; text: string }) => row.id === localSent.body.id && row.text === 'local hello'));
 
+  const { store } = station.services.sessions;
+  const [titled, asked, fresh, wrote] = [1, 2, 3, 4].map(() => store.create('pi', workspace));
+  store.update(titled!, { title: '改登录页', firstMessage: '帮我改' });
+  // What a host that stopped in the middle of a turn leaves on disk.
+  store.update(asked!, { firstMessage: '看看这个报错', inFlight: true });
+  await request('POST', '/api/local-messages', { to: `agent:${titled!.id}@localhost`, text: 'to a session' }, cookie);
+  await station.services.mailbox.local({ kind: 'agent', address: `session:${wrote!.id}` })
+    .send({ to: 'user:owner@localhost', text: 'from a session' });
+  const agents = (await request('GET', '/api/local-agents', undefined, cookie)).body.agents as Record<string, unknown>[];
+  const names = new Map((await request('GET', '/api/sessions', undefined, cookie)).body.sessions
+    .map((row: { id: string; name: string }) => [`agent:${row.id}@localhost`, row.name]));
+  assert.deepEqual(agents.map(row => row.name), agents.map(row => names.get(row.address)));
+  const byID = new Map(agents.map(row => [row.address, [row.name, row.title, row.mailed, row.state]]));
+  assert.deepEqual([titled, asked, fresh, wrote].map(session => byID.get(`agent:${session!.id}@localhost`)), [
+    ['改登录页', '改登录页', true, 'idle'], ['看看这个报错', undefined, false, 'idle'],
+    ['新会话', undefined, false, 'idle'], ['新会话', undefined, true, 'idle'],
+  ]);
+
   const mobile = (method: string, path: string, data?: unknown) =>
     request(method, path, data, phone);
   assert.equal((await mobile('GET', '/api/lanes')).status, 200);

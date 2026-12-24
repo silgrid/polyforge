@@ -500,7 +500,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi) }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots, entry => services.directReplies.remember(entry)),
-    ...localPages({ directory: services.directory, mailbox: services.mailbox, machines: cell => {
+    ...localPages({ directory: services.directory, mailbox: services.mailbox, sessions: services.sessions, machines: cell => {
       const connection = services.hubs.get(cell ?? 'default') ?? (cell ? undefined : services.hubs.size === 1 ? [...services.hubs.values()][0] : undefined);
       return connection ? [connection.machine] : [];
     } }),
