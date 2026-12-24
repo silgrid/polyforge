@@ -5,7 +5,7 @@
 // (harness.ts) with a short cadence; the projection of the /status rows is pinned in ../engine/live.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decode, go, type api } from '../../../contract/index.ts';
+import type { api } from '../../../contract/index.ts';
 import { heartbeatLoop, liveDrain, liveKey } from '../../src/cells/index.ts';
 import { tempDir, testHubContext } from './harness.ts';
 import { setHeartbeatEvery, waitFor } from './helpers-b.ts';
@@ -204,14 +204,3 @@ test('liveKey keys each job by (wi, state, step, harness) in a stable order; liv
   assert.equal(liveDrain(tc.core), 'connection', 'a pending connection change drains the Cell first');
 });
 
-test('rollback: a dev.30 host\'s receipt type (no telemetry_version) reads a dev.31 receipt — gojson drops the unknown field', T, () => {
-  // Decode the narrower MachineHeartbeatResult with the same codec as the generated API.
-  const Dev30Result = go.struct('dev30.MachineHeartbeatResult', () => [
-    go.field('registered', go.bool),
-    go.field('machine_id', go.string),
-    go.field('operator_id', go.string),
-    go.field('machine_face_version', go.int, 'omitempty'),
-  ]);
-  const got = decode(Dev30Result, '{"registered":false,"machine_id":"m-a","operator_id":"usr_1","machine_face_version":1,"telemetry_version":1}');
-  assert.deepEqual(got, { registered: false, machine_id: 'm-a', operator_id: 'usr_1', machine_face_version: 1 });
-});

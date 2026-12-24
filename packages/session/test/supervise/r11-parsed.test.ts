@@ -1,17 +1,11 @@
-// R11 acceptance: the six testdata/*.parsed.json
-// streams. For the five RPC / stream-json streams the recorded Go translator signals are fed into the TS
-// Tracker on Go's fixed clock and its countable facts must equal the file's `tracker` object; for the real
-// pi session stream the D15 mapping's signals, the per-record verdicts (none) and the positive control's
-// cause must equal the file. The translators themselves are HX1's (harness).
+// The real pi session stream of testdata: the D15 mapping's signals, the per-record verdicts (none) and the positive
+// control's cause must equal its .parsed.json. The five RPC / stream-json streams are test/parse/r11-parsed.test.ts's.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
 import {
-  type Snapshot,
   type StepDead,
   Tracker,
-  defaultSilence,
   fillDefaults,
   silenceFor,
   judge,
@@ -22,69 +16,11 @@ import {
   HOUR,
   RecSink,
   fan,
-  feedSignals,
-  newTrackerAt,
   readFixtureLines,
   readParsed,
   recordTime,
-  recordedStream,
   replaySignal,
-  testdata,
-  unix,
 } from './helpers.ts';
-
-/** Go: factsOf — the Tracker's countable facts after a stream, in parsed.json's JSON shape. */
-function factsOf(tr: Tracker, at: Date): unknown {
-  const s: Snapshot = tr.snapshot(at);
-  const exit = s.exit === null ? null : { code: s.exit.code, ...(s.exit.signal ? { signal: s.exit.signal } : {}), ...(s.exit.lastError ? { last_error: s.exit.lastError } : {}) };
-  return {
-    work_signals: s.workSignals,
-    noise_count: s.noiseCount,
-    waiting: s.waiting,
-    model_calls_completed: s.modelCallLatenciesMs.length,
-    running_tools: s.tools.length === 0 ? null : s.tools.map((r) => r.name + ':' + r.id),
-    turn_ended: s.turnEnded,
-    turn_error: s.turnError,
-    turn_error_text: s.turnErrText,
-    last_error: s.lastError,
-    exit,
-    context_windows: s.contextWindows === null ? null : Object.fromEntries(s.contextWindows),
-  };
-}
-
-/** The parsed.json tracker facts with the retired wait-call and live-progress counters dropped. */
-function recordedTracker(parsed: { tracker: Record<string, unknown> }): unknown {
-  const { tool_calls, recent_files, wait_calls, wait_seconds, wait_call_list, ...rest } = parsed.tracker;
-  void tool_calls; void recent_files; void wait_calls; void wait_seconds; void wait_call_list;
-  return rest;
-}
-
-const rpcStreams = readdirSync(testdata)
-  .filter((n) => n.endsWith('.jsonl') && n !== 'pi-session-replay.jsonl')
-  .sort();
-
-test('fixture set: five RPC streams and the session replay', { timeout: 10_000 }, () => {
-  assert.deepEqual(rpcStreams, [
-    'claude-real-agent-call.jsonl',
-    'claude-stream-replay.jsonl',
-    'claude-subagent-call.jsonl',
-    'pi-rpc-waitcall.jsonl',
-    'pi-subagent-call.jsonl',
-  ]);
-});
-
-for (const name of rpcStreams) {
-  test(`TestR11StreamParsesAreExported/${name}: Tracker facts equal parsed.json`, { timeout: 10_000 }, () => {
-    const { lines, exitSignals, parsed } = recordedStream(name);
-    assert.equal(parsed.granularity, 'token');
-    const def = fillDefaults({});
-    const c = new FixClock(unix(1000));
-    const tr = newTrackerAt(c, { silenceMs: defaultSilence('token'), toolMs: def.toolMs, stepTimeoutMs: def.stepTimeoutMs });
-    for (const l of lines) feedSignals(tr, l.signals, l.raw);
-    feedSignals(tr, exitSignals);
-    assert.deepEqual(factsOf(tr, c.now), recordedTracker(parsed));
-  });
-}
 
 /** Go: replayUntilFirstNormalTurnEnd — the positive control of the D15 replay. */
 function replayUntilFirstNormalTurnEnd(th: Thresholds): StepDead | null {

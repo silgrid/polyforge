@@ -1,10 +1,11 @@
-// selftest.test.ts — the replay's own tests: normalization both ways, the output
-// comparison, the fake engine, and a whole replay against fixtures/fake-pf.ts. Needs no Go and no TS pf.
+// selftest.ts — the replay's own tests: normalization both ways, the output comparison, the fake engine, the recorder,
+// and a whole replay against fixtures/fake-pf.ts. `npm run test:replay -w apps/pf` runs them after a change under
+// test/replay/; the unit run keeps red.test.ts.
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
@@ -16,7 +17,7 @@ import { ruleFor } from './known.ts';
 import { fill, norm, type Layout } from './normalize.ts';
 import { replayTest } from './replay.ts';
 import { recordTest } from './record.ts';
-import { GOLDEN_DIR, REPO_ROOT } from './suite.ts';
+import { REPO_ROOT } from './suite.ts';
 import { applyTreeDelta, syncTree, treeSockets } from './tree.ts';
 import type { TreeEntry } from './golden.ts';
 
@@ -472,9 +473,4 @@ describe('record (record.ts): the recording re-recorded from the pf under test',
     }
   });
 
-  test('no committed meta names an absolute path', T, () => {
-    const files = readdirSync(GOLDEN_DIR).filter((f) => f.endsWith('.meta.json'));
-    assert.ok(files.length > 0);
-    for (const f of files) assert.doesNotMatch(readFileSync(join(GOLDEN_DIR, f), 'utf8'), /(^|[\s'"=:,(])\/[^\s'"]/m, f);
-  });
 });

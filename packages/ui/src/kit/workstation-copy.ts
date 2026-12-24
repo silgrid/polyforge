@@ -1,7 +1,7 @@
 // Every sentence about switching between and adding hosts, for the page, the launcher and the main process. The
 // host preload never imports it. Each name for a host comes from TERM, so a rename changes TERM only. The install and
 // busy step and kind keys stay aligned with packages/host's HOST_OP_STEPS and HostOpKind: packages/ui may not import
-// the host package, so the alignment is asserted in test/workstation-steps.test.ts instead of a satisfies here.
+// the host package, so there is no satisfies here: the pages that index the tables by those keys fail the typecheck.
 import type { SshFailureCode, WorkstationStatus } from './page-bridge.ts';
 
 
@@ -441,7 +441,7 @@ export const WORKSTATION_COPY = {
   },
   /** A host busy with another client's operation (busy) or left by a dead owner (interrupted). */
   busy: {
-    /** kind 的中文名；键 = HostOpKind（对齐由测试断言）。 */
+    /** kind 的中文名；键 = HostOpKind（页面按它取，缺键过不了类型检查）。 */
     kind: { install: '安装', upgrade: '升级', rollback: '回退', uninstall: '卸载', 'aihub-restore': 'AIHub 恢复',
       'aihub-delete': 'AIHub 删除', 'aihub-clear': '清空隔离区', readdress: '改地址' },
     /** 属主活着：另一项操作正在进行。 */

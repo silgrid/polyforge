@@ -5,8 +5,7 @@ package core
 // fixture is a real
 // database of the FIRST PUBLIC SHAPE: the preW149DDL with
 // every earlier deploy/sql version applied explicitly (the loop breaks
-// BEFORE this window's upgrade, the same discipline upgrade_v2208_test.go keeps its
-// fixture below its own release), populated with projects, work items
+// BEFORE this window's upgrade), populated with projects, work items
 // and memberships the migration must not touch. Pinned: the probe's
 // run-once answers (nonzero on the first public shape, 0 after the
 // upgrade,

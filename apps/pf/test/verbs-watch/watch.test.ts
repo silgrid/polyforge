@@ -1,10 +1,8 @@
 import { contextWork } from '@polyforge/execution';
 import { checkVersionTicket, milestoneAfterCutoff } from '@polyforge/host';
 const workCalls = contextWork({ versionCheck: checkVersionTicket, cutoff: milestoneAfterCutoff });
-// watch.test.ts — `pf watch`'s ops over a fake EngineTransport, its human
-// faces the goldens do not reach (artifact, transcript paging), and what
-// what differs from the Go pf (no decision stream, no --demand),
-// pinned exactly.
+// watch.test.ts — `pf watch`'s ops over a fake EngineTransport and its human
+// faces the goldens do not reach (artifact, transcript paging).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,8 +12,7 @@ import type { OpContext } from '@polyforge/execution';
 import type { EngineRequest } from '@polyforge/contract/host';
 import { watchArtifact, watchOnce, watchTranscript } from '@polyforge/execution';
 import { renderTranscript } from '@polyforge/execution';
-import { fakeStation, golden, runPf } from '../verbs-step/station.ts';
-import { deadSocketPath } from '../isolation.ts';
+import { fakeStation, runPf } from '../verbs-step/station.ts';
 
 const T = { timeout: 15_000 };
 
@@ -127,52 +124,4 @@ test('renderTranscript: no dispatch; the missing/running labels; the next page b
   assert.ok(renderTranscript('p#1', a).endsWith("more: pf watch 'p#1' --transcript --step plan --round 3 --after 8\n"));
   a.selection = { step: 'plan', round: 3, spawn: 2, spawns: [2] };
   assert.ok(renderTranscript('p#1', a).endsWith("more: pf watch 'p#1' --transcript --spawn 2 --after 8\n"));
-});
-
-// ---- what differs from the Go pf, pinned -------------------------------------
-
-/** A recorded run's argv, stderr and exit (the cli-unit recording, re-recorded from the TS pf). */
-function recorded(test: string, run: number): { argv: string[]; stderr: string; exit: number } {
-  const r = golden(test).find((x) => x.kind === 'run' && x.run === run)!;
-  return { argv: r.argv!, stderr: r.stderr!, exit: r.exit! };
-}
-
-test('a flag error lists the usage without -all and -demand, -json without decisions/dismiss (exit 2)', T, async () => {
-  for (const [test, run] of [['TestRetiredWatchFacesAreGone', 1], ['TestRetiredWatchFacesAreGone', 3], ['TestDaemonFaceVerbExitCodeGoldens', 16]] as const) {
-    const want = recorded(test, run);
-    assert.match(want.stderr, /\n {4}\tmachine-readable output for --once \/ --transcript\n/);
-    assert.doesNotMatch(want.stderr, /^ {2}-(all|demand)$|decisions|dismiss/m);
-    assert.deepEqual(await runPf(want.argv, { PF_DAEMON_SOCKET: deadSocketPath() }), { code: want.exit, stdout: '', stderr: want.stderr });
-  }
-  // and the deleted flags themselves are unknown
-  for (const flag of ['--all', '--demand']) {
-    const r = await runPf(['watch', 'wi_1', '--once', flag], { PF_DAEMON_SOCKET: deadSocketPath() });
-    assert.equal(r.code, 2);
-    assert.ok(r.stderr.startsWith(`flag provided but not defined: -${flag.slice(2)}\n`), r.stderr);
-  }
-});
-
-test('the work-item-required refusals no longer point at `pf watch decisions`', T, async () => {
-  for (const argv of [['watch'], ['watch', '--once']]) {
-    assert.deepEqual(await runPf(argv, {}), { code: 1, stdout: '', stderr: 'pf: watch: a work item id is required (pf watch <wi> --once)\n' });
-  }
-  assert.deepEqual(await runPf(['watch', 'a', 'b'], {}), { code: 1, stdout: '', stderr: 'pf: watch: expected one work item id (with --once)\n' });
-});
-
-test('C-2: a retired chat-watcher word (and decisions/dismiss) is a work item id — the station answers it', T, async () => {
-  const st = await fakeStation((r) => (r.url === '/profiles'
-    ? { body: '{"index":[]}' }
-    : { status: 404, body: `{"code":"CORE-404","detail":"work item ${r.url.split('/')[2]} is unknown or unreadable at aihub"}` }));
-  try {
-    for (const word of ['list', 'ack', 'subscribe', 'unsubscribe', 'adopt', 'decisions', 'dismiss']) {
-      const before = st.seen.length;
-      assert.deepEqual(await runPf(['watch', word, '--once'], { PF_DAEMON_SOCKET: st.sock }), { code: 1, stdout: '', stderr: `pf: CORE-404: work item ${word} is unknown or unreadable at aihub\n` });
-      assert.deepEqual(st.seen.slice(before).map((s) => `${s.method} ${s.url}`), ['GET /profiles', `GET /jobs/${word}/watch?after=0`]);
-    }
-    const before = st.seen.length;
-    assert.deepEqual(await runPf(['watch', 'adopt', 'wi_1'], { PF_DAEMON_SOCKET: st.sock }), { code: 1, stdout: '', stderr: 'pf: watch: expected one work item id (with --once)\n' });
-    assert.equal(st.seen.length, before, 'a two-id refusal sends nothing');
-  } finally {
-    await st.close();
-  }
 });

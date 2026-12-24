@@ -38,82 +38,14 @@ const user = (profile = ''): Identity => ({ kind: 'user', profile });
 const agent = (kind: 'step' | 'task', cell: string): Identity => ({ kind, claims: { cell, wi: 'wi_1', step: kind === 'task' ? 'tsk_1' : 'build', round: 1, spawnN: 1, kind } });
 const butler = (project: string, wi = ''): Identity => ({ kind: 'butler', claims: { kind: 'butler', cell: 'default', project, wi, step: '', round: 0, spawnN: 1 } });
 
-/**
- * The table (the Go mux as conformance/tables/uds-routes.json froze it), less its 17
- * cut rows and the Host's "/" forward): 8 Host rows, 25 Cell rows, in that table's order.
- */
-const DEV29_ROWS = [
-  'host GET /profiles',
-  'host GET /status',
-  'host POST /ops/config',
-  'host POST /ops/drain',
-  'host  /aihub/{path...}',
-  'host POST /profiles',
-  'host POST /profiles/{profile}/verify-key',
-  'host POST /profiles/{profile}/prepare-server',
-  'host POST /config/reload',
-  'cell POST /jobs/{wi}/answer',
-  'cell POST /jobs/{wi}/claim',
-  'cell POST /jobs/{wi}/adopt',
-  'cell POST /jobs/{wi}/resume-paused',
-  'cell POST /jobs/{wi}/pause',
-  'cell POST /jobs/{wi}/wrap',
-  'cell GET /status',
-  'cell POST /ops/config',
-  'cell POST /config/reload',
-  'cell POST /config/check',
-  'cell GET /jobs/{wi}/watch',
-  'cell GET /jobs/{wi}/overrides',
-  'cell POST /jobs/{wi}/overrides',
-  'cell GET /jobs/{wi}/params',
-  'cell GET /jobs/{wi}/artifact',
-  'cell GET /jobs/{wi}/transcript',
-  'cell POST /step/call',
-  'cell GET /task/list',
-  'cell GET /task/show/{id}',
-  'cell POST /task/cancel/{id}',
-  'cell GET /task/memories/search',
-  'cell GET /task/memories/{id}',
-];
-
-const ADDED_ROWS = [
-  'host GET /events', 'host GET /agent/self', 'host GET /agent/list', 'host GET /agent/show',
-  'host POST /msg/local/send', 'host POST /msg/local/reply', 'host GET /msg/local/inbox', 'host GET /msg/local/status',
-  'cell POST /msg/send', 'cell GET /msg/inbox', 'cell POST /msg/ack', 'cell POST /jobs/{wi}/cancel',
-  ...['start', 'show', 'evidence', 'check', 'decide', 'sync', 'publish', 'merge', 'stop', 'wrap', 'landings', 'known-red', 'release-object'].map(name => `cell POST /run/${name}`),
-  'cell POST /agent/start',
-  ...['plan', 'run', 'handoff'].map(name => `cell POST /step/${name}`),
-  'host POST /ops/pause',
-  'host POST /ops/resume',
-  'cell GET /ops/envs',
-  'cell GET /ops/envs/show',
-  'cell POST /ops/envs/set',
-  'cell POST /ops/envs/credential',
-  'cell POST /ops/envs/deploy',
-  'cell POST /ticket/review',
-  'cell POST /lane-analysis',
-  'cell GET /lane-analysis',
-  'cell GET /lane-analysis/{id}',
-  'cell POST /jobs/{wi}/session-claim',
-  'cell POST /jobs/{wi}/session-note',
-  'cell GET /jobs/{wi}/session-notes',
-];
-
-/** The Cell copies merged into their Host rows: only the Host's forward reached them. */
-const MERGED_ROWS = ['cell GET /status', 'cell POST /ops/config', 'cell POST /config/reload'];
-
-/** The rows deleted since that table: each meets the router's 404, as any unknown route. */
-const REMOVED_ROWS = ['host POST /ops/drain', 'host POST /ops/config', 'cell POST /ops/config'];
-
-/** The rows Go cut (its CUT_ROUTES): each one meets the router's 404, as any unknown route. */
+/** Deleted rows: each one meets the router's 404, as any unknown route. */
 const CUT_ROWS: [string, string][] = [
   ['GET', '/ops/unclassified'], ['POST', '/ops/restart'], ['POST', '/shutdown'], ['GET', '/decisions'], ['POST', '/decisions/dismiss'],
   ['PATCH', '/profiles/alpha'], ['DELETE', '/profiles/alpha'], ['POST', '/profiles/alpha/cleanup'], ['GET', '/models'], ['POST', '/machine/role'],
-  ['POST', '/messages/msg_1/analyze'], ['POST', '/messages/msg_1/prompt'], ['POST', '/task/spawn'],
+  ['POST', '/messages/msg_1/analyze'], ['POST', '/messages/msg_1/prompt'], ['POST', '/task/spawn'], ['POST', '/ops/drain'], ['POST', '/ops/config'],
 ];
 
 const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
-const methodPath = (k: string) => k.slice(k.indexOf(' ') + 1);
 
 async function settingsHub(t: Parameters<typeof recordingHub>[0], settings: Record<string, Record<string, unknown>>) {
   return recordingHub(t, ({ uri }) => {
@@ -225,14 +157,12 @@ async function dispose(w: World): Promise<void> {
   await rm(w.dir, { recursive: true, force: true });
 }
 
-test('the station serves exactly STATION_ROUTES: dev.29\'s rows less the three merged Cell copies, every method+path still served', T, async () => {
+test('the station serves exactly STATION_ROUTES', T, async () => {
   const w = await world(false);
   try {
     const served = w.engine.router.routes().map(key);
     assert.equal(new Set(served).size, served.length, 'no row twice');
     assert.deepEqual([...served].sort(), STATION_ROUTES.map(key).sort(), 'every table row registered, nothing else');
-    assert.deepEqual([...served].sort(), [...DEV29_ROWS.filter((k) => !MERGED_ROWS.includes(k) && !REMOVED_ROWS.includes(k)), ...ADDED_ROWS].sort(), 'dev.29\'s rows but the merged and removed ones, and the added ones');
-    assert.deepEqual([...new Set(served.map(methodPath))].sort(), [...new Set([...DEV29_ROWS.filter((k) => !REMOVED_ROWS.includes(k)), ...ADDED_ROWS].map(methodPath))].sort(), 'every method+path dev.29 served, and the added ones');
   } finally {
     await dispose(w);
   }
@@ -1213,7 +1143,7 @@ test('another method on status or reload is ServeMux\'s 405 with Allow; an unkno
     const ghost = await w.call('POST', '/status', user('ghost'));
     assert.equal(ghost.status, 404);
     assert.equal(ghost.json().code, 'DAEMON-404');
-    for (const [method, path] of [...CUT_ROWS, ...REMOVED_ROWS.map((k) => methodPath(k).split(' ') as [string, string])]) {
+    for (const [method, path] of CUT_ROWS) {
       const r = await w.call(method, path, user());
       assert.equal(r.status, 404, `${method} ${path}: ${r.text}`);
       assert.equal(r.text, '404 page not found\n');

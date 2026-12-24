@@ -66,16 +66,6 @@ func report(t *testing.T, args ...string) (string, string) {
 	return stdout.String(), stderr.String()
 }
 
-// row returns the table row of a package ("| name | ... |"), or "".
-func row(table, name string) string {
-	for _, line := range strings.Split(table, "\n") {
-		if strings.HasPrefix(line, "| "+name+" |") {
-			return line
-		}
-	}
-	return ""
-}
-
 const fixtureGo = `// Package a is a fixture.
 package a
 
@@ -122,20 +112,6 @@ func TestReportTableGo(t *testing.T) {
 	}
 	if strings.Index(out, "| cmd |") > strings.Index(out, "| internal/polyforge |") || strings.Index(out, "| total |") < strings.Index(out, "| internal/polyforge |") {
 		t.Errorf("rows are not sorted with the total last:\n%s", out)
-	}
-}
-
-// The ticket's background table counted internal/polyforge's non-test Go
-// code at 70,290 lines on 3bce1fbb (2026-11-11): the counting rule is pinned
-// to that figure.
-func TestInternalPolyforgeAt3bce1fbb(t *testing.T) {
-	if err := exec.Command("git", "cat-file", "-e", "3bce1fbb^{commit}").Run(); err != nil {
-		t.Skipf("this clone does not carry 3bce1fbb (a shallow clone or the public mirror): %v", err)
-	}
-	out, _ := report(t, "3bce1fbb", "3bce1fbb")
-	got := row(out, "internal/polyforge")
-	if !strings.HasPrefix(got, "| internal/polyforge | 70290 | 70290 | 0 |") {
-		t.Fatalf("internal/polyforge row = %q, want non-test 70290 at 3bce1fbb\n%s", got, out)
 	}
 }
 

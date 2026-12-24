@@ -1,8 +1,8 @@
 // readable.test.ts — `pf queue --readable` in-process against a fake
-// station: one AIHub list query naming no
-// project whatever the Cell maps, the list flags passed through, the
-// --project face's output; refused beside --project or --ready and inside
-// a step or a task, nothing sent.
+// station: the --project face's output, the one AIHub it asks, and the
+// refusal inside a step or a task, nothing sent. The query and the refused
+// flag pairs are ops.test.ts's; its command line is the recording
+// TestD30QueueReadable.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -17,24 +17,6 @@ const row = (slug: string, project: string, status: string) =>
   `"bundle_name":"develop","created_at":"t","updated_at":"t","closed_at":null,"content_facts":{"acceptance":true,"analysis":true}}`;
 // two projects, neither of them the one the Cell maps (scratch() maps "polyforge")
 const page = `{"items":[${row('alpha#3', 'alpha', 'running')},${row('beta#9', 'beta', 'running')}],"total":2,"next_cursor":"CUR2"}`;
-
-test('queue --readable --json: one summary query naming no project, the filters and cursor passed, the page as the server sent it', T, async () => {
-  const sc = await scratch();
-  const path = '/aihub/api/v1/work-items/summary?after=CUR1&attr=x.y%3Az&bundle=develop&limit=50&status=running';
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex, [`GET ${path}`]: { status: 200, body: page } });
-  try {
-    const r = await runPf(
-      ['--json', 'queue', '--readable', '--summary', '--status', 'running', '--bundle', 'develop', '--attr', 'x.y=z', '--limit', '50', '--after', 'CUR1'],
-      { ...sc.env, PF_DAEMON_SOCKET: st.socket },
-    );
-    assert.deepEqual(r, { code: 0, stdout: page + '\n', stderr: '' });
-    assert.deepEqual(st.seen.map(route), ['GET /profiles', `GET ${path}`]);
-    assert.equal(st.seen[1]!.headers['x-pf-profile'], 'default');
-  } finally {
-    await st.close();
-    sc.cleanup();
-  }
-});
 
 test('queue --readable: the --project face — the table with its PROJECT column and the next page\'s cursor', T, async () => {
   const sc = await scratch();
@@ -51,28 +33,6 @@ test('queue --readable: the --project face — the table with its PROJECT column
     assert.ok(r.stdout.endsWith('\nmore work items: --after CUR2\n'), r.stdout);
     // one list query; the rest are the station's lane facts for the marks
     assert.deepEqual(st.seen.map(route).filter((k) => k.includes('/aihub/')), ['GET /aihub/api/v1/work-items?']); // no filter: the client's filterPath sends an empty query
-  } finally {
-    await st.close();
-    sc.cleanup();
-  }
-});
-
-test('queue --readable: refused beside --project or --ready, exit 1, nothing sent', T, async () => {
-  const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
-  try {
-    const env = { ...sc.env, PF_DAEMON_SOCKET: st.socket };
-    assert.deepEqual(await runPf(['queue', '--readable', '--project', 'polyforge'], env), {
-      code: 1, stdout: '', stderr: 'pf: queue: --readable cannot be combined with --project (it reads every project the key may read)\n',
-    });
-    assert.deepEqual(await runPf(['queue', '--ready', '--readable'], env), {
-      code: 1, stdout: '', stderr: 'pf: queue: --readable cannot be combined with --ready (the ready queue is one project\'s)\n',
-    });
-    // --after alone still needs --project
-    assert.deepEqual(await runPf(['queue', '--after', 'CUR1'], env), {
-      code: 1, stdout: '', stderr: 'pf: queue: --after needs --project (a cursor continues one project\'s list)\n',
-    });
-    assert.deepEqual(st.seen, []);
   } finally {
     await st.close();
     sc.cleanup();

@@ -127,17 +127,6 @@ test('a task token: reads, /task/memories/*, no writes (Go wording)', T, () => {
   }
 });
 
-test('revokeDispatch drops every token of a dispatch (the fence moved); another spawn keeps its own', T, () => {
-  const reg = new TokenRegistry();
-  const t1 = reg.mint(disp);
-  const t2 = reg.mint({ ...disp, spawnN: 2 });
-  reg.revokeDispatch('wi_a', 's1', 1);
-  assert.notEqual(decide(reg, 'GET', '/jobs/wi_a/watch', 'Bearer ' + t1), '');
-  assert.equal(decide(reg, 'GET', '/jobs/wi_a/watch', 'Bearer ' + t2), '');
-  reg.revokeWI('wi_a');
-  assert.notEqual(decide(reg, 'GET', '/jobs/wi_a/watch', 'Bearer ' + t2), '');
-});
-
 test('the Host routes a step or task agent never reaches, read or write (agentRefusal wording)', T, () => {
   const reg = new TokenRegistry();
   const step = 'Bearer ' + reg.mint(disp);

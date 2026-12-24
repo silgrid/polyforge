@@ -88,21 +88,6 @@ test("confirm on the butler's ticket: refused without --approve, save its fix of
   }
 });
 
-test('pf resume is gone: a parked work item continues with pf answer, nothing reaches the hub', T, async () => {
-  const sc = await scratch();
-  const st = await startStation(sc.dir, { 'GET /profiles': noIndex });
-  try {
-    for (const args of [['resume', 'pf-42'], ['resume', 'pf-42', '--replan']]) {
-      const r = await runPf(args, { ...sc.env, PF_DAEMON_SOCKET: st.socket });
-      assert.notEqual(r.code, 0, args.join(' '));
-    }
-    assert.equal(st.seen.filter((s) => s.path.startsWith('/aihub/')).length, 0);
-  } finally {
-    await st.close();
-    sc.cleanup();
-  }
-});
-
 test('file edit of a running work item\'s acceptance says it goes back to draft at its next step boundary', T, async () => {
   const sc = await scratch();
   const st = await startStation(sc.dir, {

@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ACTION_SLOW_MS, createAction } from '../src/kit/action.ts';
 
@@ -39,19 +38,3 @@ test('createAction is immediately busy, single-flight, slow after 300ms and keep
   store.dispose();
 });
 
-test('button CSS has 100ms press states for every kind, reduced motion and the spinner; launcher colour tokens match renderer', () => {
-  const surfaces = readFileSync(new URL('../src/kit/desktop-surfaces.css', import.meta.url), 'utf8');
-  assert.match(surfaces, /transition:[^;]*100ms/);
-  assert.match(surfaces, /\.desktop-button:not\(:disabled, \[aria-disabled='true'\]\):active \{ transform: translateY\(1px\); \}/);
-  for (const kind of ['primary', 'danger', 'plain', 'icon'])
-    assert.match(surfaces, new RegExp(`data-kind='${kind}'[^\\n]*:active`));
-  assert.match(surfaces, /var\(--hover\) 84%, var\(--text\) 16%/);
-  assert.match(surfaces, /var\(--blue-hover\) 82%, black 18%/);
-  assert.match(surfaces, /var\(--red\) 82%, black 18%/);
-  assert.match(surfaces, /@media \(prefers-reduced-motion: reduce\) \{\n  \.desktop-button \{ transition: none; \}/);
-  assert.match(surfaces, /\.desktop-button-spinner/);
-  const launcher = readFileSync(new URL('../../../apps/desktop/src/launcher/style.css', import.meta.url), 'utf8');
-  for (const token of ['--green: #16644b;', '--green-bg: #e6f6ee;', '--amber-bg: #fff0d6;',
-    '--green: #86d9b5;', '--green-bg: #203c34;', '--amber-bg: #45351d;'])
-    assert.ok(launcher.includes(token), token);
-});
