@@ -18,7 +18,7 @@ const reviewProcedure = "Review independently. On a later round check every issu
 func reviewProject(t *testing.T, inst *v1Install) *v1Daemon {
 	t.Helper()
 	d := gateProject(t, inst)
-	lane := filepath.Join(d.workspace, ".polyforge", "workflows", vehicleLane)
+	lane := filepath.Join(customWorkflows(d), vehicleLane)
 	w25e2eWrite(t, lane, "LANE.md", `---
 format: 1
 lane: `+vehicleLane+`

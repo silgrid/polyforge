@@ -5,6 +5,7 @@
 // The assertions read the AIHub requests the station's pf made.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { serveItems } from './items-fixture.ts';
 import type { AttentionRow, DashboardStatus, Row, RowLive } from '@polyforge/contract';
@@ -111,7 +112,7 @@ async function fixture(t: TestContext, world: World,
   s.hub('GET', '/api/v1/machines', () => fault('machines') ?? (world.me.role === 'admin'
     ? ok({ count: world.machines?.length ?? 0, machines: world.machines ?? [], stale_after_seconds: 300 })
     : refuse('AUTH-403', 'admin role required')));
-  s.route('GET', '/status', () => ok({ version: 'dev', daemon_id: 'fake', workflows_dir: builtinLanes, queue: {}, jobs: world.jobs ?? [] }), 'cell');
+  s.route('GET', '/status', () => ok({ version: 'dev', daemon_id: 'fake', workflows_dir: builtinLanes, custom_workflows_dir: join(s.root, 'custom-workflows'), queue: {}, jobs: world.jobs ?? [] }), 'cell');
   s.route('GET', '/jobs/{wi}/watch', req => ok(world.watch?.[req.params.wi!] ??
     { work_item: req.params.wi, known: false, hub_status: 'running', events: [], last_seq: 0 }));
   let clock = now;

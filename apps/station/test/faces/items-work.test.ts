@@ -16,8 +16,6 @@ import { Guard, Slots } from '@polyforge/execution';
 import type { Pair } from '@polyforge/workspace';
 import { snapshot as watchSnapshot } from '@polyforge/execution';
 import { stubScope, unregistered } from '../data-routes.ts';
-import { initializeWorkspace } from '@polyforge/workflow';
-import { builtinLanes } from '../station-fake.ts';
 import { serveItems } from './items-fixture.ts';
 import { workItemsStation, type WorkReply } from './items-station.ts';
 
@@ -1072,7 +1070,6 @@ test('creating a work item names its workspace Pair, passes the title as one fla
 test('a create on a lane that needs no preparation moves its draft to ready', async t => {
   const f = await fixture(t);
   f.station.cell('fixture-cell', { userId: 'usr_owner', workspaces: { [f.a]: ['polyforge'] } });
-  await initializeWorkspace(builtinLanes, f.a);
   const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
   const created = { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '整理发布记录', bundle_name: 'integrate', updated_at: at };
   await f.replies({ 'file create': { json: created } });
@@ -1518,7 +1515,6 @@ const written = (f: Awaited<ReturnType<typeof fixture>>) => f.station.seen.filte
 
 test('submit confirms and submits in one call: the ticket ready, an approval on the move, then claimed or queued with its reason', async t => {
   const f = await fixture(t);
-  await initializeWorkspace(builtinLanes, f.a);
   const submit = (extra = {}) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'submit', ...extra } });
   await f.replies({ 'file show': { json: { ...waiting, source: 'ai' } }, door: { json: { ...waiting, status: 'ready' } },
     claim: { json: { accepted: true, state: 'queued', queued_reason: 'starting on this host' } } });
@@ -1543,7 +1539,6 @@ test('a submit of a ticket this host already claimed opens its run again: no che
     asked.push([profile, id]);
     return held ? { accepted: true, state: 'queued', queued_reason: 'starting on this host' } : undefined;
   } });
-  await initializeWorkspace(builtinLanes, f.a);
   const send = (action: string) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action } });
   await f.replies({ 'file show': { json: { ...waiting, status: 'running' } }, claim: { json: { accepted: true, state: 'claimed' } } });
   assert.deepEqual((await send('submit')).body, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' });
@@ -1558,7 +1553,6 @@ test('a submit of a ticket this host already claimed opens its run again: no che
 
 test('a refused submit says whether the ticket was ready by then; an answer that never came is unknown', async t => {
   const f = await fixture(t);
-  await initializeWorkspace(builtinLanes, f.a);
   const submit = async () => (await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'submit' } })).body;
   const door = { json: { ...waiting, status: 'ready' } };
   const cases: [name: string, replies: Record<string, unknown>, stage: string | undefined, error: RegExp][] = [

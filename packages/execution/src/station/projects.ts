@@ -34,7 +34,7 @@ export class InvalidSettings extends PfError {
 export type UnreadProject = { pair: { profile: string; project: string; workspace: string }; reason: string; problems?: SettingsProblems };
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
-  root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Promise<Partial<ProjectSettings>>,
+  root: string, handbook: ReturnType<typeof workflow>['handbook'], settings: (project: string) => Promise<Partial<ProjectSettings>>,
   { starts, park }: { starts: TicketStarts; park: TicketButlerOptions['park'] }) {
   const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
@@ -81,7 +81,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           await client.createWorkItemIdempotent({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
         } }, onError });
     function onError(error: unknown) { log(`${hub}/${project}: ${errorText(error)}`); }
-    return { pair: { profile: hub, project, workspace: cwd }, source: workflowFor(project), driver, config,
+    return { pair: { profile: hub, project, workspace: cwd }, driver, config,
       autoStart: config.butler?.auto_run === true, key: driverKey(cwd, config),
       stop() { abort.abort(); driver.stop(); } };
   }
@@ -106,7 +106,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     let pendingHandover: string | undefined;
     let consumingHandover = false;
     let pendingRemoval = false, removed = false;
-    const source = workflowFor(project);
     const abort = new AbortController();
     function become(next: string, why?: string) {
       state = next;
@@ -165,7 +164,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     async function readBooks() {
       let unread = false;
       const [parts, projectText] = await Promise.all([
-        Promise.all(butlerHandbookPreface.map(part => source.handbook.read(part).catch(() => undefined))),
+        Promise.all(butlerHandbookPreface.map(part => handbook.read(part).catch(() => undefined))),
         station.handbook?.read(pair).catch(() => { unread = true; return undefined; }),
       ]);
       const handbooks = [...parts, projectText?.text].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');

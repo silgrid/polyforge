@@ -5,7 +5,7 @@ import { claudeBashTimeoutEnv, readClaudeSettingsEnv, claudeConfigDir, nodeCompi
   refreshStepAgentDir, stepAgentDir } from './src/runtime/spawn/index.ts';
 import { existsSync, unlinkSync } from 'node:fs';
 import { failure as refused, PfError } from '@polyforge/kernel';
-import { backgroundId, harnessFacts, matchWorkspace, object, workflowIdPattern, type BackgroundTask, type WorkflowSessionKey, type WorkflowSessionView } from '@polyforge/contract';
+import { backgroundId, harnessFacts, matchWorkspace, object, type BackgroundTask, type WorkflowSessionView } from '@polyforge/contract';
 import { authorizedCwd } from '@polyforge/settings/service';
 import { SessionHost } from './src/host.ts';
 import { SessionStore, isHarness, maxSessionTitle, validId, validTitle, validWorkflowKey, type Harness, type Session, type SessionInitialOptions } from './src/store.ts';
@@ -24,7 +24,6 @@ import { classifyExitFacts } from './src/task/classify.ts';
 import { runTask, taskArgs, taskEnvironment } from './src/task/dispatch.ts';
 import { recordPage } from './src/model/index.ts';
 import { createHarnessRegistry, type HarnessFactsTable } from './src/harness/registry.ts';
-import { workflowDraftCwd } from './src/workflow.ts';
 import { agyNetworkRefusal } from './src/access/antigravity.ts';
 
 export type { Adapter, ImageAttachment, InputSource, NextDispatchInput, RuntimeInput, Runtime } from './src/adapters/types.ts';
@@ -91,7 +90,7 @@ export type { PiExtensionStatus } from './src/pi-extensions.ts';
 export { listPiForkAnchors, rewindPiSession } from './src/adapters/pi-fork.ts';
 export { claudeRewindPoint, listClaudeForkEntries } from './src/adapters/claude-fork.ts';
 export { SESSION_RULES, WORKFLOW_RULES, sessionRules } from './src/adapters/session-rules.ts';
-export { workflowAccess, workflowDraftCwd } from './src/workflow.ts';
+export { workflowAccess } from './src/workflow.ts';
 export { projectNotice } from './src/store.ts';
 export { subagentProjection } from './src/tool-projection.ts';
 export { steerPiSubagent } from './src/pi-steer.ts';
@@ -136,8 +135,8 @@ export type SessionOptions = {
   onEnd?(id: string): void;
   /** A fork in flight, for whoever awaits outstanding work at close. */
   onFork?(fork: Promise<Session>): void;
-  /** Whether a workflow copy is still bound; ensure rechecks it after waiting for a harness. */
-  workflowBinding?(key: WorkflowSessionKey): boolean | Promise<boolean>;
+  /** The directory of a workflow edit copy, undefined once the copy is gone; ensure asks again after waiting for a harness. */
+  workflowCopyDir?(id: string): string | undefined;
 };
 
 type Principal = { readonly kind: string };
@@ -896,41 +895,25 @@ export function sessions(options: SessionOptions) {
     return { success: true, sessionId: created.id, harness: created.harness, cwd };
   }
 
-  function workflowSessionKey(session: Session): WorkflowSessionKey | undefined {
-    return session.kind === 'workflow' ? session.workflow : undefined;
-  }
-  function workflowSessionBy(workspace: string, id: string): Session | undefined {
-    for (const item of store.sessions.values()) {
-      const key = workflowSessionKey(item);
-      if (key?.workspace === workspace && key.id === id) return item;
-    }
+  function workflowSessionBy(id: string): Session | undefined {
+    for (const item of store.sessions.values()) if (item.kind === 'workflow' && item.workflow!.id === id) return item;
   }
   function workflowInfo(item: Session) {
     return { success: true, sessionId: item.id, harness: item.harness, cwd: item.cwd };
   }
   function workflowView(item: Session): WorkflowSessionView {
-    const key = workflowSessionKey(item)!;
     const status = live.get(item.id)?.status();
     return {
-      id: item.id, workspace: key.workspace, workflowId: key.id, harness: item.harness, cwd: item.cwd,
+      id: item.id, workflowId: item.workflow!.id, harness: item.harness, cwd: item.cwd,
       name: item.title ?? item.firstMessage ?? '新会话', archived: item.archived === true,
       createdAt: item.createdAt, modified: store.modified(item), lastMessageAt: store.lastMessageAt(item),
       interrupted: status?.interrupted ?? item.inFlight, inFlight: item.inFlight,
     };
   }
-  function workflowWorkspaceMatches(item: Session, wanted: ReadonlySet<string> | undefined): boolean {
-    const key = workflowSessionKey(item);
-    return key !== undefined && (wanted === undefined || wanted.has(key.workspace));
-  }
   function refuseWorkflowHarness(harness: Harness): void {
     // Workflow sessions always lock network: off; agy refuses any permission point it cannot enforce.
     const reason = harness === 'antigravity' ? agyNetworkRefusal('off') : undefined;
     if (reason) throw refused(409, reason, { ok: false, outcome: 'refused' });
-  }
-  function workspaceSet(value: unknown): ReadonlySet<string> | undefined {
-    if (typeof value !== 'string' || !value) return undefined;
-    const canonical = authorizedCwd('/', value);
-    return new Set(canonical ? [value, canonical] : [value]);
   }
 
   /**
@@ -941,33 +924,23 @@ export function sessions(options: SessionOptions) {
     requireWorkflowHost(principal);
     if (!isHarness(input.harness)) throw refused(400, 'Expected a supported harness.');
     refuseWorkflowHarness(input.harness);
-    if (typeof input.workspace !== 'string' || typeof input.id !== 'string' || !workflowIdPattern.test(input.id)) {
-      throw refused(400, 'Invalid workflow session binding.');
-    }
-    const workspace = authorizedCwd('/', input.workspace);
-    if (!workspace) throw refused(403, 'Workflow workspace must be an existing directory.');
-    const root = workspaceRoot();
-    if (workspace !== root && (!registry?.of(workspace) || registry.protectedPath(workspace))) {
-      throw refused(403, '工作流会话只能建在工作空间或主机根目录。');
-    }
-    if (registry?.disabledAt(workspace)) throw refused(409, '工作空间已停用，请先在「设置 → 工作空间」启用。');
-    const key: WorkflowSessionKey = { workspace, id: input.id };
+    const key = { id: input.id };
     if (!validWorkflowKey(key)) throw refused(400, 'Invalid workflow session binding.');
-    const bound = async () => options.workflowBinding ? await options.workflowBinding(key) : true;
-    if (!await bound()) throw refused(409, '工作流副本已不存在，会话未创建。', { ok: false, outcome: 'refused' });
-    const existing = workflowSessionBy(workspace, input.id);
+    const copyDir = () => {
+      const cwd = authorizedCwd('/', options.workflowCopyDir?.(key.id));
+      if (!cwd) throw refused(409, '工作流副本已不存在，会话未创建。', { ok: false, outcome: 'refused' });
+      return cwd;
+    };
+    copyDir();
+    const existing = workflowSessionBy(key.id);
     if (existing) {
       refuseWorkflowHarness(existing.harness);
       if (existing.archived) throw refused(409, '工作流会话已归档，不能继续使用。', { ok: false, outcome: 'refused' });
       return workflowInfo(existing);
     }
-    const cwd = workflowDraftCwd(workspace, input.id);
-    if (!existsSync(cwd)) throw refused(409, '工作流副本已不存在，会话未创建。', { ok: false, outcome: 'refused' });
     if (!await harnessAvailable(input.harness)) throw refused(503, 'Session harness is unavailable.');
-    if (!await bound() || !existsSync(cwd)) {
-      throw refused(409, '工作流副本已不存在，会话未创建。', { ok: false, outcome: 'refused' });
-    }
-    const again = workflowSessionBy(workspace, input.id);
+    const cwd = copyDir();
+    const again = workflowSessionBy(key.id);
     if (again) {
       refuseWorkflowHarness(again.harness);
       if (again.archived) throw refused(409, '工作流会话已归档，不能继续使用。', { ok: false, outcome: 'refused' });
@@ -981,36 +954,27 @@ export function sessions(options: SessionOptions) {
   /** Session views for the hidden workflow list; archived rows stay out unless asked for. */
   function workflowSessions(principal: Principal, input: Record<string, unknown> = {}): WorkflowSessionView[] {
     requireWorkflowHost(principal);
-    const wanted = workspaceSet(input.workspace);
     const id = typeof input.id === 'string' && input.id ? input.id : undefined;
     return [...store.sessions.values()]
-      .filter(item => item.kind === 'workflow' && workflowWorkspaceMatches(item, wanted) &&
-        (id === undefined || item.workflow?.id === id) && (input.includeArchived === true || !item.archived))
+      .filter(item => item.kind === 'workflow' && (id === undefined || item.workflow?.id === id) && (input.includeArchived === true || !item.archived))
       .sort((a, b) => b.createdAt - a.createdAt)
       .map(workflowView);
   }
 
-  /** The active workflow bindings of a workspace (or all), for reconciliation and the workflow service port. */
-  function workflowBindings(principal: Principal, input: Record<string, unknown> = {}) {
+  /** The active workflow bindings, for reconciliation and the workflow service port. */
+  function workflowBindings(principal: Principal) {
     requireWorkflowHost(principal);
-    const wanted = workspaceSet(input.workspace);
     return [...store.sessions.values()]
-      .filter(item => item.kind === 'workflow' && !item.archived && workflowWorkspaceMatches(item, wanted))
+      .filter(item => item.kind === 'workflow' && !item.archived)
       .sort((a, b) => b.createdAt - a.createdAt)
-      .map(item => ({ workspace: item.workflow!.workspace, id: item.workflow!.id, sessionId: item.id }));
+      .map(item => ({ id: item.workflow!.id, sessionId: item.id }));
   }
 
   /** Archive the session of a deleted or discarded workflow copy; a busy one refuses and a missing binding is 404. */
   async function archiveWorkflowSession(principal: Principal, input: Record<string, unknown>) {
     requireWorkflowHost(principal);
-    let item: Session | undefined;
-    if (typeof input.sessionId === 'string') item = store.sessions.get(input.sessionId);
-    else {
-      const wanted = workspaceSet(input.workspace);
-      const id = typeof input.id === 'string' ? input.id : '';
-      if (wanted && id) item = [...store.sessions.values()].find(row =>
-        row.kind === 'workflow' && workflowWorkspaceMatches(row, wanted) && row.workflow?.id === id);
-    }
+    const item = typeof input.sessionId === 'string' ? store.sessions.get(input.sessionId)
+      : typeof input.id === 'string' ? workflowSessionBy(input.id) : undefined;
     if (!item || item.kind !== 'workflow') throw refused(404, 'Workflow session not found.', { ok: false, outcome: 'refused' });
     if (item.archived) return { ok: true, sessionId: item.id };
     if (sessionBusy(item.id)) throw refused(409, '会话正在运行，不能归档。', { ok: false, outcome: 'refused' });

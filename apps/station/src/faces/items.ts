@@ -15,8 +15,7 @@ import type { CallContext } from '@polyforge/execution';
 import { checkPlacementProject } from '@polyforge/workspace';
 import { memoryJSONWithContent, readMemory, recall } from '@polyforge/memory';
 import { watchOnce, watchTranscript } from '@polyforge/execution';
-import { lanesAt } from '@polyforge/workflow';
-import { cwdWorkspace } from '@polyforge/workspace';
+import { workflow } from '@polyforge/workflow';
 import { HttpError, readJson, verifyRefusal, writeError } from '../http.ts';
 import { page, type PageBindings, type PageHandler } from './page.ts';
 
@@ -70,11 +69,9 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
     task: (at, id) => call('task show', at, async ctx => jsonOf(await taskShow(ctx, { id }))),
     notes: (at, ref) => call('file note list', at, async ctx => wire(api.RunNotesList, await fileNoteList(ctx, { ref }))),
     lane: (at, lane) => call('workflows show', at, async (_, cli) => {
-      const factory = await cli.workflowsDir();
-      if (!factory) return;
-      const { workspace } = await cwdWorkspace(cli, at.cwd);
-      if (!workspace) return;
-      const { header } = await lanesAt(factory, workspace).read(lane);
+      const roots = await cli.laneRoots();
+      if (!roots) return;
+      const { header } = await workflow(roots).lanes.read(lane);
       return { name: header.lane, max_rewinds: header.max_rework, steps: header.steps };
     }),
     transcript: (at, input) => call('watch transcript', at, async ctx => jsonOf(await watchTranscript(ctx, input))),

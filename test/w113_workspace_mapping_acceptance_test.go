@@ -1130,39 +1130,9 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 
 func w113EmptyWorkspace(t *testing.T, ws string) {
 	t.Helper()
-	if got := w113TopLevel(t, ws); len(got) != 2 || got[0] != ".polyforge" || got[1] != "capsules" {
-		t.Fatalf("workspace %s top level = %v, want [.polyforge capsules]", ws, got)
-	}
-	gen := filepath.Join(ws, ".polyforge")
-	if got := w113TopLevel(t, gen); len(got) != 1 || got[0] != "workflows" {
-		t.Fatalf("workspace %s .polyforge = %v, want only [workflows]", ws, got)
-	}
-	local := filepath.Join(gen, "workflows")
-	if got := w113TopLevel(t, local); len(got) != 1 || got[0] != "_installed" {
-		t.Fatalf("workspace %s .polyforge/workflows = %v, want only [_installed]", ws, got)
-	}
-	installed := filepath.Join(local, "_installed")
-	if got := w113TopLevel(t, installed); len(got) != 2 || got[0] != "content" || got[1] != "manifest.json" {
-		t.Fatalf("workspace %s installed workflows = %v, want [content manifest.json]", ws, got)
-	}
-	raw, err := os.ReadFile(filepath.Join(installed, "manifest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var manifest struct {
-		Format   int
-		Builtins map[string]struct{ State, Hash string }
-	}
-	if err := json.Unmarshal(raw, &manifest); err != nil || manifest.Format != 1 || len(manifest.Builtins) == 0 {
-		t.Fatalf("workspace %s installed manifest: %+v (%v)", ws, manifest, err)
-	}
-	for _, entry := range manifest.Builtins {
-		if entry.State != "installed" || !strings.HasPrefix(entry.Hash, "sha256:") || len(entry.Hash) != 71 {
-			t.Fatalf("workspace %s installed manifest entry: %+v", ws, entry)
-		}
-	}
-	if content := w113TopLevel(t, filepath.Join(installed, "content")); len(content) != len(manifest.Builtins) {
-		t.Fatalf("workspace %s installed content = %v, manifest builtins = %d", ws, content, len(manifest.Builtins))
+	// The host's workflows are in its data dir: nothing is installed in a workspace.
+	if got := w113TopLevel(t, ws); len(got) != 1 || got[0] != "capsules" {
+		t.Fatalf("workspace %s top level = %v, want [capsules]", ws, got)
 	}
 	if got := w113TopLevel(t, filepath.Join(ws, "capsules")); len(got) != 0 {
 		t.Fatalf("run leaked into workspace %s: %v", ws, got)

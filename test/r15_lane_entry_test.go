@@ -12,21 +12,20 @@ import (
 func TestStepAgentRefusedWorkflowLaneRoutes(t *testing.T) {
 	inst := newV1Install(t)
 	h := newLaneHost(t, inst)
-	q := laneQuery(h.d.workspace)
 	base := "/api/lanes"
 	routes := []map[string]any{
-		{"method": "GET", "path": base + "/copies?" + q},
-		{"method": "POST", "path": base + "/copies?" + q, "body": map[string]any{"kind": "new", "name": "step-copy"}},
-		{"method": "GET", "path": base + "/copies/wf_0000000000000000?" + q},
-		{"method": "PUT", "path": base + "/copies/wf_0000000000000000?" + q, "body": map[string]any{"path": "LANE.md", "content": "x"}},
-		{"method": "DELETE", "path": base + "/copies/wf_0000000000000000?" + q},
-		{"method": "POST", "path": base + "/copies/wf_0000000000000000/save?" + q, "body": map[string]any{}},
-		{"method": "GET", "path": base + "/versions?" + laneQuery(h.d.workspace, "name", "sample")},
-		{"method": "GET", "path": base + "/versions/content?" + laneQuery(h.d.workspace, "name", "sample", "version", "1")},
-		{"method": "POST", "path": base + "/versions/start?" + q, "body": map[string]any{"name": "sample", "version": "1"}},
-		{"method": "POST", "path": base + "/sessions?" + q, "body": map[string]any{"id": "wf_0000000000000000", "harness": "pi"}},
-		{"method": "GET", "path": base + "/sessions?" + q},
-		{"method": "POST", "path": base + "/remove?" + q, "body": map[string]any{"name": "sample", "ifHash": "sha256:" + strings.Repeat("0", 64)}},
+		{"method": "GET", "path": base + "/copies"},
+		{"method": "POST", "path": base + "/copies", "body": map[string]any{"kind": "new", "name": "step-copy"}},
+		{"method": "GET", "path": base + "/copies/wf_0000000000000000"},
+		{"method": "PUT", "path": base + "/copies/wf_0000000000000000", "body": map[string]any{"path": "LANE.md", "content": "x"}},
+		{"method": "DELETE", "path": base + "/copies/wf_0000000000000000"},
+		{"method": "POST", "path": base + "/copies/wf_0000000000000000/save", "body": map[string]any{}},
+		{"method": "GET", "path": base + "/versions?name=sample"},
+		{"method": "GET", "path": base + "/versions/content?name=sample&version=1"},
+		{"method": "POST", "path": base + "/versions/start", "body": map[string]any{"name": "sample", "version": "1"}},
+		{"method": "POST", "path": base + "/sessions", "body": map[string]any{"id": "wf_0000000000000000", "harness": "pi"}},
+		{"method": "GET", "path": base + "/sessions"},
+		{"method": "POST", "path": base + "/remove", "body": map[string]any{"name": "sample", "ifHash": "sha256:" + strings.Repeat("0", 64)}},
 	}
 	spec, err := json.Marshal(routes)
 	if err != nil {
@@ -73,10 +72,10 @@ for (const r of spec) {
 		return false
 	})
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	if code, copies := h.call(t, "GET", base+"/copies?"+q, nil); code != 200 || len(copies["copies"].([]any)) != 0 {
+	if code, copies := h.call(t, "GET", base+"/copies", nil); code != 200 || len(copies["copies"].([]any)) != 0 {
 		t.Fatalf("a step agent created a workflow copy: HTTP %d %v", code, copies)
 	}
-	if code, sessions := h.call(t, "GET", base+"/sessions?"+q, nil); code != 200 || len(sessions["sessions"].([]any)) != 0 {
+	if code, sessions := h.call(t, "GET", base+"/sessions", nil); code != 200 || len(sessions["sessions"].([]any)) != 0 {
 		t.Fatalf("a step agent created a workflow session: HTTP %d %v", code, sessions)
 	}
 }

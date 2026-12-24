@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { proxySlug } from '../../../../test/ts/hub.mts';
 import { Router } from '@polyforge/identity';
 import { laneBind, registerHubs } from '../../src/cells/index.ts';
-import { Plan, realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
+import { realHub, tempDir, testHubContext, testHost, writeLane } from './harness.ts';
 import { cellsHost, deadHubURL, recordingHub, stationSocket, udsCall } from './helpers-b.ts';
 
 const T = { timeout: 30_000 };
@@ -164,16 +164,14 @@ test('Go TestW359ProxySlugKeepsTheHash: a "<project>#<seq>" slug reaches the sam
   ]);
 });
 
-/** Go c5LaneSet: built-in gate (exclusive) and build (not), a workspace mapping proj whose user lane mine is exclusive. */
+/** Go c5LaneSet: built-in gate (exclusive) and build (not), and the host's custom lane mine, exclusive for every project. */
 function c5LaneSet(t: Parameters<typeof tempDir>[0]) {
   const builtin = tempDir(t, 'e5b-lanes-');
-  const ws = tempDir(t, 'e5b-ws-');
   writeLane(builtin, 'gate', true);
   writeLane(builtin, 'build', false);
-  writeLane(join(ws, '.polyforge', 'workflows'), 'mine', true);
-  const tc = testHubContext({ dataDir: tempDir(t), workflowsDir: builtin });
-  tc.core.ports.live.setMapping(Plan.build([{ workspace: ws, projects: ['proj'] }]));
-  return { builtin, ws, core: tc.core };
+  const dataDir = tempDir(t);
+  writeLane(join(dataDir, 'custom-workflows'), 'mine', true);
+  return { builtin, core: testHubContext({ dataDir, workflowsDir: builtin }).core };
 }
 
 test('a create on a declared exclusive lane gains exclusive; everything else is forwarded as sent', T, async (t) => {
@@ -183,6 +181,7 @@ test('a create on a declared exclusive lane gains exclusive; everything else is 
     '{"project":"proj","goal":"g","bundle_name":"gate"}',
     '{"project":"other","goal":"g","bundle_name":"gate","exclusive":false}',
     '{"project":"proj","goal":"g","bundle_name":"mine"}',
+    '{"project":"other","goal":"g","bundle_name":"mine"}',
   ]) {
     const got = await out('POST', '/api/v1/work-items', body);
     assert.equal((JSON.parse(got) as { exclusive?: unknown }).exclusive, true, `${body} → ${got}`);
@@ -196,7 +195,6 @@ test('a create on a declared exclusive lane gains exclusive; everything else is 
   assert.equal(Object.keys(kept).length, 7, JSON.stringify(kept));
   for (const c of [
     { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","goal":"g","bundle_name":"build"}' },
-    { method: 'POST', path: '/api/v1/work-items', body: '{"project":"other","goal":"g","bundle_name":"mine"}' },
     { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","goal":"g","bundle_name":"ghost"}' },
     { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","goal":"g"}' },
     { method: 'POST', path: '/api/v1/work-items', body: '{"project":"proj","goal":"g","bundle_name":null}' },

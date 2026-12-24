@@ -49,7 +49,7 @@ export function adoption(root: string, hub: LaneClaimOptions['hub'], lanes: Lane
       const pin: LanePin = source.lane.lane_pin;
       if (!source.wi || !pin?.name || !pin.hash) throw new Error('Invalid run.json');
       if (item.bundle_name && item.bundle_name !== pin.name) throw refusal('ADOPT_LANE_MISMATCH');
-      const { header } = await lanes(item.project).read(pin.name, pin);
+      const { header } = await lanes.read(pin.name, pin);
       const done = new Set<string>();
       if (await run('ls-tree', '--name-only', head, 'handoffs.jsonl')) {
         const rows = await run('show', `${head}:handoffs.jsonl`);

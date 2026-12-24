@@ -1,5 +1,5 @@
 // carries: packages/settings/src/*, packages/host/src/verbs-doctor/*, packages/workspace/src/*
-// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/pf465_installed_lanes_test.go
+// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/lane_run_test.go
 package test
 
 import (

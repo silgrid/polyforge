@@ -16,7 +16,7 @@ function setup(t, name) {
   const { env, repo } = fixture;
   const { root, dispatch } = prepare(world, fixture);
   const dir = join(root, 'W1');
-  const lane = join(env.HOME, '.polyforge/workflows', world.lane, 'LANE.md');
+  const lane = join(env.HOME, 'custom-workflows', world.lane, 'LANE.md');
   const header = parse(readFileSync(lane, 'utf8').split(/^---$/m)[1]);
   return { env, repo, root, dir, header, dispatch };
 }

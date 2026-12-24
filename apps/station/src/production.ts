@@ -10,6 +10,8 @@ import { agyManifestUrl, createAgyInstaller } from '@polyforge/host/station';
 import { piVariables, type Config } from '@polyforge/settings/service';
 import { assembleCalls } from './assemble.ts';
 import { createEngine, EngineRefusal, type EngineHost, type EngineLaunch, type EngineOptions } from './engine/index.ts';
+import { hostDataDir } from './engine/station.ts';
+import { customWorkflowsDir } from '@polyforge/workflow';
 import { createStation, workspaceRootsOf } from './station.ts';
 
 function maintenance(state: string) {
@@ -40,7 +42,10 @@ export function production(config: Config, launch: EngineLaunch | undefined, opt
     claude: createClaudeAdapter(() => harnesses.executable('claude')),
     antigravity: createAntigravityAdapter(() => harnesses.executable('antigravity'), () => harnesses.ready('antigravity')),
   };
-  if (launch) config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');
+  if (launch) {
+    config.factoryWorkflows = resolve(opts.cwd, launch.workflowsDir || 'workflows');
+    config.customWorkflows = customWorkflowsDir(hostDataDir(launch, opts));
+  }
   const pages = createStation(config, adapters, harnesses, createBus(), undefined, undefined, { launch, log: opts.log, env: opts.env });
   function schedule(delay: number) {
     if (!launch || current || closing) return;

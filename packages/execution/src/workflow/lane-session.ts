@@ -1,6 +1,6 @@
-import type { CandidateHarness, WorkflowSessionKey, WorkflowSessionView } from '@polyforge/contract';
+import type { CandidateHarness, WorkflowSessionView } from '@polyforge/contract';
 import type { Sessions } from '@polyforge/session/service';
-import { laneCopyExists, reconcileLanes, withLaneWrite, type LaneSessionPort } from '@polyforge/workflow';
+import { laneCopyDir, laneCopyExists, reconcileLanes, withLaneWrite, type LaneSessionPort } from '@polyforge/workflow';
 
 const owner = { kind: 'user' } as const;
 
@@ -20,9 +20,9 @@ export function laneSessionPort(sessions: Sessions): LaneSessionPort {
   };
 }
 
-/** Whether a workflow copy is still bound to a session; the session ensure rechecks it after waiting for a harness. */
-export function laneCopyBinding(custom: string, key: WorkflowSessionKey): boolean {
-  return laneCopyExists(custom, key.id);
+/** The directory of an edit copy that still exists: where its session works. */
+export function laneCopyCwd(custom: string, id: string): string | undefined {
+  return laneCopyExists(custom, id) ? laneCopyDir(custom, id) : undefined;
 }
 
 export type LaneSessionEnsureResult = { success: boolean; sessionId: string; harness: CandidateHarness; cwd: string };

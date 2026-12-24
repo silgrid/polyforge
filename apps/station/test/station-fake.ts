@@ -187,7 +187,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
       return ok({ outcomes: [{ key: `cell ${profile}`, class: '', status: gone ? 'removed' : 'applied' }] });
     },
     'POST /profiles/{profile}/verify-key': () => ok({ user: 'usr_owner' }),
-    'GET /status': () => ok({ version: 'dev', daemon_id: 'fake-station', workflows_dir: builtinLanes, queue: {}, jobs: [] }),
+    'GET /status': () => ok({ version: 'dev', daemon_id: 'fake-station', workflows_dir: builtinLanes, custom_workflows_dir: join(root, 'custom-workflows'), queue: {}, jobs: [] }),
     'POST /config/reload': () => ok({ outcomes: [] }),
     'POST /config/check': () => ok({}),
   };

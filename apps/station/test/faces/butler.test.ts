@@ -12,6 +12,7 @@ import { production } from '../../src/production.ts';
 import { butlerPages } from '../../src/faces/butler.ts';
 import { executionPages } from '../../src/faces/execution.ts';
 import { signedIn } from './accounts-page.ts';
+import { workflow } from '@polyforge/workflow';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 
 test('candidatePicks reads a chain candidate as session picks', () => {
@@ -66,7 +67,9 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
   assert.equal(a.guard.slots, b.guard.slots);
   assert.deepEqual([...a.projects.rows.keys()].sort(), ['alpha', 'beta']);
   assert.deepEqual([...b.projects.rows.keys()], ['alpha']);
-  const route = signedIn({ ...butlerPages(services, state), ...executionPages(services, factory, () => false) });
+  const custom = join(root, 'data/custom-workflows');
+  const { lanes, handbook } = workflow({ factory, custom });
+  const route = signedIn({ ...butlerPages(services, state, handbook), ...executionPages(services, { lanes, custom }) });
   const call = async (method: string, path: string, body?: unknown, origin: string | null = 'https://host.test') => {
     const req = Object.assign(Readable.from(body ? [Buffer.from(JSON.stringify(body))] : []),
       { method, url: path, headers: { ...(origin ? { origin } : {}), 'content-type': 'application/json' } });
@@ -111,6 +114,7 @@ test('a station keeps project drivers, decisions and mailbox replies in their ow
     const saved = await call('PUT', '/api/butler/handbook', { ...at, part, text: `${part} 新规矩` });
     assert.equal(saved.status, 200);
     assert.equal(saved.body[part].text, `${part} 新规矩`);
+    assert.equal((await call('GET', '/api/butler/handbook?cell=second&project=alpha')).body[part].text, `${part} 新规矩`, 'one handbook for the host');
     const restored = await call('POST', '/api/butler/handbook/restore', { ...at, part });
     assert.equal(restored.status, 200);
     assert.match(restored.body[part].text, new RegExp(`${part} 规矩正文`));

@@ -21,7 +21,7 @@ export interface LaneClaimOptions {
   root: string;
   hub: Pick<AihubClient, 'getWorkItem' | 'getWorkItemRaw' | 'sessionClaim'>;
   machineID: string;
-  lanes(project: string): Lanes;
+  lanes: Lanes;
   contentFactsOf(content: string): api.ContentFacts;
   settings(item: api.WorkItem): Settings | Promise<Settings>;
   repos?(item: api.WorkItem, claim: api.SessionClaim, signal?: AbortSignal): ClaimRepo[] | Promise<ClaimRepo[]>;
@@ -62,6 +62,8 @@ export function laneClaims(options: LaneClaimOptions) {
   const forget = (wi: string) => rmSync(file(wi), { force: true });
   const models = (wi: string) => join(root, wi, 'submit-models.json');
   const staged = adoption(root, hub, lanes);
+  // A ticket that ran here keeps its frozen lane: another claim of it needs neither the host package nor the content library.
+  const kept = (wi: string, pin?: LanePin) => pin && lanes.frozen(join(root, wi, 'lane'), pin).catch(() => undefined);
 
   async function prepare(item: api.WorkItem) {
     const name = item.bundle_name;
@@ -73,7 +75,7 @@ export function laneClaims(options: LaneClaimOptions) {
     const missingLane = () => new PfError(ERROR_CODES.ErrDaemonWorkspaceYaml,
       `WFC-123 the work item's lane ${name} is not in this daemon's lane set; nothing is claimed — ` +
       (requested ? 'restore the pinned lane' : 're-bind the queued work item to an installed lane (pf file edit <wi> --bundle <lane>)'));
-    const { header, pin } = await lanes(item.project).read(name, requested).catch((err: NodeJS.ErrnoException) => {
+    const { header, pin } = await kept(item.id, requested) ?? await lanes.read(name, requested).catch((err: NodeJS.ErrnoException) => {
       if (requested?.source === 'registry') throw err;
       if (err instanceof LaneError && err.code === 'lane-not-found') {
         if (requested) {
@@ -117,7 +119,7 @@ export function laneClaims(options: LaneClaimOptions) {
       for (const step of Object.values(settings.step ?? {})) delete step.models;
     }
     // Freeze before the CAS: a lost reply must not leave a held ticket dependent on mutable briefs.
-    await lanes(project).snapshot(pin.name, join(root, wi, 'lane'), pin);
+    if (!await kept(wi, pin)) await lanes.snapshot(pin.name, join(root, wi, 'lane'), pin);
     const pending = { project, settings, pin, session: randomBytes(32).toString('hex') };
     await writeAsync(file(wi), Buffer.from(JSON.stringify(pending)), 0o600);
     return pending;
@@ -149,7 +151,7 @@ export function laneClaims(options: LaneClaimOptions) {
     const pending = intent(wi);
     if (!pending || pending.pin.name !== name || (project && pending.project !== project)) throw new Error('Claim snapshot mismatch');
     match(pending.pin, pin);
-    const frozen = await lanes(pending.project).frozen(destination, pending.pin);
+    const frozen = await lanes.frozen(destination, pending.pin);
     return { header: frozen.header, pin: frozen.pin };
   }
 
@@ -157,7 +159,7 @@ export function laneClaims(options: LaneClaimOptions) {
     const pending = intent(wi);
     if (!pending) throw new Error(`No claim for ${wi}`);
     match(frozen, pending.pin);
-    await lanes(pending.project).frozen(join(root, wi, 'lane'), frozen);
+    await lanes.frozen(join(root, wi, 'lane'), frozen);
     // claim.json can outlive the process. Replay the same CAS, never PATCH a frozen ticket.
     await acquire(wi, pending);
   }

@@ -1,9 +1,9 @@
 import { laneOps, op, ownerInbox, pageLocal, socket, type Operation, type Principal } from '@polyforge/contract';
-import { LaneError, laneRegistry, workflow, type WorkflowOptions } from '@polyforge/workflow';
+import { LaneError, workflow, type LaneRoots } from '@polyforge/workflow';
 import { json, readJson, requestAborted } from '../http.ts';
 import { pageKey } from './http.ts';
 import type { PageBindings } from './page.ts';
-import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
+import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
 import { authorize } from '@polyforge/identity';
 import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
@@ -20,7 +20,7 @@ type Handler = (caller: Caller, body: Data, query: URLSearchParams, signal?: Abo
 
 export interface ScenarioPorts<Input extends object = Data> {
   bus?: Bus;
-  workflow?: Omit<WorkflowOptions, 'registry'> & { project: string; hub: Parameters<typeof laneRegistry>[0]; profile?: string };
+  workflow?: LaneRoots;
   mailbox?: { service: ReturnType<typeof createMailbox>; scope: Project };
   tools?: {
     paths: readonly string[];
@@ -106,8 +106,7 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
     });
   }
   if (selected) {
-    const { workspace, project, hub, factory, version, profile: selectedProfile } = selected;
-    const { lanes } = workflow({ workspace, factory, version, registry: laneRegistry(hub) });
+    const { lanes } = workflow(selected);
     function name(value: unknown) {
       if (typeof value !== 'string' || !value) throw new PfError('HTTP-400', 'Expected lane name.');
       return value;
@@ -115,15 +114,6 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
     for (const row of Object.values(laneOps)) {
       if (row === laneOps.ensureSession || row === laneOps.sessions) continue;
       bind(row, async (_, body, query, _signal, params = {}) => {
-        let laneQuery: ReturnType<typeof parseLaneQuery>;
-        try { laneQuery = parseLaneQuery(query); } catch (error) {
-          if (error instanceof LaneRequestError) throw failure(400, error.message, row.method !== 'GET' ? { ok: false, outcome: 'refused' } : undefined);
-          throw error;
-        }
-        if (laneQuery.workspace !== workspace || laneQuery.project !== project
-            || (selectedProfile !== undefined && laneQuery.profile !== undefined && laneQuery.profile !== selectedProfile)) {
-          throw new PfError('HTTP-403', 'Workspace or project out of scope.');
-        }
         const payload = () => {
           try { return parseLaneBody(row, body); } catch (error) {
             if (error instanceof LaneRequestError) throw failure(400, error.message, row.method !== 'GET' ? { ok: false, outcome: 'refused' } : undefined);
