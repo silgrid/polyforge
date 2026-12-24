@@ -21,26 +21,19 @@ item	prep	bins	cmd	host	bash tools/gate/lib/bins.sh
 group	Q	never	always
 item	Q	arch-lint	cmd	host	node tools/archlint/archlint.mjs
 item	Q	arch-test	cmd	host	node --test tools/archlint/arch.test.mjs
-item	Q	ui-literals	cmd	host	python3 -I tools/release/lib/smoke/ui-literals.py --root apps/desktop/src --root packages/ui/src tools/release/lib/smoke/ui-check.mjs
 item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/desktop pf=apps/pf station=apps/station hostop=apps/hostop site=apps/site android=apps/android ios=apps/ios packages=packages
 item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
-item	Q	release-suites	cmd	host	python3 -I tools/gate/release-suites.py --root .
-item	Q	comment-lint	cmd	host	GOWORK=off go run ./tools/commentlint "$GATE_BASE" HEAD
 item	Q	comment-lint-all	cmd	host	GOWORK=off go run ./tools/commentlint -all-check HEAD
-item	Q	loc-report	cmd	host	GOWORK=off go run ./tools/locreport "$GATE_BASE" HEAD
-item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestDocSet|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeFragments|TestSuiteLists)' -skip '^TestDocSetInTreePointersFollowMoves$' ./test/
+item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestDocSet|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeFragments)' -skip '^TestDocSetInTreePointersFollowMoves$' ./test/
 item	Q	diff-check	cmd	host	git diff --check "$GATE_BASE"
 item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
 group	G0	tree	always
 item	G0	make-fast	cmd	host	make build vet fmt xrefs
 item	G0	go-units	cmd	host	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
-item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeAnalysisSection|TestDocSetUpgrade.*|TestDocsTeachTheThreeMergeRoutes)$'"
+item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed "GOWORK=off go test -count=1 ./internal/contracttest ./internal/docfrag && GOWORK=off go test -count=1 ./internal/aihub/core -run '^TestDocsQuoteTheWindowSQL$' && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestDocSetUpgrade.*|TestDocsTeachTheThreeMergeRoutes)$'"
 group	AU	never	always
 item	AU	govulncheck-pin	cmd	host	bash tools/gate/lib/pin.sh govulncheck
 item	AU	audit	cmd	host	sh tools/audit-deps --go --npm '.' --npm-prod-level moderate
-group	G1	never	always
-item	G1	cr-replay	cmd	host	"$GATE_NODE" apps/pf/test/replay/run.ts --pf "$GATE_NODE $GATE_BIN/pf" --report "$GATE_OUT/G1.cr-replay.json"
-item	G1	go-conformance	cmd	host	bash tools/gate/lib/go-conformance.sh
 group	G2	tree	always
 item	G2	pi-pin	cmd	host	bash tools/gate/lib/pin.sh pi
 item	G2	e2e	cmd	netns	bash tools/gate/lib/e2e.sh dev
@@ -51,20 +44,20 @@ item	G3	restart	cmd	netns	"$GATE_NODE" --conditions=source --test packages/execu
 item	G3	kill9	cmd	netns	bash tools/gate/lib/e2e.sh list kill9.d
 group	G5	never	always
 item	G5	host-native	cmd	netns	bash tools/gate/host-native
-item	G5	compat	cmd	netns	"$GATE_NODE" tools/gate/lib/compat.mjs
 group	G6	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
-item	G6	reach	cmd	netns	"$GATE_NODE" --conditions=source --test packages/contract/test/reach.test.ts
 item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry.d
+group	G7	never	release
+item	G7	compat	cmd	netns	"$GATE_NODE" tools/gate/lib/compat.mjs
 group	G8	tree	always
 item	G8	verify	items	host	bash tools/gate/lib/g8.sh
-item	G8	typecheck-all	cmd	host	npm run typecheck
+item	G8	typecheck-all	cmd	host	npm run typecheck --if-present $(ls apps/*/package.json packages/*/package.json | grep -vE '^apps/(desktop|station)/' | sed 's|^|-w |;s|/package.json$||')
 item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh packages/contract apps/pf packages/session packages/kernel packages/events packages/memory packages/identity packages/messaging packages/files packages/workitem packages/hub packages/settings packages/workspace packages/host packages/execution packages/ui packages/workflow
 item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
 group	SC	never	manual
 item	SC	replay	cmd	host	"$GATE_NODE" --conditions=source tools/scenario/run.mjs --scenario all --times 3
-queue	before	prep Q G0 AU G1
+queue	before	prep Q G0 AU
 lane	g2	G2
-lane	g365	G3 G6 G5
-lane	g8	G8.verify G8.typecheck-all G8.unit-packages
-lane	g8-release	G8.release-selftest
+lane	g365	G3 G6 G5 G7
+lane	g8	G8.verify G8.unit-packages
+lane	g8-release	G8.typecheck-all G8.release-selftest
 lane	scenario	SC

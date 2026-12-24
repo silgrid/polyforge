@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # g8.sh: the release's own checks on an archive of HEAD, exactly as the release runs them: the snapshot (git archive,
 # dependencies as the release's deps step installs them, without install scripts; the client built in it), the
-# release kit's precheck.sh (its checks 1–7) on that product tree, and the verify step's 14 checks
+# release kit's precheck.sh on that product tree, and the verify step's checks
 # (tools/release/lib/verify-items.sh) — each one whose earlier gate record still holds for it reused per check
-# (verify_plan), the others run. Writes one item line per check into GATE_ITEMS: snapshot, precheck, then the 14
+# (verify_plan), the others run. Writes one item line per check into GATE_ITEMS: snapshot, precheck, then those
 # under their VERIFY_ITEMS names.
 set -uo pipefail
 : "${GATE_OUT:?}" "${GATE_ITEMS:?}"

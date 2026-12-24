@@ -14,7 +14,7 @@ function world(t, { known = true, rc } = {}) {
   const d = tempDir(t);
   mkdirSync(join(d, 'records'));
   writeFileSync(join(d, 'pub.pem'), k.publicPem);
-  writeFileSync(join(d, 'records', `${head}.result`), signed(head, k.privatePem, rc ? { rcs: { G1: rc } } : {}));
+  writeFileSync(join(d, 'records', `${head}.result`), signed(head, k.privatePem, rc ? { rcs: { G2: rc } } : {}));
   writeFileSync(join(d, 'gh'), `#!/bin/sh
 printf '%s\\n' "$*" >> "${d}/calls"
 case "$*" in

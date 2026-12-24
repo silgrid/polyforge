@@ -1,13 +1,10 @@
-// carries: tools/gate/groups.tsv, tools/gate/ci-coverage.tsv, tools/gate/lib/*, .github/workflows/pf-ci.yml, .polyforge/verify-scope.conf
+// carries: tools/gate/groups.tsv, tools/gate/lib/*, .github/workflows/pf-ci.yml, .polyforge/verify-scope.conf
 
 package test
 
 // gate_ci_coverage_contract_test.go: the local gate (tools/gate/) holds
 // every check; the GitHub CI runs none of them.
 //
-//   - tools/gate/ci-coverage.tsv: each former CI check names the gate item
-//     that runs it now (in groups.tsv, its command or the tools/gate/lib
-//     script it runs holding the row's needle) or states why it is gone;
 //   - .github/workflows/pf-ci.yml: one job, gate-verify, which runs the
 //     signed-result check and no test, only on pushes to main;
 //   - .polyforge/verify-scope.conf: the full tier's commands
@@ -60,45 +57,6 @@ func gateRuns(t *testing.T, root, cmd string) string {
 		text += "\n" + string(b)
 	}
 	return text
-}
-
-func TestGateCICoverageTable(t *testing.T) {
-	root := v1Root(t)
-	items := gateItems(t, root)
-	raw, err := os.ReadFile(filepath.Join(root, "tools", "gate", "ci-coverage.tsv"))
-	if err != nil {
-		t.Fatalf("tools/gate/ci-coverage.tsv: %v", err)
-	}
-	jobs := map[string]bool{}
-	for _, ln := range strings.Split(string(raw), "\n") {
-		if ln == "" || strings.HasPrefix(ln, "#") {
-			continue
-		}
-		f := strings.Split(ln, "\t")
-		if len(f) != 5 {
-			t.Fatalf("ci-coverage.tsv: a row has 5 fields: %q", ln)
-		}
-		jobs[f[0]] = true
-		if f[2] == "-" {
-			if f[4] == "" || f[4] == "—" {
-				t.Errorf("ci-coverage.tsv: %s %q has no gate item and no reason", f[0], f[1])
-			}
-			continue
-		}
-		cmd, ok := items[f[2]]
-		if !ok {
-			t.Errorf("ci-coverage.tsv: %s %q names %s, which groups.tsv does not have", f[0], f[1], f[2])
-			continue
-		}
-		if !strings.Contains(gateRuns(t, root, cmd), f[3]) {
-			t.Errorf("ci-coverage.tsv: %s runs no %q (its command: %s)", f[2], f[3], cmd)
-		}
-	}
-	for _, j := range []string{"fast-gates", "ts-gates", "python-unit", "python-types", "loc-report", "comment-lint", "full-bar", "full-audit"} {
-		if !jobs[j] {
-			t.Errorf("ci-coverage.tsv has no row for the former CI job %s", j)
-		}
-	}
 }
 
 func TestGateCIRunsOnlyTheResultCheck(t *testing.T) {

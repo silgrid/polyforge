@@ -26,10 +26,9 @@
 //
 // The whole-tree forms judge product code and tests alike with the same
 // rules: -all reports the backlog (per rule, per directory, per file) and
-// exits 0, so the local gate can run it while the old comments are being
-// cleaned (its Q.comment-lint-all row, tools/gate/groups.tsv); -all-check
-// answers the same count and exits 1 on every comment line a fail rule
-// hits — the row the gate switches to once the cleanup is done.
+// exits 0; -all-check answers the same count and exits 1 on every comment
+// line a fail rule hits (the local gate's Q.comment-lint-all row,
+// tools/gate/groups.tsv).
 //
 // -ticket-ref turns the rules named "ticket" around: the title passes when
 // one of them matches it (after the allow= patterns are taken out), so a

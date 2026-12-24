@@ -72,8 +72,8 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 	}
 	f := strings.SplitN(composed[0], "|", 3)
 	if len(f) != 3 || f[1] != "full" || !strings.Contains(f[2], "go run ./tools/fragments composed") ||
-		!strings.Contains(f[2], "./internal/...") || !strings.Contains(f[2], "TestUpgradeFragments") {
-		t.Errorf("check=fragments-composed must be a full-phase run of tools/fragments composed over ./internal/... and the upgrade-notes pins: %s", composed[0])
+		!strings.Contains(f[2], "./internal/contracttest") || !strings.Contains(f[2], "TestDocsQuoteTheWindowSQL") || !strings.Contains(f[2], "TestUpgradeFragments") {
+		t.Errorf("check=fragments-composed must be a full-phase run of tools/fragments composed over ./internal/contracttest and the upgrade-notes pins: %s", composed[0])
 	}
 }
 

@@ -9,8 +9,7 @@
 # Usage: gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
 #   --release   also the groups marked release (a result the release kit accepts must have them)
 #   --no-reuse  every group runs (and is recorded)
-#   --base REV  the change's base for comment-lint, diff --check and loc-report (default: the merge base with
-#               origin/main, else HEAD^1)
+#   --base REV  the change's base for diff --check (default: the merge base with origin/main, else HEAD^1)
 #   --out DIR   logs and scratch (default SCRATCH/sessions/<UTC>-gate-<commit>)
 #   --groups    only these groups (prep always first): a partial run, no record and no signature
 # Exit 0 when every item of the run is 0.
