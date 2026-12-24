@@ -119,6 +119,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const state = useDesktop({ transport });
   const composerRef = useRef(state.composers);
   composerRef.current = state.composers;
+  // Each ticket's butler session as last opened: a butler may change while nobody looks at its ticket.
+  const ticketSessions = useRef(new Map<string, string>());
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
     const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => {
@@ -189,7 +191,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The 工单 page and the 运行态 flyout share the ticket butler region inside RunView, with the shell's session component.
   const ticketButler: RunTicketButler | undefined = connection ? {
     transport, connectionKey: connection.key,
-    moveDraft: (from, to) => {
+    onOpened: (ticket, to) => {
+      const from = ticketSessions.current.get(ticket);
+      ticketSessions.current.set(ticket, to);
+      if (!from || from === to) return;
       const typed = ({ draft, attachments, references }: ComposerState) => Boolean(draft || attachments.length || references.length);
       const { sessions } = composerRef.current ?? {};
       const left = sessions?.get(from), there = sessions?.get(to);
