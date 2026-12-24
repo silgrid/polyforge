@@ -498,8 +498,10 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
   // or is its sub-agent's own. A read of its output or a list of tasks names it too, and is not the one that started it.
   const names = (run: ToolRun, id: string) =>
     run.agent?.agentId === id || run.worktree?.agentId === id || (launches(run) && (run.result ?? run.partial ?? '').includes(id));
+  let starters: ToolRun[] | undefined;
   const noticeTarget: NoticeTarget = id => {
-    for (const run of cards.values()) if (names(run, id)) return run;
+    starters ??= [...cards.values()].filter(run => run.agent?.agentId || run.worktree || launches(run));
+    return starters.find(run => names(run, id));
   };
   const showThinking = useContext(ShowThinking);
   const reporting = new Set([...runs.live ? Array.from(runs.current.values(), run => run.key) : [], ...background ?? []]);
