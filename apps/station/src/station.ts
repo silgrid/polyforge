@@ -153,7 +153,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const writeRoot = (cwd: string) => directoryRoot(cwd);
   const removedSession = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
   const fileReadOnly = (cwd: string) => workspaces.deletedAt(cwd) ? removedSession : undefined;
-  const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
+  const darwinPty = config.native ? join(dirname(config.pf), 'pf-pty') : undefined;
+  const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'), darwinPty);
   const agyAccount = new AgyAccount(token => auth.active(token), undefined, () => executable('antigravity'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and Claude logins end at once.
@@ -162,7 +163,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
   const github = createGitHub({ state, workspace, registeredWorkspaces: roots });
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), {
-    ...config.native ? { darwinPty: join(dirname(config.pf), 'pf-pty') } : {},
+    ...darwinPty ? { darwinPty } : {},
     sessionRoot: cwd => {
       if (workspaces.deletedAt(cwd)) throw new HttpError(409, removedSession);
       if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用。');

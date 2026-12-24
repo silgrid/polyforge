@@ -52,6 +52,7 @@ esac
 }
 
 async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000, umask = undefined as HostHealthOptions['umask'],
+  xcodeSelect = undefined as HostHealthOptions['xcodeSelect'],
   nativeLinux = undefined as HostHealthOptions['nativeLinux'], nativeTailscale = undefined as (((root: string) => HostHealthOptions['nativeTailscale']) | undefined),
   harnessNode = undefined as HostHealthOptions['harnessNode'], certExpiry = undefined as HostHealthOptions['certExpiry'],
   skills = undefined as HostHealthOptions['skills'] } = {}) {
@@ -68,7 +69,7 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
   const service = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
     resources: async () => ({ ...await readHostResources({ proc: root, cgroup: root }),
       disks: [{ mount: '/', also: [], fs: 'ext4', totalBytes: 100, usedBytes: 30, availableBytes: 70 }] }),
-    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, nativeLinux,
+    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, xcodeSelect, nativeLinux,
     ...(nativeTailscale ? { nativeTailscale: nativeTailscale(root) } : {}), harnessNode, certExpiry, skills,
     origins: async () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
   t.after(() => service.close());
@@ -277,6 +278,24 @@ test('the umask row is the station process\'s: four octal digits, or no row when
   const run = await until(() => unread.health.view(), ended);
   assert.equal(run.state, 'done');
   assert.equal('umask' in run, false);
+});
+
+test('a Mac without the Xcode command line tools says so; one with them and Linux say nothing', unix, async t => {
+  const shown = async (code: number | null) => {
+    const run = await (await fixture(t, { xcodeSelect: async () => code })).checked();
+    assert.equal(run.state, 'done');
+    return run.xcodeToolsMissing;
+  };
+  const own = Object.getOwnPropertyDescriptor(process, 'platform')!;
+  t.after(() => Object.defineProperty(process, 'platform', own));
+  const on = (value: NodeJS.Platform) => Object.defineProperty(process, 'platform', { ...own, value });
+  on('linux');
+  assert.equal(await shown(2), undefined);
+  on('darwin');
+  assert.equal(await shown(2), true);
+  assert.equal(await shown(0), undefined);
+  // It did not run: nothing is known.
+  assert.equal(await shown(null), undefined);
 });
 
 test('清理 runs the check with one of doctor\'s three prunes; anything else is a 400; one check at a time', unix, async t => {

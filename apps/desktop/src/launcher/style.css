@@ -136,7 +136,8 @@ input:focus-visible { outline-offset: -1px; }
 .host-remove,
 .local-op-retry,
 .host-more,
-.host-menu-item {
+.host-menu-item,
+#hosts li {
   transition: background-color 100ms ease, border-color 100ms ease, color 100ms ease, opacity 100ms ease, transform 100ms ease;
 }
 .button {
@@ -175,7 +176,6 @@ input:focus-visible { outline-offset: -1px; }
   background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
   color: var(--text);
 }
-.host:not(:disabled):active,
 .host-remove:not(:disabled):active,
 .local-op-retry:not(:disabled):active,
 .host-more:not(:disabled):active,
@@ -208,7 +208,7 @@ input:focus-visible { outline-offset: -1px; }
 }
 @keyframes launcher-button-spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) {
-  .button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item { transition: none; }
+  .button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item, #hosts li { transition: none; }
   :is(.button, .host, .host-remove, .local-op-retry, .host-more, .host-menu-item):is([data-busy='true'], [aria-busy='true'])::before { animation-duration: 2.4s; }
 }
 
@@ -228,6 +228,11 @@ input:focus-visible { outline-offset: -1px; }
   background: var(--surface);
 }
 #hosts li:has(.host:hover:not(:disabled)) { background: var(--hover); }
+/* The whole row sinks: a transform on .host itself would shrink its row-wide ::after to the button, and the release would miss it. */
+#hosts li:has(.host:not(:disabled):active) {
+  transform: translateY(1px);
+  background: color-mix(in srgb, var(--hover) 84%, var(--text) 16%);
+}
 .host {
   grid-area: name;
   padding: 0;
@@ -240,13 +245,19 @@ input:focus-visible { outline-offset: -1px; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.host-name { grid-area: name; font-size: 13px; font-weight: 600; }
+/* The button at the row's end; the whole row still presses it. */
+.host-button { grid-area: menu; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; font-size: 12px; }
 .host::after { content: ''; position: absolute; inset: 0; }
 .host:disabled { opacity: .55; }
 /* A host being opened keeps its name; the spinner turns at the name's end. */
 .host[data-busy='true'] { color: inherit; opacity: 1; }
 .host[data-busy='true']::before { margin: auto 1px auto auto; }
+.host-button[data-busy='true'] { color: transparent; }
+.host-button[data-busy='true']::before { margin: auto; }
 .host-hint { grid-area: hint; overflow: hidden; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 .badge { grid-area: badge; padding: 1px 6px; border-radius: 4px; background: var(--sub); color: var(--dim); font-size: 11px; }
+.badge.unfinished { background: var(--amber-bg); color: var(--amber); }
 .badge.offline, .badge.host-mismatch { background: var(--red-bg); color: var(--red); }
 /* An unreachable tailnet row: the name cannot open anything, and the badge column holds the mark with its removal. */
 .host[data-inert] { cursor: default; }
@@ -299,7 +310,7 @@ input:focus-visible { outline-offset: -1px; }
 .host-menu-item:hover:not(:disabled) { background: var(--hover); }
 .host-menu-item:disabled { opacity: .55; }
 .host-tools { flex-wrap: wrap; justify-content: flex-end; }
-.local-interrupted { position: relative; z-index: 1; grid-area: op; display: grid; gap: 4px; align-items: start; color: var(--text); font-size: 12px; }
+.local-interrupted { grid-area: op; display: grid; gap: 4px; align-items: start; color: var(--text); font-size: 12px; }
 .local-interrupted-meta { color: var(--muted); }
 .local-op-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .action-feedback { color: var(--muted); font-size: 12px; }

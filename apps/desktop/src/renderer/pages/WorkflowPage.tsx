@@ -18,10 +18,11 @@ function useNarrow(limit = 900) {
   }, [limit]); return narrow;
 }
 /** 工作流: the host's one set, whatever workspace is open. The projects are only needed by 分析 and the project settings link. */
-export function WorkflowPage({ revision, blocked, ensureSession, renderSession, updateComposer, onOpenProjectSettings, configure }: Pick<ScopeActions, 'configure'> & {
+export function WorkflowPage({ revision, blocked, ensureSession, renderSession, updateComposer, sessionShare, onSessionShare, onOpenProjectSettings, configure }: Pick<ScopeActions, 'configure'> & {
   revision?: number; blocked?: string;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession;
   updateComposer?: (sessionId: string, update: (current: ComposerState) => ComposerState) => void;
+  sessionShare?: number; onSessionShare?: (share: number) => void;
   /** Opens a project's 工作流 tab in 设置 › AIHub at the selected workflow. */
   onOpenProjectSettings?: (target: { cell: string; project: string; workflow?: string }) => void;
 }) {
@@ -169,13 +170,14 @@ export function WorkflowPage({ revision, blocked, ensureSession, renderSession, 
       setEntryDialog(current => current && ({ ...current, busy: false, error: errorText(error) }));
     }
   }
+  const editing = client && !readOnly ? editor : undefined;
   const page = <main className="work-workspace wf-page" aria-label="工作流" tabIndex={-1} data-phone={phone || undefined}>
-    <div className="work-content wf-content">
+    <div className={`work-content wf-content${editing ? ' wf-content-editor' : ''}`}>
       {pageError && <p className="wf-error wf-page-error" role="alert">{pageError}</p>}
       {improving && <p className="wf-muted" role="status">正在按建议打开编辑副本…</p>}
       {!client ? <EmptyState actions={configure && <Button onClick={configure.run}>{configure.label}</Button>}>{blocked}</EmptyState>
-        : editor && !readOnly ? <WorkflowEditor key={editor.copyId} title={editor.title} copyId={editor.copyId}
-              harness={editor.harness}
+        : editing ? <WorkflowEditor key={editing.copyId} title={editing.title} copyId={editing.copyId}
+              harness={editing.harness} sessionShare={sessionShare} onSessionShare={onSessionShare}
               ensureSession={ensureSession} renderSession={renderSession} client={client}
               onSaved={read => { const saved = read?.header?.lane ?? read?.pin?.name; if (saved) setSelectedName(saved); setEditor(undefined); setReloadTick(value => value + 1); }}
               onDiscarded={() => { setEditor(undefined); setReloadTick(value => value + 1); }}

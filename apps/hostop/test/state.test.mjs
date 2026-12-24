@@ -115,6 +115,16 @@ test('reboot surrogate: the same live PID and birth ticks from another boot do n
   run.finish({ ev: 'committed' });
 });
 
+test('an install takes over a stuck record whose process died before it wrote its last event', t => {
+  const { dir } = sandbox(t);
+  started(claimHostOp(dir, begin), 'started').update({ phase: 'stuck' });
+  const install = { ...begin, kind: 'install' };
+  assert.equal(claimHostOp(dir, { ...install, id: 'op_early' }).status, 'busy');
+  writeFileSync(statePath(dir), JSON.stringify({ ...readHostOp(dir), bootId: '00000000-0000-4000-8000-000000000001' }));
+  assert.equal(claimHostOp(dir, { ...begin, id: 'op_upgrade', kind: 'upgrade' }).status, 'blocked');
+  assert.equal(claimHostOp(dir, { ...install, id: 'op_install' }).status, 'started');
+});
+
 test('SIGKILL after terminal sync, before archive: replay repairs the archive without another step or terminal', fault, async (t) => {
   const { dir, spawn } = sandbox(t);
   const worker = spawn('before-archive');

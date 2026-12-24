@@ -46,7 +46,7 @@ export interface BgTaskInfo {
   logPath: string;
   /** The wrapper process: its pid is also the task's process group id. */
   wrapperPid: number;
-  /** The wrapper's start time (`/proc/<pid>/stat` field 22); null where /proc is unavailable. */
+  /** The wrapper's start time (`procStartTime`); null when it cannot be read. */
   wrapperStart: number | null;
   /** Whether the completion notification was already sent (once per task). */
   notified: boolean;

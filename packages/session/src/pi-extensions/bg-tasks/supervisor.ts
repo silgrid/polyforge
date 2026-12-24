@@ -44,7 +44,7 @@ export interface BgSupervisorResult {
 export interface BgSupervisorTask {
   /** The wrapper's pid, which is the task's process group id. */
   pgid: number;
-  /** The wrapper's start time, null where /proc is unavailable. */
+  /** The wrapper's start time, null when it cannot be read. */
   start: number | null;
   logPath: string;
   /** Resolves once the wrapper has installed its signal handlers (it prints `R` first). */

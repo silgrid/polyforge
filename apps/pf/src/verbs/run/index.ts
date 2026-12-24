@@ -4,7 +4,8 @@ import { parseArgs } from 'node:util';
 import { toolOps } from '@polyforge/contract';
 import { stationClient } from '@polyforge/execution';
 import { ExitStatus, parseCommandArgs, subFlags, type Writer, type Verb, type CliContext } from '../../kernel/index.ts';
-import type { ToolInputs } from '@polyforge/execution';
+import { callBoundMs, maxCallMs } from '../../kernel/stepctx.ts';
+import type { CommandInput, ToolInputs } from '@polyforge/execution';
 
 type Call = (path: keyof ToolInputs, input: ToolInputs[keyof ToolInputs], signal?: AbortSignal) => Promise<unknown>;
 function body(value: string) { return value.startsWith('@') ? readFileSync(value.slice(1), 'utf8') : value; }
@@ -24,9 +25,10 @@ async function execute(args: string[], call: Call, signal?: AbortSignal) {
   const sep = args.indexOf('--');
   if (sep < 0 || !args[sep + 1]) throw new Error('Expected -- <command>');
   const argv = args.slice(sep + 1);
-  const { values, positionals } = parse(args.slice(0, sep), ['--label', '--unit', '--expect', '--repo'], ['--heavy']);
+  const { values, positionals } = parse(args.slice(0, sep), ['--label', '--unit', '--expect', '--repo'], ['--heavy', '--exclusive']);
   if (positionals.length) throw new Error('Unexpected step run argument');
-  const lease = await call('/step/run', { ...values, phase: 'begin', argv, cwd: process.cwd() }, signal) as { id: string; path: string; cwd: string };
+  const lease = await call('/step/run', { ...values, phase: 'begin', argv, cwd: process.cwd() }, signal) as { id: string; path: string; cwd: string; waiting?: string };
+  if (lease.waiting) return { exit: 75, value: lease };
   let exit = 127;
   let value: unknown;
   let fd: number | undefined;
@@ -127,10 +129,15 @@ export async function dispatchTool(cli: CliContext, argv: string[], handoffBody?
     const op = toolOps.find(row => row.path === path);
     if (!op) throw new Error(`Unknown tool: ${path}`);
     if ('wi' in input) cli.bindRef(input.wi);
-    const raw = await stationClient(await cli.engine())(op, { body: input, signal });
+    // The command waits for its turn inside this call: at most half of what the step's shell allows, never the default timeout.
+    const begin = path === '/step/run' && (input as CommandInput).phase === 'begin';
+    const bound = begin ? callBoundMs(cli.env) || maxCallMs : undefined;
+    const raw = await stationClient(await cli.engine(bound))(op, { body: bound ? { ...input, wait: Math.floor(bound / 2) } : input, signal });
     return raw.length ? JSON.parse(raw.toString()) : null;
   }, undefined, cli.env.PF_BUTLER_PROJECT, handoffBody && { stderr: cli.stderr, read: handoffBody });
   cli.stdout.write(JSON.stringify(value) + '\n');
+  const { waiting } = (value ?? {}) as { waiting?: string };
+  if (exit && waiting) cli.stderr.write(`pf step run: ${waiting}，原样再跑一次这条命令\n`);
   if (exit) throw new ExitStatus(exit);
 }
 

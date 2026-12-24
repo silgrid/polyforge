@@ -144,14 +144,22 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(door.status, 'parked');
   assert.equal(door.park, 'paused');
   await call('/jobs/wi_local/answer', { ...input, wake: door.park }, 409);
-  await call('/jobs/wi_local/resume-paused', {}, 409);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 1);
+  // `pf resume` opens the owner's own pause by itself and goes on without any words.
+  const words = (await mail.inbox(address)).length;
+  assert.deepEqual(await call('/jobs/wi_local/resume-paused', {}), { resumed: true, work_item_id: item.id, outcome: 'attached' });
+  assert.equal(clean, false);
+  assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
+  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 2);
+  assert.equal((await mail.inbox(address)).length, words);
+  await call('/jobs/wi_local/pause', {});
+  assert.equal(clean, true);
   assert.equal((await mail.inbox(address)).some(m => m.text === input.answer_text), false);
   clean = false;
   const resumed = await call('/jobs/wi_local/answer', { ...input, wake: door.park });
   assert.equal(resumed.status, 'recorded');
   assert.equal((await mail.inbox(address)).filter(m => m.text === input.answer_text).length, 1);
-  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 2);
+  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
 
   await call('/jobs/wi_local/pause', {});
   assert.equal(clean, true);
@@ -161,7 +169,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   await station.start();
   engine = station.engine();
   assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
-  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
+  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 4);
 
   const decide = (why: string) => {
     const { step, round } = station.services.hub('default').guard.get(item.id);
@@ -218,7 +226,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(await readFile(join(dir, '..', old, 'local-only'), 'utf8'), 'keep');
   assert.ok(!(await readdir(dir)).includes('local-only'));
   assert.equal((await call('/run/show', { wi: item.id })).seq, before.run.seq + 1);
-  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
+  assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 4);
 
   // The page answers a run that waits without a question by its work item id.
   const route = signedIn(executionPages(station.services, { lanes: {} as never, custom: '' }));

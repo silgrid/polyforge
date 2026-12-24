@@ -4,9 +4,11 @@ import { homedir, hostname } from 'node:os';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import { readMode, writeFileAtomic } from '@polyforge/kernel';
-import { isHostOpOwnerAlive, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket, tailscaledArgs, type TailscaleCli } from '@polyforge/host';
+import {
+  isHostOpOwnerAlive, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket, tailscaledArgs, type HostOpState, type TailscaleCli,
+} from '@polyforge/host';
 import { openHostLog, superviseDarwinHost } from './darwin-supervisor.ts';
-import { parseHostOpState } from './hostop-transport.ts';
+import { parseHostOpEvents, parseHostOpState } from './hostop-transport.ts';
 
 export const MAC_HOST_PORT = 30143;
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
@@ -74,6 +76,24 @@ export function resumeInterruptedOp(paths: DarwinHostPaths, launch: (argv: reado
   if (state.phase === 'stuck' || alive(state)) return false;
   launch([...state.cmd, '--resume'], join(darwinHostLogDir(paths), 'hostop.log'));
   return true;
+}
+
+/** The record a failed host operation left stuck, its process gone: hostop lets only a new install take it over. */
+export function stuckHostOp(paths: DarwinHostPaths): HostOpState | undefined {
+  if (!existsSync(paths.hostOp)) return undefined;
+  try {
+    const state = parseHostOpState(readFileSync(paths.hostOp, 'utf8'));
+    return state.phase === 'stuck' && !isHostOpOwnerAlive(state) ? state : undefined;
+  } catch { return undefined; }
+}
+
+/** Whether a host operation runs or is still to go on by itself: the app then neither quits nor replaces itself. */
+export const hostOpActive = (paths: DarwinHostPaths) => existsSync(paths.hostOp) && !stuckHostOp(paths);
+
+/** The last failure code in operation `id`'s log. */
+export function hostOpFailCode(paths: DarwinHostPaths, id: string): string | undefined {
+  try { return parseHostOpEvents(readFileSync(join(paths.hostDir, 'ops', `${id}.jsonl`), 'utf8')).findLast(event => event.code)?.code; }
+  catch { return undefined; }
 }
 
 /** Moves a dead owner's host-op.json aside as host-op.stale-<id>.json; no record is fine, an unreadable one throws. */
@@ -160,7 +180,7 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
     holdPath: paths.hold,
     aihubPort,
     logDir: darwinHostLogDir(paths),
-    hostOpActive: () => existsSync(paths.hostOp),
+    hostOpActive: () => hostOpActive(paths),
     onCrashLoop,
     command: service => service === 'aihub' ? {
       file: join(paths.current, 'bin/pf'),
@@ -193,7 +213,7 @@ export function powerGuard(busy: () => Promise<boolean>, blocker: { start(type: 
 }
 
 export type DarwinMenuState = {
-  phase: 'absent' | 'running' | 'crashing' | 'operating';
+  phase: 'absent' | 'unfinished' | 'running' | 'crashing' | 'operating';
   paused: boolean; openAtLogin: boolean; step?: string; offer?: string; previous?: string;
   /** A development client with a non-development host installed: the host needs reinstalling. */
   reinstall?: boolean;
@@ -202,7 +222,7 @@ export type DarwinMenuActions = {
   open(): void; pause(paused: boolean): void; openAtLogin(on: boolean): void; install(): void; rollback(): void; uninstall(): void; quit(): void;
 };
 
-const phaseText = { absent: '本机主机未安装', running: '本机主机运行中', crashing: '本机主机反复崩溃，正在重启', operating: '主机操作进行中' };
+const phaseText = { absent: '本机主机未安装', unfinished: '本机主机安装没有完成', running: '本机主机运行中', crashing: '本机主机反复崩溃，正在重启', operating: '主机操作进行中' };
 
 export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appName: string = 'Polyforge'): MenuItemConstructorOptions[] {
   const head = s.phase === 'operating' && s.step ? `${phaseText.operating}：${s.step}` : s.phase === 'running' && s.paused ? '本机主机已暂停接活' : phaseText[s.phase];
@@ -212,7 +232,8 @@ export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appNam
     { label: `打开 ${appName}`, click: () => a.open() },
     { type: 'separator' },
     ...(idle ? [{ label: s.paused ? '恢复接活' : '暂停接活', click: () => a.pause(!s.paused) }] : []),
-    ...(s.phase === 'absent' ? [{ label: '安装本机主机', click: () => a.install() }] :
+    ...(s.phase === 'absent' || s.phase === 'unfinished' ?
+      [{ label: s.phase === 'absent' ? '安装本机主机' : '重新安装本机主机', click: () => a.install() }] :
       s.offer && idle ? [
         ...(s.reinstall ? [{ label: '本机主机需要重装', enabled: false }] : []),
         { label: s.reinstall ? `重新安装本机主机到 ${s.offer}` : `更新本机主机到 ${s.offer}`, click: () => a.install() },
