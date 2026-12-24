@@ -59,7 +59,6 @@ case $mode in
   network) exec env "${env[@]}" E2E_JOBS=2 E2E_LOGS="$GATE_OUT/e2e-network.d" E2E_RUN="$net" sh test/e2e-parallel.sh ;;
   list)
     suite=${2:?usage: e2e.sh list <suite>}
-    suite=${suite%.d}
     names=$(suite_tests "$suite") || exit 1
     want=$(grep -c . <<< "$names")
     lanes=6; (( want < lanes )) && lanes=$want

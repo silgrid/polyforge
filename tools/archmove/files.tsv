@@ -4461,7 +4461,6 @@ tools/fragments/main.go	repo	-	tools/fragments/main.go	-
 tools/fragments/main_test.go	repo	-	tools/fragments/main_test.go	-
 tools/gate-id	repo	-	tools/gate-id	-
 tools/gate/README.md	repo	-	tools/gate/README.md	-
-tools/gate/ci-coverage.tsv	repo	-	tools/gate/ci-coverage.tsv	-
 tools/gate/ci-verify.mjs	repo	-	tools/gate/ci-verify.mjs	-
 tools/gate/g4-target	repo	-	tools/gate/g4-target	-
 tools/gate/gate.sh	repo	-	tools/gate/gate.sh	-
@@ -4473,7 +4472,6 @@ tools/gate/lib/compat.mjs	repo	-	tools/gate/lib/compat.mjs	-
 tools/gate/lib/e2e.sh	repo	-	tools/gate/lib/e2e.sh	-
 tools/gate/lib/g4.sh	repo	-	tools/gate/lib/g4.sh	-
 tools/gate/lib/g8.sh	repo	-	tools/gate/lib/g8.sh	-
-tools/gate/lib/go-conformance.sh	repo	-	tools/gate/lib/go-conformance.sh	-
 tools/gate/lib/groups.sh	repo	-	tools/gate/lib/groups.sh	-
 tools/gate/lib/kit-scripts.sh	repo	-	tools/gate/lib/kit-scripts.sh	-
 tools/gate/lib/pin.sh	repo	-	tools/gate/lib/pin.sh	-
@@ -4481,8 +4479,6 @@ tools/gate/lib/record.sh	repo	-	tools/gate/lib/record.sh	-
 tools/gate/lib/station-env.mjs	repo	-	tools/gate/lib/station-env.mjs	-
 tools/gate/post.sh	repo	-	tools/gate/post.sh	-
 tools/gate/release-public.pem	repo	-	tools/gate/release-public.pem	-
-tools/gate/release-suites.py	repo	-	tools/gate/release-suites.py	-
-tools/gate/release-suites.tsv	repo	-	tools/gate/release-suites.tsv	-
 tools/gate/result.mjs	repo	-	tools/gate/result.mjs	-
 tools/gate/test/ci-verify.test.mjs	repo	-	tools/gate/test/ci-verify.test.mjs	-
 tools/gate/test/compat.test.mjs	repo	-	tools/gate/test/compat.test.mjs	-
@@ -4521,9 +4517,6 @@ tools/release/lib/smoke/host-smoke.sh	repo	-	tools/release/lib/smoke/host-smoke.
 tools/release/lib/smoke/host-smoke.ts	repo	-	tools/release/lib/smoke/host-smoke.ts	-
 tools/release/lib/smoke/host-smoke/Dockerfile	repo	-	tools/release/lib/smoke/host-smoke/Dockerfile	-
 tools/release/lib/smoke/host-smoke/tailscale	repo	-	tools/release/lib/smoke/host-smoke/tailscale	-
-tools/release/lib/smoke/keepgoing.mjs	repo	-	tools/release/lib/smoke/keepgoing.mjs	-
-tools/release/lib/smoke/ui-check.mjs	repo	-	tools/release/lib/smoke/ui-check.mjs	-
-tools/release/lib/smoke/ui-literals.py	repo	-	tools/release/lib/smoke/ui-literals.py	-
 tools/release/lib/smoke/verify-mac.py	repo	-	tools/release/lib/smoke/verify-mac.py	-
 tools/release/lib/steps/aihub.sh	repo	-	tools/release/lib/steps/aihub.sh	-
 tools/release/lib/steps/android-smoke.sh	repo	-	tools/release/lib/steps/android-smoke.sh	-
@@ -4547,8 +4540,6 @@ tools/release/lib/steps/rehearse.sh	repo	-	tools/release/lib/steps/rehearse.sh	-
 tools/release/lib/steps/secret-scan.sh	repo	-	tools/release/lib/steps/secret-scan.sh	-
 tools/release/lib/steps/stage.sh	repo	-	tools/release/lib/steps/stage.sh	-
 tools/release/lib/steps/verify.sh	repo	-	tools/release/lib/steps/verify.sh	-
-tools/release/lib/templates/UPGRADE-0.3.0-dev.24.md	repo	-	tools/release/lib/templates/UPGRADE-0.3.0-dev.24.md	-
-tools/release/lib/templates/UPGRADE-0.3.0-dev.26.md	repo	-	tools/release/lib/templates/UPGRADE-0.3.0-dev.26.md	-
 tools/release/lib/templates/UPGRADE.md	repo	-	tools/release/lib/templates/UPGRADE.md	-
 tools/release/lib/toolchain-fingerprint.sh	repo	-	tools/release/lib/toolchain-fingerprint.sh	-
 tools/release/lib/verify-items.sh	repo	-	tools/release/lib/verify-items.sh	-
@@ -4561,7 +4552,6 @@ tools/release/test/channel/test-pf-channel-ssh.sh	repo	-	tools/release/test/chan
 tools/release/test/channel/test_latest_caddy.py	repo	-	tools/release/test/channel/test_latest_caddy.py	-
 tools/release/test/channel/test_pf_channel.py	repo	-	tools/release/test/channel/test_pf_channel.py	-
 tools/release/test/envelope.test.mjs	repo	-	tools/release/test/envelope.test.mjs	-
-tools/release/test/fixtures/dev27-steps.tsv	repo	-	tools/release/test/fixtures/dev27-steps.tsv	-
 tools/release/test/inputs-reach.mjs	repo	-	tools/release/test/inputs-reach.mjs	-
 tools/release/test/native-envelope.test.mjs	repo	-	tools/release/test/native-envelope.test.mjs	-
 tools/release/test/run-tests.sh	repo	-	tools/release/test/run-tests.sh	-

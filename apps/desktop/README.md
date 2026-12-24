@@ -114,13 +114,12 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 |---|---|---|
 | Playwright（`npm run test:browser`） | `--output` 指定的目录（默认 `test-results/`）下每个失败测试一个子目录；同一目录下的 `failure-index.json` 汇总所有失败测试，运行结束时 stderr 打印 `Failure evidence (N): <路径>` | `trace.zip`（`npx playwright show-trace <目录>/trace.zip`，含每一步操作、DOM 快照、网络和控制台）、`test-failed-*.png`、`video.webm`、`error-context.md`（页面的无障碍树）、`console.log`（该测试所有浏览器上下文的控制台消息和 page error，从 trace 中提取）、`fixture-server.log`（测试运行期间它所在那一路 fixture 服务器收到的请求） |
 | `test:desktop`、`test:e2e:workstation` | `<CLIENT_SESSION_SCRATCH，默认 .cache>/evidence/<冒烟名>/`，冒烟名为 `desktop-smoke`、`workstation-e2e`；设置 `CLIENT_SMOKE_EVIDENCE` 时直接用这个目录。每次运行先清空该目录；失败时 stderr 打印 `FAIL evidence: <目录>` | `failure.txt`（错误和堆栈）、`log.txt`（被监视页面的控制台消息、page error、Electron 主进程 stdout/stderr，以及 workstation-e2e 中 station 服务的输出）、每个仍打开的页面一张 `<标签>-N.png`、`index.json`（页面地址、截图文件名和该页的启动标记） |
-| 发布工具包的 UI 冒烟（R 的 `lib/smoke/ui-check.mjs`，由 `precheck.sh --ui-host` 运行） | 截图目录下的 `evidence/ui-check/`（截图目录是 precheck 工作目录下的 `ui-check/`） | 同上。脚本从被测版本的 `desktop/test/` 导入 `smoke-evidence.mjs` 和 `boot-marker.mjs` |
 
 实现：`playwright.config.ts`（`trace: 'retain-on-failure'`、`screenshot: 'only-on-failure'`、`video: 'retain-on-failure'`）、`test/failure-evidence-reporter.mjs`（`console.log`、`fixture-server.log`、`failure-index.json`；每一路 fixture 服务器把请求写入自己的 `CLIENT_FIXTURE_LOG`，即 `.cache/browser-fixture-<该路端口>.log`，配置用 `CLIENT_FIXTURE_LOGS` 把各路日志交给报告器，报告器按测试所在的路（`parallelIndex`）切片）、`test/smoke-evidence.mjs`。trace 和视频每个测试都会录，只有失败时才保留；在 `test/session*` 的 107 个用例上实测，耗时从约 130 s 增加到约 155 s（约 +20%，主要来自 trace）。本地快速迭代时可以加 `--trace off`。命令行的 `--reporter` 会替换配置里的报告器，需要保留证据时写成 `--reporter=line,./test/failure-evidence-reporter.mjs`。
 
 ### 页面启动标记
 
-主机页面（`/app/`，含 `/app/pair`）启动时只设置一种标记，Playwright 测试、桌面冒烟、R 的 UI 冒烟以及 Android、iPhone 外壳都读这同一个标记来判断页面是否启动成功：
+主机页面（`/app/`，含 `/app/pair`）启动时只设置一种标记，Playwright 测试、桌面冒烟以及 Android、iPhone 外壳都读这同一个标记来判断页面是否启动成功：
 
 | 状态 | `<html>` 上的属性 | `window.__pfFatal` |
 |---|---|---|
@@ -138,7 +137,7 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 - 只有第一次失败生效：后续的失败不会改写代码，也不会再显示一次错误页面。`ready` 只设置一次，不会被取消。首屏渲染之后，单个功能的异常或拒绝不算启动失败（只有 `render` 例外）。
 - 正常启动不会设置 `data-pf-fatal`（`test/boot-fatal.spec.ts`、`test/mobile-boot.spec.ts`）。每种失败路径都有对应测试：脚本加载失败、样式表加载失败、启动时抛出异常、启动时未处理的拒绝、首个失败生效、渲染出错（用 Vite 开发服务器加载真实的 `index.html` 和 `main.tsx`，并把 `App.tsx` 换成会抛错的组件）。
 - 实现：`src/renderer/boot-guard.js` 是普通脚本（非 module），由 `scripts/vite-boot-guard.mjs` 放在页面 CSP 的 meta 之后、所有资源之前，构建产物为 `assets/boot-guard-<hash>.js`，因此凡是能提供 `assets/` 的服务器（主机、fixture、冒烟）都能直接提供它；`src/renderer/boot-status.tsx` 在首屏提交后报告 ready，并在错误边界中报告 `render`。Electron 的启动页（`src/launcher/`）不设置这个标记。
-- 测试端读取：`test/boot-marker.mjs`（`readBoot`、`waitForBoot`、`expectBooted`），`workstation-e2e.mjs` 和 R 的 UI 冒烟都调用了 `expectBooted`。
+- 测试端读取：`test/boot-marker.mjs`（`readBoot`、`waitForBoot`、`expectBooted`），`workstation-e2e.mjs` 调用了 `expectBooted`。
 
 外壳（Android、iPhone）读取的约定（AND4、TESTA 等 lane 按此实现）：
 

@@ -14,7 +14,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - 门禁主机本身就是 polyforge 主机：开跑前去掉本机 station 的设置（全部 `PF_STATION_*` 与 `PF_DAEMON_SOCKET`），`PF_STATION_STATE` 指向本次 `--out` 下的空目录 `inherited-station-state/`。测试起的 station 若用了继承来的状态目录，只会写到那里；跑完它不空就失败、不写记录（Go 测试另有 `internal/testenv` 给每个测试进程自己的状态目录）。
 - 退出码：这次跑的每一项都是 0 时为 0。日志在 `--out`（默认 `<发布 scratch>/sessions/<UTC>-gate-<提交>`），每项一份 `<组>.<项>.log`，终端每项一行。
 - `--groups` 只跑列出的组（prep 总在最前）：部分运行，不写记录、不签名。合入后的快检就是 `--groups Q`。
-- `--base`：comment-lint、`git diff --check`、loc-report 的基准，默认与 `origin/main` 的 merge-base（没有就是 `HEAD^1`）。
+- `--base`：`git diff --check` 的基准，默认与 `origin/main` 的 merge-base（没有就是 `HEAD^1`）。
 
 ## 组（groups.tsv）
 
@@ -23,26 +23,26 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | 组 | 跑什么 | 复用 |
 |---|---|---|
 | prep | 根 `npm ci`、构建 pf / aihub / fakepi | 每次 |
-| Q | 快检：[模块边界与测试名](../archlint/README.md)及搬迁工具自测、ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint（增量判）、comment-lint-all（全树 `-all-check`，判失败）、loc-report（只记录）、文档钉值、`git diff --check`、门禁自己的测试 | 每次 |
-| G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed | 整棵树相同 |
+| Q | 快检：[模块边界与测试名](../archlint/README.md)检查器自测、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、`git diff --check`、门禁自己的测试 | 每次 |
+| G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
-| G1 | CLI 金样回放（`apps/pf/test/replay/run.ts`）、Go `TestAihubClientVectorsAreCurrent`（跑到 0 个算失败） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh` 全量（netns，开发入口）、要联网的两例另跑 | 整棵树相同 |
-| G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（`test/suites/kill9.d/`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（`entry.d` 同一接法） | 去掉 docs、tools/release、apps/android、apps/ios |
-| G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`）、跨版本兼容（`lib/compat.mjs`） | 每次 |
-| G6 | 六身份可达性表和正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
-| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 11 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有全部 typecheck、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（临时配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
+| G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（名单见 `lib/e2e.sh`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（G6.entry 同一接法） | 去掉 docs、tools/release、apps/android、apps/ios |
+| G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`） | 每次 |
+| G6 | 正式入口黑盒（名单见 `lib/e2e.sh`） | 同 G3 |
+| G7 | 跨版本兼容（`lib/compat.mjs`）：只在 `--release` 时跑 | 每次 |
+| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（客户端构建标记、页面禁用字样）和发版 verify 的各项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有其余工作区的 typecheck（`apps/desktop`、`apps/station` 由 verify 的 `typecheck`、`service-typecheck` 跑）、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（临时配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
 | SC | 真模型场景回放（`node --conditions=source tools/scenario/run.mjs --scenario all --times 3`）：手动参考，不进门禁。自动轮（普通全门禁与 `--release`）都不跑；手动跑 `tools/gate/gate.sh --groups SC`，红灯不拦发版 | 每次 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
-- `G5.compat`：HEAD 可达的、不在 HEAD 上的 tag 里没有不低于 0.3.0 的发布版（GA 或 RC）时，没有上一原生版可比，打印 `N/A compat: no prior native release (A4)`，退出 0；有则退出 78（跨版本矩阵尚未实现）。
+- `G7.compat`：HEAD 可达的、不在 HEAD 上的 tag 里没有不低于 0.3.0 的发布版（GA 或 RC）时，没有上一原生版可比，打印 `N/A compat: no prior native release (A4)`，退出 0；有则退出 78（跨版本矩阵尚未实现）。
 - G8.verify 里的核心验证按负载决定并行还是串行：门禁的 `lib/g8.sh` 把 `VERIFY_PARALLEL_MAX_LOAD` 设为 CPU 数的 1.5 倍（本机 48），外部已经设的值优先；发布的 verify 仍用它自己的默认（CPU 数的 3/4）。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
 - `G8.unit-packages` 是展开入口。`lib/packages.mjs` 用 `.polyforge/arch.tsv` 的直接与间接依赖（含隐式底层、`ui-*`、`/model` 和尚未消除的越界边），哈希本包及闭包的 HEAD 路径、模式、对象和工具链环境。包外共享输入、未分类包保守计入，未分类的工作区看全树。只取指纹匹配且退出码为 0 的项；包清单与工作区由 `test/selection.test.mjs` 核对。
-- `packages/contract/test/reach.test.ts` 在 `G6.reach` 与 `G8.unit-contract` 运行；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 仍独立覆盖正式入口，`G3.kill9` 不由单测代替。
+- `packages/contract/test/reach.test.ts` 只在 `G8.unit-contract` 运行；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 独立覆盖正式入口，`G3.kill9` 不由单测代替。
 - Playwright 在同一次 verify 内按领域拆为项目，共用 workers 和各自的夹具槽。单跑某领域：`npm run test:browser -- --project='*-ui-session'`。不传项目过滤即全跑，verify 的 `test-browser` 仍按整套记结果。
 - `SC.replay` 运行 `node --conditions=source tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性，降级为手动参考（owner 12-14：真模型场景回放不再作发版门禁）：只在 `gate.sh --groups SC` 手动跑，缺入口或非零退出都只进日志，不拦发版。
-- 并行：`queue` 行串行先跑（`before` 声明 prep、Q、G0、AU、G1），之后各 `lane` 同时跑：G2、G3→G6→G5、G8.verify→G8.typecheck-all→G8.unit-packages、G8.release-selftest；一路失败或中途退出时其他路照常跑完，缺失的选中项记为失败，最后按表顺序合并并列出全部失败项；中断时按进程树逐路结束子进程，不向自己的进程组发信号；`gate_run_item` 是一项的唯一入口，只在 `--groups` 选中的组上跑（prep 总是先跑），未选中的组/项不写结果与记录。
+- 并行：`queue` 行串行先跑（`before` 声明 prep、Q、G0、AU），之后各 `lane` 同时跑：G2、G3→G6→G5→G7、G8.verify→G8.unit-packages、G8.typecheck-all→G8.release-selftest；一路失败或中途退出时其他路照常跑完，缺失的选中项记为失败，最后按表顺序合并并列出全部失败项；中断时按进程树逐路结束子进程，不向自己的进程组发信号；`gate_run_item` 是一项的唯一入口，只在 `--groups` 选中的组上跑（prep 总是先跑），未选中的组/项不写结果与记录。
 
 ## 记录与签名结果
 
@@ -55,7 +55,6 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 - `post.sh COMMIT`（门禁主机，用 gh 已存的登录）：先用钉住的公钥核对结果，确认 GitHub 已有这个提交（没有就停：先推送），再贴一条提交评论（结果原文在 ```` ```text ```` 块里）和 status `pf-gate`（success/failure，目标是那条评论），最后把这个提交失败的 `gate-verify` 重跑一次。
 - CI 的 `gate-verify`（`ci-verify.mjs`）：只在推送 `main` 时跑，读这个提交的评论，取最新一条能验过签、属于这个提交的结果；全 0 且组齐全才绿。推送时结果还没贴，所以它每 10 秒问一次，最多等 `GATE_WAIT` 秒（900），等不到就红；结果晚到时 `post.sh` 会重跑它。
-- `ci-coverage.tsv`：CI 原来跑的每一项检查，现在由门禁的哪一项跑，或者为什么不要了（`internal/contracttest/gate_ci_coverage_contract_test.go` 钉住）。
 
 ## 发版与批次
 
@@ -66,6 +65,5 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 其他文件
 
-- `lib/`：各组用的脚本（`e2e.sh`、`g8.sh`、`go-conformance.sh`、`pin.sh`、`kit-scripts.sh`、`bins.sh`、`station-env.mjs`）。
-- `release-suites.tsv` / `release-suites.py`：发布工具跑的每一套测试，门禁里谁也跑它，或者为什么只在发版跑（Q 核对两边一致）。
+- `lib/`：各组用的脚本（`e2e.sh`、`g8.sh`、`pin.sh`、`kit-scripts.sh`、`bins.sh`、`station-env.mjs`）。
 - `test/`：`node --test 'tools/gate/test/*.test.mjs'`（Q 的 gate-selftest）：签名结果、CI 核对（假 API：无结果、改过内容、别的提交的结果各红一次）、post.sh（假 gh）。

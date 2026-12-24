@@ -1,7 +1,6 @@
 // Command locreport prints, as a markdown table, the code lines per package
 // of two commits — base, head and the change — non-test and test code in
-// separate columns. The local gate's Q.loc-report item writes it into the
-// gate's log for the change from the gate's base; by hand:
+// separate columns:
 //
 //	go run ./tools/locreport $(git merge-base origin/main HEAD) HEAD
 //

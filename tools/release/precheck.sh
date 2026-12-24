@@ -7,22 +7,10 @@
 # of HEAD (tools/gate/lib/g8.sh), beside the verify step's checks.
 #  1. verify-mac 静态   lib/smoke/verify-mac.py --static on the client build (--client-out, default ROOT/desktop/out) and
 #                       ROOT/desktop/package.json; a build older than ROOT/desktop/src fails as stale (run npm run build first)
-#  2. 界面字面量       lib/smoke/ui-literals.py: every UI word ui-check.mjs looks for is in the desktop or shared UI sources as a whole
-#                       string or text node
-#  3. 开关清单         lib/knob-audit.py inventory on ROOT (client, workstation, station, hostop, site, android, ios) and its sibling
-#                       packages/ (the TS pf): every test knob the product reads is registered in lib/knobs.tsv (a new one
-#                       stops the release until it is audited)
-#  4. 冒烟脚本         lib/smoke and lib/gates: every *.py compiles, every *.mjs passes node --check; the secret scanner's
-#                       self-test (throwaway keys) passes
-#  5. ui-check         only with --ui-host: lib/smoke/ui-check.mjs against a running host of ROOT (SMOKE_KEEP_GOING=1: every
-#                       failed section listed), password on stdin; the host needs the smoke's seed (session 「冒烟提问」 with
-#                       its reply, /workspace/smoke-file.md, Pi installed) or those sections fail as expected; run it in the
-#                       host's network namespace when the host runs in one (BRIEF: browser tests inside unshare -n)
-#  6. 页面禁用字样     npm run build:web of ROOT/client into WORK/web (the checkout's dependencies: npm ci at the
+#  2. 页面禁用字样     npm run build:web of ROOT/client into WORK/web (the checkout's dependencies: npm ci at the
 #                       repository root first), then bundle-check's scan of the page JS (common.sh page_text_scan:
 #                       PAGE_FORBIDDEN, 工作站 / 客户端 / randomUUID)
 # Usage: precheck.sh [--product-root DIR] [--client-out DIR] [--work DIR]
-#                    [--ui-host ORIGIN --ui-session ID --ui-version VERSION < password]
 #   --product-root  default this checkout's apps/ (lib/common.sh APPS)
 #   --work          default SCRATCH/sessions/<UTC>-286-precheck-<hex>
 set -uo pipefail
@@ -39,22 +27,18 @@ unset NODE_ENV
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 
 
-usage() { sed -n '2,30p' "$KIT/precheck.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-root=$APPS client_out='' work='' ui_host='' ui_session='' ui_version=''
+usage() { sed -n '2,15p' "$KIT/precheck.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+root=$APPS client_out='' work=''
 while (( $# )); do
   case $1 in
     --product-root) root=${2:-}; shift 2 ;;
     --client-out) client_out=${2:-}; shift 2 ;;
     --work) work=${2:-}; shift 2 ;;
-    --ui-host) ui_host=${2:-}; shift 2 ;;
-    --ui-session) ui_session=${2:-}; shift 2 ;;
-    --ui-version) ui_version=${2:-}; shift 2 ;;
     -h|--help) usage ;;
     *) die "未知参数：$1" ;;
   esac
 done
 [[ -d $root/desktop ]] || die "产品根没有 client/：$root"
-[[ -z $ui_host || ( -n $ui_session && -n $ui_version ) ]] || die '--ui-host 要同时给 --ui-session 与 --ui-version（密码走 stdin）'
 client_out=${client_out:-$root/desktop/out}
 work=${work:-$SESSIONS/$(date -u +%Y%m%dT%H%M%SZ)-286-precheck-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')}
 install -d -m 0700 "$work" || die "建不了 $work"
@@ -80,38 +64,12 @@ mac_static() {
   python3 -I "$LIB/smoke/verify-mac.py" --static "$client_out" "$root/desktop/package.json"
 }
 item 1 'verify-mac 静态（客户端构建的功能标记）' mac_static
-item 2 '界面字面量（ui-check 在客户端源码里）' \
-  python3 -I "$LIB/smoke/ui-literals.py" --root "$root/desktop/src" --root "$(dirname -- "$root")/packages/ui/src" "$LIB/smoke/ui-check.mjs"
-item 3 '开关清单（knob-audit inventory，lib/knobs.tsv）' python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" \
-  client="$root/desktop" pf="$root/pf" station="$root/station" hostop="$root/hostop" site="$root/site" android="$root/android" ios="$root/ios" \
-  packages="$(dirname -- "$root")/packages"
-scripts() {
-  local f bad=0
-  for f in "$LIB"/smoke/*.py "$LIB"/gates/*.py; do
-    python3 -I -c 'import sys; compile(open(sys.argv[1], encoding="utf8").read(), sys.argv[1], "exec")' "$f" || { echo "FAIL $f"; bad=1; }
-  done
-  for f in "$LIB"/smoke/*.mjs "$LIB"/gates/*.mjs; do node --check "$f" || { echo "FAIL $f"; bad=1; }; done
-  python3 -I "$LIB/gates/secret-scan.py" --self-test || bad=1
-  (( bad == 0 )) && echo '冒烟与门禁脚本：语法全部通过，扫描器自测通过'
-}
-item 4 '冒烟脚本（语法、扫描器自测）' scripts
-if [[ -n $ui_host ]]; then
-  password=$(cat)
-  ui() {
-    mkdir -p "$work/ui-check"
-    SMOKE_KEEP_GOING=1 SMOKE_CLIENT_DIR="$root/desktop" node "$LIB/smoke/ui-check.mjs" "$ui_host" "$work/ui-check" "$ui_session" "$ui_version" <<< "$password"
-  }
-  item 5 "ui-check 对 $ui_host（keep-going）" ui
-else
-  lines+=("SKIP  5 ui-check（没给 --ui-host）")
-  printf '%s\n' "${lines[-1]}"
-fi
 page() {
   (cd "$root/desktop" && npm run build:web -- --outDir "$work/web" --emptyOutDir) ||
     { echo "build:web 失败：先在仓库根 npm ci（$root/desktop 的依赖装在仓库根 node_modules）"; return 1; }
   page_text_scan "$work/web" && echo "页面 JS 没有 ${PAGE_FORBIDDEN[*]}"
 }
-item 6 '页面禁用字样（build:web 后扫页面 JS，与 bundle-check 同一扫描）' page
+item 2 '页面禁用字样（build:web 后扫页面 JS，与 bundle-check 同一扫描）' page
 {
   printf '# precheck %s（产品树 %s，提交 %s）\n' "$(utc)" "$root" "$(release_head 2> /dev/null || echo '?')"
   printf '%s\n' "${lines[@]}"

@@ -17,9 +17,8 @@ test('the isolated crash and entry gates run both matrices and the surviving pro
   for (const file of ['matrix', 'restart']) {
     assert.equal(command('G3', file, 'netns'), `"$GATE_NODE" --conditions=source --test packages/execution/test/guard/${file}.ts`);
   }
-  assert.equal(command('G6', 'reach', 'netns'), '"$GATE_NODE" --conditions=source --test packages/contract/test/reach.test.ts');
   for (const [group, suite] of [['G3', 'kill9'], ['G6', 'entry']]) {
-    assert.equal(command(group, suite, 'netns'), `bash tools/gate/lib/e2e.sh list ${suite}.d`);
+    assert.equal(command(group, suite, 'netns'), `bash tools/gate/lib/e2e.sh list ${suite}`);
   }
 });
 

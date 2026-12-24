@@ -160,9 +160,9 @@ ruling date (`owner <m>-<d>`, 裁定) fails, a version (`dev.<n>`, `rc.<n>`,
 `v<x>.<y>.<z>`) is reported as a warning, a URL is allowed; docs,
 conformance goldens, test data and fixtures are not judged. A comment line
 that must keep such a reference carries `provenance-ok: <reason>`; the
-marker without a reason fails. The local gate's `Q.comment-lint` item
-(`tools/gate/`, below) runs it against the change's base; by hand, against
-the branch's base:
+marker without a reason fails. The local gate's `Q.comment-lint-all` item
+(`tools/gate/`, below) judges the whole tree by the same rules
+(`-all-check HEAD`); by hand, against the branch's base:
 `go run ./tools/commentlint $(git merge-base origin/main HEAD) HEAD`.
 `go run ./tools/commentlint -all HEAD` counts the provenance already in
 the tree (a backlog, cleaned as the code around it is touched; exit 0).
@@ -277,12 +277,14 @@ command heavy. Each such command, not the whole session, occupies a slot.
     Release checks run on the host in the checkout, and `check_capability=`
     binds them to `.polyforge/capabilities.json` capabilities; a host lacking
     one gets the check in the plan's `deferred` instead of `commands`.
-  - `check=fragments-composed|full|…` runs every internal package
-    (`go test ./internal/...`) and the tests that pin the upgrade notes'
-    text once more on HEAD with its fragments assembled (`tools/fragments
-    composed`, the section above), so a test that reads a fragment's path,
-    or an order only the assembled file has, is red before the release.
-  The internal packages are also in the full tail's unit line (every
+  - `check=fragments-composed|full|…` runs the tests that read the
+    upgrade notes (`internal/contracttest`, `internal/docfrag`,
+    `TestDocsQuoteTheWindowSQL` and the pins in `./test`) once more on HEAD
+    with its fragments assembled (`tools/fragments composed`, the section
+    above), so a test that reads a fragment's path, or an order only the
+    assembled file has, is red before the release. A test elsewhere that
+    reads the notes is added to that line.
+  Every internal package is in the full tail's unit line (every
   package but `./test`); a hand check after a merge runs
   `GOWORK=off go test ./internal/...` on its own.
 - **Dependency audit.** The planner can append `sh tools/audit-deps` for Go
@@ -293,10 +295,11 @@ command heavy. Each such command, not the whole session, occupies a slot.
   host the maintainers control, never in GitHub CI: `tools/gate/gate.sh`,
   run in a clean checkout of the commit, runs the groups of
   `tools/gate/groups.tsv` — the quick checks (`Q`, comment-lint and
-  architecture lint and loc-report among them), Go units and fast checks
-  (`G0`), dependency audit (`AU`), CLI replays (`G1`), Go acceptance (`G2`),
+  architecture lint among them), Go units and fast checks
+  (`G0`), dependency audit (`AU`), Go acceptance (`G2`),
   the guard crash matrix, eleven real restarts and remaining kill -9 checks
-  (`G3`), native recovery and compatibility (`G5`), production entry (`G6`),
+  (`G3`), native recovery (`G5`), production entry (`G6`), compatibility with
+  the previous release (`G7`, only with `--release`),
   release verification, reachability and package units (`G8`), and scenario
   replay (`SC` for releases or changes to execution, the handbook or
   scenarios). A red scenario blocks release unless the owner explicitly
@@ -306,9 +309,7 @@ command heavy. Each such command, not the whole session, occupies a slot.
   result of it with the release signing key; `tools/gate/post.sh` puts
   that result on the pushed commit (a commit comment and the `pf-gate`
   status). `tools/gate/README.md` has the groups, the record and the
-  result. Every check the CI used to run is in `tools/gate/ci-coverage.tsv`
-  with the gate item that runs it now, or why it is gone
-  (`internal/contracttest/gate_ci_coverage_contract_test.go` keeps it so).
+  result.
 - **CI.** Two GitHub workflows, neither of which runs a test.
   `.github/workflows/pf-ci.yml`'s one job, `gate-verify`, runs on every
   push to `main`, waits for the commit's signed gate result and is red

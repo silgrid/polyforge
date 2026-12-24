@@ -18,10 +18,11 @@ function sandbox(t) {
   return { git, run };
 }
 
-test('every gate runs the native host matrix and compat', () => {
+test('every gate runs the native host matrix, a release gate compat too', () => {
   assert.match(groupsTsv, /^group\tG5\tnever\talways$/m);
   assert.match(groupsTsv, /^item\tG5\thost-native\tcmd\tnetns\tbash tools\/gate\/host-native$/m);
-  assert.match(groupsTsv, /^item\tG5\tcompat\tcmd\tnetns\t"\$GATE_NODE" tools\/gate\/lib\/compat\.mjs$/m);
+  assert.match(groupsTsv, /^group\tG7\tnever\trelease$/m);
+  assert.match(groupsTsv, /^item\tG7\tcompat\tcmd\tnetns\t"\$GATE_NODE" tools\/gate\/lib\/compat\.mjs$/m);
 });
 
 test('compat is N/A and passes until a prior native release is reachable, then blocks', (t) => {
