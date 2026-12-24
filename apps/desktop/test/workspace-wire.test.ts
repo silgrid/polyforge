@@ -58,7 +58,7 @@ test('candidates and bindings read their success and refusal shapes', () => {
   assert.deepEqual(bindingResult(409, { error: 'config changed', code: 'CORE-409', source: 'pf' }),
     { kind: 'conflict', error: 'config changed', code: 'CORE-409', source: 'pf' });
   assert.deepEqual(bindingResult(409, { error: '另一个工作空间操作正在进行。' }), { kind: 'conflict', error: '另一个工作空间操作正在进行。' });
-  // A project the Cell maps elsewhere names where, for 「从 A 解绑后绑到这里」.
+  // A project the Cell maps elsewhere names where, for the move to another workspace.
   const conflicts = [{ profile: 'default', project: 'polyforge', path: '/workspace/polyforge', name: 'polyforge' },
     { profile: 'default', project: 'docs', path: '/workspace/legacy', name: null }];
   assert.deepEqual(bindingResult(409, { error: '项目 polyforge 已绑定到工作空间 polyforge（AIHub default）。', conflicts }),
@@ -94,7 +94,7 @@ test('the transport maps workspace refusals to results', async () => {
   assert.deepEqual(refused, { ok: true, value: { kind: 'invalid', error: '项目不存在', projects: [{ name: 'nope', ok: false }] } });
   assert.deepEqual(requests.at(-1), { method: 'PUT', url: 'https://station.test/api/workspaces/binding',
     body: { path: '/workspace/polyforge', profile: 'default', projects: ['nope'], expectHash: 'h' } });
-  // 「从 A 解绑后绑到这里」 sends the directories to release.
+  // A move to another workspace sends the directories to release.
   replies.push([200, { workspace: index.workspaces[0], init: null, configHash: 'c'.repeat(64) }]);
   assert.equal((await workstation.call('bindWorkspace', { key, path: '/workspace/polyforge', profile: 'default', projects: ['docs'], expectHash: 'h',
     release: ['/workspace/legacy'] })).ok, true);

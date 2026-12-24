@@ -1,12 +1,13 @@
-// 添加工作空间, the sidebar's 「+」 dialog (设置 › 工作空间 opens it too): a directory tree of the host's real folders,
-// with row actions to rename, create a child, delete an empty folder or register it as a workspace. Closing on ×, Esc
-// or 取消 lets a register it started finish with a toast.
+// 添加工作空间: the host's real folders, each to register as a workspace. The sidebar's 「+」 opens them as a dialog, a tree
+// whose rows also rename, create a child or delete an empty folder; 设置 shows them as a page. Leaving either lets a
+// register it started finish with a toast.
 import { Fragment, useEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import type { CellRef, InitResult, Workspace, WorkspaceBrowse, WorkspaceDirectoryVerdict, Transport } from '@polyforge/contract';
 import { CommandOutcomeUnknown, errorText, validBrowseWorkspacePath } from '@polyforge/contract';
 import { aihubName, call } from '@polyforge/ui/kit/browser';
-import { Button, Dialog, ErrorDetail, toast, useClosed } from '@polyforge/ui/kit/components';
+import { Button, Dialog, ErrorDetail, GroupField, ReadState, ScrollList, SettingBlock, SettingsCard, toast, useClosed } from '@polyforge/ui/kit/components';
+import { AddRow } from '../kit/settings/unfold.tsx';
 import {
   WORKSPACE_ADD_COPY, breadcrumbs, canCreateInside, canFixFolder, canModifyFolder, editSubmitLabel, editTitle, fixLabel,
   folderBaseName, folderDeleteFailed, folderDeleteStarted, folderDeleteSucceeded, folderEditFailed, folderEditStarted,
@@ -44,17 +45,17 @@ export function InitResults({ results, cells, onRetry }: {
   </ul>;
 }
 
-/** Where a project is mapped already, in the owner's words. */
-export const takenText = (place: { path: string; name: string | null }) => `已绑定到工作空间 ${place.name ?? place.path}`;
-
 type DirectoryRow =
   | { kind: 'current'; key: 'current'; name: string; path: string; verdict: WorkspaceDirectoryVerdict; tag?: string }
   | { kind: 'parent'; key: 'parent'; name: string; parent: string | null }
   | { kind: 'entry'; key: string; name: string; path: string; verdict: WorkspaceDirectoryVerdict; tag?: string; enterable: boolean; link?: true };
 
-export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, onUnknown, onClose }: Connected & {
-  initialPath?: string; onAdded: (workspace: Workspace, closed: boolean) => void; onUnknown: () => void; onClose: () => void;
-}) {
+type FoldersInput = Connected & {
+  initialPath?: string; onAdded: (workspace: Workspace, closed: boolean) => void; onUnknown: () => void;
+};
+
+/** The folder shown, its rows and what can be done to them. */
+function useFolders({ transport, connectionKey, initialPath, onAdded, onUnknown }: FoldersInput) {
   const [initial] = useState(() => initialBrowseRequest(initialPath));
   const [browse, setBrowse] = useState<WorkspaceBrowse>(); const [pathInput, setPathInput] = useState(initial.path ?? '');
   const [hidden, setHidden] = useState(initial.hidden); const [browsing, setBrowsing] = useState(false);
@@ -83,7 +84,7 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
     alive.current = true;
     void browseDirectory(initial.path, initial.hidden, initial.path !== undefined ? { hidden: false } : undefined);
     return () => { alive.current = false; request.current++; };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the dialog opens once on its initial directory
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- it opens once on its initial directory
 
   const rows: DirectoryRow[] = browse ? [
     { kind: 'current', key: 'current', name: WORKSPACE_ADD_COPY.current, path: browse.path, verdict: browse, tag: verdictTag(browse) },
@@ -201,6 +202,55 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
     } finally { setBusy(false); setFixing(undefined); }
   }
 
+  return { browse, pathInput, hidden, browsing, busy, fixing, error, edit, remove, added, activeKey, menu, rows, actionsDisabled, pathEdit, listRef, itemRefs,
+    setPathInput, setError, setEdit, setMenu, browseDirectory, openRow, onListKeyDown, goPath, changeHidden, closeActions, startRename, startCreate,
+    startRemove, submitEdit, confirmRemove, fix };
+}
+
+function Crumbs({ path, disabled, onPick }: { path: string; disabled: boolean; onPick: (path: string) => void }) {
+  return <nav className="workspace-add-crumbs" aria-label={WORKSPACE_ADD_COPY.crumbsLabel}>
+    {breadcrumbs(path).map((crumb, index, all) => <Fragment key={crumb.path}>
+      {index > 0 && <span className="workspace-add-crumb-sep" aria-hidden="true">›</span>}
+      <button type="button" className={`workspace-add-crumb${index === all.length - 1 ? ' is-current' : ''}`} aria-current={index === all.length - 1 ? 'location' : undefined}
+        disabled={disabled} onClick={() => onPick(crumb.path)}>{crumb.name}</button>
+    </Fragment>)}</nav>;
+}
+
+/** 设置's 添加工作空间: the folder shown and the ones in it, each added with one click. */
+export function WorkspaceAddPage(input: FoldersInput) {
+  const { browse, rows, browsing, busy, fixing, error, browseDirectory, openRow, fix } = useFolders(input);
+  const action = (row: Exclude<DirectoryRow, { kind: 'parent' }>, label: string) => row.verdict.state === 'ok'
+    ? <Button size="small" kind={row.kind === 'current' ? 'primary' : 'secondary'} disabled={busy || browsing} aria-busy={fixing === row.path || undefined}
+      aria-label={row.kind === 'entry' ? `添加 ${row.name}` : undefined} onClick={() => void fix(row)}>{fixing === row.path ? '正在添加…' : label}</Button>
+    : <span className="pf-set-value" title={verdictNote(row.verdict).replace(/^. /, '')}>{row.verdict.state === 'registered' ? '已添加' : row.tag ?? '里面已有工作空间'}</span>;
+  return <SettingsCard>
+    {error && <SettingBlock><ReadState error={error} onRetry={browse ? undefined : () => void browseDirectory(undefined, false)} /></SettingBlock>}
+    {!browse ? !error && <SettingBlock><ReadState loading what="目录" /></SettingBlock> : <>
+      <div className="pf-set-row pf-workspace-folder">
+        <Crumbs path={browse.path} disabled={busy || browsing} onPick={path => void browseDirectory(path, false)} />
+        {rows[0].kind === 'current' && action(rows[0], '用这个文件夹')}
+      </div>
+      <ScrollList tall><ul className="pf-set-list" aria-label={WORKSPACE_ADD_COPY.listLabel} aria-busy={browsing || undefined}>
+        {rows.map(row => row.kind === 'entry' && <li key={row.key} className="pf-set-row">
+          <button type="button" className="pf-set-fold" disabled={!row.enterable || busy || browsing} onClick={() => openRow(row)}>{row.name}</button>
+          {action(row, '添加')}
+        </li>)}
+      </ul>{!browse.entries.length && <div className="pf-set-row pf-set-value">没有子文件夹</div>}</ScrollList>
+      {browse.truncated && <SettingBlock><p className="pf-settings-muted">{WORKSPACE_ADD_COPY.truncated}</p></SettingBlock>}
+      {canCreateInside(browse) && <AddRow key={browse.path} label="新建文件夹" disabled={busy || browsing} values={{ name: '' }} onSave={async ({ name }) => {
+        await call(input.transport, 'createWorkspaceFolder', { key: input.connectionKey, parent: browse.path, name });
+        await browseDirectory(browse.path, false);
+      }}>
+        <GroupField name="name" label="文件夹名" layout="bare" maxLength={255} placeholder="文件夹名" validate={name => folderNameProblem(name, false)} />
+      </AddRow>}
+    </>}
+  </SettingsCard>;
+}
+
+export function WorkspaceAdd({ onClose, ...input }: FoldersInput & { onClose: () => void }) {
+  const { browse, pathInput, hidden, browsing, busy, fixing, error, edit, remove, added, activeKey, menu, rows, actionsDisabled, pathEdit, listRef, itemRefs,
+    setPathInput, setError, setEdit, setMenu, browseDirectory, openRow, onListKeyDown, goPath, changeHidden, closeActions, startRename, startCreate,
+    startRemove, submitEdit, confirmRemove, fix } = useFolders(input);
   return <Dialog title={WORKSPACE_ADD_COPY.title} onClose={onClose} className="workspace-add" size="large" closeLabel={WORKSPACE_ADD_COPY.close}
     footer={<>
       {error && <p className="workspace-add-error desktop-form-error" role="alert">{error}</p>}
@@ -214,12 +264,7 @@ export function WorkspaceAdd({ transport, connectionKey, initialPath, onAdded, o
           autoCapitalize="off" disabled={busy} onChange={event => { pathEdit.current++; setPathInput(event.target.value); setError(''); }} />
         <Button size="small" type="submit" disabled={busy}>{WORKSPACE_ADD_COPY.go}</Button>
       </form>
-      {browse && <nav className="workspace-add-crumbs" aria-label={WORKSPACE_ADD_COPY.crumbsLabel}>
-        {breadcrumbs(browse.path).map((crumb, index, all) => <Fragment key={crumb.path}>
-          {index > 0 && <span className="workspace-add-crumb-sep" aria-hidden="true">›</span>}
-          <button type="button" className={`workspace-add-crumb${index === all.length - 1 ? ' is-current' : ''}`} aria-current={index === all.length - 1 ? 'location' : undefined}
-            disabled={busy || browsing} onClick={() => void browseDirectory(crumb.path, hidden)}>{crumb.name}</button>
-        </Fragment>)}</nav>}
+      {browse && <Crumbs path={browse.path} disabled={busy || browsing} onPick={path => void browseDirectory(path, hidden)} />}
       {edit && <form className="workspace-add-create" onSubmit={event => { event.preventDefault(); void submitEdit(); }}
         onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); closeActions(); } }}>
         <input aria-label={editTitle(edit.mode)} placeholder={editTitle(edit.mode)} value={edit.name} maxLength={255}

@@ -460,6 +460,9 @@ test('whole-read states: a refused key, an old AIHub, a failed read with 复制�
   await expect(settingsPage(page)).toHaveAttribute('data-settings-page', 'cells');
   await expect(settingsTabs(page).filter({ hasText: '连接' })).toHaveAttribute('aria-selected', 'true');
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
+  // The first Escape closes the key's form, the second 设置.
+  await page.keyboard.press('Escape');
+  await expect(settings(page).locator('[data-settings-target="key"] input')).toHaveCount(0);
   await page.keyboard.press('Escape');
   state.issue = { reason: 'unsupported', error: 'old' };
   await dash(page).getByRole('button', { name: '刷新' }).click();

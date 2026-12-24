@@ -311,7 +311,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
               <span className="pf-settings-nav-go"><Icon name="chevron" /></span>
             </button>;
           })}
-        </NavGroup>) : menu && <nav.DesktopMenu menu={menu} page={page} target={target} pick={pick} onAddWorkspace={props.onAddWorkspace} />}
+        </NavGroup>) : menu && <nav.DesktopMenu menu={menu} page={page} target={target} pick={pick} />}
       </nav>
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
         <PageNotices notices={[

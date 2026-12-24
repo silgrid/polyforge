@@ -1,22 +1,18 @@
-// carries: packages/ui/src/workspace/aihub-intro.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/hub/SettingsProjects.tsx, apps/desktop/test/fixture.mjs
+// carries: packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/hub/SettingsProjects.tsx, apps/desktop/test/fixture.mjs
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { aihubRows, goToSettings, pickSettings, settingsPage, settingsTab } from './settings-nav.ts';
+import { aihubRows, goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
-// The built-in AIHub's first use: a host whose hub runs with its identity and has no project binds a workspace to it
-// through 「新建项目〈目录名〉并绑定」 (no project is made by itself). A host whose default Cell is pf's placeholder has
-// nothing to bind.
+// The built-in AIHub's first use: a host whose hub runs with its identity and has no project makes one on its 项目 tab and
+// puts it in a workspace (no project is made by itself). A host whose default Cell is pf's placeholder has nothing to
+// put in one.
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 /** AIHub's 连接 (its 详情 tab) and 项目, and 工作空间: the page names of 设置 (settings-nav.ts). */
 const tab = (name: 'AIHub' | '项目' | '工作空间') => name === 'AIHub' ? '连接' : name;
-const intro = (page: Page) => settings(page).getByRole('region', { name: '内置 AIHub 已就绪', exact: true });
 const workspaceDetail = (page: Page) => settingsPage(page);
-const builtinBinding = (page: Page) => workspaceDetail(page).getByRole('region', { name: '内置 AIHub', exact: true });
-/** The workspace's 项目绑定 tab (dev.31 SETLAYOUT): where its projects are bound. */
+/** The workspace's 项目 tab. */
 const showBindings = (page: Page) => workspaceDetail(page).getByRole('tab', { name: '项目', exact: true }).click();
-/** The built-in AIHub picked on AIHub's 项目 tab: its projects (dev.31: a tab of the AIHub page). */
-const builtinProjects = (page: Page) => settings(page).getByRole('region', { name: '内置 AIHub', exact: true });
 type Trace = { method: string; pathname: string; action?: string }[];
 
 const running = { state: 'running' };
@@ -67,69 +63,33 @@ async function shoot(page: Page, testInfo: TestInfo, name: string) {
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test('「新建项目〈目录名〉并绑定」 creates the project in the built-in AIHub, binds it and reads the workspace again', async ({ page }, testInfo) => {
-  await open(page, firstUse({ list: [{ path: '/fixture/My Notes', name: 'My Notes', bindings: [] }] }), '工作空间');
-  await showBindings(page);
-  const binding = builtinBinding(page);
-  await expect(binding.getByText('暂无可见项目')).toBeVisible();
-  await shoot(page, testInfo, 'one-click');
-  await binding.getByRole('button', { name: '新建项目 my-notes 并绑定', exact: true }).click();
-  await expect(binding.getByRole('checkbox', { name: 'my-notes' })).toBeChecked();
-  await expect(binding.getByRole('status')).toHaveText('已新建项目 my-notes 并绑定到 My Notes。');
-  // The suggestion is gone (the project exists now), the prompt too (a workspace is bound).
-  await expect(binding.getByRole('button', { name: /^新建项目 my-notes/ })).toHaveCount(0);
-  await expect(intro(page)).toHaveCount(0);
-  expect(await writes(page)).toEqual(['POST /api/settings/projects create', 'PUT /api/workspaces/binding']);
+test('a project made in the built-in AIHub goes into a workspace from its own page; a refused choice says why and can be made again', async ({ page }, testInfo) => {
+  await open(page, firstUse({ extra: { bindRefusals: [{ error: 'config: refused by fixture', code: 'CORE-400' }] } }), '项目');
+  const hub = settingsPage(page);
+  await expect(hub.getByText('还没有项目', { exact: true })).toBeVisible();
+  await hub.getByRole('button', { name: '新建项目', exact: true }).click();
+  const form = hub.getByRole('group', { name: '在 内置 AIHub 新建项目', exact: true });
+  await form.getByRole('textbox', { name: '项目名', exact: true }).fill('my-notes');
+  await form.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(hub.getByRole('heading', { name: 'my-notes', level: 2 })).toBeVisible();
+  await settingsTab(page, '概况').click();
+  const place = hub.getByRole('combobox', { name: 'my-notes 的工作空间', exact: true });
+  await place.selectOption({ label: 'work' });
+  const refused = hub.getByText('config: refused by fixture', { exact: true });
+  await expect(refused).toBeVisible();
+  await expect(place).toHaveValue('');
+  await place.selectOption({ label: 'work' });
+  await expect(refused).toHaveCount(0);
+  await expect(place).toHaveValue('/fixture/work');
+  expect(await writes(page)).toEqual(['POST /api/settings/projects create', 'PUT /api/workspaces/binding', 'PUT /api/workspaces/binding']);
   await shoot(page, testInfo, 'bound');
-  // The built-in AIHub's menu lists it; opening it shows me as its maintainer.
-  await pickSettings(page, 'AIHub', '内置 AIHub');
-  await pickSettings(page, 'AIHub', 'my-notes');
-  await settingsTab(page, '成员').click();
-  await expect(settingsPage(page).getByRole('list', { name: '成员列表', exact: true }).locator('option:checked')).toHaveText('维护者');
+  await goToSettings(page, '工作空间');
+  await showBindings(page);
+  await expect(workspaceDetail(page).getByRole('list', { name: '项目列表' }).getByRole('listitem', { name: 'my-notes' })).toContainText('内置 AIHub');
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
 });
 
-test('a folder name that is no project name: 「新建项目并绑定」 asks for one, and checks it as the host does', async ({ page }) => {
-  await open(page, firstUse({ list: [{ path: '/fixture/笔记', name: '笔记', bindings: [] }] }), '工作空间');
-  await showBindings(page);
-  const binding = builtinBinding(page);
-  await expect(binding.getByRole('button', { name: /^新建项目 .* 并绑定$/ })).toHaveCount(0);
-  await binding.getByRole('button', { name: '新建项目并绑定', exact: true }).click();
-  const form = binding.getByRole('group', { name: '在内置 AIHub 新建项目并绑定到 笔记', exact: true });
-  const name = form.getByRole('textbox', { name: '项目名', exact: true });
-  await expect(name).toBeFocused();
-  await name.fill('Bad Name');
-  await page.keyboard.press('Enter');
-  await expect(form.getByText('只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。')).toBeVisible();
-  await name.fill('notes');
-  await page.keyboard.press('Enter');
-  await expect(binding.getByRole('checkbox', { name: 'notes' })).toBeChecked();
-  expect(await writes(page)).toEqual(['POST /api/settings/projects create', 'PUT /api/workspaces/binding']);
-});
-
-test('the one-click step says which half failed: a refused create binds nothing; a refused bind keeps the new project to tick', async ({ page }, testInfo) => {
-  await open(page, firstUse(), '工作空间');
-  await showBindings(page);
-  const binding = builtinBinding(page);
-  // The create is refused (the name is taken in AIHub): nothing is bound, the host's words under 「详情」.
-  await page.request.post('/__fixture/projects', { data: { fail: { status: 409, error: '项目名已被占用，请换一个名称。', code: 'CORE-409',
-    detail: 'CORE-409: project work already exists' } } });
-  await binding.getByRole('button', { name: '新建项目 work 并绑定', exact: true }).click();
-  await expect(binding.getByRole('alert')).toContainText('未能新建项目 work：项目名已被占用，请换一个名称。');
-  expect(await writes(page)).toEqual(['POST /api/settings/projects create']);
-
-  // The create succeeds but pf refuses the binding: the project is listed (unticked) and the line says so.
-  await open(page, firstUse({ extra: { bindRefusals: [{ error: 'config: refused by fixture', code: 'CORE-400' }] } }), '工作空间');
-  await showBindings(page);
-  await builtinBinding(page).getByRole('button', { name: '新建项目 work 并绑定', exact: true }).click();
-  await expect(builtinBinding(page).getByRole('alert')).toContainText('项目 work 已建，绑定失败：config: refused by fixture。勾选它即可重试。');
-  await expect(builtinBinding(page).getByRole('checkbox', { name: 'work' })).not.toBeChecked();
-  await shoot(page, testInfo, 'bind-refused');
-  await builtinBinding(page).getByRole('checkbox', { name: 'work' }).check();
-  await expect(builtinBinding(page).getByRole('checkbox', { name: 'work' })).toBeChecked();
-  await expect(builtinBinding(page).getByRole('alert')).toHaveCount(0);
-});
-
-test('a remote host stays off by default: no built-in row, the placeholder default is not offered, no one-click create', async ({ page }) => {
+test('a remote host stays off by default: no built-in row, the placeholder default is not offered', async ({ page }) => {
   await open(page, {
     settings: { cells: [{ ...builtinSettingsCell, state: 'degraded', identity: 'placeholder' },
       { id: 'public', name: 'public', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, workspaces: [] }],
@@ -140,12 +100,7 @@ test('a remote host stays off by default: no built-in row, the placeholder defau
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }] },
   });
   await expect(aihubRows(page)).toHaveText([/^public/]);
-  await expect(intro(page)).toHaveCount(0);
   await goToSettings(page, tab('工作空间'));
   await showBindings(page);
-  const sections = workspaceDetail(page).locator('.pf-settings-binding');
-  await expect(sections).toHaveCount(1);
-  await expect(sections.first()).toHaveAccessibleName('AIHub public');
-  await expect(workspaceDetail(page).getByRole('button', { name: /新建项目/ })).toHaveCount(0);
-  await expect(intro(page)).toHaveCount(0);
+  await expect(workspaceDetail(page).getByRole('combobox', { name: '放一个项目进来' }).locator('option')).toHaveText(['放一个项目进来', 'web（public）']);
 });

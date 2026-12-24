@@ -33,6 +33,7 @@ export type DesktopMenuData = {
   unregistered: number;
   projectsRead: boolean;
   canAddHub: boolean;
+  canAddWorkspace: boolean;
   /** The groups in order; AIHub's items are `hubs`. */
   groups: readonly { id: string; label: string; items: readonly Item[] }[];
 };
@@ -65,6 +66,7 @@ export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavG
   return { hubs, workspaces: spaces.map(({ path, name, disabled }) => ({ path, name, disabled: Boolean(disabled) })),
     unregistered: props.workspaces?.unregistered.length ?? 0, projectsRead: Boolean(projects.list.data),
     canAddHub: Boolean(props.onAddCell && props.canAddCells && props.workstation?.connected) && !props.polyforgeSettingsRead?.loading && !props.polyforgeSettingsRead?.error,
+    canAddWorkspace: Boolean(props.renderWorkspaceAdd),
     groups: [
       { id: 'interface', label: '界面', items: pages('interface') },
       { id: 'host', label: '主机', items: [thisHost, ...managed ? [{ page: 'workstation' as const, target: { host: managed.id }, label: managed.name }] : [], ...hostPages] },
@@ -85,6 +87,7 @@ export function desktopPlace(page: SettingsPage, target: SettingsTarget, menu: D
     case 'models': return { page, target: { ...target, harness: target.harness ?? harnesses[0] } };
     case 'users': return desktopPlace('cells', { ...target, cell: target.cell ?? hubs.find(hub => hub.admin)?.cell, section: 'users' }, menu);
     case 'workspaces': {
+      if (target.section === 'add') return { page, target };
       const listed = workspaces.some(item => item.path === target.workspace) || (target.workspace === unregistered && menu.unregistered > 0);
       const first = (workspaces.find(item => !item.disabled) ?? workspaces[0])?.path ?? (menu.unregistered ? unregistered : undefined);
       return { page, target: listed || !first ? target : { ...target, workspace: first } };
@@ -109,17 +112,16 @@ function rowOf(page: SettingsPage, target: SettingsTarget = {}, items: readonly 
   if (page === 'cells') return target.section === 'add' ? 'cells/+' : `cells/${target.cell ?? ''}`;
   if (page === 'projects') return `projects/${target.cell}/${target.project}`;
   if (page === 'models') return `models/${target.harness}`;
-  if (page === 'workspaces') return `workspaces/${target.workspace ?? ''}`;
+  if (page === 'workspaces') return target.section === 'add' ? 'workspaces/+' : `workspaces/${target.workspace ?? ''}`;
   return page === 'workstation' && items.some(item => item.target?.host === target.host && target.host) ? `workstation/${target.host}` : page;
 }
 const groupOf = (menu: DesktopMenuData, page: SettingsPage) => page === 'cells' || page === 'projects' ? 'aihub'
   : menu.groups.find(group => group.id === page || group.items.some(item => item.page === page))?.id ?? '';
 
-export function DesktopMenu({ menu, page, target, pick, onAddWorkspace }: {
+export function DesktopMenu({ menu, page, target, pick }: {
   menu: DesktopMenuData; page: SettingsPage; target: SettingsTarget;
   /** Shows a place without taking the focus off its row. */
   pick: (page: SettingsPage, target?: SettingsTarget) => void;
-  onAddWorkspace?: () => void;
 }) {
   const baseId = useId();
   const items = menu.groups.flatMap(group => group.items);
@@ -153,7 +155,7 @@ export function DesktopMenu({ menu, page, target, pick, onAddWorkspace }: {
   };
   const inHub = (cell: string) => target.section !== 'add' && target.cell === cell && (page === 'cells' || page === 'projects');
   const shown = items.find(item => rowOf(item.page, item.target, items) === current)?.label ?? (page === 'projects' ? target.project
-    : target.section === 'add' ? '添加 AIHub' : menu.groups.find(group => group.id === groupOf(menu, page))?.label);
+    : target.section === 'add' ? page === 'cells' ? '添加 AIHub' : '添加工作空间' : menu.groups.find(group => group.id === groupOf(menu, page))?.label);
   return <>
     <button type="button" className="pf-menu-toggle" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
       <span>{shown}</span><Icon name="chevron" /></button>
@@ -171,7 +173,7 @@ export function DesktopMenu({ menu, page, target, pick, onAddWorkspace }: {
               : <button type="button" className="pf-menu-row" aria-expanded={expanded} aria-describedby={dot ? `${baseId}-dot` : undefined}
                 onClick={() => setOpen({ at: current, group: expanded ? '' : id })}><Icon name={groupIcons[id]} /><span>{label}</span>{dot && <Dot />}</button>}
             {id === 'aihub' && add('添加 AIHub', () => pick('cells', { ...target.cell && { cell: target.cell }, section: 'add' }), 'cells/+', !menu.canAddHub)}
-            {id === 'workspaces' && onAddWorkspace && add('添加工作空间', onAddWorkspace)}
+            {id === 'workspaces' && menu.canAddWorkspace && add('添加工作空间', () => pick('workspaces', { section: 'add' }), 'workspaces/+')}
           </div>
           {expanded && (id === 'aihub' ? menu.hubs.map((hub, index) => [row(rows[index], 1, hub.dot), inHub(hub.cell) && projectsOf(hub)])
             : rows.map(item => row(item, 1)))}

@@ -30,7 +30,7 @@ export type SettingsFocus = 'key' | 'pair' | 'name' | 'enabled';
  * Mac app's hosts (on 此主机: the shown one, or another whose own page then shows there), `cell` an AIHub (连接, 项目), `project` one of its projects (项目, with `cell`), `workspace` a
  * workspace (工作空间), `harness` a Harness (Harness, its 子代理 tab too). `focus` puts the caret in that field of the selection;
  * `section` shows the tab holding the section of that id (ui.tsx PageTab) and scrolls to it; 'add' on 连接 is the form
- * adding an AIHub.
+ * adding an AIHub, on 工作空间 the folders to add one from (`workspace` the folder it starts at).
  */
 export type SettingsTarget = {
   host?: string;
@@ -224,11 +224,10 @@ export type SettingsViewProps = {
   /** Registered workspaces and their Cell projects (GET /api/workspaces); App owns the reads and writes. */
   workspaces?: WorkspaceIndex;
   workspacesRead?: { loading: boolean; error?: string };
-  onChooseWorkspacePath?: (path: string) => void;
   onDeregisterWorkspace?: (path: string) => Promise<WorkspaceDeregistered>;
   onRefreshWorkspaces?: () => void;
-  /** Opens 添加工作空间 over 设置 (the sidebar's 「+」 dialog); the page then shows the workspace added. */
-  onAddWorkspace?: () => void;
+  /** 添加工作空间's folders (ui/workspace's), starting at `path`; injected by the shell, which owns the transport. */
+  renderWorkspaceAdd?: (props: { path?: string; onAdded: (path: string) => void }) => ReactNode;
   onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
   onBindWorkspace?: (input: WorkspaceBinding) => Promise<BindingResult>;
   onInitWorkspace?: (path: string, profile: string | null) => Promise<InitResult>;
@@ -240,10 +239,10 @@ export type SettingsViewProps = {
   onSetHostCapacity?: SettingsAction<{ key: SettingsCapacityKey; value: number | null; expected: number | null }>;
   /** Writes the host default chain (`id` 'default') against the list read (`expected`, null for no row); an empty list removes the row. */
   onSaveTier?: SettingsAction<{ id: string; candidates: readonly string[]; expected: readonly string[] | null }>;
-  /** 「手册」 of a project's ticket butlers (ui/execution's dialog), injected by the shell. */
-  renderHandbook?: (props: { cell: string; project: string; onClose: () => void }) => ReactNode;
-  /** The workflow graph the project's 工作流 tab draws; the shell injects it so ui-hub does not import ui-workflow. */
-  renderLaneGraph?: (props: { steps: LaneStep[]; selected?: number; onSelect?: (index: number) => void }) => ReactNode;
+  /** 「手册」 of a project's ticket butlers (ui/execution's), opened under its row; injected by the shell. */
+  renderHandbook?: (props: { cell: string; project: string }) => ReactNode;
+  /** The workflow's steps the project's 工作流 tab lists, `marked` the ones it sets; the shell injects it so ui-hub does not import ui-workflow. */
+  renderLaneGraph?: (props: { steps: LaneStep[]; marked: boolean[]; selected?: number; onSelect: (index: number) => void }) => ReactNode;
   /** Whether a step uses a session (and so a model chain); injected by the shell for the same reason. */
   stepUsesSession?: (step: LaneStep) => boolean;
 };

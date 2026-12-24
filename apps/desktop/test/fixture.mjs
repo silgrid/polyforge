@@ -264,6 +264,9 @@ function createProjectsHub(options = {}, aihub, created) {
    * The users are this hub's, shared by every Cell; a key is counted on its user and its plaintext answered once.
    */
   let keySerial = 0;
+  const issued = [];
+  const machines = { machines: [{ id: 'station-a', stale: false }, { id: 'station-b', stale: true }], primary_machine_id: 'station-a',
+    current: { id: 'station-a', hostname: 'fixture' } };
   function usersRoute(request, response, method, pathname, searchParams, input) {
     const userRow = row => ({ id: row.id, displayName: row.name, ...(row.email ? { email: row.email } : {}), kind: row.type,
       role: row.admin ? 'admin' : 'writer', keys: row.keys ?? 0 });
@@ -277,18 +280,30 @@ function createProjectsHub(options = {}, aihub, created) {
     const notAdmin = { error: '只有 AIHub 管理员能管理用户。', code: 'AUTH-403', detail: 'AUTH-403: admin role required' };
     if (pathname === '/api/settings/users/list' && method === 'GET') {
       if (!cell) return send(response, { error: '请指定有效的 AIHub。' }, 400);
+      if (searchParams.get('view') === 'machines') return send(response, machines);
       if (!admin) return send(response, notAdmin, 403);
+      if (searchParams.get('view') === 'keys') return send(response, { keys: issued });
       return send(response, { users: users.map(userRow), total: users.length });
     }
     if (pathname !== '/api/settings/users' || method !== 'POST') return send(response, { error: 'Unsupported fixture users endpoint' }, 404);
     const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
     if (request.headers.origin !== own) return refuse(response, 403, '请求须来自本主机页面。');
     if (!cell) return refuse(response, 400, '请指定有效的 AIHub。');
+    if (input.action === 'primary') {
+      machines.primary_machine_id = input.machine;
+      return send(response, { ok: true });
+    }
     if (!admin) return refuse(response, 403, notAdmin.error, notAdmin);
     if (failure) {
       const { status, ...body } = failure;
       failure = undefined;
       return refuse(response, status, body.error, body);
+    }
+    if (input.action === 'revoke') {
+      const key = issued.find(row => row.id === input.id);
+      key.revoked_at = '2026-01-01T00:00:00Z';
+      user(key.user_id).keys -= 1;
+      return send(response, { ok: true });
     }
     if (input.action === 'create') {
       const name = typeof input.displayName === 'string' ? input.displayName.trim() : '';
@@ -303,6 +318,7 @@ function createProjectsHub(options = {}, aihub, created) {
       if (!row) return refuse(response, 404, '用户不存在，请刷新后重试。', { code: 'CORE-404' });
       row.keys = (row.keys ?? 0) + 1;
       keySerial += 1;
+      issued.push({ id: `key_${keySerial}`, user_id: row.id, project_id: null, revoked_at: null });
       return send(response, { ok: true, key: { id: `key_${keySerial}`, name: '', plain: `pf_fixture_secret_${keySerial}` } });
     }
     return refuse(response, 400, '不支持的用户操作。');

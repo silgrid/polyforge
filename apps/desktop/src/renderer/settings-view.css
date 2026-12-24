@@ -36,7 +36,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   border-radius: 5px;
   background: var(--surface);
 }
-.pf-settings :where(select) { min-height: calc(28px * var(--pf-ui-scale, 1)); }
+.pf-settings :where(select) { line-height: normal; min-height: calc(28px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-settings-content select { background-color: var(--sub); box-shadow: 0 0 2px rgb(0 0 0 / .12); }
 .pf-settings :where(button, input, select):disabled { cursor: not-allowed; opacity: .62; }
 .pf-settings .pf-inline-field { padding-block: 6px; }
@@ -698,12 +698,12 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-menu-head { display: flex; }
 .pf-settings-categories .pf-menu-row { min-width: 0; min-height: 32px; padding: 4px 10px; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-menu-row > span:not(.pf-menu-dot) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pf-menu-head > .pf-menu-row { flex: 1; gap: 8px; font-weight: var(--pf-ui-bold, 650); }
+.pf-menu-head > .pf-menu-row { flex: 1; gap: 8px; font-weight: var(--pf-ui-bold, 700); }
 .pf-menu-head > .pf-menu-row > .pf-settings-icon { flex: none; width: 15px; height: 15px; color: var(--muted); }
 .pf-settings-categories .pf-menu-row[data-level] { min-height: 30px; margin-inline-start: 26px; }
 .pf-settings-categories .pf-menu-row[data-level='2'] { margin-inline-start: 40px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-categories .pf-menu-row[data-level]:not([aria-current]) { color: var(--muted); }
-.pf-settings .pf-menu [aria-current] { background: color-mix(in srgb, var(--blue) 14%, var(--sub)); font-weight: var(--pf-ui-bold, 650); }
+.pf-settings .pf-menu [aria-current] { background: color-mix(in srgb, var(--blue) 14%, var(--sub)); font-weight: var(--pf-ui-bold, 700); }
 .pf-menu-row[data-dim] { opacity: .55; }
 .pf-menu-dot { flex: none; width: 6px; height: 6px; margin-inline-start: auto; border-radius: 50%; background: var(--red); }
 .pf-settings-categories .pf-menu-add { flex: none; justify-content: center; width: 30px; padding: 0; border-radius: 6px; color: var(--muted); }

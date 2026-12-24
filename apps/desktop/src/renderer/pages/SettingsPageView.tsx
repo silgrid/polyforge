@@ -1,7 +1,8 @@
 import { ConfigProvider } from './ConfigSections.tsx';
 import { clientApp } from '../client-workstations.ts';
 import { call } from '@polyforge/ui/kit/browser';
-import { LaneGraph, stepUsesSession } from '@polyforge/ui';
+import { StepStrip, stepUsesSession } from '@polyforge/ui';
+import { WorkspaceAddPage } from '@polyforge/ui/workspace';
 import { ButlerHandbook } from '@polyforge/ui/execution';
 import { SettingsView } from '../SettingsView.tsx';
 import { mergePreferences } from '@polyforge/ui/kit/state';
@@ -12,11 +13,11 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
     clientStore, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, connection,
     loadWorkspaces, workspaceState, workspaceIndex, all, station, localStation, settingsScope,
     workstationSettings, sessionDefaults, managedConnections, usersAccess, connections,
-    canCreate, openWorkspaceAdd, setTheme, signOut, refresh, newSession } = state;
+    canCreate, addedWorkspace, setTheme, signOut, refresh, newSession } = state;
   const { onRefreshSettings } = workstationSettings;
   return <ConfigProvider settings={workstationSettings}>
     <SettingsView {...workstationSettings} open={Boolean(settings)} harnessSetup={harnessSetup}
-      renderLaneGraph={props => <LaneGraph {...props} />} renderHandbook={props => <ButlerHandbook {...props} />}
+      renderLaneGraph={props => <StepStrip {...props} />} renderHandbook={props => <ButlerHandbook {...props} />}
       stepUsesSession={stepUsesSession}
       onAddCell={connection && workstationSettings.onAddCell && (async input => {
         await workstationSettings.onAddCell?.(input);
@@ -86,8 +87,13 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       })}
       workspaces={workspaceIndex} workspacesRead={workspaceState && { loading: workspaceState.loading, error: workspaceState.error }}
       onRefreshWorkspaces={connection ? () => { onRefreshSettings?.(); void loadWorkspaces(connection.key); } : undefined}
-      onAddWorkspace={connection ? () => openWorkspaceAdd(undefined, true) : undefined}
-      onChooseWorkspacePath={connection ? path => openWorkspaceAdd(path, true) : undefined}
+      renderWorkspaceAdd={connection ? ({ path, onAdded }) => <WorkspaceAddPage key={connection.key} transport={transport} connectionKey={connection.key}
+        initialPath={path} onUnknown={() => { if (currentConnectionKey.current === connection.key) void refresh(connection.key, true); }}
+        onAdded={(workspace, closed) => {
+          if (currentConnectionKey.current !== connection.key) return;
+          void addedWorkspace(workspace.path, closed);
+          if (!closed) onAdded(workspace.path);
+        }} /> : undefined}
       usersAccess={usersAccess}
       onLoadProjects={connection ? profile => call(transport, 'workspaceProjects', { key: connection.key, profile }) : undefined}
       onBindWorkspace={connection ? async input => {
