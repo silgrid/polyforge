@@ -97,6 +97,9 @@ test('a new host package changes the built-ins at once; a lane frozen before it 
   const { factory, root, custom, lanes } = await setup(t, ['alpha', 'beta', 'gamma']);
   const old = await lanes.snapshot('alpha', join(root, 'first'));
   const gamma = await lanes.snapshot('gamma', join(root, 'gamma'));
+  // A claim reads the lane first and freezes it by that pin, before anything stored its content.
+  const { pin } = await lanes.read('alpha');
+  assert.deepEqual((await workflow({ factory, custom: join(root, 'fresh') }).lanes.snapshot('alpha', join(root, 'by-pin'), pin)).pin, pin);
   const beta = await lanes.read('beta');
   await writeFactoryLane(factory, 'alpha', true, ' release-b');
   await rm(join(factory, 'gamma'), { recursive: true });
@@ -294,6 +297,71 @@ test('reconciling recovers only recognized interrupted custom replacements', asy
   assert.equal(existsSync(orphan), false);
   await writeLane(lanes, 'note', laneFiles('note', false));
   assert.equal((await lanes.read('note')).header.lane, 'note');
+});
+
+test('a handwritten lane takes briefs from the shared directory, and a save of it cut short blocks no later write', async t => {
+  const { root, custom, lanes } = await setup(t);
+  const { '_shared/steps/sync.md': sync, ...own } = laneFiles('mine');
+  await writeCustom(custom, 'mine', own);
+  await mkdir(join(custom, '_shared/steps'), { recursive: true });
+  await writeFile(join(custom, '_shared/steps/sync.md'), sync!);
+  const read = await lanes.read('mine');
+  assert.equal(read.files['_shared/steps/sync.md'], sync);
+  assert.equal((await lanes.list()).find(row => row.name === 'mine')?.hash, read.hash);
+  await lanes.snapshot('mine', join(root, 'claimed'));
+  assert.equal(await readFile(join(root, 'claimed/_shared/steps/sync.md'), 'utf8'), sync);
+
+  // Killed while the new directory was still being written: the lane itself is whole.
+  const tmp = join(custom, '.mine.1234.abcdef12.tmp');
+  await mkdir(tmp);
+  await lanes.reconcile();
+  assert.equal(existsSync(tmp), false);
+  // Killed between the two renames: the lane comes back.
+  await rename(join(custom, 'mine'), join(custom, '.mine.1234.abcdef12.old'));
+  await lanes.reconcile();
+  assert.equal((await lanes.read('mine')).hash, read.hash);
+  await writeLane(lanes, 'other', laneFiles('other'));
+});
+
+test('a removal cut short leaves no half lane: its name is free again and a built-in of that name reads', async t => {
+  const { factory, custom, lanes } = await setup(t);
+  await writeLane(lanes, 'mine', laneFiles('mine'));
+  const { hash } = await lanes.read('mine');
+  const code = `import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+    const { rm } = fs.promises;
+    fs.promises.rm = async (path, options) => {
+      if (/^\\.?mine(\\.|$)/.test(path.split('/').at(-1)) && fs.existsSync(path + '/LANE.md')) { fs.unlinkSync(path + '/LANE.md'); process.kill(process.pid, 'SIGKILL'); await new Promise(() => {}); }
+      return rm(path, options);
+    };
+    syncBuiltinESMExports();
+    const { workflow } = await import('@polyforge/workflow');
+    const [factory, custom, ifHash] = process.argv.slice(1);
+    await workflow({ factory, custom }).lanes.remove('mine', { ifHash });`;
+  const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, custom, hash], {
+    cwd: join(import.meta.dirname, '../../..'), encoding: 'utf8',
+  });
+  assert.equal(run.signal, 'SIGKILL', run.stderr);
+  await assert.rejects(lanes.read('mine'), laneCode('lane-not-found'));
+  assert.equal((await lanes.list()).some(row => row.name === 'mine'), false);
+  await writeFactoryLane(factory, 'mine');
+  assert.equal((await lanes.read('mine')).builtin, true);
+  await rm(join(factory, 'mine'), { recursive: true });
+  await writeLane(lanes, 'mine', laneFiles('mine', true, ' again'));
+  assert.match((await lanes.read('mine')).files['LANE.md']!, /again/);
+  assert.deepEqual((await readdir(custom)).filter(name => name.startsWith('.')), []);
+});
+
+test('a first save that never finished does not hide a built-in that later takes its name', async t => {
+  const { factory, custom, lanes } = await setup(t);
+  await writeLane(lanes, 'mine', laneFiles('mine'));
+  await rm(join(custom, 'mine'), { recursive: true });
+  assert.equal((await lanes.list()).find(row => row.name === 'mine')?.pending, true);
+  await writeFactoryLane(factory, 'mine', true, ' shipped');
+  const row = (await lanes.list()).find(entry => entry.name === 'mine');
+  assert.deepEqual([row?.builtin, row?.pending, row?.hash], [true, undefined, (await lanes.read('mine')).hash]);
+  const [copy] = await lanes.listCopies();
+  await lanes.writeCopy(copy!.id, { path: 'LANE.md', content: laneFiles('mine')['LANE.md']!.replace('lane: mine', 'lane: mine-2') });
+  assert.equal((await lanes.saveCopy(copy!.id)).header.lane, 'mine-2');
 });
 
 test('custom writes do not trigger the claim crash point', async t => {

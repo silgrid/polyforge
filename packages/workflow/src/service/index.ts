@@ -200,9 +200,9 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
       hash: contentHash(all),
     };
   }
-  function putVersion(entry: LaneManifestEntry, hash: string, label?: string, savedAt = new Date().toISOString()) {
+  function putVersion(entry: LaneManifestEntry, hash: string) {
     const last = entry.versions.at(-1);
-    if (!last || last.hash !== hash) entry.versions.push({ label: label ?? nextVersionLabel(entry.versions), hash, savedAt });
+    if (!last || last.hash !== hash) entry.versions.push({ label: nextVersionLabel(entry.versions), hash, savedAt: new Date().toISOString() });
     return entry;
   }
   async function readBuiltin(name: string): Promise<LaneRead> {
@@ -303,7 +303,7 @@ export function workflow({ factory, custom, registry, sessions }: WorkflowOption
     }
     if (laneManifest) {
       for (const [name, entry] of Object.entries(laneManifest.lanes)) {
-        if (entries.has(name) || existsSync(customDir(name)) || !copyMetaExists(custom, entry.id)) continue;
+        if (entries.has(name) || isBuiltinName(factory, name) || !copyMetaExists(custom, entry.id)) continue;
         const latestHash = latestVersion(entry)?.hash;
         let header: LaneHeader | undefined;
         let hash: string | undefined = latestHash;

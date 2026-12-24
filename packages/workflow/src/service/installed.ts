@@ -7,8 +7,7 @@ import { errorText, writeAsync } from '@polyforge/kernel';
 import { laneName, parseHeader, relativeFile, validateHeader } from '../model/header.ts';
 import { LaneError } from './errors.ts';
 
-export type LaneSourceMeta = { kind: 'workspace' } | { kind: 'registry'; revision: number };
-export type LaneManifestEntry = { id: string; source: LaneSourceMeta; versions: LaneVersionRecord[] };
+export type LaneManifestEntry = { id: string; source: { kind: 'workspace' }; versions: LaneVersionRecord[] };
 export type LaneManifest = { format: 1; lanes: Record<string, LaneManifestEntry> };
 
 const HEX = /^[0-9a-f]{64}$/;
@@ -80,15 +79,7 @@ function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEn
       || !isRecord(entry.source) || !Array.isArray(entry.versions)) {
     throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} is invalid`);
   }
-  const source = entry.source;
-  let parsedSource: LaneSourceMeta;
-  if (source.kind === 'workspace') {
-    parsedSource = { kind: 'workspace' };
-  } else if (source.kind === 'registry' && Number.isSafeInteger(source.revision) && (source.revision as number) >= 1) {
-    parsedSource = { kind: 'registry', revision: source.revision as number };
-  } else {
-    throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid source`);
-  }
+  if (entry.source.kind !== 'workspace') throw new LaneError('lane-invalid', `workflow lanes manifest entry ${name} has an invalid source`);
   const versions: LaneVersionRecord[] = [];
   for (const row of entry.versions) {
     if (!isRecord(row) || typeof row.label !== 'string' || !row.label.trim()
@@ -98,7 +89,7 @@ function validateLaneManifestEntry(name: string, entry: unknown): LaneManifestEn
     }
     versions.push({ label: row.label, hash: row.hash, savedAt: row.savedAt });
   }
-  return { id: entry.id, source: parsedSource, versions };
+  return { id: entry.id, source: { kind: 'workspace' }, versions };
 }
 
 export async function readLaneManifest(root: string): Promise<LaneManifest | null> {
@@ -241,10 +232,10 @@ export async function customDirNames(root: string) {
   return existsSync(root) ? laneDirNames(root) : [];
 }
 
-const PENDING_DIR = /^\.(.+)\.(\d+\.[0-9a-f]{8})\.(tmp|old)$/;
-async function validLaneDir(dir: string, name: string) {
+const PENDING_DIR = /^\.(.+)\.(\d+\.[0-9a-f]{8})\.(tmp|old|del)$/;
+async function validLaneDir(root: string, dir: string, name: string) {
   try {
-    const files = await loadLane(dir, name);
+    const files = await loadLane(dir, name, root);
     validateHeader(files['LANE.md'], Object.keys(files), name);
     return true;
   } catch { return false; }
@@ -257,6 +248,8 @@ export async function recoverCustomDirs(root: string) {
     if (!entry.isDirectory() || entry.name.startsWith('_')) continue;
     const match = PENDING_DIR.exec(entry.name);
     if (!match) continue;
+    // What a removal left behind; its lane is gone already.
+    if (match[3] === 'del') { await rm(join(root, entry.name), { recursive: true, force: true }); continue; }
     const name = match[1]!, suffix = match[2]!, kind = match[3] as 'tmp' | 'old';
     try { laneName(name); } catch { continue; }
     let bySuffix = groups.get(name);
@@ -275,14 +268,14 @@ export async function recoverCustomDirs(root: string) {
     let restored: string | undefined;
     const cleanup = async () => { for (const e of entries) if (e.path !== restored) await rm(e.path, { recursive: true, force: true }); };
     if (existsSync(target)) {
-      if (await validLaneDir(target, name)) await cleanup();
+      if (await validLaneDir(root, target, name)) await cleanup();
       else errors.push(`lane ${name}: target is unreadable; pending replacement kept`);
       continue;
     }
     const olds = entries.filter(e => e.kind === 'old').sort((a, b) => b.suffix.localeCompare(a.suffix));
     if (!olds.length) {
       for (const tmpEntry of entries.filter(e => e.kind === 'tmp')) {
-        if (!await validLaneDir(tmpEntry.path, name)) continue;
+        if (!await validLaneDir(root, tmpEntry.path, name)) continue;
         try { await rename(tmpEntry.path, target); restored = tmpEntry.path; break; } catch { /* pure new tmp */ }
       }
       await cleanup();
@@ -290,7 +283,7 @@ export async function recoverCustomDirs(root: string) {
     }
     let failure = '';
     for (const candidate of olds) {
-      if (!await validLaneDir(candidate.path, name)) { failure = `${candidate.path}: invalid lane content`; continue; }
+      if (!await validLaneDir(root, candidate.path, name)) { failure = `${candidate.path}: invalid lane content`; continue; }
       try { await rename(candidate.path, target); restored = candidate.path; failure = ''; break; }
       catch (err) { failure = `${candidate.path}: ${errorText(err)}`; break; }
     }
@@ -330,8 +323,11 @@ export async function writeCustomDir(root: string, name: string, files: LaneFile
 }
 
 export async function removeCustomDir(root: string, name: string) {
-  await rm(join(root, name), { recursive: true, force: true });
   if (!existsSync(root)) return;
+  // Out of the way in one step: a removal cut short must not leave half a lane under its name.
+  const gone = join(root, `.${name}.${process.pid}.${randomBytes(4).toString('hex')}.del`);
+  if (existsSync(join(root, name))) await rename(join(root, name), gone);
+  await rm(gone, { recursive: true, force: true });
   const suffix = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const pattern = new RegExp(`^\\.${suffix}\\.\\d+\\.[0-9a-f]{8}\\.(tmp|old)$`);
   for (const entry of await readdir(root, { withFileTypes: true })) {
