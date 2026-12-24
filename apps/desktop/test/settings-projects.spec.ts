@@ -490,11 +490,11 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
   await page.screenshot({ path: info.outputPath('repos-390-add.png') });
 });
 
-// Lanes are installed on each host, on the 工作流 page: a project's 工作流 tab only holds per-step overrides.
-test('a project has a 工作流 tab for overrides only: lanes are installed on each host, on the 工作流 page', async ({ page }) => {
+// Lanes are the host's, on the 工作流 page: a project's 工作流 tab only holds per-step overrides.
+test('a project has a 工作流 tab for overrides only: lanes are kept on the 工作流 page', async ({ page }) => {
   await openProject(page);
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
-  await expect(detail(page).getByText('项目还没有绑定这台主机的工作空间。')).toBeVisible();
+  await expect(detail(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true })).toBeVisible();
   await expect(detail(page).getByRole('button', { name: /安装|删除工作流|新建工作流/ })).toHaveCount(0);
   const trace: Trace = await (await page.request.get('/__fixture/trace')).json();
   expect(trace.filter(call => call.pathname.startsWith('/api/workflow'))).toEqual([]);
@@ -619,6 +619,7 @@ test('手册: the project page opens the ticket butler\'s three handbooks; each 
   ] as const) {
     await dialog.getByRole('radio', { name: label }).check();
     await expect(dialog.getByRole('button', { name: '恢复出厂' })).toBeDisabled();
+    await expect(dialog.getByText('本机所有项目共用', { exact: true })).toBeVisible();
     await dialog.getByRole('textbox', { name: label }).fill(`# ${label}\n改过的副本。`);
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await expect(dialog).toContainText('已修改');
@@ -993,12 +994,16 @@ test('workflow tab orders the default workflow select above a step card and save
     build: { models: ['pi:gateway-fixture/swift'] } } } } }, expected_rev: 2 });
 });
 
-test('workflow tab says when the project has no bound workspace', async ({ page }) => {
-  await openProjects(page, undefined, { workspaces: { list: [], cells: [], candidates: {} } });
+test('the workflow tab lists the host\'s workflows for a project no workspace binds, without naming one in the request', async ({ page }) => {
+  const reads: string[] = [];
+  page.on('request', request => { const url = new URL(request.url()); if (url.pathname === '/api/lanes') reads.push(url.search); });
+  await openProjects(page, undefined, { workspaces: { list: [], cells: [], candidates: {} }, lanes: stepLanes });
   expect((await seedProject(page, {}, 2)).ok()).toBe(true);
   await pickProject(page, 'polyforge');
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
-  await expect(detail(page).getByText('项目还没有绑定这台主机的工作空间。')).toBeVisible();
+  await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
+  await expect(detail(page).getByText('项目还没有绑定这台主机的工作空间。')).toHaveCount(0);
+  expect(new Set(reads)).toEqual(new Set(['']));
 });
 
 test('workflow tab says when the workflow list cannot be read', async ({ page }) => {
@@ -1315,14 +1320,13 @@ test('the default workflow is the first option with installed workflows before l
   await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
 });
 
-test('the workflow tab says when the workspace list could not be read instead of claiming no binding', async ({ page }) => {
+test('the workflow tab still lists the workflows when the workspace list could not be read', async ({ page }) => {
   await page.route(url => url.pathname === '/api/workspaces', route =>
     route.fulfill({ status: 503, json: { error: '主机暂时无法读取工作空间。' } }));
-  await openProjects(page, undefined, { workspaces: boundWork });
+  await openProjects(page, undefined, { workspaces: boundWork, lanes: stepLanes });
   await pickProject(page, 'polyforge');
   await projectSettingsTabs(page).getByRole('tab', { name: '工作流', exact: true }).click();
-  await expect(detail(page).getByText('无法读取工作空间。', { exact: true })).toBeVisible();
-  await expect(detail(page).getByText('项目还没有绑定这台主机的工作空间。')).toHaveCount(0);
+  await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
 });
 
 test('unavailable workflow overrides are listed across workflows, deleted with confirmation, and empty entries are omitted', async ({ page }) => {

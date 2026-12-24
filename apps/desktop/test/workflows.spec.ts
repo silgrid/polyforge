@@ -8,20 +8,20 @@ const home = '/workspace/polyforge';
 type Json = Record<string, unknown>;
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 
-type FakeLane = { id?: string; name: string; builtin: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>;
-  update?: { hash: string; versionLabel: string }; pending?: boolean };
+type FakeLane = { id?: string; name: string; builtin: boolean; versionLabel: string; hash: string; header: any; files: Record<string, string>; pending?: boolean };
 type FakeCopy = { id: string; kind: 'new' | 'edit' | 'clone'; baseHash: string; lastSavedName?: string; createdAt: string;
   files: Record<string, string>; hash: string; headerHint?: any; name?: string; summary?: string; errors?: string[] };
-type FakeOptions = { noLanes?: boolean; projects?: string[]; defaultModels?: string[]; buildModels?: string[]; holdLanes?: { workspace: string; release: Promise<void> }; webLanes?: Json[]; bareLane?: boolean; noneAcceptanceLane?: boolean;
+type FakeOptions = { noLanes?: boolean; workspaces?: Json[] | 'unreadable'; defaultModels?: string[]; buildModels?: string[]; bareLane?: boolean; noneAcceptanceLane?: boolean;
   removeConflictOnce?: boolean;
-  builtinConflictOnce?: boolean; writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
+  writeConflictTimes?: number; writeBusyTimes?: number; discardPendingOnce?: boolean; saveConflictOnce?: boolean;
   copies?: Json[]; versions?: Record<string, Json[]>; versionContent?: Record<string, Json>; pendingLane?: boolean;
   discardConflictOnce?: boolean; startConflictOnce?: boolean; versionsErrorOnce?: boolean; versionsErrorFor?: string;
   versionContentErrorOnce?: boolean; saveCopyError?: string;
   analyses?: { starts: Json[]; existing?: Json[]; then?: Json } };
+const bound = (name: string, projects: string[]) => ({ path: `/workspace/${name}`, name, bindings: [{ profile: 'public', projects }] });
 async function fakeHost(page: Page, options: FakeOptions = {}) {
   const bodies: { path: string; method: string; body: Json }[] = [];
-  const requests: { path: string; method: string }[] = [];
+  const requests: { path: string; method: string; search: string }[] = [];
   const analyses = [...options.analyses?.existing ?? []];
   const md = (body: string) => `---\nformat: 1\n---\n${body}`;
   const filesFor = (steps: any[]) => {
@@ -34,13 +34,12 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   const teamSteps = [{ id: 'build', run: 'session', brief: 'steps/build.md' },
     { id: 'review', run: 'session', brief: 'steps/review.md', back: ['build'] }];
   const lanes = new Map<string, FakeLane>();
-  const seedLane = (name: string, builtin: boolean, summary: string, steps: any[], versionLabel: string, hashChar: string, update?: FakeLane['update']): FakeLane =>
+  const seedLane = (name: string, builtin: boolean, summary: string, steps: any[], versionLabel: string, hashChar: string): FakeLane =>
     ({ name, builtin, versionLabel, hash: `sha256:${hashChar.repeat(64)}`, header: { format: 1, lane: name, summary,
       max_rework: 2, acceptance: 'required', exclusive: true, branch: 'work/wf', fits: { conf_paths: 'docs_path' },
-      params: { slug: 'workflow', note: '说明' }, steps }, files: filesFor(steps), ...(update ? { update } : {}) });
+      params: { slug: 'workflow', note: '说明' }, steps }, files: filesFor(steps) });
   if (!options.noLanes) {
-    lanes.set('develop', seedLane('develop', true, '开发流程', devSteps, 'sha256:aaaaaaaaaaaa', 'a',
-      { hash: `sha256:${'b'.repeat(64)}`, versionLabel: 'sha256:bbbbbbbbbbbb' }));
+    lanes.set('develop', seedLane('develop', true, '开发流程', devSteps, 'sha256:aaaaaaaaaaaa', 'a'));
     const local = seedLane('team-review', false, '检查', teamSteps, '3', 'c');
     local.id = 'wf_1111111111111111';
     if (options.pendingLane) { local.pending = true; local.versionLabel = '待完成保存'; }
@@ -52,12 +51,12 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   }
   const entryOf = (lane: FakeLane) => ({ name: lane.name, source: lane.builtin ? 'factory' : 'workspace', version: lane.builtin ? 1 : 0,
     hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, header: lane.header,
-    ...(lane.id ? { id: lane.id } : {}), ...(lane.pending ? { pending: true } : {}), ...(lane.update ? { update: lane.update } : {}) });
+    ...(lane.id ? { id: lane.id } : {}), ...(lane.pending ? { pending: true } : {}) });
   const readOf = (lane: FakeLane) => ({ files: lane.files, header: lane.header,
     pin: { source: lane.builtin ? 'factory' : 'workspace', name: lane.name, version: lane.builtin ? 1 : 0, hash: lane.hash },
-    hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel, ...(lane.update ? { update: lane.update } : {}) });
+    hash: lane.hash, builtin: lane.builtin, readonly: lane.builtin, versionLabel: lane.versionLabel });
   const control = { versionsError: false, versionContentError: false };
-  let conflictDone = false, builtinConflictDone = false, discardConflictDone = false, startConflictDone = false;
+  let conflictDone = false, discardConflictDone = false, startConflictDone = false;
   let versionsErrorDone = false, versionContentErrorDone = false;
   const copies = new Map<string, FakeCopy>();
   let copySerial = 0;
@@ -113,26 +112,23 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
   let writeConflicts = options.writeConflictTimes ?? 0, writeBusy = options.writeBusyTimes ?? 0, discardPendingDone = false, saveConflictDone = false;
   await page.route('**/api/**', async route => {
     const request = route.request();
-    const { pathname, searchParams } = new URL(request.url());
+    const { pathname, searchParams, search } = new URL(request.url());
     const method = request.method();
     const send = (json: unknown, status = 200) => route.fulfill({ json, status });
     const body = method === 'GET' ? {} : request.postDataJSON() as Json;
-    requests.push({ path: pathname, method });
+    requests.push({ path: pathname, method, search });
     if (method !== 'GET') bodies.push({ path: pathname, method, body });
-    if (pathname === '/api/workspaces') return send({ root: '/workspace', hostRoot: null, cells: [], unregistered: [],
-      workspaces: page.url().includes('empty=1') ? [] : [{ path: home, name: 'polyforge', bindings: [
-        { profile:'public', projects: options.projects ?? ['polyforge'] }] }, { path:'/workspace/web',name:'web',bindings:[{ profile:'public', projects:['web'] }] }] });
+    if (pathname === '/api/workspaces') {
+      if (options.workspaces === 'unreadable') return send({ error: '无法读取工作空间。' }, 503);
+      return send({ root: '/workspace', hostRoot: null, cells: [], unregistered: [],
+        workspaces: options.workspaces ?? [bound('polyforge', ['polyforge']), bound('web', ['web'])] });
+    }
     if (pathname === '/api/client-state') return send({state:{}});
     if (pathname === '/api/projects/public/polyforge/settings') return send({ settings: { models: ['claude:project/model'],
       workflows: { develop: { step: { build: { models: options.buildModels ?? ['pi:step/model'] } } } } }, settings_rev: 1 });
     if (pathname === '/api/settings') return send({ config: { host: { value: { default_models: options.defaultModels ?? ['pi:host/model'] } }, hub: {}, workspace: {
       [home]: { value: { name: 'polyforge', project: { polyforge: { hub: 'public', models: ['claude:project/model'] } } } } } } });
-    if (pathname === '/api/lanes') {
-      const ws = searchParams.get('workspace');
-      if (options.holdLanes?.workspace === ws) await options.holdLanes.release;
-      if (ws === '/workspace/web') return send({ lanes: options.webLanes ?? [] });
-      return send({ lanes: [...lanes.values()].map(entryOf) });
-    }
+    if (pathname === '/api/lanes') return send({ lanes: [...lanes.values()].map(entryOf) });
     if (pathname === '/api/lanes/read') {
       const lane = lanes.get(searchParams.get('name') ?? '');
       return lane ? send(readOf(lane)) : send({ error: 'lane not found' }, 404);
@@ -283,31 +279,6 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
       copies.set(id, copy);
       return send(copyView(copy));
     }
-    if (pathname === '/api/lanes/seeds') {
-      const dev = lanes.get('develop'), fresh = lanes.get('newseed');
-      return send({ seeds: [
-        { name: 'develop', hash: dev?.hash ?? 'sha256:' + 'a'.repeat(64), versionLabel: 'sha256:aaaaaaaaaaaa', summary: '开发流程',
-          status: !dev ? 'available' : dev.builtin ? 'installed' : 'conflict', ...(dev ? { installedHash: dev.hash } : {}) },
-        { name: 'newseed', hash: fresh?.hash ?? 'sha256:' + 'd'.repeat(64), versionLabel: 'sha256:dddddddddddd', summary: '新种子',
-          status: fresh ? 'installed' : 'available', ...(fresh ? { installedHash: fresh.hash } : {}) },
-        { name: 'conflict', hash: 'sha256:' + 'e'.repeat(64), versionLabel: 'sha256:eeeeeeeeeeee', summary: '冲突种子', status: 'conflict' } ] });
-    }
-    if (pathname === '/api/lanes/builtin') {
-      const name = String(body.name), seedHash = String(body.seedHash ?? ''), expect = body.expect;
-      if (!seedHash || (expect !== 'installed' && expect !== 'absent')) return send({ error: 'invalid built-in install expectation' }, 422);
-      if (options.builtinConflictOnce && !builtinConflictDone) {
-        builtinConflictDone = true; return send({ error: `built-in lane ${name} changed since it was opened; refresh and retry` }, 409);
-      }
-      const current = lanes.get(name);
-      if (expect === 'installed' && (!current || !body.ifHash || body.ifHash !== current.hash))
-        return send({ error: `built-in lane ${name} changed since it was opened; refresh and retry` }, 409);
-      if (expect === 'absent' && current) return send({ error: `built-in lane ${name} is no longer absent; refresh and retry` }, 409);
-      if (name === 'conflict' || (current && !current.builtin)) return send({ error: `a custom lane named ${name} exists; built-in ${name} was not installed` }, 409);
-      const lane = seedLane(name, true, name === 'newseed' ? '新种子' : name,
-        [{ id: 'build', run: 'session', brief: 'steps/build.md' }], `sha256:${'f'.repeat(12)}`, 'f');
-      if (/^sha256:[0-9a-f]{64}$/.test(seedHash)) lane.hash = seedHash;
-      lanes.set(name, lane); return send(entryOf(lane));
-    }
     if (pathname === '/api/lanes/remove') {
       const name = String(body.name), lane = lanes.get(name);
       if (typeof body.ifHash !== 'string' || !body.ifHash) return send({ error: `lane ${name} removal requires ifHash; refresh and retry` }, 409);
@@ -348,19 +319,33 @@ test.beforeAll(async ({}, testInfo) => {
 test.afterAll(async () => { await vite?.close(); });
 
 const list = (page: Page) => page.getByRole('navigation', { name: '工作流列表' });
-const group = (page: Page, _name: string) => list(page).getByRole('region', { name: '已安装', exact: true });
+const group = (page: Page) => list(page).getByRole('region', { name: '已保存的工作流', exact: true });
 const detail = (page: Page) => page.getByRole('region', { name: '工作流详情' });
-const webLane = { name: 'web-only', source: 'workspace', version: 0, builtin: false, versionLabel: '1', hash: `sha256:${'3'.repeat(64)}`,
-  header: { format: 1, lane: 'web-only', summary: 'web', steps: [{ id: 'build', run: 'session', brief: 'steps/build.md' }] } };
-test('a host with no installed lane: the empty list points to the install entry for built-in seeds', async ({ page }) => {
-  await fakeHost(page, { noLanes: true });
-  await page.goto(url);
-  await expect(group(page, '已安装')).toContainText('还没有工作流：从下方安装入口重装内置工作流。');
-  await expect(page.getByRole('button', { name: /初始化车道|工作流市场|分享/ })).toHaveCount(0);
+test('the page lists the host\'s one set: no workspace picker, no built-in install, no scope in any request', async ({ page }, info) => {
+  const { requests } = await fakeHost(page); await page.goto(url);
+  await expect(group(page).getByRole('button')).toHaveText([/^develop内置/, /^team-review本地/]);
+  await expect(page.getByRole('group', { name: '工作空间' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /安装|内置工作流|更新/ })).toHaveCount(0);
+  await expect(page.getByRole('main', { name: '工作流' })).not.toContainText('安装');
+  await expect(page.getByRole('button', { name: '新建', exact: true })).toBeVisible();
+  await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-desktop-1440.png` });
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();
+  const lanes = requests.filter(item => item.path.startsWith('/api/lanes'));
+  expect(lanes.length).toBeGreaterThan(0);
+  expect(lanes.filter(item => /[?&](workspace|project|profile)=/.test(item.search))).toEqual([]);
 });
 
-test('search, in-place detail without a model chain, explicit update and ifHash delete confirmation', async ({ page }) => {
-  const { bodies, requests } = await fakeHost(page, { removeConflictOnce: true, builtinConflictOnce: true });
+test('a host without a workflow says so and nothing else', async ({ page }) => {
+  await fakeHost(page, { noLanes: true });
+  await page.goto(url);
+  await expect(group(page)).toHaveText('还没有工作流。');
+  await expect(detail(page)).toHaveCount(0);
+});
+
+test('search, in-place detail without a model chain, built-in without delete, ifHash delete confirmation', async ({ page }) => {
+  const { bodies, requests } = await fakeHost(page, { removeConflictOnce: true, workspaces: [bound('polyforge', ['polyforge'])] });
   await page.goto(url);
   const search = page.getByRole('searchbox', { name: '搜索工作流' });
   await search.fill('team');
@@ -406,40 +391,42 @@ test('search, in-place detail without a model chain, explicit update and ifHash 
   expect(requests.filter(item => item.path === '/api/settings' || item.path.startsWith('/api/projects/'))).toEqual([]);
   await expect(detail(page).getByText('_shared/guide.md')).toBeVisible();
   await expect(detail(page).getByRole('button', { name: /分享|发布/ })).toHaveCount(0);
-  await detail(page).getByRole('button', { name: '更新到 sha256:bbbbbbbbbbbb' }).click();
-  let update = page.getByRole('dialog');
-  await expect(update).toContainText('只有在这里确认');
-  await update.getByRole('button', { name: '确认更新' }).click();
-  await expect(update.getByRole('alert')).toContainText('changed since it was opened');
-  await update.getByRole('button', { name: '重新加载' }).click();
-  await detail(page).getByRole('button', { name: '更新到 sha256:bbbbbbbbbbbb' }).click();
-  update = page.getByRole('dialog');
-  await update.getByRole('button', { name: '确认更新' }).click();
-  await expect(update).toHaveCount(0);
-  const expectedUpdate = { name: 'develop', seedHash: `sha256:${'b'.repeat(64)}`, expect: 'installed', ifHash: `sha256:${'a'.repeat(64)}` };
-  expect(bodies.filter(item => item.path === '/api/lanes/builtin').map(item => item.body)).toEqual([expectedUpdate, expectedUpdate]);
+  await expect(detail(page).getByRole('button', { name: /^(删除|编辑)$|更新/ })).toHaveCount(0);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
   await detail(page).getByRole('button', { name: '删除' }).click();
   let confirm = page.getByRole('dialog');
-  await expect(confirm).toContainText('升级主机也不会将它重新安装');
+  await expect(confirm).toContainText('删除后，新工单不能再选它。');
   await confirm.getByRole('button', { name: '删除' }).click();
   await expect(confirm.getByRole('alert')).toContainText('changed since it was read');
   await confirm.getByRole('button', { name: '重新加载' }).click();
   await detail(page).getByRole('button', { name: '删除' }).click();
   confirm = page.getByRole('dialog');
   await confirm.getByRole('button', { name: '删除' }).click();
-  await expect(list(page).getByRole('button', { name: /^develop/ })).toHaveCount(0);
+  await expect(list(page).getByRole('button', { name: /^team-review/ })).toHaveCount(0);
+  await expect(detail(page).getByRole('heading', { name: 'develop' })).toBeVisible();
   const removals = bodies.filter(item => item.path === '/api/lanes/remove');
   expect(removals).toHaveLength(2);
   expect(removals[0]!.body.ifHash).toBeTruthy();
   expect(removals[1]!.body.ifHash).toBe(removals[0]!.body.ifHash);
 });
-test('without a signed-in host or a workspace the page says what is needed', async ({ page }) => {
+test('without a signed-in host the page says what is needed', async ({ page }) => {
   await fakeHost(page);
   await page.goto(`${url}?blocked=${encodeURIComponent('请先登录主机。')}`);
   await expect(page.getByText('请先登录主机。')).toBeVisible();
-  await page.goto(`${url}?empty=1`);
-  await expect(page.getByText('尚未添加工作空间', { exact: false })).toBeVisible();
-  await expect(page.getByRole('button', { name: '添加工作空间' })).toBeVisible();
+});
+for (const [name, workspaces, why] of [
+  ['the host has no workspace', [], '暂无工作空间'],
+  ['no workspace binds a project', [bound('polyforge', [])], '工作空间均未配置 AIHub · 项目'],
+  ['the workspaces cannot be read', 'unreadable', '无法读取工作空间。'],
+] as const) test(`when ${name}, workflows are still read and edited; only 分析 and the project settings link wait`, async ({ page }) => {
+  await fakeHost(page, { workspaces: workspaces as FakeOptions['workspaces'] });
+  await page.goto(url);
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
+  await expect(detail(page).getByRole('button', { name: '分析' })).toBeDisabled();
+  await expect(detail(page).getByRole('button', { name: '分析' })).toHaveAttribute('title', why);
+  await expect(detail(page).getByRole('button', { name: '在项目设置里选模型 ›' })).toHaveCount(0);
+  await detail(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(page.getByRole('region', { name: '工作流编辑页' }).getByRole('textbox', { name: '工作流名称' })).toHaveValue('team-review');
 });
 
 
@@ -468,16 +455,16 @@ const analysisOf = (over: Json = {}) => ({ id: 'la_00000000000000a1', project: '
   findings: findingsOf, task_id: 'task_1', suggestions: suggestionsOf, dropped: 1, error: '', ...over });
 const analysisDialog = (page: Page, lane: string) => page.getByRole('dialog', { name: `分析 ${lane}` });
 
-test('分析 an installed lane: its statistics, versions, findings and the suggestions that stand on them', async ({ page }, info) => {
+test('分析 a lane: its statistics, versions, findings and the suggestions that stand on them', async ({ page }, info) => {
   const { bodies } = await fakeHost(page, { analyses: { starts: [analysisOf({ state: 'running', suggestions: [], dropped: 0 })], then: { state: 'done', suggestions: suggestionsOf, dropped: 1 } } });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
   await detail(page).getByRole('button', { name: '分析' }).click();
   const dialog = analysisDialog(page, 'team-review');
   await expect(dialog.getByText('这条工作流还没有分析过。')).toBeVisible();
   await dialog.getByRole('button', { name: '开始分析' }).click();
   expect(bodies.filter(item => item.path === '/api/workflow-analyses').map(item => ({ ...item.body, since: typeof item.body.since }))).toEqual([
-    { workspace: home, profile: 'public', project: 'polyforge', lane: 'team-review', since: 'string' }]);
+    { profile: 'public', project: 'polyforge', lane: 'team-review', since: 'string' }]);
   // Running, then read again until its task ended.
   await expect(dialog.getByText('改进意见（2）')).toBeVisible();
   await expect(dialog.getByRole('region', { name: '运行统计' })).toContainText('首轮审查通过率40%');
@@ -491,11 +478,11 @@ test('分析 an installed lane: its statistics, versions, findings and the sugge
 });
 
 test('分析 opens with the latest analysis\'s own choices — all projects, its window, its version — and another project with its own or the defaults', async ({ page }, info) => {
-  await fakeHost(page, { projects: ['polyforge', 'sandbox', 'web'], analyses: { starts: [], existing: [
+  await fakeHost(page, { workspaces: [bound('polyforge', ['polyforge', 'sandbox']), bound('web', ['polyforge', 'web'])], analyses: { starts: [], existing: [
     analysisOf({ all_projects: true, version: 'v2', since: '2026-11-07T00:00:00Z' }),
     analysisOf({ id: 'la_00000000000000b2', project: 'sandbox', since: '2026-06-10T00:00:00Z' })] } });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
   await detail(page).getByRole('button', { name: '分析' }).click();
   const dialog = analysisDialog(page, 'team-review');
   const all = dialog.getByRole('checkbox', { name: '包括这个 AIHub 上我能读的所有项目' });
@@ -506,6 +493,8 @@ test('分析 opens with the latest analysis\'s own choices — all projects, its
     await expect(days).toHaveValue(window);
     await expect(version).toHaveValue(picked);
   };
+  // Every workspace's projects, each once, in the workspaces' order.
+  await expect(dialog.getByRole('combobox', { name: '项目' }).locator('option')).toHaveText(['polyforge', 'sandbox', 'web']);
   // Run over all readable projects, the last 30 days, v2: the choices say so, as the result line does.
   await expect(dialog.locator('[data-analysis]')).toContainText('版本 v2 · 2026-11-07 至 2026-12-07 · 所有可读项目');
   await choices(true, '30', 'v2');
@@ -530,7 +519,7 @@ test.describe('on a phone, the latest analysis\'s choices', () => {
   test('read with it, nothing to change', async ({ page }, info) => {
     await fakeHost(page, { analyses: { starts: [], existing: [analysisOf({ all_projects: true })] } });
     await page.goto(url);
-    await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+    await group(page).getByRole('button', { name: /^team-review/ }).click();
     await detail(page).getByRole('button', { name: '分析' }).click();
     const dialog = analysisDialog(page, 'team-review');
     await expect(dialog.locator('[data-analysis]')).toContainText('所有可读项目');
@@ -544,7 +533,7 @@ test('分析 says when there is nothing to improve, and too few tickets', async 
     analysisOf({ id: 'la_00000000000000a2', verdict: 'insufficient', findings: [], suggestions: [], task_id: null, dropped: 0,
       stats: { tickets: 2, versions: ['builtin'], overall: block(2, null), by_version: { builtin: block(2, null) } } })] } });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^develop/ }).click();
+  await group(page).getByRole('button', { name: /^develop/ }).click();
   await detail(page).getByRole('button', { name: '分析' }).click();
   const dialog = analysisDialog(page, 'develop');
   await dialog.getByRole('button', { name: '开始分析' }).click();
@@ -560,7 +549,7 @@ test.describe('on a phone, a lane\'s analysis', () => {
   test('reads the latest one, with nothing to start or improve', async ({ page }) => {
     await fakeHost(page, { analyses: { starts: [], existing: [analysisOf()] } });
     await page.goto(url);
-    await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+    await group(page).getByRole('button', { name: /^team-review/ }).click();
     await detail(page).getByRole('button', { name: '分析' }).click();
     const dialog = analysisDialog(page, 'team-review');
     await expect(dialog.getByText('改进意见（2）')).toBeVisible();
@@ -568,41 +557,6 @@ test.describe('on a phone, a lane\'s analysis', () => {
     await expect(dialog.getByRole('button', { name: /^改进/ })).toHaveCount(0);
     await expect(dialog.getByRole('checkbox', { name: /返工/ })).toHaveCount(0);
   });
-});
-
-test('install dialog: local seeds conflict/reinstall, and no AIHub install block or catalog request', async ({ page }, info) => {
-  const { requests } = await fakeHost(page); await page.goto(url);
-  await page.getByRole('button', { name: '内置工作流…' }).click(); const dialog = page.getByRole('dialog', { name: '内置工作流' });
-  await expect(dialog.getByRole('region', { name: '从 AIHub 安装', exact: true })).toHaveCount(0);
-  await expect(dialog.getByRole('button', { name: /从 AIHub/ })).toHaveCount(0);
-  await expect(dialog.locator('[data-seed="develop"]').getByRole('button', { name: '重装' })).toBeVisible(); const conflict = dialog.locator('[data-seed="conflict"]');
-  await expect(conflict).toContainText('同名冲突'); await expect(conflict.getByRole('button', { name: /安装|重装/ })).toHaveCount(0);
-  await dialog.locator('[data-seed="newseed"]').getByRole('button', { name: '安装' }).click(); await expect(dialog).toHaveCount(0);
-  await expect(list(page).getByRole('button', { name: /^newseed/ })).toHaveAttribute('aria-pressed', 'true');
-  await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-desktop-1440.png`, fullPage: true }); await page.getByRole('button', { name: '内置工作流…' }).click();
-  const reopened = page.getByRole('dialog', { name: '内置工作流' }); await expect(reopened.locator('[data-seed="newseed"]')).toContainText('已安装');
-  expect(requests.filter(item => item.path === '/api/lanes/catalog')).toEqual([]);
-});
-
-test('switching scope discards a late list response from the previous workspace', async ({ page }) => {
-  let release!: () => void; const gate = new Promise<void>(resolve => { release = resolve; });
-  await fakeHost(page, { holdLanes: { workspace: home, release: gate }, webLanes: [webLane] });
-  const started = page.waitForRequest(request => request.url().includes('/api/lanes?') && request.url().includes(encodeURIComponent(home))); await page.goto(url);
-  await started; await page.getByRole('group', { name: '工作空间' }).getByRole('button').click();
-  await page.getByRole('radio', { name: 'web', exact: true }).click(); await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
-  release(); await expect(list(page).getByRole('button', { name: /^develop/ })).toHaveCount(0);
-  await expect(list(page).getByRole('button', { name: /^web-only/ })).toBeVisible();
-});
-
-test('a workflow page whose workspace binds no project hides the model settings link and shows no model chain', async ({ page }) => {
-  const { requests } = await fakeHost(page, { projects: [] }); await page.goto(url);
-  await list(page).getByRole('button', { name: /^develop/ }).click();
-  const steps = detail(page).getByRole('region', { name: '步骤表' });
-  await expect(steps).toContainText('工具 · 合入');
-  await expect(steps).not.toContainText('主机默认：');
-  await expect(detail(page).getByRole('button', { name: /项目覆盖|在项目设置里选模型/ })).toHaveCount(0);
-  await expect(detail(page).getByRole('img', { name: '主路径与返工' })).not.toContainText('Pi · model');
-  expect(requests.filter(item => item.path === '/api/settings' || item.path.startsWith('/api/projects/'))).toEqual([]);
 });
 
 test('workflow rules render as one line of effective values without unset cards', async ({ page }) => {
@@ -671,7 +625,7 @@ test('a step card shows its run type and budget without a model chain, and keeps
 });
 
 test('the model settings link with several bound projects opens a chooser before jumping to the project workflow tab at the selected workflow', async ({ page }) => {
-  await fakeHost(page, { projects: ['polyforge', 'sandbox'] }); await page.goto(url);
+  await fakeHost(page, { workspaces: [bound('polyforge', ['polyforge']), bound('web', ['sandbox'])] }); await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
   await detail(page).getByRole('button', { name: '在项目设置里选模型 ›', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '选择项目', exact: true });
@@ -688,14 +642,14 @@ test('the editor page opens the workflow session of its copy and renders it thro
   await expect(editor).toBeVisible();
   await expect(editor.locator('[data-session-slot="wf-session-1"]')).toContainText('会话插槽 wf-session-1');
   const calls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
-  expect(calls).toEqual([{ workspace: home, project: 'polyforge', profile: 'public', id: 'wf_1111111111111111', harness: 'pi' }]);
+  expect(calls).toEqual([{ id: 'wf_1111111111111111', harness: 'pi' }]);
 });
 
 test.describe('on a phone, workflows are read-only single column with back', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
   test('list, detail graph, analysis only, back; no write actions', async ({ page }, info) => {
     const { bodies } = await fakeHost(page); await page.goto(url);
-    await expect(page.getByRole('button', { name: /^(新建|内置工作流…)$/ })).toHaveCount(0); await list(page).getByRole('button', { name: /^develop/ }).click();
+    await expect(page.getByRole('button', { name: '新建', exact: true })).toHaveCount(0); await list(page).getByRole('button', { name: /^develop/ }).click();
     await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(); await expect(detail(page).getByRole('button', { name: /编辑|克隆|删除|更新/ })).toHaveCount(0);
     await expect(detail(page).getByRole('button', { name: '分析' })).toBeVisible(); await page.screenshot({ path: `${process.env.WF_SCREENSHOT_DIR ?? info.outputDir}/workflows-narrow-390.png`, fullPage: true });
     await detail(page).getByRole('button', { name: '‹ 列表' }).click(); await expect(list(page).getByRole('button', { name: /^develop/ })).toBeVisible();
@@ -995,7 +949,7 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   const editor = page.getByRole('region', { name: '工作流编辑页' });
   await expect(editor).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls)).toEqual([
-    { workspace: home, project: 'polyforge', profile: 'public', id: fresh.id, harness: 'pi' }]);
+    { id: fresh.id, harness: 'pi' }]);
   await editor.getByRole('button', { name: '‹ 工作流' }).click();
   await expect(drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' })).toBeVisible();
   await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '重存' }).click();
@@ -1004,7 +958,7 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   // Discarding reports a copy waiting to finish saving and offers resave right there.
   await drafts.locator(`[data-copy="${copy.id}"]`).getByRole('button', { name: '丢弃' }).click();
   let dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('丢弃会把副本恢复为已安装工作流的内容');
+  await expect(dialog).toContainText('丢弃后回到已保存的内容');
   await dialog.getByRole('button', { name: '丢弃' }).click();
   await expect(dialog.getByRole('alert')).toContainText('待完成保存');
   await dialog.getByRole('button', { name: '重存' }).click();
@@ -1013,14 +967,14 @@ test('未保存的工作流 list: continue editing, pending resave, discard conf
   // A new copy is discarded after confirmation.
   await drafts.locator(`[data-copy="${fresh.id}"]`).getByRole('button', { name: '丢弃' }).click();
   dialog = page.getByRole('dialog');
-  await expect(dialog).toContainText('丢弃后副本和它的工作流会话会一起移除');
+  await expect(dialog).toContainText('副本和它的会话会一起移除');
   await dialog.getByRole('button', { name: '丢弃' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(drafts.locator(`[data-copy="${fresh.id}"]`)).toHaveCount(0);
   await expect.poll(() => bodies.filter(item => item.method === 'DELETE').map(item => item.path)).toEqual([`/api/lanes/copies/${copy.id}`, `/api/lanes/copies/${fresh.id}`]);
 });
 
-test('an installed lane waiting to finish saving shows 待完成保存 and resaves from its list row', async ({ page }) => {
+test('a saved lane waiting to finish saving shows 待完成保存 and resaves from its list row', async ({ page }) => {
   const { bodies } = await fakeHost(page, { pendingLane: true });
   await page.goto(url);
   const row = list(page).locator('.wf-item-row').filter({ hasText: 'team-review' });
@@ -1033,7 +987,7 @@ test('an installed lane waiting to finish saving shows 待完成保存 and resav
 
 test('history refreshes when resave changes the lane entry', async ({ page }) => {
   const host = await fakeHost(page, { pendingLane: true, versions: { 'team-review': [] } }); await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
   const reads = () => host.requests.filter(item => item.path === '/api/lanes/versions').length; await expect.poll(reads).toBeGreaterThan(0); const before = reads();
   await list(page).locator('.wf-item-row').filter({ hasText: 'team-review' }).getByRole('button', { name: '重存' }).click();
   await expect.poll(reads).toBeGreaterThan(before);
@@ -1049,7 +1003,7 @@ test('历史版本: latest label for a repeated hash, view content, compare with
   const { bodies } = await fakeHost(page, { versions: { 'team-review': versions },
     versionContent: { 'team-review@20261220.1': oldVersionContent('20261220.1', hashA) } });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
   const history = detail(page).getByRole('region', { name: '历史版本' });
   await expect(history.locator('[data-version="20261219.1"]')).toHaveCount(0);
   await expect(history.locator('[data-version="20261220.1"]')).toContainText('20261220.1');
@@ -1072,7 +1026,7 @@ test('历史版本: latest label for a repeated hash, view content, compare with
   const startEnsureCalls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
   expect(startEnsureCalls.length).toBeGreaterThan(0);
   expect(startEnsureCalls.every(call => JSON.stringify(call) === JSON.stringify(
-    { workspace: home, project: 'polyforge', profile: 'public', id: 'wf_1111111111111111', harness: 'pi' }))).toBe(true);
+    { id: 'wf_1111111111111111', harness: 'pi' }))).toBe(true);
 });
 
 test('starting from an older version asks first when the copy has unsaved changes, and reports a refused start', async ({ page }) => {
@@ -1083,7 +1037,7 @@ test('starting from an older version asks first when the copy has unsaved change
   const { bodies } = await fakeHost(page, { copies: [unsaved], versions: { 'team-review': versions },
     versionContent: { 'team-review@20261219.1': oldVersionContent('20261219.1', hashA) }, startConflictOnce: true });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
   const history = detail(page).getByRole('region', { name: '历史版本' });
   const start = history.locator('[data-version="20261219.1"]').getByRole('button', { name: '以此版本开始编辑' });
   await start.click();
@@ -1108,13 +1062,17 @@ test('starting from an older version asks first when the copy has unsaved change
 test('历史版本: empty list, list failure with retry, and damaged version content with retry', async ({ page }) => {
   const hashA = versionHash('a');
   const versions = [{ label: '20261219.1', hash: hashA, savedAt: versionDate('20261219.1') }];
-  const host = await fakeHost(page, { versions: { 'team-review': versions },
+  const host = await fakeHost(page, { bareLane: true, versions: { 'team-review': versions },
     versionContent: { 'team-review@20261219.1': oldVersionContent('20261219.1', hashA) } });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^develop/ }).click();
+  // A built-in one is never saved here: no history section at all.
+  await group(page).getByRole('button', { name: /^develop/ }).click();
+  await expect(detail(page).getByRole('region', { name: '步骤表' })).toBeVisible();
+  await expect(detail(page).getByRole('region', { name: '历史版本' })).toHaveCount(0);
+  await group(page).getByRole('button', { name: /^bare/ }).click();
   await expect(detail(page).getByRole('region', { name: '历史版本' })).toContainText('还没有历史版本');
   host.control.versionsError = true;
-  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
   const history = detail(page).getByRole('region', { name: '历史版本' });
   await expect(history.getByRole('alert')).toContainText('历史版本读取失败');
   host.control.versionsError = false;
@@ -1140,7 +1098,7 @@ test('分析 version keys show version numbers from the history, and an unknown 
     by_version: { [keyA]: block(2, 0), [keyB]: block(3, 0.5), [unknown]: block(1, null) } } });
   await fakeHost(page, { versions: { 'team-review': versions }, analyses: { starts: [], existing: [data] } });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
   await detail(page).getByRole('button', { name: '分析' }).click();
   const dialog = analysisDialog(page, 'team-review');
   await expect(dialog.locator('[data-analysis]')).toContainText('版本 20261220.1');
@@ -1155,7 +1113,7 @@ test('分析 version keys show version numbers from the history, and an unknown 
 test('按建议改进 prefills the workflow session input, opens its editor and sends nothing', async ({ page }) => {
   const { bodies } = await fakeHost(page, { analyses: { starts: [], existing: [analysisOf()] } });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^team-review/ }).click();
+  await group(page).getByRole('button', { name: /^team-review/ }).click();
   await detail(page).getByRole('button', { name: '分析' }).click();
   await analysisDialog(page, 'team-review').getByRole('button', { name: '改进（2 条）' }).click();
   const editor = page.getByRole('region', { name: '工作流编辑页' });
@@ -1165,7 +1123,7 @@ test('按建议改进 prefills the workflow session input, opens its editor and 
   const improveEnsureCalls = await page.evaluate(() => (window as unknown as { __wfEnsureCalls: unknown[] }).__wfEnsureCalls);
   expect(improveEnsureCalls.length).toBeGreaterThan(0);
   expect(improveEnsureCalls.every(call => JSON.stringify(call) === JSON.stringify(
-    { workspace: home, project: 'polyforge', profile: 'public', id: 'wf_1111111111111111', harness: 'pi' }))).toBe(true);
+    { id: 'wf_1111111111111111', harness: 'pi' }))).toBe(true);
   const input = editor.getByLabel('消息');
   await expect(input).toHaveValue(/请基于当前编辑副本处理下面 2 条改进意见/);
   await expect(input).toHaveValue(/review 反复退回 build/);
@@ -1181,7 +1139,7 @@ test('按建议改进 on a built-in workflow opens a clone copy', async ({ page 
   const { bodies } = await fakeHost(page, { analyses: { starts: [], existing: [analysisOf({ lane: 'develop', version: null,
     stats: { tickets: 5, versions: ['develop'], overall: block(5, 0.4), by_version: { develop: block(5, 0.4) } } })] } });
   await page.goto(url);
-  await group(page, '已安装').getByRole('button', { name: /^develop/ }).click();
+  await group(page).getByRole('button', { name: /^develop/ }).click();
   await detail(page).getByRole('button', { name: '分析' }).click();
   await analysisDialog(page, 'develop').getByRole('button', { name: '改进（2 条）' }).click();
   await expect(page.getByRole('region', { name: '工作流编辑页' })).toBeVisible();

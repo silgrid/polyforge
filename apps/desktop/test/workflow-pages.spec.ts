@@ -9,7 +9,6 @@ import { createMailbox } from '@polyforge/messaging';
 import { readConfig } from '@polyforge/settings/service';
 import { scenario } from '../../station/src/faces/scenario.ts';
 import { createStation } from '../../station/src/station.ts';
-import { initializeWorkspace } from '@polyforge/workflow';
 
 const script = (contents: string) => buildSync({
   write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
@@ -24,21 +23,17 @@ const laneFiles = (name: string, summary: string, body = '正文') => ({
   'steps/build.md': `说明 ${name}`,
 });
 
-test('real station scenario: installed seeds, conflict status, explicit reinstall and detail', async ({ page }) => {
-  const dir = await mkdtemp(join(tmpdir(), 'scene-ui-')); const workspace = join(dir, 'workspace'), factory = join(dir, 'factory');
+test('real station scenario: built-in and custom workflows, detail, and deleting a custom one of a built-in name', async ({ page }) => {
+  const dir = await mkdtemp(join(tmpdir(), 'scene-ui-')); const factory = join(dir, 'factory'), custom = join(dir, 'custom');
   const seed = async (root: string, name: string, summary: string) => {
     await mkdir(join(root, name, 'steps'), { recursive: true }); const files = laneFiles(name, summary);
     for (const [path, content] of Object.entries(files)) await writeFile(join(root, name, path), content);
-  }; await seed(factory, 'alpha', '内置 alpha');
-  await seed(factory, 'beta', '种子 beta'); await mkdir(workspace, { recursive: true });
-  await seed(join(workspace, '.polyforge', 'workflows'), 'beta', '本地 beta'); await initializeWorkspace(factory, workspace);
+  };
+  await seed(factory, 'alpha', '内置 alpha'); await seed(factory, 'beta', '内置 beta'); await seed(custom, 'beta', '本地 beta');
   const scope = { hub: 'team', project: 'lib' }; const bus = createBus();
   const service = createMailbox({ state: dir, bus, projectOf: () => scope, deliver: async () => { throw Error('unexpected delivery'); } });
-  const face = scenario({ bus, mailbox: { service, scope }, workflow: {
-    workspace, project: scope.project, factory, version: 1,
-    hub: { async doRaw() { throw new Error('unexpected registry request'); } },
-  } }); const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',
-    PF_STATION_STATE: join(dir, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(dir, 'missing') });
+  const face = scenario({ bus, mailbox: { service, scope }, workflow: { factory, custom } }); const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',
+    PF_STATION_STATE: join(dir, 'state'), PF_STATION_WORKSPACE: dir, PF_STATION_PF: join(dir, 'missing') });
   const adapter = { available: async () => false, start: async () => { throw Error('unexpected session'); } };
   const station = createStation(config, { pi: adapter, claude: adapter }, undefined, bus, { cgroup: dir, proc: dir }, face);
   try {
@@ -48,13 +43,8 @@ test('real station scenario: installed seeds, conflict status, explicit reinstal
     expect((await page.request.post(origin + '/api/web-auth', { headers: { origin }, data: { password: 'fixture' } })).ok()).toBe(true);
     await page.route(origin + '/', route => route.fulfill({ contentType: 'text/html', body: '<main></main>' }));
     await page.route(origin + '/api/workspaces', route => route.fulfill({ json: {
-      root: dir, hostRoot: null, cells: [], unregistered: [], workspaces: [
-        { name: 'Demo', path: workspace, bindings: [{ profile: scope.hub, projects: [scope.project] }] },
-      ],
+      root: dir, hostRoot: null, cells: [], unregistered: [], workspaces: [],
     } }));
-    await page.route(origin + '/api/projects/team/lib/settings', route => route.fulfill({ json: { settings: { models: [], workflows: {} }, settings_rev: 1 } }));
-    await page.route(origin + '/api/settings', route => route.fulfill({ json: { config: { host: { value: { default_models: ['pi:host/model'] } },
-      hub: {}, workspace: { [workspace]: { value: { name: 'Demo', project: { lib: { hub: scope.hub, models: [] } } } } } } } }));
     await page.goto(origin); await page.addScriptTag({ content: script(`
       import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
       root.render(<WorkflowPage />);
@@ -62,15 +52,16 @@ test('real station scenario: installed seeds, conflict status, explicit reinstal
     await expect(nav.getByRole('button', { name: /^alpha/ })).toBeVisible(); await nav.getByRole('button', { name: /^alpha/ }).click();
     const detail = page.getByRole('region', { name: '工作流详情' }); await expect(detail.getByRole('heading', { name: 'alpha' })).toBeVisible();
     await expect(detail.getByText('内置 · 只读')).toBeVisible(); await expect(detail).toContainText('正文 alpha');
-    await expect(detail.getByRole('region', { name: '步骤说明' })).toContainText('说明 alpha'); await page.getByRole('button', { name: '内置工作流…' }).click();
-    const dialog = page.getByRole('dialog', { name: '内置工作流' }); await expect(dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' })).toBeVisible();
-    await expect(dialog.locator('[data-seed="beta"]')).toContainText('同名冲突'); await dialog.locator('[data-seed="alpha"]').getByRole('button', { name: '重装' }).click();
-    await expect(dialog).toHaveCount(0); await expect(nav.getByRole('button', { name: /^beta/ })).toBeVisible();
+    await expect(detail.getByRole('region', { name: '步骤说明' })).toContainText('说明 alpha');
+    // The custom one of the same name stands in for the built-in, until it is deleted.
+    const beta = nav.getByRole('button', { name: /^beta/ }); await expect(beta).toContainText('本地 beta'); await beta.click();
+    await detail.getByRole('button', { name: '删除' }).click(); await page.getByRole('dialog').getByRole('button', { name: '删除' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0); await expect(beta).toContainText('内置 beta');
   } finally {
     await station.close(); await rm(dir, { recursive: true, force: true });
   }
 });
-test('the rail opens the production lane client for the current workspace', async ({ page }) => {
+test('the rail opens the one workflow set of the host through the production lane client', async ({ page }) => {
   await page.request.post('/__fixture/reset', { data: { workspaces: { list: [{ path: '/fixture/work', name: 'demo',
     bindings: [{ profile: 'default', projects: ['lib'] }] }] } } });
   await page.goto('/'); await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -85,9 +76,9 @@ test('the rail opens the production lane client for the current workspace', asyn
       header: { format: 1, lane: 'shared', summary: '本地', steps: [] } } });
   }); await rail.getByRole('button', { name: '工作流', exact: true }).click();
   await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^shared/ })).toBeVisible();
-  expect(seen.some(search => search.includes('workspace=%2Ffixture%2Fwork') && search.includes('project=lib') && search.includes('profile=default'))).toBe(true);
+  expect(new Set(seen)).toEqual(new Set(['']));
 });
-test('workflow page selects the bound workspace and project and shows the installed lane', async ({ page }) => {
+test('workflow page shows the workflows of the host without a workspace picker', async ({ page }) => {
   await page.route('https://fixture.invalid/**', route => {
     const url = new URL(route.request().url()); const path = url.pathname;
     const send = (json: unknown) => route.fulfill({ json }); if (path === '/') return route.fulfill({ contentType: 'text/html', body: '<main></main>' });
@@ -107,31 +98,10 @@ test('workflow page selects the bound workspace and project and shows the instal
     import { WorkflowPage } from './src/renderer/pages/WorkflowPage.tsx';
     root.render(<WorkflowPage />);
   `) }); await expect(page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^check/ })).toBeVisible();
-  await expect(page.getByRole('group', { name: '工作空间' })).toBeVisible();
-  await page.getByRole('group', { name: '工作空间' }).getByRole('button').click();
-  await expect(page.getByRole('radio')).toHaveCount(1);
-  await expect(page.getByRole('radio', { name: 'Demo', exact: true })).toBeChecked();
-  await page.keyboard.press('Escape');
+  await expect(page.getByRole('group', { name: '工作空间' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '新建', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '编辑', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '克隆并编辑', exact: true })).toBeVisible();
-});
-test('install dialog offers built-in seeds only and never reads an AIHub catalog', async ({ page }) => {
-  await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`
-    import { WorkflowInstallDialog } from './src/renderer/workflow-install.tsx';
-    const calls = [];
-    window.__calls = calls;
-    const client = {
-      seeds: async () => [{ name: 'alpha', versionLabel: '1', status: 'available', hash: 'sha256:${'a'.repeat(64)}' }],
-      installBuiltin: async (name) => { calls.push(['install', name]); return { name }; },
-    };
-    root.render(<WorkflowInstallDialog client={client} onInstalled={() => {}} onClose={() => {}}/>);
-  `) });
-  const calls = () => page.evaluate(() => (window as unknown as { __calls: unknown[][] }).__calls);
-  await expect(page.getByRole('region', { name: '从 AIHub 安装', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /从 AIHub/ })).toHaveCount(0);
-  await expect(page.locator('[data-seed="alpha"]').getByRole('button', { name: '安装' })).toBeVisible();
-  expect(await calls()).toEqual([]);
 });
 test('run panes refresh from the shared topic source', async ({ page }) => {
   await page.setContent('<main></main>'); await page.addScriptTag({ content: script(`

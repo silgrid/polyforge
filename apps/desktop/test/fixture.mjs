@@ -1336,7 +1336,7 @@ export function createFixture({ tls, assets } = {}) {
           const existing = [...rows.values()].find(row => row.kind === 'workflow' && row.workflowId === copyId);
           if (existing) return json(response, { success: true, sessionId: existing.id, harness: existing.harness, cwd: existing.cwd });
           const id = `workflow-${++next}`;
-          const cwd = `/fixture/work/.polyforge/workflows/_drafts/${copyId}`;
+          const cwd = `/fixture/data/custom-workflows/_drafts/${copyId}`;
           rows.set(id, { id, harness: input.harness, cwd, context: [user('工作流问题'), assistant('工作流历史回答')], running: false,
             lastMessageAt: Date.now(), counted: 2, seenAt: Date.now(), archived: false, kind: 'workflow', workflowId: copyId });
           return json(response, { success: true, sessionId: id, harness: input.harness, cwd });

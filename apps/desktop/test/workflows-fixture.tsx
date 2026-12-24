@@ -35,8 +35,6 @@ function FixtureSession({ copyId, onBusy, draft, tick }: { copyId: string; onBus
     <textarea aria-label="消息" readOnly value={draft}/></div>;
 }
 function Fixture() {
-  const [workspace, setWorkspace] = useState(query.get('workspace') ?? '/workspace/polyforge');
-  (window as unknown as { __wfSetWorkspace?: (path: string) => void }).__wfSetWorkspace = setWorkspace;
   const drafts = useRef<Record<string, string>>({});
   const [composers, setComposers] = useState<Record<string, string>>({});
   function updateComposer(sessionId: string, update: (current: ComposerState) => ComposerState) {
@@ -50,16 +48,15 @@ function Fixture() {
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span></header>
     <div className="shell-main"><div className="shell-center"><div className="shell-center-page">
-      <WorkflowPage initialWorkspace={workspace} blocked={query.get('blocked') ?? undefined}
+      <WorkflowPage blocked={query.get('blocked') ?? undefined}
         onOpenProjectSettings={target => { (window as unknown as { __wfOpenProject?: unknown }).__wfOpenProject = target; }}
         ensureSession={async request => {
           ensureCalls.push(request);
-          return { id: 'wf-session-1', title: '', cwd: `/workspace/.polyforge/workflows/_drafts/${request.id}`,
-            harness: request.harness, archived: false, workspace: request.workspace, general: false, kind: 'workflow' };
+          return { id: 'wf-session-1', title: '', cwd: `/data/custom-workflows/_drafts/${request.id}`,
+            harness: request.harness, archived: false, workspace: null, general: false, kind: 'workflow' };
         }}
         updateComposer={updateComposer}
-        renderSession={(_session, copyId, onBusy, tick) => <FixtureSession copyId={copyId} onBusy={onBusy} draft={composers['wf-session-1'] ?? ''} tick={tick} />}
-        addWorkspace={() => undefined} />
+        renderSession={(_session, copyId, onBusy, tick) => <FixtureSession copyId={copyId} onBusy={onBusy} draft={composers['wf-session-1'] ?? ''} tick={tick} />} />
     </div></div></div>
     <ToastHost />
   </div>;
