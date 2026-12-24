@@ -33,6 +33,8 @@ export type HealthInputs = {
   installDisk?: HealthDisk;
   /** The host's umask (host-health.ts), four octal digits. */
   umask?: string;
+  /** A Mac without the Xcode command line tools (host-health.ts). */
+  xcodeToolsMissing?: true;
   /** Each AIHub connection's name by its profile (设置 › AIHub › 连接). */
   connections?: ReadonlyMap<string, string>;
   /** The harnesses' Node (host-health.ts). */
@@ -206,6 +208,10 @@ function umaskRow(umask: string): HealthRow {
     summary: `${modes}（umask ${umask}）。${hidden ? '请检查组和其他用户所需的读权限。' : ''}` };
 }
 
+/** Without the command line tools macOS's git is a stub: every step and the AIHub's git fail. */
+const xcodeToolsRow: HealthRow = { id: 'xcode-tools', group: 'host', title: 'Xcode 命令行工具', status: 'fail',
+  summary: '没有安装 Xcode 命令行工具，git 用不了；在终端运行 xcode-select --install。', action: copy('xcode-select --install') };
+
 /** The computer running the Linux app: without the profile on a restricting system the app's next start fails. */
 function linuxSandboxRow({ restricted, profile, command }: LinuxSandboxHealth): HealthRow {
   const row = { id: 'linux-sandbox', group: 'host', title: '此电脑的应用沙盒' } as const;
@@ -241,6 +247,7 @@ export function healthRows(input: HealthInputs): HealthRow[] {
   if (input.disk) rows.push(diskRow(input.disk, 'state'));
   if (input.installDisk) rows.push(diskRow(input.installDisk, 'install'));
   if (input.umask) rows.push(umaskRow(input.umask));
+  if (input.xcodeToolsMissing) rows.push(xcodeToolsRow);
   if (input.linuxSandbox) rows.push(linuxSandboxRow(input.linuxSandbox));
   for (const origin of input.origins ?? []) {
     rows.push({ id: `origin:${origin.id}`, group: 'host', title: originTitles[origin.id], status: origin.ok ? 'pass' : 'warn',

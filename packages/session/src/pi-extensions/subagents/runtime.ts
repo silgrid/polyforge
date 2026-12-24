@@ -135,7 +135,7 @@ export interface SubagentRecord {
   sessionFile: string | null;
   /** The guard process (pid = process group id); the host sends SIGTERM here to stop the agent. */
   childPid: number;
-  /** The guard's start time (`/proc/<pid>/stat` field 22), null where /proc is unavailable. */
+  /** The guard's start time (`procStartTime`), null when it cannot be read. */
   childStart: number | null;
   error: string | null;
   /** SA4: an isolated agent's worktree (a resume continues in it). */

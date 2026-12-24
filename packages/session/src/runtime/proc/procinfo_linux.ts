@@ -1,5 +1,5 @@
 // procinfo_linux.ts — the /proc reads the cleanup sweep and the orphan reap make.
-// Linux only: no darwin counterpart is ported. Every read is async (F1 convention 1).
+// Linux only (a Mac: procinfo_darwin.ts). Every read is async (F1 convention 1).
 
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { parseProcStat } from '@polyforge/kernel';

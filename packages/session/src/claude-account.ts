@@ -63,6 +63,8 @@ type Login = {
   timer: NodeJS.Timeout;
   child: ChildProcess;
   terminalPid?: number;
+  /** The child is pf-pty, which reads JSON frames and ends the login when its stdin closes. */
+  framed: boolean;
   stopTimer?: NodeJS.Timeout;
   closed: Promise<void>;
   exited: boolean;
@@ -85,12 +87,18 @@ export class ClaudeAccount {
   private readonly ownerActive: (token: string) => boolean;
   private readonly loginTimeoutMs: number;
   private readonly select: () => string | undefined;
+  private readonly darwinPty?: string;
 
-  /** `select`: the Claude Code to run (harnesses.ts); none when it answers undefined. */
-  constructor(ownerActive: (token: string) => boolean, loginTimeoutMs = 10 * 60_000, select: () => string | undefined) {
+  /**
+   * `select`: the Claude Code to run (harnesses.ts); none when it answers undefined. `darwinPty`: the Bundle's pf-pty,
+   * which gives the login its terminal on a Mac.
+   */
+  constructor(ownerActive: (token: string) => boolean, loginTimeoutMs = 10 * 60_000, select: () => string | undefined,
+    darwinPty?: string) {
     this.ownerActive = ownerActive;
     this.loginTimeoutMs = loginTimeoutMs;
     this.select = select;
+    this.darwinPty = darwinPty;
   }
 
   get busy(): boolean { return this.login !== undefined && !this.login.exited; }
@@ -160,7 +168,8 @@ export class ClaudeAccount {
       login.submitted = true;
       login.message = '授权码已提交，正在等待 Claude Code。';
     }
-    login.child.stdin.write(`${input}\n`);
+    login.child.stdin.write(login.framed
+      ? `${JSON.stringify({ type: 'input', data: Buffer.from(`${input}\n`).toString('base64') })}\n` : `${input}\n`);
     return snapshot(login);
   }
 
@@ -177,9 +186,14 @@ export class ClaudeAccount {
     // The owner completes browser authorization for this attempt.
     delete env.CLAUDE_CODE_OAUTH_REFRESH_TOKEN;
     delete env.CLAUDE_CODE_OAUTH_SCOPES;
-    // script invokes /bin/sh with a constant program. The optional service
+    const mac = process.platform === 'darwin';
+    if (mac && !this.darwinPty) throw failure(503, '此主机没有登录要用的终端程序。');
+    // macOS's script(1) lacks these options and refuses a stdin that is no terminal; pf-pty is wide enough to keep the
+    // link on one line. Elsewhere script invokes /bin/sh with a constant program. The optional service
     // binary override is one quoted argument and browser input only goes to stdin.
-    const child = spawn('/usr/bin/script', [
+    const child = mac ? spawn(this.darwinPty!, ['400', '50', binary, 'auth', 'login'], {
+      env: { ...env, BROWSER: '/usr/bin/false', TERM: 'dumb' }, stdio: ['pipe', 'pipe', 'ignore'],
+    }) : spawn('/usr/bin/script', [
       '-q', '-e', '-f', '-E', 'never', '-c', 'printf "%s\\n" "$$" >&3; exec "$PF_CLAUDE_LOGIN_BIN" auth login 3>&-', '/dev/null',
     ], {
       env: { ...env, SHELL: '/bin/sh', PF_CLAUDE_LOGIN_BIN: binary, BROWSER: '/bin/false', TERM: 'dumb' },
@@ -188,14 +202,14 @@ export class ClaudeAccount {
     const login: Login = {
       id: randomUUID(), owner, state: 'running', message: '正在启动 Claude Code 登录…', deadline: Date.now() + this.loginTimeoutMs,
       child, timer: setInterval(() => this.revokeInactive(), Math.min(1000, this.loginTimeoutMs)),
-      closed: new Promise(resolve => child.once('close', () => resolve())), exited: false, inputCount: 0, submitted: false,
+      closed: new Promise(resolve => child.once('close', () => resolve())), exited: false, inputCount: 0, submitted: false, framed: mac,
     };
     login.timer.unref();
     this.login = login;
-    const pidPipe = child.stdio[3]!;
+    const pidPipe = child.stdio[3];
     let pidLine = '';
-    pidPipe.on('error', () => this.stop(login, 'failed', '无法启动 Claude Code 登录。'));
-    pidPipe.on('data', (chunk: Buffer) => {
+    pidPipe?.on('error', () => this.stop(login, 'failed', '无法启动 Claude Code 登录。'));
+    pidPipe?.on('data', (chunk: Buffer) => {
       pidLine += chunk.toString('ascii');
       if (pidLine.length > 16 || pidLine.includes('\n')) {
         pidPipe.destroy();
@@ -252,6 +266,10 @@ export class ClaudeAccount {
   }
 
   private terminateTerminal(login: Login): void {
+    if (login.framed) {
+      login.child.stdin!.destroy();
+      return;
+    }
     const wrapper = login.child.pid;
     const terminal = login.terminalPid;
     if (!wrapper || !terminal) return;

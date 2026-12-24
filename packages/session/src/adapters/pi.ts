@@ -9,6 +9,7 @@ import type { PiRecord } from '../parse/index.ts';
 import { allowAll, compilePiSession, sameAccess } from '../access/index.ts';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/contract';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/contract';
+import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { classifyExitFacts } from '../task/classify.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
@@ -400,6 +401,7 @@ class PiRuntime implements Runtime {
     this.closing = true;
     this.failure = error;
     this.clear(error ?? new Error('Pi RPC closed'));
+    noteStepProcesses(this.input.dispatch?.env, this.child.pid);
     // EOF requests disposal and gives Pi time to finish writing its session.
     this.frames.closeInput();
     this.killTimer = setTimeout(() => {

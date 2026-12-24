@@ -18,10 +18,11 @@ export function fail(reason: string, message: string, detail?: string): never {
 export const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`;
 export const seconds = (ms: number) => ms >= 60_000 && ms % 60_000 === 0 ? `${ms / 60_000} 分钟` : `${Math.round(ms / 1000)} 秒`;
 
-/** The architecture name of a Linux release asset for this machine, or undefined where none is published. */
-export function linuxArch(platform: string, arch: string): string | undefined {
+/** This machine as a gh release asset names it (Linux or an Apple silicon Mac), or undefined where none is installed. */
+export function releaseTarget(platform: string, arch: string): string | undefined {
+  if (platform === 'darwin') return arch === 'arm64' ? 'macOS_arm64' : undefined;
   if (platform !== 'linux') return;
-  return arch === 'x64' ? 'amd64' : arch === 'arm64' ? 'arm64' : undefined;
+  return arch === 'x64' ? 'linux_amd64' : arch === 'arm64' ? 'linux_arm64' : undefined;
 }
 
 /** Where a download comes from, as its failures name it. */

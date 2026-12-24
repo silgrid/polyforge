@@ -10,7 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import {
-  download, fetchBytes, linuxArch, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail,
+  download, fetchBytes, networkReason, releaseTarget, passEnv, proxyKeys, reapRecorded, redactedTail,
   runLong, urlCredentials,
 } from '../src/tool-install.ts';
 import { readCapped, runFile, signalGroup, StepFailure } from '@polyforge/kernel';
@@ -148,10 +148,11 @@ test('networkReason names the host, the TLS failure and an unknown cause', () =>
 });
 
 test('architectures and the passed-on environment', () => {
-  assert.equal(linuxArch('linux', 'x64'), 'amd64');
-  assert.equal(linuxArch('linux', 'arm64'), 'arm64');
-  assert.equal(linuxArch('linux', 'ia32'), undefined);
-  assert.equal(linuxArch('darwin', 'arm64'), undefined);
+  assert.equal(releaseTarget('linux', 'x64'), 'linux_amd64');
+  assert.equal(releaseTarget('linux', 'arm64'), 'linux_arm64');
+  assert.equal(releaseTarget('linux', 'ia32'), undefined);
+  assert.equal(releaseTarget('darwin', 'arm64'), 'macOS_arm64');
+  assert.equal(releaseTarget('darwin', 'x64'), undefined);
   assert.deepEqual(passEnv({ HOME: '/h' }, { HTTPS_PROXY: 'http://p', NO_PROXY: '', SECRET: 's' }, proxyKeys), { HOME: '/h', HTTPS_PROXY: 'http://p' });
 });
 
