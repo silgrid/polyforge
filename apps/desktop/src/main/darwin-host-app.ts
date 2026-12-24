@@ -10,8 +10,8 @@ import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '
 import { CLIENT_MOBILE_ACCESS } from '../shared/client-app-bridge.ts';
 import { isDevVersion } from '@polyforge/contract';
 import {
-  darwinMenuItems, darwinTailscaleCli, darwinHostLogDir, hostBusy, hostLogTail, hostOpFailCode, hostPort, hostTailscaleEnabled,
-  macHostName, powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached,
+  darwinMenuItems, darwinTailscaleCli, darwinHostLogDir, hostBusy, hostLogTail, hostOpActive, hostOpFailCode, hostPort,
+  hostTailscaleEnabled, macHostName, powerGuard, resumeInterruptedOp, setHostPaused, setHostTailscaleEnabled, spawnDetached,
   stationLogExcerpt, startDarwinHost, stuckHostOp, type DarwinHostPaths, type DarwinMenuState,
 } from './darwin-host.ts';
 import {
@@ -229,9 +229,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
   function currentView(): LocalOpView | undefined {
     const left = !opView || opView.done === 'failed' ? unfinished() : undefined;
     if (!left) return opView;
-    const { id, step, startedAt, from, to } = left;
-    const kind = left.kind as LocalOpView['kind'];
-    const code = opView?.code ?? hostOpFailCode(paths, id);
+    const { id, step, from } = left;
+    // A retry that failed before it left a record of its own is what to tell of, not the older failure.
+    const { kind, startedAt, version: to = left.to, code = hostOpFailCode(paths, id) } =
+      opView ?? { kind: left.kind as LocalOpView['kind'], startedAt: left.startedAt };
     return { kind, startedAt, ...(opView?.log && { log: opView.log }),
       interrupted: { id, kind, step, startedAt, ...(from !== undefined && { from }), ...(to !== undefined && { to }), resumable: false, ...(code && { code }) } };
   }
@@ -260,8 +261,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     for (;;) {
       await wait(2_000);
       await supervise();
+      // Read before the record: a hostop that ends while it is read has left its result by the next poll.
+      const gone = exited;
       const view = await readDarwinOp(paths, id);
-      if (exited && !view.done && view.step === undefined && !existsSync(paths.hostOp)) {
+      if (gone && !view.done && view.step === undefined) {
         const tail = hostLogTail(join(darwinHostLogDir(paths), 'hostop.log'), 5);
         opView = { ...opView!, done: 'failed', code: 'hostop-exited-early', ...(tail && { log: tail }) };
         deps.notify(`${outcome.failed}（hostop-exited-early）`);
@@ -433,7 +436,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     },
     /** Before the app replaces itself: no host operation may run, and the host stops taking work (or the user forces on). */
     async pauseForUpdate(): Promise<boolean> {
-      if (existsSync(paths.hostOp)) {
+      if (hostOpActive(paths)) {
         deps.notify('本机主机操作进行中，请等它完成后再更新应用。');
         return false;
       }

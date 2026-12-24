@@ -87,6 +87,9 @@ export function stuckHostOp(paths: DarwinHostPaths): HostOpState | undefined {
   } catch { return undefined; }
 }
 
+/** Whether a host operation runs or is still to go on by itself: the app then neither quits nor replaces itself. */
+export const hostOpActive = (paths: DarwinHostPaths) => existsSync(paths.hostOp) && !stuckHostOp(paths);
+
 /** The last failure code in operation `id`'s log. */
 export function hostOpFailCode(paths: DarwinHostPaths, id: string): string | undefined {
   try { return parseHostOpEvents(readFileSync(join(paths.hostDir, 'ops', `${id}.jsonl`), 'utf8')).findLast(event => event.code)?.code; }
@@ -177,7 +180,7 @@ export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () =>
     holdPath: paths.hold,
     aihubPort,
     logDir: darwinHostLogDir(paths),
-    hostOpActive: () => existsSync(paths.hostOp),
+    hostOpActive: () => hostOpActive(paths),
     onCrashLoop,
     command: service => service === 'aihub' ? {
       file: join(paths.current, 'bin/pf'),
