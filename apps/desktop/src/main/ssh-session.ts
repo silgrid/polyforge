@@ -275,7 +275,7 @@ export class SshConnection {
       };
       try { this.client.exec(remoteCommand(script), {}, started); }
       catch (error) {
-        // ssh2 throws only when its socket no longer takes writes: the connection is over, its 'close' still to come.
+        // ssh2 throws only when its socket refuses writes: the connection is over, its 'close' still to come.
         this.closing = true;
         reject(error);
       }
