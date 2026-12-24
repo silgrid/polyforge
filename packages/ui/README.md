@@ -11,4 +11,4 @@
 
 页面访问主机 API 时，`kit/requests` 的 `pageFetch` 用 `@polyforge/contract` 的 `OPS`、`decode` 和 `client` 展开 HTTP 操作，保留原查询顺序、超时、请求 ID 和流式响应。网页预览的第三方内容不属于主机 API。`TopicContext` 由桌面入口提供；`LiveRun` 和运行数沿单页流订阅。桌面页面按当前项目取 `LaneClient`，右侧栏按 `run.lane.header` 展示本次执行；`step.started.session` 由装配以 `SessionPanel` 记录模式按会话 id 打开（无输入框、模型或权限控件），运行中实时观看、结束后退回历史，连接层只放行历史、状态与观看。`sceneRequest` 用页面登录态发送契约客户端展开的 HTTP 请求。`LaneGraph`（工作流页和项目设置使用的流程图，不显示模型链）、`diffContent`、`pendingSave` 与版本号映射（`latestVersionRows`、`versionKeyLabel`）的应用出口为 `@polyforge/ui`。
 
-`npm run test:unit -w packages/ui` 检查行和编辑器；`playwright test packages/ui/test` 测独立页面（含 `settings-layout.spec.ts` 的卡片行/「?」/高级共用件、`config-page.spec.ts`、`workflow-graph.spec.ts`），`npm run test:browser` 测真实桌面壳与隔离夹具。
+`npm run test:unit -w packages/ui` 检查行和编辑器；`npm run test:browser` 测真实桌面壳、隔离夹具与本包的独立页面（`apps/desktop/test/` 的 `settings-kit-layout.spec.ts` 测卡片行/「?」/高级共用件，另有 `config-page.spec.ts`、`operations.spec.ts`、`topic.spec.ts`、`workflow-graph.spec.ts`）。
