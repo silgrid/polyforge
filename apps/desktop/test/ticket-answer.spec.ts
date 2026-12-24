@@ -368,6 +368,19 @@ for (const [name, ticket, words] of [['打不开', { cwd: '' }, '无法打开票
   });
 }
 
+test('会话开着、票管家重读失败：照样能发，提示不变', async ({ page }) => {
+  let fail = false;
+  await page.route(/\/api\/butler\?.*wi=wi_a/, route => fail ? route.fulfill({ status: 503, json: { error: '读不到' } }) : route.continue());
+  await openPane(page, world({ waiting: false }));
+  const detail = await openTicket(page);
+  await expect(composer(page)).toBeEnabled();
+  fail = true;
+  await broadcast(page);
+  await expect(detail.getByRole('alert').filter({ hasText: '无法读取票管家：读不到' })).toBeVisible();
+  await expect(composer(page)).toBeEnabled();
+  await expect(composer(page)).toHaveAttribute('placeholder', '给票管家发消息');
+});
+
 test('票没跑起来：队列里的卡片写原因，「重试」再提交一次；重试被拒时写出原因，只写一遍', async ({ page }) => {
   const reason = '前置票 polyforge#499 还没完成';
   await openPane(page, { ...world({ waiting: false, ticket: null, card: { status: 'start_failed', group: 'queue', reason, retry: 'submit' } }), runs: {} });

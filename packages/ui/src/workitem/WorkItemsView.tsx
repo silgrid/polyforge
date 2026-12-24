@@ -13,6 +13,8 @@ import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from '@polyforge/ui/kit/components';
 import { ListEnd, usePagedRead } from '@polyforge/ui/kit/components';
 import { FailureReason } from '@polyforge/ui/kit/components';
+import { topics } from '@polyforge/events';
+import { useTopic } from '@polyforge/ui/kit';
 import { ScopePicker, ScopeState, useScope, useSessionOpening } from '@polyforge/ui/kit/components';
 import { Button, Dialog, EmptyState, ErrorDetail, Field, toast, useClosed } from '@polyforge/ui/kit/components';
 import { BackIcon, CloseIcon, NextIcon } from '@polyforge/ui/kit/components';
@@ -233,6 +235,9 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
   const phone = usePhone();
   const path = `${api}/${section}/${encodeURIComponent(row.id)}?${new URLSearchParams({ profile: row.profile, ...(workspace ? { workspace } : {}) })}`;
   const { read, retry } = useRead(path, readDetail);
+  // The topic calls as it is subscribed too, which the first read covers.
+  const told = useRef(false);
+  useTopic(section === 'tasks' ? undefined : topics.wi(row.profile, row.project), () => { if (told.current) retry(); told.current = true; });
   const item = read?.value ?? row;
   useEffect(() => { if (read?.value) onRead(read.value); }, [read?.value]); // eslint-disable-line react-hooks/exhaustive-deps
   const session = useSessionOpening(onFileInSession, '在会话里聊',

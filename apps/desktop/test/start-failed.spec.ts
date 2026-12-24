@@ -2,21 +2,21 @@
 // A ticket that was submitted and has not started, on the 工单 page: why, and 「重试」 where its start failed.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { openPane, queueCard, queueWorld, writes } from './run-world.ts';
+import { broadcast, openPane, queueCard, queueWorld, writes } from './run-world.ts';
 
 const reason = '主机已暂停。到「设置 › 主机」恢复后再试。';
-const row = { id: 'wi_fail', slug: 'polyforge#610', project: 'polyforge', profile: 'default', status: 'ready', displayStatus: 'start_failed',
+const row: Record<string, unknown> = { id: 'wi_fail', slug: 'polyforge#610', project: 'polyforge', profile: 'default', status: 'ready', displayStatus: 'start_failed',
   displayReason: reason, goal: '发版工具剩余四处', bundle_name: 'develop', updatedAt: '2026-12-23T10:00:00Z' };
-/** Opens the failed ticket from its card; `set` changes what the host answers for it from then on. */
-async function openFailed(page: Page) {
-  let item = row;
+/** Opens the ticket from its card, `first` what the host says of it; `set` changes that from then on. */
+async function openFailed(page: Page, first: typeof row = {}) {
+  let item = { ...row, ...first };
   await page.route('**/api/polyforge/work-items**', route => route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items')
     ? { pairs: [{ profile: 'default', project: 'polyforge' }], items: [item] } : { item: { ...item, content: '# 发版工具剩余四处' } } }));
   await openPane(page, queueWorld());
   await queueCard(page, 'polyforge#610').getByRole('button', { name: /^polyforge#610 / }).click();
   const detail = page.getByRole('region', { name: '工单详情', exact: true });
   await expect(detail.getByText('# 发版工具剩余四处').or(detail.getByRole('heading', { name: /#610/ })).first()).toBeVisible();
-  return { detail, box: detail.getByRole('group', { name: '没跑起来' }), set: (more: Partial<typeof row>) => { item = { ...row, ...more }; } };
+  return { detail, box: detail.getByRole('group', { name: '没跑起来' }), set: (more: typeof row) => { item = { ...row, ...more }; } };
 }
 const shot = async (page: Page, name: string) => {
   if (process.env.START_FAILED_SHOTS) await page.screenshot({ path: `${process.env.START_FAILED_SHOTS}/${name}.png`, animations: 'disabled' });
@@ -49,6 +49,48 @@ test('重试又被拒：换成新的原因，同一句只写一遍，不叫人�
   await expect(box.getByText(reason)).toHaveCount(0);
   await expect(box).not.toContainText('开跑');
   await expect(retry).toBeFocused();
+});
+
+test('重试后又没跑起来：主机一通知就换成新的原因，「重试」回来；没收到结果的话和旧的拒绝都不留', async ({ page }) => {
+  const { detail, box, set } = await openFailed(page);
+  const retry = box.getByRole('button', { name: '重试' });
+  set({ displayStatus: 'queued', displayReason: undefined });
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { error: '主机没有回应。' } }), { times: 1 });
+  await retry.click();
+  await expect(detail.locator('.work-status').first()).toHaveText('排队中');
+  // The same reason once more: what was not known then is known now.
+  set({});
+  await broadcast(page);
+  await expect(box.getByText(reason, { exact: true })).toBeVisible();
+  await expect(box.getByRole('alert')).toHaveCount(0);
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'after_ready', error: '这台主机现在不接新票' } }), { times: 1 });
+  await retry.click();
+  await expect(box.getByRole('alert')).toBeVisible();
+  set({ displayReason: '克隆仓库失败' });
+  await broadcast(page);
+  await expect(box.getByText('克隆仓库失败', { exact: true })).toBeVisible();
+  await expect(box.getByRole('alert')).toHaveCount(0);
+  await expect(retry).toBeEnabled();
+});
+
+test('票已经在跑：点「重试」被拒，不说「没有开跑」', async ({ page }) => {
+  const { detail, box, set } = await openFailed(page);
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'wi_fail is running, not ready' } }));
+  set({ status: 'running', displayStatus: 'butler_starting', displayReason: undefined });
+  await box.getByRole('button', { name: '重试' }).click();
+  await expect(detail.locator('.work-status').first()).toHaveText('票管家启动中');
+  await expect(box).toHaveCount(0);
+  // A toast goes by itself: seen at all is wrong.
+  expect(await page.getByText('没有开跑').waitFor({ timeout: 1500 }).then(() => true, () => false)).toBe(false);
+});
+
+test('开跑失败后又等你确认的票：照常显示说明和「确认并开跑」', async ({ page }) => {
+  const { detail, box } = await openFailed(page, { status: 'needs_owner', approval: true, brief: { what: '收编升级说明', why: '散在四处', after: '只剩一处' } });
+  const confirm = detail.getByRole('group', { name: '等你确认' });
+  await expect(confirm).toContainText('收编升级说明');
+  await expect(confirm).toContainText('也表示你同意做这件事');
+  await expect(confirm.getByRole('button', { name: '确认并开跑' })).toBeVisible();
+  await expect(box).toHaveCount(0);
 });
 
 test.describe('手机', () => {

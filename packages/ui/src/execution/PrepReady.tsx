@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { errorText, submitRefusal } from '@polyforge/contract';
+import { cardStatuses, errorText, submitRefusal } from '@polyforge/contract';
 import type { CardRow, PrepAction, SubmitReply, SubmitStage, TicketBrief, TicketReview, WorkRow } from '@polyforge/contract';
 import { HostError, hostJson, writeRefused } from '@polyforge/ui/kit/browser';
 import { Button, ErrorDetail, SafeSessionMarkdown, toast, useClosed } from '@polyforge/ui/kit/components';
@@ -130,15 +130,21 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   const name = item.slug ?? item.id;
   const reread = state.answered !== item;
   const display = item.displayStatus ?? item.status, reason = item.displayReason;
-  const failed = display === 'start_failed', queued = display === 'queued';
-  const failure = state.stage && reread && !failed ? { ...state, error: refusedAs(item.status, state.stage) ?? state.error } : state;
+  // A draft and a ticket to be confirmed ask for that first, whatever became of an earlier start.
+  const asks = item.status === 'draft' || item.status === 'needs_owner';
+  const failed = !asks && display === 'start_failed', queued = !asks && display === 'queued';
+  // The start failed anew since the answer: that is the later word.
+  const failure = failed && state.answered && state.answered.displayReason !== reason ? {}
+    : state.stage && reread && !failed ? { ...state, error: refusedAs(item.status, state.stage) ?? state.error } : state;
   const box = useFocusBack(Boolean(state.error), item);
-  const hidden = queued || (!failed && item.status !== 'draft' && item.status !== 'needs_owner' && (display !== 'ready' || !item.bundle));
+  const hidden = !asks && !failed && (display !== 'ready' || !item.bundle);
+  // Hidden with a card all the same: in the line or running, by someone else's submit.
+  const going = display !== 'ready' && cardStatuses.some(({ value }) => value === display);
   useEffect(() => {
-    if (!hidden || !state.stage) return;
-    toast(`${name} 没有开跑：${state.detail}`, { tone: 'error' });
+    if (!hidden || !state.error) return;
+    if (state.stage && !going) toast(`${name} 没有开跑：${state.detail}`, { tone: 'error' });
     setState({});
-  }, [hidden, state, name]);
+  }, [hidden, going, state, name]);
   async function submit() {
     setState({ sending: true });
     try {

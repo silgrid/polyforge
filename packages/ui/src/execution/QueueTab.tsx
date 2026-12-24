@@ -59,8 +59,8 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     tell(error ? { error } : undefined);
     if (!error) return;
     const read = await reload(), now = read?.find(item => item.key === key);
-    // It left the queue, and its card with it.
-    if (read && now?.group !== 'queue') { tell(); toast(`${cardRef(row)} ${error}`, { tone: 'error' }); return; }
+    // It left the queue, and its card with it; one that has a card elsewhere runs after all.
+    if (read && now?.group !== 'queue') { tell(); if (!now) toast(`${cardRef(row)} ${error}`, { tone: 'error' }); return; }
     const status = now?.status ?? row.status;
     setSent(current => current[key]?.error === error ? { ...current, [key]: { error, status } } : current);
   }
