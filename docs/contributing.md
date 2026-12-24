@@ -186,7 +186,9 @@ checks declared by selected `release_check` entries (in the repository
 checkout, with the host capability allowlist and timeout). Use
 `pf step run` in the session to execute the returned argv in the returned cwd. Preserve the command exactly and cite
 its evidence ID even if it fails. Use `--heavy` when the plan marks a
-command heavy. Each such command, not the whole session, occupies a slot.
+command heavy and `--exclusive` when it marks one exclusive. Each such
+command, not the whole session, occupies a slot. Outside a step, run the
+whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
 
 - **Fast** (`--tier fast`): build, lint and other low-cost checks. The
   repository may supply `fast_gate=` and named `check=` entries.
@@ -224,7 +226,7 @@ command heavy. Each such command, not the whole session, occupies a slot.
   contract package's tests (the bullet below); every `go` command carries
   `GOWORK=off`.
   Its full tier is the local gate itself: `full_command=bash tools/gate/run.sh`
-  with `host=full-1` and `heavy=full-1`. `tools/gate/run.sh` runs
+  with `host=full-1` and `exclusive=full-1`. `tools/gate/run.sh` runs
   `tools/gate/gate.sh` directly when the host creates mount and network
   namespaces, otherwise in a temporary container copied from the current
   container's image and mounts, and passes arguments and the exit code

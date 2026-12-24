@@ -30,6 +30,7 @@ const socket = [
     'GET /events',
     'POST /ops/pause',
     'POST /ops/resume',
+    'POST /ops/exclusive',
     'GET /ops/envs',
     'GET /ops/envs/show',
     'POST /ops/envs/set',

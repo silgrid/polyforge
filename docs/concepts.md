@@ -205,7 +205,9 @@ belong on the ticket or in AIHub memory.
 
 The host where execution happens. One station serves the host page and the
 local CLI. Job and task slots are shared across connections; a heavy slot
-is taken for a command, not for the life of its agent. `pf watch --host`
+is taken for a command, not for the life of its agent. A whole gate runs
+alone: it waits for the test commands running, and later ones wait for it.
+`pf ops status` lists them. `pf watch --host`
 shows the host view. Pausing the host stops new admissions for draining;
 pausing an item stops its session and waits for the owner.
 
