@@ -140,10 +140,31 @@ test('busy ticket work drains as one later event batch and a failed delivery ret
   await setImmediate();
   await tick(t, 0);
   assert.equal(x.turns.length, 2);
-  await tick(t, 1_000);
+  await tick(t, 10_000);
   assert.equal(x.turns.length, 3);
   assert.deepEqual(x.turns[2].events.map(e => (e.data as { step: string }).step), ['two']);
   assert.equal(x.errors.length, 1);
+});
+
+test('a failed turn retries after ten seconds', async t => {
+  const x = setup(t);
+  await x.open('a');
+  await x.guard.apply('a', { kind: 'step.started', session: 'live', step: 'probe' });
+  let fails = 1;
+  x.ticket.turn = async input => {
+    x.turns.push(input);
+    if (fails-- > 0) throw new Error('offline');
+  };
+  await x.startTicket('a');
+  x.notify('run/local/a', 'member.failed', { wi: 'a', step: 'probe' });
+  await tick(t);
+  assert.equal(x.turns.length, 1);
+  assert.equal(x.errors.length, 1);
+  await tick(t, 9_999);
+  assert.equal(x.turns.length, 1);
+  await tick(t, 1);
+  assert.equal(x.turns.length, 2);
+  assert.deepEqual(x.turns[1].events.map(e => (e.data as { step: string }).step), ['probe']);
 });
 
 test('a ticket held elsewhere waits with the reason and starts once it is free; reads follow landings and the minute, never a model', async t => {
