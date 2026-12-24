@@ -44,8 +44,6 @@ const harnessSection = (page: Page, name: string) => harnessDetail(page).getByRo
 const claudeLogin = (page: Page) => harnessSection(page, '授权状态（登录）').getByRole('region', { name: 'Claude Code 登录', exact: true });
 /** The native catalog folds until asked for (dev.30 Q8): opens it. */
 const openNativeCatalog = (page: Page) => harnessSection(page, '模型列表管理').locator('.pf-settings-native-catalog > summary').click();
-/** 此主机's 版本 section. */
-const versions = (page: Page) => settings(page).getByRole('region', { name: '版本', exact: true });
 /** The check a row shows once its value is saved (another row's may still be fading). */
 const savedAt = (field: Locator) => field.locator('xpath=ancestor::*[contains(concat(" ", @class, " "), " pf-set-row ")][1]')
   .getByRole('status', { name: '已保存' });
@@ -217,6 +215,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await goToSettings(page, '此主机');
   const content = settings(page).locator('.pf-settings-content');
   await expect(content).toHaveCSS('overflow-y', 'auto');
+  await settingsTab(page, '运行').click();
   expect(await content.evaluate(element => element.scrollHeight > element.clientHeight)).toBe(true);
   await goToSettings(page, '外观');
   await page.setViewportSize({ width: 1440, height: 980 });
@@ -228,22 +227,20 @@ test('opens the general, Harness and version surfaces with honest availability',
   await page.screenshot({ path: info.outputPath('client-settings-general.png') });
   // A choice applies at once, with a check that fades; there is no save button.
   const theme = settings(page).getByRole('group', { name: /^主题/ });
-  await settings(page).getByText('深色', { exact: true }).click();
+  await theme.getByRole('radio', { name: '深色', exact: true }).check();
   await expect(settings(page)).toHaveAttribute('data-theme', 'dark');
   await expect(theme.getByRole('status', { name: '已保存' })).toBeVisible();
   await expect(theme.getByRole('status')).toHaveCount(0);
-  await settings(page).getByText('浅色', { exact: true }).click();
+  await theme.getByRole('radio', { name: '浅色', exact: true }).check();
   await expect(settings(page).getByRole('button', { name: /^(保存|取消)$/ })).toHaveCount(0);
-  // The Shell panel's terminal settings are a page of their own: 设置 › 界面 › 终端 (dev.30); its 字号 is a slider as
-  // every font size (C10).
+  // The Shell panel's terminal settings are a page of their own: 设置 › 界面 › 终端 (dev.30).
   await goToSettings(page, '终端');
   const terminal = settings(page).getByRole('region', { name: '终端面板', exact: true });
   await expect(terminal.getByRole('textbox', { name: '历史行数' })).toBeVisible();
-  await expect(terminal.getByRole('group', { name: /^光标样式/ }).getByRole('radio', { name: '方块' })).toBeVisible();
+  await expect(terminal.getByRole('group', { name: '光标', exact: true }).getByRole('radio', { name: '方块' })).toBeVisible();
   await expect(terminal.getByRole('switch', { name: '光标闪烁' })).toBeVisible();
   await expect(terminal.getByRole('combobox', { name: '字体', exact: true })).toBeVisible();
-  await expect(terminal.getByRole('slider', { name: '字号' })).toHaveValue('13');
-  await expect(terminal.getByRole('combobox', { name: '字号' })).toHaveCount(0);
+  await expect(terminal.getByRole('textbox', { name: '字号' })).toHaveValue('13');
   // Boolean preferences are switches: a pill that turns blue when on, operable with Space. 紧凑列表 is a layout choice,
   // on 外观 › 布局 beside 会话宽度 and 窗格最小宽度 (S3).
   await goToSettings(page, '外观');
@@ -260,22 +257,10 @@ test('opens the general, Harness and version surfaces with honest availability',
   // A selected row keeps its blue under the pointer; an unselected one turns grey.
   const preferences = settingsNav(page).getByRole('button', { name: '使用偏好', exact: true });
   await preferences.click();
-  // The send key is the desktop's: on a phone Enter always breaks the line (owner 2026-12-05).
-  const sendKey = settings(page).locator('.pf-set-row', { hasText: '发送快捷键' });
-  await sendKey.getByRole('button', { name: '说明：手机上回车总是换行，用发送按钮发送。', exact: true }).click();
-  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('手机上回车总是换行，用发送按钮发送。');
-  await sendKey.getByRole('button', { name: '说明：手机上回车总是换行，用发送按钮发送。', exact: true }).click();
   await preferences.hover();
   await expect(preferences).toHaveCSS('background-color', blueBg);
   await expect(preferences).toHaveCSS('color', blue);
   await page.screenshot({ path: info.outputPath('client-settings-preferences.png') });
-  // 入门 draws its steps in place (S2): the host is connected, and its connection step goes to the Harness page.
-  const steps = settings(page).getByRole('region', { name: '入门', exact: true });
-  await expect(steps.locator('.pf-set-row').first()).toContainText('已完成');
-  await expect(settings(page).getByRole('button', { name: '打开引导', exact: true })).toHaveCount(0);
-  await steps.getByRole('button', { name: '管理连接', exact: true }).click();
-  await expect(settings(page)).toBeVisible();
-  await expectSettingsPage(page, 'Harness');
   await goToSettings(page, 'Harness');
   await expect(harnessPanel(page).getByRole('heading', { name: /^Pi/, level: 2 })).toHaveCount(1);
   await expect(harnessPanel(page).getByRole('combobox', { name: 'Harness', exact: true })).toHaveCount(0);
@@ -296,9 +281,9 @@ test('opens the general, Harness and version surfaces with honest availability',
   await harnessTab(page, '安装与登录').click();
   await expect(harnessSection(page, '安装状态').getByRole('status')).toHaveText('已安装');
   await harnessTab(page, '默认值').click();
-  await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('fixture / swift');
-  await expect(defaults.getByLabel('新会话默认思考档位')).toHaveValue('medium');
-  await expect(defaults.getByRole('combobox', { name: '新会话默认权限' })).toHaveCount(0);
+  await expect(defaults.getByLabel('模型')).toHaveValue('fixture / swift');
+  await expect(defaults.getByLabel('思考')).toHaveValue('medium');
+  await expect(defaults.getByRole('combobox', { name: '权限' })).toHaveCount(0);
   await expect(defaults.getByText('当前运行时未报告可选的权限。')).toBeVisible();
   await expect(claudeLogin(page)).toHaveCount(0);
   await expect(harnessDetail(page).getByRole('button', { name: '开始登录', exact: true })).toHaveCount(0);
@@ -318,7 +303,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
 });
 
-test('此主机 signs a browser out at its end after asking @host30', async ({ page }) => {
+test('此主机 signs a browser out from its last row after asking @host30', async ({ page }) => {
   let refuse = true;
   await page.route(`${origin}/api/web-auth`, route => route.request().method() !== 'DELETE' ? route.fallback()
     : refuse ? route.fulfill({ status: 503, json: { error: '主机暂时无法退出登录。' } })
@@ -331,11 +316,9 @@ test('此主机 signs a browser out at its end after asking @host30', async ({ p
   await page.keyboard.press('Escape');
   await openWorkstationPage(page);
   await expect(settings(page).getByRole('button', { name: /断开连接|退出主机|退出登录|刷新配置/ })).toHaveCount(0);
-  // 「退出此浏览器」 is the page's last section (K7), named for what it signs out (K10), and asks first.
-  const login = settings(page).getByRole('region', { name: '登录', exact: true });
-  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-set-group').last()).toHaveAttribute('aria-labelledby',
-    await login.getAttribute('aria-labelledby') ?? '');
-  await expect(login).toContainText('本设备');
+  // 「退出此浏览器」 is 概况's last row, named for what it signs out, and asks first.
+  const login = settings(page).getByRole('region', { name: '连接', exact: true });
+  await expect(login.locator('.pf-set-row-label')).toHaveText(['名称', '地址', '版本', '此浏览器']);
   const signOut = login.getByRole('button', { name: '退出此浏览器', exact: true });
   const confirm = page.getByRole('dialog', { name: '退出此浏览器？', exact: true });
   await signOut.click();
@@ -417,7 +400,7 @@ test('a default model given without options never shows a managed connection\'s 
     await openSettings(page);
     await goToSettings(page, 'Harness');
     await harnessTab(page, '默认值').click();
-    const line = harnessSection(page, '默认值').locator('.pf-settings-default-readonly').filter({ hasText: '新会话默认模型' });
+    const line = harnessSection(page, '默认值').locator('.pf-settings-default-readonly').filter({ hasText: '模型' });
     await expect(line.locator('.pf-set-row-control > span'), next).toHaveText(shown);
     expect(await settings(page).evaluate(dialog => dialog.textContent), next).not.toMatch(/polyforge-[0-9a-f]{8}-/);
   }
@@ -450,7 +433,7 @@ test('switches Harness installation and defaults independently on a narrow scree
   const claude = harnessList(page).getByRole('button', { name: 'Claude Code', exact: true });
   const installation = harnessSection(page, '安装状态');
   const defaults = harnessSection(page, '默认值');
-  const model = defaults.getByLabel('新会话默认模型');
+  const model = defaults.getByLabel('模型');
   await expect(installation.getByRole('status')).toHaveText('已安装');
   await harnessTab(page, '默认值').click();
   await expect(model).toHaveValue('fixture / swift');
@@ -476,17 +459,17 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(claudeLogin(page).getByRole('button', { name: '开始登录', exact: true })).toBeEnabled();
   await harnessTab(page, '默认值').click();
   await expect(model).toHaveValue('sonnet');
-  await expect(defaults.getByLabel('新会话默认思考档位')).toHaveValue('high');
-  const permission = defaults.getByRole('combobox', { name: /新会话默认权限/ });
+  await expect(defaults.getByLabel('思考')).toHaveValue('high');
+  const permission = defaults.getByRole('combobox', { name: '权限' });
   await expect(permission).toHaveValue('allow-all');
   // The host's words: each preset with its tag, one this host cannot start listed but not choosable, and why.
   await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束（本机不可用）', '防误操作 · 软约束']);
   await expect(permission.locator('option[value="ask"]')).toHaveAttribute('disabled', '');
-  await expect(defaults.getByText('本机不可用——按需确认：需要可续接的 Claude 会话。', { exact: true })).toBeVisible();
-  const permissionRow = defaults.locator('.pf-set-row').filter({ hasText: '新会话默认权限' });
+  const permissionRow = defaults.locator('.pf-set-row').filter({ hasText: '权限' });
   await permissionRow.getByRole('button', { name: /^说明：/ }).click();
   await expect(permissionRow.getByRole('tooltip')).toBeVisible();
   await expect(permissionRow.getByRole('tooltip')).toContainText(descriptions.claude['allow-all']);
+  await expect(permissionRow.getByRole('tooltip')).toContainText('本机不可用——按需确认：需要可续接的 Claude 会话。');
   await permission.selectOption('guard');
   await expect(permission).toHaveValue('guard');
   await expect(permissionRow.getByRole('tooltip')).toBeVisible();
@@ -499,7 +482,7 @@ test('switches Harness installation and defaults independently on a narrow scree
   await expect(settings(page).getByRole('tablist', { name: 'Pi 设置', exact: true })).toBeVisible();
   await expect(claudeLogin(page)).toHaveCount(0);
   await expect(model).toHaveValue('fixture / swift');
-  await expect(defaults.getByLabel('新会话默认思考档位')).toHaveValue('medium');
+  await expect(defaults.getByLabel('思考')).toHaveValue('medium');
   await expect(permission).toHaveCount(0);
   await expect(defaults.getByText('当前运行时未报告可选的权限。')).toBeVisible();
   await toggle.click();
@@ -536,8 +519,8 @@ test('a default changed while another one saves is saved after it, and both are 
   await goToSettings(page, 'Harness');
   await harnessTab(page, '默认值').click();
   const defaults = harnessSection(page, '默认值');
-  const model = defaults.getByLabel('新会话默认模型');
-  const effort = defaults.getByLabel('新会话默认思考档位');
+  const model = defaults.getByLabel('模型');
+  const effort = defaults.getByLabel('思考');
   await expect(model).toHaveValue('fixture / swift');
   await model.selectOption('fixture / deep');
   await expect.poll(() => posts.length).toBe(1);
@@ -606,8 +589,8 @@ test('a saved Harness setting and a closed settings dialog bring every open sess
   await goToSettings(page, 'Harness');
   await harnessTab(page, '默认值').click();
   const defaults = harnessSection(page, '默认值');
-  await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('fixture / swift');
-  await defaults.getByLabel('新会话默认模型').selectOption('fixture / deep');
+  await expect(defaults.getByLabel('模型')).toHaveValue('fixture / swift');
+  await defaults.getByLabel('模型').selectOption('fixture / deep');
   // The session behind the dialog follows the saved default without a reload.
   await expect(chip).toHaveText('Deep Model');
   expect(catalogReads).toEqual(['swift', 'deep']);
@@ -619,7 +602,7 @@ test('a saved Harness setting and a closed settings dialog bring every open sess
   expect(catalogReads).toEqual(['swift', 'deep', 'wide']);
 });
 
-test('此主机 shows the host, its two layers and a pointer to Harness instead of its install states @host30', async ({ page }, info) => {
+test('此主机 shows the host and its version in one card, and none of the Harness install states @host30', async ({ page }, info) => {
   writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: { harnesses: { pi: 'ready' } } })).ok()).toBe(true);
   await signIn(page);
@@ -627,33 +610,20 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   await goToSettings(page, '此主机');
   // The page's title is the host's name with its connection as a badge.
   await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-head h2')).toHaveText(/^127\.0\.0\.1:\d+已连接$/);
-  const row = (region: string, label: string) => settings(page).getByRole('region', { name: region, exact: true })
-    .locator('.pf-set-row', { has: page.locator('.pf-set-row-label', { hasText: label }) });
-  // On 此主机 its rows say 名称 and 地址: the page says whose (UI-COPY A25).
-  await expect(row('连接', '地址')).toHaveText(/127\.0\.0\.1:\d+$/);
-  await expect(settings(page).getByRole('region', { name: '连接', exact: true }).locator('.pf-set-row-label')).toHaveText(['名称', '地址']);
-  // The Bundle's version.
-  const environment = versions(page);
-  await expect(environment.locator('.pf-set-row-label > :first-child')).toHaveText(['Bundle 版本', 'Harness']);
+  // On 此主机 its rows say 名称 and 地址: the page says whose.
+  const record = settings(page).getByRole('region', { name: '连接', exact: true });
+  await expect(record.locator('.pf-set-row-label')).toHaveText(['名称', '地址', '版本', '此浏览器']);
+  await expect(record.locator('.pf-set-row').nth(1)).toHaveText(/127\.0\.0\.1:\d+$/);
   // Without the Mac app there is no host list, no 「添加远程主机」 and no line about updating the app.
   await expect(settingsGroup(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('button', { name: '添加远程主机' })).toHaveCount(0);
   await expect(settings(page).getByText(/更新 Polyforge Mac 应用/)).toHaveCount(0);
-  // The Harness install states are the Harness page's alone (S4): here one line and the way there.
-  await expect(settings(page).getByRole('region', { name: 'Harness', exact: true })).toHaveCount(0);
-  await row('版本', 'Harness').getByRole('button', { name: '说明：安装状态、更新与模型都在 Harness 页。', exact: true }).click();
-  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('安装状态、更新与模型都在 Harness 页。');
-  await row('版本', 'Harness').getByRole('button', { name: '说明：安装状态、更新与模型都在 Harness 页。', exact: true }).click();
-  // The Bundle is named once, as 「Bundle 版本」; pf and the runtime are not listed on their own.
-  await expect(row('版本', 'Bundle 版本').getByText(/Bundle/)).toHaveText(['Bundle 版本']);
-  await expect(settings(page).getByRole('region', { name: '此主机设置' }).getByText(/pf 版本|运行时/)).toHaveCount(0);
+  await expect(settings(page).getByRole('region', { name: '此主机设置' }).getByText(/Harness|pf 版本|运行时/)).toHaveCount(0);
   // Every label stays on one line.
   for (const label of await settings(page).locator('.pf-settings-page:not([hidden]) .pf-set-row-label:visible').all()) {
     expect((await label.boundingBox())!.height).toBeLessThan(24);
   }
   await page.screenshot({ path: info.outputPath('client-settings-workstation.png') });
-  await row('版本', 'Harness').getByRole('button', { name: '前往 Harness', exact: true }).click();
-  await expectSettingsPage(page, 'Harness');
 });
 
 test('此主机 › 同时运行的上限 shows the resource defaults, saves a value to the Host file and a blank one back to the default', async ({ page }, info) => {
@@ -667,23 +637,20 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   await openWorkstationPage(page);
   await settingsTab(page, '运行').click();
   const capacity = settings(page).getByRole('region', { name: '同时运行的上限', exact: true });
-  await expect(capacity.locator('.pf-set-row-label').first()).toHaveText('默认值依据');
-  await expect(capacity).toContainText(`本机 ${resources.cpus} 核`);
-  const jobs = capacity.getByRole('textbox', { name: '工单', exact: true });
-  const tasks = capacity.getByRole('textbox', { name: '任务', exact: true });
-  const bars = capacity.getByRole('textbox', { name: '重任务', exact: true });
-  const gate = capacity.getByRole('textbox', { name: '负载超过时重任务排队', exact: true });
+  await expect(capacity.locator('.pf-set-row-label')).toHaveText(['同时跑的工单', '同时跑的任务', '同时跑的重任务', '重任务暂停的负载']);
+  const jobs = capacity.getByRole('textbox', { name: '同时跑的工单', exact: true });
+  const tasks = capacity.getByRole('textbox', { name: '同时跑的任务', exact: true });
+  const bars = capacity.getByRole('textbox', { name: '同时跑的重任务', exact: true });
+  const gate = capacity.getByRole('textbox', { name: '重任务暂停的负载', exact: true });
   for (const [field, value] of [[jobs, jobsDefault], [tasks, 2], [bars, defaultMaxConcurrentBars(resources)], [gate, defaultBarLoadThreshold(resources)]] as const) {
     await expect(field).toHaveValue('');
     await expect(field).toHaveAttribute('placeholder', `默认 ${value}`);
   }
-  await capacity.getByRole('button', { name: '说明：整台主机合计。留空用默认值 ' + jobsDefault + '。', exact: true }).click();
-  await expect(settings(page).locator('[role="tooltip"]:visible')).toContainText(`留空用默认值 ${jobsDefault}。`);
   // An invalid value is not written: its reason shows under it.
   await bars.fill('1.5');
   await bars.press('Enter');
   await expect(capacity.getByRole('alert')).toHaveText('须为正整数。');
-  await capacity.getByRole('button', { name: '撤销「重任务」的修改' }).click();
+  await capacity.getByRole('button', { name: '撤销「同时跑的重任务」的修改' }).click();
   await gate.fill('40.5');
   await gate.press('Enter');
   await expect(savedAt(gate)).toBeVisible();
@@ -710,6 +677,62 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
     { kind: 'host-capacity', key: 'max_tasks', value: 5, expected: null },
     { kind: 'host-capacity', key: 'max_jobs', value: null, expected: 20 },
   ]);
+});
+
+test('此主机 › 运行 edits the host\'s 单步超时, 无响应超时 and 票管家换会话; a refused one says why', async ({ page }) => {
+  const writes: Record<string, unknown>[] = [];
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url() === `${origin}/api/settings/config`) writes.push(request.postDataJSON());
+  });
+  await signIn(page);
+  await openWorkstationPage(page);
+  await settingsTab(page, '运行').click();
+  const values = settings(page).getByRole('region', { name: '超时与换会话', exact: true });
+  await expect(values.locator('.pf-set-row-label')).toHaveText(['单步超时', '无响应超时', '票管家换会话（tokens）']);
+  const step = values.getByRole('textbox', { name: '单步超时', exact: true });
+  const stall = values.getByRole('textbox', { name: '无响应超时', exact: true });
+  const handover = values.getByRole('textbox', { name: '票管家换会话（tokens）', exact: true });
+  for (const field of [step, stall]) await expect(field).toHaveAttribute('placeholder', '默认');
+  // A value the host would not take is not written.
+  await step.fill('-5m');
+  await step.press('Enter');
+  await expect(values.getByRole('alert')).toHaveText('写成 45m 或 1h30m；留空用默认。');
+  await step.fill('1h30m');
+  await step.press('Enter');
+  await expect(savedAt(step)).toBeVisible();
+  await stall.fill('0s');
+  await stall.press('Enter');
+  await expect(values.getByRole('alert')).toHaveText('写成 10m；填负值（如 -1m）关闭，留空用默认。');
+  await stall.fill('-1m');
+  await stall.press('Enter');
+  await expect(savedAt(stall)).toBeVisible();
+  await expect.poll(() => [stored().stepTimeout, stored().stallWindow]).toEqual(['1h30m', '-1m']);
+  // The same length written another way changes nothing.
+  await expect(step).toHaveValue('1h30m');
+  await step.fill('90m');
+  await step.press('Enter');
+  await step.fill('');
+  await step.press('Enter');
+  await expect.poll(() => stored().stepTimeout).toBeUndefined();
+  expect(writes.map(({ key, value }) => [key, value])).toEqual([['step_timeout', '1h30m'], ['stall_window', '-1m'], ['step_timeout', null]]);
+  // The host's one value for its ticket butlers, on a route of its own.
+  await expect(handover).toHaveValue('600000');
+  let refuse = true;
+  const saved: unknown[] = [];
+  await page.route(`${origin}/api/butler/settings`, route => {
+    saved.push(route.request().postDataJSON());
+    return refuse ? route.fulfill({ status: 503, json: { error: '主机暂时写不了。' } }) : route.fulfill({ json: { handoverThreshold: 800_000 } });
+  });
+  await handover.fill('10');
+  await handover.press('Enter');
+  await expect(values.getByRole('alert')).toHaveText('请输入 50000 到 2000000 之间的整数。');
+  await handover.fill('800000');
+  await handover.press('Enter');
+  await expect(values.getByRole('alert')).toHaveText('主机暂时写不了。');
+  refuse = false;
+  await handover.press('Enter');
+  await expect(savedAt(handover)).toBeVisible();
+  expect(saved).toEqual([{ handoverThreshold: 800_000 }, { handoverThreshold: 800_000 }]);
 });
 
 test('refreshes the Claude catalog after CLI login and retries when the runtime has no catalog', async ({ page }) => {
@@ -1049,8 +1072,8 @@ test('groups models by provider and keeps confirmed capabilities and defaults ac
 
   await harnessTab(page, '默认值').click();
   const defaults = harnessSection(page, '默认值');
-  const modelSelect = defaults.getByRole('combobox', { name: '新会话默认模型' });
-  const effortSelect = defaults.getByRole('combobox', { name: '新会话默认思考档位' });
+  const modelSelect = defaults.getByRole('combobox', { name: '模型' });
+  const effortSelect = defaults.getByRole('combobox', { name: '思考' });
   await expect(modelSelect.getByRole('option')).toHaveText(['沿用原生默认值', '服务端原生模型标签', '网关模型 · 团队网关']);
   await expect(effortSelect).toHaveCount(0);
   await expect(defaults.getByText('目录未报告当前模型的可用 Effort。')).toBeVisible();
@@ -1524,7 +1547,7 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await openSettings(page);
   await goToSettings(page, '使用偏好');
   const steps = settings(page).getByRole('region', { name: '入门', exact: true });
-  await expect(steps.getByText('连接主机后才能新建会话。')).toBeVisible();
+  await expect(steps.locator('.pf-set-row-label')).toHaveText(['连接主机', '连接账号或 API', '打开第一个会话']);
   await expect(steps.getByRole('button', { name: '新建会话', exact: true })).toBeDisabled();
   await goToSettings(page, '连接');
   const dialog = settings(page);
@@ -1970,18 +1993,15 @@ test('removes a Cell only after confirmation and shows pf\'s refusal', async ({ 
 });
 
 // A page's title line is its name, state and actions alone; a section says where it writes only where that is not the host.
-test('a page does not say where it writes; a section does where it is not the shown host', async ({ page }) => {
+test('a page does not say where it writes; Harness says it writes the harnesses\' own configuration', async ({ page }) => {
   await signIn(page);
   await openSettings(page);
   const sectionScopes = settingsPage(page).locator('.pf-set-group .pf-settings-scope-tag');
-  for (const name of ['外观', '使用偏好', '终端', '此主机']) {
+  for (const name of ['外观', '使用偏好', '终端', '此主机', 'Git 与 GitHub']) {
     await goToSettings(page, name);
     await expect(settingsPage(page).locator('.pf-settings-page-scope'), name).toHaveCount(0);
-    await expect(sectionScopes.filter({ hasText: '此主机' }), name).toHaveCount(0);
+    await expect(sectionScopes, name).toHaveCount(0);
   }
-  // GitHub's account is an outside one: that section says so.
-  await goToSettings(page, 'Git 与 GitHub');
-  await expect(sectionScopes).toHaveText(['外部账号']);
   // Harness writes Pi's and Claude Code's own configuration on the host, which they use outside Polyforge as well.
   await goToSettings(page, 'Harness');
   await harnessPanel(page).getByRole('button', { name: '说明：改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。', exact: true }).click();
@@ -2027,7 +2047,7 @@ test('a preference changed before the host\'s saved state was read says it was n
   await signIn(page);
   await openSettings(page);
   const dialog = settings(page);
-  await dialog.getByRole('group', { name: /^主题/ }).getByText('深色', { exact: true }).click();
+  await dialog.getByRole('group', { name: /^主题/ }).getByRole('radio', { name: '深色', exact: true }).check();
   await expect(dialog.getByRole('alert')).toHaveText('未保存到主机：还没读到主机上的界面设置，改动只在此页面生效。');
   await expect(dialog.getByRole('status', { name: '已保存' })).toHaveCount(0);
   expect(patches).toEqual([]);

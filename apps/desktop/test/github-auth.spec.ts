@@ -30,6 +30,8 @@ let release: ReturnType<typeof ghRelease>;
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const region = (page: Page) => settings(page).getByRole('region', { name: 'GitHub 授权', exact: true });
 const ghRow = (page: Page) => region(page).getByRole('group', { name: 'gh 命令行', exact: true });
+/** The page's 「刷新」, at its title: both tabs read again. */
+const refresh = (page: Page) => settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
 const accountRow = (page: Page) => region(page).getByRole('group', { name: 'GitHub 账号', exact: true });
 const control = (name: string, value = '') => writeFileSync(join(home, '.fake-gh', name), value);
 
@@ -134,9 +136,6 @@ test.afterEach(async () => {
 test('installs gh on the host with progress, then offers the login', async ({ page }) => {
   await openGitHub(page);
   await expect(ghRow(page).getByRole('status')).toHaveText('未安装');
-  await ghRow(page).getByRole('button', { name: '说明：用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。', exact: true }).click();
-  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。');
-  await ghRow(page).getByRole('button', { name: '说明：用到时从 GitHub 官方下载到 ~/.local/bin/gh，并核对校验和。', exact: true }).click();
   await expect(accountRow(page).getByRole('status')).toHaveText('未登录');
   await expect(accountRow(page).getByRole('button', { name: '安装 gh 并登录' })).toBeEnabled();
 
@@ -150,10 +149,7 @@ test('installs gh on the host with progress, then offers the login', async ({ pa
 
   release.mode.hold = false;
   release.release();
-  await expect(ghRow(page).getByRole('status')).toHaveText('已安装');
-  await ghRow(page).getByRole('button', { name: '说明：gh 2.106.0 · ~/.local/bin/gh', exact: true }).click();
-  await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('gh 2.106.0 · ~/.local/bin/gh');
-  await ghRow(page).getByRole('button', { name: '说明：gh 2.106.0 · ~/.local/bin/gh', exact: true }).click();
+  await expect(ghRow(page).getByRole('status')).toHaveText('2.106.0');
   await expect(progress).toHaveCount(0);
   await expect(accountRow(page).getByRole('button', { name: '登录 GitHub' })).toBeEnabled();
 });
@@ -166,7 +162,7 @@ test('an old gh says to update and a broken gh says why without opening ?', asyn
   await expect(ghRow(page).getByText('gh 2.80.0 低于所需的 2.81.0，请更新。')).toBeVisible();
   rmSync(join(home, '.local', 'bin', 'gh'));
   mkdirSync(join(home, '.local', 'bin', 'gh'));
-  await region(page).getByRole('button', { name: '刷新', exact: true }).click();
+  await refresh(page).click();
   await expect(ghRow(page).getByRole('status')).toHaveText('不可用');
   await expect(ghRow(page).getByRole('alert')).toHaveText('~/.local/bin/gh 不是可执行文件。');
 });
@@ -189,14 +185,12 @@ test('shows the device code, then the account, and 「退出 GitHub」 signs out
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('ABCD-1234');
 
   control('approve', 'octocat');
-  await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
+  await expect(accountRow(page).locator('strong')).toHaveText('octocat');
   await expect(device).toHaveCount(0);
   const info = accountRow(page);
-  await expect(info.locator('strong')).toHaveText('octocat');
-  await expect(info.locator('code')).toHaveText(['gist', 'read:org', 'repo', 'workflow', '~/.config/gh']);
-  await expect(info).toContainText('已配置：git 的 HTTPS 凭据由 gh 提供');
-  // The account is an outside one (C1): its section says so.
-  await expect(region(page).getByRole('region', { name: 'GitHub 账号' })).toContainText('外部账号');
+  // Signed in and git set up: the name says it, its scopes and where the login is kept behind it.
+  await expect(info.locator('.pf-set-row-label')).toHaveText(['账号']);
+  await expect(info.locator('strong')).toHaveAttribute('title', '权限：gist、read:org、repo、workflow · 凭据在 ~/.config/gh');
   await expect(region(page).getByText('已登录 GitHub，git 推送已配置。')).toBeVisible();
   await expectFits(page, 'the signed-in account');
 
@@ -207,7 +201,7 @@ test('shows the device code, then the account, and 「退出 GitHub」 signs out
   await expect(confirm).toContainText('此主机上的 git 推送、gh 和工单步骤将不能再用这个账号。');
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
+  await expect(accountRow(page).locator('strong')).toHaveText('octocat');
   await accountRow(page).getByRole('button', { name: '退出 GitHub' }).click();
   await confirm.getByRole('button', { name: '退出 GitHub' }).click();
   await expect(confirm).toHaveCount(0);
@@ -245,15 +239,15 @@ test('says why an install, a login or a logout failed; a logout GitHub could not
   mkdirSync(join(home, '.config', 'gh'), { recursive: true });
   writeFileSync(join(home, '.config', 'gh', 'fake-login'), 'octocat');
   control('revoke-fails');
-  await region(page).getByRole('button', { name: '刷新', exact: true }).click();
-  await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
+  await refresh(page).click();
+  await expect(accountRow(page).locator('strong')).toHaveText('octocat');
   await accountRow(page).getByRole('button', { name: '退出 GitHub' }).click();
   const confirm = page.getByRole('dialog', { name: '退出 GitHub 账号 octocat？' });
   await confirm.getByRole('button', { name: '退出 GitHub' }).click();
   const logoutFailure = confirm.getByRole('alert').filter({ hasText: '退出登录失败' });
   await expect(logoutFailure.locator('p'))
     .toHaveText('退出登录失败：GitHub 没能吊销这个令牌（failed to revoke GitHub CLI OAuth token: HTTP 404 (Not Found)），此主机上的登录已保留。');
-  await expect(accountRow(page).getByRole('status')).toHaveText('已登录');
+  await expect(accountRow(page).locator('strong')).toHaveText('octocat');
   await expect(confirm).toContainText('只删此主机上的登录，令牌不吊销。');
   await confirm.getByRole('button', { name: '仅在此主机退出' }).click();
   await expect(confirm).toHaveCount(0);

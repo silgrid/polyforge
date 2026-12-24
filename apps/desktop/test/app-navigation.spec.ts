@@ -308,10 +308,11 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await settings.getByRole('slider', { name: '对话字号' }).fill('18');
     await settings.getByRole('group', { name: /^会话宽度/ }).getByRole('radio', { name: '窄', exact: true }).check();
     // 600–1980 px: at its widest, two panes take 1980 px each and the split scrolls.
-    await settings.getByRole('slider', { name: '窗格最小宽度' }).press('End');
+    await settings.getByRole('textbox', { name: '窗格最小宽度' }).fill('1980');
+    await settings.getByRole('textbox', { name: '窗格最小宽度' }).press('Enter');
     await settings.getByRole('switch', { name: '紧凑列表' }).check();
     await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-    await settings.getByRole('group', { name: /^发送快捷键/ }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
+    await settings.getByRole('group', { name: '发送', exact: true }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
     await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('group')).toHaveCount(6);
@@ -337,7 +338,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// 设置 › 外观 › 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 (外观 › 布局) carries the same ↺ (back to 640).
+// 设置 › 外观 › 对话字号 is pi-web's slider (12–24 px, step 1, ↺ back to 14); 窗格最小宽度 there is a number, 600–1980 in tens.
 test('the chat font size slider steps by keyboard, sizes the conversation as it moves, persists, and resets to 14', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();
@@ -394,19 +395,16 @@ test('the chat font size slider steps by keyboard, sizes the conversation as it 
   await expect.poll(bodySize).toBe('14px');
   await expect.poll(async () => (await savedState(page)).chatFontSize).toBe('14');
 
-  // 窗格最小宽度 is on 外观 › 布局 as well, beside the font sizes.
-  const width = settings.getByRole('slider', { name: '窗格最小宽度' });
-  const resetWidth = settings.getByRole('button', { name: '重置窗格最小宽度', exact: true });
+  const width = settings.getByRole('textbox', { name: '窗格最小宽度' });
   await expect(width).toHaveValue('640');
-  await expect(resetWidth).toBeDisabled();
-  await width.press('Home');
-  await expect(width).toHaveValue('600');
-  // A slider writes once it comes to rest; ↺ then writes the default at once.
+  for (const value of ['590', '1990', '645']) {
+    await width.fill(value);
+    await width.press('Enter');
+    await expect(settings.getByRole('alert')).toHaveText('请填写 600–1980 的整十数。');
+  }
+  await width.fill('600');
+  await width.press('Enter');
   await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('600');
-  await resetWidth.click();
-  await expect(width).toHaveValue('640');
-  await expect(resetWidth).toBeDisabled();
-  await expect.poll(async () => (await savedState(page)).paneMinWidth).toBe('640');
 });
 
 // 设置 → 外观 → 界面字号: the sidebar title's size, 11–18 px; the rest of the interface text follows in
@@ -433,9 +431,6 @@ test('the UI font size scales the interface text but not the conversation, and e
   await expect(slider).toHaveAttribute('min', '11');
   await expect(slider).toHaveAttribute('max', '18');
   await expect(slider).toHaveAttribute('step', '1');
-  await settings.locator('.pf-set-row', { hasText: '界面字号' }).getByRole('button', { name: /^说明：/ }).click();
-  const sizeHelp = settings.locator('[role="tooltip"]:visible');
-  await expect(sizeHelp).toContainText('当前为普通屏');
   await expect(reset).toBeDisabled();
   await slider.focus();
   for (let step = 0; step < 2; step += 1) await page.keyboard.press('ArrowRight');
@@ -454,7 +449,6 @@ test('the UI font size scales the interface text but not the conversation, and e
     for (const height of [979, 980]) await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height, deviceScaleFactor, mobile: false });
   };
   await screen(2);
-  await expect(settings.locator('[role="tooltip"]:visible')).toContainText('当前为高清屏');
   await expect(slider).toHaveValue('12');
   await expect.poll(() => type(title(page))).toBe('12px 600');
   await expect.poll(() => type(meta)).toBe('11px 400');
@@ -463,7 +457,6 @@ test('the UI font size scales the interface text but not the conversation, and e
   await expect.poll(() => type(title(page))).toBe('11px 600');
   await expect.poll(() => savedState(page)).toMatchObject({ uiFontSizeStandard: '15', uiFontSizeHighDpi: '11' });
   await screen(1);
-  await expect(settings.locator('[role="tooltip"]:visible')).toContainText('当前为普通屏');
   await expect(slider).toHaveValue('15');
   await expect.poll(() => type(title(page))).toBe('15px 400');
 
@@ -1097,14 +1090,23 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-  // Typing saves nothing; Shift+Enter starts a line and Enter saves the rules, blank lines dropped.
-  const rules = settings.getByRole('textbox', { name: '隐藏规则', exact: true });
-  await rules.fill('EXECUTE');
-  await rules.press('Shift+Enter');
-  await rules.press('Shift+Enter');
-  await expect(rules).toHaveValue('EXECUTE\n\n');
-  await rules.press('Enter');
-  await expect(settings.getByRole('status', { name: '已保存' })).toBeVisible();
+  // A rule is added in place, a blank or known one refused; it is then a row with its ×.
+  const add = settings.getByRole('button', { name: '添加隐藏规则', exact: true });
+  const word = settings.getByRole('textbox', { name: '关键词', exact: true });
+  await add.click();
+  await word.press('Enter');
+  await expect(settings.getByRole('alert')).toHaveText('填关键词');
+  await word.fill('EXECUTE');
+  await settings.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(settings.getByText('隐藏含「EXECUTE」的会话', { exact: true })).toBeVisible();
+  await expect(add).toBeFocused();
+  await add.click();
+  await word.fill('EXECUTE');
+  await word.press('Enter');
+  await expect(settings.getByRole('alert')).toHaveText('已有这条规则，或规则已满');
+  await settings.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(word).toHaveCount(0);
+  await expect(add).toBeFocused();
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(rail(page).getByRole('button', { name: /Execute the pinned/ })).toHaveCount(0);
   await expect(note.getByRole('checkbox', { name: '显示已过滤的 1 个会话' })).not.toBeChecked();
@@ -1114,11 +1116,11 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
 
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
   await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
-  await expect(settings.getByRole('textbox', { name: '隐藏规则', exact: true })).toHaveValue('EXECUTE');
-  await expect(settings.getByRole('switch', { name: '显示已过滤的会话' })).toBeChecked();
-  await settings.getByRole('switch', { name: '显示已过滤的会话' }).uncheck();
+  await expect(settings.getByText('隐藏含「EXECUTE」的会话', { exact: true })).toBeVisible();
+  await expect(settings.getByRole('switch', { name: '显示已隐藏的会话' })).toBeChecked();
+  await settings.getByRole('switch', { name: '显示已隐藏的会话' }).uncheck();
   // A day count out of range is refused in red and not saved; Esc puts the saved one back, as does focus leaving.
-  const days = settings.getByRole('textbox', { name: '只显示最近 N 天', exact: true });
+  const days = settings.getByRole('textbox', { name: '只显示最近几天', exact: true });
   await expect(days).toHaveValue('15');
   await days.fill('400');
   await days.press('Enter');
@@ -1129,16 +1131,22 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await expect(days).toHaveValue('15');
   await expect(settings.getByRole('alert')).toHaveCount(0);
   await days.fill('3');
-  await settings.getByRole('switch', { name: '显示已过滤的会话' }).focus();
+  await settings.getByRole('switch', { name: '显示已隐藏的会话' }).focus();
   await expect(days).toHaveValue('15');
   await days.fill('0');
   await days.press('Enter');
-  await expect(days).toHaveValue('0');
+  // 0 is no limit, shown as such.
+  await expect(days).toHaveValue('');
+  await expect(days).toHaveAttribute('placeholder', '不限');
   await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(rail(page).getByRole('button', { name: '未知会话', exact: false })).toBeVisible();
   await expect(rail(page).getByRole('button', { name: /Execute the pinned/ })).toHaveCount(0);
   await expect(note).toHaveText('显示已过滤的 1 个会话');
   await expect.poll(() => savedState(page)).toMatchObject({ sessionHideRules: ['EXECUTE'], showFilteredSessions: false, sessionRecentDays: 0 });
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  await settings.getByRole('button', { name: '使用偏好', exact: true }).click();
+  await settings.getByRole('button', { name: '删除规则 EXECUTE', exact: true }).click();
+  await expect.poll(() => savedState(page)).toMatchObject({ sessionHideRules: [] });
 });
 
 test('已注销的工作空间 sits at the foot of the session list and folds as 工作空间 does, the fold kept over a reload; the aged note is one short line', async ({ page, request }) => {

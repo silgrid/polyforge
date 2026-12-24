@@ -13,10 +13,12 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { RepinHostPanel } from './SshLoginPanel.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from '@polyforge/ui/settings/capacity';
+import { readButlers, saveHandoverThreshold } from '@polyforge/ui/execution';
+import { errorText } from '@polyforge/contract';
 import { DefaultChainSection } from '@polyforge/ui/settings/models';
 import { HostAdvanced } from '../pages/ConfigSections.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
-import { Button, Empty, Icon, ObjectPage, ScopeTag, SettingBlock, SettingRow, SettingsSection, TabPanel, usePageTab } from '@polyforge/ui/kit/components';
+import { Button, Empty, HostTimeoutRows, Icon, ObjectPage, ScopeTag, SettingBlock, SettingRow, SettingsSection, TabPanel, usePageTab } from '@polyforge/ui/kit/components';
 
 const { settings: copy, dialog: dialogCopy, menu, err } = WORKSTATION_COPY;
 const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber', unchecked: undefined } as const satisfies
@@ -58,36 +60,64 @@ function ShownHost({ props, target, navigate, hosts }: {
   }, [editable?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const phone = usePhone();
   const [tab, setTab] = usePageTab('host', hostTabs, target);
+  const refresh = connected && <Button size="small" icon={<Icon name="refresh" />} busy={refreshing.isBusy('refresh')}
+    onClick={() => void refreshing.run(async () => { await props.onRefreshSettings?.(); }, { key: 'refresh', slow: copy.refreshing })}>刷新</Button>;
+  const bundle = <SettingRow label={phone ? copy.bundleVersion : copy.versions}>
+    <span className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code></span>
+  </SettingRow>;
+  // A phone app signs in itself: its page has no 「退出此浏览器」.
+  const signOut = connected && props.onSignOut && !phoneShell() && <SignOut onSignOut={props.onSignOut} help={phone && copy.signOutHelp} />;
+  const refreshed = (refreshing.slow || refreshing.error) && <SettingBlock><ActionFeedback action={refreshing} at="refresh" />
+    {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}</SettingBlock>;
   return <ObjectPage title={phone || !workstation ? copy.nav : workstation.name}
     badge={workstation && { label: connected ? copy.connected : copy.disconnected, tone: connected ? 'green' : undefined }}
-    tabs={workstation && hostTabs} tab={tab} onTab={setTab}>
+    actions={!phone && refresh} tabs={workstation && hostTabs} tab={tab} onTab={setTab}>
     {!workstation && <Empty>{copy.notConnected}</Empty>}
     <TabPanel id="overview">
-    {editable && hosts ? <SettingsSection title={copy.record} actions={<ScopeTag scope="device" />}>
-      <HostConnection ref={currentEdit} row={editable} hosts={hosts} />
-    </SettingsSection> : workstation && <SettingsSection title={copy.record}>
-      <SettingRow label={copy.name}>{shown?.name ?? workstation.name}</SettingRow>
-      <SettingRow label={copy.address}><code>{workstation.address}</code></SettingRow>
+    {workstation && <SettingsSection title={copy.record} className="pf-set-untitled">
+      {editable && hosts ? <><HostConnection ref={currentEdit} row={editable} hosts={hosts} /><HostNetwork row={editable} hosts={hosts} /></> : <>
+        <SettingRow label={copy.name}>{shown?.name ?? workstation.name}</SettingRow>
+        <SettingRow label={copy.address}><code>{workstation.address}</code></SettingRow>
+      </>}
+      {!phone && <>{bundle}{signOut}{refreshed}</>}
     </SettingsSection>}
-    {editable && hosts && <HostNetwork row={editable} hosts={hosts} />}
-    {workstation && <SettingsSection id="versions" title={copy.versions} actions={connected && <Button size="small" icon={<Icon name="refresh" />}
-      busy={refreshing.isBusy('refresh')} onClick={() => void refreshing.run(async () => { await props.onRefreshSettings?.(); }, { key: 'refresh', slow: copy.refreshing })}>刷新</Button>}>
-      <SettingRow label={copy.bundleVersion}>
-        <span className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code></span>
-      </SettingRow>
+    {phone && workstation && <SettingsSection id="versions" title={copy.versions} actions={refresh}>
+      {bundle}
       {navigate && <SettingRow label={copy.harness} help={copy.harnessHelp}>
         <Button size="small" icon={<Icon name="arrow" />} onClick={() => navigate('models')}>{copy.toHarness}</Button>
       </SettingRow>}
-      {(refreshing.slow || refreshing.error) && <SettingBlock><ActionFeedback action={refreshing} at="refresh" />
-      {refreshing.error && <ErrorDetail className="pf-settings-error">{refreshing.error}</ErrorDetail>}</SettingBlock>}
+      {refreshed}
     </SettingsSection>}
     </TabPanel>
-    <TabPanel id="run">{workstation && <HostCapacity props={props} />}</TabPanel>
+    <TabPanel id="run">
+      {workstation && <HostCapacity props={props} />}
+      {workstation && !phone && <SettingsSection title="超时与换会话" className="pf-set-untitled">
+        <HostTimeoutRows host={props} />
+        <ButlerHandover connected={connected} />
+      </SettingsSection>}
+    </TabPanel>
     <TabPanel id="models">{workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}</TabPanel>
-    <TabPanel id="advanced">{workstation && <HostAdvanced defaultOpen={!phone || target.section === 'advanced'} />}</TabPanel>
-    {/* A phone app signs in itself: its page has no 「退出此浏览器」. */}
-    {connected && props.onSignOut && !phoneShell() && <TabPanel id="overview"><SignOut onSignOut={props.onSignOut} /></TabPanel>}
+    <TabPanel id="advanced">{workstation && <HostAdvanced folded={phone} defaultOpen={target.section === 'advanced'} />}</TabPanel>
+    {phone && signOut && <SettingsSection title={copy.signIn} actions={<ScopeTag scope="device" />}>{signOut}</SettingsSection>}
   </ObjectPage>;
+}
+
+/** 票管家换会话: the host's one value for all its ticket butlers, read while the page shows. */
+function ButlerHandover({ connected }: { connected: boolean }) {
+  const [read, setRead] = useState<{ tokens?: number; error?: string }>({});
+  useEffect(() => {
+    if (!connected) return;
+    const controller = new AbortController();
+    readButlers(controller.signal).then(view => setRead({ tokens: view.handoverThreshold }),
+      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
+    return () => controller.abort();
+  }, [connected]);
+  const label = '票管家换会话（tokens）';
+  return <SettingRow label={label} error={read.error}>
+    <InlineField layout="bare" label={label} value={String(read.tokens ?? '')} inputMode="numeric"
+      validate={value => /^\d+$/.test(value) && +value >= 50_000 && +value <= 2_000_000 ? undefined : '请输入 50000 到 2000000 之间的整数。'}
+      onSave={read.tokens === undefined ? undefined : async value => setRead({ tokens: await saveHandoverThreshold(Number(value)) })} />
+  </SettingRow>;
 }
 
 /** Puts the caret in a host's key field (HostConnection inside `box`), after the host refused its saved key. */
@@ -191,10 +221,10 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>}>
     <ActionFeedback action={opening} at="open" />
     {error && <p className="pf-settings-error" role="alert">{error}</p>}
-    {row.local ? <SettingsSection title={copy.record}><SettingRow label={copy.address}><code>{row.origin}</code></SettingRow></SettingsSection>
-      : <SettingsSection title={copy.record} actions={<ScopeTag scope="device" />}><HostConnection ref={edit} row={row} hosts={hosts} onSaved={() => setError('')} /></SettingsSection>}
-    {!row.local && <HostNetwork row={row} hosts={hosts} />}
-    {!row.local && <SettingsSection title={copy.certificate} actions={<ScopeTag scope="device" />}>
+    {row.local ? <SettingsSection title={copy.record} className="pf-set-untitled"><SettingRow label={copy.address}><code>{row.origin}</code></SettingRow></SettingsSection>
+      : <SettingsSection title={copy.record} className="pf-set-untitled"><HostConnection ref={edit} row={row} hosts={hosts} onSaved={() => setError('')} />
+        <HostNetwork row={row} hosts={hosts} /></SettingsSection>}
+    {!row.local && <SettingsSection title={copy.certificate}>
       <SettingRow label={copy.certFingerprint}><code>{row.certificate?.fingerprint256 ?? copy.certUnpinned}</code></SettingRow>
       {row.certificate?.validTo && <SettingRow label={copy.certificate}>{copy.certExpiry(row.certificate.validTo)}</SettingRow>}
       <SettingBlock>
@@ -207,8 +237,8 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
             onClick={() => { setRepinDone(false); setRepinOpen(true); }}>{copy.repin}</Button></div>}
       </SettingBlock>
     </SettingsSection>}
-    {!row.local && <SettingsSection title="危险操作" className="pf-settings-danger-zone">
-      <SettingRow label={copy.remove} help={copy.removeHelp}>
+    {!row.local && <SettingsSection title="危险操作" className="pf-settings-danger-zone pf-set-untitled">
+      <SettingRow label={copy.remove}>
         <Button size="small" disabled={removing.busy} onClick={() => removing.ask(true)}>{copy.remove}</Button>
       </SettingRow>
     </SettingsSection>}
@@ -217,19 +247,16 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
   </ObjectPage>;
 }
 
-/**
- * A browser's 「退出此浏览器」 (K7, K10), in a section of its own at the page's end: it drops this browser's login to the
- * host after a confirmation. App gives onSignOut to a browser only.
- */
-function SignOut({ onSignOut }: { onSignOut: () => void | Promise<void> }) {
+/** A browser's 「退出此浏览器」: it drops this browser's login to the host after a confirmation. App gives onSignOut to a browser only. */
+function SignOut({ onSignOut, help }: { onSignOut: () => void | Promise<void>; help: string | false }) {
   const asking = useConfirmAction();
-  return <SettingsSection title={copy.signIn} actions={<ScopeTag scope="device" />}>
-    <SettingRow label={copy.signOutLabel} help={copy.signOutHelp}>
+  return <>
+    <SettingRow label={copy.signOutLabel} help={help}>
       <Button size="small" disabled={asking.busy} onClick={() => asking.ask(true)}>{copy.signOut}</Button>
     </SettingRow>
     <ConfirmActionDialog action={asking} title={copy.signOutTitle} points={[copy.signOutBody]} confirmLabel={copy.signOutConfirm}
       onConfirm={() => onSignOut()} />
-  </SettingsSection>;
+  </>;
 }
 
 /**
@@ -244,9 +271,7 @@ function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHost
     if (!result.ok) throw new InlineRefusal(result.message);
   }
 
-  return <SettingsSection title={copy.network} actions={<ScopeTag scope="device" />}>
-    <SettingRow label={copy.proxy} help={copy.proxyHint}>
-      <InlineSwitch label={copy.proxy} layout="bare" checked={row.proxy === 'direct'} onChange={setDirect} />
-    </SettingRow>
-  </SettingsSection>;
+  return <SettingRow label={copy.proxy} help={copy.proxyHint}>
+    <InlineSwitch label={copy.proxy} layout="bare" checked={row.proxy === 'direct'} onChange={setDirect} />
+  </SettingRow>;
 }

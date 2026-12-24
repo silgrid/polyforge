@@ -125,7 +125,7 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   assert.equal(manage.publicKey, '显示 SSH 公钥（本应用）');
   for (const text of [dialog.key, err.key, err.keyChars, dialog.testOk, fail.keyRejected('x'), manual.sshEntry, manual.certRetry,
     ssh.authKey, ssh.publicKey, ssh.regenerated, ssh.copyKey, ssh.keyNotOnServer, ssh.passwordRejected, ssh.hostKeyPathHint,
-    ssh.fail['password-not-allowed'], settings.link, settings.removeHelp, settings.removeBody[0], settings.signOutHelp, settings.signOutBody,
+    ssh.fail['password-not-allowed'], settings.link, settings.removeBody[0], settings.signOutHelp, settings.signOutBody,
     manage.publicKey]) assert.doesNotMatch(text, /应用公钥|主机密码/);
   assert.equal(wizard.clientUpdate('0.3.0-rc.6', true), '请用开发版重新构建应用（需要 0.3.0-rc.6 或更新版本）。');
   assert.equal(wizard.clientUpdate('0.3.0-rc.6', false), '请先更新应用（需要 0.3.0-rc.6 或更新版本）。');

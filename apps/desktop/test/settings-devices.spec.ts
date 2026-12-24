@@ -28,7 +28,9 @@ const row = (id: string, name: string, extra: Partial<Row> = {}): Row =>
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const block = (page: Page) => settings(page).getByRole('region', { name: '手机', exact: true });
 const panel = (page: Page) => block(page).getByRole('group', { name: '配对二维码', exact: true });
-const list = (page: Page) => block(page).getByRole('list', { name: '已添加的手机', exact: true });
+/** The phones listed, and one by its name: its row opens the rest about it. */
+const phones = (page: Page) => block(page).locator('.pf-set-scroll > .pf-fold');
+const phoneRow = (page: Page, name: string) => block(page).getByRole('group', { name, exact: true });
 
 /** The station's device routes, answered from `state`; a phone's claim is `state.devices.push(…)`. */
 async function serveDevices(page: Page, state: Devices) {
@@ -123,11 +125,12 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(settings(page).getByRole('region', { name: '对外访问设置', exact: true }).getByRole('heading', { level: 3 }))
     .toHaveText(['手机']);
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toHaveAttribute('href', 'https://polyforge.silgrid.ai/#android');
-  const advanced = settings(page).locator('.pf-settings-remote-advanced details');
-  await expect(advanced).toHaveJSProperty('open', false);
-  await advanced.locator('summary').click();
-  await expect(advanced.getByRole('group', { name: '安卓 App' })).toContainText('签名证书 SHA-256尚未发布');
-  await advanced.locator('summary').click();
+  // The certificate it is signed with opens under its row.
+  const app = block(page).getByRole('group', { name: '安卓 App', exact: true });
+  await expect(app).not.toContainText('SHA-256');
+  await app.getByRole('button', { name: '安卓 App', exact: true }).click();
+  await expect(app).toContainText('签名证书 SHA-256尚未发布');
+  await app.getByRole('button', { name: '安卓 App', exact: true }).click();
   await expect(block(page).getByText('还没有添加手机', { exact: true })).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
   await shoot(page, testInfo, 'empty');
@@ -161,10 +164,10 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   devices.devices.push(row('a1b2c3d4e5f60718', 'Pixel 7', { origin: lan, createdAt: Date.now(), lastSeenAt: Date.now() }));
   await expect(panel(page)).toHaveCount(0, { timeout: 5000 });
   await expect(block(page).getByRole('status').filter({ hasText: '已添加「Pixel 7」。' })).toBeVisible();
-  const added = list(page).getByRole('listitem', { name: 'Pixel 7' });
+  const added = phoneRow(page, 'Pixel 7');
   await expect(added).toContainText('明文');
+  await added.getByRole('button', { name: /^Pixel 7/ }).click();
   await expect(added).toContainText(/Android · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
-  await expect(block(page).getByText('1 / 32 台')).toBeVisible();
   expect(devices.calls).toEqual(['POST pairing', 'POST pairing']);
   await shoot(page, testInfo, 'added');
 });
@@ -191,7 +194,7 @@ test('a code expires in place and 重新生成 brings a fresh one; over ts.net t
   await expect(panel(page)).toHaveCount(0);
   await expect.poll(() => devices.calls).toEqual(['POST pairing', 'POST pairing', 'DELETE pairing']);
   // The ts.net phone in the list has no 明文 mark.
-  await expect(list(page).getByRole('listitem', { name: 'Galaxy S24' })).not.toContainText('明文');
+  await expect(phoneRow(page, 'Galaxy S24')).not.toContainText('明文');
 });
 
 test('a page opened on this computer\'s own address says a phone cannot open it @host30', async ({ page }) => {
@@ -204,60 +207,49 @@ test('a page opened on this computer\'s own address says a phone cannot open it 
 
 test('移除 asks first, then removes the phone; cancelling keeps it @host30', async ({ page }, testInfo) => {
   const devices = await open(page, { devices: [row('0011223344556677', 'Galaxy S24'), row('8899aabbccddeeff', 'Pixel 7', { origin: lan })] });
-  await expect(list(page).getByRole('listitem')).toHaveCount(2);
-  await expect(block(page).getByText('2 / 32 台')).toBeVisible();
+  await expect(phones(page)).toHaveCount(2);
   await expectFits(page, 'list');
   await shoot(page, testInfo, 'list');
-  await list(page).getByRole('listitem', { name: 'Pixel 7' }).getByRole('button', { name: '移除' }).click();
+  await phoneRow(page, 'Pixel 7').getByRole('button', { name: '移除 Pixel 7', exact: true }).click();
   const confirm = page.getByRole('dialog', { name: '移除「Pixel 7」？' });
   await expect(confirm).toContainText('该设备立即退出登录，再连需重新扫码。');
   await expect(confirm).not.toContainText('这是此设备');
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(confirm).toHaveCount(0);
   expect(devices.calls).toEqual([]);
-  await list(page).getByRole('listitem', { name: 'Pixel 7' }).getByRole('button', { name: '移除' }).click();
+  await phoneRow(page, 'Pixel 7').getByRole('button', { name: '移除 Pixel 7', exact: true }).click();
   await confirm.getByRole('button', { name: '移除' }).click();
   await expect(confirm).toHaveCount(0);
-  await expect(list(page).getByRole('listitem')).toHaveCount(1);
-  await expect(list(page).getByRole('listitem', { name: 'Galaxy S24' })).toBeVisible();
+  await expect(phones(page)).toHaveCount(1);
+  await expect(phoneRow(page, 'Galaxy S24')).toBeVisible();
   expect(devices.calls).toEqual(['DELETE 8899aabbccddeeff']);
 });
 
 test('an iPhone (platform ios) is listed as iPhone next to the Android phones, and removed the same way', async ({ page }, testInfo) => {
   const devices = await open(page, { devices: [row('0011223344556677', 'iPhone 16', { platform: 'ios' }), row('8899aabbccddeeff', 'Pixel 7')] });
-  const iphone = list(page).getByRole('listitem', { name: 'iPhone 16' });
-  await expect(iphone).toContainText(/^iPhone 16iPhone · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
-  await expect(iphone.locator('.pf-settings-devices-icon')).toHaveAttribute('data-platform', 'ios');
-  await expect(list(page).getByRole('listitem', { name: 'Pixel 7' })).toContainText(/Android · 添加于/);
+  const iphone = phoneRow(page, 'iPhone 16');
+  await expect(iphone).toContainText(/^iPhone 16 最近登录/);
+  await iphone.getByRole('button', { name: /^iPhone 16/ }).click();
+  await expect(iphone.locator('.pf-fold-body')).toHaveText(/^iPhone · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
+  // One row is open at a time.
+  await phoneRow(page, 'Pixel 7').getByRole('button', { name: /^Pixel 7/ }).click();
+  await expect(phoneRow(page, 'Pixel 7')).toContainText(/Android · 添加于/);
+  await expect(iphone.locator('.pf-fold-body')).toHaveCount(0);
   await expectFits(page, 'list-ios');
   await shoot(page, testInfo, 'list-ios');
-  await iphone.getByRole('button', { name: '移除' }).click();
+  await iphone.getByRole('button', { name: '移除 iPhone 16', exact: true }).click();
   await page.getByRole('dialog', { name: '移除「iPhone 16」？' }).getByRole('button', { name: '移除' }).click();
-  await expect(list(page).getByRole('listitem')).toHaveCount(1);
+  await expect(phones(page)).toHaveCount(1);
   expect(devices.calls).toEqual(['DELETE 0011223344556677']);
 });
 
-test('two ways in (the Android app; any phone browser with the Tailscale app, for iPhones): the copy, 复制配对链接, a browser device listed as 浏览器 @host30', async ({ page, context }, testInfo) => {
+test('two ways in (the Android app; any phone browser with the Tailscale app, for iPhones) on the code itself, 复制配对链接, a browser device listed as 浏览器 @host30', async ({ page, context }, testInfo) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const devices = await open(page, { origin: tailnet, cleartext: false,
     devices: [row('0011223344556677', 'iPhone · 主屏幕', { platform: 'web' }), row('8899aabbccddeeff', 'Pixel 7')] });
-  const ways = block(page).getByRole('list', { name: '两种添加方式' });
-  await expect(ways).toBeHidden();
-  await block(page).getByRole('button', { name: '两种方式说明', exact: true }).click();
-  await expect(ways).toBeVisible();
-  await expect(ways.getByRole('listitem')).toHaveText([
-    'Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。',
-    'iPhone 与其他手机浏览器：远程主机先装证书（见「在 iPhone 上安装证书」）再扫码；Mac 本机主机用 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后扫码。',
-  ]);
-  // QRLABEL's distinction: the address code of 对外访问 only opens the page; this page's code signs in.
-  await expect(block(page)).toContainText('「添加手机」的码免输密钥，5 分钟内有效、只能用一次。');
-  await expect(block(page)).toContainText('网址码只打开页面，要输入主机密钥。');
-  await expect(block(page)).toContainText('主屏幕上的 Polyforge 与 Safari 不共用登录');
-  // The host key cannot be changed anywhere: no sentence says what changing it does (S16).
-  await expect(block(page)).not.toContainText('更换主机密钥');
-  const browser = list(page).getByRole('listitem', { name: 'iPhone · 主屏幕' });
-  await expect(browser).toContainText(/^iPhone · 主屏幕浏览器 · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
-  await expect(browser.locator('.pf-settings-devices-icon')).toHaveAttribute('data-platform', 'web');
+  const browser = phoneRow(page, 'iPhone · 主屏幕');
+  await browser.getByRole('button', { name: /^iPhone · 主屏幕/ }).click();
+  await expect(browser.locator('.pf-fold-body')).toHaveText(/^浏览器 · 添加于 (\d{4}-)?\d{2}-\d{2} \d{2}:\d{2} · 最近登录/);
 
   await block(page).getByRole('button', { name: '添加手机' }).click();
   await expect.poll(() => devices.urls.length).toBe(1);
@@ -279,9 +271,9 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
 
   // A browser device is removed like a phone.
   await page.getByRole('button', { name: '取消', exact: true }).click();
-  await browser.getByRole('button', { name: '移除' }).click();
+  await browser.getByRole('button', { name: '移除 iPhone · 主屏幕', exact: true }).click();
   await page.getByRole('dialog', { name: '移除「iPhone · 主屏幕」？' }).getByRole('button', { name: '移除' }).click();
-  await expect(list(page).getByRole('listitem')).toHaveCount(1);
+  await expect(phones(page)).toHaveCount(1);
   expect(devices.calls).toEqual(['POST pairing', 'DELETE pairing', 'DELETE 0011223344556677']);
 });
 
@@ -296,10 +288,10 @@ test('a phone\'s own page cannot add another phone and marks itself; an older ho
   await open(page, { canPair: false, devices: [row('0011223344556677', 'Galaxy S24', { current: true })] });
   await expect(block(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
   await expect(block(page).getByRole('note')).toHaveText('只有用主机密钥登录的页面能添加手机。');
-  const self = list(page).getByRole('listitem', { name: 'Galaxy S24' });
+  const self = phoneRow(page, 'Galaxy S24');
   await expect(self.getByText('此设备', { exact: true })).toBeVisible();
   await shoot(page, testInfo, 'device-page');
-  await self.getByRole('button', { name: '移除' }).click();
+  await self.getByRole('button', { name: '移除 Galaxy S24', exact: true }).click();
   await expect(page.getByRole('dialog', { name: '移除「Galaxy S24」？' })).toContainText('这是此设备：移除后此页也会退出。');
   await page.getByRole('dialog', { name: '移除「Galaxy S24」？' }).getByRole('button', { name: '取消' }).click();
 

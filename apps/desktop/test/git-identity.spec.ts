@@ -134,29 +134,30 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   const view = region(page);
   // Two tabs: 提交身份 first, then the GitHub account and gh.
   await expect(settingsTabs(page)).toHaveText(['提交身份', 'GitHub']);
-  await expect(view.getByRole('heading', { level: 3 })).toHaveText([/^提交身份/]);
-  await expect(view.getByRole('heading', { level: 4 })).toHaveText(['默认身份', '按远程地址', '手工配置']);
+  await expect(view.getByRole('heading', { level: 3 })).toHaveText(['提交身份', '按仓库地址', '手工配置（只读）']);
   const defaults = view.getByRole('group', { name: '默认身份', exact: true });
   await expect(defaults.getByLabel('名字')).toHaveValue('Owner Name');
   await expect(defaults.getByLabel('邮箱')).toHaveValue(noreply);
-  const manual = view.getByRole('list', { name: '手工配置' });
-  await expect(manual.getByRole('listitem')).toHaveCount(1);
-  await expect(manual.getByRole('group', { name: '匹配条件' }).locator('code')).toHaveText([
+  const manual = view.getByRole('region', { name: '手工配置（只读）' });
+  const include = manual.getByRole('button', { name: /^~\/\.gitconfig-gmicloud/ });
+  await expect(include).toContainText(`<${company}>`);
+  await include.click();
+  await expect(manual.locator('.pf-fold-body code')).toHaveText([
     '远程地址 https://github.com/GMISWE/**', '远程地址 git@github.com:GMISWE/**',
   ]);
-  await expect(manual).toContainText('~/.gitconfig-gmicloud');
-  await expect(manual).toContainText(`<${company}>`);
   await expect(manual.getByRole('textbox')).toHaveCount(0);
-  await expect(view).toContainText('还没有规则');
 
   // add
   await view.getByRole('button', { name: '添加规则' }).click();
   const draft = view.getByRole('group', { name: '新规则', exact: true });
-  await draft.getByLabel('远程地址').fill('https://gitlab.example.com/team/');
+  await draft.getByLabel('仓库地址').fill('https://gitlab.example.com/team/');
   await draft.getByLabel('邮箱').fill('team@example.com');
   await draft.getByLabel('邮箱').press('Enter');
+  // Its row says who; the name opens its fields under it.
+  const row = view.getByRole('button', { name: /^gitlab\.example\.com\/team/ });
   const rule = view.getByRole('group', { name: '规则 gitlab.example.com/team', exact: true });
-  await expect(rule.getByLabel('远程地址')).toHaveValue('gitlab.example.com/team');
+  await expect(row).toContainText('Owner Name · team@example.com');
+  await expect(rule).toHaveCount(0);
   expect(readFileSync(join(home, '.gitconfig'), 'utf8').startsWith(ownerSample)).toBe(true);
   expect(resolvedEmail('git@gitlab.example.com:team/app.git')).toBe('team@example.com');
   expect(resolvedEmail('https://github.com/GMISWE/app')).toBe(company);
@@ -164,13 +165,16 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
 
   // a pattern the owner wrote by hand is refused in place
   await view.getByRole('button', { name: '添加规则' }).click();
-  await draft.getByLabel('远程地址').fill('github.com/GMISWE');
+  await draft.getByLabel('仓库地址').fill('github.com/GMISWE');
   await draft.getByLabel('邮箱').fill('x@example.com');
   await draft.getByLabel('邮箱').press('Enter');
   await expect(draft).toContainText('已在手工配置里');
   await draft.getByLabel('邮箱').press('Escape');
 
   // edit
+  await row.click();
+  await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await expect(rule.getByLabel('仓库地址')).toHaveValue('gitlab.example.com/team');
   await rule.getByLabel('邮箱').fill('team2@example.com');
   await rule.getByLabel('邮箱').press('Enter');
   await expect.poll(() => resolvedEmail('https://gitlab.example.com/team/app')).toBe('team2@example.com');
@@ -179,7 +183,7 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   await view.getByRole('button', { name: '删除规则 gitlab.example.com/team' }).click();
   const confirm = page.getByRole('dialog', { name: '删除规则 gitlab.example.com/team？' });
   await confirm.getByRole('button', { name: '删除规则', exact: true }).click();
-  await expect(rule).toHaveCount(0);
+  await expect(row).toHaveCount(0);
   expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toBe(ownerSample);
   // no word the page must not show
   await expect(view).not.toContainText(/工作站|客户端|宿主机|Cell/);
@@ -190,8 +194,9 @@ test('hand-written remote patterns each have a line at desktop and 390px', async
   writeFileSync(join(home, '.gitconfig'), ownerSample);
   writeFileSync(join(home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
   await openGitIdentity(page);
-  const manual = identitySection(page).getByRole('list', { name: '手工配置' });
-  const row = manual.getByRole('listitem');
+  const manual = region(page).getByRole('region', { name: '手工配置（只读）' });
+  const row = manual.locator('.pf-fold');
+  await row.getByRole('button').click();
   const patterns = row.locator('code').filter({ hasText: /github\.com.*GMISWE/ });
   const layouts = [];
   for (const width of [1440, 390]) {
