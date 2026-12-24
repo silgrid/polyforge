@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
+import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, settingsProblems, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
@@ -473,10 +473,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const ack = await mailbox.answer({ hub, project }, run, text, by, true);
     // Written down before the old run goes: a crash after that leaves a ticket the queue starts.
     starts.submit(wi, { project, slug: slug ?? wi, at: ack.at });
-    // Keep the sealed scene apart: start must check out the hub ledger and task refs, not reuse claim.json.
+    // Keep the sealed scene apart: start must check out the hub ledger and task refs, not reuse claim.json. The frozen lane
+    // stays: this host may have no other copy of it.
     await guard.discard(wi, () => {
-      const dir = join(root, wi);
-      renameSync(dir, `${dir}.quarantined.${Date.now()}`);
+      const dir = join(root, wi), aside = `${dir}.quarantined.${Date.now()}`;
+      renameSync(dir, aside);
+      if (existsSync(join(aside, 'lane'))) cpSync(join(aside, 'lane'), join(dir, 'lane'), { recursive: true });
     });
     finishFailures.delete(wi);
     station.sources.submitted(hub, project, wi);

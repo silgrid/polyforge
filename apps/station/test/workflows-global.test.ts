@@ -98,6 +98,18 @@ async function host(t: TestContext) {
     async toDraft(hub: string, wi: string, expect: object) {
       await call(hub, '/run/decide', { wi, action: 'park', why: 'replan: more to do', expect });
       assert.equal(items.get(wi)!.status, 'draft');
+    },
+    /** Stops the run with its claim released, as the engine does when it needs the owner. */
+    async stop(hub: string, wi: string, expect: object) {
+      await call(hub, '/run/decide', { wi, action: 'park', why: 'engine: disk full', expect });
+      assert.equal(items.get(wi)!.status, 'parked');
+    },
+    /** The owner's answer, its door at the AIHub already open. */
+    async answer(hub: string, wi: string) {
+      items.get(wi)!.status = 'ready';
+      await call(hub, `/jobs/${wi}/answer`, { answer_text: 'go on', answered_by: 'usr_root', wake: 'parked' });
+      await t.waitFor(async () => assert.equal((await call(hub, '/run/show', { wi })).status, 'active', logs.at(-1)), { timeout: 10_000 });
+      return { pin: items.get(wi)!.lane_pin!, brief: await readFile(join(lane(hub, wi), 'work.md'), 'utf8') };
     } };
 }
 
@@ -138,4 +150,17 @@ test('AC2: after a new host package the list and new claims are the new built-in
     const again = await f.run('default', wi, 'sample');
     assert.deepEqual([again.pin.hash, again.brief], [before!.hash, 'first'], wi);
   }
+});
+
+test('AC2: a ticket claimed before the upgrade that stopped for its owner goes on with its own lane once answered', T, async t => {
+  const f = await host(t);
+  await f.start();
+  const old = await f.run('default', 'wi_stop', 'sample');
+  await f.stop('default', 'wi_stop', old.expect);
+  await f.ship('second');
+  // A claim made before the upgrade left nothing in this content library: the ticket's directory has the only copy.
+  await rm(join(f.custom, '_versions'), { recursive: true });
+  await f.restart();
+  const again = await f.answer('default', 'wi_stop');
+  assert.deepEqual([again.pin.hash, again.brief], [old.pin.hash, 'first']);
 });
