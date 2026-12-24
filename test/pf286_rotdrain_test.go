@@ -42,6 +42,8 @@ func rotdrainKey(t *testing.T, inst *v1Install, name string) (string, string) {
 type rotdrainRig struct {
 	h     *w348Host
 	alpha *v1Install
+	// ws is alpha's workspace, which holds the capsule of wi
+	ws    string
 	plans string
 	wi    string
 	k1ID  string
@@ -86,7 +88,7 @@ func startHeldJob(t *testing.T, alpha *v1Install, key string, limit int, before,
 	deadline := time.Now().Add(30 * time.Second)
 	w348WaitJobStatus(t, h, "alpha", wi, "running", time.Until(deadline))
 	waitHeld(t, before, time.Until(deadline))
-	return &rotdrainRig{h: h, alpha: alpha, plans: plans, wi: wi}
+	return &rotdrainRig{h: h, alpha: alpha, ws: wsAlpha, plans: plans, wi: wi}
 }
 
 // bind reloads a same-user key onto alpha: the verified rotation applies at once (D18),
@@ -170,22 +172,11 @@ func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 	if held != "" {
 		t.Fatalf("alpha still holds %s (%s) after the store was replaced (log tail: %s)", r.wi, held, r.h.logTail())
 	}
-	root := filepath.Join(r.h.dataDir, "cells", "alpha", "capsules")
-	entries, err := os.ReadDir(root)
-	if err != nil {
-		t.Fatal(err)
+	if _, err := os.Lstat(filepath.Join(r.h.dataDir, "cells", "alpha", "capsules", r.wi)); !os.IsNotExist(err) {
+		t.Fatalf("released job %s still has a live capsule (%v)", r.wi, err)
 	}
-	quarantined := false
-	for _, entry := range entries {
-		if entry.Name() == r.wi {
-			t.Fatalf("released job %s still has a live capsule", r.wi)
-		}
-		if entry.IsDir() && strings.HasPrefix(entry.Name(), r.wi+".quarantined.") {
-			quarantined = true
-		}
-	}
-	if !quarantined {
-		t.Fatalf("the released job's capsule %s was not quarantined under %s", r.wi, root)
+	if len(asideScenes(t, filepath.Join(r.ws, "capsules", "*"))) != 1 {
+		t.Fatalf("the released job's capsule %s was not quarantined under %s", r.wi, r.ws)
 	}
 	if !strings.Contains(r.stationLog(), "has no work item "+r.wi) {
 		t.Fatalf("the station log does not say why %s was released (log tail: %s)", r.wi, r.h.logTail())

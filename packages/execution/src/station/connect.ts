@@ -15,7 +15,7 @@ import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, sync
 import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
-import { AnalysisFace, Guard, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
+import { AnalysisFace, Guard, capsuleDir, contentFactsOf, gitops, newTaskManager, placeCapsule, productionSteps, pullRequests, quarantineCapsule,
   returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
@@ -248,7 +248,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
   // Push and close failures live in memory: after a restart the next retry failure records them again.
   const finishFailures = new Map<string, string>();
-  const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
+  const claims = laneClaims({ root, hub: client, machineID: machine, workspace, contentFactsOf,
     lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
   const markWrapping = async (wi: string) => {
     const id = claims.sessionID(wi);
@@ -348,7 +348,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   function queuedReply(id: string) {
     return { accepted: true, work_item_id: id, state: 'queued',
       queued_reason: waitingForSlot(id) ? 'waiting for a free execution slot' : starts.reason(id) ?? 'starting on this host',
-      machine_id: machine, capsule_path: join(root, id) };
+      machine_id: machine, capsule_path: capsuleDir(root, id) };
   }
   /** The page's retry of a ticket this host already claimed; undefined: a submit is what starts it. */
   function retryClaimed(id: string) { return starts.retry(id) ? queuedReply(id) : undefined; }
@@ -467,7 +467,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   /** Moves a run whose claim is released out of the way of the next one, which checks out the hub ledger and task refs and must not reuse claim.json. */
   async function setAside(wi: string) {
     await guard.discard(wi, () => {
-      const dir = join(root, wi), aside = `${dir}.quarantined.${Date.now()}`;
+      const dir = capsuleDir(root, wi), aside = `${dir}.quarantined.${Date.now()}`;
       mkdirSync(aside);
       // The frozen lane stays: this host may have no other copy. The ledger goes last: until then a restart finds the run and moves the rest.
       for (const name of [...readdirSync(dir).filter(name => name !== 'lane' && name !== 'ledger.jsonl'), 'ledger.jsonl']) renameSync(join(dir, name), join(aside, name));
@@ -564,9 +564,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const tickets: string[] = [];
     if (existsSync(root)) for (const wi of readdirSync(root)) {
       if (wi.includes('.quarantined.')) continue;
-      const capsuleDir = join(root, wi);
-      if (!existsSync(join(capsuleDir, 'ledger.jsonl'))) continue;
-      await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
+      const dir = capsuleDir(root, wi);
+      if (!existsSync(join(dir, 'ledger.jsonl'))) continue;
+      await reapOrphans({ wi, daemonID: machine, capsuleDir: dir, clearIndexLocks: null });
       tickets.push(wi);
     }
     // Recovery can publish and resume sessions. Check ownership before replaying the ledger.
@@ -575,9 +575,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     for (const wi of new Set([...tickets, ...pending])) {
       const session = claims.sessionID(wi);
       if (!session) continue;
-      const capsuleDir = join(root, wi);
+      const dir = capsuleDir(root, wi);
       // A crash after the rename can leave the claim journal one write behind.
-      if (!existsSync(capsuleDir) && checks.released(wi).known) {
+      if (!existsSync(dir) && checks.released(wi).known) {
         pending.delete(wi);
         claims.forget(wi);
         continue;
@@ -585,16 +585,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const opened = guard.ledger(wi)[0]?.change;
       const steps = opened?.kind === 'run.opened' ? opened.lane.header.steps : [];
       const files = ['LANE.md', ...steps.flatMap(step => step.brief ? [step.brief] : [])];
-      const missing = files.map(file => join(capsuleDir, 'lane', file)).find(path => !existsSync(path));
+      const missing = files.map(file => join(dir, 'lane', file)).find(path => !existsSync(path));
       if (!missing) continue;
       pending.delete(wi);
-      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir, clearIndexLocks: null });
-      const quarantine = `${capsuleDir}.quarantined.${Date.now()}`;
-      const note = existsSync(capsuleDir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${capsuleDir}`;
+      if (!opened) await reapOrphans({ wi, daemonID: machine, capsuleDir: dir, clearIndexLocks: null });
+      let quarantine = '';
+      const note = existsSync(dir) ? `lane snapshot missing: ${missing}` : `capsule missing: ${dir}`;
       // Replay publishes the worktree. Keep a damaged copy out of both replay and the next checkout.
-      await guard.discard(wi, () => {
-        if (existsSync(capsuleDir)) renameSync(capsuleDir, quarantine);
-      });
+      await guard.discard(wi, () => { quarantine = quarantineCapsule(root, wi); });
       // The local ledger and artifacts can be ahead of the last push at the time of the crash.
       if (opened?.kind === 'run.opened') {
         try {
@@ -817,6 +815,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   return { root, client, hub, guard, tools, manual, projects, claims, tasks, analysis, held, activityRows, statusJobs, submittedJobs, cardFacts, verify,
     starts, lanes, recover, reconcile, stop, workspace, machine, settings, directory, memberMailbox: memberMail,
+    /** Makes sure the ticket has a capsule here, for words kept in it before it runs. */
+    async placeCapsule(wi: string) {
+      if (existsSync(join(root, wi))) return;
+      const item = await client.getWorkItem(wi);
+      placeCapsule(root, workspace(item.project), item);
+    },
     ownerAnswerRecorded(wi: string) {
       const run = guard.list().find(row => row.wi === wi);
       if (!run) return;
@@ -842,7 +846,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       }
       const memberProject = projectOfMember(guard, id);
       if (memberProject) return memberProject;
-      if (session) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
+      // A step works in a workspace that several connections or projects can share: only its ticket tells its project.
+      if (session && !session.dispatch) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
     },
     max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
     pending() {

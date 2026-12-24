@@ -122,8 +122,8 @@ ordinary and formal mailbox inputs stay pending until the live dispatch
 boundary takes them, with ordinary text wrapped by the delivery header and
 formal owner text kept verbatim.
 
-Session steps read the workspace `AGENTS.md` mapped to their project, even
-when the capsule working directory lives under the station data directory.
+Session steps read the workspace `AGENTS.md` mapped to their project; their
+working directory is the capsule, a directory of that workspace.
 Pi steps omit `--no-context-files` (keeping their independent agent
 directory, skill and tool restrictions) and append the mapped workspace
 rules path to the system prompt when Pi's native ancestor loader does not
@@ -396,7 +396,8 @@ before acknowledging the source.
    one exclusive command run without the others. It builds a guard and run
    tools per hub, restores that hub's runs, then starts one program per project.
    A project name alone does not identify a connection.
-2. **Submit.** `pf submit` writes the submission to `capsules/.submitted/<wi>`
+2. **Submit.** `pf submit` makes the ticket's capsule directory and writes the
+   submission to `capsules/.submitted/<wi>` in the Cell's data directory
    before it answers, so a host that stops before the claim starts the ticket
    when it comes back. The project's program (`station/projects.ts`,
    `station/starts.ts`) rereads the ready queue at once, then every minute and
@@ -407,7 +408,12 @@ before acknowledging the source.
    waits for a retry. The program also files the scheduled tickets and reminds
    the owner of a ticket asked for that waits 30 minutes; it holds no session and no model.
 3. **Claim.** `/run/start` binds a work item to a capsule, its repos, frozen
-   settings and a lane snapshot; the guard hook keeps exactly one ticket butler
+   settings and a lane snapshot. The capsule is
+   `<workspace>/capsules/<project>-<seq>` in the project's workspace; the Cell's
+   data directory finds it by work item id through a link, `capsules/<wi>`, and
+   keeps the journals and the capsule's git directory itself. When another
+   run has to start over, the former scene stays beside it as
+   `<project>-<seq>.quarantined.<time>`. Then the guard hook keeps exactly one ticket butler
    row for every open ticket, so the butler starts with the run. It wakes for
    its ticket's steps, messages, recovery and formal answers and rereads state;
    an event is not a command to repeat an action. Clients resume by topic and

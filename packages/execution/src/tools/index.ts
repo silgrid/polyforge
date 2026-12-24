@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
-import { returnedToDraft, type Guard, type Decision, type Expect, type Run, type LedgerEntry } from '../guard/index.ts';
+import { capsuleDir, returnedToDraft, type Guard, type Decision, type Expect, type Run, type LedgerEntry } from '../guard/index.ts';
 import { isReplanBlock, ReplanReasonPrefix } from '../workflow/prep.ts';
 import { evidence, handoff, handoffs, validateHandoff, type HandoffInput } from './records.ts';
 
@@ -61,7 +61,7 @@ export function draftReason(ledger: readonly LedgerEntry[]): string | undefined 
 
 export function runTools(options: ToolOptions) {
   const { root, guard } = options;
-  const dir = (wi: string) => join(root, wi);
+  const dir = (wi: string) => capsuleDir(root, wi);
   const { command, cleanup } = commands(options);
   const life = lifecycle(options, cleanup);
   async function decide({ wi, expect, question, ...decision }: ToolInputs['/run/decide']) {

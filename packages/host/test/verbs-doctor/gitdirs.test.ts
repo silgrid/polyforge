@@ -8,7 +8,7 @@
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { gitdirsSeams, measureDir, type RetainedDir } from '../../src/verbs/doctor/gitdirs.ts';
 import { Temps } from './helpers.ts';
@@ -166,4 +166,20 @@ test('TestDoctorCapsuleRetentionSlimsNothingWhileDaemonDown', T, async () => {
   assert.notEqual(status, 'fail');
   assert.ok(detail.includes('aihub unreachable') && detail.includes('reclaimable 0'), detail);
   for (const p of ['.git', 'repos', 'runtime-state', 'logs', 'session', 'workflows', 'sync']) exists(true, join(dir, p));
+});
+
+test('a prune removes the index links whose capsule is gone and leaves the others and the capsules of the data directory', T, async () => {
+  const f = await fixtureOf(t, true);
+  const index = join(dirname(dirname(f.reclaim)), 'capsules');
+  const kept = liveCapsule(f, 'polyforge-7', 'wi_active', false);
+  const links = { wi_gone: join(dirname(kept), 'polyforge-8'), wi_active: kept, wi_job: join(dirname(kept), 'polyforge-9') };
+  mkdirSync(join(index, 'wi_done', 'artifacts'), { recursive: true });
+  for (const [wi, dir] of Object.entries(links)) symlinkSync(dir, join(index, wi));
+  await retention(f);
+  assert.deepEqual(readdirSync(index).sort(), ['wi_active', 'wi_done', 'wi_gone', 'wi_job'], 'a report removes nothing');
+  const { status, detail } = await retention(f, '--prune-capsules');
+  assert.equal(status, 'pass', detail);
+  assert.deepEqual(readdirSync(index).sort(), ['wi_active', 'wi_done', 'wi_job'], 'wi_job runs now');
+  assert.ok(detail.includes(`links to missing capsules removed: ${join(index, 'wi_gone')}`), detail);
+  exists(true, kept);
 });

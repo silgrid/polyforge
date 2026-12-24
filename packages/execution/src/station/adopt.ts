@@ -7,6 +7,7 @@ import type { LanePin } from '@polyforge/contract';
 import { ERROR_CODES, type cli } from '@polyforge/contract/host';
 import { errorText, GoRawJSON, PfError, writeAsync } from '@polyforge/kernel';
 import { cloneRepo } from '../taskrepo/index.ts';
+import { capsuleDir } from '../guard/index.ts';
 import type { ClaimRepo, LaneClaimOptions } from './laneclaim.ts';
 
 const command = promisify(execFile);
@@ -81,7 +82,7 @@ export function adoption(root: string, hub: LaneClaimOptions['hub'], lanes: Lane
     const staged = read(wi);
     if (!staged) return;
     const { store, refs } = staged;
-    const dest = join(root, wi, 'repos');
+    const dest = join(capsuleDir(root, wi), 'repos');
     for (const ref of Object.keys(refs)) {
       if (!repos.some(repo => repo.name === ref.split('/').slice(2).join('/'))) throw new Error(`Missing repository for ${ref}`);
     }

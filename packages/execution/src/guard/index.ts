@@ -5,7 +5,7 @@ import {
   type FrozenSettings, type LaneSnapshot,
 } from './model.ts';
 import { type GuardBus, Slots } from './slots.ts';
-import { Store } from './store.ts';
+import { capsuleDir, Store } from './store.ts';
 import { Capsule, type CapsuleOptions } from './capsule.ts';
 import {
   MemberStore, locateSession, memberSteps, previousSession as pickPreviousSession, recoverWoken,
@@ -15,6 +15,7 @@ import {
 export * from './model.ts';
 export * from './slots.ts';
 export * from './members.ts';
+export { capsuleDir, placeCapsule, quarantineCapsule } from './store.ts';
 export { Landing, type LandingOptions } from './landing.ts';
 
 /** The single wording for a step that has not been dispatched formally yet. */
@@ -197,7 +198,7 @@ export class Guard {
   #capsule(wi: string) {
     const { root, capsule } = this.#options;
     if (!capsule) return;
-    if (!this.#capsules.has(wi)) this.#capsules.set(wi, new Capsule(root, wi, capsule,
+    if (!this.#capsules.has(wi)) this.#capsules.set(wi, new Capsule(root, capsuleDir(root, wi), wi, capsule,
       (kind, body) => this.#emit(wi, kind, body)));
     return this.#capsules.get(wi);
   }
