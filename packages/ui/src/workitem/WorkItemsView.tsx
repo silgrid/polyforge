@@ -339,8 +339,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   const pair = pairs.find(row => row.key === pairKey);
   const [goal, setGoal] = useState('');
   const [content, setContent] = useState('');
-  const [lane, setLane] = useState('');
-  const [laneChosen, setLaneChosen] = useState(false);
+  const [chosenLane, setChosenLane] = useState<string>();
   const [state, setState] = useState<{ sending?: true; error?: string; detail?: string; unknown?: true }>({});
   const [lanes, setLanes] = useState<{ value?: LaneEntry[]; error?: string }>({});
   const [lanesRead, setLanesRead] = useState(0);
@@ -370,15 +369,12 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   const boundSettings = current?.value;
   const builtin = lanes.value?.filter(row => row.source === 'factory') ?? [];
   const locals = lanes.value?.filter(row => row.source === 'workspace') ?? [];
-  const local = locals.some(row => row.name === lane);
   const bound = boundSettings ? defaultWorkflow(boundSettings) : undefined;
   const boundLabel = boundSettings?.default_workflow ? '项目绑定的工作流' : '默认工作流';
   const boundUnavailable = Boolean(lanes.value && bound && ![...builtin, ...locals].some(row => row.name === bound));
-  useEffect(() => {
-    if (laneChosen || !lanes.value || !boundSettings) return;
-    const name = defaultWorkflow(boundSettings);
-    if (lanes.value.some(row => (row.source === 'factory' || row.source === 'workspace') && row.name === name)) setLane(name);
-  }, [laneChosen, lanes.value, boundSettings]);
+  // What the person picked holds, however late the project's default arrives.
+  const lane = chosenLane ?? (lanes.value && bound && !boundUnavailable ? bound : '');
+  const local = locals.some(row => row.name === lane);
   // Nothing to run a work item on yet: the entry says where a lane comes from.
   const noLanes = Boolean(lanes.value) && !builtin.length && !locals.length;
   const valid = pair?.project !== undefined && goal.trim() !== '' && !/[\r\n]/.test(goal) && [...goal.trim()].length <= 500 && content.trim() !== '';
@@ -394,7 +390,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
 
   async function create() {
     if (!pair?.project) return;
-    setLaneChosen(true);
+    setChosenLane(lane);
     setState({ sending: true });
     let data: Record<string, unknown>;
     try {
@@ -432,14 +428,14 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
     <Button kind="primary" type="submit" disabled={!valid || locked}>{state.sending ? '正在创建…' : lane ? '建工单' : '存为草稿'}</Button>
   </>}>
     <Field label="AIHub · 项目"><select value={pairKey} disabled={locked || pairs.length < 2} aria-label="AIHub · 项目"
-      onChange={event => { setPairKey(event.target.value); setLane(''); setLaneChosen(false); session.reset(); }}>
+      onChange={event => { setPairKey(event.target.value); setChosenLane(undefined); session.reset(); }}>
       {pairs.map(row => <option key={row.key} value={row.key}>{row.label}</option>)}</select></Field>
     <Field label="标题"><input aria-label="标题" required maxLength={500} value={goal} readOnly={locked}
       placeholder="例如 检查发布说明" onChange={event => setGoal(event.target.value.replace(/[\r\n]+/g, ' '))} /></Field>
     <Field label="目标"><textarea ref={continueMarkdownLists} aria-label="目标" required rows={5} value={content} readOnly={locked}
       placeholder="要交付什么？如何验收？" onChange={event => setContent(event.target.value)} /></Field>
     <Field label="工作流" hint={local ? '本地工作流仅本主机可执行：工单被别的主机认领时找不到它，会卡在队列里。' : undefined}>
-      <select aria-label="工作流" value={lane} disabled={locked} onChange={event => { setLaneChosen(true); setLane(event.target.value); }}>
+      <select aria-label="工作流" value={lane} disabled={locked} onChange={event => setChosenLane(event.target.value)}>
         <option value="">先不选，存为草稿</option>
         {builtin.length + locals.length > 0 && <optgroup label="工作流">
           {builtin.map(row => <option key={row.name} value={row.name}>{`${row.name} · 内置`}</option>)}
