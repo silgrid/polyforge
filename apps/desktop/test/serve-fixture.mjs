@@ -35,3 +35,6 @@ if (process.env.CLIENT_FIXTURE_LOG) {
   });
 }
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { server.closeAllConnections(); server.close(); });
+// Playwright starts this directly (`exec`): once it is gone, killed too, the server goes with it and frees its port.
+const runner = process.ppid;
+setInterval(() => { if (process.ppid !== runner) process.exit(); }, 2000).unref();
