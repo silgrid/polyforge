@@ -346,8 +346,9 @@ async function opsExclusive(cli: CliContext, args: string[]): Promise<void> {
   // This process outlives the command, or the gate would open while it still winds down: a terminal's interrupt
   // reaches the command by itself, the other signals are passed on.
   const stay = () => {}, pass = (signal: NodeJS.Signals) => child.kill(signal);
-  const child = spawn(argv[0]!, argv.slice(1), { cwd: cli.cwd, stdio: 'inherit' });
+  // Before the spawn: the command can run, and a signal come, before the spawn returns.
   process.on('SIGINT', stay).on('SIGTERM', pass).on('SIGHUP', pass);
+  const child = spawn(argv[0]!, argv.slice(1), { cwd: cli.cwd, stdio: 'inherit' });
   try {
     const code = await new Promise<number>(resolve => {
       child.once('error', error => { cli.stderr.write(`pf ops exclusive: ${error.message}\n`); resolve(127); });
