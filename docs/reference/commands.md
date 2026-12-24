@@ -1583,9 +1583,11 @@ instructions. Use `pf cancel <wi>` only with owner consent. `pf wrap <wi>`
 closes a live run as done without the completion check, and its decision says
 「owner wrap，未检查」. It registers the close-out first (summary, follow-ups,
 the wrap report) and closes the run after, so an error means the run is not
-closed and the command may be run again: nothing is registered twice. Without a
+closed and the command may be run again: nothing is registered twice. (The one
+exception: AIHub's own close failed; the host makes that up at its next start.)
+A step that is only awake to talk to another is stopped by the wrap. Without a
 wrap summary it registers 「所有者直接关票，没有写收尾摘要。」; `pf run wrap`
-still needs one. A run that waits for its owner (answer it first) or has failed
+still needs one. A run that waits for its owner (answer it first), went back to draft or has failed
 is refused `DAEMON-409` before anything is registered. `pf wrap <wi> --note
 TEXT` closes a tracking ticket without a bundle. Inspect progress with `pf watch <wi> --once`.
 

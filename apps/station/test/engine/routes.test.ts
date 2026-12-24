@@ -488,7 +488,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   assert.equal((await card('wi_race')).status, 'queued', 'the card is there before the queue answers');
   release();
   await submitting;
-  await t.waitFor(async () => assert.equal((await card('wi_race')).reason, '还轮不到这张票，等占着的票或主机放开再开跑（CLAIM_HELD）'));
+  await t.waitFor(async () => assert.equal((await card('wi_race')).reason, '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'));
   hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'down' });
   await refresh();
   await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CORE-503/));
@@ -619,7 +619,7 @@ test('a ticket back for a new plan whose claim reply was lost opens again by its
 });
 
 const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';
-const unmappedWords = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后再开跑';
+const unmappedWords = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
 
 test('what refuses a submit on the host has its words for the page: each one met for real, pf\'s text unchanged', T, async t => {
   const hub = await ticketHub(t, ['wi_say']);
@@ -630,9 +630,9 @@ test('what refuses a submit on the host has its words for the page: each one met
     assert.equal(refusalWords(error), words);
   };
   w.services.slots.pause();
-  await refused(/^DAEMON-409: Host is paused$/, '主机已暂停，到「管理主机」恢复后再开跑');
+  await refused(/^DAEMON-409: Host is paused$/, '主机已暂停，到「管理主机」恢复后才能开跑');
   w.services.slots.resume();
-  await refused(/^DAEMON-409: this Cell is draining/, '主机正在换 AIHub 地址，等换好再开跑',
+  await refused(/^DAEMON-409: this Cell is draining/, '主机正在换 AIHub 地址，换好后才能开跑',
     () => { throw drainRefusal({ pendingServer: 'http://127.0.0.1:7' } as HubCore); });
   w.services.disabled = () => true;
   await refused(/^DAEMON-409: Workspace is disabled$/, unmappedWords);
@@ -686,7 +686,7 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   hub.blocked.clear();
   w.services.slots.pause();
   await refresh();
-  assert.equal((await card('wi_next')).reason, '主机已暂停，到「管理主机」恢复后再开跑');
+  assert.equal((await card('wi_next')).reason, '主机已暂停，到「管理主机」恢复后才能开跑');
   assert.deepEqual(hub.claims, []);
   w.services.slots.resume();
   await refresh();

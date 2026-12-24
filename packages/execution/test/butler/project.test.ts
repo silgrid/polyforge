@@ -239,7 +239,7 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
   const x = setup(t);
   x.set(row('a'));
   x.submit('a');
-  for (const [error, reason] of [[refused('CLAIM_HELD'), '还轮不到这张票，等占着的票或主机放开再开跑（CLAIM_HELD）'], [new AihubTransportError('connect refused')],
+  for (const [error, reason] of [[refused('CLAIM_HELD'), '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'], [new AihubTransportError('connect refused')],
     [new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]] as const) {
     x.world.open = async () => { throw error; };
     const b = await x.start();

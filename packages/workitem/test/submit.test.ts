@@ -148,7 +148,7 @@ test('a ticket that cannot be read is left to the claim, not called ready', asyn
 const conflict = (reason: string) => new PfError(ERROR_CODES.ErrCoreConflict, 'refused', new GoRawJSON(JSON.stringify({ reason })));
 test("a refused move reads the same on the page whether it was submitted or confirmed; pf's own text stays", async () => {
   const cases: [Parameters<typeof world>[1], RegExp, string][] = [
-    [{ edge: new Error('no such ticket') }, /依赖 line names alpha#7/, '正文「依赖」一行写的前置票 alpha#7 加不上，先在会话里改正这一行'],
+    [{ edge: new PfError(ERROR_CODES.ErrCoreNotFound, 'no such ticket') }, /依赖 line names alpha#7/, '正文「依赖」一行写的前置票 alpha#7 加不上，先在会话里改正这一行'],
     [{ move: new PfError(ERROR_CODES.ErrAuthForbidden, 'not yours') }, /not yours/, '只有工单的报告人、项目维护者或管理员能确认这张票，请他们来点'],
     [{ move: conflict('CONTENT_STALE') }, /refused/, '这张票刚被别人改过，刷新后看一眼再试'],
     [{ move: conflict('STATUS_CHANGED') }, /refused/, '这张票刚被别人改过，刷新后看一眼再试'],
@@ -162,10 +162,26 @@ test("a refused move reads the same on the page whether it was submitted or conf
   }
 });
 
+test('an edge that fails for another reason than the line itself is not blamed on it', async () => {
+  for (const edge of [new Error('connect ECONNREFUSED'), new PfError('CORE-503', 'unavailable'), new PfError(ERROR_CODES.ErrAuthForbidden, 'not yours')]) {
+    assert.equal(await onPage(world({}, { edge }).submit()), undefined, edge.message);
+  }
+});
+
+test('an approval AIHub refuses names who may give it: the reporter may not', async () => {
+  const { submit } = world({ source: 'ai' }, { move: new PfError(ERROR_CODES.ErrAuthForbidden, 'an approval requires admin or project maintainer') });
+  assert.equal(await onPage(submit({ approve: true })), '这张票是 AI 建的，只有项目维护者或管理员能同意开跑，请他们来点');
+});
+
 test("a claim's refusal keeps the page's words through the restated error; an unknown one has none", async () => {
   const held = world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, 'component a is taken by alpha#3 (running)', new GoRawJSON('{"reason":"CLAIM_HELD"}')) });
   await assert.rejects(held.submit(), /^PfError: CORE-409: alpha#1 was not submitted — aihub refused the claim; nothing stays queued: component a is taken by alpha#3 \(running\)$/);
-  assert.equal(await onPage(held.submit()), '还轮不到这张票，等占着的票或主机放开再开跑（component a is taken by alpha#3 (running)）');
+  assert.equal(await onPage(held.submit()), '还轮不到这张票，等占着的票放开后才能开跑（component a is taken by alpha#3 (running)）');
+  const claimed = async (reason: string, detail: string) =>
+    onPage(world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, detail, new GoRawJSON(JSON.stringify({ reason }))) }).submit());
+  assert.equal(await claimed('CLAIM_HELD', 'waits for the primary host mac of its executor Ann (usr_a)'),
+    '这张票只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）');
+  assert.equal(await claimed('ALREADY_HELD', 'the work item is already held by session s'), '这张票已经在跑，不用再开');
   const unknown = world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, 'not claimable') });
   assert.equal(await onPage(unknown.submit()), undefined);
 });

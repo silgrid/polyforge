@@ -158,13 +158,17 @@ export function runTools(options: ToolOptions) {
     return (await handlers['/run/decide']({ wi, action: 'park', why: 'owner 暂停', expect: run })).run;
   }
   /**
-   * The owner's `pf wrap` registers first and closes after: an error means it is not closed and may be run again. It is
-   * the only close without the completion check, and the only one that needs no summary.
+   * The owner's `pf wrap` registers first and closes after: an error means it is not closed and may be run again,
+   * unless AIHub refused the close itself, which the host's next start makes up. It is the only close without the
+   * completion check, and the only one that needs no summary.
    */
   async function ownerWrap(wi: string) {
     const run = guard.get(wi);
+    if (returnedToDraft(run)) throw new PfError(ERROR_CODES.ErrDaemonConflict, '票已退回草稿，不能关成完成；不做了就取消它');
     if (run.status === 'needs_owner') throw new PfError(ERROR_CODES.ErrDaemonConflict, '票停着等你，先答复它再关');
     if (run.status === 'fail') throw new PfError(ERROR_CODES.ErrDaemonConflict, '票已失败，不能关成完成');
+    // Closing stops the steps still awake, so they must not refuse the registration before it.
+    if (run.awaiting === 'butler') await guard.stopAll(wi);
     await register(wi, '所有者直接关票，没有写收尾摘要。');
     if (run.status !== 'done') await decide({ wi, action: 'done', why: 'owner wrap，未检查', expect: run });
   }

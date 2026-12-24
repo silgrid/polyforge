@@ -9,7 +9,10 @@ that check, and the decision it records says 「owner wrap，未检查」.
 
 It registers the close-out first (the summary, the follow-ups, the wrap
 report) and closes the run after. An error therefore means the run is not
-closed: fix the cause and run it again, nothing is registered twice. When nobody
+closed: fix the cause and run it again, nothing is registered twice. The one
+exception is a failure of AIHub's own close: the host makes that up at its next
+start. A step that is only awake to talk to another is stopped by the wrap; a
+step or tool the run is on still refuses it. When nobody
 wrote a wrap summary it registers 「所有者直接关票，没有写收尾摘要。」 and
 closes all the same.
 
@@ -103,6 +106,7 @@ list is empty).
 |---|---|---|
 | `DAEMON-404` | No local job and the work item is not parked or terminal on the server | It is not running here — check `pf watch <id> --once`; if it runs elsewhere, wrap it there. |
 | `DAEMON-409` `票停着等你，先答复它再关` | The run waits for its owner (a question, a pause, a park); nothing was registered | `pf answer <id> --text "<words>"` first, then wrap; or `pf cancel <id>` to abandon it. |
+| `DAEMON-409` `票已退回草稿，不能关成完成；不做了就取消它` | The run went back to draft for a new plan; nothing was registered | Settle the new plan and submit it again, or `pf cancel <id>`; an answer is refused too. |
 | `DAEMON-409` `票已失败，不能关成完成` | The run failed; nothing was registered | It is already ended as failed; new work needs a new ticket. |
 | `DAEMON-409` `the work item is parked …` | A close of a work item parked on an incomplete result (polyforge#116) or by a pause during its claim: a parked workflow never completed, so there is nothing to seal — a `wrap` or a `pause` of a parked workflow is refused | Use `pf answer <id> --text "<words>"` to continue it, or `pf cancel <id>` to abandon it — the exits of a parked workflow. |
 | `DAEMON-409` `the close is parked …` / `the release of this work item is parked …` | The work item's previous driver Run did not stop within its bounded teardown and may still be writing the capsule, so the close (or pause) — or the daemon's release of a session that is no longer its own — waits: nothing is pushed, saved, sealed or quarantined next to it | Nothing to redo: the close finishes by itself once that Run exits (`pf watch <id> --once` shows `close_parked`, then the close's own events); a daemon restart also finishes it. Do not repeat the verb meanwhile — it gets the same answer. |

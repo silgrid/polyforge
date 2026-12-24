@@ -272,7 +272,8 @@ async function ownerWorld(t: TestContext) {
     written.push([title, w.guard.get(w.wi).status]);
     return { followup: { id: title, state: 'claimed', occurrences: 1 } };
   };
-  w.options.followups = { followups: async () => ({ followups: [] }), stepAddFollowup: add } as never;
+  w.options.followups = { followups: async () => ({ followups: [] }), stepAddFollowup: add,
+    searchMemories: async () => JSON.stringify({ items: [] }) } as never;
   save(w.dir, 'artifacts/wrap/wrap.json', JSON.stringify({ followups: [{ title: 'left over', area: 'docs' }] }));
   return { ...w, written };
 }
@@ -315,4 +316,23 @@ test('an owner wrap of a parked or failed run is refused before anything is writ
     await assert.rejects(w.tools.ownerWrap(w.wi), { code: 'DAEMON-409', detail });
     assert.deepEqual([w.written, w.guard.get(w.wi).seq], [[], seq]);
   }
+});
+
+test('an owner wrap stops the steps still awake and closes; a step or tool of the run itself still refuses it', async t => {
+  const w = await ownerWorld(t);
+  await w.guard.setWoken(w.wi, 'judge', { session: 'peer' });
+  await w.start('build');
+  await assert.rejects(w.tools.ownerWrap(w.wi), /Cannot wrap while a step or tool is running/);
+  assert.equal(w.guard.members(w.wi).woken.judge?.live, true);
+  await w.hand();
+  await w.tools.ownerWrap(w.wi);
+  assert.equal(w.guard.get(w.wi).status, 'done');
+  assert.ok(!w.guard.members(w.wi).woken.judge?.live);
+});
+
+test('an owner wrap of a ticket back in draft points at the cancel: no answer reaches it', async t => {
+  const w = await ownerWorld(t);
+  await w.guard.apply(w.wi, { kind: 'decision', action: 'park', why: 'replan: new goal', target: 'build' }, w.guard.get(w.wi));
+  await assert.rejects(w.tools.ownerWrap(w.wi), { code: 'DAEMON-409', detail: '票已退回草稿，不能关成完成；不做了就取消它' });
+  assert.deepEqual(w.written, []);
 });

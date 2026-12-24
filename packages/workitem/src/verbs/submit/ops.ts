@@ -115,13 +115,15 @@ export async function submitPrecheck(hub: AihubClient, wiID: string): Promise<{ 
   return { name, wi };
 }
 
-const noWorkspace = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后再开跑';
+const noWorkspace = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
 /** Refusals of a claim, told apart by their code and `<reason> <detail>` (most of this host's own carry no reason). */
 const claimWords: [code: string, match: RegExp, words: string][] = [
-  ['CORE-409', /^CLAIM_HELD /, '还轮不到这张票，等占着的票或主机放开再开跑'],
+  ['CORE-409', /^CLAIM_HELD waits for the primary host /, '这张票只能在执行人的主力主机上跑，到那台主机上开跑'],
+  ['CORE-409', /^CLAIM_HELD /, '还轮不到这张票，等占着的票放开后才能开跑'],
+  ['CORE-409', /^ALREADY_HELD /, '这张票已经在跑，不用再开'],
   ['CORE-409', /^DEPENDENCY_BLOCKED /, '前置票还没完成，等它做完再开跑'],
-  ['DAEMON-409', /^ Host is paused/, '主机已暂停，到「管理主机」恢复后再开跑'],
-  ['DAEMON-409', /^ this Cell is draining/, '主机正在换 AIHub 地址，等换好再开跑'],
+  ['DAEMON-409', /^ Host is paused/, '主机已暂停，到「管理主机」恢复后才能开跑'],
+  ['DAEMON-409', /^ this Cell is draining/, '主机正在换 AIHub 地址，换好后才能开跑'],
   ['DAEMON-409', /^ execution is disabled on this Cell/, '这台主机现在不接新票，先到「设置 › 工作空间」给它添加工作空间'],
   ['DAEMON-409', /^ Workspace is disabled/, noWorkspace],
   ['DAEMON-412', /^/, noWorkspace],
