@@ -87,6 +87,7 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
   }, [anchor, phone]);
   // Focus moves in when a card opens, not when a refresh brings the same card again.
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);
+  const why = row.reason ?? (row.status === 'queued' && row.waitingFor?.length ? `等 ${row.waitingFor.join('、')} 完成` : undefined);
   const ref = cardRef(row), title = cardTitle(row) || ref;
   const openTicket = wi && onOpenWorkItem ? <button type="button" className="shell-button run-flyout-open" onClick={() => onOpenWorkItem(wi)}>打开工单</button> : undefined;
   return <div ref={box} className="run-flyout" role="dialog" aria-label={`运行详情 ${ref}`} tabIndex={-1}
@@ -107,8 +108,10 @@ export function RunFlyout({ row, anchor, phone, catalogs, onClose, onOpenWorkIte
       {!phone && openTicket}
       <button type="button" className="shell-button run-flyout-close" onClick={onClose} aria-label="关闭运行详情">✕</button>
     </header>
-    {row.reason && <p className="run-muted run-flyout-reason">{row.reason}</p>}
+    {why && <p className="run-muted run-flyout-reason">{why}</p>}
     {!wi ? <TaskDetail row={row} catalogs={catalogs} onOpenTask={onOpenTask} labels={labels} />
+      // Still in line, with the reason above and nothing asked: there is no run to show.
+      : row.status === 'queued' && !row.waiting && !asks?.length ? undefined
       : <RunView key={key} hub={row.profile} project={row.project} wi={wi} labels={labels} renderStep={renderStep} asks={asks} onAnswered={onAnswered}
         takingOver={row.waiting} />}
     {phone && openTicket && <div className="run-actions run-flyout-actions">{openTicket}</div>}

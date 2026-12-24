@@ -20,7 +20,7 @@ const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2
 
 /**
  * One question the butler put to the owner (「待你确认」): its options — the recommended one first — a free reply, or
- * 已读; answered questions stay on screen greyed with the owner's words. `alone`: the ticket has no conversation to
+ * 已读; the first line of its text is its title. An answered one is one line, the owner's words. `alone`: the ticket has no conversation to
  * answer in, so a question with options takes written words here too. `inline`: it stands in the conversation, whose
  * composer takes the written words; 已读 is left out while the ticket is `stopped`, which reading alone does not end.
  */
@@ -40,18 +40,19 @@ export function ButlerAsk({ item, answered, onAnswer, onSpeak, alone = false, in
   };
   const label = stepLabel ?? ((name: string) => name);
   const tag = ['待你确认', clockTime.format(new Date(item.at)), item.slug, item.step && `${label(item.step)} 步`].filter(Boolean).join(' · ');
-  const reply = answered;
+  const reply = answered, [title, ...rest] = item.title.split('\n');
+  const body = [...rest, ...(item.body ? [item.body] : [])].join('\n').trim();
   const options = item.options.toSorted((a, b) => Number(b.recommended ?? false) - Number(a.recommended ?? false));
   const box = useRef<HTMLElement>(null);
   // Its button is gone once it is answered; the focus stays with the question.
   useEffect(() => { if (inline && reply !== undefined && document.activeElement === document.body) box.current?.focus({ preventScroll: true }); },
     [reply]); // eslint-disable-line react-hooks/exhaustive-deps
   return <article ref={box} className="butler-ask" data-inline={inline ? '' : undefined} data-done={reply !== undefined || undefined} data-ask-id={answered === undefined ? item.id : undefined}
-    tabIndex={inline || answered === undefined ? -1 : undefined} aria-label={`待你确认：${item.title}`}>
-    {!inline && <small className="butler-tag">{answered !== undefined ? `已回答 · ${clockTime.format(new Date(item.at))}` : tag}</small>}
-    <h4>{item.title}</h4>
-    {reply !== undefined ? <p>→ 你：{reply}</p> : <>
-      {item.body && <p className="butler-ask-body">{item.body}</p>}
+    tabIndex={inline || answered === undefined ? -1 : undefined} aria-label={`${reply === undefined ? '待你确认' : '已回答'}：${title}`}>
+    {reply !== undefined ? <p title={reply}>已回答：{reply}</p> : <>
+      {!inline && <small className="butler-tag">{tag}</small>}
+      <h4>{title}</h4>
+      {body && <p className="butler-ask-body">{body}</p>}
       <div className="butler-ask-options">
         {options.map(option => <button type="button" key={option.id} className="shell-button" data-recommended={option.recommended || undefined}
           disabled={state.busy} onClick={() => void submit(option)}>{option.recommended ? `按建议：${option.label}` : option.label}</button>)}

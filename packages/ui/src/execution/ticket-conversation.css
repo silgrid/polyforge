@@ -27,7 +27,7 @@
 .run-conv-body:focus { outline: none; }
 .run-conv-body > .session-view { flex: 1; min-height: 0; }
 .run-conv-body .run-answer-note { padding: 6px 14px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.run-conv-asks { display: grid; gap: 14px; }
+.run-conv-asks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .run-conv-stopped { margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--amber-bg); }
 .run-conv-log { display: grid; flex: 1; align-content: start; gap: 14px; min-height: 0; padding: 14px; overflow: auto; overflow-wrap: anywhere; }
 .run-conv-log > p { margin: 0; }

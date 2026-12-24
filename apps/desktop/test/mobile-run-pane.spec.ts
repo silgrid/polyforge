@@ -124,10 +124,22 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   expect(await composer(page).evaluate(box => parseFloat(getComputedStyle(box).fontSize))).toBeGreaterThanOrEqual(16);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   await ask(conversation(page), /冒烟测试/).getByRole('button', { name: '按建议：跑一遍' }).tap();
-  await expect(ask(conversation(page), /冒烟测试/)).toContainText('→ 你：跑一遍');
+  await expect(ask(conversation(page), /冒烟测试/)).toHaveText('已回答：跑一遍');
   await back.tap();
   await expect(conversation(page)).toHaveCount(0);
   await expect(cardOf(page, 'polyforge#500')).toBeFocused();
+});
+
+test('手机上提问里很长的链接换行，不出屏幕', async ({ page }) => {
+  const link = `https://example.org/${'a'.repeat(180)}`;
+  await openPane(page, world({ wi: 'wi_a', waiting: true, pending: [{ ...question, title: `看一下 ${link}\n报告在 ${link}` }] }));
+  await cardOf(page, 'polyforge#500').tap();
+  const box = ask(conversation(page), /看一下/);
+  await expect(box).toBeVisible();
+  await expect.poll(() => box.evaluate(node => {
+    const log = node.closest('.session-thread')!;
+    return [node.getBoundingClientRect().right <= innerWidth, node.scrollWidth - node.clientWidth, log.scrollWidth - log.clientWidth];
+  })).toEqual([true, 0, 0]);
 });
 
 test('步骤浮框占满屏，能改这一步的模型；关掉后焦点回到那一格', async ({ page }) => {
