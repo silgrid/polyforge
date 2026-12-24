@@ -8,6 +8,7 @@ import { socket as routes } from '@polyforge/contract';
 import { cli, decode, ERROR_CODES, projectOfRef, protocol } from '@polyforge/contract/host';
 import type { api, EngineTransport, WorkContext } from '@polyforge/contract/host';
 import type { AihubClient } from '@polyforge/hub';
+import type { LaneRoots } from '@polyforge/workflow';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import {
   AmbiguousCwdError, candidates, configFile, defaultConfigPath, DefaultProfile, indexOf, matchCwd,
@@ -196,14 +197,13 @@ export class CallContext<Init extends CallInit = CallInit> {
     }
   }
 
-  async workflowsDir(): Promise<string | null> {
+  async laneRoots(): Promise<LaneRoots | null> {
     const { readHostFacts } = await import('./host-facts.ts');
-    const facts = await readHostFacts(this);
-    return facts.reachable && facts.workflowsDir ? facts.workflowsDir : null;
+    return (await readHostFacts(this)).laneRoots;
   }
 
   /** The lane rule the submit checks ask with: a ticket's lane requires acceptance unless it says none; one this host cannot read does. */
-  async requiresAcceptance(project: string, bundle: string, pin: api.LanePin | null): Promise<boolean> {
+  async requiresAcceptance(_project: string, bundle: string, pin: api.LanePin | null): Promise<boolean> {
     const { laneOf, requiresAcceptance } = await import('@polyforge/workflow');
     const { lanePin } = await import('./station/laneclaim.ts');
     let bound;
@@ -212,7 +212,7 @@ export class CallContext<Init extends CallInit = CallInit> {
     } catch {
       return true; // the claim refuses an invalid pin
     }
-    return requiresAcceptance(await laneOf(this, project, bundle, bound));
+    return requiresAcceptance(await laneOf(this, bundle, bound));
   }
 
   #mapping(profile: string): { plan: Plan; file: string } {

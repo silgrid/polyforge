@@ -6,7 +6,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  contentHash, initializeWorkspace, inspectLanes, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles,
+  contentHash, inspectLanes, LaneError, readLaneDirectory, shortHash, workflow, type LaneFiles,
   type LaneSessionPort,
 } from '../index.ts';
 import { writeLane } from './write-lane.ts';
@@ -65,14 +65,12 @@ function fakeSessions() {
 
 async function setup(t: { after(fn: () => unknown): void }, withSessions = false) {
   const factory = await makeFactory(t);
-  const workspace = await temp(t, 'workspace-');
-  await initializeWorkspace(factory, workspace);
+  const local = join(await temp(t, 'host-'), 'custom-workflows');
   const sessions = withSessions ? fakeSessions() : undefined;
-  const workflowService = workflow({ factory, workspace, version: 1, ...(sessions ? { sessions: sessions.port } : {}) });
+  const workflowService = workflow({ factory, custom: local, ...(sessions ? { sessions: sessions.port } : {}) });
   const lanes = workflowService.lanes;
-  const local = join(workspace, '.polyforge/workflows');
-  const manifestPath = join(local, '_installed/lanes.json');
-  return { factory, workspace, lanes, sessions, local, manifestPath };
+  const manifestPath = join(local, '_versions/lanes.json');
+  return { factory, lanes, sessions, local, manifestPath };
 }
 
 function validNewCopyFiles(name: string): LaneFiles {
@@ -152,7 +150,7 @@ test('save publishes a version, unchanged content adds none, and version labels 
 });
 
 test('save edit rename migrates the manifest key once, swaps directories, and cleans stale old directories on rerun', async t => {
-  const { lanes, workspace, local, manifestPath } = await setup(t);
+  const { lanes, local, manifestPath } = await setup(t);
   await writeLane(lanes, 'custom', laneFiles('custom'));
   const before = await lanes.read('custom');
   const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
@@ -217,11 +215,11 @@ test('clone copies a lane under a new identity; save validates the snapshot and 
 });
 
 test('save crash seams leave a recoverable pending save and rerun deduplicates the version', async t => {
-  const { factory, workspace, lanes, local, manifestPath } = await setup(t);
+  const { factory, lanes, local, manifestPath } = await setup(t);
   const copy = await withValidNewCopy(lanes, 'crash');
-  const code = "import { workflow } from '@polyforge/workflow'; const [f, w, id] = process.argv.slice(1); await workflow({ factory: f, workspace: w, version: 1 }).lanes.saveCopy(id);";
+  const code = "import { workflow } from '@polyforge/workflow'; const [f, c, id] = process.argv.slice(1); await workflow({ factory: f, custom: c }).lanes.saveCopy(id);";
   const root = join(import.meta.dirname, '../../..');
-  const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, workspace, copy.id], {
+  const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, local, copy.id], {
     cwd: root, encoding: 'utf8', env: { ...process.env, PF_CRASH_AT: 'lane.version-appended' },
   });
   assert.equal(run.status, null, run.stderr);
@@ -241,14 +239,14 @@ test('save crash seams leave a recoverable pending save and rerun deduplicates t
 });
 
 test('rename crash between the new and old published directories reruns to one lane and one version', async t => {
-  const { factory, workspace, lanes, local, manifestPath } = await setup(t);
+  const { factory, lanes, local, manifestPath } = await setup(t);
   await writeLane(lanes, 'custom', laneFiles('custom'));
   const edit = await lanes.openCopy({ kind: 'edit', name: 'custom' });
   const target = filesWithoutName('custom', 'renamed', ' renamed');
   await lanes.writeCopy(edit.id, { path: 'LANE.md', content: target['LANE.md']! });
-  const code = "import { workflow } from '@polyforge/workflow'; const [f, w, id] = process.argv.slice(1); await workflow({ factory: f, workspace: w, version: 1 }).lanes.saveCopy(id);";
+  const code = "import { workflow } from '@polyforge/workflow'; const [f, c, id] = process.argv.slice(1); await workflow({ factory: f, custom: c }).lanes.saveCopy(id);";
   const root = join(import.meta.dirname, '../../..');
-  const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, workspace, edit.id], {
+  const run = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, factory, local, edit.id], {
     cwd: root, encoding: 'utf8', env: { ...process.env, PF_CRASH_AT: 'lane.rename-published' },
   });
   assert.equal(run.status, null, run.stderr);
@@ -267,7 +265,7 @@ test('rename crash between the new and old published directories reruns to one l
 });
 
 test('corrupt lanes.json blocks list, writes and reconciliation but read falls back to the short hash', async t => {
-  const { lanes, workspace, local, manifestPath } = await setup(t, true);
+  const { lanes, local, manifestPath } = await setup(t, true);
   await writeLane(lanes, 'custom', laneFiles('custom'));
   const before = await lanes.read('custom');
   const orphan = join(local, '_drafts/wf_aaaaaaaaaaaaaaaa');
@@ -290,20 +288,17 @@ test('corrupt lanes.json blocks list, writes and reconciliation but read falls b
   assert.equal((await lanes.read('custom')).versionLabel, shortHash(before.hash));
 });
 
-test('custom.json labels are ignored (no read or migration) and unknown hashes show the short hash', async t => {
-  const { factory, workspace, lanes, local, manifestPath } = await setup(t);
+test('a lane without a recorded version shows its short hash; a repeated hash shows its latest label', async t => {
+  const { factory, lanes, local, manifestPath } = await setup(t);
   await mkdir(join(local, 'legacy'), { recursive: true });
   for (const [path, body] of Object.entries(laneFiles('legacy'))) {
     await mkdir(join(local, 'legacy', path, '..'), { recursive: true });
     await writeFile(join(local, 'legacy', path), body);
   }
-  const customJson = join(local, '_installed/custom.json');
-  await writeFile(customJson, JSON.stringify({ format: 1, labels: { legacy: 'old-label' } }));
   const legacy = await lanes.read('legacy');
   assert.equal(legacy.versionLabel, shortHash(legacy.hash));
   assert.equal((await lanes.list()).find(row => row.name === 'legacy')?.versionLabel, shortHash(legacy.hash));
   await writeLane(lanes, 'fresh', laneFiles('fresh'));
-  assert.equal(await readFile(customJson, 'utf8'), JSON.stringify({ format: 1, labels: { legacy: 'old-label' } }));
   const doc = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal(doc.lanes.legacy, undefined);
   // A hand written lane with an entry whose versions do not include its hash uses the short hash.
@@ -356,7 +351,7 @@ test('versions and version content list history, reject missing content, and sta
 });
 
 test('reconciliation removes orphan copies, keeps pending saves, deletes missing entries, and archives only stale bound sessions', async t => {
-  const { lanes, workspace, local, manifestPath, sessions } = await setup(t, true);
+  const { lanes, local, manifestPath, sessions } = await setup(t, true);
   const port = sessions!;
   const doc = { format: 1, lanes: {} as Record<string, unknown> };
   const hash = contentHash(laneFiles('pending'));
@@ -371,6 +366,7 @@ test('reconciliation removes orphan copies, keeps pending saves, deletes missing
   await mkdir(join(local, '_drafts', pendingId), { recursive: true });
   await writeFile(join(local, '_drafts', pendingId, 'LANE.md'), laneFiles('pending')['LANE.md']!);
   await writeFile(join(local, `_drafts/${pendingId}.json`), JSON.stringify({ kind: 'new', baseHash: hash, lastSavedName: 'pending', createdAt: '2026-01-01T00:00:00Z' }));
+  await mkdir(join(local, '_versions'));
   await writeFile(manifestPath, JSON.stringify(doc));
   port.setBound([pendingId, goneId, staleId]);
   // list is pure read: it exposes the pending save but does not delete the orphan or reconcile the rest.
@@ -409,7 +405,7 @@ test('delete closes the session, archives, removes old lastSavedName directories
   const meta = JSON.parse(await readFile(metaPath, 'utf8'));
   await writeFile(metaPath, JSON.stringify({ ...meta, lastSavedName: 'old-left' }));
   const current = await lanes.read('custom');
-  const oldLeftContent = join(local, '_installed/content', contentHash(laneFiles('old-left')).slice(7));
+  const oldLeftContent = join(local, '_versions/content', contentHash(laneFiles('old-left')).slice(7));
   assert.equal(existsSync(oldLeftContent), false);
   port.setBusy(edit.id, true);
   await assert.rejects(lanes.remove('custom', { ifHash: current.hash }), isCode('lane-conflict'));
@@ -504,10 +500,10 @@ test('save and remove keep old-name directories owned by another lane', async t 
   assert.equal(existsSync(join(local, 'keep/LANE.md')), true); assert.equal(JSON.parse(await readFile(manifestPath, 'utf8')).lanes.keep.id, keepId);
 });
 
-test('a lane copy carrying its own _shared brief wins over the workspace shared root in read, versions, discard, list and validate', async t => {
+test('a lane copy carrying its own _shared brief wins over the shared root in read, versions, discard, list and validate', async t => {
   const { lanes, local } = await setup(t);
   await mkdir(join(local, '_shared/steps'), { recursive: true });
-  await writeFile(join(local, '_shared/steps/sync.md'), 'workspace shared\n');
+  await writeFile(join(local, '_shared/steps/sync.md'), 'host shared\n');
   const copy = await withValidNewCopy(lanes, 'local-shared');
   const expected = contentHash(validNewCopyFiles('local-shared'));
   const saved = await lanes.saveCopy(copy.id);
@@ -531,7 +527,7 @@ test('a lane copy carrying its own _shared brief wins over the workspace shared 
   assert.equal(reset.files['_shared/steps/sync.md'], 'sync shared\n');
 });
 
-test('readLaneDirectory validates a draft by its LANE.md header and resolves _shared from the workspace workflows root', async t => {
+test('readLaneDirectory validates a draft by its LANE.md header and resolves _shared from the custom workflows root', async t => {
   const { local } = await setup(t);
   const shared = laneFiles('shared-check');
   await mkdir(join(local, '_shared/steps'), { recursive: true });
@@ -551,7 +547,7 @@ test('readLaneDirectory validates a draft by its LANE.md header and resolves _sh
   // A draft without LANE.md fails validation rather than using the directory id as a name.
   await rm(join(dir, 'LANE.md'));
   await assert.rejects(readLaneDirectory(dir), /LANE\.md/);
-  // The shared brief is read from the workspace root when the draft does not carry its own copy.
+  // The shared brief is read from the custom root when the draft does not carry its own copy.
   await writeFile(join(dir, 'LANE.md'), files['LANE.md']!);
   await rm(join(local, '_shared/steps/sync.md'));
   await assert.rejects(readLaneDirectory(dir), /_shared\/steps\/sync\.md|ENOENT/);
@@ -564,8 +560,8 @@ test('readLaneDirectory validates a draft by its LANE.md header and resolves _sh
   await assert.rejects(readLaneDirectory(join(plain, 'notes')), (err: unknown) => String(err).includes(join(plain, '_shared/steps/sync.md')));
 });
 
-test('a misspelled key or a done entry no step owes refuses the save; the same lane already installed still reads', async t => {
-  const { factory, workspace, lanes, local } = await setup(t);
+test('a misspelled key or a done entry no step owes refuses the save; the same lane already saved still reads', async t => {
+  const { factory, lanes, local } = await setup(t);
   const good = laneFiles('typo')['LANE.md']!
     .replace('"brief":"steps/work.md"', '"brief":"steps/work.md","owes":["file: notes.md",{"evidence":"fast"}]')
     .replace('steps:', 'done: [{file: notes.md}, "evidence: fast"]\nsteps:');
@@ -585,6 +581,6 @@ test('a misspelled key or a done entry no step owes refuses the save; the same l
   await writeFile(join(local, 'typo/LANE.md'), bad);
   assert.equal((await lanes.read('typo')).header.lane, 'typo');
   assert.equal((await lanes.list()).find(row => row.name === 'typo')?.error, undefined);
-  assert.deepEqual((await inspectLanes(factory, workspace)).find(row => row.name === 'typo')?.errors, []);
-  assert.equal((await lanes.snapshot('typo', join(workspace, 'snapshot'))).header.lane, 'typo');
+  assert.deepEqual((await inspectLanes({ factory, custom: local })).find(row => row.name === 'typo')?.errors, []);
+  assert.equal((await lanes.snapshot('typo', join(await temp(t, 'snap-'), 'snapshot'))).header.lane, 'typo');
 });

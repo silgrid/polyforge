@@ -223,8 +223,7 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
     ...rows('socket', ['step'], ['POST /step/plan', 'POST /step/run', 'POST /step/handoff']),
     ...rows('http', login, ['GET /api/lanes', 'GET /api/lanes/read']),
     ...rows('http', host, [
-      'GET /api/lanes/seeds', 'POST /api/lanes/remove',
-      'POST /api/lanes/publish', 'POST /api/lanes/builtin',
+      'POST /api/lanes/remove',
       'GET|POST /api/lanes/copies', 'GET|PUT|DELETE /api/lanes/copies/{id}',
       'POST /api/lanes/copies/{id}/save',
       'GET /api/lanes/versions', 'GET /api/lanes/versions/content', 'POST /api/lanes/versions/start',
@@ -250,8 +249,7 @@ export const expected: Record<'production' | 'scenario', readonly Row[]> = {
     ...rows('http', host, [
       'GET /api/local-agents', 'GET /api/local-agents/show',
       'GET|POST /api/local-messages', 'POST /api/local-messages/reply', 'GET /api/local-messages/status',
-      'GET /api/lanes/seeds', 'POST /api/lanes/remove',
-      'POST /api/lanes/publish', 'POST /api/lanes/builtin',
+      'POST /api/lanes/remove',
       'GET|POST /api/lanes/copies', 'GET|PUT|DELETE /api/lanes/copies/{id}',
       'POST /api/lanes/copies/{id}/save',
       'GET /api/lanes/versions', 'GET /api/lanes/versions/content', 'POST /api/lanes/versions/start',

@@ -2,7 +2,7 @@ import { op } from '../op.ts';
 import { client, type CallRequest } from '../client.ts';
 import type {
   LaneClient, LaneCopySummary, LaneCopyView,
-  LaneEntry, LaneOpenCopyInput, LaneRead, LaneSeedEntry, LaneVersion, LaneVersionContentView, LaneVersionView,
+  LaneEntry, LaneOpenCopyInput, LaneRead, LaneVersionContentView, LaneVersionView,
 } from '../lane.ts';
 import type { WorkflowSessionView } from '../workflow-session.ts';
 
@@ -14,10 +14,7 @@ export const ownerInbox = {
 export const laneOps = {
   list: op('http', 'GET /api/lanes', ['user', 'device']),
   read: op('http', 'GET /api/lanes/read', ['user', 'device']),
-  publish: op('http', 'POST /api/lanes/publish', ['user']),
-  seeds: op('http', 'GET /api/lanes/seeds', ['user']),
   remove: op('http', 'POST /api/lanes/remove', ['user']),
-  installBuiltin: op('http', 'POST /api/lanes/builtin', ['user']),
   copies: op('http', 'GET /api/lanes/copies', ['user']),
   openCopy: op('http', 'POST /api/lanes/copies', ['user']),
   readCopy: op('http', 'GET /api/lanes/copies/{id}', ['user']),
@@ -31,51 +28,30 @@ export const laneOps = {
   sessions: op('http', 'GET /api/lanes/sessions', ['user']),
 };
 
-export function laneClient(transport: (request: CallRequest) => Promise<unknown>,
-  { workspace, project, profile }: { workspace: string; project: string; profile?: string }): LaneClient {
+export function laneClient(transport: (request: CallRequest) => Promise<unknown>): LaneClient {
   const call = client(transport);
-  const scope = () => new URLSearchParams({
-    workspace, project, ...(profile !== undefined ? { profile } : {}),
-  });
-  const query = scope();
+  const query = (fields: Record<string, string>) => new URLSearchParams(fields);
   return {
-    list: async () => (await call(laneOps.list, { query }) as { lanes: LaneEntry[] }).lanes,
-    read: name => {
-      const params = scope();
-      params.set('name', name);
-      return call(laneOps.read, { query: params }) as Promise<LaneRead>;
-    },
-    publish: name => call(laneOps.publish, { query, body: { name } }) as Promise<LaneVersion>,
-    seeds: async () => (await call(laneOps.seeds, { query }) as { seeds: LaneSeedEntry[] }).seeds,
+    list: async () => (await call(laneOps.list) as { lanes: LaneEntry[] }).lanes,
+    read: name => call(laneOps.read, { query: query({ name }) }) as Promise<LaneRead>,
     async remove(name, options) {
-      await call(laneOps.remove, { query, body: { name, ifHash: options.ifHash } });
+      await call(laneOps.remove, { body: { name, ifHash: options.ifHash } });
     },
-    installBuiltin: (name, expected) => call(laneOps.installBuiltin, {
-      query, body: { name, seedHash: expected.seedHash, expect: expected.expect,
-        ...(expected.ifHash !== undefined ? { ifHash: expected.ifHash } : {}) },
-    }) as Promise<LaneEntry>,
-    copies: async () => (await call(laneOps.copies, { query }) as { copies: LaneCopySummary[] }).copies,
-    openCopy: (open: LaneOpenCopyInput) => call(laneOps.openCopy, { query, body: open }) as Promise<LaneCopyView>,
-    readCopy: id => call(laneOps.readCopy, { params: { id }, query }) as Promise<LaneCopyView>,
-    writeCopy: (id, input) => call(laneOps.writeCopy, { params: { id }, query, body: input }) as Promise<LaneCopyView>,
+    copies: async () => (await call(laneOps.copies) as { copies: LaneCopySummary[] }).copies,
+    openCopy: (open: LaneOpenCopyInput) => call(laneOps.openCopy, { body: open }) as Promise<LaneCopyView>,
+    readCopy: id => call(laneOps.readCopy, { params: { id } }) as Promise<LaneCopyView>,
+    writeCopy: (id, input) => call(laneOps.writeCopy, { params: { id }, body: input }) as Promise<LaneCopyView>,
     async discardCopy(id) {
-      await call(laneOps.discardCopy, { params: { id }, query });
+      await call(laneOps.discardCopy, { params: { id } });
     },
-    saveCopy: id => call(laneOps.saveCopy, { params: { id }, query, body: {} }) as Promise<LaneRead>,
-    versions: async name => {
-      const params = scope(); params.set('name', name);
-      return (await call(laneOps.versions, { query: params }) as { versions: LaneVersionView[] }).versions;
-    },
-    versionContent: async (name, version) => {
-      const params = scope(); params.set('name', name); params.set('version', version);
-      return (await call(laneOps.versionContent, { query: params }) as { version: LaneVersionContentView }).version;
-    },
-    startFromVersion: (name, version) => call(laneOps.startFromVersion, { query, body: { name, version } }) as Promise<LaneCopyView>,
-    ensureWorkflowSession: input => call(laneOps.ensureSession, { query, body: input }) as Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>,
-    workflowSessions: async options => {
-      const params = scope();
-      if (options?.id !== undefined) params.set('id', options.id);
-      return (await call(laneOps.sessions, { query: params }) as { sessions: WorkflowSessionView[] }).sessions;
-    },
+    saveCopy: id => call(laneOps.saveCopy, { params: { id }, body: {} }) as Promise<LaneRead>,
+    versions: async name =>
+      (await call(laneOps.versions, { query: query({ name }) }) as { versions: LaneVersionView[] }).versions,
+    versionContent: async (name, version) =>
+      (await call(laneOps.versionContent, { query: query({ name, version }) }) as { version: LaneVersionContentView }).version,
+    startFromVersion: (name, version) => call(laneOps.startFromVersion, { body: { name, version } }) as Promise<LaneCopyView>,
+    ensureWorkflowSession: input => call(laneOps.ensureSession, { body: input }) as Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>,
+    workflowSessions: async options =>
+      (await call(laneOps.sessions, { query: query(options?.id === undefined ? {} : { id: options.id }) }) as { sessions: WorkflowSessionView[] }).sessions,
   };
 }
