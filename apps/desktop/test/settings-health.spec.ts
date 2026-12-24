@@ -4,9 +4,8 @@ import type { Page, Route } from '@playwright/test';
 import { expectSettingsPage, goToSettings, settingsPage } from './settings-nav.ts';
 
 // 设置 › 主机 › 健康检查 against a scripted GET/POST /api/host/health (the route's shape, station/src/
-// host-health.ts): 开始检查 runs the check; the rows come in 2 blocks, 主机 and 工作空间, a block with something to do
-// open, its 正常 rows folded; each row says one sentence with its fix (a page to open, a command to copy), a row of
-// tools one part each, doctor's words under 原文; a failed check says why, a host without the route says so.
+// host-health.ts): 开始检查 runs the check; one list, what needs care first with its sentence and its fix (a page to
+// open, a command to copy); a row's name opens the rest, a row of tools one part each, doctor's words under 原文; a failed check says why, a host without the route says so.
 
 type Json = Record<string, unknown>;
 const repo = 'ieops (/workspace/a)';
@@ -36,10 +35,11 @@ const running = (id: string, over: Json = {}): Json => ({ run: { id, state: 'run
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const healthPage = settingsPage;
-const group = (page: Page, title: string) => healthPage(page).getByRole('group', { name: title, exact: true });
-/** A block (主机, 工作空间), a row (its title) and a row's part (a tool) are each a group named by its title. */
-const row = group;
-const part = group;
+/** A row (its title), and a row's part (a tool), are each a group named by its title. */
+const row = (page: Page, title: string) => healthPage(page).getByRole('group', { name: title, exact: true });
+const part = row;
+/** A row's name: it opens the rest under the row. */
+const open1 = (page: Page, title: string) => row(page, title).getByRole('button').first().click();
 
 /** The route as a script. */
 async function script(page: Page, { health, healthStatus = 200 }: { health: Json[]; healthStatus?: number }) {
@@ -66,7 +66,7 @@ async function open(page: Page) {
   await goToSettings(page, '健康检查');
 }
 
-test('开始检查 runs the check; 2 blocks, 主机 and 工作空间, those with something to do open, 正常 folded; each row its sentence and fix', async ({ page, context }) => {
+test('开始检查 runs the check; one list, what needs care first with its sentence and fix; a row\'s name opens the rest', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   const health: Json[] = [{}];
   const posts = await script(page, { health });
@@ -74,43 +74,48 @@ test('开始检查 runs the check; 2 blocks, 主机 and 工作空间, those with
   await expect(healthPage(page)).toContainText('还没有检查过。');
   health.splice(0, health.length, running('r1'), running('r1'), done('r1'));
   await healthPage(page).getByRole('button', { name: '开始检查', exact: true }).click();
-  await expect(healthPage(page).getByRole('status', { name: '检查结果' })).toHaveText('1 项需要处理 · 4 项提醒 · 6 项正常 · 1 项未检查',
-    { timeout: 15_000 });
+  await expect(healthPage(page).locator('.pf-settings-page-head h2')).toHaveText('健康检查5 项要处理', { timeout: 15_000 });
   expect(posts).toEqual(['health:run']);
-  await expect(healthPage(page).locator('.pf-settings-health-group > summary')).toHaveText([
-    /^主机.*4 项提醒 · 6 项正常$/, /^工作空间.*1 项需要处理 · 1 项未检查$/]);
-  // 主机: 提醒 first; its 正常 rows folded to one line.
-  await expect(group(page, '主机').getByRole('list', { name: '主机', exact: true }).locator(':scope > li'))
-    .toHaveText([/Git 身份/, /临时目录/, /状态目录磁盘/, /GitHub/]);
-  await expect(row(page, 'Polyforge 版本')).toBeHidden();
-  await group(page, '主机').getByText('6 项正常', { exact: true }).click();
+  await expect(healthPage(page).getByRole('button', { name: '重新检查', exact: true })).toBeEnabled();
+  const listed = healthPage(page).locator('.pf-fold');
+  expect(await listed.evaluateAll(rows => rows.map(item => item.getAttribute('data-status')).filter((status, index, all) => status !== all[index - 1])))
+    .toEqual(['fail', 'warn', 'pass', 'skip']);
+  await expect(listed.first()).toHaveAttribute('aria-label', '项目要求的主机工具');
+  // The page itself does not scroll: the list does, in its card.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  expect(await settings(page).locator('.pf-settings-content').evaluate(content => content.scrollHeight - content.clientHeight)).toBeLessThanOrEqual(0);
+  // A well row says 正常 alone until it is opened; one is open at a time.
+  await expect(row(page, 'Polyforge 版本')).toHaveText('Polyforge 版本正常');
+  await open1(page, 'Polyforge 版本');
   await expect(row(page, 'Polyforge 版本')).toContainText('0.3.0-dev.31');
+  await open1(page, '新建文件的权限');
   await expect(row(page, '新建文件的权限')).toContainText('新建的文件是 644、文件夹是 755（umask 0022）。');
+  await expect(row(page, 'Polyforge 版本')).toHaveText('Polyforge 版本正常');
+  await open1(page, 'npm 源');
   await expect(row(page, 'npm 源')).toContainText('连得上 registry.npmmirror.com。');
   await expect(row(page, '主机配置文件')).toBeVisible();
-  // 工作空间: the tools a project requires, one part each with its own fix.
-  await expect(group(page, '工作空间').getByRole('list', { name: '工作空间', exact: true }).locator(':scope > li'))
-    .toHaveText([/项目要求的主机工具/]);
+  // The tools a project requires, one part each with its own fix, under their row.
   const tools = row(page, '项目要求的主机工具');
   await expect(tools).toContainText('有 3 个工具没装好，逐项见下。');
+  await expect(part(page, 'go（ieops）')).toHaveCount(0);
+  await open1(page, '项目要求的主机工具');
   await expect(part(page, 'go（ieops）')).toContainText('ieops 要求的 go 没装好。提示：Go 1.24+');
   await expect(part(page, 'gcc（ieops）').getByRole('button')).toHaveCount(0);
   await part(page, 'golangci-lint（ieops）').getByRole('button', { name: '复制命令', exact: true }).click();
   await expect(part(page, 'golangci-lint（ieops）')).toContainText('已复制');
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('make golangci-lint');
   await expect(part(page, 'git（ieops）')).toContainText('已装好：git version 2.43.0');
-  await tools.locator(':scope > details > summary', { hasText: '原文' }).click();
+  await tools.locator('details > summary', { hasText: '原文' }).click();
   await expect(tools).toContainText('`go version` failed');
   // doctor's words never say Cell on the page.
+  await open1(page, '临时目录');
   await row(page, '临时目录').getByText('原文', { exact: true }).click();
   await expect(row(page, '临时目录')).toContainText('2 stale batches (12 MB) under the 连接 default');
   await expect(row(page, '临时目录').getByRole('button', { name: '清理' })).toHaveCount(0);
   await expect(healthPage(page)).not.toContainText('Cell');
   await expect(row(page, '状态目录磁盘')).toContainText('已用 75%（75 GB，剩 25 GB）。请检查剩余空间。');
   await expect(row(page, 'GitHub')).toContainText('连接 github.com 失败');
-  // 未检查 is folded inside its block.
-  await expect(row(page, '映射的项目')).toBeHidden();
-  await group(page, '工作空间').getByText('1 项未检查', { exact: true }).click();
+  await open1(page, '映射的项目');
   await expect(row(page, '映射的项目')).toContainText('未检查：前置条件不满足');
   // 去设置 opens the page that fixes it: Git 身份 is a section of Git 与 GitHub, in view.
   await row(page, 'Git 身份').getByRole('button', { name: '去设置', exact: true }).click();
@@ -123,7 +128,7 @@ test('a check that fails says why with its detail; a host without the route says
     error: '检查超过 3 分钟没有完成，已中止。', detail: '命令：pf --json doctor' } }] });
   await open(page);
   await expect(healthPage(page).getByRole('alert')).toContainText('检查超过 3 分钟没有完成，已中止。');
-  await expect(healthPage(page).getByRole('button', { name: '开始检查', exact: true })).toBeEnabled();
+  await expect(healthPage(page).getByRole('button', { name: '重新检查', exact: true })).toBeEnabled();
   await page.unrouteAll();
   await script(page, { health: [{}], healthStatus: 404 });
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();

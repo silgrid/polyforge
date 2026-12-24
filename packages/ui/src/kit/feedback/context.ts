@@ -11,6 +11,8 @@ export type FeedbackSeed = {
   errorCode?: string; errorText?: string;
   /** a session's recent conversation, offered unticked */
   chat?: () => string;
+  /** what happened, when it was typed where the report was asked for */
+  summary?: string;
 };
 
 /** Opens the feedback dialog; undefined where no dialog is mounted (a spec of a lone component). */

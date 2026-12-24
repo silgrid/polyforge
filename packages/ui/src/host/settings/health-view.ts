@@ -5,9 +5,7 @@ import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOri
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 
 export type HealthStatus = DoctorStatus;
-/** The 2 blocks, in the page's order. */
 export type HealthGroup = 'host' | 'workspace';
-export const healthGroups: Record<HealthGroup, string> = { host: '主机', workspace: '工作空间' };
 export const healthStatusText: Record<HealthStatus, string> = { fail: '需要处理', warn: '提醒', pass: '正常', skip: '未检查' };
 export type HealthAction =
   | { kind: 'open'; label: string; page: SettingsPage; target?: SettingsTarget }
@@ -57,7 +55,7 @@ const actions = {
 };
 
 const statusOrder: Record<HealthStatus, number> = { fail: 0, warn: 1, pass: 2, skip: 3 };
-const groupOrder = Object.keys(healthGroups) as HealthGroup[];
+const groupOrder: HealthGroup[] = ['host', 'workspace'];
 const harnessName = (name: string) => isCandidateHarness(name) ? harnessFacts[name].displayName : name;
 const originTitles: Record<HealthOrigin['id'], string> = { npm: 'npm 源', github: 'GitHub' };
 /** doctor's words with 连接 for `Cell` (a page never says Cell). */
@@ -241,16 +239,8 @@ export function healthCounts(rows: readonly HealthRow[]): Record<HealthStatus, n
   return counts;
 }
 
-/** The blocks that have rows, in order: their rows, counts, and whether they open (a row needing care or a reminder). */
-export function healthSections(rows: readonly HealthRow[]): { group: HealthGroup; title: string; rows: HealthRow[];
-  counts: Record<HealthStatus, number>; open: boolean }[] {
-  return groupOrder.flatMap(group => {
-    const own = rows.filter(row => row.group === group);
-    if (!own.length) return [];
-    const counts = healthCounts(own);
-    return [{ group, title: healthGroups[group], rows: own, counts, open: counts.fail + counts.warn > 0 }];
-  });
-}
+/** A desktop's one list: 需要处理, 提醒, 正常, 未检查, each as given. */
+export const worstFirst = (rows: readonly HealthRow[]) => [...rows].sort((a, b) => statusOrder[a.status] - statusOrder[b.status]);
 
 /**
  * The phone's list: 需要处理 and 提醒 only, each with a page to go to — a command to copy stays on the desktop; a row's

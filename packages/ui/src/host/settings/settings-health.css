@@ -1,13 +1,9 @@
-/* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): the 2 blocks as folding groups (title and counts on the summary line), one
-   card per row — its state, title and connection on one line with its fix at the right, its sentence under it, its
-   parts listed under that, doctor's own words folded under 「原文」. Colors are the client's tokens. */
+/* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): on a phone one card per row — its state, title and connection on one line
+   with its fix at the right, its sentence under it, its parts listed under that; a desktop's rows are kit/settings/rows.css's.
+   Colors are the client's tokens. */
 .pf-settings-health { min-width: 0; }
 .pf-settings-health-counts { margin: 0; }
-.pf-settings-health-group { display: grid; gap: 8px; min-width: 0; margin-top: 16px; }
-.pf-settings-health-group > summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; cursor: pointer; }
-.pf-settings-health-group > ul:empty { display: none; }
-.pf-settings-health-fold > summary { cursor: pointer; }
-.pf-settings-health-fold > ul { margin-top: 8px; }
+.pf-settings:not([data-phone]) .pf-settings-health > [role='status'] { margin-bottom: 8px; }
 .pf-settings-health-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .pf-settings-health-row { display: grid; gap: 4px; min-width: 0; padding: 10px 12px; }
 .pf-settings-health-row p { margin: 0; overflow-wrap: anywhere; }
