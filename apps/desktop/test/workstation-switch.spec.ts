@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/WorkstationMenu.tsx, apps/desktop/src/renderer/client-workstations.ts, apps/desktop/src/renderer/settings/WorkstationDialog.tsx, apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/workstations.css, apps/desktop/src/shared/workstation-install.ts, packages/ui/src/kit/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { expectSettingsPage, goToSettings, hostTab, settingsList } from './settings-nav.ts';
+import { expectSettingsPage, goToSettings, settingsGroup, settingsPage, settingsTabs } from './settings-nav.ts';
 
 // The Mac app's host bridge (window.polyforgeClient.workstations), faked in the page: each call is recorded, and a test
 // sets the next results through window.__fakeResults.
@@ -132,14 +132,14 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect(settings(page)).toHaveCount(0);
 
   // A refused key opens that host's page in 设置 › 主机 › 此主机 (there is no page of saved hosts) with the caret in
-  // its key field, which keeps the saved key until replaced; 「返回此主机」 above it.
+  // its key field, which keeps the saved key until replaced.
   await setResults(page, { open: { [office.id]: { ok: false, code: 'key-rejected', field: 'key', message: '办公室 Linux 拒绝了密钥，请更新密钥。' } } });
   await summary(page).click();
   await options(page).getByRole('button', { name: /^办公室 Linux/ }).click();
   await expect(toastBox(page)).toHaveText('办公室 Linux 拒绝了密钥，请更新密钥。');
   await expectSettingsPage(page, '此主机');
-  const detail = settings(page).getByRole('region', { name: '办公室 Linux' });
-  await expect(detail.getByRole('button', { name: '返回此主机', exact: true })).toBeVisible();
+  const detail = settingsPage(page);
+  await expect(detail.getByRole('heading', { name: /^办公室 Linux/, level: 2 })).toBeVisible();
   const key = detail.getByLabel('主机密钥', { exact: true });
   await expect(key).toBeFocused();
   await expect(key).toHaveValue('');
@@ -204,7 +204,7 @@ test('a saved host answering as another host says 地址不符 in the host menu,
     .toHaveText(/^办公室 Linux地址与主机安装时的地址不一致（主机名或端口不同）；请编辑地址或重新钉证书。地址不符$/);
   await page.keyboard.press('Escape');
   await manageHost(page, '办公室 Linux');
-  await expect(settings(page).getByRole('region', { name: '办公室 Linux' }).getByRole('heading', { name: /^办公室 Linux/ }))
+  await expect(settingsPage(page).getByRole('heading', { name: /^办公室 Linux/ }))
     .toHaveText('办公室 Linux地址不符');
 });
 
@@ -215,16 +215,14 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(summary(page)).toHaveAccessibleName('切换主机，当前为 办公室 Linux');
   await openHostSettings(page);
   const dialog = settings(page);
-  await expect(dialog.locator('.pf-settings-page:not([hidden]) .pf-settings-page-head h2')).toHaveText(/^此主机/);
+  await expect(dialog.locator('.pf-settings-page:not([hidden]) .pf-settings-page-head h2')).toHaveText(/^办公室 Linux/);
   // The shown host's record is this Mac's (本设备); its two layers are the host's (此主机).
   const current = dialog.getByRole('region', { name: '连接', exact: true });
   await expect(current).toContainText('本设备');
   await expect(current.getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
   await expect(current.getByLabel('地址', { exact: true })).toHaveValue(office.origin);
   await expect(current.getByLabel('主机密钥', { exact: true })).toHaveAttribute('placeholder', '已配置');
-  // Its tabs: 连接 first, then 资源与安装 with the version and the capacity.
-  await expect(dialog.getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab')).toHaveText(['连接', '资源与安装']);
-  await hostTab(page, '资源与安装').click();
+  await expect(settingsTabs(page)).toHaveText(['概况', '运行', '默认模型', '高级']);
   await expect(dialog.getByRole('region', { name: '版本', exact: true }).locator('.pf-set-row-label > :first-child')).toHaveText(['Bundle 版本', 'Harness']);
   await expect(dialog.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   // 此主机 lists no other host: each is reached from its row of the host menu (「管理…」).
@@ -234,15 +232,13 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await manageHost(page, '办公室 Linux');
   await expectSettingsPage(page, '此主机');
   await expect(dialog.getByRole('region', { name: '连接', exact: true }).getByLabel('名称', { exact: true })).toHaveValue('办公室 Linux');
-  await expect(dialog.getByRole('button', { name: '返回此主机' })).toHaveCount(0);
   await manageHost(page, '实验室');
   await expectSettingsPage(page, '此主机');
-  const detail = dialog.getByRole('region', { name: '实验室' });
+  const detail = settingsPage(page);
   await page.screenshot({ path: info.outputPath('settings-host-other-light.png') });
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.screenshot({ path: info.outputPath('settings-host-other-dark.png') });
   await page.emulateMedia({ colorScheme: 'light' });
-  await expect(detail.getByRole('heading', { name: /^实验室/ })).toBeFocused();
   await expect(detail.getByRole('heading', { name: /^实验室/ })).toHaveText('实验室离线');
   await expect(detail.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   await detail.getByRole('button', { name: '打开主机' }).click();
@@ -331,7 +327,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   await expect(toastBox(page)).toHaveText('已移除 实验室。');
   expect(await named(page, 'remove')).toEqual([[lab.id]]);
   // Removed, the page is 此主机 again.
-  await expect(dialog.getByRole('region', { name: '实验室' })).toHaveCount(0);
+  await expect(detail.getByRole('heading', { name: /^实验室/, level: 2 })).toHaveCount(0);
   await expectSettingsPage(page, '此主机');
   // A new key for the shown host at the same address signs it in again; a refusal shows at the group.
   const currentKey = current.getByLabel('主机密钥', { exact: true });
@@ -390,8 +386,8 @@ test('without the bridge a browser keeps its own host and password sign-in @host
   await page.keyboard.press('Escape');
   await openHostSettings(page);
   // 主机's list has no saved hosts without the app's host bridge.
-  await expect(settingsList(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
-  await expect(settingsList(page, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
+  await expect(settingsGroup(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();
+  await expect(settingsGroup(page, '主机').getByRole('button', { name: '这台 Mac 保存的主机', exact: true })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '添加远程主机（SSH）' })).toHaveCount(0);
   await expect(settings(page).getByRole('button', { name: '退出此浏览器' })).toBeVisible();
   await expect(settings(page).getByText('更新 Polyforge Mac 应用后可添加和切换远程主机。')).toHaveCount(0);

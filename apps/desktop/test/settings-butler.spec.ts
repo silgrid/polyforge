@@ -2,7 +2,7 @@
 // 设置 › AIHub › 自动运行: the host's handover threshold of the ticket butlers, edited in place.
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { goToSettings, settingsTab } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const cell = (id: string) => ({ id, name: id, state: 'serving', server: `https://${id}.example.test/`, limit: 0, effectiveLimit: 8,
@@ -17,6 +17,7 @@ async function open(page: Page, butler: Record<string, unknown> | true) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
+  await settingsTab(page, '高级').click();
   return settings(page).getByRole('region', { name: '自动运行' });
 }
 

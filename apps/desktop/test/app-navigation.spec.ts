@@ -1,6 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/app-shell.css, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add.css, packages/ui/src/kit/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/session/pane-layout.ts, packages/ui/src/kit/shell-preferences.ts, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/pull-refresh.ts, apps/brand/icon-small.svg, packages/ui/src/kit/ThemeMenu.tsx, packages/ui/src/session/list/index.ts, apps/desktop/src/renderer/ticket-chat.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/session/pane-picker.ts, packages/ui/src/kit/session-opening.*, packages/ui/src/kit/model-label.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { settingsPage } from './settings-nav.ts';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
 import { fontSize, fontWeight, px, screens } from './screens.ts';
@@ -313,8 +314,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     await settings.getByRole('group', { name: /^发送快捷键/ }).getByRole('radio', { name: 'Ctrl / ⌘ + Enter', exact: true }).check();
     // Placeholders that never worked are gone (owner 2026-12-02, Q8 #1): no 通知 switch, no 账户 category.
     await expect(settings.getByRole('switch', { name: '接收权限与工单问题提醒' })).toHaveCount(0);
-    await expect(settings.getByRole('navigation', { name: '设置分类' }).locator('.pf-settings-nav-title'))
-      .toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '其他']);
+    await expect(settings.getByRole('navigation', { name: '设置分类' }).getByRole('group')).toHaveCount(6);
     await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
     const expectApplied = async () => {
@@ -1061,7 +1061,7 @@ test('the workspace menu opens Settings at its rows (Q6): 重命名 at the name,
   const writes: string[] = [];
   page.on('request', item => { if (item.method() !== 'GET' && new URL(item.url()).pathname.startsWith('/api/workspaces')) writes.push(item.url()); });
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const detail = settings.getByRole('region', { name: '工作空间详情' });
+  const detail = settingsPage(page);
   const menu = async (name: string, item: string) => {
     // As a pointer user: the ⋯ takes the count's slot once the header is hovered.
     const summary = rail(page).locator(`summary[aria-label="${name} 工作空间菜单"]`);

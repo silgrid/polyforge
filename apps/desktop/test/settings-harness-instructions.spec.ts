@@ -1,13 +1,14 @@
 // carries: packages/ui/src/settings/settings/HarnessInstructions.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/session/src/harness-instructions.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { pickSettings, settingsPage } from './settings-nav.ts';
 
 // 设置 › Harness › Pi / Claude Code › AGENTS.md (HarnessInstructions.tsx: a tab of each Harness, read once
 // each time it shows) against a scripted /api/settings/harness-instructions in the shapes of the host's
 // harness-instructions.ts (its own test runs them against a temporary HOME).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
+const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: 'AGENTS.md', exact: true });
 
 type Side = { file: string; exists: boolean; content: string; version: string; error?: string };
@@ -45,8 +46,8 @@ async function openTab(page: Page, harness: 'Pi' | 'Claude Code') {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: harness, exact: true }).click();
+  await pickSettings(page, 'Harness', 'Pi');
+  await pickSettings(page, 'Harness', harness);
   await detail(page).getByRole('tab', { name: 'AGENTS.md', exact: true }).click();
 }
 
@@ -94,7 +95,7 @@ test('Pi\'s missing file shows blank and the first save creates it; switching Ha
   await expect(tab.getByRole('status')).toHaveText('已保存。');
   expect(fixture.posts).toEqual([{ harness: 'pi', content: 'Pi 的规则', version: 'missing' }]);
   await expect(tab).not.toContainText('保存即创建');
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await pickSettings(page, 'Harness', 'Claude Code');
   await expect(section(page).getByRole('textbox', { name: 'Claude Code 的 AGENTS.md', exact: true })).toHaveValue('# 我的规则\n');
 });
 

@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/useHarnessSetup.ts, packages/ui/src/kit/transport.ts, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/ClaudeLogin.tsx, packages/contract/src/wire/client/contract.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { goToSettings, pickSettings, settingsPage } from './settings-nav.ts';
 import { screens } from './screens.ts';
 
 const harnessChip = (page: Page) => page.locator('.conversation-pane[data-selected="true"]').getByRole('button', { name: '选择 Harness', exact: true });
@@ -45,7 +45,7 @@ async function openNewSession(page: Page) {
 
 async function openHarnessSettings(page: Page) {
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
+  await pickSettings(page, 'Harness', 'Pi');
 }
 
 async function finish(page: Page, harness: 'pi' | 'claude', error?: string, version?: string, detail?: string) {
@@ -463,7 +463,7 @@ async function claudeLoginRoutes(page: Page) {
 }
 
 // The host reports an update in progress as `installing` + `updating` (harnesses.ts): the installed version stays usable.
-test('an update keeps the installed harness usable: the list says 更新中…, its sections stay and a Claude Code login goes on', async ({ page }) => {
+test('an update keeps the installed harness usable: the title says 更新中…, its sections stay and a Claude Code login goes on', async ({ page }) => {
   await page.request.post('/__fixture/reset', { data: { harnesses: {
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },
   } } });
@@ -475,8 +475,7 @@ test('an update keeps the installed harness usable: the list says 更新中…, 
   const pi = installation(page, 'pi');
   await pi.getByRole('button', { name: '更新到最新版', exact: true }).click();
   await expect(pi.getByRole('status')).toHaveText('更新中… · 1.0.0');
-  await expect(harnessButton(page, 'Pi')).toContainText('更新中…');
-  await expect(harnessButton(page, 'Pi')).not.toContainText('安装中…');
+  await expect(settingsPage(page).getByRole('heading', { level: 2 })).toHaveText('Pi更新中…');
   await expect(detail.getByText('安装 Pi 后可配置 API Key')).toHaveCount(0);
   await expect(detail.getByText('安装后可管理模型')).toHaveCount(0);
   await expect(detail.getByText('安装后可设置新会话默认值')).toHaveCount(0);
@@ -488,7 +487,7 @@ test('an update keeps the installed harness usable: the list says 更新中…, 
   const claude = installation(page, 'claude');
   await claude.getByRole('button', { name: '更新到最新版', exact: true }).click();
   await expect(claude.getByRole('status')).toHaveText('更新中… · 2.0.0');
-  await expect(harnessButton(page, 'Claude Code')).toContainText('更新中…');
+  await expect(settingsPage(page).getByRole('heading', { level: 2 })).toHaveText('Claude Code更新中…');
   await expect(login.getByLabel('一次性授权输入')).toBeVisible();
   expect(posts.map(post => post.action)).toEqual(['start']);
 });

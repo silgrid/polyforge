@@ -6,7 +6,7 @@
 // text is under 11px. The pull-to-refresh note (pull-refresh.css) only shows under a finger, so on a phone's 高清屏.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { goToSettings, pickSettings } from './settings-nav.ts';
 import { openLookSession, scrollThread } from './session-look-fixture.ts';
 
 type Text = { key: string; size: number; weight: number; text: string };
@@ -129,7 +129,7 @@ test('on a 普通屏 at 13 px the npm registry select and 「初始化」 are on
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
+  await pickSettings(page, 'Harness', 'Pi');
   const pi = page.locator('[data-harness="pi"]').getByRole('region', { name: '安装状态', exact: true });
   const height = (name: string, role: 'combobox' | 'button') =>
     pi.getByRole(role, { name, exact: true }).evaluate(node => node.getBoundingClientRect().height);

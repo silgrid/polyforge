@@ -84,7 +84,7 @@ function prerequisitePart(item: DoctorItem, index: number): HealthPart {
 function commandPathPart(item: DoctorItem, index: number): HealthPart {
   const base = { id: `${item.name}:${index}`, title: item.name, status: item.status };
   if (item.status === 'pass') return { ...base, summary: item.detail ? `找得到：${item.detail}` : '找得到。' };
-  return { ...base, summary: `步骤的 PATH 上找不到 ${item.name}。`, action: open('设置命令路径', 'workstation', { section: 'capacity' }) };
+  return { ...base, summary: `步骤的 PATH 上找不到 ${item.name}。`, action: open('设置命令路径', 'workstation', { section: 'advanced' }) };
 }
 
 function doctorRows(report: HealthReport, input: HealthInputs): HealthRow[] {

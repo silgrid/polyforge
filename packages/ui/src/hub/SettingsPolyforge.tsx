@@ -142,7 +142,8 @@ function HubPage({ props, target, navigate, projects, select, onRefresh, version
   const [tab, setTab] = usePageTab('hub', tabs, target);
   if (!cell || !profile) return <ObjectPage title="AIHub">
     {!connected && <Empty>未连接主机</Empty>}
-    {hub.empty && <AihubEmpty connected={connected} addBlocked={hub.reason} onAdd={() => select('cells', { section: 'add' })} />}
+    {hub.empty ? <AihubEmpty connected={connected} addBlocked={hub.reason} onAdd={() => select('cells', { section: 'add' })} />
+      : hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
   </ObjectPage>;
   const mappings = cellMappings(props.workspaces, profile);
   const badge = builtin ? builtinBadgeOf(props.workspaces?.cells.find(item => item.profile === 'default')?.builtin) : hubState(cell);
@@ -150,6 +151,7 @@ function HubPage({ props, target, navigate, projects, select, onRefresh, version
   const at = { cell: builtin ? builtinRowId : cell.id };
   return <ObjectPage title={builtin ? builtinName : cell.name ?? cell.id} badge={badge} tabs={tabs} tab={tab} onTab={setTab}
     actions={connected && props.onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={hub.read?.loading} onClick={onRefresh}>刷新</Button>}>
+    {hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
     <TabPanel id="projects">
       <HubProjects projects={projects} profile={profile} connected={connected} navigate={navigate}
         onSelect={name => select('projects', { ...at, project: name })} />
@@ -174,15 +176,13 @@ function HubPage({ props, target, navigate, projects, select, onRefresh, version
   </ObjectPage>;
 }
 
-/** 「添加 AIHub」: its form, or why it is off; cancelled, back on the AIHub shown before. */
+/** 「添加 AIHub」: its form, kept while the list is read again; cancelled, back on the AIHub shown before. */
 function AddHub({ props, target, select }: Pick<HubPageProps, 'props' | 'target' | 'select'>) {
-  const { connected, read, reason } = useHub({ props });
-  const blocked = !connected ? '未连接主机。' : read?.loading ? undefined : read?.error ? '读不到 AIHub 配置，暂不能添加。' : reason;
   return <ObjectPage title="添加 AIHub">
-    {blocked ? <Empty>{blocked}</Empty> : !read?.loading && <SettingsCard>
+    <SettingsCard>
       <CellAdd onAdd={props.onAddCell} onRefresh={props.onRefreshSettings} onCancel={() => select('cells', { cell: target.cell })}
         onAdded={cell => select('cells', { cell })} />
-    </SettingsCard>}
+    </SettingsCard>
   </ObjectPage>;
 }
 

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { goToSettings, settingsTab } from './settings-nav.ts';
 import { createGitHub } from '@polyforge/host/station';
 import { githubPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/host-pages.ts';
@@ -71,6 +71,7 @@ async function openGitHub(page: Page) {
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, 'Git 与 GitHub');
+  await settingsTab(page, 'GitHub').click();
   await expect(region(page)).toBeVisible();
 }
 

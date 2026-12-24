@@ -17,4 +17,4 @@
 .pf-users-key-text { overflow-wrap: anywhere; user-select: all; }
 /* 工作空间 (SettingsWorkspaces.tsx): one card per AIHub a workspace binds projects of. */
 .pf-settings-binding + .pf-settings-binding { margin-top: 8px; }
-.pf-settings-binding-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: 600; }
+.pf-settings .pf-settings-binding-head { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }

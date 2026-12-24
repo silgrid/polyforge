@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { settingsPage } from './settings-nav.ts';
 import { viteHarness } from './vite-harness.ts';
 
 /**
@@ -142,7 +143,7 @@ test('the host list\'s 管理 opens the manage window for a saved SSH target and
   await page.getByRole('button', { name: '管理 docker-host…' }).click();
   await expect(page.getByRole('dialog', { name: '设置', exact: true })).toBeVisible();
   await expect(page.getByRole('dialog', { name: '管理 docker-host' })).toHaveCount(0);
-  const detail = page.getByRole('dialog', { name: '设置', exact: true }).getByRole('region', { name: 'docker-host' });
+  const detail = settingsPage(page);
   await expect(detail.getByText('证书指纹')).toBeVisible();
   await expect(detail.getByText('AA:BB:CC')).toBeVisible();
   await expect(detail.getByText('2028-02 到期')).toBeVisible();

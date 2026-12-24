@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { createServer as createVite } from 'vite';
-import { aihubRows, aihubTab, aihubTabs, settingsNav } from './settings-nav.ts';
+import { aihubRows, pickSettings, settingsNav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
 
@@ -70,6 +70,7 @@ test.use({ viewport: { width: 1280, height: 900 } });
 
 test('connection details save the selected AIHub revision through the section editor', async ({ page }) => {
   await openAt(page, { page: 'cells', cell: 'team', section: 'config' });
+  await settingsTab(page, '高级').click();
   const limit = settings(page).getByRole('region', { name: 'AIHub 配置' }).getByLabel('并发上限', { exact: true });
   await limit.fill('6');
   await limit.press('Enter');
@@ -79,8 +80,8 @@ test('connection details save the selected AIHub revision through the section ed
 test('{ page: cells, cell, focus: key } selects that AIHub and puts the caret in its key', async ({ page }) => {
   test.setTimeout(90_000);
   await openAt(page, { page: 'cells', cell: 'team', focus: 'key' });
-  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(aihubRows(page).filter({ hasText: 'default' })).toHaveAttribute('aria-pressed', 'false');
+  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-current', 'page');
+  await expect(aihubRows(page).filter({ hasText: 'default' })).not.toHaveAttribute('aria-current', 'page');
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeFocused();
 });
 
@@ -88,15 +89,13 @@ test('{ page: projects, cell, project } opens that project\'s own page and tabs;
   test.setTimeout(90_000);
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta' });
   await expect(current(page)).toHaveText('delta');
-  await expect(aihubTabs(page)).toHaveCount(0);
   const tabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['概况', '工作流', '管家', '记忆']);
+  await expect(tabs.getByRole('tab')).toHaveText(['概况', '工作流', '记忆', '成员']);
   await expect(tabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-pressed', 'false');
-  const team = settingsNav(page).getByRole('group', { name: 'AIHub team 的项目', exact: true });
-  await expect(team.getByRole('button', { name: /^delta/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(team.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-pressed', 'false');
-  await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
+  await expect(aihubRows(page).filter({ hasText: 'team' })).not.toHaveAttribute('aria-current', 'page');
+  // Its AIHub's projects show under it: delta, used by no workspace, because it is the one shown.
+  await expect(settingsNav(page).locator('[data-settings-page="projects"]')).toHaveText(['delta']);
+  await expect(settingsPage(page).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
 });
 
 test('{ page: projects, cell, project, section: workflows } opens the project\'s 工作流 tab', async ({ page }) => {
@@ -142,8 +141,8 @@ test('{ page: users } for a host that is no AIHub\'s admin lands on the first AI
   test.setTimeout(90_000);
   await openAt(page, { page: 'users' });
   await expect(current(page)).toHaveText('default');
-  await expect(aihubTabs(page)).toHaveCount(0);
-  await expect(settings(page).getByRole('heading', { name: /^AIHub default/, level: 2 })).toBeVisible();
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '高级']);
+  await expect(settings(page).getByRole('heading', { name: /^default/, level: 2 })).toBeVisible();
 });
 
 test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once the host says who its key is', async ({ page }) => {
@@ -151,8 +150,8 @@ test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once 
   const admin = { cells: projects.cells.map(cell => ({ ...cell, me: 'usr_root' })) };
   await openAt(page, { page: 'users', cell: 'team' }, admin);
   await expect(current(page)).toHaveText('team');
-  await expect(aihubTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
-  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(settingsTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
+  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-current', 'page');
   await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team · 团队共享');
 });
 
@@ -180,8 +179,10 @@ test('{ page: models, harness, section: subagents | types } opens that Harness\'
   }
 });
 
-test('{ page: workstation, section: capacity } opens 此主机 at its capacity with 高级 unfolded', async ({ page }) => {
+test('{ page: workstation, section: capacity } opens 此主机\'s 运行 tab; section: advanced its 高级, unfolded', async ({ page }) => {
   await openAt(page, { page: 'workstation', section: 'capacity' });
+  await expect(settingsTab(page, '运行')).toHaveAttribute('aria-selected', 'true');
+  await openAt(page, { page: 'workstation', section: 'advanced' });
   await expect(current(page)).toHaveText('此主机');
   const advanced = settings(page).locator('details.pf-set-advanced');
   await expect(advanced).toHaveAttribute('open', '');
@@ -228,18 +229,19 @@ test.describe('in the Mac app with another host saved', () => {
     });
   });
 
-  test('{ page: workstation, host, focus: key } (a refused key, the host menu\'s 管理…) shows that host on 此主机, the caret in its key; 返回此主机 goes back', async ({ page }) => {
+  test('{ page: workstation, host, focus: key } (a refused key, the host menu\'s 管理…) shows that host as a row of its own, the caret in its key; 此主机 is the row above', async ({ page }) => {
     test.setTimeout(90_000);
     await openAt(page, { page: 'workstation', host: 'r-0123456789abcdef', focus: 'key' });
-    await expect(current(page)).toHaveText('此主机');
-    const detail = settings(page).getByRole('region', { name: '办公室 Linux', exact: true });
+    await expect(current(page)).toHaveText('办公室 Linux');
+    const detail = settingsPage(page);
     await expect(detail.getByRole('heading', { name: /^办公室 Linux/ })).toHaveText('办公室 Linux离线');
     await expect(detail.getByLabel('主机密钥', { exact: true })).toBeFocused();
-    // An offline host is mended or removed here: 从这台 Mac 移除 on its 连接.
+    // An offline host is mended or removed here.
     await expect(detail.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toBeVisible();
-    await detail.getByRole('button', { name: '返回此主机', exact: true }).click();
-    await expect(detail).toHaveCount(0);
-    await expect(settings(page).getByRole('heading', { name: /^此主机/, level: 2 })).toBeVisible();
+    await pickSettings(page, '主机', '此主机');
+    await expect(current(page)).toHaveText('此主机');
+    await expect(settingsNav(page).getByRole('button', { name: '办公室 Linux', exact: true })).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: '从这台 Mac 移除', exact: true })).toHaveCount(0);
   });
 });
 
@@ -256,21 +258,18 @@ test.describe('in the Mac app', () => {
     });
   });
 
-  test('{ page: workstation, section: versions } opens 此主机\'s 资源与安装 tab, its versions shown', async ({ page }) => {
+  test('{ page: workstation, section: versions } opens 此主机\'s 概况 tab, its versions shown', async ({ page }) => {
     test.setTimeout(90_000);
     await openAt(page, { page: 'workstation', section: 'versions' });
-    const tabs = settings(page).getByRole('tablist', { name: '主机页签', exact: true });
-    await expect(tabs.getByRole('tab')).toHaveText(['连接', '资源与安装']);
-    await expect(tabs.getByRole('tab', { name: '资源与安装' })).toHaveAttribute('aria-selected', 'true');
+    await expect(settingsTabs(page)).toHaveText(['概况', '运行', '默认模型', '高级']);
+    await expect(settingsTab(page, '概况')).toHaveAttribute('aria-selected', 'true');
     await expect(settings(page).getByRole('heading', { name: '版本', level: 3, exact: true })).toBeVisible();
-    await expect(settings(page).getByRole('heading', { name: '连接', level: 3, exact: true })).toBeHidden();
   });
 
-  test('{ page: workstation, section: default-chain } opens 此主机\'s 资源与安装 tab, the default chain shown', async ({ page }) => {
+  test('{ page: workstation, section: default-chain } opens 此主机\'s 默认模型 tab, the default chain shown', async ({ page }) => {
     test.setTimeout(90_000);
     await openAt(page, { page: 'workstation', section: 'default-chain' });
-    const tabs = settings(page).getByRole('tablist', { name: '主机页签', exact: true });
-    await expect(tabs.getByRole('tab', { name: '资源与安装' })).toHaveAttribute('aria-selected', 'true');
+    await expect(settingsTab(page, '默认模型')).toHaveAttribute('aria-selected', 'true');
     await expect(settings(page).getByRole('tabpanel').filter({ has: page.getByRole('region', { name: '主机默认回退链', exact: true }) }))
       .toBeVisible();
   });

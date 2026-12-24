@@ -189,6 +189,11 @@ function ProjectPanel({ cell, data, read, refresh, onWrite, navigate, target, pr
   const hub = cellName(cell ?? { profile: data.profile });
   const canManage = project.canManage && !issue;
   const maxRunning = project.maxRunning;
+  const settingsOf = (shown: Parameters<typeof ProjectSettingsTab>[0]['tab']) => <ProjectSettingsTab tab={shown} state={settingsState}
+    canManage={canManage} catalogs={props.harnessCatalogs} workspaces={props.workspaces} workspacesRead={props.workspacesRead}
+    profile={data.profile} project={project.name} initialWorkflow={target.workflow}
+    renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
+    hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={() => navigate('models', { section: 'auth' })} />;
   return <ObjectPage className="pf-project-page" title={project.name} badge={project.status === 'deactivated' ? { label: '已停用', tone: 'amber' } : undefined}
     actions={refresh} tabs={projectTabs} tab={tab} onTab={setTab}>
     {!project.canManage && !issue && <p className="pf-set-value pf-project-readonly" role="note">{PROJECT_READONLY_NOTE}</p>}
@@ -212,6 +217,7 @@ function ProjectPanel({ cell, data, read, refresh, onWrite, navigate, target, pr
         {project.description && <SettingRow label="描述"><span className="pf-set-value">{project.description}</span></SettingRow>}
       </SettingsSection>
       <RepoSection data={data} role={role} onWrite={onWrite} />
+      {settingsOf('overview')}
     </TabPanel>
     <TabPanel id="members">
       <SettingsSection title={`成员（${members.length}）`} help="成员变动最多两分钟后同步到团队消息的联系人。">
@@ -236,13 +242,8 @@ function ProjectPanel({ cell, data, read, refresh, onWrite, navigate, target, pr
         </SettingBlock>
       </SettingsSection>
     </TabPanel>
-    {(tab === 'workflows' || tab === 'memory') && <TabPanel id={tab}>
-      <ProjectSettingsTab tab={tab} state={settingsState} canManage={project.canManage && !issue} catalogs={props.harnessCatalogs}
-        workspaces={props.workspaces} workspacesRead={props.workspacesRead} profile={data.profile} project={project.name}
-        initialWorkflow={target.workflow}
-        renderHandbook={props.renderHandbook} renderLaneGraph={props.renderLaneGraph} stepUsesSession={props.stepUsesSession}
-        hostModels={props.tiers?.find(tier => tier.id === 'default')?.candidates} onOpenConnections={() => navigate('models', { section: 'auth' })} />
-    </TabPanel>}
+    <TabPanel id="workflows">{tab === 'workflows' && settingsOf('workflows')}</TabPanel>
+    <TabPanel id="memory">{tab === 'memory' && settingsOf('memory')}</TabPanel>
   </ObjectPage>;
 }
 

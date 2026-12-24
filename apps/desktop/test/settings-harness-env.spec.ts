@@ -1,6 +1,7 @@
 // carries: packages/ui/src/settings/settings/HarnessEnv.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/settings/src/harness-env.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { pickSettings, settingsPage } from './settings-nav.ts';
 import { secretLikeName } from '@polyforge/contract';
 
 // 设置 › Harness › Pi / Claude Code › 环境变量 (HarnessEnv.tsx: a tab of each Harness, read once each time
@@ -8,7 +9,7 @@ import { secretLikeName } from '@polyforge/contract';
 // them against a temporary HOME and state).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
-const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
+const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: '环境变量', exact: true });
 
 type Row = { name: string; managed?: 'gateway' | 'signin' | 'reserved'; value?: string };
@@ -62,8 +63,8 @@ async function openEnv(page: Page, harness: 'Pi' | 'Claude Code') {
   await page.getByRole('button', { name: '连接', exact: true }).click();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await page.getByRole('button', { name: '设置', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
-  await settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: harness, exact: true }).click();
+  await pickSettings(page, 'Harness', 'Pi');
+  await pickSettings(page, 'Harness', harness);
   await detail(page).getByRole('tab', { name: '环境变量', exact: true }).click();
 }
 

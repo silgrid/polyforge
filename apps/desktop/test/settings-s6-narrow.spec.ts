@@ -1,7 +1,7 @@
 // carries: packages/ui/src/settings/settings/ConnectionForm.tsx packages/ui/src/settings/settings/SettingsSubagents.tsx packages/ui/src/settings/settings/SettingsSubagentTypes.tsx packages/ui/src/settings/settings/HarnessEnv.tsx packages/ui/src/settings/settings/HarnessInstructions.tsx apps/desktop/src/renderer/settings/AihubUpgrade.tsx packages/ui/src/hub/SettingsProjects.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { goToSettings, settingsDialog as settings } from './settings-nav.ts';
+import { goToSettings, settingsDialog as settings, settingsPage, settingsTab } from './settings-nav.ts';
 
 // The S6 settings pages at 390 wide (narrow desktop): new card rows, opened forms and lists stay inside the content column.
 const content = (page: Page) => settings(page).locator('.pf-settings-content');
@@ -143,18 +143,12 @@ test.describe('Harness and AIHub settings pages at 390 wide', () => {
     const drawer = page.getByRole('button', { name: '会话导航', exact: true });
     if (await drawer.isVisible()) await drawer.click();
     await page.getByRole('button', { name: '设置', exact: true }).click();
-    await goToSettings(page, '连接');
-    await expect(settings(page).getByRole('region', { name: 'AIHub team', exact: true })).toBeVisible();
+    await goToSettings(page, '项目');
+    await expect(settingsPage(page).getByText('a-very-long-project-name-forty-chars')).toBeVisible();
     await fits(page, 'HubProjects');
-    await settings(page).getByRole('region', { name: 'AIHub team', exact: true }).getByRole('button', { name: '新建项目', exact: true }).click();
+    await settingsPage(page).getByRole('button', { name: '新建项目', exact: true }).click();
     await fits(page, '新建项目');
-    // The project-creation card and the 主主机 card below keep the section gap.
-    const gap = await page.evaluate(() => {
-      const hub = document.querySelector('.pf-projects-hub .pf-set-card')!.getBoundingClientRect();
-      const machines = [...document.querySelectorAll('.pf-set-advanced')].find(el => el.textContent?.includes('主主机'))!.getBoundingClientRect();
-      return machines.top - hub.bottom;
-    });
-    expect(gap).toBeGreaterThanOrEqual(20);
+    await settingsTab(page, '高级').click();
     const version = settings(page).getByRole('region', { name: '版本与升级', exact: true });
     await version.scrollIntoViewIfNeeded();
     await version.getByRole('button', { name: '检查', exact: true }).click();

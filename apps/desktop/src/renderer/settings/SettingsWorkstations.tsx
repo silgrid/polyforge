@@ -33,7 +33,7 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
  */
 const hostTabs = [
   { id: 'overview', label: '概况', sections: ['versions', 'key'] }, { id: 'run', label: '运行', sections: ['capacity'] },
-  { id: 'models', label: '默认模型', sections: ['default-chain'] }, { id: 'advanced', label: '高级' },
+  { id: 'models', label: '默认模型', sections: ['default-chain'] }, { id: 'advanced', label: '高级', sections: ['advanced'] },
 ] as const;
 
 export function SettingsWorkstations({ props, target = {}, navigate }: { props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate }) {
@@ -84,7 +84,7 @@ function ShownHost({ props, target, navigate, hosts }: {
     </TabPanel>
     <TabPanel id="run">{workstation && <HostCapacity props={props} />}</TabPanel>
     <TabPanel id="models">{workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}</TabPanel>
-    <TabPanel id="advanced">{workstation && <HostAdvanced defaultOpen={!phone || target.section === 'capacity'} />}</TabPanel>
+    <TabPanel id="advanced">{workstation && <HostAdvanced defaultOpen={!phone || target.section === 'advanced'} />}</TabPanel>
     {/* A phone app signs in itself: its page has no 「退出此浏览器」. */}
     {connected && props.onSignOut && !phoneShell() && <TabPanel id="overview"><SignOut onSignOut={props.onSignOut} /></TabPanel>}
   </ObjectPage>;

@@ -32,6 +32,7 @@ export type DesktopMenuData = {
   workspaces: readonly { path: string; name: string; disabled: boolean }[];
   unregistered: number;
   projectsRead: boolean;
+  canAddHub: boolean;
   /** The groups in order; AIHub's items are `hubs`. */
   groups: readonly { id: string; label: string; items: readonly Item[] }[];
 };
@@ -61,6 +62,7 @@ export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavG
   const [thisHost, ...hostPages] = pages('host');
   return { hubs, workspaces: spaces.map(({ path, name, disabled }) => ({ path, name, disabled: Boolean(disabled) })),
     unregistered: props.workspaces?.unregistered.length ?? 0, projectsRead: Boolean(projects.list.data),
+    canAddHub: Boolean(props.onAddCell && props.canAddCells && props.workstation?.connected) && !props.polyforgeSettingsRead?.loading && !props.polyforgeSettingsRead?.error,
     groups: [
       { id: 'interface', label: '界面', items: pages('interface') },
       { id: 'host', label: '主机', items: [thisHost, ...managed ? [{ page: 'workstation' as const, target: { host: managed.id }, label: managed.name }] : [], ...hostPages] },
@@ -134,8 +136,8 @@ export function DesktopMenu({ menu, page, target, pick, onAddWorkspace }: {
       data-cell={place?.cell} aria-current={key === current ? 'page' : undefined} aria-describedby={dot ? `${baseId}-dot` : undefined}
       onClick={() => { pick(at, place); setUnfolded(false); }}><span>{label}</span>{dot && <Dot />}</button>;
   };
-  const add = (label: string, onClick: () => void, key?: string) => <button type="button" className="pf-menu-add" aria-label={label} title={label}
-    aria-current={key === current ? 'page' : undefined} onClick={() => { onClick(); setUnfolded(false); }}><Icon name="plus" /></button>;
+  const add = (label: string, onClick: () => void, key?: string, disabled?: boolean) => <button type="button" className="pf-menu-add" aria-label={label}
+    title={label} disabled={disabled} aria-current={key === current ? 'page' : undefined} onClick={() => { onClick(); setUnfolded(false); }}><Icon name="plus" /></button>;
   /** The projects under the AIHub shown: the ones a workspace here uses and the one shown, then 「其余 N 个」. */
   const projectsOf = ({ cell, projects = [] }: Hub) => {
     const all = allOf === cell;
@@ -166,7 +168,7 @@ export function DesktopMenu({ menu, page, target, pick, onAddWorkspace }: {
               aria-current={page === alone && target.section !== 'add' ? 'page' : undefined}>{label}</button>
               : <button type="button" className="pf-menu-row" aria-expanded={expanded} aria-describedby={dot ? `${baseId}-dot` : undefined}
                 onClick={() => setOpen({ at: current, group: expanded ? '' : id })}><span>{label}</span>{dot && <Dot />}</button>}
-            {id === 'aihub' && add('添加 AIHub', () => pick('cells', { ...target.cell && { cell: target.cell }, section: 'add' }), 'cells/+')}
+            {id === 'aihub' && add('添加 AIHub', () => pick('cells', { ...target.cell && { cell: target.cell }, section: 'add' }), 'cells/+', !menu.canAddHub)}
             {id === 'workspaces' && onAddWorkspace && add('添加工作空间', onAddWorkspace)}
           </div>
           {expanded && (id === 'aihub' ? menu.hubs.map((hub, index) => [row(rows[index], 1, hub.dot), inHub(hub.cell) && projectsOf(hub)])

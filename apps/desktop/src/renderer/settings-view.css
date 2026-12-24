@@ -299,7 +299,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-tabs [role='tab'] { min-height: 36px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
   background: none; color: var(--muted); font-size: calc(14px * var(--pf-ui-scale, 1)); cursor: pointer; }
 .pf-settings-tabs [role='tab']:hover { color: var(--text); }
-.pf-settings-tabs [role='tab'][aria-selected='true'] { border-color: var(--blue); color: var(--text); font-weight: var(--pf-ui-medium, 600); }
+.pf-settings-tabs [role='tab'][aria-selected='true'] { border-color: var(--blue); color: var(--text); font-weight: 600; }
 .pf-settings-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 @media (max-width: 700px) {
   .pf-settings { width: calc(100% - 12px); height: calc(100dvh - max(12px, env(safe-area-inset-top) + var(--pf-safe-bottom))); }

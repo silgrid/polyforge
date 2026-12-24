@@ -180,7 +180,7 @@ test('a project\'s tools, one part each: a hint\'s command is copied, any other 
   ] }] } }), 'doctor:daemon command path:default')!;
   assert.deepEqual(path.parts?.map(part => [part.title, part.summary, part.action]), [
     ['pf', '找得到：/opt/pf/bin/pf', undefined],
-    ['go', '步骤的 PATH 上找不到 go。', { kind: 'open', label: '设置命令路径', page: 'workstation', target: { section: 'capacity' } }],
+    ['go', '步骤的 PATH 上找不到 go。', { kind: 'open', label: '设置命令路径', page: 'workstation', target: { section: 'advanced' } }],
   ]);
 });
 

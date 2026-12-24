@@ -4,12 +4,13 @@
 // deregistered from Settings, its sessions kept as read-only history under 「已注销的工作空间」.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { settingsPage } from './settings-nav.ts';
 import { scopeChoices } from './scope-picker.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const workspaceList = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: '工作空间', exact: true });
-const detail = (page: Page) => settings(page).getByRole('region', { name: '工作空间详情' });
+const detail = (page: Page) => settingsPage(page);
 /** A workspace's tab on a desktop (dev.31 SETLAYOUT): 基本信息, 项目绑定, 维护; each workspace picked opens on 基本信息. */
 const workspaceTab = (page: Page, name: '基本信息' | '项目绑定' | '维护') => detail(page).getByRole('tab', { name, exact: true });
 const group = (page: Page, path: string) => rail(page).getByTitle(path, { exact: true });

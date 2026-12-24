@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { goToSettings, settingsTabs } from './settings-nav.ts';
 import { createGitIdentity } from '@polyforge/host/station';
 import { identityPages } from '../../station/src/faces/host.ts';
 import { signedIn } from '../../station/test/faces/host-pages.ts';
@@ -132,8 +132,9 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   writeFileSync(join(home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
   await openGitIdentity(page);
   const view = region(page);
-  // One page of three sections: 提交身份 first, then the GitHub account and gh.
-  await expect(view.getByRole('heading', { level: 3 })).toHaveText([/^提交身份/, /^GitHub 账号/]);
+  // Two tabs: 提交身份 first, then the GitHub account and gh.
+  await expect(settingsTabs(page)).toHaveText(['提交身份', 'GitHub']);
+  await expect(view.getByRole('heading', { level: 3 })).toHaveText([/^提交身份/]);
   await expect(view.getByRole('heading', { level: 4 })).toHaveText(['默认身份', '按远程地址', '手工配置']);
   const defaults = view.getByRole('group', { name: '默认身份', exact: true });
   await expect(defaults.getByLabel('名字')).toHaveValue('Owner Name');

@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 import { createServer as createVite } from 'vite';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';
-import { goToSettings } from './settings-nav.ts';
+import { goToSettings, settingsPage, settingsTab } from './settings-nav.ts';
 
 // 设置 › Harness (dev.30 SETPAGE-HARNESS): where an entry opens it (S7), and Claude Code's login with its one primary
 // button (K15) and the page's one 「刷新」 (K14) — in the app against the browser fixture, and at a place through
@@ -18,7 +18,7 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exac
 const harnessPanel = (page: Page) => settings(page).getByRole('region', { name: 'Harness 设置', exact: true });
 const harnessButton = (page: Page, name: string) => settings(page).getByRole('navigation', { name: '设置分类', exact: true })
   .getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name, exact: true });
-const detail = (page: Page) => harnessPanel(page).getByRole('region', { name: 'Harness 详情', exact: true });
+const detail = settingsPage;
 const pageRefresh = (page: Page) => harnessPanel(page).locator('.pf-settings-page-head').getByRole('button', { name: '刷新', exact: true });
 
 async function signIn(page: Page) {
@@ -238,6 +238,7 @@ test('Antigravity defaults hide the separate Effort row and its models reach the
   await expect(defaults.getByLabel('新会话默认模型')).toHaveValue('gemini-4-neon-low');
   await expect(defaults.getByLabel('新会话默认思考档位')).toHaveCount(0);
   await goToSettings(page, '此主机');
+  await settingsTab(page, '默认模型').click();
   const chain = settings(page).getByRole('region', { name: '主机默认回退链', exact: true });
   await chain.getByRole('button', { name: '添加模型', exact: true }).click();
   const picker = chain.getByRole('group', { name: '添加模型', exact: true }).getByRole('group', { name: '选择模型', exact: true });
