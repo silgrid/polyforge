@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/files.ts, packages/ui/src/files/PreviewDialog.tsx, packages/ui/src/files/preview-dialog.css, packages/ui/src/kit/preview-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/WebTab.tsx, packages/ui/src/session/web-tab.css, packages/ui/src/kit/web-tab-context.ts, packages/ui/src/session/SessionPanes.tsx, apps/desktop/src/renderer/index.html, packages/files/src/preview-frame.ts
+// carries: apps/station/src/faces/files.ts, packages/ui/src/files/PreviewDialog.tsx, packages/ui/src/files/preview-dialog.css, packages/ui/src/kit/preview-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/WebTab.tsx, packages/ui/src/session/web-tab.css, packages/ui/src/kit/web-tab-context.ts, packages/ui/src/session/SessionPanes.tsx, apps/desktop/src/renderer/index.html, packages/files/src/preview-frame.ts, packages/files/src/www.ts
 // 端口: the rail's 「端口 N」 lists the ports a dev server listens on inside the host — command, folder and who started it — in a popover above it; a row
 // opens the port in a 网页 tab of the selected pane, 新窗口 in a new tab. The tab's iframe is the host's preview origin
 // (its name on another port): the frame page there (packages/files/src/preview-frame.ts, served here as the host serves
@@ -6,17 +6,20 @@
 // Mac app's bridges) nor the host's API with the owner's login. A reply's /preview/<port>/ — in its text, its inline
 // code, a link, and the dev server's own local address under it — opens a 网页 tab too (a new tab with ⌘/Ctrl). A port
 // nobody listens on, or the host's error page in the frame, shows the tab's own empty state; a preview port that does
-// not answer says so. On a 390 px phone 「端口」 is a dialog in the drawer and a row opens a new tab. The fixture stands
+// not answer says so. A workspace's static page, /files/<workspace>/…, opens such a tab too, one for each folder or file
+// of its www/, and loads anew when it is opened again; served here as the host serves it (faces/files.ts createWww) from
+// real files. On a 390 px phone 「端口」 is a dialog in the drawer and a row opens a new tab. The fixture stands
 // in for the host: GET /api/preview/ports (and the preview origin it names), a page under /preview/<port>/ and, for a
 // port in previewDown, the host's 502 page; a server of this spec on the slot's port + 19 is the preview origin.
 // Screenshots go to PF_PREVIEW_SHOTS when it is set.
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, get } from 'node:http';
 import type { Server } from 'node:http';
-import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Frame, FrameLocator, Page } from '@playwright/test';
-import { serveFrame } from '../../station/src/faces/files.ts';
+import { createWww, serveFrame } from '../../station/src/faces/files.ts';
 
 const ports = [
   { port: 5173, process: 'node vite --base /preview/5173/', cwd: 'work/app', owner: { kind: 'session', id: 'seed-pi' } },
@@ -38,10 +41,34 @@ const preview = `http://127.0.0.1:${fixturePort + 19}`;
 // A preview origin nothing answers on (a tunnel that forwards only the host's port).
 const unanswered = `http://127.0.0.1:${fixturePort + 12}`;
 let previewServer: Server | undefined;
+/** The folder of the registered workspace `work`, whose www/ the preview origin serves, and what was read of it. */
+let workspace: string;
+let filesRead: string[] = [];
+const put = (path: string, text: string) => {
+  mkdirSync(dirname(join(workspace, 'www', path)), { recursive: true });
+  writeFileSync(join(workspace, 'www', path), text);
+};
+test.beforeEach(() => {
+  filesRead = [];
+  rmSync(join(workspace, 'www'), { recursive: true, force: true });
+  put('index.html', '<!doctype html><title>全部报告</title><h1>全部报告</h1>');
+  put('report/index.html', '<!doctype html><title>测试报告</title><h1>测试报告 第 1 版</h1><a href="b.html">第二页</a>');
+  put('report/b.html', '<!doctype html><title>第二页</title><h1>报告第二页</h1>');
+  put('性能 对比/index.html', '<!doctype html><h1>性能对比</h1>');
+  put('plan.txt', '一份文本');
+  put('plan.pdf', '%PDF-1.4');
+});
 test.beforeAll(async () => {
+  workspace = join(mkdtempSync(join(tmpdir(), 'pf-preview-www-')), 'work');
+  mkdirSync(workspace);
+  const www = createWww({ workspaces: () => [{ path: workspace }] });
   previewServer = createServer((req, res) => {
     const url = new URL(req.url ?? '/', preview);
     if (url.pathname.startsWith('/frame/')) return void serveFrame(req, res, url, new URL(host));
+    if (url.pathname.startsWith('/files/')) {
+      filesRead.push(url.pathname);
+      return void www.serve(req, res, url, new URL(host));
+    }
     if (!url.pathname.startsWith('/preview/') || req.method !== 'GET') return void res.writeHead(404).end();
     get(`${host}${url.pathname}${url.search}`, answer => {
       res.writeHead(answer.statusCode ?? 502, { 'content-type': String(answer.headers['content-type'] ?? 'text/html') });
@@ -50,7 +77,10 @@ test.beforeAll(async () => {
   });
   await new Promise<void>(resolve => previewServer!.listen(fixturePort + 19, '127.0.0.1', resolve));
 });
-test.afterAll(async () => { await new Promise(resolve => previewServer?.close(resolve)); });
+test.afterAll(async () => {
+  await new Promise(resolve => previewServer?.close(resolve));
+  rmSync(dirname(workspace), { recursive: true, force: true });
+});
 
 const shots = process.env.PF_PREVIEW_SHOTS;
 async function shoot(page: Page, name: string) {
@@ -118,9 +148,11 @@ async function opensPreview(page: Page, click: () => Promise<void>, path: string
 }
 
 const pane = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
-const webTab = (page: Page, port: number) => pane(page).locator(`.web-tab[data-port="${port}"]`);
-/** The dev page of a port's 网页 tab: the frame inside the tab's frame page. */
-const devPage = (page: Page, port: number): FrameLocator => page.frameLocator(`.web-tab[data-port="${port}"] iframe`).frameLocator('iframe');
+const tabOf = (page: Page, base: string) => pane(page).locator(`.web-tab[data-base="${base}"]`);
+/** The page a 网页 tab shows: the frame inside the tab's frame page. */
+const shownPage = (page: Page, base: string): FrameLocator => page.frameLocator(`.web-tab[data-base="${base}"] iframe`).frameLocator('iframe');
+const webTab = (page: Page, port: number) => tabOf(page, `/preview/${port}`);
+const devPage = (page: Page, port: number) => shownPage(page, `/preview/${port}`);
 /** The dev page's frame itself, to run its scripts. */
 function devFrame(page: Page, port: number): Frame {
   const frame = page.frames().find(each => each.parentFrame()?.parentFrame() === page.mainFrame() && each.url().includes(`/preview/${port}/`));
@@ -387,6 +419,152 @@ test('a reply\'s preview paths are links through the host; a click opens a 网�
   await expect(pane(page).getByRole('tab', { name: 'dev server 8080' })).toHaveAttribute('aria-selected', 'true');
 });
 
+const filesReply = [
+  '两份报告：[测试报告](/files/work/report/) 和 [性能对比](</files/work/性能 对比/>)，测试报告的 [第二页](/files/work/report/b.html)。',
+  '',
+  '另有 `/files/work/plan.txt`、[计划](/files/work/plan.pdf)、[丢了的](/files/work/gone/) 和 [全部报告](/files/work/)。',
+].join('\n');
+const slow = { timeout: 20_000 };
+const reportBase = '/files/work/report';
+const compareBase = `/files/work/${encodeURIComponent('性能 对比')}`;
+const link = (page: Page, name: string) => thread(page).locator('a.session-preview-link', { hasText: name });
+
+/** The Pi history session, whose reply names the static pages (`filesReply`). */
+async function openFilesReply(page: Page, request: APIRequestContext) {
+  await reset(request, ports);
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: [{ role: 'user', content: '报告在哪看？' }, { role: 'assistant', content: filesReply }], entryIds: ['u', 'a'], hasMore: false,
+  } } }));
+  await signIn(page);
+  await backToSession(page);
+  // The page knows the host's preview origin: links point at it, and 网页 tabs open.
+  await expect(link(page, '测试报告').first()).toHaveAttribute('href', `${preview}/files/work/report/`, slow);
+}
+async function backToSession(page: Page) {
+  await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
+  await expect(link(page, '第二页')).toBeVisible(slow);
+}
+const webTabs = (page: Page) => pane(page).locator('.pane-tab[data-kind="web"]').getByRole('tab');
+/** How often the preview origin was asked for the static page `path`. */
+const reads = (path: string) => filesRead.filter(read => read === path).length;
+
+test('a reply\'s static page opens a 网页 tab; the same report goes back to its tab, loaded anew, and another report gets its own', async ({ page, request }) => {
+  await openFilesReply(page, request);
+  const popups: string[] = [];
+  page.context().on('page', opened => popups.push(opened.url()));
+  await link(page, '测试报告').first().click();
+  const frame = shownPage(page, reportBase);
+  await expect(frame.getByRole('heading')).toHaveText('测试报告 第 1 版', slow);
+  await expect(webTabs(page)).toHaveText(['测试报告'], slow);
+  await expect(tabOf(page, reportBase).getByLabel('网页地址')).toHaveValue('/files/work/report/');
+  // The iframe is the preview origin's; the page's scripts find neither the host page nor its API.
+  expect(new URL((await tabOf(page, reportBase).locator('iframe').getAttribute('src'))!).origin).toBe(preview);
+  outOfReach(await reach(page.frames().find(each => each.url() === `${preview}/files/work/report/`)!));
+
+  // Another report: a tab of its own, called by its folder as its page has no title.
+  await backToSession(page);
+  await link(page, '性能对比').click();
+  await expect(shownPage(page, compareBase).getByRole('heading')).toHaveText('性能对比', slow);
+  await expect(webTabs(page)).toHaveText(['测试报告', '性能 对比'], slow);
+
+  // The first again: its own tab, with what the file holds now.
+  put('report/index.html', '<!doctype html><title>测试报告</title><h1>测试报告 第 2 版</h1><a href="b.html">第二页</a>');
+  await backToSession(page);
+  await link(page, '测试报告').first().click();
+  await expect(frame.getByRole('heading')).toHaveText('测试报告 第 2 版', slow);
+  await expect(webTabs(page).first()).toHaveAttribute('aria-selected', 'true');
+  expect(reads('/files/work/report/')).toBe(2);
+
+  // Another page of the same report moves that tab there; the page's own links move it too.
+  await backToSession(page);
+  await link(page, '第二页').click();
+  await expect(frame.getByRole('heading')).toHaveText('报告第二页', slow);
+  await expect(tabOf(page, reportBase).getByLabel('网页地址')).toHaveValue('/files/work/report/b.html', slow);
+  await expect(webTabs(page)).toHaveText(['第二页', '性能 对比'], slow);
+  await backToSession(page);
+  await link(page, '测试报告').first().click();
+  await frame.getByRole('link', { name: '第二页' }).click();
+  await expect(tabOf(page, reportBase).getByLabel('网页地址')).toHaveValue('/files/work/report/b.html', slow);
+  await tabOf(page, reportBase).getByRole('button', { name: '后退' }).click();
+  await expect(frame.getByRole('heading')).toHaveText('测试报告 第 2 版', slow);
+  await expect(webTabs(page)).toHaveCount(2);
+  expect(popups).toEqual([]);
+});
+
+test('a static page tab\'s address takes the same report only, and 在新窗口打开 opens a page of its own', async ({ page, request }) => {
+  await openFilesReply(page, request);
+  await link(page, '测试报告').first().click();
+  const tab = tabOf(page, reportBase);
+  const frame = shownPage(page, reportBase);
+  await expect(frame.getByRole('heading')).toHaveText('测试报告 第 1 版', slow);
+  const address = tab.getByLabel('网页地址');
+  await address.fill('/files/work/report/b.html');
+  await address.press('Enter');
+  await expect(frame.getByRole('heading')).toHaveText('报告第二页', slow);
+  for (const other of ['/files/work/plan.txt', '/files/work/report/../plan.txt', '/files/other/report/', '/files/work/report/a.pdf', '/preview/5173/', '/api/sessions']) {
+    await address.fill(other);
+    await address.press('Enter');
+    await expect(address, other).toHaveAttribute('aria-invalid', 'true');
+  }
+  await expect(address).toHaveAttribute('title', `只能打开 ${reportBase} 里的网页、文本和图片`);
+  await expect(frame.getByRole('heading')).toHaveText('报告第二页');
+  const [popup] = await Promise.all([page.context().waitForEvent('page'), tab.getByRole('button', { name: '在新窗口打开' }).click()]);
+  await expect(popup).toHaveURL(`${preview}/files/work/report/b.html`, slow);
+});
+
+test('a static page tab comes back after a reload, where it was and at its address', async ({ page, request }) => {
+  await openFilesReply(page, request);
+  await link(page, '第二页').click();
+  await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('报告第二页', slow);
+  await backToSession(page);
+  await link(page, '性能对比').click();
+  await expect(shownPage(page, compareBase).getByRole('heading')).toHaveText('性能对比', slow);
+  await page.waitForTimeout(600); // the layout saves 300 ms after a change
+  await page.reload();
+  await expect(shownPage(page, compareBase).getByRole('heading')).toHaveText('性能对比', slow);
+  await expect(pane(page).getByRole('tab')).toHaveText([/^Pi 历史/, '第二页', '性能 对比'], slow);
+  await webTabs(page).first().click();
+  await expect(shownPage(page, reportBase).getByRole('heading')).toHaveText('报告第二页');
+  await expect(tabOf(page, reportBase).getByLabel('网页地址')).toHaveValue('/files/work/report/b.html');
+});
+
+test('a static page that is not there says so with 重试, no usual causes and no retry of its own', async ({ page, request }) => {
+  await openFilesReply(page, request);
+  await link(page, '丢了的').click();
+  const missing = tabOf(page, '/files/work/gone');
+  await expect(missing.getByRole('heading', { name: '找不到这个文件' })).toBeVisible(slow);
+  await expect(missing).toContainText('文件在该工作空间的 www/ 目录里');
+  await expect(missing).not.toContainText('常见原因');
+  await expect(missing).not.toContainText('自动重试');
+  await expect(missing.locator('iframe')).toHaveCount(0);
+  await expect(webTabs(page)).toHaveText(['gone']);
+  put('gone/index.html', '<!doctype html><title>回来了</title><h1>回来了</h1>');
+  await page.waitForTimeout(6_000); // a port's tab would have checked again after 5 s
+  expect(reads('/files/work/gone/')).toBe(1);
+  await missing.getByRole('button', { name: '重试' }).click();
+  await expect(shownPage(page, '/files/work/gone').getByRole('heading')).toHaveText('回来了', slow);
+});
+
+test('⌘/Ctrl-click and a middle click open a static page in a page of its own, as does a file no tab shows; a text opens in a tab', async ({ page, request }) => {
+  await openFilesReply(page, request);
+  for (const [name, path, how] of [['测试报告', '/files/work/report/', { modifiers: ['ControlOrMeta'] }], ['测试报告', '/files/work/report/', { button: 'middle' }],
+    ['计划', '/files/work/plan.pdf', {}]] as [string, string, Parameters<ReturnType<Page['locator']>['click']>[0]][]) {
+    // A PDF downloads here (Chromium's viewer is off when headless): the page that asked for it is what counts.
+    const [popup] = await Promise.all([page.context().waitForEvent('page'), link(page, name).first().click(how)]);
+    await expect.poll(() => reads(path), slow).toBeGreaterThan(0);
+    filesRead = [];
+    await popup.close();
+  }
+  await expect(webTabs(page)).toHaveCount(0);
+  await link(page, 'plan.txt').click();
+  await expect(shownPage(page, '/files/work/plan.txt').locator('body')).toHaveText('一份文本', slow);
+  await expect(webTabs(page)).toHaveText(['plan.txt']);
+  await backToSession(page);
+  await link(page, '全部报告').click();
+  await expect(shownPage(page, '/files/work').getByRole('heading')).toHaveText('全部报告', slow);
+  await expect(webTabs(page)).toHaveText(['plan.txt', '全部报告'], slow);
+});
+
 test.describe('on a 390 px phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 
@@ -404,5 +582,20 @@ test.describe('on a 390 px phone', () => {
     await expect(rail(page)).toBeHidden();
     await shoot(page, 'preview-390');
     await opensPreview(page, () => vite.tap(), '/preview/5173/');
+  });
+
+  test('a reply\'s static page opens a page of its own on a phone', async ({ page, request }) => {
+    await reset(request, ports);
+    await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+      messages: [{ role: 'user', content: '报告在哪看？' }, { role: 'assistant', content: filesReply }], entryIds: ['u', 'a'], hasMore: false,
+    } } }));
+    await signIn(page);
+    await page.getByRole('button', { name: '会话导航', exact: true }).click();
+    await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
+    const report = link(page, '测试报告').first();
+    await expect(report).toBeVisible(slow);
+    const [popup] = await Promise.all([page.context().waitForEvent('page'), report.tap()]);
+    await expect(popup).toHaveURL(`${host}/files/work/report/`, slow);
+    await expect(page.locator('.web-tab')).toHaveCount(0);
   });
 });

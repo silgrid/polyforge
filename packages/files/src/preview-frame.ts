@@ -1,11 +1,11 @@
 import { failure } from '@polyforge/kernel';
 
-// The 网页 tab's frame page: /frame/?to=/preview/<port><path> on a preview origin (origins.ts), the iframe
-// the host page shows (renderer WebTab.tsx). It holds the dev page in a frame of its own origin, so it can read what the
-// host page, of another origin, cannot — the dev page's address, its title, the host's own error page (its
-// pf-preview-error marker) — and tells the host page by postMessage; it moves the dev page back, forward, to a
-// reload or to another path of the same port when the host page asks. A dev page shares its origin and may write the
-// same messages: the host page takes them as what to show, never as a command (WebTab.tsx checks the path).
+// The 网页 tab's frame page: /frame/?to=<address> on a preview origin (origins.ts), the iframe the host page shows
+// (renderer WebTab.tsx); the address is a dev server's /preview/<port><path> or a static page's /files/<workspace>/….
+// It holds the shown page in a frame of its own origin, so it can read what the host page, of another origin, cannot —
+// the shown page's address, its title, the host's own error page (its pf-preview-error marker) — and tells the host page
+// by postMessage; it moves the shown page back, forward, to a reload or to another path of the same port, or of the
+// same static folder or file, when the host page asks. The shown page shares its origin and may write the same messages: the host page takes them as what to show, never as a command (WebTab.tsx checks the path).
 //
 // Only the host origin it belongs to may frame it (frame-ancestors) or command it (the message's origin and source).
 // Step agents: no, as every path of a preview origin: it answers only behind the host login (station.ts).
@@ -31,24 +31,32 @@ export function frame(pathname: string, home: URL) {
 
 // Runs before <body> exists: everything waits for DOMContentLoaded. The messages it posts:
 //   {pf:'web-tab', kind:'ready'}                          the frame page runs (the host page's sign the port is reachable)
-//   {pf:'web-tab', kind:'page', path, title}              the dev page's path under /preview/<port> and its title
-//   {pf:'web-tab', kind:'closed', status, title, detail}  the host's own error page instead of a dev page
-//   {pf:'web-tab', kind:'away'}                           the dev page left for another origin
-//   {pf:'web-tab', kind:'invalid'}                        `to` names no preview of this origin
+//   {pf:'web-tab', kind:'page', path, title}              the shown page's address on this origin and its title
+//   {pf:'web-tab', kind:'closed', status, title, detail}  the host's own error page instead of the page
+//   {pf:'web-tab', kind:'away'}                           the shown page left for another origin
+//   {pf:'web-tab', kind:'invalid'}                        `to` names no page this frame shows
 // and the commands it takes: {pf:'web-tab', command:'back'|'forward'|'reload'} and {pf:'web-tab', command:'go', path}.
+// `baseOf` keeps in step with the tab's own reading of an address (packages/ui/src/kit/preview-link.ts previewTarget).
 const frameScript = `'use strict';
 addEventListener('DOMContentLoaded', () => {
   const home = document.querySelector('meta[name="pf-frame-home"]').content;
   const tell = message => parent.postMessage({ pf: 'web-tab', ...message }, home);
   const start = new URL(new URLSearchParams(location.search).get('to') || '', location.origin);
-  const port = /^\\/preview\\/([1-9][0-9]{0,4})\\//.exec(start.pathname)?.[1];
-  const onPort = url => url.origin === location.origin && !!port && url.pathname.startsWith('/preview/' + port + '/') &&
-    !/%(?:2f|5c)/i.test(url.pathname);
-  if (!onPort(start)) return tell({ kind: 'invalid' });
+  const baseOf = url => {
+    if (url.origin !== location.origin || /%(?:2f|5c)/i.test(url.pathname)) return;
+    const port = /^\\/preview\\/[1-9][0-9]{0,4}(?=\\/)/.exec(url.pathname);
+    if (port) return port[0];
+    const [named, workspace, first] = /^(\\/files\\/[^/]+)\\/([^/]*)/.exec(url.pathname) || [];
+    if (!workspace) return;
+    if (url.pathname === workspace + '/' || url.pathname === workspace + '/index.html') return workspace;
+    return first ? named : undefined;
+  };
+  const base = baseOf(start);
+  if (!base) return tell({ kind: 'invalid' });
   document.documentElement.style.cssText = 'height:100%';
   document.body.style.cssText = 'margin:0;height:100%';
   const frame = document.createElement('iframe');
-  frame.title = '端口 ' + port + ' 的网页';
+  frame.title = '网页';
   frame.style.cssText = 'display:block;border:0;width:100%;height:100%';
   let last = '';
   let path = start.pathname + start.search + start.hash;
@@ -84,7 +92,7 @@ addEventListener('DOMContentLoaded', () => {
     let next;
     if (command === 'go') {
       const target = typeof event.data.path === 'string' ? new URL(event.data.path, location.origin) : undefined;
-      if (!target || !onPort(target)) return;
+      if (!target || baseOf(target) !== base) return;
       next = target.pathname + target.search + target.hash;
     }
     try {

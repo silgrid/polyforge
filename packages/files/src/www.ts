@@ -17,7 +17,8 @@ export const filesPrefix = '/files/';
 /** Whether a request path is a static file address (dot segments resolved by the URL parser before). */
 export const isFilesPath = (path: string) => path === '/files' || path.startsWith(filesPrefix);
 
-const types: Record<string, string> = {
+/** The type a file of www/ is served as, by its extension. */
+export const contentTypes: Readonly<Record<string, string>> = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8', '.json': 'application/json',
   '.map': 'application/json', '.txt': 'text/plain; charset=utf-8', '.md': 'text/plain; charset=utf-8',
@@ -29,7 +30,7 @@ const types: Record<string, string> = {
 };
 
 /** A file's Content-Type by its extension; anything unknown is bytes for the browser to save. */
-export const contentType = (name: string) => types[extname(name).toLowerCase()] ?? 'application/octet-stream';
+export const contentType = (name: string) => contentTypes[extname(name).toLowerCase()] ?? 'application/octet-stream';
 
 export type WwwOptions = {
   /** The registered workspaces (workspaces.ts registered); undefined while the registry is damaged. */
