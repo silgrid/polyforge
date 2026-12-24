@@ -67,26 +67,26 @@ beta 失败退回 alpha，超过两次停票。
 }
 
 // Shell helpers of the scripted steps: write to a member's fixed address, wait for a letter in one's own box.
-const wokenShell = `mail() { to=$(sed -n 's/.*"'$1'":"\([^"]*\)".*/\1/p' "$PF_CAPSULE/../.members/$PF_WI_ID.json"); pf msg send --to "agent:$to@localhost" --text "$2" --about-wi "$PF_WI_ID"; }
+const wokenShell = `mail() { to=$(sed -n 's/.*"'$1'":"\([^"]*\)".*/\1/p' "$MEMBERS"); pf msg send --to "agent:$to@localhost" --text "$2" --about-wi "$PF_WI_ID"; }
 got() { for i in $(seq 1 600); do pf --json msg inbox --agent | grep -q "$1" && return; sleep 0.1; done; return 1; }
 hang() { touch "artifacts/$1"; while true; do sleep 1; done; }
 commit() { cd repos/demo-src && echo "$1" >> work.txt && git add -A && git -c user.name=fake-agent -c user.email=fake-agent@invalid commit -q -m "$1"; }
 `
 
 // wokenPlan scripts each step's processes in order, one command list per process.
-func wokenPlan(t *testing.T, inst *v1Install, wi string, alpha, beta [][]string) {
+func wokenPlan(t *testing.T, d *v1Daemon, wi string, alpha, beta [][]string) {
 	t.Helper()
 	turns := func(id string, runs [][]string) (out []map[string]any) {
 		for _, run := range runs {
 			cmds := make([]string, len(run))
 			for i, cmd := range run {
-				cmds[i] = wokenShell + cmd
+				cmds[i] = "MEMBERS=" + wokenMembersFile(d, wi) + "\n" + wokenShell + cmd
 			}
 			out = append(out, map[string]any{"do": "envelope", "id": id, "outcome": "completed", "run": cmds})
 		}
 		return out
 	}
-	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
+	writePlanExtra(t, d.inst, wi, nil, nil, map[string]any{
 		"session_turn": true, "project_steps": []string{"alpha", "beta"},
 		"by_step": map[string]any{"alpha": turns("alpha", alpha), "beta": turns("beta", beta)},
 	})
@@ -100,9 +100,13 @@ type wokenMembers struct {
 	}
 }
 
+func wokenMembersFile(d *v1Daemon, wi string) string {
+	return filepath.Join(filepath.Dir(lifecycleDir(d, wi)), ".members", wi+".json")
+}
+
 func readWokenMembers(t *testing.T, d *v1Daemon, wi string) (out wokenMembers) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(filepath.Dir(lifecycleDir(d, wi)), ".members", wi+".json"))
+	raw, err := os.ReadFile(wokenMembersFile(d, wi))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,13 +139,13 @@ func TestStepsExchangeMailWhileOneRuns(t *testing.T) {
 	inst, _ := newV1InstallTaskRepo(t)
 	wokenLane(t, inst)
 	wi := inst.newWI(t, "steps exchange mail while one runs", nil, nil)
-	wokenPlan(t, inst, wi,
+	d := newSessionDaemon(t, inst)
+	wokenPlan(t, d, wi,
 		[][]string{{`commit alpha && mail beta ALPHA_TO_BETA`, `got BETA_TO_ALPHA`}},
 		[][]string{{
 			`got ALPHA_TO_BETA && mail alpha BETA_TO_ALPHA`,
 			`for i in $(seq 1 600); do pf --json agent self | grep -Eq '"round": *[1-9]' && break; sleep 0.1; done; pf --json agent self | grep -Eq '"round": *[1-9]' && commit beta`,
 		}})
-	d := newSessionDaemon(t, inst)
 	d.start()
 	d.pf(t, "run", "start", wi)
 	dir := lifecycleDir(d, wi)
@@ -192,12 +196,13 @@ func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 		inst.newWI(t, "kill -9 with every letter received", nil, nil),
 	}
 	pending, quiet := wis[0], wis[1]
+	d := newSessionDaemon(t, inst)
 	for _, wi := range wis {
 		second := `true`
 		if wi == pending {
 			second = `mail beta LETTER_TWO`
 		}
-		wokenPlan(t, inst, wi,
+		wokenPlan(t, d, wi,
 			[][]string{
 				{`mail beta LETTER_ONE; until [ -f artifacts/beta-busy ]; do sleep 0.1; done; ` + second + ` && hang alpha-ready`},
 				{`hang alpha-resumed`},
@@ -208,7 +213,6 @@ func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 				{`hang beta-back`},
 			})
 	}
-	d := newSessionDaemon(t, inst)
 	d.start()
 	dirs, before, old := map[string]string{}, map[string]wokenMembers{}, map[string][]int{}
 	for _, wi := range wis {

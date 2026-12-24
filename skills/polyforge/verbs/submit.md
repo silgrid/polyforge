@@ -166,7 +166,9 @@ The host checks the ticket, writes the submission down (a restart does not lose
 it), starts it and answers without waiting for the claim. Three lines:
 
 - `submitted <slug> (accepted by the local daemon)`;
-- `queued for machine <machine_id>, capsule <capsule_path>`: where it will run;
+- `queued for machine <machine_id>, capsule <capsule_path>`: where it will run —
+  `<workspace>/capsules/<project>-<seq>` (`-2` and so on when that name is taken
+  by something else);
 - ``queued: <reason> — nothing is claimed yet; follow it, and any later refusal,
   with `pf watch <id>` ``. The reason is `starting on this host` when it starts
   now, `waiting for a free execution slot` when every slot is busy, else what it

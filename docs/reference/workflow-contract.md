@@ -75,9 +75,9 @@ of a return or wisdom of a release rule.
 The session driver launches a step with an allowlisted environment and a
 local dispatch token, not the AIHub key. Use the harness shell for project
 tools. The station does not capture a user's interactive shell environment.
-A session step reads the workspace `AGENTS.md` mapped to its project, not
-from the capsule working directory: the capsule lives under the station's
-data directory while the workspace is a separate mapped directory. Pi
+A session step works in its ticket's capsule,
+`<workspace>/capsules/<project>-<seq>`, and reads the `AGENTS.md` of that
+workspace. Pi
 steps receive that file as an appended system prompt when Pi's native
 ancestor context loader does not already load it (avoiding duplicates),
 while retaining their independent agent directory, skill and tool

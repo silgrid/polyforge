@@ -104,7 +104,9 @@ A **work item** tracks a goal. An execution ticket names a workflow bundle
 or **lane**, such as [develop](../workflows/develop/LANE.md) or
 [epic](../workflows/epic/LANE.md). The ticket's own **ticket butler** reads
 `LANE.md` and decides which step to open. A step is an agent session or a tool call.
-The **capsule** holds the work, the lane snapshot and the evidence. A
+The **capsule** holds the work, the lane snapshot and the evidence: a
+directory of the workspace, `capsules/<project>-<number>`, such as
+`capsules/polyforge-643`. A
 **gate** is a condition for proceeding; a **rewind** sends work back for a
 correction. The ticket's comments are your **decision feed**: each records
 a choice and its basis. See [concepts](concepts.md) for details.
