@@ -53,7 +53,8 @@ esac
 
 async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000, umask = undefined as HostHealthOptions['umask'],
   nativeLinux = undefined as HostHealthOptions['nativeLinux'], nativeTailscale = undefined as (((root: string) => HostHealthOptions['nativeTailscale']) | undefined),
-  harnessNode = undefined as HostHealthOptions['harnessNode'], certExpiry = undefined as HostHealthOptions['certExpiry'] } = {}) {
+  harnessNode = undefined as HostHealthOptions['harnessNode'], certExpiry = undefined as HostHealthOptions['certExpiry'],
+  skills = undefined as HostHealthOptions['skills'] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fake = fakePf(root);
@@ -68,7 +69,7 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     resources: async () => ({ ...await readHostResources({ proc: root, cgroup: root }),
       disks: [{ mount: '/', also: [], fs: 'ext4', totalBytes: 100, usedBytes: 30, availableBytes: 70 }] }),
     env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, nativeLinux,
-    ...(nativeTailscale ? { nativeTailscale: nativeTailscale(root) } : {}), harnessNode, certExpiry,
+    ...(nativeTailscale ? { nativeTailscale: nativeTailscale(root) } : {}), harnessNode, certExpiry, skills,
     origins: async () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
   t.after(() => service.close());
   const user = { kind: 'user' } as const;
@@ -147,6 +148,14 @@ test('the host certificate\'s remaining days ride along: the reader\'s number, n
   assert.equal((await checked()).certExpiry, 42);
   const unread = await fixture(t, { certExpiry: () => undefined });
   assert.equal('certExpiry' in (await unread.checked()), false);
+});
+
+test('the skills the host did not link ride along as given; nothing when every link is in place', unix, async t => {
+  const found = [{ skill: 'polyforge', place: '~/.claude/skills', outcome: 'kept' }];
+  const kept = await fixture(t, { skills: async () => found });
+  assert.deepEqual((await kept.checked()).skills, found);
+  const linked = await fixture(t, { skills: async () => [] });
+  assert.equal('skills' in (await linked.checked()), false);
 });
 
 test('a check keeps the rows\' items', unix, async t => {

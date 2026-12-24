@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { agySkillDirectory, agySkillTarget, linkSessionSkills, skillIssue, skillTargets } from '../src/session-skills.ts';
+import { agySkillDirectory, agySkillTarget, linkSessionSkills, skillProblems, skillTargets } from '../src/session-skills.ts';
 
 /** A Bundle runtime layout: <state>/components/releases/<id>/station/skills/polyforge, and the service account's HOME. */
 async function setup(t: TestContext) {
@@ -47,7 +47,7 @@ test('the skill is linked for Claude, Pi and Antigravity at their user-level ski
   }
   assert.equal((await lstat(join(home, '.claude'))).mode & 0o777, 0o700);
   assert.deepEqual(await linkSessionSkills({ skill, home }), [claude, pi, agy].map(target => ({ target, outcome: 'current' })));
-  assert.equal(skillIssue(await linkSessionSkills({ skill, home }), home), undefined);
+  assert.deepEqual(skillProblems(await linkSessionSkills({ skill, home }), home), []);
 });
 
 test('Claude and Pi discover the same lane-authoring skill shipped by the Pi package', async t => {
@@ -85,7 +85,23 @@ test('a Bundle switch moves the links to the new release, also when the old one 
   assert.deepEqual(await readdir(join(home, '.claude', 'skills')), ['polyforge']);
 });
 
-test("the operator's own entries are never replaced, and the settings note names them", async t => {
+test('a link whose target does not exist, as an older installation left it, is replaced; one that resolves elsewhere stays', async t => {
+  const { root, home, release, claude, pi, agy } = await setup(t);
+  const skill = await release('11111111-1111-4111-8111-111111111111');
+  const gone = join(root, 'older', 'components', 'releases', 'abc', 'station', 'skills', 'polyforge');
+  const own = join(root, 'checkout');
+  await mkdir(own);
+  for (const [target, link] of [[claude, gone], [pi, '../nowhere'], [agy, own]] as const) {
+    await mkdir(join(target, '..'), { recursive: true });
+    await symlink(link, target);
+  }
+  const links = await linkSessionSkills({ skill, home });
+  assert.deepEqual(links.map(link => link.outcome), ['linked', 'linked', 'kept']);
+  assert.deepEqual([await readlink(claude), await readlink(pi), await readlink(agy)], [skill, skill, own]);
+  assert.deepEqual(await readdir(join(home, '.claude', 'skills')), ['polyforge']);
+});
+
+test("the operator's own entries are never replaced, and the health check gets them", async t => {
   const { root, home, release, claude, pi, agy } = await setup(t);
   const skill = await release('11111111-1111-4111-8111-111111111111');
   // Claude: a copied directory; Pi: a link to a checkout outside the Bundle releases with the same tail.
@@ -101,12 +117,14 @@ test("the operator's own entries are never replaced, and the settings note names
   assert.deepEqual(links, [claude, pi, agy].map(target => ({ target, outcome: 'kept' })));
   assert.equal(await readFile(join(claude, 'SKILL.md'), 'utf8'), 'operator copy\n');
   assert.equal(await readlink(pi), own);
-  const note = skillIssue(links, home);
-  assert.match(note ?? '', /会话用的是你自己的 ~\/\.claude\/skills\/polyforge、~\/\.pi\/agent\/skills\/polyforge、~\/\.agents\/skills\/polyforge；移走后重启主机即用内置版/);
+  assert.deepEqual(skillProblems(links, home), ['~/.claude/skills', '~/.pi/agent/skills', '~/.agents/skills']
+    .map(place => ({ skill: 'polyforge', place, outcome: 'kept' })));
 
   // A link of this workstation that is not the skill directory itself (another file of a release) is the operator's too.
+  const web = join(skill, '..', '..', '..', 'web');
+  await mkdir(web);
   await rm(pi);
-  await symlink(join(skill, '..', '..', '..', 'web'), pi);
+  await symlink(web, pi);
   assert.equal((await linkSessionSkills({ skill, home }))[1].outcome, 'kept');
 });
 
@@ -118,7 +136,7 @@ test('a target the station cannot write is reported, and nothing happens without
   const skill = await release('11111111-1111-4111-8111-111111111111');
   const links = await linkSessionSkills({ skill, home });
   assert.deepEqual(links, [{ target: claude, outcome: 'linked' }, { target: pi, outcome: 'failed' }, { target: agy, outcome: 'linked' }]);
-  assert.match(skillIssue(links, home) ?? '', /无法建立 ~\/\.pi\/agent\/skills\/polyforge/);
+  assert.deepEqual(skillProblems(links, home), [{ skill: 'polyforge', place: '~/.pi/agent/skills', outcome: 'failed' }]);
 
   // Run from source (no skills/ next to the service) or a release without the skill: no link, no note.
   const empty = join(root, 'empty-home');
@@ -170,7 +188,7 @@ test('the output-format skill is linked beside the routing skill, moves with a B
   assert.equal(await readlink(claudeFormat), fourthFormat);
 });
 
-test("an operator's own output-format skill is kept, named in the settings note, and left alone by a release without it", async t => {
+test("an operator's own output-format skill is kept, named for the health check, and left alone by a release without it", async t => {
   const { root, home, release } = await setup(t);
   const [claudeFormat, piFormat, agyFormat] = skillTargets(home, 'output-format');
   const skill = await release('11111111-1111-4111-8111-111111111111');
@@ -186,7 +204,7 @@ test("an operator's own output-format skill is kept, named in the settings note,
   await symlink(own, agyFormat);
   const links = await linkSessionSkills({ skill, home });
   assert.deepEqual(links.slice(3), [{ target: claudeFormat, outcome: 'kept' }, { target: piFormat, outcome: 'kept' }, { target: agyFormat, outcome: 'kept' }]);
-  assert.match(skillIssue(links, home) ?? '', /会话用的是你自己的 ~\/\.claude\/skills\/output-format、~\/\.pi\/agent\/skills\/output-format、~\/\.agents\/skills\/output-format；移走后重启主机即用内置版/);
+  assert.deepEqual(skillProblems(links, home).map(({ skill: name, outcome }) => [name, outcome]), Array(3).fill(['output-format', 'kept']));
 
   const without = await release('22222222-2222-4222-8222-222222222222');
   await linkSessionSkills({ skill: without, home });

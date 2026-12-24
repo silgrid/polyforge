@@ -369,7 +369,6 @@ export function SettingsModels({ props, active, harness: initial, place, claudeP
       tabs={bare ? undefined : tabs} tab={bare ? 'setup' : tab} onTab={setTab} actions={<><HelpTip>改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。</HelpTip>
         {onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
           aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>}</>}>
-    {!level.detail && props.issues?.skill && <p className="pf-settings-muted" role="note">{props.issues.skill}</p>}
     <div className={phone ? 'pf-settings-split pf-settings-harness-split' : undefined}>
     {phone && <nav className="pf-settings-harness-list" aria-label="Harness 列表" hidden={level.detail}>
       {harnesses.map(id => {

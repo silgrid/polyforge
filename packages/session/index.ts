@@ -45,7 +45,7 @@ export { claudeBackgroundTranscript } from './src/claude-background.ts';
 export { piOutputLimit, piTranscriptRows, removePiBackground } from './src/pi-background.ts';
 export { steerMessage } from './src/pi-steer.ts';
 export { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './src/pi-worktree.ts';
-export { linkSessionSkills, skillIssue } from './src/session-skills.ts';
+export { linkSessionSkills, skillProblems } from './src/session-skills.ts';
 export { polyforgeDataRoot, STEP_WORKSPACE_RULES_ENV } from './src/pi-extensions/common.ts';
 export type { Dispatch } from './src/driver.ts';
 export type { StepAccess, Access } from './src/access/index.ts';

@@ -40,7 +40,7 @@ import type { Data } from './http.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from '@polyforge/session/service';
 import { postedAccess } from '@polyforge/session/service';
 import { createRequestIds } from './request-ids.ts';
-import { linkSessionSkills, skillIssue } from '@polyforge/session/service';
+import { linkSessionSkills, skillProblems } from '@polyforge/session/service';
 import { polyforgeDataRoot } from '@polyforge/session/service';
 import type { Bus } from '@polyforge/events';
 import { createEventStreams } from './event-stream.ts';
@@ -171,6 +171,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   });
   // Only a signed-in page can read host health; step agents have no host login cookie.
   const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(),
+    skills: async () => skillProblems(await sessionSkills, home),
     async origins() {
       const { savedRegistry } = await import('@polyforge/session/service');
       return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
@@ -216,7 +217,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const settings = createSettingsService({ pf, cwd: workspace, state,
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd),
     catalogAgy: cwd => adapters.antigravity.catalog?.(cwd), piConnectionNames,
-    engineIssue: config.engineDown, skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
+    engineIssue: config.engineDown, onCellsChanged: () => workspaces.invalidate() });
   const launch = runtime?.launch;
   const stepAdapters: Partial<Record<Harness, Adapter>> = {
     ...(launch?.piBin && { pi: createPiAdapter(() => launch.piBin) }),

@@ -119,7 +119,7 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
   ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
-  ['native-services', 'host'], ['native-tailscale', 'host'], ['host-cert', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'],
+  ['native-services', 'host'], ['native-tailscale', 'host'], ['host-cert', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'], ['session-skills', 'host'],
   ['origin:npm', 'host'], ['origin:github', 'host'], ['linux-sandbox', 'host'],
 ];
 
@@ -132,6 +132,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
     harnessNode: { node: '/n', version: '24.1.0', npm: '/npm', requirements: [] },
     services: { supervisor: unit, aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving', certExpiry: 30,
     disk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, installDisk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
+    skills: [{ skill: 'polyforge', place: '~/.claude/skills', outcome: 'kept' }],
     origins: (['npm', 'github'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     linuxSandbox: { restricted: false, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" },
   });
@@ -266,6 +267,19 @@ test('the host certificate row: a warning pointing at the rotation entry through
   assert.equal(expiry(61), undefined);
   assert.equal(expiry(0)!.status, 'fail');
   assert.equal(expiry(undefined), undefined);
+});
+
+test('the built-in skills row: an own copy in use is 提醒 with the skill, its places and the way back; one the host could not link is 需要处理; none otherwise', () => {
+  const skills = (...found: [skill: string, place: string, outcome: 'kept' | 'failed'][]) =>
+    byId(healthRows({ skills: found.map(([skill, place, outcome]) => ({ skill, place, outcome })) }), 'session-skills');
+  const own = skills(['polyforge', '~/.claude/skills', 'kept'], ['polyforge', '~/.pi/agent/skills', 'kept'], ['output-format', '~/.pi/agent/skills', 'kept'])!;
+  assert.deepEqual([own.title, own.group, own.status, own.summary], ['内置 skill', 'host', 'warn',
+    '会话用的是你自己的，不是内置的：polyforge（~/.claude/skills、~/.pi/agent/skills）、output-format（~/.pi/agent/skills）。移走后重启主机，就会用内置的。']);
+  const both = skills(['polyforge', '~/.claude/skills', 'kept'], ['polyforge', '~/.agents/skills', 'failed'])!;
+  assert.equal(both.status, 'fail');
+  assert.match(both.summary, /^会话用不了内置的：polyforge（~\/\.agents\/skills）。请检查这些文件夹能否写入，再重启主机。会话用的是你自己的，不是内置的：polyforge（~\/\.claude\/skills）。/);
+  assert.equal(skills(), undefined);
+  assert.equal(byId(healthRows({}), 'session-skills'), undefined);
 });
 
 test('the Linux app row: the AppArmor install command the desktop injects, shown where the system restricts user namespaces and the profile is missing', () => {

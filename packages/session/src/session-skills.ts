@@ -1,4 +1,4 @@
-import { lstat, mkdir, readlink, rename, rm, symlink, unlink } from 'node:fs/promises';
+import { lstat, mkdir, readlink, rename, rm, stat, symlink, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
@@ -12,8 +12,9 @@ export type SkillLink = {
   /** `~/.claude/skills/polyforge` (Claude Code) or `~/.pi/agent/skills/polyforge` (Pi's default agent directory). */
   target: string;
   /**
-   * linked: created, or moved from another Bundle release to this one; current: already this one;
-   * kept: the operator's own entry (a directory, a file or a link elsewhere), left untouched; failed: not written.
+   * linked: created, or moved here from another Bundle release or a target that no longer exists; current: already this
+   * one; kept: the operator's own entry (a directory, a file or a link that resolves elsewhere), left untouched;
+   * failed: not written.
    */
   outcome: 'linked' | 'current' | 'kept' | 'failed';
 };
@@ -45,6 +46,9 @@ function bundleLink(station: string, place: string, link: string): boolean {
   return parts?.length === expected.length + 1 && expected.every((part, index) => parts[index + 1] === part);
 }
 
+/** A link to a place that does not exist (an older installation's removed release) serves no session. */
+const dangling = (target: string) => stat(target).then(() => false, error => (error as NodeJS.ErrnoException).code === 'ENOENT');
+
 async function linkOne(skill: string, target: string, ours: (link: string) => boolean): Promise<SkillLink['outcome']> {
   let existing: string | undefined;
   try {
@@ -55,13 +59,13 @@ async function linkOne(skill: string, target: string, ours: (link: string) => bo
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return 'failed';
   }
   if (existing === skill) return 'current';
-  if (existing !== undefined && !ours(existing)) return 'kept';
+  if (existing !== undefined && !ours(existing) && !await dangling(target)) return 'kept';
   try {
     await mkdir(dirname(target), { recursive: true, mode: 0o700 });
     if (existing === undefined) {
       await symlink(skill, target);
     } else {
-      // Replace the old Bundle's link in one step; rename never replaces a directory someone put there meanwhile.
+      // Replace the old link in one step; rename never replaces a directory someone put there meanwhile.
       const temporary = `${target}.pf-${randomUUID()}`;
       await symlink(skill, temporary);
       try { await rename(temporary, target); }
@@ -83,7 +87,7 @@ async function unlinkOurs(target: string, ours: (link: string) => boolean) {
 
 /**
  * Links each bundled skill beside `skill` (this station's copy of the polyforge skill, <release>/station/skills/polyforge)
- * at each target that is missing or still points at another Bundle release. A skill this release does not ship takes
+ * at each target that is missing, dangling or still points at another Bundle release. A skill this release does not ship takes
  * away the links this workstation made for it (into another release, possibly pruned); the operator's own entries stay.
  * A service run from source has no bundled skill and links nothing; the Bundle's links are not of its tree, so it
  * removes nothing either. Run at every station start: a Bundle switch starts the station of the new release, which
@@ -107,14 +111,10 @@ export async function linkSessionSkills({ skill, home }: { skill: string; home: 
   return results;
 }
 
-/** The settings page's note for targets the station did not link; undefined when every link is in place. */
-export function skillIssue(links: readonly SkillLink[], home: string): string | undefined {
-  const shown = (target: string) => `~/${relative(home, target)}`;
-  const kept = links.filter(link => link.outcome === 'kept').map(link => shown(link.target));
-  const failed = links.filter(link => link.outcome === 'failed').map(link => shown(link.target));
-  const notes = [
-    kept.length ? `会话用的是你自己的 ${kept.join('、')}；移走后重启主机即用内置版。` : '',
-    failed.length ? `无法建立 ${failed.join('、')}，会话暂无其中的 skill。` : '',
-  ].filter(Boolean);
-  return notes.length ? notes.join(' ') : undefined;
+export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed' };
+
+/** 健康检查's row (health-view.ts): the skills, and their directories under `~`, that are not this release's. */
+export function skillProblems(links: readonly SkillLink[], home: string): SkillProblem[] {
+  return links.flatMap(({ target, outcome }) => outcome === 'kept' || outcome === 'failed'
+    ? [{ skill: basename(target), place: `~/${relative(home, dirname(target))}`, outcome }] : []);
 }

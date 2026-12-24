@@ -1544,14 +1544,13 @@ test('shows disconnected, denied and unavailable settings with a usable read ret
   await expect(dialog.getByText('尚未接入。', { exact: true })).toHaveCount(0);
   await expect(add).toBeDisabled();
   await expect(dialog.getByText(/无法连接 Polyforge 服务/)).toBeVisible();
-  // The station did not replace the operator's own skill entry: a link for Harness sessions, so Harness says so, not 连接
-  // (inventory b10).
+  // An operator's own skill entry is 健康检查's to say (settings-health.spec.ts): neither 连接 nor Harness shows an older
+  // host's note.
   await expect(dialog.getByRole('button', { name: /^另有/ })).toHaveCount(0);
   await expect(dialog.getByRole('note').filter({ hasText: 'skills' })).toHaveCount(0);
   await goToSettings(page, 'Harness');
-  const skillNote = harnessPanel(page).locator('p[role="note"]').filter({ hasText: 'skills' });
   await expect(harnessPanel(page).locator('.pf-settings-page-head').getByRole('note')).toHaveCount(0);
-  await expect(skillNote).toHaveText('会话用的是你自己的 ~/.claude/skills/polyforge；移走后重启主机即用内置版。');
+  await expect(harnessPanel(page).getByRole('note').filter({ hasText: 'skills' })).toHaveCount(0);
   await goToSettings(page, '连接');
   rmSync(info.outputPath('station', 'no-daemon'));
   await page.unroute(`${origin}/api/settings`);
