@@ -15,7 +15,7 @@ export function prepare(world, fixture) {
   mkdirSync(plans, { recursive: true });
   if (world.lane !== 'develop') {
     cpSync(join(import.meta.dirname, '../lanes', world.lane),
-      join(fixture.env.HOME, '.polyforge/workflows', world.lane), { recursive: true });
+      join(fixture.env.HOME, 'custom-workflows', world.lane), { recursive: true });
   }
   const tickets = Array.from({ length: world.tickets ?? 1 }, (_, i) => `W${i + 1}`);
   for (const wi of tickets) writeFileSync(join(plans, `${wi}.json`), JSON.stringify(world.plan));
@@ -49,8 +49,8 @@ export async function assemble(setup, services, tickets, events) {
   const { scenario } = await import('../../../apps/station/src/faces/scenario.ts');
   const { toolOps } = await import('../../../packages/contract/src/ops/tools.ts');
   const { root, workspace, forge, dispatch } = setup;
-  const { scenarioTools, options, workflow, factory, version } = services;
-  const { lanes, handbook } = workflow({ workspace, factory, version });
+  const { scenarioTools, options, workflow, factory } = services;
+  const { lanes, handbook } = workflow({ factory, custom: join(workspace, 'custom-workflows') });
   const tools = scenarioTools({
     ...options, root, forge, snapshot: lanes.snapshot,
     dispatch(wi, step, round, hub) {

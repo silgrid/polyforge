@@ -93,9 +93,9 @@ func pf353ReadLoad() (pf353Sample, error) {
 	return s, nil
 }
 
-func pf353WriteLane(t *testing.T, workspace string) {
+func pf353WriteLane(t *testing.T, d *v1Daemon) {
 	t.Helper()
-	dir := filepath.Join(workspace, ".polyforge", "workflows", pf353Lane)
+	dir := filepath.Join(customWorkflows(d), pf353Lane)
 	files := map[string]string{
 		"LANE.md":        "---\nformat: 1\nlane: " + pf353Lane + "\nsummary: Capacity drill\nsteps:\n  - {id: work, run: session, brief: steps/work.md}\n  - {id: heavy, run: session, brief: steps/heavy.md}\n---\nRun work, then heavy.\n",
 		"steps/work.md":  "Work on the ticket and hand off done.\n",
@@ -204,7 +204,7 @@ func TestCapacityDrill(t *testing.T) {
 
 	inst, _ := newV1InstallTaskRepo(t)
 	d := newV1Daemon(t, inst)
-	pf353WriteLane(t, d.workspace)
+	pf353WriteLane(t, d)
 	if extra != "" {
 		path := fixtureRawConfig(t, "", "[host]\n"+extra+"\n")
 		host, _ := fixtureSection(t, path, "host")
