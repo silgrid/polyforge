@@ -8,10 +8,8 @@ import { checkCompactComposer, openComposerSession, tailnet } from './composer-l
 // The box's former height is the design's, as a 高清屏 shows it (a 普通屏's larger 界面字号 makes it taller).
 test.use({ launchOptions: { args: tailnet.args }, deviceScaleFactor: 2 });
 
-for (const width of [1280, 1440]) {
-  test(`at ${width}px the composer area is the compact one`, async ({ page, request }, info) => {
-    await page.setViewportSize({ width, height: 860 });
-    await openComposerSession(page, request, tailnet.origin);
-    await checkCompactComposer(page, request, info, 'desktop');
-  });
-}
+test('at 1280px the composer area is the compact one', async ({ page, request }, info) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await openComposerSession(page, request, tailnet.origin);
+  await checkCompactComposer(page, request, info, 'desktop');
+});

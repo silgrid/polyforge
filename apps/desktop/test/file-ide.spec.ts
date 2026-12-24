@@ -147,21 +147,19 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(() => { rmSync(root, { recursive: true, force: true }); });
 
-for (const [viewport, panel] of [[1280, 560], [1440, 560], [2560, 922]] as const) {
-  test(`the files panel opens in two columns at ${viewport} without a drag (owner 12-04)`, async ({ page }) => {
-    await page.setViewportSize({ width: viewport, height: 900 });
-    await signIn(page);
-    // The default right panel: 36% of the viewport, at least 560px, within its maximum.
-    expect(await width(page, '.shell-panel-slot')).toBe(panel);
-    expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
-    await expect(tree(page)).toBeVisible();
-    await expect(tab(page, 'work')).toHaveCount(0);
-    await row(page, 'README.md').click();
-    await expect(tree(page)).toBeVisible();
-    await expect(fileView(page)).toContainText('说明');
-    await shoot(page, `after-${viewport}-default`);
-  });
-}
+test('the files panel opens in two columns at 1280 without a drag (owner 12-04)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page);
+  // The default right panel: 36% of the viewport, at least 560px, within its maximum (file-ide-layout.test.ts has the other widths).
+  expect(await width(page, '.shell-panel-slot')).toBe(560);
+  expect(await width(page, '.shell-center')).toBeGreaterThanOrEqual(340);
+  await expect(tree(page)).toBeVisible();
+  await expect(tab(page, 'work')).toHaveCount(0);
+  await row(page, 'README.md').click();
+  await expect(tree(page)).toBeVisible();
+  await expect(fileView(page)).toContainText('说明');
+  await shoot(page, `after-1280-default`);
+});
 
 test('at 1024 the default panel is one column, as a dragged narrow width is', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 800 });

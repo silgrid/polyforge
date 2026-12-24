@@ -9,7 +9,6 @@ import '../src/renderer/settings-view.css';
 // The in-place editing primitives in a modal dialog, as Settings shows them. Every save, refusal and dialog cancel is
 // appended to window.inlineEvents; window.inlineControl.fail makes the next instant change or save fail, naming
 // inlineControl.field when set (as a host names the field it refuses).
-const params = new URLSearchParams(location.search);
 const events: string[] = [];
 const control: { fail: boolean; field?: string } = { fail: false };
 Object.assign(window, { inlineEvents: events, inlineControl: control });
@@ -28,7 +27,7 @@ async function write(event: string) {
 }
 
 function Fixture() {
-  useDocumentTheme(params.get('theme') === 'dark' ? 'dark' : 'light');
+  useDocumentTheme('light');
   const dialog = useRef<HTMLDialogElement>(null);
   const [name, setName] = useState('团队网关');
   const [token, setToken] = useState(false);

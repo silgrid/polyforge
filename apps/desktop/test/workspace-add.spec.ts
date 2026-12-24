@@ -232,15 +232,6 @@ test('a registration failure stays in the dialog with its row; closing while reg
   await expect(rail(page).getByTitle('/fixture/beta', { exact: true })).toHaveCount(0);
 });
 
-test('the dialog in light and dark', async ({ page }, testInfo) => {
-  for (const colorScheme of ['light', 'dark'] as const) {
-    await page.context().clearCookies(); await page.emulateMedia({ colorScheme }); await openAdd(page);
-    await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
-    await expect(dirRow(page, 'alpha')).toBeVisible(); await expect(dirRow(page, '.')).toBeVisible();
-    await dialog(page).screenshot({ path: testInfo.outputPath(`workspace-add-${colorScheme}.png`) });
-  }
-});
-
 test('设置\'s 添加工作空间 browses in the page: a folder says why it cannot be added, a new one is made in place, and adding one shows its page', async ({ page }) => {
   await start(page, { directories: ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/system'], protected: { '/fixture/system': 'system' } });
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();

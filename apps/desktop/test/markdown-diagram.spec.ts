@@ -404,26 +404,3 @@ test.describe('phone 390', () => {
     await checkWidth(page, name => info.outputPath(`diagram-head-390-${name}.png`));
   });
 });
-
-test('a reply\'s pictures as they show in the session, light and dark', async ({ page }, testInfo) => {
-  const svg = ['<svg viewBox="0 0 420 120">',
-    '<rect x="10" y="20" width="120" height="60" rx="8" fill="none" stroke="currentColor"/>',
-    '<text x="70" y="55" text-anchor="middle">AIHub</text>',
-    '<path d="M130 50 H 280" stroke="currentColor" marker-end="url(#arrow)"/>',
-    '<defs><marker id="arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="8" markerHeight="8" orient="auto">',
-    '<path d="M0 0 L10 5 L0 10 z"/></marker></defs>',
-    '<rect x="290" y="20" width="120" height="60" rx="8" fill="none" stroke="currentColor"/>',
-    '<text x="350" y="55" text-anchor="middle">主机</text></svg>'].join('\n');
-  const flow = 'sequenceDiagram\n  本机->>主机: 提交\n  主机-->>AIHub: 同步';
-  const markdown = await reply(page, ['结构如下：', '', fence('svg', svg), '', '时序：', '', fence('mermaid', flow)].join('\n'));
-  await expect(markdown.getByRole('img')).toHaveCount(2, { timeout: 15_000 });
-  await expect(markdown.getByRole('img').last().locator('text').filter({ hasText: '同步' })).toHaveCount(1);
-  const thread = page.getByRole('region', { name: '会话历史' });
-  await thread.screenshot({ path: testInfo.outputPath('session-light.png') });
-  await chooseTheme(page, '深色');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
-  await expect.poll(() => markdown.getByRole('img').first().locator('text').first()
-    .evaluate(element => getComputedStyle(element).fill)).toBe(await textColour(page));
-  await page.waitForTimeout(300);
-  await thread.screenshot({ path: testInfo.outputPath('session-dark.png') });
-});

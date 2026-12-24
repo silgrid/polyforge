@@ -2,9 +2,8 @@
 // The files panel edits a text file in place (「像 VS Code 那样」「能编辑」): highlighted, numbered, Tab
 // indents, the browser's undo; Ctrl/⌘+S or 「保存」 saves against the version read, a file changed elsewhere offers
 // 重新载入 or 仍然覆盖; an unsaved edit is marked on its tab, survives the tab or the session going away, asks before
-// its tab closes, and leaving the page asks; other files say why they stay read-only. Desktop widths 1280 and 1440, each
-// with the panel at its default width (one column: the tree a tab) and dragged to its widest (the tree beside the file,
-// FILEIDE); a phone only reads a file (mobile-files.spec.ts).
+// its tab closes, and leaving the page asks; other files say why they stay read-only. At 1280 wide, with the panel
+// narrow (one column: the tree a tab) and dragged to its widest (the tree beside the file, FILEIDE); a phone only reads a file (mobile-files.spec.ts).
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { editableHost, gutterEdges, version } from './file-edit-fixture.ts';
@@ -53,14 +52,14 @@ function hostFiles(): Record<string, HostFile> {
   };
 }
 
-for (const width of [1280, 1440]) for (const split of [false, true]) test.describe(`${width}px ${split ? 'two columns' : 'one column'}`, () => {
+for (const split of [false, true]) test.describe(`1280px ${split ? 'two columns' : 'one column'}`, () => {
   let files: Record<string, HostFile>;
   let saves: Awaited<ReturnType<typeof editableHost>>;
-  test.use({ viewport: { width, height: 900 } });
+  test.use({ viewport: { width: 1280, height: 900 } });
   test.describe.configure({ timeout: 30_000 });
   test.beforeEach(async ({ page, request }) => {
     // The one-column cases keep the panel at the pre-FILEIDE default width (389 px), below the two-column threshold;
-    // the right panel now opens wide enough for two columns at 1280/1440 by default (file-ide.spec.ts).
+    // the right panel now opens wide enough for two columns at 1280 by default (file-ide.spec.ts).
     expect((await request.post('/__fixture/reset', { data: split ? {} : { clientState: { rightSidebarWidth: 389 } } })).ok()).toBe(true);
     files = hostFiles();
     saves = await editableHost(page, files);
@@ -103,7 +102,7 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
     // The highlighted layer follows each keystroke.
     expect(await layer(page).textContent()).toBe(`${after}\n`);
     await expect(view(page).locator('.file-code-gutter')).toHaveText('1\n2\n3\n4');
-    await page.screenshot({ path: info.outputPath(`fileedit-${width}-${split ? 'split' : 'single'}-unsaved.png`), animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath(`fileedit-1280-${split ? 'split' : 'single'}-unsaved.png`), animations: 'disabled' });
     await page.keyboard.press('Control+s');
     await expect(unsaved(page)).toHaveCount(0);
     await expect(view(page).getByText('已保存', { exact: true })).toBeVisible();
@@ -115,38 +114,7 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
     await explorer(page).getByRole('button', { name: '关闭 app.ts', exact: true }).click();
     await open(page, 'app.ts');
     await expect(editor(page, 'app.ts')).toHaveValue(after);
-    await page.screenshot({ path: info.outputPath(`fileedit-${width}-${split ? 'split' : 'single'}-saved.png`), animations: 'disabled' });
-  });
-
-  test('Tab and Shift+Tab indent, Enter keeps the indentation, undo is the browser\'s, Esc then Tab leaves', async ({ page }) => {
-    await open(page, 'app.ts');
-    const input = editor(page, 'app.ts');
-    await input.focus();
-    // On 「  return 42;」: the file indents by two spaces.
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('Home');
-    await page.keyboard.press('Tab');
-    await expect(input).toHaveValue('export function answer() {\n    return 42;\n}\n');
-    await page.keyboard.press('Shift+Tab');
-    await page.keyboard.press('Shift+Tab');
-    await expect(input).toHaveValue('export function answer() {\nreturn 42;\n}\n');
-    await page.keyboard.press('Control+z');
-    await expect(input).toHaveValue('export function answer() {\n  return 42;\n}\n');
-    await page.keyboard.press('Control+z');
-    await expect(input).toHaveValue('export function answer() {\n    return 42;\n}\n');
-    await page.keyboard.press('Control+Shift+z');
-    await expect(input).toHaveValue('export function answer() {\n  return 42;\n}\n');
-    await page.keyboard.press('End');
-    await page.keyboard.press('Enter');
-    await page.keyboard.type('x;');
-    await expect(input).toHaveValue('export function answer() {\n  return 42;\n  x;\n}\n');
-    // Esc keeps the panel open and the focus; Tab then leaves the editor.
-    await page.keyboard.press('Escape');
-    await expect(explorer(page)).toBeVisible();
-    await expect(input).toBeFocused();
-    await page.keyboard.press('Tab');
-    await expect(input).not.toBeFocused();
-    await expect(input).toHaveValue('export function answer() {\n  return 42;\n  x;\n}\n');
+    await page.screenshot({ path: info.outputPath(`fileedit-1280-${split ? 'split' : 'single'}-saved.png`), animations: 'disabled' });
   });
 
   test('the file view scrolls to keep the caret in sight, down and sideways, never under the line numbers', async ({ page }) => {
@@ -184,6 +152,68 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
     await expect.poll(async () => { const { text, gutter } = await gutterEdges(view(page), 201); return text >= gutter; }).toBe(true);
   });
 
+  test('an unsaved edit stays while its tab is away; leaving the page asks first, and not once saved', async ({ page }) => {
+    await open(page, 'a.txt');
+    await editor(page, 'a.txt').focus();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type('未保存的一行');
+    await open(page, 'b.txt');
+    await expect(editor(page, 'b.txt')).toHaveValue('beta\n');
+    await tab(page, 'a.txt').click();
+    await expect(editor(page, 'a.txt')).toHaveValue('alpha\n未保存的一行');
+    await expect(unsaved(page)).toBeVisible();
+    expect(saves).toEqual([]);
+
+    const asked: string[] = [];
+    page.on('dialog', dialog => {
+      asked.push(dialog.type());
+      void dialog.dismiss();
+    });
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => asked).toEqual(['beforeunload']);
+    expect(page.isClosed()).toBe(false);
+    await editor(page, 'a.txt').focus();
+    await page.keyboard.press('Control+s');
+    await expect(unsaved(page)).toHaveCount(0);
+    await page.close({ runBeforeUnload: true });
+    await expect.poll(() => page.isClosed()).toBe(true);
+    expect(asked).toEqual(['beforeunload']);
+  });
+
+  // Saving, conflicts and indentation do not depend on the layout: one column only.
+  if (split) return;
+
+  test('Tab and Shift+Tab indent, Enter keeps the indentation, undo is the browser\'s, Esc then Tab leaves', async ({ page }) => {
+    await open(page, 'app.ts');
+    const input = editor(page, 'app.ts');
+    await input.focus();
+    // On 「  return 42;」: the file indents by two spaces.
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Tab');
+    await expect(input).toHaveValue('export function answer() {\n    return 42;\n}\n');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Shift+Tab');
+    await expect(input).toHaveValue('export function answer() {\nreturn 42;\n}\n');
+    await page.keyboard.press('Control+z');
+    await expect(input).toHaveValue('export function answer() {\n  return 42;\n}\n');
+    await page.keyboard.press('Control+z');
+    await expect(input).toHaveValue('export function answer() {\n    return 42;\n}\n');
+    await page.keyboard.press('Control+Shift+z');
+    await expect(input).toHaveValue('export function answer() {\n  return 42;\n}\n');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('x;');
+    await expect(input).toHaveValue('export function answer() {\n  return 42;\n  x;\n}\n');
+    // Esc keeps the panel open and the focus; Tab then leaves the editor.
+    await page.keyboard.press('Escape');
+    await expect(explorer(page)).toBeVisible();
+    await expect(input).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(input).not.toBeFocused();
+    await expect(input).toHaveValue('export function answer() {\n  return 42;\n  x;\n}\n');
+  });
+
   test('a CRLF file is edited with LF and saved with CRLF again; 「保存」 saves too', async ({ page }) => {
     await open(page, 'win.txt');
     const input = editor(page, 'win.txt');
@@ -211,7 +241,7 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
     await expect(unsaved(page)).toBeVisible();
     expect(saves.at(-1)?.status).toBe(412);
     expect(files['notes.md'].text).toBe('# 发布清单\n\n- 别处的改动\n');
-    await page.screenshot({ path: info.outputPath(`fileedit-${width}-${split ? 'split' : 'single'}-conflict.png`), animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath(`fileedit-1280-${split ? 'split' : 'single'}-conflict.png`), animations: 'disabled' });
     await conflict.getByRole('button', { name: '仍然覆盖', exact: true }).click();
     await expect(conflict).toHaveCount(0);
     await expect(unsaved(page)).toHaveCount(0);
@@ -233,34 +263,6 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
     await expect(editor(page, 'notes.md')).toHaveValue('# 另一个人的版本\n');
     await expect(unsaved(page)).toHaveCount(0);
     expect(files['notes.md'].text).toBe('# 另一个人的版本\n');
-  });
-
-  test('an unsaved edit stays while its tab is away; leaving the page asks first, and not once saved', async ({ page }) => {
-    await open(page, 'a.txt');
-    await editor(page, 'a.txt').focus();
-    await page.keyboard.press('Control+End');
-    await page.keyboard.type('未保存的一行');
-    await open(page, 'b.txt');
-    await expect(editor(page, 'b.txt')).toHaveValue('beta\n');
-    await tab(page, 'a.txt').click();
-    await expect(editor(page, 'a.txt')).toHaveValue('alpha\n未保存的一行');
-    await expect(unsaved(page)).toBeVisible();
-    expect(saves).toEqual([]);
-
-    const asked: string[] = [];
-    page.on('dialog', dialog => {
-      asked.push(dialog.type());
-      void dialog.dismiss();
-    });
-    await page.close({ runBeforeUnload: true });
-    await expect.poll(() => asked).toEqual(['beforeunload']);
-    expect(page.isClosed()).toBe(false);
-    await editor(page, 'a.txt').focus();
-    await page.keyboard.press('Control+s');
-    await expect(unsaved(page)).toHaveCount(0);
-    await page.close({ runBeforeUnload: true });
-    await expect.poll(() => page.isClosed()).toBe(true);
-    expect(asked).toEqual(['beforeunload']);
   });
 
   test('a file the editor cannot write whole says why and stays read-only', async ({ page }) => {
@@ -290,7 +292,7 @@ for (const width of [1280, 1440]) for (const split of [false, true]) test.descri
     const ask = page.getByRole('dialog', { name: '关闭 a.txt？' });
     await close.click();
     await expect(ask).toContainText('a.txt 有未保存的改动');
-    await page.screenshot({ path: info.outputPath(`fileedit-${width}-${split ? 'split' : 'single'}-close-ask.png`), animations: 'disabled' });
+    await page.screenshot({ path: info.outputPath(`fileedit-1280-${split ? 'split' : 'single'}-close-ask.png`), animations: 'disabled' });
     await ask.getByRole('button', { name: '取消', exact: true }).click();
     await expect(ask).toHaveCount(0);
     await expect(editor(page, 'a.txt')).toHaveValue('alpha\nx');

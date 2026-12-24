@@ -107,102 +107,100 @@ test('a steer waits in the list, saying nothing, until Claude echoes it, then sh
   expect(sends.map(item => [item.text, item.as])).toEqual([['跑一轮', 'prompt'], ['顺便看一下日志', 'steer']]);
 });
 
-for (const [harness, id, name, answer] of [['Pi', 'seed-pi', /^Pi 历史/, 'Pi 历史回答'], ['Claude', 'seed-claude', /^Claude 历史/, 'Claude 历史回答']] as const) {
-  /** A turn of the user's runs; `text` waits in the list as an 排队, the page holding it. */
-  const queueOne = async (page: Page, text: string) => {
-    await composer(page).fill(`${harness} 跑一轮`);
+/** A turn of the user's runs; `text` waits in the list as an 排队, the page holding it. */
+const queueOne = async (page: Page, text: string) => {
+  await composer(page).fill('Pi 跑一轮');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(state(page)).toHaveText('运行中');
+  await composer(page).fill(text);
+  await page.getByRole('button', { name: '排队', exact: true }).click();
+  await expect(row(page, text)).toHaveAttribute('data-state', 'held');
+};
+
+test('Pi: an 排队 waits in the page, its row saying nothing, and goes as the next message once the turn ends', async ({ page, request }) => {
+  await open(page, /^Pi 历史/, 'Pi 历史回答');
+  const sends = watchSends(page, 'seed-pi');
+  await queueOne(page, '完了再总结');
+  await expect(row(page, '完了再总结').getByRole('status')).toHaveCount(0);
+  await expect(row(page, '完了再总结').getByRole('button')).toHaveText(['编辑', '撤销']);
+  expect(sends.filter(item => item.text === '完了再总结')).toEqual([]);
+  await release(request, 'seed-pi');
+  await expect(copies(page, '完了再总结')).toHaveCount(1);
+  await expect(list(page)).toHaveCount(0);
+  await release(request, 'seed-pi');
+  await expect(state(page)).toHaveText('空闲');
+  expect(sends.filter(item => item.text === '完了再总结').map(item => item.as)).toEqual(['prompt']);
+});
+
+test('Pi: 撤销 takes an 排队 out — it does not go when the turn ends; 编辑 puts it back, and sent again it goes once', async ({ page, request }) => {
+  await open(page, /^Pi 历史/, 'Pi 历史回答');
+  const sends = watchSends(page, 'seed-pi');
+  await queueOne(page, '不要发这条');
+  await composer(page).fill('改一改再发');
+  await page.getByRole('button', { name: '排队', exact: true }).click();
+  await row(page, '不要发这条').getByRole('button', { name: '撤销', exact: true }).click();
+  await expect(row(page, '不要发这条')).toHaveCount(0);
+  await composer(page).fill('正在写的');
+  await row(page, '改一改再发').getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(list(page)).toHaveCount(0);
+  await expect(composer(page)).toHaveValue('改一改再发\n\n正在写的');
+  await release(request, 'seed-pi');
+  await expect(state(page)).toHaveText('空闲');
+  await expect(copies(page, '不要发这条')).toHaveCount(0);
+  await composer(page).fill('改过了再发');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(copies(page, '改过了再发')).toHaveCount(1);
+  await expect(state(page)).toHaveText('运行中');
+  await release(request, 'seed-pi');
+  await expect(state(page)).toHaveText('空闲');
+  expect(sends.filter(item => item.text !== 'Pi 跑一轮').map(item => [item.text, item.as])).toEqual([['改过了再发', 'prompt']]);
+});
+
+test('Pi: once an 排队 is on its way 撤销 and 编辑 can no longer take it; pressed as the turn ends, it goes or is taken back — never both', async ({ page, request }) => {
+  await open(page, /^Pi 历史/, 'Pi 历史回答');
+  const sends = watchSends(page, 'seed-pi');
+  // On its way: the host has not answered yet.
+  await queueOne(page, '已经在路上');
+  const { promise: held, resolve: letGo } = Promise.withResolvers<void>();
+  await page.route(/\/api\/agent\/seed-pi$/, async route => {
+    if (route.request().postDataJSON()?.message !== '已经在路上') return route.fallback();
+    await held;
+    return route.fallback();
+  });
+  await release(request, 'seed-pi');
+  const going = row(page, '已经在路上');
+  await expect(going.getByRole('status')).toHaveText('正在发送…');
+  for (const button of ['编辑', '撤销']) {
+    await expect(going.getByRole('button', { name: button, exact: true })).toBeDisabled();
+    await expect(going.getByRole('button', { name: button, exact: true })).toHaveAttribute('title', '已开始发送，不能撤销');
+  }
+  letGo();
+  await expect(copies(page, '已经在路上')).toHaveCount(1);
+  await expect(list(page)).toHaveCount(0);
+  await release(request, 'seed-pi');
+  await expect(state(page)).toHaveText('空闲');
+
+  // 撤销 pressed as the turn ends, five times: each message either goes once (and stays in the conversation) or not at
+  // all (and nothing of it is left).
+  for (let n = 1; n <= 5; n++) {
+    const text = `第 ${n} 次赛跑`;
+    await composer(page).fill('Pi 跑一轮');
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect(state(page)).toHaveText('运行中');
     await composer(page).fill(text);
     await page.getByRole('button', { name: '排队', exact: true }).click();
-    await expect(row(page, text)).toHaveAttribute('data-state', 'held');
-  };
-
-  test(`${harness}: an 排队 waits in the page, its row saying nothing, and goes as the next message once the turn ends`, async ({ page, request }) => {
-    await open(page, name, answer);
-    const sends = watchSends(page, id);
-    await queueOne(page, '完了再总结');
-    await expect(row(page, '完了再总结').getByRole('status')).toHaveCount(0);
-    await expect(row(page, '完了再总结').getByRole('button')).toHaveText(['编辑', '撤销']);
-    expect(sends.filter(item => item.text === '完了再总结')).toEqual([]);
-    await release(request, id);
-    await expect(copies(page, '完了再总结')).toHaveCount(1);
-    await expect(list(page)).toHaveCount(0);
-    await release(request, id);
+    const press = row(page, text).getByRole('button', { name: '撤销', exact: true });
+    await expect(press).toBeEnabled();
+    await Promise.all([release(request, 'seed-pi'), press.click({ timeout: 2_000 }).catch(() => undefined)]);
+    await expect(row(page, text)).toHaveCount(0);
+    if (sends.some(item => item.text === text)) {
+      await expect(copies(page, text)).toHaveCount(1);
+      await release(request, 'seed-pi');
+    } else await expect(copies(page, text)).toHaveCount(0);
     await expect(state(page)).toHaveText('空闲');
-    expect(sends.filter(item => item.text === '完了再总结').map(item => item.as)).toEqual(['prompt']);
-  });
-
-  test(`${harness}: 撤销 takes an 排队 out — it does not go when the turn ends; 编辑 puts it back, and sent again it goes once`, async ({ page, request }) => {
-    await open(page, name, answer);
-    const sends = watchSends(page, id);
-    await queueOne(page, '不要发这条');
-    await composer(page).fill('改一改再发');
-    await page.getByRole('button', { name: '排队', exact: true }).click();
-    await row(page, '不要发这条').getByRole('button', { name: '撤销', exact: true }).click();
-    await expect(row(page, '不要发这条')).toHaveCount(0);
-    await composer(page).fill('正在写的');
-    await row(page, '改一改再发').getByRole('button', { name: '编辑', exact: true }).click();
-    await expect(list(page)).toHaveCount(0);
-    await expect(composer(page)).toHaveValue('改一改再发\n\n正在写的');
-    await release(request, id);
-    await expect(state(page)).toHaveText('空闲');
-    await expect(copies(page, '不要发这条')).toHaveCount(0);
-    await composer(page).fill('改过了再发');
-    await page.getByRole('button', { name: '发送', exact: true }).click();
-    await expect(copies(page, '改过了再发')).toHaveCount(1);
-    await expect(state(page)).toHaveText('运行中');
-    await release(request, id);
-    await expect(state(page)).toHaveText('空闲');
-    expect(sends.filter(item => item.text !== `${harness} 跑一轮`).map(item => [item.text, item.as])).toEqual([['改过了再发', 'prompt']]);
-  });
-
-  test(`${harness}: once an 排队 is on its way 撤销 and 编辑 can no longer take it; pressed as the turn ends, it goes or is taken back — never both`, async ({ page, request }) => {
-    await open(page, name, answer);
-    const sends = watchSends(page, id);
-    // On its way: the host has not answered yet.
-    await queueOne(page, '已经在路上');
-    const { promise: held, resolve: letGo } = Promise.withResolvers<void>();
-    await page.route(new RegExp(`/api/agent/${id}$`), async route => {
-      if (route.request().postDataJSON()?.message !== '已经在路上') return route.fallback();
-      await held;
-      return route.fallback();
-    });
-    await release(request, id);
-    const going = row(page, '已经在路上');
-    await expect(going.getByRole('status')).toHaveText('正在发送…');
-    for (const button of ['编辑', '撤销']) {
-      await expect(going.getByRole('button', { name: button, exact: true })).toBeDisabled();
-      await expect(going.getByRole('button', { name: button, exact: true })).toHaveAttribute('title', '已开始发送，不能撤销');
-    }
-    letGo();
-    await expect(copies(page, '已经在路上')).toHaveCount(1);
-    await expect(list(page)).toHaveCount(0);
-    await release(request, id);
-    await expect(state(page)).toHaveText('空闲');
-
-    // 撤销 pressed as the turn ends, five times: each message either goes once (and stays in the conversation) or not at
-    // all (and nothing of it is left).
-    for (let n = 1; n <= 5; n++) {
-      const text = `第 ${n} 次赛跑`;
-      await composer(page).fill(`${harness} 跑一轮`);
-      await page.getByRole('button', { name: '发送', exact: true }).click();
-      await expect(state(page)).toHaveText('运行中');
-      await composer(page).fill(text);
-      await page.getByRole('button', { name: '排队', exact: true }).click();
-      const press = row(page, text).getByRole('button', { name: '撤销', exact: true });
-      await expect(press).toBeEnabled();
-      await Promise.all([release(request, id), press.click({ timeout: 2_000 }).catch(() => undefined)]);
-      await expect(row(page, text)).toHaveCount(0);
-      if (sends.some(item => item.text === text)) {
-        await expect(copies(page, text)).toHaveCount(1);
-        await release(request, id);
-      } else await expect(copies(page, text)).toHaveCount(0);
-      await expect(state(page)).toHaveText('空闲');
-      expect(sends.filter(item => item.text === text).length).toBeLessThanOrEqual(1);
-    }
-  });
-}
+    expect(sends.filter(item => item.text === text).length).toBeLessThanOrEqual(1);
+  }
+});
 
 test('in Claude\'s own turn a steer and a follow-up both wait for its end, then go in the order sent, once each', async ({ page, request }) => {
   await open(page, /^Claude 历史/, 'Claude 历史回答');

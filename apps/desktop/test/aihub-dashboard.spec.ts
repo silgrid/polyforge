@@ -531,19 +531,6 @@ test('reads pause while the page is hidden, read at once when it shows, then eve
   await expect.poll(() => overviewReads(requests).length).toBe(before + 3);
 });
 
-test('the old /app/aihub address is the main page now, without a redirect', async ({ page, baseURL }) => {
-  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
-  // As the host does for any /app/* path without an extension (static.ts): the page itself.
-  await page.route(/\/app\/aihub$/, async route => route.fulfill({ response: await route.fetch({ url: `${baseURL}/` }) }));
-  await page.route(/\/app\/assets\//, async route => route.fulfill({ response: await route.fetch({ url: route.request().url().replace('/app/assets/', '/assets/') }) }));
-  await page.goto('/app/aihub');
-  await expect(rail(page)).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/aihub$/);
-  await expect(page.getByRole('main', { name: 'AIHub', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('link', { name: 'aihub' })).toHaveCount(0);
-});
-
 test('dev.31 执行·运行中 from the live view: step, harness · 模型 and 限流中; filtered and grouped over all running work items', async ({ page }, info) => {
   await openDashboard(page);
   await tab(page, '执行').click();

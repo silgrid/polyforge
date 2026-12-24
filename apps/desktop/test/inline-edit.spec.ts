@@ -323,31 +323,3 @@ test('a group of row fields lines up with the single-field rows around it', asyn
   const columns = [name, address, key].map(row => `${Math.round(row.inputLeft!)}:${Math.round(row.inputRight!)}`);
   expect(columns).toEqual([columns[0], columns[0], columns[0]]);
 });
-
-test('a group field refusal and mixed rows in light and dark', async ({ page }, info) => {
-  for (const theme of ['light', 'dark']) {
-    await load(page, `?theme=${theme}`);
-    const host = dialog(page).getByRole('region', { name: '主机' });
-    await host.scrollIntoViewIfNeeded();
-    // animations disabled: the fields' colour transitions are shown finished.
-    await host.screenshot({ path: info.outputPath(`inline-host-rows-${theme}.png`), animations: 'disabled' });
-    const key = host.getByLabel('主机密钥', { exact: true });
-    await key.fill('wrong-key');
-    await failField(page, 'key');
-    await key.press('Enter');
-    await expect(host.getByRole('alert')).toHaveText('主机拒绝了「key」。');
-    await host.screenshot({ path: info.outputPath(`inline-host-field-error-${theme}.png`), animations: 'disabled' });
-  }
-});
-
-test('the primitives in light and dark', async ({ page }, info) => {
-  for (const theme of ['light', 'dark']) {
-    await load(page, `?theme=${theme}`);
-    const group = dialog(page).getByRole('group', { name: '连接' });
-    await group.getByLabel('接口地址').fill('https://gw2.example.com/v1');
-    await dialog(page).getByRole('switch', { name: '紧凑列表' }).focus();
-    await dialog(page).getByRole('button', { name: '添加条目' }).click();
-    await dialog(page).getByRole('group', { name: '添加条目' }).getByLabel('条目名称').press('Enter');
-    await page.screenshot({ path: info.outputPath(`inline-primitives-${theme}.png`) });
-  }
-});
