@@ -68,7 +68,7 @@ export function planDeclarations(body: string, diagnostics: string[]) {
         if (!keep) reject(key);
         break;
       }
-      case 'check': case 'release_check': case 'check_capability': case 'check_timeout': case 'check_requires_cmd': case 'check_requires_env': case 'report': case 'heavy': {
+      case 'check': case 'release_check': case 'check_capability': case 'check_timeout': case 'check_requires_cmd': case 'check_requires_env': case 'report': case 'heavy': case 'host': {
         const name = value.split('|')[0];
         if (/^audit(?:-|$)/.test(name)) {
           diagnostics.push(key === 'check' || key === 'release_check'

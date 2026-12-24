@@ -7,8 +7,9 @@ package test
 //
 //   - .github/workflows/pf-ci.yml: one job, gate-verify, which runs the
 //     signed-result check and no test, only on pushes to main;
-//   - .polyforge/verify-scope.conf: the full tier's commands
-//     and its fragments-composed check are what the gate runs.
+//   - .polyforge/verify-scope.conf: the full tier is the gate wrapper, and
+//     the gate runs the Go units, the acceptance harness and the
+//     fragments-composed check.
 //
 // Run (targeted): GOWORK=off go test ./internal/contracttest/ -run '^TestGate' -count=1
 
@@ -139,22 +140,25 @@ func TestGateRunsTheConfsCommands(t *testing.T) {
 	if err != nil {
 		t.Fatalf("verify-scope.conf: %v", err)
 	}
-	all := ""
-	for _, cmd := range items {
-		all += "\n" + gateRuns(t, root, cmd)
-	}
+	var full []string
 	for _, ln := range strings.Split(string(raw), "\n") {
-		switch {
-		case strings.HasPrefix(ln, "full_command="):
-			// the gate sets GOWORK=off in the command's environment rather than in front of it
-			want := strings.TrimPrefix(strings.TrimPrefix(ln, "full_command="), "GOWORK=off sh ")
-			if !strings.Contains(all, want) {
-				t.Errorf("the gate does not run the full tier's %q", ln)
-			}
-		case strings.HasPrefix(ln, "check=fragments-composed|full|"):
-			if items["G0.fragments-composed"] != strings.TrimPrefix(ln, "check=fragments-composed|full|") {
-				t.Errorf("G0.fragments-composed is not the conf's check %q", ln)
-			}
+		if strings.HasPrefix(ln, "full_command=") {
+			full = append(full, strings.TrimPrefix(ln, "full_command="))
+		}
+	}
+	if len(full) != 1 || full[0] != "bash tools/gate/run.sh" {
+		t.Fatalf("the conf's full tier must be the local gate wrapper, got %q", full)
+	}
+	if got, want := items["G0.go-units"], "GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1"; got != want {
+		t.Errorf("G0.go-units is %q, want %q", got, want)
+	}
+	if got := gateRuns(t, root, items["G2.e2e"]); !strings.Contains(got, "test/e2e-parallel.sh") {
+		t.Errorf("the gate's G2.e2e does not run the acceptance harness: %q", items["G2.e2e"])
+	}
+	composed := items["G0.fragments-composed"]
+	for _, want := range []string{"go run ./tools/fragments composed", "./internal/contracttest ./internal/docfrag", "TestDocsQuoteTheWindowSQL", "TestUpgradeFragments", "TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion", "TestDocSetUpgrade", "TestDocsTeachTheThreeMergeRoutes"} {
+		if !strings.Contains(composed, want) {
+			t.Errorf("G0.fragments-composed must run %q: %s", want, composed)
 		}
 	}
 }

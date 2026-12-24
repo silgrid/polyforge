@@ -49,36 +49,33 @@ func gateGroupsConf(t *testing.T, root string) (full []string, groups map[string
 	return full, groups, order, parallel
 }
 
-// TestGateGroupsRepoDeclaration pins this repository's own grouping: the
-// owner's Go group over the full tail, nothing else.
+// TestGateGroupsRepoDeclaration pins this repository's own declaration: the
+// full tier is the local gate through its host wrapper, with no group lines
+// of its own.
 func TestGateGroupsRepoDeclaration(t *testing.T) {
 	root := v1Root(t)
 	full, groups, order, parallel := gateGroupsConf(t, root)
-	if len(full) != 2 {
-		t.Fatalf("the full tail must carry 2 full_command= lines (the Go unit packages and the acceptance harness), got %d: %v", len(full), full)
+	if len(full) != 1 || full[0] != "full-1" {
+		t.Fatalf("the full tier must carry one full_command= line (the local gate wrapper), got %d: %v", len(full), full)
 	}
-	want := map[string][]string{
-		"go": {"full-1", "full-2"},
-	}
-	for name, targets := range want {
-		if strings.Join(groups[name], ",") != strings.Join(targets, ",") {
-			t.Fatalf("group %q binds %v, want %v", name, groups[name], targets)
-		}
-	}
-	if len(groups) != len(want) {
-		t.Fatalf("want exactly the go group, got %v (declared in order %v)", groups, order)
-	}
-	// The dependency audit is the engine's own appended command: no group
-	// line may claim it (it runs serially after the groups).
-	for name, targets := range groups {
-		for _, target := range targets {
-			if target == "audit" || strings.HasPrefix(target, "audit-") {
-				t.Fatalf("group %q binds the engine's dependency audit %q: the audit runs serially after the groups", name, target)
-			}
-		}
+	if len(groups) != 0 {
+		t.Fatalf("the local gate runs its own groups; no group= binding may be declared, got %v (declared in order %v)", groups, order)
 	}
 	if parallel != "" {
-		t.Fatalf("full_parallel must stay undeclared so the default 2 applies, got %q", parallel)
+		t.Fatalf("full_parallel must stay undeclared, got %q", parallel)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, ".polyforge", "verify-scope.conf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conf := string(raw)
+	for _, want := range []string{"full_command=bash tools/gate/run.sh", "host=full-1", "heavy=full-1"} {
+		if !strings.Contains(conf, want) {
+			t.Fatalf("verify-scope.conf must declare %q", want)
+		}
+	}
+	if strings.Contains(conf, "full-2") {
+		t.Fatalf("verify-scope.conf must not keep the retired full-2 declaration")
 	}
 }
 
@@ -105,7 +102,7 @@ func TestGateGroupsDocsContract(t *testing.T) {
 			"Scheduling metadata does not change the evidence owed.",
 		}},
 		{"docs/contributing.md", []string{"group=", "full_parallel="}},
-		{".polyforge/verify-scope.conf", []string{"full_parallel= is left undeclared", "the default 2 applies"}},
+		{".polyforge/verify-scope.conf", []string{"full_command=bash tools/gate/run.sh", "host=full-1"}},
 	} {
 		text := flat(c.rel)
 		for _, want := range c.wants {

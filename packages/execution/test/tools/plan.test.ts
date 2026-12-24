@@ -77,6 +77,42 @@ release_check=release|src/*|echo release`);
   assert.deepEqual(release.argv, ['sh', '-c', 'echo release']);
 });
 
+test('a host= declaration keeps the named command in the checkout while others use the image', async t => {
+  const w = world(t, header);
+  save(w.remote, '.gitignore', 'node_modules/\n');
+  save(w.remote, '.polyforge/verify-scope.conf', `stack=npm
+fast_gate=echo fast
+full_command=echo host
+full_command=echo container
+host=full-1
+`);
+  save(w.remote, '.polyforge/Dockerfile.verify', 'FROM scratch');
+  save(w.remote, 'package.json', '{}'); commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'node_modules/marker', 'installed');
+  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'full' });
+  assert.equal(out.commands[0].name, 'build');
+  assert.equal(out.commands.find(c => c.name === 'fast-1')?.argv[0], 'docker');
+  assert.deepEqual(out.commands.find(c => c.name === 'full-1')?.argv, ['sh', '-c', 'echo host']);
+  assert.equal(out.commands.find(c => c.name === 'full-2')?.argv[0], 'docker');
+});
+
+test('a plan with only host-declared full command adds no image build', async t => {
+  const w = world(t, header);
+  save(w.remote, '.polyforge/verify-scope.conf', `stack=none
+full_command=echo host
+host=full-1
+`);
+  save(w.remote, '.polyforge/Dockerfile.verify', 'FROM scratch');
+  commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+  const out = await plan(run.lane.repos, w.dir, { tier: 'full' });
+  assert.deepEqual(out.commands.map(c => c.name), ['full-1']);
+  assert.deepEqual(out.commands[0].argv, ['sh', '-c', 'echo host']);
+});
+
 test('a plan with only host checks adds no image build', async t => {
   const w = world(t, header);
   save(w.remote, '.gitignore', 'node_modules/\n');

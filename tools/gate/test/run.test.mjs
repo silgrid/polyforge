@@ -1,0 +1,134 @@
+// run.test.mjs: tools/gate/run.sh runs gate.sh directly when the host can create
+// namespaces, otherwise in a temporary container copied from the current
+// container's image and mounts; arguments and the exit code pass through.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { hostname } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { gateDir, tempDir } from './helpers.mjs';
+
+const executable = (path, body) => writeFileSync(path, body, { mode: 0o755 });
+const SEP = '\x1f';
+
+function fixture(t) {
+  const root = tempDir(t);
+  const bin = join(root, 'bin');
+  mkdirSync(join(root, 'tools', 'gate'), { recursive: true });
+  mkdirSync(bin);
+  const runSh = join(gateDir, 'run.sh');
+  assert.ok(existsSync(runSh), 'tools/gate/run.sh must exist');
+  copyFileSync(runSh, join(root, 'tools', 'gate', 'run.sh'));
+  chmodSync(join(root, 'tools', 'gate', 'run.sh'), 0o755);
+  const gateArgs = join(root, 'gate-args');
+  executable(join(root, 'tools', 'gate', 'gate.sh'), `#!/bin/sh
+{ for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> "$GATE_ARGS"
+exit "\${GATE_RC:-0}"
+`);
+  const logs = { docker: join(root, 'docker-calls'), unshare: join(root, 'unshare-calls') };
+  executable(join(bin, 'unshare'), `#!/bin/sh
+printf '%s\\n' "$*" >> "$UNSHARE_LOG"
+exit "\${FAKE_UNSHARE_RC:-0}"
+`);
+  executable(join(bin, 'docker'), `#!/usr/bin/env bash
+{ for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> "$DOCKER_LOG"
+if [[ \${1:-} == inspect ]]; then
+  [[ \${FAKE_INSPECT_RC:-0} == 0 ]] || { echo "Error: No such object" >&2; exit "\${FAKE_INSPECT_RC}"; }
+  cat "$FAKE_INSPECT"
+  exit 0
+fi
+if [[ \${1:-} == run ]]; then
+  args=("$@")
+  for ((i = 0; i < \${#args[@]}; i++)); do
+    if [[ \${args[i]} == -c ]]; then
+      j=$((i + 2))
+      [[ \${args[j]:-} == gate ]] || exit 4
+      cd "$FAKE_REPO" || exit 4
+      exec bash tools/gate/gate.sh "\${args[@]:j+1}"
+    fi
+  done
+  exit 5
+fi
+exit 3
+`);
+  const env = {
+    ...process.env,
+    PATH: `${bin}:${process.env.PATH}`,
+    HOME: join(root, 'home'),
+    GATE_ARGS: gateArgs,
+    DOCKER_LOG: logs.docker,
+    UNSHARE_LOG: logs.unshare,
+    FAKE_INSPECT: join(root, 'inspect.json'),
+    FAKE_REPO: root,
+  };
+  const run = (args = [], extra = {}) => spawnSync('bash', [join(root, 'tools', 'gate', 'run.sh'), ...args], {
+    cwd: root, encoding: 'utf8', env: { ...env, ...extra },
+  });
+  const records = (file) => existsSync(file)
+    ? readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line) => line.split(SEP).filter((part) => part.length))
+    : [];
+  return { root, env, logs, run, records, gateArgs };
+}
+
+test('namespaces: run.sh runs gate.sh directly and passes arguments and a failing exit code through', (t) => {
+  const f = fixture(t);
+  const failed = f.run(['--groups', 'Q', '--no-reuse'], { FAKE_UNSHARE_RC: '0', GATE_RC: '1' });
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.deepEqual(f.records(f.gateArgs).at(-1), ['--groups', 'Q', '--no-reuse']);
+  assert.match(readFileSync(f.logs.unshare, 'utf8'), /-n -m true/);
+  assert.equal(existsSync(f.logs.docker), false, 'the container path must not run when unshare works');
+  const passed = f.run(['--groups', 'Q'], { FAKE_UNSHARE_RC: '0', GATE_RC: '0' });
+  assert.equal(passed.status, 0, passed.stderr);
+  assert.deepEqual(f.records(f.gateArgs).at(-1), ['--groups', 'Q']);
+});
+
+test('no namespaces: run.sh copies the current image and mounts into a removed temporary container', (t) => {
+  const f = fixture(t);
+  const inspect = [{
+    Config: { Image: 'example/current:tag' },
+    Image: 'sha256:abc',
+    Mounts: [
+      { Type: 'bind', Source: '/host/home', Destination: '/root', RW: true },
+      { Type: 'bind', Source: '/host/station', Destination: '/var/lib/polyforge/station', RW: false },
+      { Type: 'volume', Name: 'cachevol', Source: '/var/lib/docker/volumes/cachevol/_data', Destination: '/cache', RW: true },
+      { Type: 'tmpfs', Source: '', Destination: '/run/tmpfs', RW: true },
+    ],
+  }];
+  writeFileSync(f.env.FAKE_INSPECT, JSON.stringify(inspect));
+  const r = f.run(['--groups', 'Q'], { FAKE_UNSHARE_RC: '1', GATE_RC: '1' });
+  assert.equal(r.status, 1, r.stderr);
+  const calls = f.records(f.logs.docker);
+  assert.equal(calls.length, 2, 'docker inspect then docker run');
+  assert.deepEqual(calls[0], ['inspect', hostname()]);
+  const args = calls[1];
+  assert.equal(args[0], 'run');
+  assert.ok(args.includes('--rm'));
+  assert.ok(args.includes('--init'));
+  const valuesOf = (flag) => args.flatMap((arg, i) => (arg === flag ? [args[i + 1]] : []));
+  assert.deepEqual(valuesOf('--cap-add'), ['SYS_ADMIN', 'NET_ADMIN']);
+  assert.deepEqual(valuesOf('--security-opt'), ['apparmor=unconfined']);
+  assert.deepEqual(valuesOf('--shm-size'), ['1g']);
+  assert.deepEqual(valuesOf('-v'), ['/host/home:/root:rw', '/host/station:/var/lib/polyforge/station:ro', 'cachevol:/cache:rw']);
+  assert.deepEqual(valuesOf('--tmpfs'), ['/run/tmpfs', `${f.env.HOME}/.local/share/pf-antigravity`]);
+  const envs = new Map(valuesOf('-e').map((entry) => entry.split(/=(.*)/s).slice(0, 2)));
+  assert.equal(envs.get('HOME'), f.env.HOME);
+  assert.equal(envs.get('LANG'), 'C.UTF-8');
+  assert.equal(envs.get('TZ'), 'UTC');
+  assert.equal(envs.get('PATH'), `${f.env.HOME}/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin`);
+  assert.ok(!envs.get('PATH').includes('/opt/polyforge'));
+  const entrypoint = args.indexOf('--entrypoint');
+  assert.ok(entrypoint > 0);
+  assert.equal(args[entrypoint + 1], 'bash');
+  assert.equal(args[entrypoint + 2], 'example/current:tag');
+  assert.deepEqual(f.records(f.gateArgs).at(-1), ['--groups', 'Q']);
+});
+
+test('no namespaces and no inspectable container: run.sh exits non-zero and says what is missing', (t) => {
+  const f = fixture(t);
+  writeFileSync(f.env.FAKE_INSPECT, '[]');
+  const r = f.run([], { FAKE_UNSHARE_RC: '1', FAKE_INSPECT_RC: '1' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /docker inspect|current container/i);
+  assert.equal(f.records(f.logs.docker).some((call) => call[0] === 'run'), false);
+});

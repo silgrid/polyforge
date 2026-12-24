@@ -401,6 +401,7 @@ with `pf step run`. A declaration alone is not evidence of execution.
 | `report` | `<name>\|junit\|<path>` | Repository convention for a check report. |
 | `rerun` | `<name>\|<template>` | Repository convention for rerunning a check. |
 | `heavy` | `<name>` | Mark a named command heavy; run it with `pf step run --heavy`. |
+| `host` | `<name>` | Run the named command on the host in the repository checkout instead of wrapping it in the verification container; a plan with no container command adds no image build. |
 | `host_requires` | `<name>\|<probe>\|<hint>` | Repeatable: a host prerequisite of the repository's commands — a declaration only, bound to no command, changing no tier or lane selection (a command missing it still fails). Split at the first two `\|`: `<name>` has the `check` name shape, `<probe>` is a bash command that exits 0 when the host has the prerequisite (it cannot contain `\|`), `<hint>` is the rest of the line, kept verbatim — the install instruction. Fewer fields, a bad name, a blank probe or hint, or a probe beginning with `$(` or a backtick is diagnosed and dropped; the first one per name wins. Echoed as `host_requires: [{name, probe, hint}]` (file order), only when one is accepted. |
 | `forced_full` | glob | Repeatable: a changed path matching it forces the full tier — except on the light tier (`--tier light`, the develop lane's verification), where it forces nothing. |
 | `module_root` | path | Repeatable: the Go spanning roots (a diff spanning two forces the full tier, except on the light tier). |
