@@ -255,6 +255,33 @@ export class ClientStateStore {
     throw new Error(status ? `未能保存到主机（HTTP ${status}），下次改动时会再试。` : '未能连到主机保存，下次改动时会再试。');
   }
 
+  /**
+   * A change of 设置 that shows only once the host has stored it. Rejects with why it has not: then the page keeps what
+   * the host holds, and the change is not sent again.
+   */
+  async saveFirst(patch: Partial<ClientState>): Promise<void> {
+    if (!this.#synced) throw new Error('没有保存：还没读到主机上的界面设置。');
+    const generation = this.#generation;
+    const sent = this.#writes.then(() => this.#patch(JSON.stringify(patch), false));
+    this.#writes = sent.then(() => undefined);
+    const status = await sent;
+    if (status < 200 || status >= 300) throw new Error(status ? `没有保存：主机答复 HTTP ${status}，请再试一次。` : '没有保存：连不上主机，请再试一次。');
+    // A load since then has read the host's own values, perhaps another host's.
+    if (generation !== this.#generation) return;
+    this.#values = { ...this.#values, ...patch };
+    for (const listener of this.#listeners) listener();
+  }
+
+  /** The host's status for one write; 0 when it was not reached. */
+  async #patch(body: string, leaving: boolean): Promise<number> {
+    try {
+      return (await this.#request(clientStatePath, {
+        method: 'PATCH', credentials: 'same-origin', redirect: 'error', keepalive: leaving,
+        headers: { 'content-type': 'application/json' }, body,
+      })).status;
+    } catch { return 0; }
+  }
+
   /** Sends the pending keys; resolves with the host's status (0: not reached), undefined when nothing was sent. */
   #send(leaving: boolean): Promise<number | undefined> {
     clearTimeout(this.#timer);
@@ -264,13 +291,7 @@ export class ClientStateStore {
     this.#dirty.clear();
     const body = JSON.stringify(Object.fromEntries(keys.map(key => [key, this.#values[key] ?? null])));
     const send = async () => {
-      let status = 0;
-      try {
-        status = (await this.#request(clientStatePath, {
-          method: 'PATCH', credentials: 'same-origin', redirect: 'error', keepalive: leaving,
-          headers: { 'content-type': 'application/json' }, body,
-        })).status;
-      } catch { /* network failure */ }
+      const status = await this.#patch(body, leaving);
       // A refused value (400/413) would fail again; any other failure is retried with the next save or load.
       if (!((status >= 200 && status < 300) || status === 400 || status === 413)) for (const key of keys) this.#dirty.add(key);
       return status;

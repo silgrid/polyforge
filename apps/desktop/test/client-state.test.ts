@@ -202,6 +202,27 @@ test('a save settles with the host\'s answer: stored, refused, not reached, or n
   assert.deepEqual(station.patches().at(-1), { compact: false }, 'a refused value is not sent again');
 });
 
+test('a change that waits for the host shows once stored; one not stored changes nothing and is not sent again', async () => {
+  const station = workstation({ sessionHideRules: ['a', 'b'] });
+  const store = new ClientStateStore(station.request);
+  await assert.rejects(store.saveFirst({ sessionHideRules: ['a'] }), /没有保存：还没读到主机上的界面设置。/);
+  assert.deepEqual(station.patches(), []);
+  await store.load();
+  for (const [reply, reason] of [[503, /没有保存：主机答复 HTTP 503，请再试一次。/], [0, /没有保存：连不上主机，请再试一次。/]] as const) {
+    station.replies.write = reply;
+    await assert.rejects(store.saveFirst({ sessionHideRules: ['a'] }), reason);
+    assert.deepEqual(store.snapshot().sessionHideRules, ['a', 'b']);
+  }
+  station.replies.write = 200;
+  await store.save({ compact: true });
+  assert.deepEqual(station.patches().at(-1), { compact: true });
+  const saving = store.saveFirst({ sessionHideRules: ['a'] });
+  assert.deepEqual(store.snapshot().sessionHideRules, ['a', 'b'], 'not shown before the host stored it');
+  await saving;
+  assert.deepEqual(store.snapshot().sessionHideRules, ['a']);
+  assert.deepEqual(station.saved(), { sessionHideRules: ['a'], compact: true });
+});
+
 test('detaching saves what is pending and stops saving until the next load', async () => {
   const station = workstation();
   const store = new ClientStateStore(station.request);
