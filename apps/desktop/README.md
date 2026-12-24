@@ -98,12 +98,13 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 
 `test/package.json` 只将测试目录标为 ES 模块，让 Playwright 按 ESM 加载站点夹具及使用 `import.meta` 的工作区依赖，不改变 Electron 入口的模块格式。
 
-`npm run test:browser` 默认多个 worker 并行（dev.31 起）。spec 会改 fixture 服务器的状态（`/__fixture/reset`、`/__fixture/emit` 等），所以每个 worker 独占一路：第 i 路有自己的 fixture 服务器，端口是基准端口加 20·i（基准端口为 `CLIENT_FIXTURE_PORT`，默认 31866）；spec 自己起的服务（pwa-host +1、connection-offline +7、session-reply-replay +8、engine-down +11、debug-pool +13、pool-hint +14 与 +15）都落在本路的 20 个端口之内；`test/playwright-slots.test.ts`（test:unit）检查每个这样的偏移都小于 20，越界就红。worker 里的 `CLIENT_FIXTURE_PORT` 就是本路端口。
+`npm run test:browser` 默认多个 worker 并行（dev.31 起）。spec 会改 fixture 服务器的状态（`/__fixture/reset`、`/__fixture/emit` 等），所以每个 worker 独占一路：第 i 路有自己的 fixture 服务器，端口是基准端口加 20·i（基准端口为 `CLIENT_FIXTURE_PORT`，默认 31866）；spec 自己起的服务（pwa-host +1、connection-offline +7、session-reply-replay +8、engine-down +11、pool-hint +14 与 +15）都落在本路的 20 个端口之内；`test/playwright-slots.test.ts`（test:unit）检查每个这样的偏移都小于 20，越界就红。worker 里的 `CLIENT_FIXTURE_PORT` 就是本路端口。
 
 - worker 数取 `CLIENT_BROWSER_WORKERS`；不设时取本机空闲核数（核数减 1 分钟负载）的四分之一，限在 1–8。fixture 服务器按这个数启动，所以命令行的 `--workers` 只能调小；要串行跑，设 `CLIENT_BROWSER_WORKERS=1`。
-- 渲染层只由第 0 路的服务器构建一次（`.cache/browser-fixture-<基准端口>/`），其余各路服务同一份文件。
+- 渲染层只由第 0 路的服务器构建一次（`.cache/browser-fixture-<基准端口>/`），其余各路服务同一份文件。自己起真实主机的 spec 用正式的网页构建（`vite.web.config.ts`），也是一轮一份：第一次用到时由第 0 路构建（`fixture.mjs` 的 `webBuild()`）。
+- 通过的测试不留截图：spec 写进自己输出目录的截图默认不拍，`CLIENT_SHOTS=1` 才拍（`test/passing-shots.ts`）。失败时 Playwright 照常自己截图。
 - Playwright 的项目名为 `<设备>-ui-<领域>`。全量默认跑所有分片；在仓库根运行 `npm run test:browser -- --project='*-ui-session'` 可只跑会话领域，`--project='desktop-ui-*'` 只跑桌面项目。`playwright.config.ts` 按文件归到一个领域，跨领域外壳和基础组件归 `kit`；`test/phone-widths.test.ts` 用真实列表核对每个 spec 都在且不跨片。
-- `mobile-*.spec.ts` 的视口几何、溢出、列数、触控尺寸等断言在 360／390／412 三个手机项目里跑；不依赖宽度的状态测试只在 390 跑。`playwright.config.ts` 的 `phoneOnceSpecs` 是整文件无宽度断言的名单，混合文件中只在 390 跑的测试标题带 `@phone-390-only`；`test/phone-widths.test.ts` 用 Playwright `--list` 钉住分配。spec 写固定目录（例如 Vite 的依赖缓存）时，目录名要带上本路序号（`testInfo.parallelIndex`，或 `TEST_PARALLEL_INDEX`）。
+- `mobile-*.spec.ts` 的视口几何、溢出、列数、触控尺寸等断言在 360 和 412 两个手机项目里跑（样式断点 370、390、400 都在两端之间）；不依赖宽度的状态测试只在 390 跑。`playwright.config.ts` 的 `phoneOnceSpecs` 是整文件无宽度断言的名单，混合文件中只在 390 跑的测试标题带 `@phone-390-only`；`test/phone-widths.test.ts` 用 Playwright `--list` 钉住分配。spec 写固定目录（例如 Vite 的依赖缓存）时，目录名要带上本路序号（`testInfo.parallelIndex`，或 `TEST_PARALLEL_INDEX`）。
 
 ### 失败证据
 
@@ -406,7 +407,7 @@ Mac 应用可以同时保存本机和多台远程主机。整个应用只有一�
 | 设置 › AIHub | 连接与详情（没有「添加 AIHub」）；没有项目、用户页签 |
 | 设置 › 工作空间 | 没有 |
 
-设置打开到手机不列的页（比如别处的链接带了这个页）时，头部是页名，内容只有一行「请在电脑或平板上操作。」，返回回到设置列表。每页的第一条内容在三档手机宽度（360、390、412，按各自真实屏高）下都在屏高 35% 以内，上方最多两行控件（`test/mobile-first-screen.spec.ts`）；范围本身由 `test/mobile-scope.spec.ts` 检查。
+设置打开到手机不列的页（比如别处的链接带了这个页）时，头部是页名，内容只有一行「请在电脑或平板上操作。」，返回回到设置列表。每页的第一条内容在 360 和 412 两种手机宽度（按各自真实屏高）下都在屏高 35% 以内，上方最多两行控件（`test/mobile-first-screen.spec.ts`）；范围本身由 `test/mobile-scope.spec.ts` 检查。
 
 ## 右侧栏
 

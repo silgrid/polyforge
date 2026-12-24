@@ -1,14 +1,16 @@
+// carries: packages/ui/src/kit/useTopic.ts, packages/ui/src/settings/config-editors.tsx
 import { test, expect } from '@playwright/test';
+import { resolve } from 'node:path';
 import { buildSync } from 'esbuild';
 
 test('a host notice refreshes the displayed settings and unmount removes the listener', async ({ page }) => {
   const bundle = buildSync({
     write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
-    stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
+    stdin: { loader: 'tsx', resolveDir: resolve('test'), contents: `
       import { createRoot } from 'react-dom/client';
       import { useState } from 'react';
-      import { TopicContext, useTopic } from '../src/kit/index.ts';
-      import { HostEditor } from '../src/settings/index.ts';
+      import { TopicContext, useTopic } from '../../../packages/ui/src/kit/index.ts';
+      import { HostEditor } from '../../../packages/ui/src/settings/index.ts';
       import { createBus } from '@polyforge/events';
       const root = createRoot(document.querySelector('main'));
       let jobs = 3;

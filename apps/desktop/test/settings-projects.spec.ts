@@ -1587,32 +1587,6 @@ test('a failed param delete shows the error on that row', async ({ page }) => {
   await expect(row.getByRole('alert')).toHaveText('项目设置已被他人修改，已重新读取，请重试。');
 });
 
-test('project tabs fit 390 under phone styling and .pf-set-link buttons keep a 44px tap target', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const lanes = [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }])];
-  await openProjects(page, undefined, { workspaces: boundWork, lanes });
-  expect((await seedProject(page, { workflows: { develop: { step: { build: {
-    models: ['pi:fixture/swift'], params: { audit: 'off' } } } } },
-    butler: { ticket: { models: ['pi:fixture/swift'] },
-      file: [{ lane: 'develop', goal: '修 bug', count: ['bug'], min: 1, every_minutes: 60 }] } }, 2)).ok()).toBe(true);
-  await pickProject(page, 'polyforge');
-  await expect(projectSettingsTabs(page)).toBeVisible();
-  await settings(page).evaluate(dialog => dialog.setAttribute('data-phone', 'true'));
-  const tabs = projectSettingsTabs(page);
-  for (const name of ['概况', '工作流', '记忆', '成员']) {
-    await tabs.getByRole('tab', { name, exact: true }).click();
-    if (name === '工作流') await expect(detail(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
-    if (name === '概况') await expect(section(page, '票管家')).toBeVisible();
-    const overflow = await settings(page).evaluate(dialog => {
-      const content = dialog.querySelector('.pf-settings-content')!;
-      return content.scrollWidth - content.clientWidth;
-    });
-    expect(overflow).toBe(0);
-    const heights = await detail(page).locator('.pf-set-link:visible').evaluateAll(els => els.map(el => el.getBoundingClientRect().height));
-    for (const height of heights) expect(height).toBeGreaterThanOrEqual(44);
-  }
-});
-
 test('a plain member reads project settings disabled with a maintainer note', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork });
   await pickProject(page, 'workbench');

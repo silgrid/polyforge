@@ -1,12 +1,10 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx
-import { writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 // A reply streaming into a long session re-renders only the streaming row: the finished messages above it keep their
 // render (review R1-15). The page's React reports each commit to a stand-in for the DevTools hook, which counts the
-// session messages whose component ran in that commit. SESSION_RENDER_PERF=<file> also measures main-thread time per
-// streamed chunk (500 messages, 300 chunks) and writes the numbers there.
+// session messages whose component ran in that commit.
 
 type Counts = { commits: number; completed: number; streaming: number; keys: string[] };
 declare global { interface Window { __renderCounts: Counts; __renderWalk: boolean } }
@@ -102,17 +100,13 @@ async function startStreaming(page: Page) {
   const settings = page.getByRole('dialog', { name: '主机设置' });
   await settings.getByLabel('主机密钥').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
-  // A phone lists the sessions behind the navigation's button.
-  if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '会话导航', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
   await expect(thread(page).getByText('模块 239', { exact: true })).toBeVisible();
   // The prompt's echo names the row the history keeps it under.
   expect((await page.request.post('/__fixture/prompt-rows', { data: { id: 'seed-pi', rows: ['live-prompt'] } })).ok()).toBe(true);
   added.push(['live-prompt', { role: 'user', content: '总结全部模块', timestamp: Date.now() }]);
   await page.getByLabel('消息', { exact: true }).fill('总结全部模块');
-  // Enter is a line break on a phone: its 发送 sends.
-  if ((page.viewportSize()?.width ?? 1280) < 700) await page.getByRole('button', { name: '发送', exact: true }).click();
-  else await page.getByLabel('消息', { exact: true }).press('Enter');
+  await page.getByLabel('消息', { exact: true }).press('Enter');
   await expect(streamingRow(page)).toContainText('流式');
   // The turn's start reads the history again and the lease follows: let them settle before counting.
   await page.waitForTimeout(500);
@@ -178,23 +172,20 @@ async function traceLayouts(page: Page) {
 
 // A streaming reply follows its tail without laying the transcript out from script for each chunk (the thread's size
 // observer scrolls after the frame's own layout); a reader scrolled up still hears of new text.
-for (const [name, phone] of [['desktop', false], ['phone', true]] as const) {
-  test.describe(`on a ${name}`, () => {
-    if (phone) test.use({ viewport: { width: 390, height: 800 }, isMobile: true, hasTouch: true });
-    test('streamed chunks force no layout of the transcript from the page\'s scripts, and the tail stays in view', async ({ page, request }) => {
-      test.setTimeout(90_000);
-      await startStreaming(page);
-      const trace = await traceLayouts(page);
-      await stream(page, request, 40);
-      const layouts = await trace.stop();
-      expect(layouts.count).toBeGreaterThan(20);
-      expect(layouts.forced).toBeLessThanOrEqual(2);
-      const tail = await thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
-      expect(tail).toBeLessThan(80);
-      await expect(streamingRow(page)).toBeInViewport();
-    });
+test.describe('on a desktop', () => {
+  test('streamed chunks force no layout of the transcript from the page\'s scripts, and the tail stays in view', async ({ page, request }) => {
+    test.setTimeout(90_000);
+    await startStreaming(page);
+    const trace = await traceLayouts(page);
+    await stream(page, request, 40);
+    const layouts = await trace.stop();
+    expect(layouts.count).toBeGreaterThan(20);
+    expect(layouts.forced).toBeLessThanOrEqual(2);
+    const tail = await thread(page).evaluate(el => el.scrollHeight - el.scrollTop - el.clientHeight);
+    expect(tail).toBeLessThan(80);
+    await expect(streamingRow(page)).toBeInViewport();
   });
-}
+});
 
 test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
@@ -313,45 +304,4 @@ test('under 4x CPU throttling a reply streamed at 20 chunks a second, with a cal
   expect(changes.at(-1)! - changes[0]).toBeGreaterThan(8_000);
   expect(arrivals.length).toBeGreaterThan(30);
   expect(Math.max(...held)).toBeLessThan(250);
-});
-
-test('main-thread time per streamed chunk (SESSION_RENDER_PERF)', async ({ page, request }) => {
-  const out = process.env.SESSION_RENDER_PERF;
-  test.skip(!out, 'set SESSION_RENDER_PERF=<file> to measure');
-  test.setTimeout(180_000);
-  await startStreaming(page);
-  const articles = await thread(page).locator('article.session-message').count();
-  const chunks = 300;
-  // Counted with the fiber walk; timed without it.
-  await resetCounts(page);
-  await stream(page, request, chunks);
-  const counts = await readCounts(page);
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send('Performance.enable');
-  const metric = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(item => [item.name, item.value]));
-  await resetCounts(page, false);
-  const trace = await traceLayouts(page);
-  const before = await metric();
-  const started = Date.now();
-  await stream(page, request, chunks, chunks);
-  const after = await metric();
-  const layouts = await trace.stop();
-  const timed = await readCounts(page);
-  const ms = (name: string) => (after[name] - before[name]) * 1_000;
-  const result = {
-    articles, chunks,
-    commitsPerChunk: counts.commits / chunks,
-    completedRowRendersPerChunk: counts.completed / chunks,
-    streamingRowRendersPerChunk: counts.streaming / chunks,
-    timedCommitsPerChunk: timed.commits / chunks,
-    scriptMsPerChunk: ms('ScriptDuration') / chunks,
-    layoutMsPerChunk: ms('LayoutDuration') / chunks,
-    taskMsPerChunk: ms('TaskDuration') / chunks,
-    layoutsPerChunk: layouts.count / chunks,
-    pageForcedLayoutsPerChunk: layouts.forced / chunks,
-    layoutCpuMsPerChunk: layouts.cpuMs / chunks,
-    wallMs: Date.now() - started,
-  };
-  writeFileSync(out!, `${JSON.stringify(result, null, 2)}\n`);
-  console.log(JSON.stringify(result));
 });

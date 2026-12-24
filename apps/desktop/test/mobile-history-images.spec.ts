@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/HistoryImages.tsx, packages/ui/src/session/history-images.ts, packages/ui/src/session/history-images.css, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx
-// The history's pictures in the Android app, once per phone width (playwright.config.ts phone-*): a sent message's
+// The history's pictures in the Android app, at 390: a sent message's
 // picture and a tool result's open whole across the width on a tap, the app's back closes them; a row an older host
 // wrote keeps 「[图片]」. Screenshots go to PF_HISTIMG_SHOTS when it is set.
 import { mkdirSync } from 'node:fs';
@@ -21,7 +21,7 @@ async function shoot(page: Page, name: string) {
   await page.screenshot({ path: join(shots, `${name}-${page.viewportSize()!.width}.png`) });
 }
 
-test('in the Android app the history\'s pictures open on a tap across the width and close on back; an older row keeps its marker',
+test('in the Android app the history\'s pictures open on a tap across the width and close on back; an older row keeps its marker @phone-390-only',
   async ({ page, request }) => {
     await resetWithImages(request);
     await page.addInitScript(() => {

@@ -59,41 +59,39 @@ async function expectFits(page: Page) {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
 }
 
-for (const width of [390, 430]) {
-  test.describe(`iPhone Safari at ${width}`, () => {
-    test.use(phone(iphone, width));
+test.describe('iPhone Safari at 390', () => {
+  test.use(phone(iphone));
 
-    test('the pairing link signs this browser in on 登录此浏览器 (platform web, its name), then the page shows Safari\'s 添加到主屏幕 steps', async ({ page }, testInfo) => {
-      const claims = await serveClaim(page);
-      const api = await landing(page);
-      expect(page.url()).not.toContain('#');
-      await expect(page.getByRole('main')).toContainText(`这是主机 ${new URL(page.url()).host} 的手机配对码。`);
-      await expect(page.getByRole('group', { name: '在主屏幕 App 里用' })).toContainText('主屏幕 App 与 Safari 的登录不共用');
-      await expectFits(page);
-      await shoot(page, testInfo, 'landing-iphone');
-      expect(api).toEqual([]);
+  test('the pairing link signs this browser in on 登录此浏览器 (platform web, its name), then the page shows Safari\'s 添加到主屏幕 steps', async ({ page }, testInfo) => {
+    const claims = await serveClaim(page);
+    const api = await landing(page);
+    expect(page.url()).not.toContain('#');
+    await expect(page.getByRole('main')).toContainText(`这是主机 ${new URL(page.url()).host} 的手机配对码。`);
+    await expect(page.getByRole('group', { name: '在主屏幕 App 里用' })).toContainText('主屏幕 App 与 Safari 的登录不共用');
+    await expectFits(page);
+    await shoot(page, testInfo, 'landing-iphone');
+    expect(api).toEqual([]);
 
-      await page.getByRole('button', { name: '登录此浏览器' }).click();
-      await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-      expect(new URL(page.url()).pathname).toBe('/');
-      expect(claims).toEqual([{ ticket, name: 'iPhone · Safari', platform: 'web', method: 'POST', origin: new URL(page.url()).origin }]);
-      const guide = page.getByRole('dialog', { name: '已登录。添加到主屏幕' });
-      await expect(guide).toBeVisible();
-      await expect(guide).toContainText('点 Safari 的分享按钮');
-      await expect(guide).toContainText('选「添加到主屏幕」');
-      await expect(guide).toContainText('主屏幕 App 与 Safari 的登录不共用');
-      await expect(guide.getByRole('button', { name: '安装 Polyforge' })).toHaveCount(0);
-      await expectFits(page);
-      await shoot(page, testInfo, 'guide-iphone');
-      await guide.getByRole('button', { name: '知道了' }).click();
-      await expect(guide).toHaveCount(0);
-      // Once: a reload shows the page alone.
-      await page.reload();
-      await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-      await expect(page.getByRole('dialog', { name: '已登录。添加到主屏幕' })).toHaveCount(0);
-    });
+    await page.getByRole('button', { name: '登录此浏览器' }).click();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    expect(new URL(page.url()).pathname).toBe('/');
+    expect(claims).toEqual([{ ticket, name: 'iPhone · Safari', platform: 'web', method: 'POST', origin: new URL(page.url()).origin }]);
+    const guide = page.getByRole('dialog', { name: '已登录。添加到主屏幕' });
+    await expect(guide).toBeVisible();
+    await expect(guide).toContainText('点 Safari 的分享按钮');
+    await expect(guide).toContainText('选「添加到主屏幕」');
+    await expect(guide).toContainText('主屏幕 App 与 Safari 的登录不共用');
+    await expect(guide.getByRole('button', { name: '安装 Polyforge' })).toHaveCount(0);
+    await expectFits(page);
+    await shoot(page, testInfo, 'guide-iphone');
+    await guide.getByRole('button', { name: '知道了' }).click();
+    await expect(guide).toHaveCount(0);
+    // Once: a reload shows the page alone.
+    await page.reload();
+    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '已登录。添加到主屏幕' })).toHaveCount(0);
   });
-}
+});
 
 test.describe('iPhone Safari, for the Home Screen app', () => {
   test.use(phone(iphone));

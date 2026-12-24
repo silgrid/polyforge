@@ -1,8 +1,7 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-view.css, packages/ui/src/kit/session-markdown.css, packages/ui/src/session/session-tools.css
-// The conversation the session look is checked and photographed with (session-look.spec.ts, session-shots.spec.ts):
+// The conversation the session look is checked with (session-look.spec.ts):
 // a report with headings, a table, inline code paths, emoji bullets and a numbered list after a folded process of seven
-// calls, then a short follow-up turn with a code block for the shot to sit beside. pi-web's reference shots
-// of the same conversation sit beside them.
+// calls, then a short follow-up turn with a code block.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { permissionView } from './permission-views.ts';

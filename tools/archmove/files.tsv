@@ -582,7 +582,6 @@ apps/client/test/darwin-host.test.ts	apps	M12	apps/desktop/test/darwin-host.test
 apps/client/test/darwin-supervisor.test.ts	apps	M12	apps/desktop/test/darwin-supervisor.test.ts	-
 apps/client/test/dashboard.test.ts	apps	M12	apps/desktop/test/dashboard.test.ts	-
 apps/client/test/debug-panel.spec.ts	apps	M12	apps/desktop/test/debug-panel.spec.ts	-
-apps/client/test/debug-pool.spec.ts	apps	M12	apps/desktop/test/debug-pool.spec.ts	-
 apps/client/test/debug-state.test.ts	apps	M12	apps/desktop/test/debug-state.test.ts	-
 apps/client/test/desktop-chrome.spec.ts	apps	M12	apps/desktop/test/desktop-chrome.spec.ts	-
 apps/client/test/desktop-smoke.mjs	apps	M12	apps/desktop/test/desktop-smoke.mjs	-
@@ -698,7 +697,6 @@ apps/client/test/mobile-session-activity.spec.ts	apps	M12	apps/desktop/test/mobi
 apps/client/test/mobile-session-bottom-inset.spec.ts	apps	M12	apps/desktop/test/mobile-session-bottom-inset.spec.ts	-
 apps/client/test/mobile-session-history-open.spec.ts	apps	M12	apps/desktop/test/mobile-session-history-open.spec.ts	-
 apps/client/test/mobile-session-jump-latest.spec.ts	apps	M12	apps/desktop/test/mobile-session-jump-latest.spec.ts	-
-apps/client/test/mobile-session-long-turn.spec.ts	apps	M12	apps/desktop/test/mobile-session-long-turn.spec.ts	-
 apps/client/test/mobile-session-quiet.spec.ts	apps	M12	apps/desktop/test/mobile-session-quiet.spec.ts	-
 apps/client/test/mobile-session-refresh.spec.ts	apps	M12	apps/desktop/test/mobile-session-refresh.spec.ts	-
 apps/client/test/mobile-session-running.spec.ts	apps	M12	apps/desktop/test/mobile-session-running.spec.ts	-
@@ -804,7 +802,6 @@ apps/client/test/session-self-turn.spec.ts	apps	M12	apps/desktop/test/session-se
 apps/client/test/session-send-fast.spec.ts	apps	M12	apps/desktop/test/session-send-fast.spec.ts	-
 apps/client/test/session-send-once.spec.ts	apps	M12	apps/desktop/test/session-send-once.spec.ts	-
 apps/client/test/session-send-queue.spec.ts	apps	M12	apps/desktop/test/session-send-queue.spec.ts	-
-apps/client/test/session-shots.spec.ts	apps	M12	apps/desktop/test/session-shots.spec.ts	-
 apps/client/test/session-steer-followup.spec.ts	apps	M12	apps/desktop/test/session-steer-followup.spec.ts	-
 apps/client/test/session-stream-rate.spec.ts	apps	M12	apps/desktop/test/session-stream-rate.spec.ts	-
 apps/client/test/session-stream-render.spec.ts	apps	M12	apps/desktop/test/session-stream-render.spec.ts	-

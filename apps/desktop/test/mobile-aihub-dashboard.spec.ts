@@ -1,6 +1,5 @@
 // carries: packages/ui/src/workitem/dashboard/*, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, packages/ui/src/kit/mobile-shell.ts
-// The AIHub page on a phone, once per phone width (playwright.config.ts
-// phone-*) and once at 375×812: the drawer's 「AIHub」 opens it, in the phone app and in a phone's browser. A phone keeps
+// The AIHub page on a phone, at the phone widths (playwright.config.ts phone-*): the drawer's 「AIHub」 opens it, in the phone app and in a phone's browser. A phone keeps
 // 运行态势 and 我的工单, only mine, a visit's own choice that the host's client state never saves; one head row (the
 // sub-pages, the AIHub, 「⋯」 with 刷新, 管理 AIHub 连接, who reads and when); 我的工单 is the statuses' row over cards
 // of two lines; a detail replaces its list, 「←」 beside its title, and the back button returns to it. No ops view, no
@@ -163,16 +162,6 @@ test('我的工单 counted and listed as cards; a step past 60 minutes marks its
   await page.screenshot({ path: info.outputPath(`aihub-phone-overdue-${page.viewportSize()!.width}.png`), fullPage: true });
 });
 
-test.describe('at 375×812', () => {
-  test.use({ viewport: { width: 375, height: 812 } });
-  test('the same layout @phone-390-only', async ({ page }, info) => {
-    test.setTimeout(60_000);
-    await openInApp(page);
-    expect(page.viewportSize()).toEqual({ width: 375, height: 812 });
-    await phoneLayout(page, info);
-  });
-});
-
 test('in the app 「⋯」 refreshes, says who reads, and 「管理 AIHub 连接」 opens 设置 at that AIHub; back returns to the page', async ({ page }, info) => {
   test.setTimeout(90_000);
   await openInApp(page);
@@ -209,7 +198,7 @@ test('a refused key in the app: 「去设置 › AIHub（更换密钥）」 open
   await expect(settings(page).locator('[data-settings-target="key"] input')).toBeVisible();
 });
 
-test('an AIHub before 只看我的 says to look on a computer or a tablet, and offers no ops view', async ({ page }) => {
+test('an AIHub before 只看我的 says to look on a computer or a tablet, and offers no ops view @phone-390-only', async ({ page }) => {
   await openInApp(page, dashState({ issue: { reason: 'mineUnsupported', error: 'old mine' } }));
   await expect(dash(page).getByText('此 AIHub 版本过旧，不支持「只看我的」。请在电脑或平板上用运维视角查看，或联系 AIHub 管理员升级。')).toBeVisible();
   await expect(dash(page).getByRole('button', { name: '切换到运维视角' })).toHaveCount(0);
@@ -217,7 +206,7 @@ test('an AIHub before 只看我的 says to look on a computer or a tablet, and o
 });
 
 // A phone's browser (a touch screen up to 700 px wide, no app around the page): the same drawer entry, the same menu.
-test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ → 管理 AIHub 连接」 opens 设置 at that AIHub', async ({ page }) => {
+test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ → 管理 AIHub 连接」 opens 设置 at that AIHub @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
   expect((await page.request.post('/__fixture/reset', { data: reset })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);

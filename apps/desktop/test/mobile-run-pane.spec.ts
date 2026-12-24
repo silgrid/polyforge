@@ -42,7 +42,7 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
   for (const width of widths) expect(width).toBeLessThanOrEqual(strip.width + 0.5);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   const { width } = page.viewportSize()!;
-  if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-cards-180.png` });
+  if (process.env.RUN_PANE_SHOTS && width === 360) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-cards-180.png` });
 });
 
 test('手机上设置读不了的项目：两个页签都写原因和到电脑上清掉，不超出屏幕，不出打不开的「打开项目设置」', async ({ page }) => {
@@ -55,7 +55,7 @@ test('手机上设置读不了的项目：两个页签都写原因和到电脑�
     await expect(line).toContainText('修好之前它的工单不会开跑。请在电脑上打开项目设置清掉。');
     await expect(line.getByRole('button')).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-    if (process.env.RUN_PANE_SHOTS && page.viewportSize()!.width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/unread-${name === '运行卡片' ? 'run' : 'queue'}-390.png` });
+    if (process.env.RUN_PANE_SHOTS && page.viewportSize()!.width === 360) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/unread-${name === '运行卡片' ? 'run' : 'queue'}-360.png` });
   }
 });
 
@@ -71,7 +71,7 @@ test('the cards fill the screen; a project tab filters them', async ({ page, req
   const box = (await pane(page).boundingBox())!;
   expect(box.x).toBeLessThanOrEqual(1);
   expect(box.width).toBeGreaterThanOrEqual(width - 1);
-  if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-pane.png` });
+  if (process.env.RUN_PANE_SHOTS && width === 360) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-pane.png` });
 
   const cards = pane(page).getByRole('region', { name: '运行卡片' });
   const running = pane(page).getByRole('region', { name: '运行中' });
@@ -103,9 +103,9 @@ const question = { id: 'q1', at: at(1), slug: 'wi_a', step: 'build', title: '发
 
 test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页，焦点回到那张卡片；按钮高 44', async ({ page }) => {
   await longHistory(page, 'butler-wi_a');
-  const only390 = page.viewportSize()!.width === 390;
+  const narrow = page.viewportSize()!.width === 360;
   await openPane(page, world({ wi: 'wi_a', waiting: true, pending: [question] }, { wi: 'wi_b', slug: 'sandbox#600', goal: '备份提醒' }));
-  if (only390) await shot(page, 'RUN_SHOTS', 'phone-1-cards');
+  if (narrow) await shot(page, 'RUN_SHOTS', 'phone-1-cards');
   await expect(cardOf(page, 'polyforge#500')).not.toHaveAttribute('aria-pressed');
   await cardOf(page, 'polyforge#500').tap();
   const back = conversation(page).getByRole('button', { name: '返回卡片列表' });
@@ -117,7 +117,7 @@ test('点卡片进整页对话，步骤条在顶部；「‹」回到卡片页�
   expect(page0!.height).toBeGreaterThanOrEqual(panel!.height - 1);
   expect(cell!.y + cell!.height).toBeLessThan(panel!.y + 170);
   await expect(ask(conversation(page), /冒烟测试/)).toBeInViewport();
-  if (only390) await shot(page, 'RUN_SHOTS', 'phone-2-conversation');
+  if (narrow) await shot(page, 'RUN_SHOTS', 'phone-2-conversation');
   for (const button of [back, ...await conversation(page).locator('.run-conv-tools button, .run-conv-steps button, .butler-ask button').all()]) {
     expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   }
@@ -150,13 +150,13 @@ test('步骤浮框占满屏，能改这一步的模型；关掉后焦点回到�
   expect((await writes(page)).map(({ wi, step, action, models }) => ({ wi, step, action, models }))).toEqual([
     { wi: 'wi_a', step: 'review', action: 'models', models: [{ harness: 'claude', model: 'claude-opus-5-5' }] }]);
   for (const button of await box.locator('button:visible, summary:visible').all()) expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  if (width === 390) await shot(page, 'RUN_SHOTS', 'phone-4-step-settings');
+  if (width === 360) await shot(page, 'RUN_SHOTS', 'phone-4-step-settings');
   await box.getByRole('button', { name: '关闭步骤浮框' }).tap();
   await expect(box).toHaveCount(0);
   await expect(stepCell(page, '审查')).toBeFocused();
   await stepCell(page, '构建').tap();
   await expect(box).toContainText('正在写 syncFactory 的测试。');
-  if (width === 390) await shot(page, 'RUN_SHOTS', 'phone-3-step');
+  if (width === 360) await shot(page, 'RUN_SHOTS', 'phone-3-step');
 });
 
 test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-only', async ({ page }) => {
@@ -209,14 +209,14 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 44�
     expect(box.x + box.width).toBeLessThanOrEqual(width);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
-  if (width === 390) await shot(page, 'QUEUE_SHOTS', 'phone-1-states');
+  if (width === 360) await shot(page, 'QUEUE_SHOTS', 'phone-1-states');
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'polyforge#633 的验收缺 AC2 的命令' } }), { times: 1 });
   const card = queueCard(page, 'polyforge#633'), confirm = card.getByRole('button', { name: '确认并开跑' });
   await confirm.tap();
   await expect(card.getByRole('alert')).toHaveText('没有开跑：polyforge#633 的验收缺 AC2 的命令');
   await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
-  if (width === 390) await shot(page, 'QUEUE_SHOTS', 'phone-3-refused');
+  if (width === 360) await shot(page, 'QUEUE_SHOTS', 'phone-3-refused');
   await confirm.tap();
   await expect(card).toContainText('正在开跑');
   expect(await writes(page)).toEqual([{ prep: { wi: 'wi_ask', profile: 'default', workspace: '/fixture/work', action: 'submit', approve: true } }]);

@@ -9,17 +9,15 @@ import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import react from '@vitejs/plugin-react';
-import { build } from 'vite';
 import { readSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '@polyforge/files';
 import { download as transfer } from '../../station/src/faces/files.ts';
 import { pageFailure } from '../../station/src/faces/http.ts';
 import { HttpError } from '../../station/src/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
-import { createFixture } from './fixture.mjs';
+import { createFixture, fixtureAssets } from './fixture.mjs';
 
 const shots = process.env.PF_FILELINK_SHOTS;
 const cookie = 'pi_web_session=fixture.token';
@@ -75,12 +73,8 @@ async function openReply(page: Page, { phone = false, text = reply, first = 'ind
 }
 
 test.use({ viewport: { width: 1280, height: 860 } });
-test.beforeAll(async ({}, info) => {
-  test.setTimeout(180_000);
-  const assets = join(info.project.outputDir, 'file-link-fixture', 'assets');
-  await build({ configFile: false, root: resolve('src/renderer'), base: './', logLevel: 'warn', build: { outDir: assets, emptyOutDir: true },
-    plugins: [react()] });
-  server = createFixture({ assets });
+test.beforeAll(async () => {
+  server = createFixture({ assets: fixtureAssets() });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
   server.removeListener('request', fallback);
   server.on('request', async (req: IncomingMessage, res: ServerResponse) => {

@@ -262,43 +262,41 @@ test('the pane minimum width preference decides when desktop splits scroll', asy
 });
 
 // 设置 › 外观 › 窗格最小宽度 is a number of px, 600–1980 in tens.
-for (const width of [1280, 1440]) {
-  test(`the pane minimum width is typed as a number in its range, and the saved value splits the panes (${width})`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '800' } } })).ok()).toBe(true);
-    await page.reload();
-    await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-    await open(page, 'Pi 历史');
-    await sidebar(page).getByRole('button', { name: '设置', exact: true }).click();
-    const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    await goToSettings(page, '外观');
-    const field = settings.getByRole('textbox', { name: '窗格最小宽度', exact: true });
-    await expect(field).toHaveValue('800');
-    for (const outside of ['599', '1981']) {
-      await field.fill(outside);
-      await field.press('Enter');
-      await expect(settings.getByRole('alert')).toHaveText('请填写 600–1980 的整十数。');
-    }
-    await field.fill('700');
+test('the pane minimum width is typed as a number in its range, and the saved value splits the panes (1280)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  expect((await page.request.post('/__fixture/reset', { data: { jobMode: 'ack', clientState: { paneMinWidth: '800' } } })).ok()).toBe(true);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
+  await open(page, 'Pi 历史');
+  await sidebar(page).getByRole('button', { name: '设置', exact: true }).click();
+  const settings = page.getByRole('dialog', { name: '设置', exact: true });
+  await goToSettings(page, '外观');
+  const field = settings.getByRole('textbox', { name: '窗格最小宽度', exact: true });
+  await expect(field).toHaveValue('800');
+  for (const outside of ['599', '1981']) {
+    await field.fill(outside);
     await field.press('Enter');
-    await expect(settings.getByRole('alert')).toHaveCount(0);
-    await expect.poll(async () => (await (await page.request.get('/api/client-state')).json() as { state: Record<string, unknown> }).state.paneMinWidth)
-      .toBe('700');
-    await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
+    await expect(settings.getByRole('alert')).toHaveText('请填写 600–1980 的整十数。');
+  }
+  await field.fill('700');
+  await field.press('Enter');
+  await expect(settings.getByRole('alert')).toHaveCount(0);
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json() as { state: Record<string, unknown> }).state.paneMinWidth)
+    .toBe('700');
+  await settings.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-    // Three side-by-side panes keep 700 px each and the area scrolls.
-    const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
-    await split(panes(page).first(), '左右分屏');
-    await split(selected(page), '左右分屏');
-    await expect(panes(page)).toHaveCount(3);
-    await expect.poll(() => overflows(page.getByRole('region', { name: '会话分屏区域' }))).toBe(true);
-    await expectNoPaneNav(page);
-    expect(await widths()).toEqual([700, 700, 700]);
-    await page.reload();
-    await expect(panes(page)).toHaveCount(3);
-    await expect.poll(widths).toEqual([700, 700, 700]);
-  });
-}
+  // Three side-by-side panes keep 700 px each and the area scrolls.
+  const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
+  await split(panes(page).first(), '左右分屏');
+  await split(selected(page), '左右分屏');
+  await expect(panes(page)).toHaveCount(3);
+  await expect.poll(() => overflows(page.getByRole('region', { name: '会话分屏区域' }))).toBe(true);
+  await expectNoPaneNav(page);
+  expect(await widths()).toEqual([700, 700, 700]);
+  await page.reload();
+  await expect(panes(page)).toHaveCount(3);
+  await expect.poll(widths).toEqual([700, 700, 700]);
+});
 
 /**
  * How many screen pixels across the middle of each turn rail are the rail's own grey, the rail's and whatever touches

@@ -1,466 +1,423 @@
 // The launcher's saved-row repairs: the 「⋯」 menu's repin flow over a real host-unknown/host-changed SSH handshake,
 // the offline reason sentences and repair buttons, the edit dialog, and the local host's interrupted record.
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { viteHarness } from './vite-harness.ts';
+import { launcherHarness } from './vite-harness.ts';
+
+const launcher = launcherHarness();
 
 test('row menu 重新钉证书 asks for the unknown host key, binds the saved id and opens the host', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:row-fingerprint' };
-      const calls: unknown[] = [];
-      const rows = [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
-        status: 'offline', offlineReason: 'cert-mismatch' }];
-      let push: (next: unknown[]) => void = noop;
-      Object.assign(window, { rowCalls: calls, pushRows: (next: unknown[]) => push(next), polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop,
-        onWorkstations: (listener: (next: unknown[]) => void) => { push = listener; },
-        workstations: async () => rows,
-        openWorkstation: async (id: string) => { calls.push(['open-workstation', id]); return { ok: true }; },
-        manageWorkstation: async (id: string) => { calls.push(['manage-workstation', id]); return { host: '203.0.113.10', port: 22, user: 'root' }; },
-        removeWorkstation: async () => ({ ok: true }),
-        editWorkstation: async () => ({ ok: true }),
-        localAction: async () => ({ ok: true }),
-        nativeSetup: {
-          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
-          connect: async (input: { trust?: string; attempt: string }) => {
-            calls.push(['connect', input]);
-            if (input.trust === undefined) return { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
-            if (input.trust !== hostKey.fingerprint) return { ok: false, code: 'host-changed', hostKey: { ...hostKey, fingerprint: 'SHA256:other' }, message: '服务器指纹变了。' };
-            return { ok: true, session: 'fixture-session', hostKey, keyAdded: false };
-          },
-          close: async (id: string) => { calls.push(['close', id]); },
-          action: async (_id: string, input: { action: string; name?: string; savedId?: string }) => {
-            calls.push(['action', input]);
-            if (input.action === 'poll') return { ok: true, progress: null };
-            if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [], port: 8443, installed: '0.3.0-rc.5',
-              connect: { version: '0.3.0-rc.5', origin: 'https://203.0.113.10:8443', hostname: '203.0.113.10', owner: 'root' } } };
-            if (input.action === 'open') {
-              if (input.savedId !== 'r-box') return { ok: false, code: 'remote-failed', message: '缺少保存的主机。' };
-              rows[0]!.status = 'online';
-              delete (rows[0] as { offlineReason?: string }).offlineReason;
-              push(rows);
-              return { ok: true, opened: { origin: 'https://203.0.113.10:8443', version: '0.3.0-rc.5',
-                cert: { fingerprint256: 'AA:BB:CC', validTo: '2028-02' } } };
-            }
-            return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
-          },
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:row-fingerprint' };
+    const calls: unknown[] = [];
+    const rows = [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
+      status: 'offline', offlineReason: 'cert-mismatch' }];
+    let push: (next: unknown[]) => void = noop;
+    Object.assign(window, { rowCalls: calls, pushRows: (next: unknown[]) => push(next), polyforgeLauncher: {
+      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop,
+      onWorkstations: (listener: (next: unknown[]) => void) => { push = listener; },
+      workstations: async () => rows,
+      openWorkstation: async (id: string) => { calls.push(['open-workstation', id]); return { ok: true }; },
+      manageWorkstation: async (id: string) => { calls.push(['manage-workstation', id]); return { host: '203.0.113.10', port: 22, user: 'root' }; },
+      removeWorkstation: async () => ({ ok: true }),
+      editWorkstation: async () => ({ ok: true }),
+      localAction: async () => ({ ok: true }),
+      nativeSetup: {
+        identity: async () => ({ publicKey: 'ssh-ed25519 synthetic', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
+        connect: async (input: { trust?: string; attempt: string }) => {
+          calls.push(['connect', input]);
+          if (input.trust === undefined) return { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
+          if (input.trust !== hostKey.fingerprint) return { ok: false, code: 'host-changed', hostKey: { ...hostKey, fingerprint: 'SHA256:other' }, message: '服务器指纹变了。' };
+          return { ok: true, session: 'fixture-session', hostKey, keyAdded: false };
         },
-      } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: 'box 的更多操作' }).click();
-    const menu = page.getByRole('menu', { name: 'box 的更多操作' });
-    await expect(menu.getByRole('menuitem')).toHaveText(['检查', '编辑名称/地址', '重新钉证书并更新主机密钥（SSH）', '管理（SSH）', '移除']);
-    await menu.getByRole('menuitem', { name: '重新钉证书并更新主机密钥（SSH）' }).click();
-    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.10');
-    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
-    await expect(dialog.getByText('首次连接 203.0.113.10:22')).toBeVisible();
-    const trust = dialog.getByRole('button', { name: '信任并连接' });
-    await expect(trust).toBeDisabled();
-    await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
-    await trust.click();
-    await expect(dialog.getByText('已安装版本')).toBeVisible();
-    await dialog.getByRole('button', { name: '连接这台主机' }).click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
-      ['action', { action: 'open', name: '203.0.113.10', savedId: 'r-box', recover: true }]);
-    const connects = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-      .filter(call => call[0] === 'connect').map(call => call[1] as { trust?: string; replace?: boolean }));
-    expect(connects.map(input => input.trust)).toEqual([undefined, 'SHA256:row-fingerprint']);
-    expect(connects.some(input => input.replace === true)).toBe(false);
-    // The open action's pushed row update removes the offline badge; the launcher dialog closes after opening.
-    await expect(dialog).toHaveCount(0);
-    await expect(page.locator('#hosts li').filter({ hasText: 'box' }).locator('.badge')).toHaveCount(0);
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+        close: async (id: string) => { calls.push(['close', id]); },
+        action: async (_id: string, input: { action: string; name?: string; savedId?: string }) => {
+          calls.push(['action', input]);
+          if (input.action === 'poll') return { ok: true, progress: null };
+          if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [], port: 8443, installed: '0.3.0-rc.5',
+            connect: { version: '0.3.0-rc.5', origin: 'https://203.0.113.10:8443', hostname: '203.0.113.10', owner: 'root' } } };
+          if (input.action === 'open') {
+            if (input.savedId !== 'r-box') return { ok: false, code: 'remote-failed', message: '缺少保存的主机。' };
+            rows[0]!.status = 'online';
+            delete (rows[0] as { offlineReason?: string }).offlineReason;
+            push(rows);
+            return { ok: true, opened: { origin: 'https://203.0.113.10:8443', version: '0.3.0-rc.5',
+              cert: { fingerprint256: 'AA:BB:CC', validTo: '2028-02' } } };
+          }
+          return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
+        },
+      },
+    } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await page.getByRole('button', { name: 'box 的更多操作' }).click();
+  const menu = page.getByRole('menu', { name: 'box 的更多操作' });
+  await expect(menu.getByRole('menuitem')).toHaveText(['检查', '编辑名称/地址', '重新钉证书并更新主机密钥（SSH）', '管理（SSH）', '移除']);
+  await menu.getByRole('menuitem', { name: '重新钉证书并更新主机密钥（SSH）' }).click();
+  const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.10');
+  await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+  await expect(dialog.getByText('首次连接 203.0.113.10:22')).toBeVisible();
+  const trust = dialog.getByRole('button', { name: '信任并连接' });
+  await expect(trust).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
+  await trust.click();
+  await expect(dialog.getByText('已安装版本')).toBeVisible();
+  await dialog.getByRole('button', { name: '连接这台主机' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
+    ['action', { action: 'open', name: '203.0.113.10', savedId: 'r-box', recover: true }]);
+  const connects = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
+    .filter(call => call[0] === 'connect').map(call => call[1] as { trust?: string; replace?: boolean }));
+  expect(connects.map(input => input.trust)).toEqual([undefined, 'SHA256:row-fingerprint']);
+  expect(connects.some(input => input.replace === true)).toBe(false);
+  // The open action's pushed row update removes the offline badge; the launcher dialog closes after opening.
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#hosts li').filter({ hasText: 'box' }).locator('.badge')).toHaveCount(0);
 });
 
 test('a changed host key and a rejected password keep the login open with their real reasons', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const knownHostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:known' };
-      const newKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:new' };
-      const calls: unknown[] = [];
-      Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
-          status: 'offline', offlineReason: 'auth-expired' }],
-        openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
-        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
-        nativeSetup: {
-          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
-          connect: async (input: { host: string; trust?: string; replace?: boolean }) => {
-            calls.push(input);
-            if (input.host === 'changed.example' && (input.trust === undefined || input.replace !== true)) {
-              return { ok: false, code: 'host-changed', hostKey: newKey, knownHostKey, message: '服务器指纹变了（重装或被冒充），请先在服务器上核对。' };
-            }
-            if (input.host === 'reject.example') return { ok: false, code: 'auth-rejected', message: '服务器拒绝了登录。', field: 'password' };
-            return { ok: true, session: 'fixture-session', hostKey: newKey, keyAdded: false };
-          },
-          close: async () => {},
-          action: async (_id: string, input: { action: string }) => {
-            calls.push(input);
-            if (input.action === 'poll') return { ok: true, progress: null };
-            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [] } };
-            return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
-          },
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const knownHostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:known' };
+    const newKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:new' };
+    const calls: unknown[] = [];
+    Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
+      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+      workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
+        status: 'offline', offlineReason: 'auth-expired' }],
+      openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
+      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+      nativeSetup: {
+        identity: async () => ({ publicKey: 'ssh-ed25519 synthetic', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
+        connect: async (input: { host: string; trust?: string; replace?: boolean }) => {
+          calls.push(input);
+          if (input.host === 'changed.example' && (input.trust === undefined || input.replace !== true)) {
+            return { ok: false, code: 'host-changed', hostKey: newKey, knownHostKey, message: '服务器指纹变了（重装或被冒充），请先在服务器上核对。' };
+          }
+          if (input.host === 'reject.example') return { ok: false, code: 'auth-rejected', message: '服务器拒绝了登录。', field: 'password' };
+          return { ok: true, session: 'fixture-session', hostKey: newKey, keyAdded: false };
         },
-      } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    // auth-expired row offers 更新主机密钥 and 管理（SSH）.
-    const row = page.locator('#hosts li').filter({ hasText: 'box' });
-    await expect(row.getByRole('button', { name: '更新主机密钥' })).toBeVisible();
-    await expect(row.getByRole('button', { name: '管理（SSH）' })).toBeVisible();
-    await row.getByRole('button', { name: '更新主机密钥' }).click();
-    const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
-    await dialog.getByLabel('服务器地址').fill('changed.example');
-    await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
-    await expect(dialog.getByText('changed.example:22 的指纹和上次不同')).toBeVisible();
-    await expect(dialog.getByText('SHA256:known')).toBeVisible();
-    await expect(dialog.getByText('SHA256:new')).toBeVisible();
-    const trust = dialog.getByRole('button', { name: '信任并连接' });
-    await expect(trust).toBeDisabled();
-    await dialog.getByRole('checkbox', { name: '我已在服务器上核对' }).check();
-    await trust.click();
-    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as { trust?: string; replace?: boolean }[])
-      .some(input => input.trust === 'SHA256:new' && input.replace === true))).toBe(true);
-    await dialog.getByLabel('关闭').click();
-    await expect(dialog).toHaveCount(0);
-    // A rejected password keeps its server sentence beside the button.
-    await row.getByRole('button', { name: '更新主机密钥' }).click();
-    const again = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
-    await again.getByLabel('服务器地址').fill('reject.example');
-    await again.getByRole('radio', { name: /密码/ }).click();
-    await again.getByLabel(/密码/).fill('bad-secret');
-    await again.getByRole('button', { name: '登录服务器', exact: true }).click();
-    await expect(again.getByRole('alert')).toContainText('服务器拒绝了登录。');
-    await again.getByRole('button', { name: '取消' }).click();
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+        close: async () => {},
+        action: async (_id: string, input: { action: string }) => {
+          calls.push(input);
+          if (input.action === 'poll') return { ok: true, progress: null };
+          if (input.action === 'check') return { ok: true, check: { checks: [], versions: [] } };
+          return { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' };
+        },
+      },
+    } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  // auth-expired row offers 更新主机密钥 and 管理（SSH）.
+  const row = page.locator('#hosts li').filter({ hasText: 'box' });
+  await expect(row.getByRole('button', { name: '更新主机密钥' })).toBeVisible();
+  await expect(row.getByRole('button', { name: '管理（SSH）' })).toBeVisible();
+  await row.getByRole('button', { name: '更新主机密钥' }).click();
+  const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+  await dialog.getByLabel('服务器地址').fill('changed.example');
+  await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
+  await expect(dialog.getByText('changed.example:22 的指纹和上次不同')).toBeVisible();
+  await expect(dialog.getByText('SHA256:known')).toBeVisible();
+  await expect(dialog.getByText('SHA256:new')).toBeVisible();
+  const trust = dialog.getByRole('button', { name: '信任并连接' });
+  await expect(trust).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: '我已在服务器上核对' }).check();
+  await trust.click();
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as { trust?: string; replace?: boolean }[])
+    .some(input => input.trust === 'SHA256:new' && input.replace === true))).toBe(true);
+  await dialog.getByLabel('关闭').click();
+  await expect(dialog).toHaveCount(0);
+  // A rejected password keeps its server sentence beside the button.
+  await row.getByRole('button', { name: '更新主机密钥' }).click();
+  const again = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+  await again.getByLabel('服务器地址').fill('reject.example');
+  await again.getByRole('radio', { name: /密码/ }).click();
+  await again.getByLabel(/密码/).fill('bad-secret');
+  await again.getByRole('button', { name: '登录服务器', exact: true }).click();
+  await expect(again.getByRole('alert')).toContainText('服务器拒绝了登录。');
+  await again.getByRole('button', { name: '取消' }).click();
 });
 
 test('offline rows name their reason, offer the matching repair and the edit dialog saves or shows refusals', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const calls: unknown[] = [];
-      let failEdit = true;
-      Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-        workstations: async () => [
-          { id: 'r-untrusted', local: false, name: 'untrusted', origin: 'https://203.0.113.11:8443', current: false,
-            status: 'offline', offlineReason: 'cert-untrusted' },
-          { id: 'r-https', local: false, name: 'plain-http', origin: 'http://203.0.113.12:8443', current: false,
-            status: 'unchecked', offlineReason: 'https-required' },
-        ],
-        openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
-        manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }),
-        localAction: async () => ({ ok: true }),
-        editWorkstation: async (id: string, change: unknown) => {
-          calls.push(['edit', id, change]);
-          if (failEdit) { failEdit = false; return { ok: false, code: 'duplicate', message: '这个主机名称已存在。' }; }
-          return { ok: true };
-        },
-        nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-          action: async () => ({ ok: true }) },
-      } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    const untrusted = page.locator('#hosts li').filter({ hasText: 'untrusted' });
-    await expect(untrusted.getByText('这台主机的 HTTPS 证书不受系统信任；请通过 SSH 重新钉证书。')).toBeVisible();
-    await expect(untrusted.locator('.badge')).toHaveText('证书不受信');
-    await expect(untrusted.getByRole('button', { name: '重新钉证书' })).toBeVisible();
-    await expect(untrusted.getByRole('button', { name: '重新连接' })).toBeVisible();
-    const http = page.locator('#hosts li').filter({ hasText: 'plain-http' });
-    await expect(http.getByText('这个地址是 HTTPS，请改用 https://。')).toBeVisible();
-    await expect(http.locator('.badge')).toHaveCount(0);
-    await http.getByRole('button', { name: '编辑地址' }).click();
-    const edit = page.getByRole('dialog', { name: '编辑名称/地址' });
-    await expect(edit.getByLabel('主机名称')).toHaveValue('plain-http');
-    await expect(edit.getByLabel('主机地址')).toHaveValue('http://203.0.113.12:8443');
-    await edit.getByLabel('主机地址').fill('https://203.0.113.12:8443');
-    await edit.getByRole('button', { name: '保存' }).click();
-    await expect(edit.getByRole('alert')).toHaveText('这个主机名称已存在。');
-    await edit.getByLabel('主机名称').fill('fixed-name');
-    await edit.getByRole('button', { name: '保存' }).click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
-      ['edit', 'r-https', { name: 'fixed-name', origin: 'https://203.0.113.12:8443' }]);
-    await expect(edit).toHaveCount(0);
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const calls: unknown[] = [];
+    let failEdit = true;
+    Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
+      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+      workstations: async () => [
+        { id: 'r-untrusted', local: false, name: 'untrusted', origin: 'https://203.0.113.11:8443', current: false,
+          status: 'offline', offlineReason: 'cert-untrusted' },
+        { id: 'r-https', local: false, name: 'plain-http', origin: 'http://203.0.113.12:8443', current: false,
+          status: 'unchecked', offlineReason: 'https-required' },
+      ],
+      openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
+      manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }),
+      localAction: async () => ({ ok: true }),
+      editWorkstation: async (id: string, change: unknown) => {
+        calls.push(['edit', id, change]);
+        if (failEdit) { failEdit = false; return { ok: false, code: 'duplicate', message: '这个主机名称已存在。' }; }
+        return { ok: true };
+      },
+      nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
+        action: async () => ({ ok: true }) },
+    } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  const untrusted = page.locator('#hosts li').filter({ hasText: 'untrusted' });
+  await expect(untrusted.getByText('这台主机的 HTTPS 证书不受系统信任；请通过 SSH 重新钉证书。')).toBeVisible();
+  await expect(untrusted.locator('.badge')).toHaveText('证书不受信');
+  await expect(untrusted.getByRole('button', { name: '重新钉证书' })).toBeVisible();
+  await expect(untrusted.getByRole('button', { name: '重新连接' })).toBeVisible();
+  const http = page.locator('#hosts li').filter({ hasText: 'plain-http' });
+  await expect(http.getByText('这个地址是 HTTPS，请改用 https://。')).toBeVisible();
+  await expect(http.locator('.badge')).toHaveCount(0);
+  await http.getByRole('button', { name: '编辑地址' }).click();
+  const edit = page.getByRole('dialog', { name: '编辑名称/地址' });
+  await expect(edit.getByLabel('主机名称')).toHaveValue('plain-http');
+  await expect(edit.getByLabel('主机地址')).toHaveValue('http://203.0.113.12:8443');
+  await edit.getByLabel('主机地址').fill('https://203.0.113.12:8443');
+  await edit.getByRole('button', { name: '保存' }).click();
+  await expect(edit.getByRole('alert')).toHaveText('这个主机名称已存在。');
+  await edit.getByLabel('主机名称').fill('fixed-name');
+  await edit.getByRole('button', { name: '保存' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(
+    ['edit', 'r-https', { name: 'fixed-name', origin: 'https://203.0.113.12:8443' }]);
+  await expect(edit).toHaveCount(0);
 });
 
 test('an https-required row edit verifies a self-signed certificate before retrying with cert', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    const pem = '-----BEGIN CERTIFICATE-----\nADD-C-FIXTURE\n-----END CERTIFICATE-----';
-    await page.addInitScript(({ pem }) => {
-      const noop = () => {};
-      const calls: unknown[] = [];
-      let saved = false;
-      const certificate = { pem, fingerprint256: 'AA:BB:CC:DD:EE:FF', validTo: '2028-02' };
-      Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-        workstations: async () => [saved
-          ? { id: 'r-https', local: false, name: 'plain-http', origin: 'https://203.0.113.12:8443', current: false, status: 'online' }
-          : { id: 'r-https', local: false, name: 'plain-http', origin: 'http://203.0.113.12:8443', current: false,
-            status: 'unchecked', offlineReason: 'https-required' }],
-        openWorkstation: async () => ({ ok: true }),
-        manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
-        editWorkstation: async (id: string, change: { name?: string; origin?: string; cert?: string }) => {
-          calls.push(['edit', id, change]);
-          if (change.origin === 'https://tls-plain.example:8443') {
-            return { ok: false, code: 'tls', message: '无法验证 tls-plain.example:8443 的 HTTPS 证书。' };
-          }
-          if (!change.cert) {
-            return { ok: false, code: 'tls', message: '无法验证 203.0.113.12:8443 的 HTTPS 证书。', certificate };
-          }
-          if (change.cert !== pem) return { ok: false, code: 'tls', message: '证书不匹配。' };
-          saved = true;
+  const pem = '-----BEGIN CERTIFICATE-----\nADD-C-FIXTURE\n-----END CERTIFICATE-----';
+  await page.addInitScript(({ pem }) => {
+    const noop = () => {};
+    const calls: unknown[] = [];
+    let saved = false;
+    const certificate = { pem, fingerprint256: 'AA:BB:CC:DD:EE:FF', validTo: '2028-02' };
+    Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
+      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+      workstations: async () => [saved
+        ? { id: 'r-https', local: false, name: 'plain-http', origin: 'https://203.0.113.12:8443', current: false, status: 'online' }
+        : { id: 'r-https', local: false, name: 'plain-http', origin: 'http://203.0.113.12:8443', current: false,
+          status: 'unchecked', offlineReason: 'https-required' }],
+      openWorkstation: async () => ({ ok: true }),
+      manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+      editWorkstation: async (id: string, change: { name?: string; origin?: string; cert?: string }) => {
+        calls.push(['edit', id, change]);
+        if (change.origin === 'https://tls-plain.example:8443') {
+          return { ok: false, code: 'tls', message: '无法验证 tls-plain.example:8443 的 HTTPS 证书。' };
+        }
+        if (!change.cert) {
+          return { ok: false, code: 'tls', message: '无法验证 203.0.113.12:8443 的 HTTPS 证书。', certificate };
+        }
+        if (change.cert !== pem) return { ok: false, code: 'tls', message: '证书不匹配。' };
+        saved = true;
+        return { ok: true };
+      },
+      nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
+        action: async () => ({ ok: true }) },
+    } });
+  }, { pem });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  const row = page.locator('#hosts li').filter({ hasText: 'plain-http' });
+  await row.getByRole('button', { name: '编辑地址' }).click();
+  const edit = page.getByRole('dialog', { name: '编辑名称/地址' });
+  const address = edit.getByLabel('主机地址');
+  // A TLS refusal without a captured certificate stays an ordinary alert.
+  await address.fill('https://tls-plain.example:8443');
+  await edit.getByRole('button', { name: '保存' }).click();
+  await expect(edit.getByRole('alert')).toHaveText('无法验证 tls-plain.example:8443 的 HTTPS 证书。');
+  await expect(edit.locator('.row-edit-cert')).toBeHidden();
+  // A self-signed refusal shows its fingerprint, expiry and both verify commands; saving waits for the check.
+  await address.fill('https://203.0.113.12:8443');
+  await edit.getByRole('button', { name: '保存' }).click();
+  await expect(edit.getByText('无法验证 203.0.113.12:8443 的 HTTPS 证书')).toBeVisible();
+  const note = edit.locator('.row-edit-note').first();
+  await expect(note).toContainText('证书 SHA-256 指纹');
+  await expect(note.locator('code')).toHaveText('AA:BB:CC:DD:EE:FF');
+  await expect(note).toContainText('2028-02 到期');
+  await expect(edit.locator('pre[aria-label="服务器核对命令（root 安装）"]')).toHaveText(
+    'openssl x509 -in /var/lib/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256');
+  await expect(edit.locator('pre[aria-label="服务器核对命令（普通账户）"]')).toHaveText(
+    'openssl x509 -in ~/.local/state/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256');
+  await expect(edit.getByRole('button', { name: '保存' })).toBeDisabled();
+  await expect(edit.getByText('请先勾选已核对指纹一致。')).toBeVisible();
+  // Changing the address drops the captured certificate and its check.
+  await address.fill('https://other.example:8443');
+  await expect(edit.locator('.row-edit-cert')).toBeHidden();
+  await expect(edit.getByRole('button', { name: '保存' })).toBeEnabled();
+  await address.fill('https://203.0.113.12:8443');
+  await edit.getByRole('button', { name: '保存' }).click();
+  await expect(edit.locator('.row-edit-cert')).toBeVisible();
+  await expect(edit.getByRole('button', { name: '保存' })).toBeDisabled();
+  await edit.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
+  const retry = edit.getByRole('button', { name: '信任证书并连接' });
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
+    .filter(call => call[0] === 'edit').map(call => call[2] as { cert?: string }).filter(change => change.cert !== undefined)))
+    .toEqual([{ name: 'plain-http', origin: 'https://203.0.113.12:8443', cert: pem }]);
+  await expect(edit).toHaveCount(0);
+  // The saved row refreshes: the https-required reason and its edit repair are gone.
+  await expect(row.getByText('这个地址是 HTTPS，请改用 https://。')).toHaveCount(0);
+  await expect(row.getByRole('button', { name: '编辑地址' })).toHaveCount(0);
+  await expect(row.getByText('https://203.0.113.12:8443')).toBeVisible();
+});
+
+test('the local interrupted record resumes or cleans with immediate busy feedback, and a stopped host says so', async ({ page }) => {
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const calls: unknown[] = [];
+    let emit: (view: unknown) => void = noop;
+    let push: (rows: unknown[]) => void = noop;
+    let release: () => void = noop;
+    let localPhase: 'stopped' | 'running' = 'stopped';
+    const localRows = () => [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current: false,
+      status: 'offline', localPhase }];
+    Object.assign(window, { rowCalls: calls, emitLocalOp: (view: unknown) => emit(view),
+      releaseResume: () => release(),
+      setLocalPhase: (phase: 'stopped' | 'running') => { localPhase = phase; push(localRows()); },
+      polyforgeLauncher: {
+        dark: false, onTheme: noop, onStatus: noop,
+        onWorkstations: (listener: (rows: unknown[]) => void) => { push = listener; },
+        onLocalOp: (listener: (view: unknown) => void) => { emit = listener; },
+        workstations: async () => localRows(),
+        openWorkstation: async () => ({ ok: false, code: 'not-found', message: '本机主机未在运行' }),
+        manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }),
+        editWorkstation: async () => ({ ok: true }),
+        localAction: async (action: string) => {
+          calls.push(['local', action]);
+          if (action === 'resume') await new Promise<void>(resolve => { release = resolve; });
           return { ok: true };
         },
         nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
           action: async () => ({ ok: true }) },
       } });
-    }, { pem });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    const row = page.locator('#hosts li').filter({ hasText: 'plain-http' });
-    await row.getByRole('button', { name: '编辑地址' }).click();
-    const edit = page.getByRole('dialog', { name: '编辑名称/地址' });
-    const address = edit.getByLabel('主机地址');
-    // A TLS refusal without a captured certificate stays an ordinary alert.
-    await address.fill('https://tls-plain.example:8443');
-    await edit.getByRole('button', { name: '保存' }).click();
-    await expect(edit.getByRole('alert')).toHaveText('无法验证 tls-plain.example:8443 的 HTTPS 证书。');
-    await expect(edit.locator('.row-edit-cert')).toBeHidden();
-    // A self-signed refusal shows its fingerprint, expiry and both verify commands; saving waits for the check.
-    await address.fill('https://203.0.113.12:8443');
-    await edit.getByRole('button', { name: '保存' }).click();
-    await expect(edit.getByText('无法验证 203.0.113.12:8443 的 HTTPS 证书')).toBeVisible();
-    const note = edit.locator('.row-edit-note').first();
-    await expect(note).toContainText('证书 SHA-256 指纹');
-    await expect(note.locator('code')).toHaveText('AA:BB:CC:DD:EE:FF');
-    await expect(note).toContainText('2028-02 到期');
-    await expect(edit.locator('pre[aria-label="服务器核对命令（root 安装）"]')).toHaveText(
-      'openssl x509 -in /var/lib/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256');
-    await expect(edit.locator('pre[aria-label="服务器核对命令（普通账户）"]')).toHaveText(
-      'openssl x509 -in ~/.local/state/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256');
-    await expect(edit.getByRole('button', { name: '保存' })).toBeDisabled();
-    await expect(edit.getByText('请先勾选已核对指纹一致。')).toBeVisible();
-    // Changing the address drops the captured certificate and its check.
-    await address.fill('https://other.example:8443');
-    await expect(edit.locator('.row-edit-cert')).toBeHidden();
-    await expect(edit.getByRole('button', { name: '保存' })).toBeEnabled();
-    await address.fill('https://203.0.113.12:8443');
-    await edit.getByRole('button', { name: '保存' }).click();
-    await expect(edit.locator('.row-edit-cert')).toBeVisible();
-    await expect(edit.getByRole('button', { name: '保存' })).toBeDisabled();
-    await edit.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
-    const retry = edit.getByRole('button', { name: '信任证书并连接' });
-    await expect(retry).toBeEnabled();
-    await retry.click();
-    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-      .filter(call => call[0] === 'edit').map(call => call[2] as { cert?: string }).filter(change => change.cert !== undefined)))
-      .toEqual([{ name: 'plain-http', origin: 'https://203.0.113.12:8443', cert: pem }]);
-    await expect(edit).toHaveCount(0);
-    // The saved row refreshes: the https-required reason and its edit repair are gone.
-    await expect(row.getByText('这个地址是 HTTPS，请改用 https://。')).toHaveCount(0);
-    await expect(row.getByRole('button', { name: '编辑地址' })).toHaveCount(0);
-    await expect(row.getByText('https://203.0.113.12:8443')).toBeVisible();
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
-});
-
-test('the local interrupted record resumes or cleans with immediate busy feedback, and a stopped host says so', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const calls: unknown[] = [];
-      let emit: (view: unknown) => void = noop;
-      let push: (rows: unknown[]) => void = noop;
-      let release: () => void = noop;
-      let localPhase: 'stopped' | 'running' = 'stopped';
-      const localRows = () => [{ id: 'local', local: true, name: '本机', origin: 'http://127.0.0.1:30143', current: false,
-        status: 'offline', localPhase }];
-      Object.assign(window, { rowCalls: calls, emitLocalOp: (view: unknown) => emit(view),
-        releaseResume: () => release(),
-        setLocalPhase: (phase: 'stopped' | 'running') => { localPhase = phase; push(localRows()); },
-        polyforgeLauncher: {
-          dark: false, onTheme: noop, onStatus: noop,
-          onWorkstations: (listener: (rows: unknown[]) => void) => { push = listener; },
-          onLocalOp: (listener: (view: unknown) => void) => { emit = listener; },
-          workstations: async () => localRows(),
-          openWorkstation: async () => ({ ok: false, code: 'not-found', message: '本机主机未在运行' }),
-          manageWorkstation: async () => null, removeWorkstation: async () => ({ ok: true }),
-          editWorkstation: async () => ({ ok: true }),
-          localAction: async (action: string) => {
-            calls.push(['local', action]);
-            if (action === 'resume') await new Promise<void>(resolve => { release = resolve; });
-            return { ok: true };
-          },
-          nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-            action: async () => ({ ok: true }) },
-        } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)({
-      kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'host-files',
-      interrupted: { id: 'op-1', kind: 'install', step: 'host-files', startedAt: '2026-12-16T00:00:00.000Z', to: '0.3.0-rc.5', resumable: true },
-    }));
-    await expect(page.getByText('上次操作中断，没有完成')).toBeVisible();
-    const row = page.locator('#hosts li').first();
-    const resume = row.getByRole('button', { name: '续跑' });
-    await resume.click();
-    await expect(resume).toHaveAttribute('data-busy', 'true');
-    await expect(resume).toHaveAttribute('aria-busy', 'true');
-    await expect(resume).toBeDisabled();
-    await expect(page.locator('#action-feedback')).toContainText('正在续跑…');
-    expect(await page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['local', 'resume']);
-    await page.evaluate(() => (Reflect.get(window, 'releaseResume') as () => void)());
-    await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)({
-      kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'host-files',
-      interrupted: { id: 'op-2', kind: 'install', step: 'host-files', startedAt: '2026-12-16T00:00:00.000Z', resumable: false },
-    }));
-    await expect(page.getByText('这条中断记录不能续跑；请清理记录后重试。')).toBeVisible();
-    await expect(row.getByRole('button', { name: '续跑' })).toHaveCount(0);
-    await row.getByRole('button', { name: '清理记录' }).click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['local', 'clean']);
-    await expect(page.getByText('已清理中断记录。')).toBeVisible();
-    // A running row whose host just stopped says 本机主机未在运行 in #status.
-    await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)(null));
-    await page.evaluate(() => (Reflect.get(window, 'setLocalPhase') as (phase: string) => void)('running'));
-    await page.getByRole('button', { name: '打开' }).click();
-    await expect(page.locator('#status')).toHaveText('本机主机未在运行');
-    await expect(page.locator('#status')).toHaveClass(/error/);
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)({
+    kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'host-files',
+    interrupted: { id: 'op-1', kind: 'install', step: 'host-files', startedAt: '2026-12-16T00:00:00.000Z', to: '0.3.0-rc.5', resumable: true },
+  }));
+  await expect(page.getByText('上次操作中断，没有完成')).toBeVisible();
+  const row = page.locator('#hosts li').first();
+  const resume = row.getByRole('button', { name: '续跑' });
+  await resume.click();
+  await expect(resume).toHaveAttribute('data-busy', 'true');
+  await expect(resume).toHaveAttribute('aria-busy', 'true');
+  await expect(resume).toBeDisabled();
+  await expect(page.locator('#action-feedback')).toContainText('正在续跑…');
+  expect(await page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['local', 'resume']);
+  await page.evaluate(() => (Reflect.get(window, 'releaseResume') as () => void)());
+  await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)({
+    kind: 'install', startedAt: '2026-12-16T00:00:00.000Z', step: 'host-files',
+    interrupted: { id: 'op-2', kind: 'install', step: 'host-files', startedAt: '2026-12-16T00:00:00.000Z', resumable: false },
+  }));
+  await expect(page.getByText('这条中断记录不能续跑；请清理记录后重试。')).toBeVisible();
+  await expect(row.getByRole('button', { name: '续跑' })).toHaveCount(0);
+  await row.getByRole('button', { name: '清理记录' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['local', 'clean']);
+  await expect(page.getByText('已清理中断记录。')).toBeVisible();
+  // A running row whose host just stopped says 本机主机未在运行 in #status.
+  await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)(null));
+  await page.evaluate(() => (Reflect.get(window, 'setLocalPhase') as (phase: string) => void)('running'));
+  await page.getByRole('button', { name: '打开' }).click();
+  await expect(page.locator('#status')).toHaveText('本机主机未在运行');
+  await expect(page.locator('#status')).toHaveClass(/error/);
 });
 
 test('the main SSH entry presses down, goes busy at once, shows slow text, blocks a second click and recovers on failure', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-rows-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.route('**/src/launcher/native-setup.tsx*', route => route.fulfill({
-      status: 200, contentType: 'text/javascript',
-      body: `export async function openNativeSetup(trigger) {
-        window.__wizardOpens = (window.__wizardOpens || 0) + 1;
-        window.__wizardTriggerBusy = trigger.dataset.busy;
-        if (window.__wizardFail) throw new Error('fixture failure');
-        await new Promise(resolve => { window.__releaseWizard = resolve; });
-      }`,
-    }));
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const calls: unknown[] = [];
-      let pushStatus: (message: string, busy: boolean) => void = noop;
-      Object.assign(window, {
-        rowCalls: calls,
-        emitStatus: (message: string, busy: boolean) => pushStatus(message, busy),
-        polyforgeLauncher: {
-          dark: false, onTheme: noop, onLocalOp: noop, onWorkstations: noop,
-          onStatus: (listener: (message: string, busy: boolean) => void) => { pushStatus = listener; },
-          workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.20:8443', current: false,
-            status: 'online' }], importOffer: async () => ({ available: false }),
-          openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
-          addWorkstation: async () => ({ ok: true }),
-          editWorkstation: async () => ({ ok: true }), testWorkstation: async () => ({ ok: true }), abortWorkstation: async () => ({ ok: true }),
-          removeWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
-          localAction: async () => ({ ok: true }), importRun: async () => ({ ok: true, hosts: 0 }), importSkip: async () => {},
-          forceQuit: async () => {}, nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false }), close: async () => {},
-            action: async () => ({ ok: true }) },
-        },
-      });
+  await page.route('**/src/launcher/native-setup.tsx*', route => route.fulfill({
+    status: 200, contentType: 'text/javascript',
+    body: `export async function openNativeSetup(trigger) {
+      window.__wizardOpens = (window.__wizardOpens || 0) + 1;
+      window.__wizardTriggerBusy = trigger.dataset.busy;
+      if (window.__wizardFail) throw new Error('fixture failure');
+      await new Promise(resolve => { window.__releaseWizard = resolve; });
+    }`,
+  }));
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const calls: unknown[] = [];
+    let pushStatus: (message: string, busy: boolean) => void = noop;
+    Object.assign(window, {
+      rowCalls: calls,
+      emitStatus: (message: string, busy: boolean) => pushStatus(message, busy),
+      polyforgeLauncher: {
+        dark: false, onTheme: noop, onLocalOp: noop, onWorkstations: noop,
+        onStatus: (listener: (message: string, busy: boolean) => void) => { pushStatus = listener; },
+        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.20:8443', current: false,
+          status: 'online' }], importOffer: async () => ({ available: false }),
+        openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
+        addWorkstation: async () => ({ ok: true }),
+        editWorkstation: async () => ({ ok: true }), testWorkstation: async () => ({ ok: true }), abortWorkstation: async () => ({ ok: true }),
+        removeWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
+        localAction: async () => ({ ok: true }), importRun: async () => ({ ok: true, hosts: 0 }), importSkip: async () => {},
+        forceQuit: async () => {}, nativeSetup: { identity: async () => ({}), connect: async () => ({ ok: false }), close: async () => {},
+          action: async () => ({ ok: true }) },
+      },
     });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    // The launcher's own stylesheet carries the press, busy spinner and reduced-motion rules.
-    const rules = await page.evaluate(() => {
-      const text: string[] = [];
-      const walk = (list: CSSRuleList) => {
-        for (const rule of Array.from(list)) {
-          text.push(rule.cssText);
-          const nested = (rule as CSSGroupingRule).cssRules;
-          if (nested) walk(nested);
-        }
-      };
-      for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules);
-      return text.join('\n');
-    });
-    expect(rules).toContain(':active');
-    expect(rules).toContain('translateY(1px)');
-    expect(rules).toContain('data-busy');
-    expect(rules).toContain('launcher-button-spin');
-    expect(rules).toContain('prefers-reduced-motion: reduce');
-    const button = page.locator('#native-setup');
-    const box = (await button.boundingBox())!;
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-    await page.mouse.down();
-    await page.waitForTimeout(120);
-    expect(await button.evaluate(el => getComputedStyle(el).transform)).toBe('matrix(1, 0, 0, 1, 0, 1)');
-    await page.mouse.up();
-    await expect(button).toHaveAttribute('data-busy', 'true');
-    await expect(button).toHaveAttribute('aria-busy', 'true');
-    await expect(button).toBeDisabled();
-    await expect(page.locator('#action-feedback')).toBeHidden();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
-    expect(await page.evaluate(() => Reflect.get(window, '__wizardTriggerBusy'))).toBe('true');
-    // While one action runs every button carrying an action key is disabled, not only the clicked one.
-    const rowButton = page.locator('#hosts button.host');
-    const actionButtons = page.locator('button[data-action-key]');
-    expect(await actionButtons.count()).toBeGreaterThanOrEqual(2);
-    for (const item of await actionButtons.all()) await expect(item).toBeDisabled();
-    // A status/error that arrived during the action survives a blocked click, and the clicked action does not run.
-    await page.evaluate(() => (Reflect.get(window, 'emitStatus') as (message: string, busy: boolean) => void)('服务器拒绝了登录。', false));
-    await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
-    await rowButton.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-    expect(await page.evaluate(() => Reflect.get(window, 'rowCalls'))).toEqual([]);
-    await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
-    await expect(rowButton).toBeDisabled();
-    // A click delivered while busy does not start the action again.
-    await button.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-    await expect(page.locator('#action-feedback')).toHaveText('处理中…', { timeout: 1000 });
-    expect(await page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
-    await page.evaluate(() => (Reflect.get(window, '__releaseWizard') as () => void)());
-    await expect(button).not.toHaveAttribute('data-busy', 'true', { timeout: 1500 });
-    await expect(button).toBeEnabled();
-    await expect(rowButton).toBeEnabled();
-    await expect(page.locator('#action-feedback')).toBeHidden();
-    // A failed open resets busy and shows the reason.
-    await page.evaluate(() => { Object.assign(window, { __wizardFail: true }); });
-    await button.click();
-    await expect(page.locator('#status')).toHaveText('无法打开原生主机安装，请重试。');
-    await expect(page.locator('#status')).toHaveClass(/error/);
-    await expect(button).not.toHaveAttribute('aria-busy', 'true', { timeout: 1500 });
-    await expect(button).toBeEnabled();
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  // The launcher's own stylesheet carries the press, busy spinner and reduced-motion rules.
+  const rules = await page.evaluate(() => {
+    const text: string[] = [];
+    const walk = (list: CSSRuleList) => {
+      for (const rule of Array.from(list)) {
+        text.push(rule.cssText);
+        const nested = (rule as CSSGroupingRule).cssRules;
+        if (nested) walk(nested);
+      }
+    };
+    for (const sheet of Array.from(document.styleSheets)) walk(sheet.cssRules);
+    return text.join('\n');
+  });
+  expect(rules).toContain(':active');
+  expect(rules).toContain('translateY(1px)');
+  expect(rules).toContain('data-busy');
+  expect(rules).toContain('launcher-button-spin');
+  expect(rules).toContain('prefers-reduced-motion: reduce');
+  const button = page.locator('#native-setup');
+  const box = (await button.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(120);
+  expect(await button.evaluate(el => getComputedStyle(el).transform)).toBe('matrix(1, 0, 0, 1, 0, 1)');
+  await page.mouse.up();
+  await expect(button).toHaveAttribute('data-busy', 'true');
+  await expect(button).toHaveAttribute('aria-busy', 'true');
+  await expect(button).toBeDisabled();
+  await expect(page.locator('#action-feedback')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
+  expect(await page.evaluate(() => Reflect.get(window, '__wizardTriggerBusy'))).toBe('true');
+  // While one action runs every button carrying an action key is disabled, not only the clicked one.
+  const rowButton = page.locator('#hosts button.host');
+  const actionButtons = page.locator('button[data-action-key]');
+  expect(await actionButtons.count()).toBeGreaterThanOrEqual(2);
+  for (const item of await actionButtons.all()) await expect(item).toBeDisabled();
+  // A status/error that arrived during the action survives a blocked click, and the clicked action does not run.
+  await page.evaluate(() => (Reflect.get(window, 'emitStatus') as (message: string, busy: boolean) => void)('服务器拒绝了登录。', false));
+  await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
+  await rowButton.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  expect(await page.evaluate(() => Reflect.get(window, 'rowCalls'))).toEqual([]);
+  await expect(page.locator('#status')).toHaveText('服务器拒绝了登录。');
+  await expect(rowButton).toBeDisabled();
+  // A click delivered while busy does not start the action again.
+  await button.evaluate(el => el.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await expect(page.locator('#action-feedback')).toHaveText('处理中…', { timeout: 1000 });
+  expect(await page.evaluate(() => Reflect.get(window, '__wizardOpens'))).toBe(1);
+  await page.evaluate(() => (Reflect.get(window, '__releaseWizard') as () => void)());
+  await expect(button).not.toHaveAttribute('data-busy', 'true', { timeout: 1500 });
+  await expect(button).toBeEnabled();
+  await expect(rowButton).toBeEnabled();
+  await expect(page.locator('#action-feedback')).toBeHidden();
+  // A failed open resets busy and shows the reason.
+  await page.evaluate(() => { Object.assign(window, { __wizardFail: true }); });
+  await button.click();
+  await expect(page.locator('#status')).toHaveText('无法打开原生主机安装，请重试。');
+  await expect(page.locator('#status')).toHaveClass(/error/);
+  await expect(button).not.toHaveAttribute('aria-busy', 'true', { timeout: 1500 });
+  await expect(button).toBeEnabled();
 });
 
 test('the row of a host being opened turns a spinner from the click until the open fails', async ({ page }, info) => {
@@ -498,311 +455,283 @@ test('the row of a host being opened turns a spinner from the click until the op
 });
 
 test('a saved row\'s 检查 starts the host and opens it once the services are ready', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const calls: unknown[] = [];
-      let started = false;
-      let paused = false;
-      let degraded = false;
-      let statusPolls = 0;
-      const metrics = { times: [] as number[], current: 0, maxConcurrent: 0 };
-      const rows = [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.30:8443', current: false,
-        status: 'offline', offlineReason: 'disconnected' }];
-      const down = { v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
-        supervisor: { running: false },
-        services: { aihub: { running: false }, station: { running: false } },
-        ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
-        logs: { supervisor: 'supervisor tail line', station: 'station tail line', aihub: 'aihub tail line' },
-        stationIssue: 'pf daemon: engine down' };
-      const ready = { ...down, supervisor: { running: true, pid: 100, startedAt: '2026-12-16T10:00:00.000Z', version: '0.3.0-rc.5' },
-        services: { aihub: { running: true, pid: 102, startedAt: '2026-12-16T10:00:02.000Z' },
-          station: { running: true, pid: 101, startedAt: '2026-12-16T10:00:01.000Z' } },
-        ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
-        stationIssue: undefined };
-      const degradedStatus = { ...ready, services: { ...ready.services, station: { running: false } },
-        ports: { ...ready.ports, page: { port: 8443, listening: false } },
-        logs: { ...ready.logs, station: 'station crash tail' }, stationIssue: 'pf daemon: crash loop' };
-      const pausedStatus = { ...ready, hold: true,
-        hostOp: { id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'box', ownerAlive: false } };
-      Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => {
-        Object.assign(window, { __copied: text });
-      } } });
-      Object.assign(window, { rowCalls: calls, checkMetrics: metrics, setPaused: () => { paused = true; },
-        setDegraded: () => { degraded = true; },
-        polyforgeLauncher: {
-          dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-          workstations: async () => rows,
-          refreshWorkstations: async () => { calls.push(['refresh-workstations']); return rows; },
-          openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
-          manageWorkstation: async () => null,
-          removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }),
-          localAction: async () => ({ ok: true }),
-          nativeSetup: {
-            identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
-            action: async () => ({ ok: true }),
-            check: async (hostId: string, input: { action: string }) => {
-              calls.push([hostId, input]);
-              if (input.action === 'close') return { ok: true };
-              if (input.action === 'start-host') {
-                started = true;
-                return { ok: true, start: { started: true } };
-              }
-              metrics.times.push(Date.now());
-              metrics.current++;
-              metrics.maxConcurrent = Math.max(metrics.maxConcurrent, metrics.current);
-              try {
-                if (!started) return { ok: true, status: paused ? pausedStatus : down };
-                if (paused) return { ok: true, status: pausedStatus };
-                statusPolls++;
-                if (statusPolls === 1) await new Promise(resolve => setTimeout(resolve, 1_050));
-                return { ok: true, status: degraded ? degradedStatus : statusPolls >= 2 ? ready : down };
-              } finally {
-                metrics.current--;
-              }
-            },
-          },
-        } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: 'box 的更多操作' }).click();
-    await page.getByRole('menuitem', { name: '检查', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '检查 box' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText('看管进程');
-    await expect(dialog).toContainText('未运行');
-    await expect(dialog).toContainText('pf daemon: engine down');
-    await expect(dialog).toContainText('station tail line');
-    await dialog.getByRole('button', { name: '复制诊断信息' }).click();
-    await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? ''))
-      .toContain('pf daemon: engine down');
-    expect(await page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toContain('aihub tail line');
-    await dialog.getByRole('button', { name: '启动', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['r-box', { action: 'start-host' }]);
-    const starts = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-      .filter(call => call[1] && (call[1] as { action?: string }).action === 'start-host').length);
-    expect(starts).toBe(1);
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls')), { timeout: 12_000 })
-      .toContainEqual(['refresh-workstations']);
-    await expect(dialog).toHaveCount(0, { timeout: 12_000 });
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['open', 'r-box']);
-    const refreshed = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
-      .filter(call => call[0] === 'refresh-workstations').length);
-    expect(refreshed).toBe(1);
-    const metrics = await page.evaluate(() => Reflect.get(window, 'checkMetrics') as { times: number[]; maxConcurrent: number });
-    expect(metrics.maxConcurrent).toBe(1);
-    expect(metrics.times.length).toBeGreaterThanOrEqual(3);
-    expect(metrics.times.at(-1)! - metrics.times.at(-2)!).toBeGreaterThanOrEqual(2_400);
-    // The supervisor is running while station crashed: the window shows the reason and logs, never 启动.
-    await page.evaluate(() => (Reflect.get(window, 'setDegraded') as () => void)());
-    await page.getByRole('button', { name: '检查', exact: true }).click();
-    const crashed = page.getByRole('dialog', { name: '检查 box' });
-    await expect(crashed).toContainText('pf daemon: crash loop');
-    await expect(crashed).toContainText('station crash tail');
-    await expect(crashed.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
-    await crashed.getByLabel('关闭').click();
-    // A paused host with an interrupted operation offers 管理主机 and never 启动.
-    await page.evaluate(() => (Reflect.get(window, 'setPaused') as () => void)());
-    await page.getByRole('button', { name: '检查', exact: true }).click();
-    const paused = page.getByRole('dialog', { name: '检查 box' });
-    await expect(paused).toContainText('主机操作已中断');
-    await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
-    await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
-});
-
-test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when the host reports no install', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const calls: unknown[] = [];
-      let reason = 'not-installed';
-      Object.assign(window, { checkCalls: calls, setCheckReason: (value: string) => { reason = value; }, polyforgeLauncher: {
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const calls: unknown[] = [];
+    let started = false;
+    let paused = false;
+    let degraded = false;
+    let statusPolls = 0;
+    const metrics = { times: [] as number[], current: 0, maxConcurrent: 0 };
+    const rows = [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.30:8443', current: false,
+      status: 'offline', offlineReason: 'disconnected' }];
+    const down = { v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
+      supervisor: { running: false },
+      services: { aihub: { running: false }, station: { running: false } },
+      ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
+      logs: { supervisor: 'supervisor tail line', station: 'station tail line', aihub: 'aihub tail line' },
+      stationIssue: 'pf daemon: engine down' };
+    const ready = { ...down, supervisor: { running: true, pid: 100, startedAt: '2026-12-16T10:00:00.000Z', version: '0.3.0-rc.5' },
+      services: { aihub: { running: true, pid: 102, startedAt: '2026-12-16T10:00:02.000Z' },
+        station: { running: true, pid: 101, startedAt: '2026-12-16T10:00:01.000Z' } },
+      ports: { page: { port: 8443, listening: true }, preview: { port: 8444, listening: true }, aihub: { port: 8420, listening: true } },
+      stationIssue: undefined };
+    const degradedStatus = { ...ready, services: { ...ready.services, station: { running: false } },
+      ports: { ...ready.ports, page: { port: 8443, listening: false } },
+      logs: { ...ready.logs, station: 'station crash tail' }, stationIssue: 'pf daemon: crash loop' };
+    const pausedStatus = { ...ready, hold: true,
+      hostOp: { id: 'op-1', kind: 'upgrade', phase: 'running', step: 'start', attempt: 1, client: 'box', ownerAlive: false } };
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text: string) => {
+      Object.assign(window, { __copied: text });
+    } } });
+    Object.assign(window, { rowCalls: calls, checkMetrics: metrics, setPaused: () => { paused = true; },
+      setDegraded: () => { degraded = true; },
+      polyforgeLauncher: {
         dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.31:8443',
-          current: false, status: 'offline', offlineReason: 'disconnected' }],
-        refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
-        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+        workstations: async () => rows,
+        refreshWorkstations: async () => { calls.push(['refresh-workstations']); return rows; },
+        openWorkstation: async (id: string) => { calls.push(['open', id]); return { ok: true }; },
+        manageWorkstation: async () => null,
+        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }),
+        localAction: async () => ({ ok: true }),
         nativeSetup: {
           identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
           action: async () => ({ ok: true }),
           check: async (hostId: string, input: { action: string }) => {
             calls.push([hostId, input]);
             if (input.action === 'close') return { ok: true };
-            return { ok: false, code: 'remote-failed', reason,
-              message: reason === 'root-install' ? '这台主机由 root 安装，请用 root 登录' : '主机尚未安装或当前版本无效。' };
+            if (input.action === 'start-host') {
+              started = true;
+              return { ok: true, start: { started: true } };
+            }
+            metrics.times.push(Date.now());
+            metrics.current++;
+            metrics.maxConcurrent = Math.max(metrics.maxConcurrent, metrics.current);
+            try {
+              if (!started) return { ok: true, status: paused ? pausedStatus : down };
+              if (paused) return { ok: true, status: pausedStatus };
+              statusPolls++;
+              if (statusPolls === 1) await new Promise(resolve => setTimeout(resolve, 1_050));
+              return { ok: true, status: degraded ? degradedStatus : statusPolls >= 2 ? ready : down };
+            } finally {
+              metrics.current--;
+            }
           },
         },
       } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: 'box 的更多操作' }).click();
-    await page.getByRole('menuitem', { name: '检查', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '检查 box' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
-    await expect(dialog.getByLabel('服务器地址')).toHaveCount(0);
-    await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
-    await dialog.getByRole('button', { name: '刷新', exact: true }).click();
-    await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'checkCalls') as unknown[]).length)).toBe(2);
-    await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
-    await dialog.getByLabel('关闭').click();
-    await expect(dialog).toHaveCount(0);
-    // An ordinary account over a root install gets its own sentence rather than 尚未安装.
-    await page.evaluate(() => (window as unknown as { setCheckReason(value: string): void }).setCheckReason('root-install'));
-    await page.getByRole('button', { name: 'box 的更多操作' }).click();
-    await page.getByRole('menuitem', { name: '检查', exact: true }).click();
-    const rootInstall = page.getByRole('dialog', { name: '检查 box' });
-    await expect(rootInstall.getByRole('alert')).toHaveText('这台主机由 root 安装，请用 root 登录');
-    await expect(rootInstall.getByLabel('服务器地址')).toHaveCount(0);
-    await expect(rootInstall.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
-    await rootInstall.getByLabel('关闭').click();
-    await expect(rootInstall).toHaveCount(0);
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await page.getByRole('button', { name: 'box 的更多操作' }).click();
+  await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '检查 box' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('看管进程');
+  await expect(dialog).toContainText('未运行');
+  await expect(dialog).toContainText('pf daemon: engine down');
+  await expect(dialog).toContainText('station tail line');
+  await dialog.getByRole('button', { name: '复制诊断信息' }).click();
+  await expect.poll(() => page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? ''))
+    .toContain('pf daemon: engine down');
+  expect(await page.evaluate(() => (window as Window & { __copied?: string }).__copied ?? '')).toContain('aihub tail line');
+  await dialog.getByRole('button', { name: '启动', exact: true }).evaluate((button: HTMLButtonElement) => { button.click(); button.click(); });
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['r-box', { action: 'start-host' }]);
+  const starts = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
+    .filter(call => call[1] && (call[1] as { action?: string }).action === 'start-host').length);
+  expect(starts).toBe(1);
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls')), { timeout: 12_000 })
+    .toContainEqual(['refresh-workstations']);
+  await expect(dialog).toHaveCount(0, { timeout: 12_000 });
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'rowCalls'))).toContainEqual(['open', 'r-box']);
+  const refreshed = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[][])
+    .filter(call => call[0] === 'refresh-workstations').length);
+  expect(refreshed).toBe(1);
+  const metrics = await page.evaluate(() => Reflect.get(window, 'checkMetrics') as { times: number[]; maxConcurrent: number });
+  expect(metrics.maxConcurrent).toBe(1);
+  expect(metrics.times.length).toBeGreaterThanOrEqual(3);
+  expect(metrics.times.at(-1)! - metrics.times.at(-2)!).toBeGreaterThanOrEqual(2_400);
+  // The supervisor is running while station crashed: the window shows the reason and logs, never 启动.
+  await page.evaluate(() => (Reflect.get(window, 'setDegraded') as () => void)());
+  await page.getByRole('button', { name: '检查', exact: true }).click();
+  const crashed = page.getByRole('dialog', { name: '检查 box' });
+  await expect(crashed).toContainText('pf daemon: crash loop');
+  await expect(crashed).toContainText('station crash tail');
+  await expect(crashed.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+  await crashed.getByLabel('关闭').click();
+  // A paused host with an interrupted operation offers 管理主机 and never 启动.
+  await page.evaluate(() => (Reflect.get(window, 'setPaused') as () => void)());
+  await page.getByRole('button', { name: '检查', exact: true }).click();
+  const paused = page.getByRole('dialog', { name: '检查 box' });
+  await expect(paused).toContainText('主机操作已中断');
+  await expect(paused.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+  await expect(paused.getByRole('button', { name: '管理主机', exact: true })).toBeVisible();
+});
+
+test('检查 shows 主机尚未安装 and keeps out of the SSH login panel when the host reports no install', async ({ page }) => {
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const calls: unknown[] = [];
+    let reason = 'not-installed';
+    Object.assign(window, { checkCalls: calls, setCheckReason: (value: string) => { reason = value; }, polyforgeLauncher: {
+      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+      workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.31:8443',
+        current: false, status: 'offline', offlineReason: 'disconnected' }],
+      refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }), manageWorkstation: async () => null,
+      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+      nativeSetup: {
+        identity: async () => ({}), connect: async () => ({ ok: false, code: 'not-found', message: 'x' }), close: async () => {},
+        action: async () => ({ ok: true }),
+        check: async (hostId: string, input: { action: string }) => {
+          calls.push([hostId, input]);
+          if (input.action === 'close') return { ok: true };
+          return { ok: false, code: 'remote-failed', reason,
+            message: reason === 'root-install' ? '这台主机由 root 安装，请用 root 登录' : '主机尚未安装或当前版本无效。' };
+        },
+      },
+    } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await page.getByRole('button', { name: 'box 的更多操作' }).click();
+  await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '检查 box' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
+  await expect(dialog.getByLabel('服务器地址')).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+  await dialog.getByRole('button', { name: '刷新', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => (Reflect.get(window, 'checkCalls') as unknown[]).length)).toBe(2);
+  await expect(dialog.getByRole('alert')).toHaveText('主机尚未安装或当前版本无效。');
+  await dialog.getByLabel('关闭').click();
+  await expect(dialog).toHaveCount(0);
+  // An ordinary account over a root install gets its own sentence rather than 尚未安装.
+  await page.evaluate(() => (window as unknown as { setCheckReason(value: string): void }).setCheckReason('root-install'));
+  await page.getByRole('button', { name: 'box 的更多操作' }).click();
+  await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+  const rootInstall = page.getByRole('dialog', { name: '检查 box' });
+  await expect(rootInstall.getByRole('alert')).toHaveText('这台主机由 root 安装，请用 root 登录');
+  await expect(rootInstall.getByLabel('服务器地址')).toHaveCount(0);
+  await expect(rootInstall.getByRole('button', { name: '启动', exact: true })).toHaveCount(0);
+  await rootInstall.getByLabel('关闭').click();
+  await expect(rootInstall).toHaveCount(0);
 });
 
 test('the check window prefills the saved SSH target and shows the port-aware host-key command', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-check-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const calls: unknown[] = [];
-      Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.32:8443',
-          current: false, status: 'offline', offlineReason: 'disconnected' }],
-        refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
-        manageWorkstation: async (id: string) => { calls.push(['manage', id]); return { host: '203.0.113.32', port: 22022, user: 'root' }; },
-        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
-        nativeSetup: {
-          identity: async () => ({}),
-          connect: async (input: unknown) => {
-            calls.push(input);
-            return { ok: false, code: 'host-unknown', hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture' }, message: '请核对指纹' };
-          },
-          close: async () => {},
-          action: async () => ({ ok: true }),
-          check: async (_hostId: string, input: { action: string }) => input.action === 'close'
-            ? { ok: true } : { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' },
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const calls: unknown[] = [];
+    Object.assign(window, { rowCalls: calls, polyforgeLauncher: {
+      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+      workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.32:8443',
+        current: false, status: 'offline', offlineReason: 'disconnected' }],
+      refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
+      manageWorkstation: async (id: string) => { calls.push(['manage', id]); return { host: '203.0.113.32', port: 22022, user: 'root' }; },
+      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+      nativeSetup: {
+        identity: async () => ({}),
+        connect: async (input: unknown) => {
+          calls.push(input);
+          return { ok: false, code: 'host-unknown', hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture' }, message: '请核对指纹' };
         },
-      } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.getByRole('button', { name: 'box 的更多操作' }).click();
-    await page.getByRole('menuitem', { name: '检查', exact: true }).click();
-    const dialog = page.getByRole('dialog', { name: '检查 box' });
-    await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.32');
-    await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22022');
-    await expect(dialog.getByLabel('登录账户')).toHaveValue('root');
-    await dialog.getByRole('button', { name: '登录并检查' }).click();
-    await expect(dialog.getByText('首次连接 203.0.113.32:22022')).toBeVisible();
-    await expect(dialog.getByText('ssh-keyscan -p 22022 -t ed25519 localhost 2>/dev/null | ssh-keygen -lf -')).toBeVisible();
-    await expect(dialog.getByText('经端口映射时请用服务器上 sshd 的端口。')).toBeVisible();
-    const connect = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[])
-      .find(entry => typeof entry === 'object' && entry !== null && 'attempt' in entry));
-    expect(connect).not.toHaveProperty('savedHostId');
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+        close: async () => {},
+        action: async () => ({ ok: true }),
+        check: async (_hostId: string, input: { action: string }) => input.action === 'close'
+          ? { ok: true } : { ok: false, code: 'not-found', message: 'SSH 会话已结束，请重新登录。' },
+      },
+    } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await page.getByRole('button', { name: 'box 的更多操作' }).click();
+  await page.getByRole('menuitem', { name: '检查', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: '检查 box' });
+  await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.32');
+  await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22022');
+  await expect(dialog.getByLabel('登录账户')).toHaveValue('root');
+  await dialog.getByRole('button', { name: '登录并检查' }).click();
+  await expect(dialog.getByText('首次连接 203.0.113.32:22022')).toBeVisible();
+  await expect(dialog.getByText('ssh-keyscan -p 22022 -t ed25519 localhost 2>/dev/null | ssh-keygen -lf -')).toBeVisible();
+  await expect(dialog.getByText('经端口映射时请用服务器上 sshd 的端口。')).toBeVisible();
+  const connect = await page.evaluate(() => (Reflect.get(window, 'rowCalls') as unknown[])
+    .find(entry => typeof entry === 'object' && entry !== null && 'attempt' in entry));
+  expect(connect).not.toHaveProperty('savedHostId');
 });
 
 test('the launcher mounts each dialog once while open and returns focus to its trigger on close', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'launcher-dialogs-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const hostStatus = {
-        v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
-        supervisor: { running: false },
-        services: { aihub: { running: false }, station: { running: false } },
-        ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
-        logs: { supervisor: '', station: '', aihub: '' },
-      };
-      Object.assign(window, { polyforgeLauncher: {
-        dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
-        workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.40:8443', current: false,
-          status: 'offline', offlineReason: 'auth-expired' }],
-        manageWorkstation: async () => ({ host: '203.0.113.40', port: 22, user: 'root' }),
-        refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
-        removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
-        nativeSetup: {
-          identity: async () => ({ publicKey: 'ssh-ed25519 fixture', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
-          connect: async () => ({ ok: false, code: 'not-found', message: 'fixture' }),
-          close: async () => {},
-          action: async (_id: string, input: { action: string }) => {
-            if (input.action === 'poll') return { ok: true, progress: null };
-            if (input.action === 'status') return { ok: true, status: hostStatus };
-            if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [] } };
-            if (input.action === 'check-uninstall') return { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: [] } };
-            return { ok: true, progress: null };
-          },
-          check: async (_id: string, input: { action: string }) => input.action === 'close'
-            ? { ok: true } : { ok: true, status: hostStatus },
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const hostStatus = {
+      v: 1, account: 'root', installed: true, current: '0.3.0-rc.5', hold: false, hostOp: null,
+      supervisor: { running: false },
+      services: { aihub: { running: false }, station: { running: false } },
+      ports: { page: { port: 8443, listening: false }, preview: { port: 8444, listening: false }, aihub: { port: 8420, listening: false } },
+      logs: { supervisor: '', station: '', aihub: '' },
+    };
+    Object.assign(window, { polyforgeLauncher: {
+      dark: false, onTheme: noop, onStatus: noop, onLocalOp: noop, onWorkstations: noop,
+      workstations: async () => [{ id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.40:8443', current: false,
+        status: 'offline', offlineReason: 'auth-expired' }],
+      manageWorkstation: async () => ({ host: '203.0.113.40', port: 22, user: 'root' }),
+      refreshWorkstations: async () => [], openWorkstation: async () => ({ ok: true }),
+      removeWorkstation: async () => ({ ok: true }), editWorkstation: async () => ({ ok: true }), localAction: async () => ({ ok: true }),
+      nativeSetup: {
+        identity: async () => ({ publicKey: 'ssh-ed25519 fixture', fingerprint: 'SHA256:key', appendCommand: 'echo key' }),
+        connect: async () => ({ ok: false, code: 'not-found', message: 'fixture' }),
+        close: async () => {},
+        action: async (_id: string, input: { action: string }) => {
+          if (input.action === 'poll') return { ok: true, progress: null };
+          if (input.action === 'status') return { ok: true, status: hostStatus };
+          if (input.action === 'check') return { ok: true, check: { mode: 'connect', checks: [], versions: [] } };
+          if (input.action === 'check-uninstall') return { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: [] } };
+          return { ok: true, progress: null };
         },
-      } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    const clickAgain = (selector: string) => page.evaluate(value => {
-      document.querySelector<HTMLButtonElement>(value)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    }, selector);
+        check: async (_id: string, input: { action: string }) => input.action === 'close'
+          ? { ok: true } : { ok: true, status: hostStatus },
+      },
+    } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  const clickAgain = (selector: string) => page.evaluate(value => {
+    document.querySelector<HTMLButtonElement>(value)!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+  }, selector);
 
-    // The main SSH entry: a second click while the wizard is open mounts no second container, and closing restores focus.
-    const setup = page.locator('#native-setup');
-    await setup.click();
-    const wizard = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
-    await expect(wizard).toBeVisible();
-    await expect(setup).not.toHaveAttribute('data-busy', 'true');
-    await clickAgain('#native-setup');
-    await expect(page.locator('#native-setup-dialog')).toHaveCount(1);
-    await expect(page.getByRole('dialog', { name: '添加远程 Linux 主机' })).toHaveCount(1);
-    await wizard.getByLabel('关闭').click();
-    await expect(wizard).toHaveCount(0);
-    await expect(page.locator('#native-setup-dialog')).toHaveCount(0);
-    await expect(setup).toBeFocused();
+  // The main SSH entry: a second click while the wizard is open mounts no second container, and closing restores focus.
+  const setup = page.locator('#native-setup');
+  await setup.click();
+  const wizard = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+  await expect(wizard).toBeVisible();
+  await expect(setup).not.toHaveAttribute('data-busy', 'true');
+  await clickAgain('#native-setup');
+  await expect(page.locator('#native-setup-dialog')).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: '添加远程 Linux 主机' })).toHaveCount(1);
+  await wizard.getByLabel('关闭').click();
+  await expect(wizard).toHaveCount(0);
+  await expect(page.locator('#native-setup-dialog')).toHaveCount(0);
+  await expect(setup).toBeFocused();
 
-    // A saved row's 检查 and 管理（SSH） repaint one container each, then hand focus back to the row button.
-    const row = page.locator('#hosts li').filter({ hasText: 'box' });
-    const check = row.getByRole('button', { name: '检查', exact: true });
-    await check.click();
-    const checkDialog = page.getByRole('dialog', { name: '检查 box' });
-    await expect(checkDialog).toBeVisible();
-    await expect(check).not.toHaveAttribute('data-busy', 'true');
-    await check.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-    await expect(page.locator('#native-check-dialog')).toHaveCount(1);
-    await expect(page.getByRole('dialog', { name: '检查 box' })).toHaveCount(1);
-    await checkDialog.getByLabel('关闭').click();
-    await expect(checkDialog).toHaveCount(0);
-    await expect(page.locator('#native-check-dialog')).toHaveCount(0);
-    await expect(check).toBeFocused();
+  // A saved row's 检查 and 管理（SSH） repaint one container each, then hand focus back to the row button.
+  const row = page.locator('#hosts li').filter({ hasText: 'box' });
+  const check = row.getByRole('button', { name: '检查', exact: true });
+  await check.click();
+  const checkDialog = page.getByRole('dialog', { name: '检查 box' });
+  await expect(checkDialog).toBeVisible();
+  await expect(check).not.toHaveAttribute('data-busy', 'true');
+  await check.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await expect(page.locator('#native-check-dialog')).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: '检查 box' })).toHaveCount(1);
+  await checkDialog.getByLabel('关闭').click();
+  await expect(checkDialog).toHaveCount(0);
+  await expect(page.locator('#native-check-dialog')).toHaveCount(0);
+  await expect(check).toBeFocused();
 
-    const manage = row.getByRole('button', { name: '管理（SSH）' });
-    await manage.focus();
-    await manage.press('Enter');
-    const manageDialog = page.getByRole('dialog', { name: '管理 box' });
-    await expect(manageDialog).toBeVisible();
-    await expect(manage).not.toHaveAttribute('data-busy', 'true');
-    await manage.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
-    await expect(page.locator('#native-manage-dialog')).toHaveCount(1);
-    await expect(page.getByRole('dialog', { name: '管理 box' })).toHaveCount(1);
-    await manageDialog.getByLabel('关闭').click();
-    await expect(manageDialog).toHaveCount(0);
-    await expect(page.locator('#native-manage-dialog')).toHaveCount(0);
-    await expect(manage).toBeFocused();
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+  const manage = row.getByRole('button', { name: '管理（SSH）' });
+  await manage.focus();
+  await manage.press('Enter');
+  const manageDialog = page.getByRole('dialog', { name: '管理 box' });
+  await expect(manageDialog).toBeVisible();
+  await expect(manage).not.toHaveAttribute('data-busy', 'true');
+  await manage.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await expect(page.locator('#native-manage-dialog')).toHaveCount(1);
+  await expect(page.getByRole('dialog', { name: '管理 box' })).toHaveCount(1);
+  await manageDialog.getByLabel('关闭').click();
+  await expect(manageDialog).toHaveCount(0);
+  await expect(page.locator('#native-manage-dialog')).toHaveCount(0);
+  await expect(manage).toBeFocused();
 });

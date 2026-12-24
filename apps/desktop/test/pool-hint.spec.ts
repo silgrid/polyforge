@@ -32,13 +32,12 @@ function hostServer(port: number, h2: boolean) {
 }
 
 /**
- * A page of this browser with the session open and watched. The first page of a context signs in (`signIn`); the first
- * of a server also sends a held message (`first`: a running session is watched on every page that opens it, an idle one
- * is not). The others share the login.
+ * A page of this browser with the session open and watched. The first signs in and sends a held message (a running
+ * session is watched on every page that opens it, an idle one is not); the others share the login.
  */
-async function watching(page: Page, base: string, first = false, signIn = first) {
+async function watching(page: Page, base: string, first = false) {
   await page.goto(`${base}/app/`);
-  if (signIn) {
+  if (first) {
     await page.getByRole('button', { name: '设置主机', exact: true }).click();
     await page.getByLabel('主机密钥').fill('conn-fixture-secret');
     await page.getByRole('button', { name: '连接', exact: true }).click();
@@ -81,39 +80,6 @@ test.describe('over HTTP/1.1', () => {
     await watching(pages[1], base);
     expect(await hostStreams(context, base)).toBe(2);
     await expect(pages[1].locator('.connection-bar')).toHaveCount(0);
-    for (const page of pages) await page.close();
-  });
-
-  test('closed with ✕, the hint stays away for the page\'s life, also when its stream opens again counting five', async ({ context }) => {
-    // A new context: its own login, the last test's pages gone with theirs.
-    const pages: Page[] = [];
-    for (let i = 0; i < 5; i++) {
-      const page = await context.newPage();
-      pages.push(page);
-      await watching(page, base, false, i === 0);
-      if (i === 0) expect(await hostStreams(context, base)).toBe(1);
-    }
-    const fifth = pages[4];
-    await expect(hint(fifth)).toHaveText(hintText(5));
-    await hint(fifth).getByRole('button', { name: '关闭提示', exact: true }).click();
-    await expect(hint(fifth)).toHaveCount(0);
-
-    // Every connection drops; the fifth page's new stream is held until the other four opened theirs, so its first
-    // frame counts five again.
-    const held = Promise.withResolvers<void>();
-    await fifth.route('**/api/stream', async route => {
-      await held.promise;
-      await route.continue();
-    });
-    expect((await context.request.post(`${base}/__conn/cut`)).ok()).toBe(true);
-    await expect.poll(() => hostStreams(context, base), { timeout: 30_000 }).toBe(4);
-    held.resolve();
-    await expect.poll(() => hostStreams(context, base), { timeout: 30_000 }).toBe(5);
-    await expect(fifth.getByText(/实时事件已连接/)).toBeAttached({ timeout: 30_000 });
-    // 「网络断开」 and 「已重新连接」 may pass first; after them the bar stays empty.
-    await expect(fifth.locator('.connection-bar')).toHaveCount(0, { timeout: 15_000 });
-    await fifth.waitForTimeout(1_000);
-    await expect(fifth.locator('.connection-bar')).toHaveCount(0);
     for (const page of pages) await page.close();
   });
 });

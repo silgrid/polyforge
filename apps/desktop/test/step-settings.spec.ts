@@ -3,19 +3,22 @@
 // step changes drop drafts and adding models has no four-row cap.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { buildSync } from 'esbuild';
+import { buildSync, transformSync } from 'esbuild';
 
 const root = resolve(process.cwd(), '../..');
 
-const bundle = (code: string) => buildSync({
-  write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
-  stdin: {
-    loader: 'tsx', resolveDir: resolve(root, 'apps/desktop/test'),
-    contents: `import { createRoot } from 'react-dom/client';
-    const root = createRoot(document.querySelector('main')!);
-    ${code}`,
-  },
+// The components with their React, bundled once for the file; a test's own code is only transformed and reads them here.
+let parts: string | undefined;
+const components = () => parts ??= buildSync({
+  write: false, bundle: true, jsx: 'automatic', globalName: 'parts', loader: { '.css': 'empty' },
+  stdin: { loader: 'ts', resolveDir: resolve(root, 'apps/desktop/test'), contents: `export * as React from 'react';
+    export { createRoot } from 'react-dom/client';
+    export { StepSettings, useStepSettingsRead } from '@polyforge/ui/workspace';` },
 }).outputFiles[0].text;
+const bundle = (code: string) => components() + transformSync(`const { React, createRoot, StepSettings, useStepSettingsRead } = parts;
+  const { useMemo, useState } = React;
+  const root = createRoot(document.querySelector('main')!);
+  ${code}`, { loader: 'tsx', format: 'iife' }).code;
 const openNext = (root: Locator) => root.locator('summary', { hasText: '下次模型' }).first().click();
 
 const saves = (page: Page) => page.evaluate(() => (window as unknown as {
@@ -32,7 +35,6 @@ async function openOne(page: Page, options: { models?: string[]; saveError?: str
   const saveError = options.saveError ? `throw new Error(${JSON.stringify(options.saveError)});` : '';
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle(`
-    import { StepSettings } from '@polyforge/ui/workspace';
     ${modelCatalogs}
     const models = ${models}, view = { wi: 'w', posture: 'running', steps: [
       { id: 'review', status: 'pending', skippable: true, canOverrideModels: true, models, effective: models, source: 'step override' }] };
@@ -48,7 +50,6 @@ async function openOne(page: Page, options: { models?: string[]; saveError?: str
 test('单步设置：找不到步骤、preparation、不能改模型与目录提示', async ({ page }) => {
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle(`
-    import { StepSettings } from '@polyforge/ui/workspace';
     const steps = [
       { id: 'review', status: 'in_progress', skippable: true, canOverrideModels: true, effective: ['claude:claude-opus-5-5:high'], source: 'bundle develop' },
       { id: 'build', status: 'done', skippable: false, canOverrideModels: false, modelOverrideReason: 'build 已完成且不会再次派发',
@@ -98,8 +99,6 @@ test('单步设置：找不到步骤、preparation、不能改模型与目录提
 test('切步再切回不残留草稿；aria-current 跟随运行中的步骤；添加模型不受四个上限', async ({ page }) => {
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle(`
-    import { useState } from 'react';
-    import { StepSettings } from '@polyforge/ui/workspace';
     const catalogs = {
       claude: ['m1', 'm2', 'm3', 'm4', 'm5'].map((id, index) => ({ id, name: 'Model ' + (index + 1), efforts: ['low', 'high'] })),
       pi: [{ id: 'swift', name: 'Fast', provider: 'fixture', efforts: ['low', 'high'] }],
@@ -185,8 +184,6 @@ test('重排候选保留各自档位，删除保留其余行档位', async ({ pa
 test('父组件重画保留已选的新 Harness 草稿', async ({ page }) => {
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle(`
-    import { useState } from 'react';
-    import { StepSettings } from '@polyforge/ui/workspace';
     ${modelCatalogs}
     const models = ['claude:m1:high'];
     const view = { wi: 'w', posture: 'running', steps: [
@@ -245,8 +242,6 @@ test('删除被拒时确认框仍在并显示原因', async ({ page }) => {
 test('读取 hook：失败时 loading 为 false，成功时给出跳过步骤名单', async ({ page }) => {
   await page.setContent('<main></main>');
   await page.addScriptTag({ content: bundle(`
-    import { useMemo, useState } from 'react';
-    import { useStepSettingsRead } from '@polyforge/ui/workspace';
     const view = { wi: 'w', posture: 'running', steps: [
       { id: 'build', skippable: true, canOverrideModels: true, skip: false },
       { id: 'review', skippable: true, canOverrideModels: true, skip: true },

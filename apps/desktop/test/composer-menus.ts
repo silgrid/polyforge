@@ -178,7 +178,7 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
  * A session whose Harness offers no commands (a butler session) lists the page's own but /compact,
  * which its runtime refuses, and says why; /compact typed out is stopped in the page.
  */
-export async function checkCommandlessPalette(page: Page, request: APIRequestContext, kind: Kind) {
+export async function checkCommandlessPalette(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   const reason = '工作流编辑会话和管家会话不提供扩展命令与技能。';
   await page.route('**/api/agent/seed-pi', route => route.request().postDataJSON()?.type === 'get_commands'
@@ -192,8 +192,7 @@ export async function checkCommandlessPalette(page: Page, request: APIRequestCon
   await expect(menu.locator('.composer-menu-note')).toHaveText(reason);
   await message.pressSequentially('compact 保留计划');
   await expect(menu).toHaveCount(0);
-  if (kind === 'keys') await page.keyboard.press('Enter');
-  else await page.getByRole('button', { name: '发送', exact: true }).tap();
+  await page.keyboard.press('Enter');
   await expect(page.getByText(`此会话不能压缩上下文：${reason}`)).toBeVisible();
   await expect(message).toHaveValue('/compact 保留计划');
   await expect(page.locator('.session-state')).toHaveText('空闲');

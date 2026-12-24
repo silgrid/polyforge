@@ -1,14 +1,15 @@
 // carries: packages/ui/src/workflow/graph.tsx, packages/ui/src/workflow/graph.css, packages/ui/src/workflow/index.ts
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { buildSync } from 'esbuild';
 
-const css = readFileSync(new URL('../src/workflow/graph.css', import.meta.url), 'utf8');
+const css = readFileSync(resolve('../../packages/ui/src/workflow/graph.css'), 'utf8');
 const bundle = (code: string) => buildSync({
   write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
-  stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
+  stdin: { loader: 'tsx', resolveDir: resolve('test'), contents: `
     import { createRoot } from 'react-dom/client';
-    import { LaneGraph } from '../src/workflow/graph.tsx';
+    import { LaneGraph } from '../../../packages/ui/src/workflow/graph.tsx';
     const root = createRoot(document.querySelector('main'));
     ${code}` },
 }).outputFiles[0].text;

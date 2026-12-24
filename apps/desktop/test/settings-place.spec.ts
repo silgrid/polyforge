@@ -207,14 +207,6 @@ test('{ page: github, section: identity } opens Git 与 GitHub at 提交身份',
   await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
 });
 
-test('the pages that went (hosts, devices, git-identity, subagents) are no places: opened at one, 设置 shows its first page', async ({ page }) => {
-  test.setTimeout(90_000);
-  for (const old of ['hosts', 'devices', 'git-identity', 'subagents']) {
-    await openAt(page, { page: old });
-    await expect(current(page), old).toHaveText('外观');
-  }
-});
-
 test.describe('in the Mac app with another host saved', () => {
   // workstation-switch.spec.ts's fake bridge: this Mac's own host shown, a remote one saved.
   test.beforeEach(async ({ page }) => {

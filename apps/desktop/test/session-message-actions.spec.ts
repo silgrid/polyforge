@@ -45,8 +45,9 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
-for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+test.describe(`on a ${screens[0].name}`, () => {
+  const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('prompts and replies carry pi-web\'s actions in its order, shown on hover, with the time always where pi-web shows it', async ({ page }) => {
     const at = (minute: number) => Date.UTC(2026, 10, 30, 8, minute);

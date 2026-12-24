@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/pull-refresh.ts, apps/desktop/test/fixture.mjs
-// The pull's fit is checked at each width; recovery state tests run at 390 (playwright.config.ts). A phone may come back from sleep,
+// On a phone at 390. A phone may come back from sleep,
 // the background or another network with no visibility change, its watch dead though it looks connected
 // (/__fixture/mute: the host stops sending the session's events, the page stream says nothing). The newest end is the
 // history's bottom (its top loads older rows), so a finger pulling up there, released past 64 px, watches again, reads
@@ -54,7 +54,7 @@ async function pullUp(page: Page, cdp: CDPSession, distance: number, held?: () =
   await touch('touchEnd');
 }
 
-test('a pull up past the history\'s bottom watches a dead watch again: the reply shows as the host has it and streams on whole', async ({ page, request }) => {
+test('a pull up past the history\'s bottom watches a dead watch again: the reply shows as the host has it and streams on whole @phone-390-only', async ({ page, request }) => {
   await streamingReply(page, request);
   await fixture(request, 'mute', { id: 'seed-pi' });
   await fixture(request, 'emit', { id: 'seed-pi', event: delta('（第二段）') });

@@ -84,13 +84,13 @@ test('in the Android app the shell reports its reconnecting to the page: a short
   await expect(bar(page).getByRole('button', { name: '检查', exact: true })).toHaveCount(0);
   const retry = bar(page).getByRole('button', { name: '立即重试', exact: true });
   expect((await retry.boundingBox())!.height, 'a touch target').toBeGreaterThanOrEqual(32);
-  if (shots && width === 390) await page.screenshot({ path: `${shots}/after-phone-390-android-down.png` });
+  if (shots && width === 360) await page.screenshot({ path: `${shots}/after-phone-360-android-down.png` });
 
   await retry.click();
   expect(await page.evaluate(() => (window as Shell).__pfRetries), '「立即重试」 asks the shell to probe now').toBe(1);
   await shell(false);
   await expect(bar(page)).toHaveText('已重新连接');
-  if (shots && width === 390) await page.screenshot({ path: `${shots}/after-phone-390-android-restored.png` });
+  if (shots && width === 360) await page.screenshot({ path: `${shots}/after-phone-360-android-restored.png` });
   await page.clock.runFor(3_000);
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
 });

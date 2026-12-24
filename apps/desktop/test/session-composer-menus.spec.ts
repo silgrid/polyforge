@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 // The composer's 「/」 command palette and 「@」 file menu on the desktop; the phones run
-// the same checks in mobile-composer-menus.spec.ts.
+// the two menus' own checks in mobile-composer-menus.spec.ts.
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
@@ -12,7 +12,7 @@ test('typing / opens the command palette: it filters, a skill completes into the
 });
 
 test('a session that offers no Harness commands lists /model and /new, says why, and stops /compact in the page', async ({ page, request }) => {
-  await checkCommandlessPalette(page, request, 'keys');
+  await checkCommandlessPalette(page, request);
 });
 
 test('when the host cannot list the session\'s commands the palette still offers the page\'s own', async ({ page, request }) => {

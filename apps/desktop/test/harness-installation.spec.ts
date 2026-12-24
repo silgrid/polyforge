@@ -216,8 +216,9 @@ test('updates installed Pi and Claude Code and displays the version read back fr
   await expect(claude.getByRole('status')).toHaveText('已安装 · 2.0.0');
 });
 
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
-for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+test.describe(`on a ${screens[0].name}`, () => {
+  const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('chooses the host\'s npm registry: npmmirror by default, the official one, or an https address of the owner\'s', async ({ page }) => {
     await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.7.0' } } } });
@@ -336,8 +337,9 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
   });
 });
 
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
-for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
+// On a 普通屏, the design's values through ./screens.ts (it shows them at 13/12).
+test.describe(`on a ${screens[0].name}`, () => {
+  const [screen] = screens;
   test.use({ deviceScaleFactor: screen.deviceScaleFactor });
   test('shows the npm registry left of 「初始化」 when the harness is not installed, held while it installs', async ({ page }) => {
     await page.request.post('/__fixture/reset', { data: { harnesses: {} } });

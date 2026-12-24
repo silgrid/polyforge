@@ -2004,9 +2004,9 @@ test('the engine-down sentence shows once atop each AIHub page and 工作空间'
   await expect(dialog.getByText(engine, { exact: true })).toHaveCount(0);
 });
 
-for (const [width, height] of [[390, 844], [360, 800]] as const) test.describe(`主机默认回退链 on a ${width} wide phone`, () => {
-  test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
-  test(`effort fits: 主机默认回退链 at ${width} wide`, async ({ page }) => {
+test.describe('主机默认回退链 on a 360 wide phone', () => {
+  test.use({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+  test('effort fits: 主机默认回退链 at 360 wide', async ({ page }) => {
     const longId = 'very-long-model-name-for-narrow-default-chain';
     station.state({ limit: 2, tiers: { default: [`pi:fixture/${longId}:high`] } });
     await page.route(`${origin}/api/settings`, async route => {

@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/HistorySkeleton.tsx, packages/ui/src/session/history-cache.ts, packages/ui/src/session/session-view.css, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
-// Opening a session on a desktop (history-open.ts); mobile-session-history-open.spec.ts runs the same on a phone.
+// Opening a session on a desktop (history-open.ts); mobile-session-history-open.spec.ts runs the first on phones.
 import { test } from '@playwright/test';
 import { composerLineBesideHistory, failedReadAndRetry, returnShowsLastContent, skeletonThenLatestRows } from './history-open.ts';
 

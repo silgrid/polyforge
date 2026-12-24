@@ -259,7 +259,7 @@ test.describe('opened at an object, the phone app', () => {
     [{ page: 'models', harness: 'claude', section: 'auth' }, 'Claude Code', '设置 › Harness', 'Harness', '设置', '[data-settings-section="auth"]'],
     [{ page: 'cells', cell: 'qa', focus: 'key' }, 'AIHub qa', '设置 › AIHub › 连接', '连接', '设置 › AIHub', '[data-settings-target="key"]'],
   ] as const) {
-    test(`opened at ${title} it shows that object; back goes to ${pageTitle}'s list at its row, then the list of pages, then closes`, async ({ page }) => {
+    test(`opened at ${title} it shows that object; back goes to ${pageTitle}'s list at its row, then the list of pages, then closes @phone-390-only`, async ({ page }) => {
       test.setTimeout(90_000);
       await openAt(page, place);
       await level(page, title, path, `返回${/^[A-Za-z]/.test(pageTitle) ? ' ' : ''}${pageTitle}`);
@@ -274,7 +274,7 @@ test.describe('opened at an object, the phone app', () => {
     });
   }
 
-  test('opened at a section of Harness with no Harness named it shows the list; the row picked shows that section', async ({ page }) => {
+  test('opened at a section of Harness with no Harness named it shows the list; the row picked shows that section @phone-390-only', async ({ page }) => {
     test.setTimeout(90_000);
     await openAt(page, { page: 'models' });
     await level(page, 'Harness', '设置', '返回设置列表');

@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
 import { appendFileSync, createWriteStream } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { build } from 'vite';
 import react from '@vitejs/plugin-react';
 import { bootGuard } from '../scripts/vite-boot-guard.mjs';
@@ -22,7 +25,14 @@ if (process.env.CLIENT_FIXTURE_BUILD !== '0') {
     build: { outDir: assets, emptyOutDir: true },
   });
 }
-const server = createFixture({ assets }).listen(Number(process.env.CLIENT_FIXTURE_PORT), '127.0.0.1');
+// The production web build (vite.web.config.ts) for the specs with a host of their own (fixture.mjs webBuild), made on the
+// first ask, in a process of its own: this server goes on answering its slot meanwhile.
+const web = `${assets}-web`;
+const vite = fileURLToPath(new URL('bin/vite.js', import.meta.resolve('vite/package.json')));
+let built;
+const buildWeb = () => built ??= promisify(execFile)(process.execPath,
+  [vite, 'build', '--config', 'vite.web.config.ts', '--outDir', web, '--emptyOutDir', '--logLevel', 'warn']).then(() => web);
+const server = createFixture({ assets, buildWeb }).listen(Number(process.env.CLIENT_FIXTURE_PORT), '127.0.0.1');
 // CLIENT_FIXTURE_LOG (playwright.config.ts): one line per request, fresh each start; a failed test gets its slice as
 // fixture-server.log (test/failure-evidence-reporter.mjs, README「失败证据」).
 if (process.env.CLIENT_FIXTURE_LOG) {

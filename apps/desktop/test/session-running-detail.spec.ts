@@ -1,6 +1,4 @@
 // carries: packages/ui/src/session/SessionRunningDetail.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/kit/settings/types.ts, apps/desktop/src/renderer/settings-view.css, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts, packages/ui/src/kit/markdown-list-continuation.ts, packages/ui/src/kit/mobile-shell.ts, packages/ui/src/kit/ThemeMenu.tsx
-import { mkdirSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { pickSettings } from './settings-nav.ts';
@@ -1214,67 +1212,4 @@ test('a Claude background command opens its output tail; a stop asks first and t
   await expect(status(panel)).toHaveText('已停止');
   await expect(runningCount(page)).toHaveCount(0);
   await expect(panel).toBeVisible();
-});
-
-// Screenshots of the sub-agent panel running, completed and failed, desktop and phone, to set beside pi-web's panel of
-// the same run. Skipped unless PANEL_SHOTS names the directory they go to:
-//   PANEL_SHOTS=/abs/dir npx playwright test test/session-running-detail.spec.ts -g 'panel shots'
-const panelShots = process.env.PANEL_SHOTS;
-for (const viewport of [{ width: 1100, height: 740 }, { width: 390, height: 800 }]) {
-  test(`panel shots at ${viewport.width}px: running, completed, failed`, async ({ page, request }) => {
-    test.skip(!panelShots, 'PANEL_SHOTS names no directory');
-    await page.setViewportSize(viewport);
-    await openRunning(page);
-    const args = { description: '核对发布说明', prompt: '逐条核对 docs/upgrade.md 最近三节的命令是否还能用，列出不能用的。', subagent_type: 'general-purpose', run_in_background: true };
-    await card(request, 3, 'Agent', args);
-    const task: Task = { taskId: '2d3e4f5a-6b7c-4d8e-9f0a-1b2c3d4e5f6a', kind: 'agent', label: args.description, status: 'running',
-      startedAt: Date.now() - 754_000, toolKey: key(3), detail: 'transcript', steerable: true };
-    const tool = (n: number, toolName: string, toolArgs: object, done = true) => ({ type: 'tool', toolKey: key(60 + n), toolName, args: toolArgs,
-      ...done ? { ended: true, isError: false, output: 'ok' } : {} });
-    const say = (text: string) => ({ role: 'assistant', content: [{ type: 'text', text }] });
-    const messages = [{ role: 'user', content: args.prompt }, tool(1, 'read', { path: 'docs/upgrade.md' }), say('先看最近三节的命令。'),
-      tool(2, 'bash', { command: 'grep -n "^    pf " docs/upgrade.md | tail -20' }), tool(3, 'bash', { command: 'pf doctor --help' }),
-      say('第二节的 `pf doctor --prune-scratch` 还在，第三节的命令改名了。'), tool(4, 'read', { path: 'apps/pf/src/verbs.ts' }, false)];
-    await seed(request, task, { transcript: { subagentType: 'general-purpose', messages } });
-    await (await runningList(page)).getByRole('button').click();
-    const drawer = agentDrawer(page);
-    await expect(drawer.getByRole('region', { name: '过程' }).locator('details.session-tool')).toHaveCount(4);
-    mkdirSync(panelShots!, { recursive: true });
-    const shoot = async (name: string) => {
-      await page.mouse.move(1, 1);
-      await page.waitForTimeout(200);
-      await page.screenshot({ path: resolve(panelShots!, `${name}-${viewport.width}.png`), animations: 'disabled', caret: 'hide' });
-    };
-    await shoot('running');
-    const result = '## 结论\n\n- 第一节：命令都能用。\n- 第三节：`pf cell rotate` 已改名为 `pf cell rotate-key`。';
-    const ended = (status: string) => ({ type: 'subagent_update', toolCallId: 'call-3', toolName: 'Agent', toolKey: key(3),
-      agent: { status, toolCount: 4, tools: [], background: true, result } });
-    expect((await emit(request, ended('completed'))).ok()).toBe(true);
-    await seed(request, { ...task, status: 'completed' }, { transcript: { subagentType: 'general-purpose', messages: [...messages.slice(0, -1),
-      tool(4, 'read', { path: 'apps/pf/src/verbs.ts' }), say('核对完毕。')] } });
-    await expect(drawer.getByRole('region', { name: '结果' })).toContainText('rotate-key');
-    await shoot('completed');
-    expect((await emit(request, ended('failed'))).ok()).toBe(true);
-    await seed(request, { ...task, status: 'failed' }, { transcript: { subagentType: 'general-purpose', messages: messages.slice(0, -1) } });
-    await expect(drawer).toHaveAttribute('data-status', 'failed');
-    await shoot('failed');
-  });
-}
-
-// The task panel in the light and the dark theme, its status line and its thin edge (PANEL_SHOTS as above).
-test('panel shots: a task panel, light and dark', async ({ page, request }) => {
-  test.skip(!panelShots, 'PANEL_SHOTS names no directory');
-  await openRunning(page);
-  await card(request, 2, 'bg_run', { command: 'npm run build' });
-  await seed(request, { taskId: 'build-1', kind: 'bash', label: 'cd apps/desktop && npm run build && npm run test:unit', status: 'running',
-    startedAt: Date.now() - 161_000, toolKey: key(2), detail: 'output' }, { log: logLines(1, 6) });
-  mkdirSync(panelShots!, { recursive: true });
-  for (const theme of ['浅色', '深色'] as const) {
-    if (theme === '深色') await chooseTheme(page, theme);
-    await (await runningList(page)).getByRole('button').click();
-    await expect(taskDrawer(page)).toBeVisible();
-    await page.mouse.move(1, 1);
-    await page.waitForTimeout(200);
-    await page.screenshot({ path: resolve(panelShots!, `task-${theme === '浅色' ? 'light' : 'dark'}.png`), animations: 'disabled', caret: 'hide' });
-  }
 });
