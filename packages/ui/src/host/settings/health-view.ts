@@ -1,7 +1,7 @@
 import { doctorPresentation } from './health.ts';
 import { formatBytes } from '@polyforge/ui/kit/browser';
 import { harnessFacts, isCandidateHarness } from '@polyforge/contract';
-import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, TailscaleHealth, UnitHealth } from './health-client.ts';
+import type { DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, SkillProblem, TailscaleHealth, UnitHealth } from './health-client.ts';
 import type { SettingsPage, SettingsTarget } from '@polyforge/ui/kit/state';
 
 export type HealthStatus = DoctorStatus;
@@ -37,6 +37,8 @@ export type HealthInputs = {
   connections?: ReadonlyMap<string, string>;
   /** The harnesses' Node (host-health.ts). */
   harnessNode?: HarnessNodeHealth;
+  /** The built-in skills sessions do not get from this host; absent when they get all of them. */
+  skills?: SkillProblem[];
   /**
    * The Linux app's own computer (polyforgeClient.linuxSandbox, the desktop's shared/linux-sandbox.ts): whether the
    * system restricts user namespaces, whether the app's AppArmor profile is installed, and the command that installs
@@ -144,6 +146,20 @@ function harnessNodeRow(found: HarnessNodeHealth): HealthRow {
   return { ...base, status: 'pass', summary: `Node.js ${where}${wants ? `，满足 ${wants}` : ''}。` };
 }
 
+/** The built-in skills sessions do not get: one it could not link 需要处理, the owner's own copy in its place 提醒. */
+function skillsRow(problems: SkillProblem[]): HealthRow {
+  const named = (outcome: SkillProblem['outcome']) => {
+    const found = problems.filter(problem => problem.outcome === outcome);
+    return [...new Set(found.map(({ skill }) => skill))].map(name =>
+      `${name}（${found.filter(({ skill }) => skill === name).map(({ place }) => place).join('、')}）`).join('、');
+  };
+  const failed = named('failed');
+  const kept = named('kept');
+  return { id: 'session-skills', group: 'host', title: '内置 skill', status: failed ? 'fail' : 'warn', summary:
+    (failed && `会话用不了内置的：${failed}。请检查这些文件夹能否写入，再重启主机。`) +
+    (kept && `会话用的是你自己的，不是内置的：${kept}。移走后重启主机，就会用内置的。`) };
+}
+
 /** The state or install directory's disk: above 70% used 提醒, from 95% 需要处理 (df's share: used of used + available). */
 function diskRow(disk: HealthDisk, kind: 'state' | 'install'): HealthRow {
   const share = disk.usedBytes + disk.availableBytes > 0 ? disk.usedBytes / (disk.usedBytes + disk.availableBytes) : 0;
@@ -216,6 +232,7 @@ export function healthRows(input: HealthInputs): HealthRow[] {
   const rows: HealthRow[] = [];
   if (input.doctor) rows.push(...doctorRows(input.doctor, input), ...harnessRows(input.doctor));
   if (input.harnessNode) rows.push(harnessNodeRow(input.harnessNode));
+  if (input.skills?.length) rows.push(skillsRow(input.skills));
   if (input.services) rows.push(servicesRow(input.services));
   if (input.tailscale) rows.push({ id: 'native-tailscale', title: '内置 Tailscale 节点', group: 'host',
     status: input.tailscale === 'serving' ? 'pass' : 'warn', summary: tailscaleText[input.tailscale] });

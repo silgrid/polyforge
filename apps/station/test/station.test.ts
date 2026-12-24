@@ -2711,7 +2711,7 @@ test('login cookies survive a restart in a 0600 file without the cookie or passw
   assert.equal((await fourth.raw('/api/sessions', { headers: { cookie } })).status, 401);
 });
 
-test('the station links the Bundle skill for the harness sessions at start and notes an operator entry it kept', { timeout: 10_000 }, async t => {
+test('the station links the Bundle skill for the harness sessions at start, and the health check names an operator entry it kept', { timeout: 10_000 }, async t => {
   const { root, config } = await setup(t);
   const home = join(root, 'home');
   const skill = join(root, 'components', 'releases', '11111111-1111-4111-8111-111111111111', 'station', 'skills', 'polyforge');
@@ -2728,7 +2728,11 @@ test('the station links the Bundle skill for the harness sessions at start and n
   const { raw } = await serve(t, { ...config, skill }, fakeAdapter().adapter);
   const cookie = await stationCookie(raw);
   const settings = await jsonOf(await raw('/api/settings', { headers: { cookie } }));
-  assert.match(settings.issues.skill, /^会话用的是你自己的 ~\/\.claude\/skills\/polyforge；移走后重启主机即用内置版/);
+  assert.equal('skill' in settings.issues, false);
+  const headers = { cookie, 'content-type': 'application/json', origin: config.origin.origin };
+  assert.equal((await raw('/api/host/health', { method: 'POST', headers, body: '{"action":"run"}' })).status, 200);
+  const { run } = await eventually(async () => jsonOf(await raw('/api/host/health', { headers: { cookie } })), read => Boolean(read.run.skills));
+  assert.deepEqual(run.skills, [{ skill: 'polyforge', place: '~/.claude/skills', outcome: 'kept' }]);
   assert.equal(await fs.readlink(join(home, '.pi', 'agent', 'skills', 'polyforge')), skill);
   assert.equal((await fs.lstat(join(home, '.claude', 'skills', 'polyforge'))).isDirectory(), true);
 });

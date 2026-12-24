@@ -72,9 +72,10 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   const posts = await script(page, { health });
   await open(page);
   await expect(healthPage(page)).toContainText('还没有检查过。');
-  health.splice(0, health.length, running('r1'), running('r1'), done('r1'));
+  health.splice(0, health.length, running('r1'), running('r1'),
+    done('r1', { skills: [{ skill: 'polyforge', place: '~/.claude/skills', outcome: 'kept' }] }));
   await healthPage(page).getByRole('button', { name: '开始检查', exact: true }).click();
-  await expect(healthPage(page).locator('.pf-settings-page-head h2')).toHaveText('健康检查5 项要处理', { timeout: 15_000 });
+  await expect(healthPage(page).locator('.pf-settings-page-head h2')).toHaveText('健康检查6 项要处理', { timeout: 15_000 });
   expect(posts).toEqual(['health:run']);
   await expect(healthPage(page).getByRole('button', { name: '重新检查', exact: true })).toBeEnabled();
   const listed = healthPage(page).locator('.pf-fold');
@@ -115,6 +116,8 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   await expect(healthPage(page)).not.toContainText('Cell');
   await expect(row(page, '状态目录磁盘')).toContainText('已用 75%（75 GB，剩 25 GB）。请检查剩余空间。');
   await expect(row(page, 'GitHub')).toContainText('连接 github.com 失败');
+  await expect(row(page, '内置 skill')).toContainText('提醒');
+  await expect(row(page, '内置 skill')).toContainText('polyforge（~/.claude/skills）。移走后重启主机，就会用内置的。');
   await open1(page, '映射的项目');
   await expect(row(page, '映射的项目')).toContainText('未检查：前置条件不满足');
   // 去设置 opens the page that fixes it: Git 身份 is a section of Git 与 GitHub, in view.

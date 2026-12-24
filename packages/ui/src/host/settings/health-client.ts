@@ -24,6 +24,8 @@ export type TailscaleHealth = typeof tailscaleStates[number];
 /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, and what each installed harness asks for. */
 export type HarnessNodeHealth = { node?: string; version?: string; npm?: string; error?: string;
   requirements: { harness: 'pi' | 'claude'; range: string; ok?: boolean }[] };
+/** A bundled skill the host did not link (session-skills.ts): the operator's own copy kept, or a link it could not make. */
+export type SkillProblem = { skill: string; place: string; outcome: 'kept' | 'failed' };
 export type HealthRun = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk;
@@ -33,6 +35,7 @@ export type HealthRun = {
   /** The host's umask, four octal digits (host-health.ts). */
   umask?: string;
   harnessNode?: HarnessNodeHealth;
+  skills?: SkillProblem[];
   error?: string; detail?: string;
 };
 

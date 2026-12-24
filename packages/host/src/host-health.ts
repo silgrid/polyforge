@@ -41,6 +41,8 @@ export type HealthRunView = {
   umask?: string;
   /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
   harnessNode?: unknown;
+  /** The bundled skills this station did not link (session-skills.ts SkillProblem); absent when every link is in place. */
+  skills?: unknown[];
   error?: string; detail?: string;
 };
 
@@ -79,6 +81,8 @@ export type HostHealthOptions = {
   umask?: () => string | undefined;
   /** The harnesses' Node (station.ts: harnesses.nodeView). */
   harnessNode?: () => Promise<unknown>;
+  /** What the start's skill links left out (station.ts: skillProblems). */
+  skills?: () => Promise<unknown[]>;
   timeouts?: Partial<HealthTimeouts>;
 };
 
@@ -101,7 +105,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
   return { path: best.mount, totalBytes, usedBytes, availableBytes };
 }
 
-export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, certExpiry, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
+export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale, certExpiry, request = fetch, origins, resourceRoots, resources = () => readHostResources(resourceRoots), umask = processUmask, harnessNode, skills, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const pidFile = join(state, pidFileName);
   const closing = new AbortController();
@@ -120,6 +124,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
       ...(current.tailscale ? { tailscale: current.tailscale } : {}), ...(current.installDisk ? { installDisk: current.installDisk } : {}),
       ...(current.certExpiry !== undefined ? { certExpiry: current.certExpiry } : {}),
       ...(current.umask ? { umask: current.umask } : {}), ...(current.harnessNode ? { harnessNode: current.harnessNode } : {}),
+      ...(current.skills ? { skills: current.skills } : {}),
       ...(current.error ? { error: current.error } : {}), ...(current.detail ? { detail: current.detail } : {}) };
   }
 
@@ -194,8 +199,12 @@ export function createHostHealth({ state, pf, env, nativeLinux, nativeTailscale,
       const found = await harnessNode();
       if (!signal.aborted) current.harnessNode = found;
     })().catch(error => { if (!signal.aborted) console.warn(`[health] 读不到 Harness 用的 Node：${messageOf(error)}`); });
+    const links = (async () => {
+      const found = await skills?.();
+      if (!signal.aborted && found?.length) current.skills = found;
+    })();
     // All end before the check does: a doctor that fails still leaves the origins' answers.
-    current.done = Promise.allSettled([doctor(current, signal), probes, disk, node, native, tailscale]).then(([checked, probed, , , nativeResult, nodeResult]) => {
+    current.done = Promise.allSettled([doctor(current, signal), probes, disk, node, native, tailscale, links]).then(([checked, probed, , , nativeResult, nodeResult]) => {
       if (signal.aborted) {
         current.state = 'cancelled';
         return;
