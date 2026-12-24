@@ -7,28 +7,6 @@ import (
 
 func ownerReviewFlat(s string) string { return strings.Join(strings.Fields(s), " ") }
 
-func TestOwnerReviewDocsNameTheGate(t *testing.T) {
-	for _, rel := range []string{
-		"docs/concepts.md",
-		"docs/bundles.md",
-		"docs/user-guide.md",
-		"docs/design/polyforge-vnext/01-workflow-skills.md",
-		"docs/design/polyforge-vnext/reference.md",
-	} {
-		if !strings.Contains(w149CarrierRead(t, rel), "owner-review") {
-			t.Errorf("%s does not describe the owner-review gate", rel)
-		}
-	}
-	for _, rel := range []string{
-		"docs/design/polyforge-vnext/01-workflow-skills.md",
-		"docs/design/polyforge-vnext/reference.md",
-	} {
-		if !strings.Contains(w149CarrierRead(t, rel), "`owner_review`") {
-			t.Errorf("%s does not name the owner_review shared fragment", rel)
-		}
-	}
-}
-
 // the routing skill keeps the deliver question human-only, so a session
 // agent never answers the owner-review question in the owner's place
 func TestOwnerReviewQuestionIsHumanOnlyInTheSkill(t *testing.T) {

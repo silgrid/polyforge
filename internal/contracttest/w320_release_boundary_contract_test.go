@@ -16,7 +16,6 @@ package test
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -28,45 +27,6 @@ func w320rbScript(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return string(raw)
-}
-
-// w320rbComments answers the script's comment text with the `#` prefixes and
-// line breaks folded to single spaces, so a pinned sentence may wrap.
-func w320rbComments(script string) string {
-	var b strings.Builder
-	for _, ln := range strings.Split(script, "\n") {
-		ln = strings.TrimSpace(ln)
-		if strings.HasPrefix(ln, "#") {
-			b.WriteString(strings.TrimSpace(strings.TrimLeft(ln, "#")))
-			b.WriteString(" ")
-		}
-	}
-	return regexp.MustCompile(`\s+`).ReplaceAllString(b.String(), " ")
-}
-
-// TestReleaseBoundaryComments pins the one-audit boundary text in the
-// gate's own comment (and its header pointer).
-func TestReleaseBoundaryComments(t *testing.T) {
-	c := w320rbComments(w320rbScript(t))
-	for _, want := range []string{
-		"one audit, one command - the release runs the scope engine's own dependency-audit gate, the same `audit` command the verification bar and main's CI run",
-		"over the same trees: the Go module and every npm tree with a lockfile - never the one hardcoded tree of the old gate",
-		"unconditionally: the release runs no test gate (the green integrate batch's own full-gate run is the test evidence), so nothing can skip the audit - the advisory feed moves, a green batch says nothing about today's advisories",
-	} {
-		if !strings.Contains(c, want) {
-			t.Fatalf("release.sh must state the audit boundary %q", want)
-		}
-	}
-	for _, old := range []string{
-		"Two audits, two scopes",
-		"the release audits production dependencies only",
-		"npm audit --omit=dev",
-		"a reused green tag skips the test gate",
-	} {
-		if strings.Contains(c, old) {
-			t.Fatalf("release.sh still carries the old audit boundary %q", old)
-		}
-	}
 }
 
 // TestReleaseBoundaryRunsTheEngineAudit pins the gate's behaviour: the

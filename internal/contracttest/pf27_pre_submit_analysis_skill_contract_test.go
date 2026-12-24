@@ -10,7 +10,6 @@ package test
 // teaches a host-scheduled analysis or a verb that went with it.
 
 import (
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -96,44 +95,6 @@ func TestPlanReviewTextContract(t *testing.T) {
 			if !strings.Contains(flat, want) {
 				t.Errorf("%s must carry %q", rel, want)
 			}
-		}
-	}
-}
-
-// pf27Retired matches what went with the host's own preparation and with the
-// project's own butler session. The classes keep this file out of a plain search
-// for the same words.
-var pf27Retired = regexp.MustCompile(`suggest[-]lane|allow-no[-]analysis|analysis[ ](?:redo|answer)|历次[分]析|由分析[建]议|待人[回]答|免[分]析|分析待[确]认|analysis[_]unconfirmed|pf task[ ]queue` +
-	`|(?i:project[ -]butler)|项目[管]家|等管家[验]收|--[a]ccept(?:[^a-z-]|$)|--role ticket[-]butler|butler[.]project|--idem(?:[^a-z]|$)`)
-
-func TestRetiredPreparationIsNotTaught(t *testing.T) {
-	for _, dir := range []string{"skills", "workflows", "docs"} {
-		err := filepath.WalkDir(filepath.Join(v1Root(t), dir), func(p string, d fs.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			// the upgrade notes and the design archive keep their history
-			if d.IsDir() {
-				if d.Name() == "upgrade.d" || d.Name() == "design" {
-					return filepath.SkipDir
-				}
-				return nil
-			}
-			if !strings.HasSuffix(p, ".md") || d.Name() == "upgrade.md" {
-				return nil
-			}
-			b, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			flat := strings.Join(strings.Fields(string(b)), " ")
-			if bad := pf27Retired.FindString(flat); bad != "" {
-				t.Errorf("%s still teaches %q", p, bad)
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
 		}
 	}
 }

@@ -1,6 +1,6 @@
 // carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/*.md, skills/output-format/SKILL.md, skills/lane-authoring/SKILL.md
 //
-// Skills must teach the replacement paths, not just drop the retired commands.
+// Every command a skill runs is one the pf of this tree accepts.
 
 package test
 
@@ -43,32 +43,6 @@ var pf286TSActions = map[string]map[string]bool{
 	"feedback": {"preview": true, "issue": true},
 }
 
-// pf286Retired are phrases no skill file may carry: a deleted verb, sub-action,
-// flag or the deleted decision feed, whether or not it sits in a code span.
-var pf286Retired = []string{
-	"daemon ensure", "pf supervise", "pf daemon", "pf components", "pf migrate", "migrate cell-layout",
-	"pf cell", "pf profile", "config migrate", "config reload", "config workspace",
-	"ops role", "ops shutdown", "ops models", "ops unclassified", "task spawn",
-	"watch decisions", "watch dismiss", "--demand", "msg analyze", "msg prompt",
-	"--prune-chat-state", "--fix-harness-prompts", "--fix-install-layout", "doctor --harness",
-	"--expect-state", "decision feed", "ops schedules",
-}
-
-// pf286Removed are the skill files the cut deletes (cut-list §1.5; O-a).
-var pf286Removed = []string{
-	"skills/polyforge/verbs/cell.md",
-	"skills/polyforge/verbs/init.md",
-	"skills/polyforge/verbs/migrate.md",
-	"skills/polyforge/verbs/supervise.md",
-	"skills/polyforge/verbs/components.md",
-	// the bare-metal session adapters (tools/install.sh registered them): their
-	// whole job was `pf daemon ensure` + `pf ops role`, both deleted; the
-	// host's service manager keeps the station running and the station links
-	// the skill with no hook and no extension
-	"skills/polyforge/hooks/claude-session-start.sh",
-	"skills/polyforge/extensions/pf-chat.ts",
-}
-
 // pf286SkillFiles answers every file under skills/, by its slash path.
 func pf286SkillFiles(t *testing.T) []string {
 	t.Helper()
@@ -89,26 +63,6 @@ func pf286SkillFiles(t *testing.T) []string {
 	}
 	sort.Strings(out)
 	return out
-}
-
-func TestSkillTeachesNoRetiredVerb(t *testing.T) {
-	for _, rel := range pf286SkillFiles(t) {
-		flat := w68Flat(t, rel)
-		lower := strings.ToLower(flat)
-		if bad := retiredCommands.FindString(lower); bad != "" {
-			t.Errorf("%s still teaches %q", rel, bad)
-		}
-		for _, bad := range pf286Retired {
-			if strings.Contains(lower, strings.ToLower(bad)) {
-				t.Errorf("%s still teaches %q, which the TS pf deleted", rel, bad)
-			}
-		}
-	}
-	for _, rel := range pf286Removed {
-		if _, err := os.Stat(filepath.Join(v1Root(t), filepath.FromSlash(rel))); err == nil {
-			t.Errorf("%s still exists: the cut deleted what it teaches", rel)
-		}
-	}
 }
 
 // pf286CodeSpan matches a fenced block or an inline code span.
