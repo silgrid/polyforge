@@ -13,7 +13,7 @@ import { ErrorDetail } from '@polyforge/ui/kit/components';
 import { RepinHostPanel } from './SshLoginPanel.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from '@polyforge/ui/kit/components';
 import { HostCapacity } from '@polyforge/ui/settings/capacity';
-import { readButlers, saveHandoverThreshold } from '@polyforge/ui/execution';
+import { SettingsButler } from '@polyforge/ui/execution';
 import { errorText } from '@polyforge/contract';
 import { DefaultChainSection } from '@polyforge/ui/settings/models';
 import { HostAdvanced } from '../pages/ConfigSections.tsx';
@@ -93,31 +93,13 @@ function ShownHost({ props, target, navigate, hosts }: {
       {workstation && <HostCapacity props={props} />}
       {workstation && !phone && <SettingsSection title="超时与换会话" className="pf-set-untitled">
         <HostTimeoutRows host={props} />
-        <ButlerHandover connected={connected} />
+        <SettingsButler connected={connected} />
       </SettingsSection>}
     </TabPanel>
     <TabPanel id="models">{workstation && <DefaultChainSection props={props} onOpenConnections={navigate && (() => navigate('models', { section: 'auth' }))} />}</TabPanel>
     <TabPanel id="advanced">{workstation && <HostAdvanced folded={phone} defaultOpen={target.section === 'advanced'} />}</TabPanel>
     {phone && signOut && <SettingsSection title={copy.signIn} actions={<ScopeTag scope="device" />}>{signOut}</SettingsSection>}
   </ObjectPage>;
-}
-
-/** 票管家换会话: the host's one value for all its ticket butlers, read while the page shows. */
-function ButlerHandover({ connected }: { connected: boolean }) {
-  const [read, setRead] = useState<{ tokens?: number; error?: string }>({});
-  useEffect(() => {
-    if (!connected) return;
-    const controller = new AbortController();
-    readButlers(controller.signal).then(view => setRead({ tokens: view.handoverThreshold }),
-      error => { if (!controller.signal.aborted) setRead({ error: errorText(error) }); });
-    return () => controller.abort();
-  }, [connected]);
-  const label = '票管家换会话（tokens）';
-  return <SettingRow label={label} error={read.error}>
-    <InlineField layout="bare" label={label} value={String(read.tokens ?? '')} inputMode="numeric"
-      validate={value => /^\d+$/.test(value) && +value >= 50_000 && +value <= 2_000_000 ? undefined : '请输入 50000 到 2000000 之间的整数。'}
-      onSave={read.tokens === undefined ? undefined : async value => setRead({ tokens: await saveHandoverThreshold(Number(value)) })} />
-  </SettingRow>;
 }
 
 /** Puts the caret in a host's key field (HostConnection inside `box`), after the host refused its saved key. */

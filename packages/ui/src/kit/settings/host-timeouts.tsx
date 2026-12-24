@@ -1,6 +1,8 @@
+import { Fragment } from 'react';
 import { InlineField } from './inline.tsx';
-import { SettingRow } from './layout.tsx';
-import type { SettingsHostTimeout, SettingsViewProps } from './types.ts';
+import { SettingBlock, SettingRow } from './layout.tsx';
+import { usePhone } from '../mobile-shell.ts';
+import type { SettingsViewProps } from './types.ts';
 
 /*
  * The host's step_timeout and stall_window: one value each for every AIHub of the host. Durations are read as the
@@ -23,21 +25,21 @@ function shortDuration(value: string) {
   return value.replace(/(\d[hm])0s$/, '$1').replace(/(\dh)0m$/, '$1');
 }
 
-/** Empty is valid (the default); step_timeout is positive, stall_window not zero (a negative one turns it off). */
-function timeoutProblem(key: SettingsHostTimeout['key'], value: string) {
-  if (!value || (goDuration.test(value) && /[1-9]/.test(value) && !(key === 'step_timeout' && value.startsWith('-')))) return;
-  return key === 'step_timeout' ? '写成 45m 或 1h30m；留空用默认。' : '写成 10m；填负值（如 -1m）关闭，留空用默认。';
-}
-
-/** 单步超时 and 无响应超时, a row each; undefined values are a host that does not report them. */
-export function HostTimeoutRows({ host }: { host: SettingsViewProps }) {
-  const save = host.onSetHostTimeout;
-  return ([['step_timeout', '单步超时', host.stepTimeout], ['stall_window', '无响应超时', host.stallWindow]] as const).map(([key, label, current]) =>
-    <SettingRow key={key} label={label}>
-      <InlineField layout="bare" label={label} mono value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : '默认'}
-        validate={value => timeoutProblem(key, value)} onSave={save && current !== undefined ? async value => {
+/** 单步超时 and 无响应超时, a row each; undefined values are a host that does not report them (`noted`: a phone says so under the row). */
+export function HostTimeoutRows({ host, readOnly, noted }: { host: SettingsViewProps; readOnly?: boolean; noted?: boolean }) {
+  const phone = usePhone();
+  const save = readOnly ? undefined : host.onSetHostTimeout;
+  return ([['step_timeout', '单步超时', host.stepTimeout, '如 45m、1h30m；留空用默认。'],
+    ['stall_window', phone ? '停滞／空闲超时' : '无响应超时', host.stallWindow, '如 10m；负值关闭，留空用默认。']] as const).map(([key, label, current, hint]) => <Fragment key={key}>
+    <SettingRow label={label} help={current !== undefined && (phone ? `主机所有 AIHub 共用。${hint}` : key === 'stall_window' && '填负值（如 -1m）关闭。')}>
+      <InlineField layout="bare" label={label} mono value={current ? shortDuration(current) : ''} placeholder={current === undefined ? '未知' : phone ? '沿用默认值' : '默认'}
+        validate={value => !value || (goDuration.test(value) && /[1-9]/.test(value) && !(key === 'step_timeout' && value.startsWith('-'))) ? undefined
+          : `${label}须为${key === 'step_timeout' ? '正时长，例如 45m' : '非零时长，例如 10m'}。`}
+        onSave={save && current !== undefined ? async value => {
           // 90m and 1h30m0s are one duration: only a different length is written.
           if ((value || null) !== current && (!value || !current || durationNs(value) !== durationNs(current))) await save({ key, value: value || null, expected: current });
         } : undefined} />
-    </SettingRow>);
+    </SettingRow>
+    {noted && current === undefined && <SettingBlock><p className="pf-settings-muted" role="note">主机未报告此设置。</p></SettingBlock>}
+  </Fragment>);
 }

@@ -54,8 +54,8 @@ const savedAt = (field: Locator) => field.locator('xpath=ancestor::*[contains(co
 /** The Profile a Cell's details show (its first key-value pair). */
 /** The selected AIHub's title on 连接 (its name, then its state badge). */
 const cellProfile = (page: Page) => settingsPage(page).locator('.pf-settings-page-head h2');
-// The light theme's --blue-bg and --blue (style.css).
-const blueBg = 'rgb(237, 242, 252)';
+// The menu's shown row (settings-view.css .pf-menu [aria-current]), and the light theme's --blue (style.css).
+const blueBg = 'color(srgb 0.846039 0.876235 0.942745)';
 const blue = 'rgb(36, 91, 206)';
 
 /**
@@ -684,7 +684,7 @@ test('此主机 › 同时运行的上限 shows the resource defaults, saves a v
   ]);
 });
 
-test('此主机 › 运行 edits the host\'s 单步超时, 无响应超时 and 票管家换会话; a refused one says why', async ({ page }) => {
+test('此主机 › 运行 edits the host\'s 单步超时 and 无响应超时; one the host would not take says why', async ({ page }) => {
   const writes: Record<string, unknown>[] = [];
   page.on('request', request => {
     if (request.method() === 'POST' && request.url() === `${origin}/api/settings/config`) writes.push(request.postDataJSON());
@@ -693,21 +693,20 @@ test('此主机 › 运行 edits the host\'s 单步超时, 无响应超时 and �
   await openWorkstationPage(page);
   await settingsTab(page, '运行').click();
   const values = settings(page).getByRole('region', { name: '超时与换会话', exact: true });
-  await expect(values.locator('.pf-set-row-label')).toHaveText(['单步超时', '无响应超时', '票管家换会话（tokens）']);
+  await expect(values.locator('.pf-set-row-label > :first-child')).toHaveText(['单步超时', '无响应超时', '票管家换会话（tokens）']);
   const step = values.getByRole('textbox', { name: '单步超时', exact: true });
   const stall = values.getByRole('textbox', { name: '无响应超时', exact: true });
-  const handover = values.getByRole('textbox', { name: '票管家换会话（tokens）', exact: true });
   for (const field of [step, stall]) await expect(field).toHaveAttribute('placeholder', '默认');
   // A value the host would not take is not written.
   await step.fill('-5m');
   await step.press('Enter');
-  await expect(values.getByRole('alert')).toHaveText('写成 45m 或 1h30m；留空用默认。');
+  await expect(values.getByRole('alert')).toHaveText('单步超时须为正时长，例如 45m。');
   await step.fill('1h30m');
   await step.press('Enter');
   await expect(savedAt(step)).toBeVisible();
   await stall.fill('0s');
   await stall.press('Enter');
-  await expect(values.getByRole('alert')).toHaveText('写成 10m；填负值（如 -1m）关闭，留空用默认。');
+  await expect(values.getByRole('alert')).toHaveText('无响应超时须为非零时长，例如 10m。');
   await stall.fill('-1m');
   await stall.press('Enter');
   await expect(savedAt(stall)).toBeVisible();
@@ -720,24 +719,6 @@ test('此主机 › 运行 edits the host\'s 单步超时, 无响应超时 and �
   await step.press('Enter');
   await expect.poll(() => stored().stepTimeout).toBeUndefined();
   expect(writes.map(({ key, value }) => [key, value])).toEqual([['step_timeout', '1h30m'], ['stall_window', '-1m'], ['step_timeout', null]]);
-  // The host's one value for its ticket butlers, on a route of its own.
-  await expect(handover).toHaveValue('600000');
-  let refuse = true;
-  const saved: unknown[] = [];
-  await page.route(`${origin}/api/butler/settings`, route => {
-    saved.push(route.request().postDataJSON());
-    return refuse ? route.fulfill({ status: 503, json: { error: '主机暂时写不了。' } }) : route.fulfill({ json: { handoverThreshold: 800_000 } });
-  });
-  await handover.fill('10');
-  await handover.press('Enter');
-  await expect(values.getByRole('alert')).toHaveText('请输入 50000 到 2000000 之间的整数。');
-  await handover.fill('800000');
-  await handover.press('Enter');
-  await expect(values.getByRole('alert')).toHaveText('主机暂时写不了。');
-  refuse = false;
-  await handover.press('Enter');
-  await expect(savedAt(handover)).toBeVisible();
-  expect(saved).toEqual([{ handoverThreshold: 800_000 }, { handoverThreshold: 800_000 }]);
 });
 
 test('refreshes the Claude catalog after CLI login and retries when the runtime has no catalog', async ({ page }) => {
