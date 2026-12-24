@@ -13,7 +13,7 @@
  * `ui.notify`, `sessionManager.getSessionId()`.
  */
 
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -155,10 +155,25 @@ export function parseProcStat(stat: string): { state: string; start: string } | 
   return /^\d+$/.test(fields[19] ?? '') ? { state: fields[0], start: fields[19] } : null;
 }
 
-/** `parseProcStat` of a live process, or null when the process is gone or /proc is unavailable. */
+/** macOS ps(1): what it prints for `args`, dates in English and UTC. It throws when no process matches. */
+export const macPs = {
+  read: (args: readonly string[]): string => execFileSync('/bin/ps', args, {
+    encoding: 'utf8', env: { LC_ALL: 'C', TZ: 'UTC' }, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+  }),
+};
+
+/**
+ * `parseProcStat` of a live process, or null when the process is gone or cannot be read. A Mac has no /proc: there ps
+ * reads it and `start` counts seconds since 1970, as in packages/host/src/hostop/platform.ts.
+ */
 export function procStat(pid: number): { state: string; start: string } | null {
   if (!Number.isSafeInteger(pid) || pid <= 0) return null;
   try {
+    if (process.platform === 'darwin') {
+      const [, state, started] = /^(\S)\S*\s+(.+)$/.exec(macPs.read(['-o', 'stat=', '-o', 'lstart=', '-p', String(pid)]).trim()) ?? [];
+      const start = Date.parse(`${started} UTC`) / 1000;
+      return Number.isSafeInteger(start) ? { state, start: String(start) } : null;
+    }
     return parseProcStat(readFileSync(`/proc/${pid}/stat`, 'utf8'));
   } catch {
     return null;

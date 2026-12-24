@@ -93,7 +93,7 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 | `bytesWritten` | number\|null | 日志字节数 |
 | `logPath` | string | 日志绝对路径 |
 | `wrapperPid` | number | 包装进程 pid，也是进程组 id |
-| `wrapperStart` | number\|null | 包装进程 starttime（`/proc/<pid>/stat` 第 22 字段） |
+| `wrapperStart` | number\|null | 包装进程 starttime（`/proc/<pid>/stat` 第 22 字段；Mac 上是 `ps -o lstart=` 的秒数） |
 
 写入时机：`bg_run` 在包装进程装好 SIGTERM 处理后写 `running`；结束写终态（模型调用 `bg_stop` 时立即写
 `stopped`）；`session_start` 把本会话遗留的 `running` 记录（包装进程已不在）写成 `interrupted`（不唤醒）；
@@ -202,7 +202,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 
 ## 7. 主机 → 扩展：停止与读取
 
-- **停止**：主机先读 `/proc/<pid>/stat` 第 22 字段，与 entry 的 `wrapperStart` / `childStart` 一致才向
+- **停止**：主机先读进程的 starttime（同 `wrapperStart` 的读法），与 entry 的 `wrapperStart` / `childStart` 一致才向
   `wrapperPid` / `childPid` 发 **SIGTERM**（只发给这个 pid，不发给进程组）。
   - 后台任务：包装进程上报 `stopped` 并 SIGKILL 整组 → 扩展写 `stopped` entry 并唤醒模型（模型自己调用
     `bg_stop` 时不唤醒，见 §6）。
