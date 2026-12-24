@@ -1,9 +1,10 @@
 // carries: packages/ui/src/execution/**, packages/ui/src/workspace/StepSettings.tsx, packages/ui/src/workflow/**, packages/ui/src/session/**, packages/ui/src/workitem/WorkItemsView.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/pages/work-execution.tsx, apps/desktop/test/butler-fixture.mjs
 // The work page's run view: flow graph, selected step, ticket butler conversation, running-step row and composer; at the end
 // the 运行态 panel's step row and step flyout, and what the panel shows of a ticket that has not run or cannot be read.
+import { letterText } from '@polyforge/contract';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { cardOf, conversation, longHistory, pane, queueCard, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning } from './run-world.ts';
+import { cardOf, conversation, longHistory, pane, queueCard, routeHistory, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning, wake } from './run-world.ts';
 
 const catalogs = {
   pi: [
@@ -808,22 +809,24 @@ test('等待管家不单独占需要人处理块，整票决定收在步骤卡�
   expect(whole!.y).toBeGreaterThanOrEqual(card!.y + card!.height);
 });
 
-test('主机原文: 没有 requestId 的用户消息收成一行，带 requestId 的回答和发送中的回显不收起，重开仍收起', async ({ page }) => {
-  const historyMessages = [
-    { role: 'user', content: [{ type: 'text', text: '开场：读手册，接手这张票。' }] },
-    { role: 'user', content: [{ type: 'text', text: '我的答复：继续。' }], requestId: 'reply:abc' },
-    { role: 'assistant', content: [{ type: 'text', text: '票管家正在推进。' }] },
-  ];
+const reviewer = '0faf1898-ea66-41bb-8a09-6fa48381bdee';
+const addresses = `## 地址簿\n\n| 成员 | 地址 | 职责 |\n| --- | --- | --- |\n| review | agent:${reviewer}@localhost | 审查代码 |`;
+const from = (root: Locator, who: string) => root.locator('.session-message[data-role="user"]').filter({ has: root.page().getByRole('heading', { name: who, exact: true }) });
+
+test('票管家会话: 左边是 AI，右边每条输入写明是谁；系统的写成一句话，点开看原文、复制、收起；你发的写「你」', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const at = Date.now() - 60_000;
+  const handed = wake('step.handed_off', { step: 'build', round: 1, seq: 3, status: 'active' });
+  const handbook = `---\nname: butler-ticket\n---\n\n# 票管家手册\n\n${addresses}`;
   await routeWorkItem(page);
   await resetHost(page);
-  await page.route('**/api/sessions/ticket-butler-473**', route => {
-    const url = new URL(route.request().url());
-    if (route.request().method() === 'GET' && url.pathname === '/api/sessions/ticket-butler-473') {
-      return route.fulfill({ json: { sessionId: 'ticket-butler-473',
-        context: { messages: historyMessages, entryIds: ['m1', 'm2', 'm3'], hasMore: false } } });
-    }
-    return route.continue();
-  });
+  await routeHistory(page, 'ticket-butler-473', [
+    { role: 'user', text: `${handbook}\n\n${handed}`, timestamp: at },
+    { role: 'assistant', text: '核对过交接，派审查。' },
+    { role: 'user', requestId: 'm-1', timestamp: at, text: letterText({ id: 'm-1', from: `session:${reviewer}`, source: 'step' }, '缺一条测试，已退回。') },
+    { role: 'user', requestId: 'r-1', timestamp: at, text: '审查还要多久？' },
+    { role: 'user', text: '主机换了写法的内容' },
+  ]);
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   await page.route('**/api/agent/ticket-butler-473', async route => {
@@ -833,26 +836,47 @@ test('主机原文: 没有 requestId 的用户消息收成一行，带 requestId
   });
   await connect(page);
   const butler = await openConversation(page);
-  const toggle = butler.getByRole('button', { name: '系统通知', exact: true });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
-  await expect(butler).not.toContainText('开场：读手册，接手这张票。');
-  await expect(butler).toContainText('我的答复：继续。');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(butler.locator('.session-host-input-body')).toContainText('开场：读手册，接手这张票。');
+  const event = from(butler, '系统 · 步骤交接');
+  await expect(event.locator('.session-message-text')).toHaveText('构建第 1 轮交接完成。');
+  await expect(event.locator('time')).toHaveText(/^\d\d:\d\d$/);
+  await expect(from(butler, '系统 · 票管家手册')).toContainText('手册和通讯录');
+  await expect(from(butler, '审查').locator('.session-message-text')).toHaveText('缺一条测试，已退回。');
+  await expect(from(butler, '你').locator('.session-message-text')).toHaveText('审查还要多久？');
+  await expect(from(butler, '系统 · 输入').locator('.session-message-text')).toHaveText('主机换了写法的内容');
+  await expect(from(butler, '系统 · 输入').locator('time')).toHaveCount(0);
+  await expect(butler.getByText(/系统通知|派发说明/)).toHaveCount(0);
+
+  // The program's data stands behind the sentence.
+  await expect(butler).not.toContainText('"kind"');
+  await event.getByRole('button', { name: '看原文' }).click();
+  await expect(event.locator('pre')).toHaveText(handed);
+  await event.getByRole('button', { name: '复制', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(handed);
+  await event.getByRole('button', { name: '收起' }).click();
+  await expect(event.locator('pre')).toHaveCount(0);
+
+  // Replies start at the left edge, inputs end at the right one; the three senders differ in colour.
+  const box = async (root: Locator) => (await root.boundingBox())!;
+  const reply = butler.locator('.session-message[data-role="assistant"]').first();
+  const column = await box(butler.locator('.session-transcript').first());
+  expect((await box(reply)).x - column.x).toBeLessThanOrEqual(24);
+  const colours = [];
+  for (const who of ['系统 · 步骤交接', '审查', '你']) {
+    const bubble = from(butler, who).locator('.session-message-body'), { x, width } = await box(bubble);
+    expect(column.x + column.width - x - width).toBeLessThanOrEqual(24);
+    expect(x - column.x).toBeGreaterThan(24);
+    colours.push(await bubble.evaluate(el => getComputedStyle(el).backgroundColor));
+  }
+  expect(new Set(colours).size).toBe(3);
+
+  // On its way it is the owner's already.
   const input = butler.getByLabel('消息', { exact: true });
   await input.fill('还没回的提问');
   await input.press('Enter');
   const pending = butler.locator('.session-message[data-pending]');
   await expect(pending).toContainText('还没回的提问');
-  await expect(pending.locator('.session-host-input-toggle')).toHaveCount(0);
-  await expect(butler.getByRole('button', { name: '系统通知', exact: true })).toHaveCount(1);
+  await expect(pending.getByRole('heading', { name: '你', exact: true })).toBeVisible();
   release();
-  await cardOf(page, 'sandbox#88').click();
-  await expect(conversation(page).getByRole('heading', { name: '登录页修复' })).toBeVisible();
-  const again = await openConversation(page);
-  await expect(again.getByRole('button', { name: '系统通知', exact: true })).toHaveAttribute('aria-expanded', 'false');
-  await expect(again).not.toContainText('开场：读手册，接手这张票。');
 });
 
 test('步骤浮框: 三个入口位置相同、和运行详情同宽且至少 320 高，Esc 归还焦点', async ({ page }) => {
@@ -1173,39 +1197,33 @@ test('面板的步骤浮框: 关掉再打开，停在上次读到的那条', asy
   expect(Math.abs(await fromTop() - place)).toBeLessThanOrEqual(2);
 });
 
-test('步骤会话的主机原文收成派发说明一行，展开看原文', async ({ page }) => {
+test('步骤会话: 派活只写步骤、轮次和票的标题，点开看全文；你的正式答复写「你」', async ({ page }) => {
+  const brief = `Language: Simplified Chinese (zh-CN).\n\nwi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}`;
   await routeWorkItem(page);
   await resetHost(page);
-  await page.route('**/api/sessions/step-review**', route => {
-    const url = new URL(route.request().url());
-    if (route.request().method() === 'GET' && url.pathname === '/api/sessions/step-review') {
-      return route.fulfill({ json: { sessionId: 'step-review', context: {
-        messages: [
-          { role: 'user', content: [{ type: 'text', text: '主机派发的说明原文' }] },
-          { role: 'assistant', content: [{ type: 'text', text: '正在写 syncFactory 的测试。' }] },
-        ], entryIds: ['m1', 'm2'], hasMore: false } } });
-    }
-    return route.continue();
-  });
+  await routeHistory(page, 'step-review', [
+    { role: 'user', text: brief },
+    { role: 'assistant', text: '正在写 syncFactory 的测试。' },
+    { role: 'user', requestId: 'm-2', text: '按建议：跑一遍' },
+  ]);
   await connect(page);
   const detail = await openWorkItem(page);
   await detail.getByRole('button', { name: /正在运行的步骤/ }).click();
   const popover = page.locator('.run-step-popover:visible');
-  const toggle = popover.getByRole('button', { name: '派发说明', exact: true });
-  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  const dispatch = from(popover, '系统 · 派发任务');
+  await expect(dispatch.locator('.session-message-text')).toHaveText('构建 · 第 1 轮：车道改到本地');
   await expect(popover).not.toContainText('主机派发的说明原文');
-  await toggle.click();
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
-  await expect(popover.locator('.session-host-input-body')).toContainText('主机派发的说明原文');
+  await dispatch.getByRole('button', { name: '看全文' }).click();
+  await expect(dispatch.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(dispatch.locator('pre')).toHaveText(brief);
+  await expect(from(popover, '你').locator('.session-message-text')).toHaveText('按建议：跑一遍');
 });
 
-test('普通会话里没有 requestId 的用户消息照常显示，不收起', async ({ page }) => {
+test('普通会话的消息不写是谁发的', async ({ page }) => {
   await routeWorkItem(page);
   await resetHost(page);
   await connect(page);
   await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: /^Pi 历史/ }).click();
   await expect(page.getByText('历史提问')).toBeVisible();
-  await expect(page.locator('.session-host-input')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '派发说明', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: '系统通知', exact: true })).toHaveCount(0);
+  await expect(page.locator('.session-input-who, .session-message[data-from]')).toHaveCount(0);
 });

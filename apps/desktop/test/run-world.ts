@@ -110,6 +110,16 @@ export const longHistory = (page: Page, session: string, count = 40) => page.rou
   sessionId: session, context: { entryIds: Array.from({ length: count }, (_, index) => `m${index}`), hasMore: false,
     messages: Array.from({ length: count }, (_, index) => ({ role: index % 2 ? 'assistant' : 'user', ...(index % 2 ? {} : { requestId: `r${index}` }),
       content: [{ type: 'text', text: `第 ${index} 条记录` }] })) } } }));
+/** An input of a ticket butler's session, as the host writes one event into it. */
+export const wake = (kind: string, data: object) => JSON.stringify({ hub: 'default', project: 'polyforge', events: [{ kind, wi: 'wi_run473', data }] });
+/** What the host wrote into a session, as the page reads it back. */
+export async function routeHistory(page: Page, session: string, messages: { role: string; text: string; requestId?: string; timestamp?: number }[]) {
+  await page.route(`**/api/sessions/${session}**`, route => {
+    if (route.request().method() !== 'GET' || new URL(route.request().url()).pathname !== `/api/sessions/${session}`) return route.continue();
+    return route.fulfill({ json: { sessionId: session, context: { hasMore: false, entryIds: messages.map((_, index) => `m${index}`),
+      messages: messages.map(({ text, ...message }) => ({ ...message, content: [{ type: 'text', text }] })) } } });
+  });
+}
 /** In the three themes, where `env` names a directory. */
 export async function shot(page: Page, env: string, name: string) {
   const dir = process.env[env];

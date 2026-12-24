@@ -1,7 +1,10 @@
-import { useLayoutEffect } from 'react';
+import { useContext, useLayoutEffect } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import type { Message } from '@polyforge/contract';
 import { FileLinkProvider } from '../kit/FileLinks.tsx';
 import { MessageLocks, MessageRow, StreamingMessage } from './SessionMessage.tsx';
+import { TicketWordsContext } from './TicketInput.tsx';
+import { readTicketInput } from './ticket-input.ts';
 import { WorkingLine } from './TurnActivity.tsx';
 import { HistoryFailure, HistorySkeleton } from './HistorySkeleton.tsx';
 import { AgentDetailContext, SessionTools } from './SessionTools.tsx';
@@ -19,10 +22,12 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
   const { transport, session, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, pending, paused, setDetail, backgroundAgents, openAgent,
     reveal, setReveal, worktreeActions, setError, fileLinks, turnFailed, refreshing, distant, unseen, setOlderSentinel, api,
-    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel, hostInputLabel,
+    thread, phone, turnTarget, turnPrefix, rail, positionKey, restoring, follow, scrolled, savePosition, followReply, runtimeModel, ticketInputs, members,
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, measureDistance,
     jumpToLatest, messages, pendingMessage, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn } = state;
+  const words = useContext(TicketWordsContext);
+  const inputPreview = (message: Message) => { const { who, line } = readTicketInput(message, words, members).at(-1)!; return `${who}：${sentAttachments(line).text}`; };
   const ended = Boolean(end) && (!loading || Boolean(cached));
   // It appeared under a reader at the bottom, who stays there; one reading higher up is left where they are.
   useLayoutEffect(() => {
@@ -51,7 +56,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
           <span className="shell-pull-bar" /><small>{refreshing ? '正在刷新…' : '继续下拉刷新'}</small>
         </div>}
         <span className="session-sr-only" role="status">{refreshing ? '正在刷新历史' : historyConnecting ? '正在连接会话' : ''}</span>
-        <div className="session-transcript">
+        <div className="session-transcript" data-ticket={ticketInputs || undefined}>
           {history.hasMore && (history.before
             ? <button ref={setOlderSentinel} className="session-plain session-older" type="button" disabled={paging}
               onClick={() => void api.current?.older()}>{paging ? '正在读取更早记录…' : '加载更早记录'}</button>
@@ -75,7 +80,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
             running={status.running || Boolean(streamed) || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
             background={backgroundAgents} onLocate={key => setReveal({ key })} />
-          {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} sessionId={id} onError={setError}
+          {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} named={ticketInputs} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
           {pending?.phase === 'sent' && <WorkingLine activity={activity} working waitingSince={waitingSince} />}
           </HistoryImageSession.Provider>
@@ -106,8 +111,7 @@ export function SessionList({ state, end }: { state: ReturnType<typeof useSessio
         <ol>{turns.map(({ message, index }, turn) => {
           const key = messageKey(message, index);
           const targetId = `${turnPrefix}-${key}`;
-          const preview = hostInputLabel && message.role === 'user' && message.requestId === undefined
-            ? hostInputLabel : excerpt(sentAttachments(message.text).text, 72);
+          const preview = excerpt(ticketInputs ? inputPreview(message) : sentAttachments(message.text).text, 72);
           const label = `第 ${turn + 1} 轮${preview ? `：${preview}` : ''}`;
           return <li key={key}><button type="button" aria-label={label} title={label} aria-controls={targetId}
             aria-current={turnTarget === key ? 'location' : undefined} onClick={() => jumpToTurn(key, targetId)} /></li>;

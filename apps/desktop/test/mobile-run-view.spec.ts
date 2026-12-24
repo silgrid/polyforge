@@ -3,6 +3,7 @@
 // and the step popover stays inside the screen without horizontal overflow.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { routeHistory, wake } from './run-world.ts';
 
 const catalogs = {
   pi: [{ id: 'glm-5.3', name: 'GLM 5.3', provider: 'zai', efforts: ['off', 'low', 'medium', 'high'] }],
@@ -17,6 +18,7 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
       cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] },
     settings: { cells: [], harnessCatalogs: catalogs }, butler: true,
   } })).ok()).toBe(true);
+  await routeHistory(page, 'ticket-butler-473', [{ role: 'user', text: wake('step.stalled', { step: 'review' }) }, { role: 'assistant', text: '票管家正在推进。' }]);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
   await page.getByLabel('主机密钥').fill('fixture-secret');
@@ -53,11 +55,13 @@ test('390 宽的运行视图没有横向溢出，运行行 44 像素、步骤设
   await expect(panel).toHaveCount(0);
   await expect(next).toBeFocused();
   const ticket = detail.getByRole('region', { name: '票管家', exact: true });
-  const hostToggle = ticket.getByRole('button', { name: '系统通知', exact: true });
-  await hostToggle.scrollIntoViewIfNeeded();
-  expect((await hostToggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  await hostToggle.click();
-  const copy = ticket.locator('.session-host-input-body').getByRole('button', { name: '复制', exact: true });
+  const input = ticket.locator('.session-message[data-from="system"]').first();
+  await expect(input).toContainText('审查太久没有动静。');
+  const more = input.getByRole('button', { name: '看原文' });
+  await more.scrollIntoViewIfNeeded();
+  expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await more.click();
+  const copy = input.getByRole('button', { name: '复制', exact: true });
   await expect(copy).toBeVisible();
   await expect(copy).toHaveCSS('opacity', '1');
   expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);

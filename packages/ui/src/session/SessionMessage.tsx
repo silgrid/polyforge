@@ -3,7 +3,7 @@ import type { MouseEvent, ReactNode } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { ImageAttachment, Message, ReplyStamp } from '@polyforge/contract';
 import type { PendingPhase } from './pending-send.ts';
-import { dateMinute, formatDuration } from '../kit/format.ts';
+import { clockMinute, dateMinute, formatDuration } from '../kit/format.ts';
 import { CopyButton } from '../kit/CopyButton.tsx';
 import { BackIcon } from '../kit/ui/icons.tsx';
 import { HistoryImages } from './HistoryImages.tsx';
@@ -16,7 +16,7 @@ import type { RateTier, StreamRateStart } from './stream-token-rate.ts';
 import type { FilePreview, SentAttachment } from '../kit/session-upload.ts';
 
 /** What a tap on a message presses itself, rather than showing or hiding the message's actions. */
-const pressable = 'a, button, input, textarea, select, summary, label, [role="button"]';
+export const pressable = 'a, button, input, textarea, select, summary, label, [role="button"]';
 
 /** The streamed reply's text blocks by content index. */
 export type Blocks = Record<number, string>;
@@ -292,17 +292,23 @@ function ThinkingFold({ text, durationMs, live }: { text: string; durationMs?: n
   </div>;
 }
 
+/** Who an input in a step's or a ticket butler's session is from, and when, over it; its actions on the same line. */
+export function InputSender({ who, at, children }: { who: string; at?: number; children?: ReactNode }) {
+  return <div className="session-input-who">{children}<h2>{who}</h2>
+    {at !== undefined && <time dateTime={new Date(at).toISOString()} title={dateMinute(at)}>{clockMinute(at)}</time>}</div>;
+}
+
 /** Memoized: a finished row renders again only when its own props change, not for each streamed chunk or call update. */
 export const MessageRow = memo(function MessageRow({ value, switchedName, switchedTitle, targetId, selected, onError, streaming = false,
-  messageKey, hostInputLabel, sessionId, final = false, quietTime = false, actions, edit, fork, pending }: {
+  messageKey, named = false, sessionId, final = false, quietTime = false, actions, edit, fork, pending }: {
   value: Message; targetId?: string; selected?: boolean; onError: (message: string) => void; streaming?: boolean;
   /** A reply continues its turn under the turn's head; one written by another model than the reply before it names it. */
   switchedName?: string;
   switchedTitle?: string;
   /** Identifies the row when a tab restores its reading position. */
   messageKey?: string;
-  /** This user message is the host's input (no requestId): folded under this label until opened. */
-  hostInputLabel?: string;
+  /** The owner's message in a step's or a ticket butler's session, where others write too: 「你」 and its time stand over it. */
+  named?: boolean;
   /** The session whose working directory holds the message's attachments (their previews). */
   sessionId: string;
   /**
@@ -333,7 +339,6 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   // A phone has no hover (owner 2026-12-04): a tap on the message shows its actions, as hovering it does on a desktop
   // (session-view.css), and a second tap or a tap elsewhere hides them; a tap on its own buttons or links does neither.
   const [shown, setShown] = useState(false);
-  const [hostOpen, setHostOpen] = useState(false);
   const row = useRef<HTMLElement>(null);
   // Hidden on the tap's click, before its target's own handler (capture), not on its pointerdown: a row that folds away
   // (a phone's quiet time, polyforge#318) would move what the finger is on before the click lands.
@@ -346,7 +351,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     return () => document.removeEventListener('click', away, true);
   }, [shown]);
   // A quiet time (a phone's, close to the message before) shows with the actions a tap shows.
-  const time = timed && (!quietTime || shown)
+  const time = timed && !named && (!quietTime || shown)
     ? <time dateTime={new Date(value.timestamp!).toISOString()}>{dateMinute(value.timestamp!)}</time> : null;
   const tap = (event: MouseEvent<HTMLElement>) => {
     if (!(canCopy || edit || fork || (timed && quietTime)) || !matchMedia('(hover: none)').matches) return;
@@ -355,26 +360,22 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
   };
   // A reply of thinking alone, its thinking not shown: nothing of it shows.
   if (assistant && !value.text && !value.images && !thinking) return null;
-  if (hostInputLabel && !assistant && !streaming && !pending) {
-    return <article ref={row} className="session-message session-host-input" data-role="user" data-host-input data-open={hostOpen || undefined}
-      data-actions-shown={hostOpen || undefined} data-message-key={messageKey} id={targetId} tabIndex={targetId ? -1 : undefined}>
-      <button type="button" className="session-host-input-toggle" aria-expanded={hostOpen} onClick={() => setHostOpen(!hostOpen)}>
-        <span>{hostInputLabel}</span><span className="session-host-input-chevron" aria-hidden="true">›</span>
-      </button>
-      {hostOpen && <div className="session-host-input-body">
-        <pre className="session-host-input-raw" tabIndex={0}>{value.text}</pre>
-        {canCopy && <div className="session-message-actions" role="group" aria-label="消息操作">
-          <CopyButton className="session-plain" title="复制消息" text={value.text} onFailed={() => onError('复制失败，请手动复制。')} />
-        </div>}
-      </div>}
-    </article>;
-  }
+  const toolbar = (canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
+    {canCopy && <CopyButton className="session-plain" title="复制消息" text={value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
+    {edit && actions && (edit === 'editing'
+      ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
+      : <EditButton value={value} actions={actions} />)}
+    {fork && actions && value.entryId !== undefined && <ForkButton entryId={value.entryId} actions={actions} busy={fork === 'busy'} />}
+    {time}
+  </div>;
   return <article ref={row} className="session-message" data-role={value.role} data-streaming={streaming || undefined} id={targetId}
+    data-from={named ? 'you' : undefined}
     data-message-key={messageKey} data-selected={selected || undefined} data-editing={edit === 'editing' || undefined}
     data-intermediate={assistant && !final || undefined} data-actions-shown={shown || undefined} tabIndex={targetId ? -1 : undefined}
     data-pending={pending?.phase} onClick={tap}>
+    {named && <InputSender who="你" at={value.timestamp}>{toolbar}</InputSender>}
     {(assistant || sent?.text) && <div className="session-message-body">
-      {!assistant && <h2 className="session-sr-only">你</h2>}
+      {!assistant && !named && <h2 className="session-sr-only">你</h2>}
       {switchedName !== undefined && <p className="session-model-switch" title={switchedTitle}>改用 <span className="session-model-name">{switchedName}</span></p>}
       {thinking && <ThinkingFold text={thinking} durationMs={value.thinkingMs} live={streaming && !value.text} />}
       {assistant ? value.text && <SafeSessionMarkdown text={value.text} streaming={streaming} sessionId={sessionId} />
@@ -389,14 +390,7 @@ export const MessageRow = memo(function MessageRow({ value, switchedName, switch
     {sent && sent.attachments.length > 0 && <ul className="session-attachment-records" aria-label="消息附件">
       {sent.attachments.map(item => <li key={item.path}><AttachmentRecord attachment={item} sessionId={sessionId} /></li>)}
     </ul>}
-    {(canCopy || time || edit || fork) && <div className="session-message-actions" role="group" aria-label="消息操作">
-      {canCopy && <CopyButton className="session-plain" title="复制消息" text={value.text} onFailed={() => onError('复制失败，请手动复制。')} />}
-      {edit && actions && (edit === 'editing'
-        ? <button className="session-plain" type="button" title="取消编辑" data-active onClick={actions.cancelEdit}><SessionIcon name="close" />取消</button>
-        : <EditButton value={value} actions={actions} />)}
-      {fork && actions && value.entryId !== undefined && <ForkButton entryId={value.entryId} actions={actions} busy={fork === 'busy'} />}
-      {time}
-    </div>}
+    {!named && toolbar}
     {pending?.status}
   </article>;
 });

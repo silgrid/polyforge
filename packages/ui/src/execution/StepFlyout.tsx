@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode, RefObject } from 'react';
 import type { LedgerEntry } from '@polyforge/execution/model';
-import { dateMinute, formatDuration } from '@polyforge/ui/kit/browser';
+import { clockMinute, formatDuration } from '@polyforge/ui/kit/browser';
 import { candidateName, candidateText, type SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import { nextRound, type RunStepView } from './run-steps.ts';
@@ -35,12 +35,6 @@ export type StepFlyoutProps = {
 const stateText: Record<RunStepView['state'], string> = {
   pending: '还没开始', running: '运行中', done: '完成', skipped: '已跳过', stopped: '停下',
 };
-
-/** 11:38 today, 12-22 11:38 on another day. */
-function clock(at: string): string {
-  const text = dateMinute(at);
-  return text.slice(0, -6) === dateMinute(Date.now()).slice(0, -6) ? text.slice(-5) : text;
-}
 
 /** One step's session and settings, over the page beside the panel (a desktop) or the whole screen (a phone, modal). */
 export function StepFlyout({ step, run, ledger, waiting = false, labels, catalogs, settings, renderStep, anchor, phone, opener, onClose }: StepFlyoutProps) {
@@ -93,7 +87,7 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   const limit = step.budgetMs === undefined ? '未设上限' : `最多 ${Math.round(step.budgetMs / 60_000)} 分钟`;
   const state = past ? '已结束' : waiting ? '停下等你' : nextRound(step) ?? stateText[step.state];
   const facts = past ? '' : [...(idle || step.durationMs === undefined ? [] : [`用时 ${formatDuration(step.durationMs, true)}`]),
-    ...(idle || !step.startedAt ? [] : [`${clock(step.startedAt)} 开始`]), limit].join(' · ');
+    ...(idle || !step.startedAt ? [] : [`${clockMinute(step.startedAt)} 开始`]), limit].join(' · ');
   const nothing = step.state === 'skipped' ? '这一步跳过了，没有会话。' : started ? '这一轮还没开始，没有会话。' : '这一步还没开始，没有会话。';
   return <dialog ref={box} className="step-flyout" aria-label={`${name}${rounds > 0 ? ` · 第 ${round} 轮` : ''}`} data-phone={phone || undefined} style={place}
     onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); close(); } }}

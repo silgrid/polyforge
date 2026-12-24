@@ -4,11 +4,11 @@ import type { LaneHeader, Session, Transport } from '@polyforge/contract';
 import type { LedgerEntry, Run } from '@polyforge/execution/model';
 import { dateMinute, formatDuration, useNow } from '@polyforge/ui/kit/browser';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import { SessionPopover } from '@polyforge/ui/session/pane';
+import { SessionPopover, TicketWordsContext, type TicketWords } from '@polyforge/ui/session/pane';
 import { ButlerAsk, type WorkLabels } from './ButlerAsk.tsx';
 import { RetryButton } from './RetryButton.tsx';
 import { butlerStateLabels, readRunSummary, restartButler, type ButlerPending, type RunSummary } from './butler-client.ts';
-import { nextRound, runSteps, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
+import { nextRound, runSteps, turnRounds, type RunDecisionView, type RunStepView, type RunSteps } from './run-steps.ts';
 import { useAnswers, type Answers } from './useAnswers.ts';
 import { useTicketButler } from './useTicketButler.ts';
 import './run-view.css';
@@ -41,6 +41,8 @@ export type RunViewProps = {
   hub: string;
   project: string;
   wi: string;
+  /** The ticket's title. */
+  title?: string;
   labels: WorkLabels;
   catalogs?: SettingsHarnessCatalogs;
   phone?: boolean;
@@ -311,6 +313,11 @@ function TicketButlerSection({ cell, project, wi, ticketButler, beforeComposer, 
   </section>;
 }
 
+/** What the sessions of a ticket's steps and butler say of its steps: their names, their rounds as shown here, the ticket. */
+export function useTicketWords(ledger: readonly LedgerEntry[] | undefined, title: string | undefined, { stepLabel }: WorkLabels): TicketWords {
+  return useMemo(() => ({ stepLabel, title, ...(ledger && { roundOf: turnRounds(ledger) }) }), [ledger, title, stepLabel]);
+}
+
 function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers }) {
   const { snapshot, hub, project, wi, labels, catalogs, phone = false, renderStep, answers, useSettings, ticketButler } = props;
   const { header } = snapshot;
@@ -359,7 +366,8 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
     root.current?.querySelector<HTMLTextAreaElement>('.ticket-butler-session textarea')?.focus();
   };
   const { question, onAnswer, waiting } = answers;
-  return <div ref={root} className="run-view">
+  const words = useTicketWords(snapshot.ledger, props.title, labels);
+  return <TicketWordsContext value={words}><div ref={root} className="run-view">
     {summary && <p className="run-muted run-executor">{[summary.executor && `执行人 ${summary.executor}`,
       summary.local === undefined ? undefined : summary.local ? '本机' : '其他机器'].filter(Boolean).join(' · ')}</p>}
     <TicketAsks answers={answers} labels={labels} alone={!ticketButler || composer === false} onSpeak={composer ? speak : undefined} />
@@ -378,5 +386,5 @@ function RunBody(props: RunViewProps & { snapshot: RunSnapshot; answers: Answers
         beforeComposer={<>{runningRow}
           {onAnswer && composer && <p className="run-muted run-answer-note" role="status">在这里发出的话是正式答复{question && `，答的是「${question.title}」`}。</p>}</>} />
       : runningRow}
-  </div>;
+  </div></TicketWordsContext>;
 }
