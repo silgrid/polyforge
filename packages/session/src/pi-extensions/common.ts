@@ -159,21 +159,33 @@ export function parseProcStat(stat: string): { state: string; start: string } | 
 export const macPs = {
   read: (args: readonly string[]): string => execFileSync('/bin/ps', args, {
     encoding: 'utf8', env: { LC_ALL: 'C', TZ: 'UTC' }, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+    timeout: 10_000, killSignal: 'SIGKILL',
   }),
 };
 
 /**
- * `parseProcStat` of a live process, or null when the process is gone or cannot be read. A Mac has no /proc: there ps
- * reads it and `start` counts seconds since 1970, as in packages/host/src/hostop/platform.ts.
+ * `procStat` on a Mac, which has no /proc: ps reads it and `start` counts seconds since 1970, as in
+ * packages/host/src/hostop/platform.ts. Null only when ps names no such process; a ps that fails itself throws.
  */
+function macStat(pid: number): { state: string; start: string } | null {
+  let row: string;
+  try { row = macPs.read(['-o', 'stat=', '-o', 'lstart=', '-p', String(pid)]).trim(); }
+  catch (error) {
+    if ((error as { status?: number | null }).status === 1) return null;
+    throw error;
+  }
+  if (!row) return null;
+  const [, state, started] = /^(\S)\S*\s+(.+)$/.exec(row) ?? [];
+  const start = Date.parse(`${started} UTC`) / 1000;
+  if (!Number.isSafeInteger(start)) throw new Error(`Cannot read the start time of process ${pid}`);
+  return { state, start: String(start) };
+}
+
+/** `parseProcStat` of a live process, or null when the process is gone or cannot be read. */
 export function procStat(pid: number): { state: string; start: string } | null {
   if (!Number.isSafeInteger(pid) || pid <= 0) return null;
   try {
-    if (process.platform === 'darwin') {
-      const [, state, started] = /^(\S)\S*\s+(.+)$/.exec(macPs.read(['-o', 'stat=', '-o', 'lstart=', '-p', String(pid)]).trim()) ?? [];
-      const start = Date.parse(`${started} UTC`) / 1000;
-      return Number.isSafeInteger(start) ? { state, start: String(start) } : null;
-    }
+    if (process.platform === 'darwin') return macStat(pid);
     return parseProcStat(readFileSync(`/proc/${pid}/stat`, 'utf8'));
   } catch {
     return null;
@@ -190,6 +202,19 @@ export function procStartTime(pid: number): number | null {
 export function sameProcess(pid: number | null | undefined, start: number | null | undefined): boolean {
   if (typeof pid !== 'number' || typeof start !== 'number') return false;
   return procStartTime(pid) === start;
+}
+
+/**
+ * `sameProcess` for a caller about to delete what the process works in: undefined when a Mac's ps did not tell, because
+ * it failed now or when the start time was to be recorded.
+ */
+export function stillRuns(pid: number, start: unknown): boolean | undefined {
+  if (process.platform !== 'darwin') return typeof start === 'number' && sameProcess(pid, start);
+  try {
+    const stat = macStat(pid);
+    if (stat === null) return false;
+    return typeof start === 'number' ? Number(stat.start) === start : undefined;
+  } catch { return undefined; }
 }
 
 /** Whether the process group `pgid` still has a member (EPERM still means it exists). */

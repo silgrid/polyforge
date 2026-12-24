@@ -498,7 +498,7 @@ The path goes to the dev server as it is, prefix included: the server must serve
 | below 1024 | 403 |
 | 30141 (the launcher's container ingress), the built-in AIHub's port (`PF_STATION_AIHUB_PORT`, 8420 by default), 47391 (the container engine's build image cache; its 80 and 443 fall under the row above), `PF_STATION_PORT` (the station; 30142 in the image) | 403: the host's own services |
 | one the station process itself listens on | 403: the host's own services |
-| one whose listener belongs to another user than the station's (root's container engine under Kiri, say) | 403 |
+| one whose listener belongs to another user than the station's (root's container engine under Kiri, say) | 403; on a Mac `lsof` does not show it, so it answers as one nothing listens on: 404 |
 | one nothing listens on | 404 page listing the ports that can be previewed |
 | any other listening TCP port (`/proc/net/tcp`, `tcp6`: state LISTEN; on a Mac `lsof -iTCP -sTCP:LISTEN`, whose `*` counts as `::`) | forwarded to its listener: `0.0.0.0`/`127.x` → `127.0.0.1`, `::1` → `::1`, `::` → `::1`, else `127.0.0.1` (a host without `::1`; Linux's `::` takes IPv4), another address → that address |
 

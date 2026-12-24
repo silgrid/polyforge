@@ -79,7 +79,7 @@ export async function darwinStepProcesses(markers: readonly string[], token?: st
   // What was written down does not depend on ps showing environments.
   const marked = await markedPids(markers).catch(() => new Set<number>());
   const list = await darwinProcesses();
-  // A pid that moved to another group is another process by now.
+  // A pid now in another group is another process. A group leader's number taken over by a new group goes unnoticed.
   const seeds = list.filter(p => marked.has(p.pid) || step?.pids.get(p.pid) === p.pgrp).map(p => p.pid);
   const found = family(list, seeds, step?.groups ?? new Set());
   return list.filter(p => found.has(p.pid) && p.pid !== process.pid).map(p => p.pid);

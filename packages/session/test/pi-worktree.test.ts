@@ -91,6 +91,37 @@ test('on a Mac the worktree of a running agent stays; once its pid is another pr
   assert.equal((await removePiSubagentWorktree(sessionId, agentId, root)).state, 'removed');
 });
 
+test('on a Mac a ps that fails removes nothing: only a process that is gone counts as ended', async t => {
+  const { root, sessionId, agentId, info, write } = await isolated(t);
+  const file = join(info.path, 'new.txt');
+  writeFileSync(file, 'uncommitted\n');
+  const childStart = Date.UTC(2026, 11, 24, 9, 12, 33) / 1000;
+  write({ status: 'running', childPid: 4321, childStart });
+  t.mock.property(process, 'platform', 'darwin');
+  let answer: () => string;
+  t.mock.method(macPs, 'read', () => answer());
+  const fails = (error: object) => () => { throw Object.assign(new Error('fixture'), error); };
+  const refused = async (what: string) => {
+    assert.equal((await piSubagentWorktree(sessionId, agentId, root)).state, 'active', what);
+    await assert.rejects(removePiSubagentWorktree(sessionId, agentId, root), (error: { httpStatus?: number; message: string }) =>
+      error.httpStatus === 409 && /读不出子 Agent 的进程状态/.test(error.message), what);
+    assert.ok(existsSync(file), what);
+  };
+  for (const error of [{ code: 'EAGAIN' }, { code: 'EMFILE' }, { code: 'ETIMEDOUT', status: null, signal: 'SIGKILL' }, { status: 2 }]) {
+    answer = fails(error);
+    await refused(JSON.stringify(error));
+  }
+  answer = () => 'garbage';
+  await refused('an unreadable row');
+  // ps failed when the agent started: its start is not on record, and its pid is alive.
+  write({ status: 'running', childPid: 4321, childStart: null });
+  answer = () => 'Ss   Thu Dec 24 09:12:33 2026    \n';
+  await refused('no recorded start');
+  write({ status: 'running', childPid: 4321, childStart });
+  answer = fails({ status: 1 });
+  assert.equal((await removePiSubagentWorktree(sessionId, agentId, root)).state, 'removed');
+});
+
 test('the host trusts a worktree under the registered workspace holding its repository', async t => {
   const { root, sessionId, agentId, info } = await isolated(t, {}, root => [join(root, 'ws')]);
   assert.equal(info.path, join(root, 'ws', '.polyforge-worktrees', `repo-${agentId.replace(/-/g, '').slice(0, 8)}`));
