@@ -142,10 +142,10 @@ async function readDetail(path: string, signal: AbortSignal): Promise<WorkRow> {
  * ended: read by its wi_ ID or slug through each Cell of the scope that could hold it (a slug names its project). None
  * found: undefined; a Cell that cannot be read fails the lookup with the host's words.
  */
-async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promise<WorkRow | undefined> {
+async function lookupWork(ref: string, place: Pick<Scope, 'workspace' | 'options'>, signal: AbortSignal): Promise<WorkRow | undefined> {
   const owner = ref.match(/^(.+)#\d+$/)?.[1];
-  const workspace = range.workspace?.path;
-  const profiles = [...new Set(range.options.filter(option => option.project !== undefined && (!owner || option.project === owner))
+  const workspace = place.workspace?.path;
+  const profiles = [...new Set(place.options.filter(option => option.project !== undefined && (!owner || option.project === owner))
     .map(option => option.profile))];
   for (const profile of profiles) {
     const path = `${api}/work-items/${encodeURIComponent(ref)}?${new URLSearchParams({ profile, ...(workspace ? { workspace } : {}) })}`;
@@ -157,6 +157,17 @@ async function lookupWork(ref: string, range: Scope, signal: AbortSignal): Promi
     }
     return workRow(data.item, false);
   }
+}
+
+/** The work item in the selected workspace, or the other workspace (`elsewhere`) that has it: the queue lists every workspace's. */
+async function findWork(ref: string, range: Scope, signal: AbortSignal): Promise<{ row?: WorkRow; elsewhere?: string }> {
+  const row = await lookupWork(ref, range, signal);
+  if (row) return { row };
+  for (const group of range.groups) {
+    const path = group.workspace?.path;
+    if (path && path !== range.workspace?.path && await lookupWork(ref, group, signal)) return { elsewhere: path };
+  }
+  return {};
 }
 
 /**
@@ -572,8 +583,9 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       // Not in the pages read so far (e.g. it ended, or lies further down): read it on its own.
       const controller = new AbortController();
       const wanted = focus.wi;
-      void lookupWork(wanted, range, controller.signal).then(row => {
+      void findWork(wanted, range, controller.signal).then(({ row, elsewhere }) => {
         if (controller.signal.aborted) return;
+        if (elsewhere) return range.select(elsewhere, ''); // Its list finds it.
         if (row) {
           setNotice(undefined);
           setLinked(row);

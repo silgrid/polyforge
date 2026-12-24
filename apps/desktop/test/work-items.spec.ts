@@ -158,6 +158,8 @@ async function mock(page: Page, options: {
   ownerAsk?: boolean;
   /** wi_286's ticket butler: running (status and restart) or ended (archived session only). */
   ticketButler?: 'running' | 'ended';
+  /** The other workspace's project web holds wi_9. */
+  elsewhere?: boolean;
   /** Rows covering every display status the host can send (`displayStatus`). */
   displayStatuses?: boolean;
 } = {}) {
@@ -165,7 +167,8 @@ async function mock(page: Page, options: {
   const watches = new Map<string, unknown>();
   const requests: string[] = [];
   const overrides: unknown[] = [];
-  const queue = [...items, ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0),
+  const queue = [...items, ...(options.elsewhere ? [{ id: 'wi_9', slug: 'web#9', project: 'web', goal: '官网改版', status: 'draft', profile: 'public' }] : []),
+    ...(options.long ? [longRow] : []), ...extraRows(options.more ?? 0),
     ...(options.prep ? [{ id: 'wi_291', slug: 'polyforge#291', project: 'polyforge', profile: 'public', status: 'needs_owner', goal: '默认关闭遥测',
       updatedAt: at, ...(options.prepStatus ? { status: options.prepStatus } : {}),
       ...(options.noBrief ? {} : { brief: { what: options.longBrief ? `${'先把涉及的每个仓库拉到最新再读代码，'.repeat(4)}https://example.com/${'a'.repeat(80)}` : '关闭遥测上报', why: '现在默认打开', after: '不再上报使用数据' } }),
@@ -1618,6 +1621,18 @@ test('工单链接只执行一次：再进工单页不会重选，也不清掉�
   await expect(statusButton(page)).toHaveText('已完成');
   await expect(list(page).getByRole('button')).toHaveCount(1);
   await expect(detail(page)).toContainText('从左侧选择一张工单。');
+});
+
+test('点到别的工作空间的工单：工单页切到那个工作空间并打开它', async ({ page }) => {
+  await mock(page, { elsewhere: true, team: { aboutWi: 'web#9', text: '请看 wi_9。' } });
+  await page.goto(url + '?app=1');
+  const team = page.getByRole('complementary', { name: '团队消息', exact: true });
+  await page.getByRole('group', { name: '工作区工具' }).getByRole('button', { name: '团队消息', exact: true }).click();
+  await team.getByRole('button', { name: '周遥', exact: true }).click();
+  await team.getByRole('button', { name: 'wi_9', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { name: '#9 官网改版' })).toBeVisible();
+  await expect(list(page).getByRole('button')).toHaveCount(1);
+  await expect(page.locator('.work-notice')).toHaveCount(0);
 });
 
 test('其他项目或不在此主机的工单链接给出提示，映射项目的链接照常选中', async ({ page }) => {
