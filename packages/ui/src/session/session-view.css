@@ -847,11 +847,17 @@
   white-space: nowrap;
 }
 
-/* A wake's line: what it is about is cut short first, then the rest; while it runs, what it is at now on the same line. */
+/* A wake's line: the name is cut short first, then the rest, how the work ended never; while it runs, what it is at now
+   on the same line. */
+.session-process[data-wake] {
+  container-type: inline-size;
+}
+
 .session-wake-line {
   display: flex;
   align-items: center;
   min-width: 0;
+  overflow: hidden;
   gap: 10px;
 }
 
@@ -866,16 +872,23 @@
 }
 
 .session-wake-label > span {
-  flex: 0 1 auto;
-  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: pre;
 }
 
-.session-wake-label > span:first-child {
-  flex-shrink: 1000;
-  min-width: min(4em, 100%);
+.session-wake-label > span:nth-child(1) {
+  flex: 0 1000 auto;
+  min-width: 0;
+}
+
+.session-wake-label > span:nth-child(2) {
+  flex: none;
+}
+
+.session-wake-label > span:nth-child(3) {
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .session-wake-now {
@@ -885,6 +898,25 @@
   gap: 8px;
   color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1));
+}
+
+/* Too narrow for both: how the work ended keeps its width, the name and what it is at now share what is left. */
+@container (max-width: 520px) {
+  .session-view .session-wake-line > .session-process-toggle:not(:only-child) {
+    flex: 1 1 0;
+    min-width: min-content;
+  }
+
+  .session-process-toggle:not(:only-child) .session-wake-label > span:nth-child(odd) {
+    flex: 1 1 0;
+    width: 0;
+    max-width: max-content;
+  }
+
+  .session-wake-now {
+    flex: 0 1 auto;
+    max-width: none;
+  }
 }
 
 .session-wake-steps {

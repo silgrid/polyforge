@@ -1281,3 +1281,41 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
   await check(stepFlyout(page), '系统 · 派发任务', true);
   await shot(page, 'WAKE_SHOTS', '步骤浮框');
 });
+
+test('票管家和步骤会话: 来信或派活开始的 1500 步照原样展开，不自己把历史读完', async ({ page }) => {
+  const patient = expect.configure({ timeout: 20_000 });
+  const tool = (n: number) => ({ type: 'tool', toolKey: `00000000-0000-4000-8000-${String(5000 + n).padStart(12, '0')}`, toolName: 'Read', args: { file_path: `part-${n}.md` },
+    ended: true, isError: false, output: 'ok' });
+  const input = (text: string, more = {}) => ({ role: 'user', content: [{ type: 'text', text }], ...more });
+  const starts = { 'ticket-butler-473': input(letterText({ id: 'm-1', from: `session:${reviewer}`, source: 'step' }, '缺一条测试，已退回。'), { requestId: 'm-1' }),
+    'step-review': input(`wi_run473 · build@1\n\n主机派发的说明原文\n\n${addresses}`) };
+  const reads: Record<string, number> = {};
+  await routeWorkItem(page);
+  await resetHost(page);
+  for (const [session, first] of Object.entries(starts)) {
+    const all: object[] = [first, ...Array.from({ length: 1500 }, (_, n) => tool(n))];
+    await page.route(new RegExp(`/api/sessions/${session}(?:/context)?\\?`), route => {
+      const url = new URL(route.request().url()), before = url.searchParams.get('before');
+      if (before) reads[session] = (reads[session] ?? 0) + 1;
+      const end = before ? Number(before.slice(1)) : all.length, from = Math.max(0, end - Number(url.searchParams.get('tail') ?? 50));
+      return route.fulfill({ json: { sessionId: session, ...(before ? { before } : {}), context: { hasMore: from > 0, oldestEntryId: `m${from}`,
+        entryIds: all.slice(from, end).map((_, n) => `m${from + n}`), messages: all.slice(from, end) } } });
+    });
+  }
+  await connect(page);
+  const check = async (root: Locator, session: string) => {
+    await patient(root.locator('details.session-tool').first()).toBeAttached();
+    let seen = -1;
+    await patient.poll(async () => {
+      const same = reads[session] === seen;
+      seen = reads[session]!;
+      await page.waitForTimeout(400);
+      return same && reads[session] === seen;
+    }).toBe(true);
+    expect(reads[session] ?? 0).toBeLessThanOrEqual(1);
+    await patient(root.locator('.session-process[data-wake]')).toHaveCount(0);
+  };
+  await check(await openConversation(page), 'ticket-butler-473');
+  await stepCell(page, '审查').click();
+  await check(stepFlyout(page), 'step-review');
+});

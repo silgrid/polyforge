@@ -16,9 +16,9 @@ import { formatDuration } from '../kit/format.ts';
  *
  * A notice row (a run of them: one wake) or a compaction row starts a round of the turn. The rounds before the current
  * one fold under one line 「已唤醒 N 次 · …」, each still showing its last reply (it is often written to the owner, as
- * pi-web shows each wake's answer). The rounds woken since the last answer, running or ended without one, fold under a
- * second line after it: only their words and what failed show beside that line. Once a round answers, the turn folds as
- * one, the last reply of each round shown before its answer.
+ * pi-web shows each wake's answer). The rounds woken since the last answer, running or ended without one, leave the turn
+ * before them as it stood and fold under a line of their own after it: only their words and what failed show beside that
+ * line. Once a wake answers, the turn folds as one, the last reply of each round shown before its answer.
  *
  * Each model call of a turn is a reply row of its own, so a turn reads as one reply under one head: the harness and
  * the model. A turn in progress (or with nothing folded) shows it right after the anchor; a folded turn shows it after
@@ -55,7 +55,8 @@ type TurnHead = { model?: ModelRef };
 type Heading<T> = { head?: TurnHead; switched: ReadonlySet<T> };
 
 /**
- * `final`: the turn's answer — its last reply with text, once the turn has ended. Only the answer's
+ * `final`: the turn's answer — its last reply with text, once the turn has ended (woken again, it stays until a wake
+ * answers). Only the answer's
  * actions row holds 复制 and the time; the replies before it hold 复制 alone, under their text as well.
  */
 type TurnLayout<T> = Heading<T> & { final?: T } & (
@@ -72,10 +73,9 @@ type TurnLayout<T> = Heading<T> & { final?: T } & (
     shown: T[];
     /** The last round of a turn no background work woke, after the fold: open whether the process is folded or not. */
     current: T[];
-    /** The rounds woken since the last answer, folded after it, and what of them shows with their line folded. */
+    /** The rounds woken since the last answer, folded after it, and what of them shows with their line folded: all of
+     * them when there is nothing to fold, and no line. */
     wake?: { rows: T[]; shown: T[] };
-    /** The turn ended in a wake that answered nothing: the reply that stays its answer, among those shown. */
-    kept?: T;
     /** The rows after the answer of a turn that stopped on a call: shown after it, outside the fold. */
     after: T[];
     /** Rounds a wake started, and rounds a compaction started. */
@@ -159,11 +159,10 @@ function heading<T extends TurnRow>(body: readonly T[], runtimeModel?: ModelRef)
 /**
  * `running`: the last turn is still in progress (it stays flat). `interrupted`: the last turn was stopped or failed in
  * this connection; its process stays open, as pi-web keeps it open over an error. `runtimeModel`: the model the runtime
- * runs with, which heads the turn in progress until a reply records its own. `cut`: the history holds rows before
- * `rows`; what started a round they begin inside is not known, and it reads as a wake until it is.
+ * runs with, which heads the turn in progress until a reply records its own.
  */
-export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, interrupted, runtimeModel, cut = false }: {
-  running: boolean; interrupted: boolean; runtimeModel?: ModelRef; cut?: boolean;
+export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, interrupted, runtimeModel }: {
+  running: boolean; interrupted: boolean; runtimeModel?: ModelRef;
 }): TurnLayout<T>[] {
   const segments: T[][] = [];
   for (const row of rows) {
@@ -177,10 +176,14 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     const body = anchor ? segment.slice(1) : segment;
     const head = heading(body, last && running ? runtimeModel : undefined);
     const rounds = splitRounds(body);
-    const wokenFrom = !anchor && (cut || isWake(body[0])) ? 0 : rounds.findIndex((round, at) => at > 0 && round.some(isWake));
-    // A round alone that ended reads as any turn does.
-    const alone = rounds.length === 1 && !(last && running) && answerOf(body).final;
-    if (rounds.length > 1 || (wokenFrom === 0 && !alone)) return roundsLayout(rounds, { anchor, segment, head, last, running, interrupted, wokenFrom });
+    // A page may begin at a wake's notice; a round it begins inside is not known to be a wake and reads as any other.
+    const wakesAt = rounds.flatMap((round, at) => (at > 0 || !anchor) && round.some(isWake) ? [at] : []);
+    const said = (at: number, end?: number) => Boolean(roundAnswer(rounds.slice(at, end).flat()));
+    if (wakesAt.length && ((last && running) || !said(wakesAt.at(-1)!))) {
+      const since = wakesAt[wakesAt.findLastIndex((at, n) => n < wakesAt.length - 1 && said(at, wakesAt[n + 1])) + 1]!;
+      return wakeLayout(rounds, since, { anchor, head });
+    }
+    if (rounds.length > 1) return roundsLayout(rounds, { anchor, segment, head, last, running, interrupted });
     if (last && running) return { kind: 'flat', rows: segment, ...head };
     const { final, after } = answerOf(body);
     if (!final) return { kind: 'flat', rows: segment, ...head };
@@ -200,49 +203,58 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
   });
 }
 
+const roundsStarted = (rounds: readonly TurnRow[][], by: (row: TurnRow) => boolean) => rounds.slice(1).filter(round => round.some(by)).length;
+
 /**
- * A turn of several rounds. Ended with an answer: everything but the answer folds, and each earlier round's last reply
- * shows after the head. Running, stopped before an answer, or ended with none in its last round: the rounds up to the
- * last one that answered fold so, and those after it follow — open, or once background work woke the turn (from round
- * `wokenFrom`, if any) under the wakes' line. The same live and read back. The answer comes from the last round alone, as
- * pi-web starts a group at each wake.
+ * A turn whose wakes since round `since` have not answered: the turn before them as it had ended — with no reply in it,
+ * folded, as nothing of it waits to be read — and those wakes after it. A compaction inside a wake is part of it.
  */
-function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head, last, running, interrupted, wokenFrom }: {
-  anchor?: T; segment: T[]; head: Heading<T>; last: boolean; running: boolean; interrupted: boolean; wokenFrom: number;
+function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, head }: { anchor?: T; head: Heading<T> }): TurnLayout<T> {
+  const earlier = rounds.slice(0, since).flat();
+  const [before] = layoutTurns(anchor ? [anchor, ...earlier] : earlier, { running: false, interrupted: false });
+  const rows = rounds.slice(since).flat();
+  const shown = rows.filter(row => row.failed || (isReply(row) && !row.pending));
+  const { final } = before ?? {};
+  const base = before?.kind === 'turn' && final ? before : {
+    process: final ? [] : earlier, final, after: final ? earlier.slice(earlier.indexOf(final) + 1) : [], shown: [], durationMs: undefined,
+    woken: final ? 0 : roundsStarted(rounds, isWake), compacted: final ? 0 : roundsStarted(rounds, row => Boolean(row.compaction)),
+    messages: 0, tools: final ? 0 : earlier.filter(row => row.tool).length, answered: Boolean(final), open: false,
+  };
+  const switchedFolded = switchedAmong([...base.shown, ...(final ? [final] : []), ...shown], head.head?.model);
+  return { ...base, kind: 'turn', anchor, ...head, current: [], wake: { rows, shown }, switchedFolded,
+    finalSwitchedFolded: Boolean(final && switchedFolded.has(final)) };
+}
+
+/**
+ * A turn of several rounds. Running, stopped before an answer, or ended with no reply in its last round: the
+ * rounds before the last one fold, the last one stays open after the fold — the same live and read back. Ended with an
+ * answer: everything but the answer, and the calls after it, folds. Either way, folded, each earlier round's last reply
+ * shows after the head; the fold starts folded. The answer comes from the last round alone, as pi-web starts a group at
+ * each wake. Wakes that have not answered lay out apart (wakeLayout).
+ */
+function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head, last, running, interrupted }: {
+  anchor?: T; segment: T[]; head: Heading<T>; last: boolean; running: boolean; interrupted: boolean;
 }): TurnLayout<T> {
   const live = last && running;
-  const starts = rounds.slice(1).map(round => round.filter(row => row.role === 'notice'));
-  const woken = starts.filter(rows => rows.some(isWake)).length;
-  const compacted = starts.filter(rows => rows.some(row => row.compaction)).length;
+  const earlier = rounds.slice(0, -1);
   const body = rounds.flat();
-  const lastRound = rounds.at(-1)!;
-  // Stopped, the last round stays as it ran instead. A wake that ends on a call has not answered: its calls fold.
-  const closing: { final?: T; after: T[] } = live || wokenFrom >= 0 || (last && interrupted) ? { after: [] } : answerOf(lastRound);
-  const final = closing.final ?? (live ? undefined : roundAnswer(wokenFrom >= 0 ? lastRound : body));
+  // Stopped, the last round stays open as it ran instead.
+  const closing: { final?: T; after: T[] } = live || (last && interrupted) ? { after: [] } : answerOf(rounds.at(-1)!);
+  const final = closing.final ?? (live ? undefined : roundAnswer(body));
   const after = closing.final ? closing.after : [];
   const opened = live || !final;
-  const answeredAt = rounds.slice(0, -1).findLastIndex(roundAnswer);
-  const wakes = opened && wokenFrom >= 0 ? rounds.slice(Math.max(wokenFrom, answeredAt + 1)) : [];
-  const beside = wakes.flatMap(round => {
-    const said = round.findLast(row => isReply(row) && !row.pending);
-    return round.filter(row => row === said || row.failed);
-  });
-  // With nothing to fold there is no line: the round shows as it is.
-  const wake = wakes.flat().length > beside.length ? { rows: wakes.flat(), shown: beside } : undefined;
-  const earlier = rounds.slice(0, wake ? rounds.length - wakes.length : -1);
   const process = opened ? earlier.flat() : body.filter(row => row !== final && !after.includes(row));
   const shown = earlier.flatMap(round => { const answer = roundAnswer(round); return answer && answer !== final ? [answer] : []; });
-  const current = opened && !wake ? lastRound : [];
-  if (!process.length && !wake && !final?.thinking) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
+  const current = opened ? rounds.at(-1)! : [];
+  if (!process.length && !final?.thinking) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
   const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp
     ? final.timestamp - anchor.timestamp : undefined;
-  const visible = [...shown, ...current, ...wake?.shown ?? [], ...(final ? [final] : [])];
-  const switchedFolded = switchedAmong(visible, head.head?.model);
+  const switchedFolded = switchedAmong([...shown, ...current, ...(final ? [final] : [])], head.head?.model);
   const answered = Boolean(final) && !(last && interrupted);
   return {
     kind: 'turn', anchor, process, final, durationMs, ...head,
-    finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown, current, after, woken, compacted,
-    ...(wake ? { wake, ...(live ? {} : { kept: visible.findLast(isReply) }) } : {}),
+    finalSwitchedFolded: Boolean(final && switchedFolded.has(final)), switchedFolded, shown, current, after,
+    woken: roundsStarted(rounds, isWake), compacted: roundsStarted(rounds, row => Boolean(row.compaction)),
     messages: process.filter(row => isReply(row) && !shown.includes(row)).length,
     tools: process.filter(row => row.tool).length,
     answered, open: false,
@@ -265,23 +277,24 @@ export function processLabel({ messages, tools, durationMs, woken = 0, compacted
   ].filter(Boolean).join(' · ') || '思考过程';
 }
 
-/** What woke a turn, as its notice names it: the work, what it was (「子 Agent 」, 「后台任务」) and how it ended. */
-export type WakeCause = { title: string; kind?: string; state?: string };
+/** What woke a turn, as its notice names it: the work where its name is known, what it was (「子 Agent 」, 「后台任务」), how it ended. */
+export type WakeCause = { title?: string; kind?: string; state?: string };
 
 /**
- * The wakes' line, its first part the one that may be cut short: 「开发版频道 · 子 Agent 已完成 · 合入检查 已启动 · 3 次
- * 工具调用」. `started`: background work these rounds started that has not ended, which the line never calls done.
+ * The wakes' line 「开发版频道 · 子 Agent 已完成 · 合入检查 已启动 · 3 次工具调用」 in its three parts: the name, cut short
+ * first, how the work ended, never cut, and the rest. `started`: background work these rounds started that has not
+ * ended, which the line never calls done.
  */
-export function wakeLabel({ causes, started, tools }: { causes: readonly WakeCause[]; started: readonly string[]; tools: number }): { title: string; rest: string } {
-  const states = [...new Set(causes.flatMap(cause => cause.state ?? []))];
-  const only = causes.length === 1 ? causes[0]! : undefined;
-  const [title, ...rest] = [
-    only ? only.title : causes.length ? `${causes.at(-1)!.title} 等 ${causes.length} 项` : '',
-    only ? `${only.kind ?? ''}${only.state ?? ''}`
-      : causes.every(cause => cause.state === states[0]) ? states[0] ?? ''
-      : states.map(state => `${causes.filter(cause => cause.state === state).length} 项${state}`).join('、'),
-    started.length > 1 ? `${started.length} 个后台任务已启动` : started.length ? `${started[0]} 已启动` : '',
-    tools ? `${tools} 次工具调用` : '',
-  ].filter(Boolean);
-  return { title: title ?? '处理过程', rest: rest.map(part => ` · ${part}`).join('') };
+export function wakeLabel({ causes, started, tools }: { causes: readonly WakeCause[]; started: readonly string[]; tools: number }): { title: string; state: string; rest: string } {
+  const last = causes.at(-1), several = causes.length > 1;
+  // Several say how many ended how; each one's exit code is on its own card.
+  const states = causes.flatMap(cause => cause.state?.replace(/（.*$/u, '') ?? []);
+  const tally = [...new Set(states)].map(state => ({ state, count: states.filter(other => other === state).length }));
+  const ended = !several ? `${last?.kind ?? ''}${last?.state ?? ''}`
+    : `等 ${causes.length} 项${tally.map(({ state, count }, at) => `${at ? '、' : ' · '}${count === causes.length ? '' : `${count} 项`}${state}`).join('')}`;
+  const title = last?.title ?? (several ? last?.kind?.trim() ?? '' : '');
+  const more = [started.length > 1 ? `${started.length} 个后台任务已启动` : started.length ? `${started[0]} 已启动` : '',
+    tools ? `${tools} 次工具调用` : ''].filter(Boolean).join(' · ');
+  if (!title && !ended && !more) return { title: '处理过程', state: '', rest: '' };
+  return { title, state: ended && title ? `${several ? ' ' : ' · '}${ended}` : ended, rest: more && (title || ended) ? ` · ${more}` : more };
 }

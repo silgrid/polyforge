@@ -91,7 +91,8 @@ export const openedWakeOrder = (rows: Row[]) => ['user', 'fold', 'head', ...show
 export const runningOrder = (rows: Row[]) => [...wakeOrder(rows).slice(0, -1), 'working', said(rows)];
 /** The last wake's line: how many of its notices the page names, and no call of it as done. */
 export const wakeLabel = /^过程详情：\s*lane 74 等 2 项 · 已完成$/;
-export const runningLabel = /^过程详情：\s*已唤醒 27 次 · 4 条消息 · 110 次工具调用$/;
+/** The turn before its last wake keeps its line as it had ended. */
+export const runningLabel = /^过程详情：\s*已唤醒 26 次 · 4 条消息 · 110 次工具调用 · 耗时 35 分 38 秒$/;
 
 /**
  * The page joins the turn as its 27th wake starts (the history holds every row up to its notices), and the round runs

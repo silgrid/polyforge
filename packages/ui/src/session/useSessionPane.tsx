@@ -56,6 +56,8 @@ const stableStreamMs = 15_000;
 // The first read of a session shown from nothing holds fewer rows, so it shows sooner; the earlier ones follow as the
 // thread scrolls up, and later reads hold the host's default.
 const firstPage = 20;
+/** What a row takes in the thread, on the high side: a tool card's line and the gap after it. */
+const foldedRowHeight = 48;
 /** Away this long (a phone asleep, the app in the background), a watch that looks connected is watched again on return. */
 const wakeAfterMs = 20_000;
 export const messageKey = (message: Message, index: number) => message.entryId !== undefined ? `entry-${message.entryId}` : `index-${index}`;
@@ -1632,11 +1634,26 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   useEffect(() => {
     const root = thread.current;
     if (!olderSentinel || !root) return;
+    let near = false;
+    const read = () => {
+      if (!near) return;
+      // Rows folded under a wake's line keep the top as far as if they showed: a page that folds into one line does not
+      // read on by itself. A reader who scrolls up from the bottom reads on as ever.
+      const away = root.scrollHeight - root.scrollTop - root.clientHeight >= 80;
+      const folded = [...root.querySelectorAll<HTMLElement>('.session-process[data-wake]')].reduce((rows, line) => rows + Number(line.dataset.wake), 0);
+      const distance = root.getBoundingClientRect().top - olderSentinel.getBoundingClientRect().bottom + folded * foldedRowHeight;
+      if (away || distance < root.clientHeight * 1.5) void api.current?.older();
+    };
     const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) void api.current?.older();
+      near = entries.at(-1)!.isIntersecting;
+      read();
     }, { root, rootMargin: '150% 0px 0px 0px' });
     observer.observe(olderSentinel);
-    return () => observer.disconnect();
+    root.addEventListener('scroll', read);
+    return () => {
+      observer.disconnect();
+      root.removeEventListener('scroll', read);
+    };
     // `paging` renews the observer when a page read ends, so a sentinel still in reach asks for the next one.
   }, [olderSentinel, history, paging]);
 
