@@ -160,7 +160,7 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await expect(settingsTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('every object\'s page has no way back, one title and, but for three, no scrolling as a whole', async ({ page }) => {
+test('every object\'s page has no way back, one title and, but for two, no scrolling as a whole', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
   const objects: [SettingsGroup, string, string[]][] = [
@@ -186,6 +186,6 @@ test('every object\'s page has no way back, one title and, but for three, no scr
       if (over > 0) long.push(`${name} ${tab}`.trim());
     }
   }
-  // The three whose contents are taller than the page.
-  expect(long).toEqual(['终端', 'team 连接', 'delta 工作流']);
+  // The two whose contents are taller than the page.
+  expect(long).toEqual(['team 连接', 'delta 工作流']);
 });

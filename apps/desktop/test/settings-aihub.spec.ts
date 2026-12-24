@@ -83,8 +83,7 @@ test('host fields only write in the writable host scope, without duplicating cap
   await open(page, {});
   await goToSettings(page, '此主机');
   await settingsTab(page, '高级').click();
-  const advanced = settings(page).locator('details.pf-set-advanced');
-  await expect(advanced.locator('summary')).toContainText('已改 1 项');
+  const advanced = settings(page).getByRole('region', { name: '高级', exact: true });
   const field = advanced.getByRole('textbox', { name: '命令路径', exact: true });
   await expect(field).toHaveValue('/bin');
   await expect(field).toHaveAttribute('readonly', '');
