@@ -1,5 +1,5 @@
-// The launcher's ClientHosts for the shared WorkstationDialog: saved remote rows from the launcher's list, and its own
-// test/add/abort channels. The dialog owns the form; the main process checks and opens the host.
+// The launcher's ClientHosts for AddHostDialog's 「连接已有主机」: saved remote rows from the launcher's list, and its own
+// test/add/abort channels. The form is WorkstationDialog's; the main process checks and opens the host.
 import type { ClientHosts } from '../renderer/client-workstations.ts';
 import type { ClientWorkstation, WorkstationResult } from '../shared/client-app-bridge.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';

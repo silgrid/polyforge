@@ -120,6 +120,15 @@
   overscroll-behavior: contain;
 }
 .desktop-dialog-message { white-space: pre-wrap; }
+/* A tab bar (settings/ui.tsx PageTabs), in 设置 and in a dialog: a line under the tabs, the shown one's in blue. */
+.desktop-tabs { display: flex; flex-wrap: wrap; gap: 0 24px; margin: 0 0 18px; border-bottom: 1px solid var(--line); }
+.desktop-dialog-body > .desktop-tabs { margin: -6px 0 2px; }
+.desktop-tabs [role='tab'] { min-height: 36px; margin-bottom: -1px; padding: 0; border: 0; border-bottom: 2px solid transparent; border-radius: 0;
+  background: none; color: var(--muted); font-size: calc(14px * var(--pf-ui-scale, 1)); cursor: pointer; }
+.desktop-tabs [role='tab']:hover { color: var(--text); }
+.desktop-tabs [role='tab'][aria-selected='true'] { border-color: var(--blue); color: var(--text); font-weight: 600; }
+.desktop-tabs [role='tab']:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.desktop-tabs [role='tab']:disabled { opacity: .55; cursor: default; }
 /* A confirmed action's dialog (ui/ConfirmAction.tsx): its points, anything more, and a failure that stays in it. */
 .desktop-confirm { display: grid; gap: 8px; white-space: normal; }
 .desktop-confirm > p { margin: 0; }

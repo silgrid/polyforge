@@ -109,10 +109,7 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   assert.equal(fail.keyRejected('办公室'), '办公室 的主机密钥已更换或不正确，请更新主机密钥。');
   assert.deepEqual(Object.keys(fail).filter(key => /https/i.test(key)), ['httpsOnly']);
   assert.equal(fail.httpsOnly, '这个地址是 HTTPS，请改用 https://');
-  assert.equal(manual.sshEntryMain, '添加远程主机（SSH）');
-  assert.equal(manual.advancedEntry, '手动添加（高级）');
-  assert.equal(manual.formTitle, '手动添加（高级）');
-  assert.equal(manual.sshEntry, '通过 SSH 连接（自动读取证书和主机密钥）');
+  assert.deepEqual(dialog.tabs, { ssh: '通过 SSH', existing: '连接已有主机' });
   assert.equal(manual.certRetry, '信任证书并连接');
   assert.equal(manual.pendingInspect, '正在读取证书…');
   assert.equal(ssh.authKey, 'SSH 公钥（本应用）');
@@ -122,7 +119,7 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   assert.equal(ssh.hostKeyPathHint, '服务器上的主机密钥在 /var/lib/polyforge/station/host/host-key（root 安装，用 sudo cat 查看）或 ~/.local/state/polyforge/station/host/host-key（普通账户）。');
   assert.equal(ssh.fail['password-not-allowed'], '服务器禁止密码登录：先以 root 运行追加命令，再用 SSH 公钥（本应用）。');
   assert.equal(settings.link, '地址与主机密钥');
-  for (const text of [dialog.key, err.key, err.keyChars, dialog.testOk, fail.keyRejected('x'), manual.sshEntry, manual.certRetry,
+  for (const text of [dialog.key, err.key, err.keyChars, dialog.testOk, fail.keyRejected('x'), manual.certRetry,
     ssh.authKey, ssh.publicKey, ssh.regenerated, ssh.copyKey, ssh.keyNotOnServer, ssh.passwordRejected, ssh.hostKeyPathHint,
     ssh.fail['password-not-allowed'], settings.link, settings.removeBody[0], settings.signOutHelp, settings.signOutBody]) assert.doesNotMatch(text, /应用公钥|主机密码/);
   assert.equal(wizard.clientUpdate('0.3.0-rc.6', true), '请用开发版重新构建应用（需要 0.3.0-rc.6 或更新版本）。');

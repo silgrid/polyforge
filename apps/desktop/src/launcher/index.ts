@@ -1,5 +1,4 @@
 import { version } from '../../package.json';
-import type { Root } from 'react-dom/client';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { copyText, createAction, formatBytes, formatDuration } from '@polyforge/ui/kit/browser';
 import { QUIT_LAUNCHER_SEARCH } from './bridge.ts';
@@ -17,7 +16,6 @@ const $ = <T extends Element>(selector: string) => document.querySelector<T>(sel
 const connection = $<HTMLElement>('#connection');
 const hostList = $<HTMLUListElement>('#hosts');
 const hostsEmpty = $<HTMLElement>('#hosts-empty');
-const add = $<HTMLDetailsElement>('#add');
 const nativeSetup = $<HTMLButtonElement>('#native-setup');
 const status = $('#status');
 const importOffer = $<HTMLElement>('#import-offer');
@@ -39,9 +37,8 @@ $('#version').textContent = `Polyforge v${version}`;
 $('#connection-title').textContent = copy.launcher.heading;
 $('#hosts-title').textContent = copy.launcher.saved;
 hostsEmpty.textContent = copy.launcher.empty;
-nativeSetup.textContent = copy.manual.sshEntryMain;
+nativeSetup.textContent = copy.menu.add;
 nativeSetup.dataset.actionKey = 'native-setup';
-$('#add-title').textContent = copy.manual.advancedEntry;
 importText.textContent = copy.importHosts.prompt;
 importRun.textContent = copy.importHosts.import;
 importSkip.textContent = copy.importHosts.skip;
@@ -644,46 +641,10 @@ async function openLauncherWizard() {
   await runAction('native-setup', copy.dialog.pending, async () => {
     try {
       const { openNativeSetup } = await import('./native-setup.tsx');
-      await openNativeSetup(nativeSetup);
+      await openNativeSetup(nativeSetup, undefined, { hosts: launcherHosts(() => rows), onAdded: () => { void refreshHosts(); } });
     } catch {
       showStatus('无法打开原生主机安装，请重试。');
     }
   });
 }
 nativeSetup.addEventListener('click', () => { void openLauncherWizard(); });
-
-// 「手动添加（高级）」: collapsed until opened; the shared WorkstationDialog mounts on first expand and unmounts on close.
-let manualRoot: Root | undefined;
-function unmountManual() {
-  const root = manualRoot;
-  manualRoot = undefined;
-  root?.unmount();
-  $('#manual-add-host').replaceChildren();
-}
-function closeManual() {
-  unmountManual();
-  add.open = false;
-}
-async function mountManual() {
-  if (manualRoot) return;
-  try {
-    const [{ createRoot }, { createElement }, { WorkstationDialog }] = await Promise.all([
-      import('react-dom/client'), import('react'), import('../renderer/settings/WorkstationDialog.tsx'),
-    ]);
-    if (!add.open || manualRoot) return;
-    manualRoot = createRoot($('#manual-add-host'));
-    manualRoot.render(createElement(WorkstationDialog, {
-      hosts: launcherHosts(() => rows),
-      title: copy.manual.formTitle,
-      onClose: closeManual,
-      onSsh: () => { closeManual(); void openLauncherWizard(); },
-      onAdded: () => { closeManual(); void refreshHosts(); },
-    }));
-  } catch {
-    showStatus('无法打开手动添加，请重试。');
-  }
-}
-add.addEventListener('toggle', () => {
-  if (add.open) void mountManual();
-  else unmountManual();
-});

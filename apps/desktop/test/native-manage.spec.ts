@@ -153,6 +153,30 @@ test('the host list\'s 管理 opens the manage window for a saved SSH target and
   await expect(detail.getByRole('button', { name: '通过 SSH 重新钉证书' })).toBeVisible();
 });
 
+test('the host menu\'s one 添加远程主机 opens both ways as tabs; Esc closes it and returns to the menu', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1280, height: 860 });
+  await page.addInitScript(pageStub, { manage: installedManage });
+  expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
+  expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.locator('.shell-station-menu > summary').click();
+  await expect(page.locator('.shell-station-footer').getByRole('button')).toHaveText(['添加远程主机']);
+  await page.locator('.shell-station-footer').getByRole('button').click();
+  const dialog = page.getByRole('dialog', { name: '添加远程主机' });
+  await expect(dialog.getByRole('tab')).toHaveText(['通过 SSH', '连接已有主机']);
+  await expect(dialog.getByLabel('服务器地址')).toBeFocused();
+  const fits = () => dialog.locator('.desktop-dialog-body').evaluate(body => body.scrollWidth <= body.clientWidth);
+  expect(await fits()).toBe(true);
+  await page.screenshot({ path: info.outputPath('add-host-app-ssh.png') });
+  await dialog.getByRole('tab', { name: '连接已有主机' }).click();
+  await expect(dialog.getByLabel('主机地址')).toBeVisible();
+  expect(await fits()).toBe(true);
+  await page.screenshot({ path: info.outputPath('add-host-app-existing.png') });
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.shell-station-menu > summary')).toBeFocused();
+});
+
 test('the manage login uses the shared SSH panel: password auth, host-key verification and immediate busy', async ({ page }) => {
   await page.addInitScript(pageStub, { manage: installedManage });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
@@ -379,6 +403,7 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
     // The wizard starts from the window's own saved SSH target.
     await expect(page.locator('#native-setup-dialog').getByLabel('服务器地址')).toHaveValue('203.0.113.10');
     await expect(page.locator('#native-setup-dialog').getByLabel('SSH 端口')).toHaveValue('22');
+    await expect(page.locator('#native-setup-dialog').getByRole('tablist')).toHaveCount(0);
     await expect(dialog).toHaveCount(0);
   } finally {
     await launcher.close();

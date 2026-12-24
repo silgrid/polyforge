@@ -61,6 +61,8 @@ test('row menu 重新钉证书 asks for the unknown host key, binds the saved id
     const dialog = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('服务器地址')).toHaveValue('203.0.113.10');
+    // A saved host's wizard: no tab to add another host by.
+    await expect(dialog.getByRole('tablist')).toHaveCount(0);
     await dialog.getByRole('button', { name: '登录服务器', exact: true }).click();
     await expect(dialog.getByText('首次连接 203.0.113.10:22')).toBeVisible();
     const trust = dialog.getByRole('button', { name: '信任并连接' });
@@ -728,12 +730,12 @@ test('the launcher mounts each dialog once while open and returns focus to its t
     // The main SSH entry: a second click while the wizard is open mounts no second container, and closing restores focus.
     const setup = page.locator('#native-setup');
     await setup.click();
-    const wizard = page.getByRole('dialog', { name: '添加远程 Linux 主机' });
+    const wizard = page.getByRole('dialog', { name: '添加远程主机' });
     await expect(wizard).toBeVisible();
     await expect(setup).not.toHaveAttribute('data-busy', 'true');
     await clickAgain('#native-setup');
     await expect(page.locator('#native-setup-dialog')).toHaveCount(1);
-    await expect(page.getByRole('dialog', { name: '添加远程 Linux 主机' })).toHaveCount(1);
+    await expect(page.getByRole('dialog', { name: '添加远程主机' })).toHaveCount(1);
     await wizard.getByLabel('关闭').click();
     await expect(wizard).toHaveCount(0);
     await expect(page.locator('#native-setup-dialog')).toHaveCount(0);

@@ -102,7 +102,8 @@ install it yourself (nvm or another manager) and link it as
 ## 3. Optional: add a Linux remote host
 
 Skip this step to keep everything on the Mac. To run work on a Linux server
-instead, open the top bar's host menu and choose **Add remote host**:
+instead, open the top bar's host menu and choose **Add remote host** (the
+app's launch page has it too). The dialog opens on its **Over SSH** tab:
 
 1. **Login** — enter the server's SSH address, port and account (root or an
    ordinary account), and authorize the client's public key on that account
@@ -122,11 +123,11 @@ instead, open the top bar's host menu and choose **Add remote host**:
    host's management dialog over SSH. After a server reboot the host does
    not start by itself: open **Check** on its row and choose **Start**.
 
-The **Connect existing host** mode adds a host that already runs, by its
-address and key. Every host works the same from here on: the workspace and
-work-item steps below apply to whichever host the host menu shows, and a
-host's own settings — its key, a remote host's resource limits, its
-updates — live on Settings › Host › This host.
+The dialog's other tab, **Connect existing host**, adds a host that already
+runs, by its name, address and key. Every host works the same from here on:
+the workspace and work-item steps below apply to whichever host the host menu
+shows, and a host's own settings — its key, a remote host's resource limits,
+its updates — live on Settings › Host › This host.
 
 ## 4. Bind a workspace to an AIHub project
 

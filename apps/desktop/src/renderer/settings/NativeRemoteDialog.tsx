@@ -1,12 +1,12 @@
-// 「添加远程 Linux 主机」：四步向导 ① 连接 ② 检查 ③ 安装 ④ 完成。安装向导只管装与连接已有主机；
+// AddHostDialog 的「通过 SSH」：四步向导 ① 连接 ② 检查 ③ 安装 ④ 完成。安装向导只管装与连接已有主机；
 // 升级、回滚、改地址、AIHub、卸载在单独的「管理主机」窗口。每个句子的键见 packages/ui/src/kit/workstation-copy.ts。
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { NativeCheckMode, NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { nameIssue, parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { newAttemptId } from '../../shared/attempt-id.ts';
 import { settleRemote } from '../client-workstations.ts';
-import { ActionFeedback, Button, Dialog, Field, useAction } from '@polyforge/ui/kit/components';
+import { ActionFeedback, Button, Field, useAction } from '@polyforge/ui/kit/components';
 import { copyText, useNow } from '@polyforge/ui/kit/browser';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { BusyCard, CommandBlock, InstallStepBar, InstallStepList, InterruptedCard, PrepareStepList } from './RemoteInstallSteps.tsx';
@@ -44,7 +44,10 @@ const hostJsonOf = (ordinary: boolean) => ordinary ? '"$HOME/.local/state/polyfo
 type OpenedHost = { origin: string; version: string; cert?: { fingerprint256: string; validTo?: string } };
 const stale = (error: unknown) => error instanceof Error && (error as Error & { stale?: boolean }).stale === true;
 
-export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoCloseOnOpen, onManage, onClose }: {
+/** Where the wizard is, for the dialog's tabs: at the login step, logging in, or logged in to the server. */
+export type WizardStage = 'login' | 'connecting' | 'connected';
+
+export type NativeRemoteDialogProps = {
   bridge: Pick<NativeRemoteBridge, 'action'> & { onCheckProgress?: NativeRemoteBridge['onCheckProgress'] };
   ssh?: NativeSetupSsh; onClose(): void;
   /** The saved SSH target to start from (an offline row's 「管理（SSH）」): absent, the fields start empty. */
@@ -56,7 +59,10 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   /** ④/失败卡「管理主机」: hand this dialog's SSH session to the manage window (the page renders it beside this
    * dialog; the launcher opens it over the same page). Absent, the buttons do not show. */
   onManage?(name: string, session: string): void;
-}) {
+  onStage?(stage: WizardStage): void;
+};
+
+export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoCloseOnOpen, onManage, onStage, onClose }: NativeRemoteDialogProps) {
   const [host, setHost] = useState(initial?.host ?? '');
   const [port, setPort] = useState(initial ? String(initial.port) : '22');
   const [user, setUser] = useState(initial?.user ?? 'root');
@@ -566,6 +572,8 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
   const screen = wizardScreenOf({ connected: session !== undefined, opened: opened !== undefined, progress,
     ...(mode !== undefined && { checkMode: mode }), ...(upgrading && { upgrading }), ...(preparing && { preparing }),
     ...(ownOp.current.id !== undefined && { adopted: ownOp.current.id }) });
+  const stage = screen !== 'connect' ? 'connected' : pendingAction ? 'connecting' : 'login';
+  useLayoutEffect(() => onStage?.(stage), [stage]); // eslint-disable-line react-hooks/exhaustive-deps
   const barError = (screen === 'checks' || screen === 'connect-existing' ? failedChecks || checkFailed
     : screen === 'install' && progress !== null && ['failed', 'rolled-back'].includes(progress.status)) === true;
   const bar = wizardStepBar({ screen, flow, ...(barError && { error: true }),
@@ -607,7 +615,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
     </ul>;
   }
 
-  return <Dialog title={wizardCopy.title} onClose={onClose} size="large">
+  return <>
     <InstallStepBar at={bar.at} error={bar.error} variant={bar.variant} />
     {pendingAction && screen !== 'connect' && <p className="native-wizard-pending" role="status">{pendingAction.label}</p>}
     {screen === 'connect' && <SshLoginPanel ssh={ssh}
@@ -763,7 +771,7 @@ export function NativeRemoteDialog({ bridge, ssh, initial, initialSavedId, autoC
             {wizardCopy.open}</Button>}
       </footer>
     </section>}
-  </Dialog>;
+  </>;
 }
 
 /** ③ 安装：its own operation's bar and steps, or another client's busy card or a dead owner's interruption;

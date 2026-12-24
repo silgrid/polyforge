@@ -12,7 +12,7 @@ import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
 type MenuIcon = ComponentType<{ name: 'station' | 'check' | 'plus' | 'more' }>;
-const { menu, offline: offlineCopy, manual: manualCopy } = WORKSTATION_COPY;
+const { menu, offline: offlineCopy } = WORKSTATION_COPY;
 
 export type WorkstationMenuProps = {
   /** The menu's <details>, so the page can close it when a dialog or the settings open. */
@@ -34,7 +34,6 @@ export type WorkstationMenuProps = {
   icon: MenuIcon;
   /** 「添加远程主机」: the add dialog, which returns focus to this menu's summary. */
   onAdd(): void;
-  onNative?(): void;
   /** `row` refused its saved key: ask for its address and key again. */
   onKeyRejected(row: ClientWorkstation): void;
   /**
@@ -91,7 +90,7 @@ const phoneRow = (row: AppHost): Row => ({
  * The top bar's host menu (design workstation.js:47-57): the hosts, the shown one checked, and 「添加远程主机」; in the Mac
  * app each row ends in 「管理…」 (⋯).
  */
-export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, onAdd, onNative, onKeyRejected, onManage, onCheck }: WorkstationMenuProps) {
+export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, onAdd, onKeyRejected, onManage, onCheck }: WorkstationMenuProps) {
   const ownRef = useRef<HTMLDetailsElement>(null);
   const details = ref ?? ownRef;
   const [phoneList, setPhoneList] = useState<AppHost[]>();
@@ -190,10 +189,8 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
         <button type="button" className="shell-button" disabled={waiting} onClick={() => {
           close();
           if (phone) phone.openList();
-          else (onNative ?? onAdd)();
-        }}><Icon name="plus" />{phone ? menu.phoneAdd : manualCopy.sshEntryMain}</button>
-        {!phone && <button type="button" className="shell-button" disabled={waiting}
-          onClick={() => { close(); onAdd(); }}>{manualCopy.advancedEntry}</button>}
+          else onAdd();
+        }}><Icon name="plus" />{phone ? menu.phoneAdd : menu.add}</button>
       </div>}
     </div>
   </details>;

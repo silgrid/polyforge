@@ -44,7 +44,7 @@ import { sendQueue } from '@polyforge/ui/session/model';
 const autoSignInKey = 'polyforge.signInAgain';
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub';
-type ShellDialog = 'connect' | 'choose' | 'workstation' | 'native-remote' | 'workspace-add' | 'preview';
+type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
 /** A group of 已注销的工作空间: the sessions of one deleted workspace, by its name. */
