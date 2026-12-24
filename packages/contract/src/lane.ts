@@ -37,7 +37,6 @@ export type LaneHeader = {
 export type LaneFiles = Record<string, string>;
 export type LaneVersion = { name: string; version: number };
 export type LaneSource = LanePin['source'];
-export type LaneUpdate = { hash: string; versionLabel: string };
 export type LaneEntry = LaneVersion & {
   source: LaneSource;
   hash?: string;
@@ -46,10 +45,9 @@ export type LaneEntry = LaneVersion & {
   versionLabel?: string;
   header?: LaneHeader;
   error?: string;
-  update?: LaneUpdate;
-  /** The lane identity (a workspace lane's `wf_<16hex>` id). */
+  /** The lane identity (a custom lane's `wf_<16hex>` id). */
   id?: string;
-  /** A workspace lane whose last save has not finished writing its published directory. */
+  /** A custom lane whose last save has not finished writing its published directory. */
   pending?: boolean;
 };
 export type LaneRead = {
@@ -60,18 +58,6 @@ export type LaneRead = {
   builtin: boolean;
   readonly: boolean;
   versionLabel: string;
-  update?: LaneUpdate;
-};
-export type LaneSeedStatus = 'available' | 'installed' | 'update' | 'conflict';
-export type LaneSeedEntry = {
-  name: string;
-  hash: string;
-  versionLabel: string;
-  summary?: string;
-  header?: LaneHeader;
-  status: LaneSeedStatus;
-  installedHash?: string;
-  error?: string;
 };
 export type LaneCopyKind = 'new' | 'edit' | 'clone';
 export type LaneCopyView = {
@@ -106,10 +92,7 @@ export type LaneVersionContentView = LaneVersionRecord & { files: LaneFiles; hea
 export interface LaneClient {
   list(): Promise<LaneEntry[]>;
   read(name: string): Promise<LaneRead>;
-  publish(name: string): Promise<LaneVersion>;
-  seeds(): Promise<LaneSeedEntry[]>;
   remove(name: string, options: { ifHash: string }): Promise<void>;
-  installBuiltin(name: string, expected: { seedHash: string; expect: 'installed' | 'absent'; ifHash?: string }): Promise<LaneEntry>;
   copies(): Promise<LaneCopySummary[]>;
   openCopy(open: LaneOpenCopyInput): Promise<LaneCopyView>;
   readCopy(id: string): Promise<LaneCopyView>;
@@ -122,6 +105,7 @@ export interface LaneClient {
   ensureWorkflowSession(input: { id: string; harness: string }): Promise<{ success: boolean; sessionId: string; harness: string; cwd: string }>;
   workflowSessions(options?: { id?: string }): Promise<WorkflowSessionView[]>;
 }
+/** `workspace` is a custom lane of the host that claimed the work item. */
 export type LanePin = {
   source: 'workspace' | 'factory' | 'registry';
   name: string;

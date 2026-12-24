@@ -358,13 +358,10 @@ export class PageClient {
   }
 
   /** The workflow edit session of one copy, as the host's session ensure opens or continues it. */
-  async ensureWorkflowSession(input: { workspace: string; project: string;
-    profile?: string; id: string; harness: Harness }): Promise<Session> {
-    const query = new URLSearchParams({ workspace: input.workspace, project: input.project,
-      ...(input.profile ? { profile: input.profile } : {}) });
-    const response = await this.json(laneOps.ensureSession, { query, body: { id: input.id, harness: input.harness } }) as { success: boolean; sessionId: string; harness: string; cwd: string };
+  async ensureWorkflowSession(input: { id: string; harness: Harness }): Promise<Session> {
+    const response = await this.json(laneOps.ensureSession, { body: { id: input.id, harness: input.harness } }) as { success: boolean; sessionId: string; harness: string; cwd: string };
     return { id: response.sessionId, harness: input.harness, cwd: response.cwd, title: '', archived: false,
-      workspace: input.workspace, general: false, kind: 'workflow' };
+      workspace: null, general: false, kind: 'workflow' };
   }
 
   /**

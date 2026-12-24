@@ -1,12 +1,11 @@
 import type { CandidateHarness } from './candidate.ts';
 
-/** A workflow session's durable binding: its workspace root and edit copy id. */
-export type WorkflowSessionKey = { workspace: string; id: string };
+/** A workflow session's durable binding: its edit copy id. The copy is the host's, so the session has no workspace. */
+export type WorkflowSessionKey = { id: string };
 
 /** A hidden workflow session row; the ordinary session list leaves these out. */
 export type WorkflowSessionView = {
   id: string;
-  workspace: string;
   workflowId: string;
   harness: CandidateHarness;
   cwd: string;
