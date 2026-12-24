@@ -23,7 +23,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | 组 | 跑什么 | 复用 |
 |---|---|---|
 | prep | 根 `npm ci`、构建 pf / aihub / fakepi | 每次 |
-| Q | 快检：[模块边界与测试名](../archlint/README.md)检查器自测、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、`git diff --check`、门禁自己的测试 | 每次 |
+| Q | 快检：[模块边界与测试名](../archlint/README.md)检查器自测、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、已发布 SQL 目录冻结（`lib/sql-frozen.sh`，调用发布工具的 `sql_frozen`）、`git diff --check`、门禁自己的测试 | 每次 |
 | G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh`（netns，开发入口；崩溃集归 G3、正式入口集归 G6、文档几条归 Q.docs-pins，这里跳过）、要联网的两例另跑 | 整棵树相同 |
@@ -65,5 +65,5 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 其他文件
 
-- `lib/`：各组用的脚本（`e2e.sh`、`g8.sh`、`pin.sh`、`kit-scripts.sh`、`bins.sh`、`station-env.mjs`）。
+- `lib/`：各组用的脚本（`e2e.sh`、`g8.sh`、`pin.sh`、`kit-scripts.sh`、`bins.sh`、`sql-frozen.sh`、`station-env.mjs`）。
 - `test/`：`node --test 'tools/gate/test/*.test.mjs'`（Q 的 gate-selftest）：签名结果、CI 核对（假 API：无结果、改过内容、别的提交的结果各红一次）、post.sh（假 gh）。
