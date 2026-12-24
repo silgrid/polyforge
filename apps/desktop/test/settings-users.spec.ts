@@ -35,48 +35,48 @@ async function writes(page: Page) {
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
-test('the selected hub lists key metadata, revokes by id and changes the primary machine', async ({ page }) => {
-  const changes: unknown[] = [];
-  await page.route('**/api/settings/users**', async route => {
-    const request = route.request();
-    const params = new URL(request.url()).searchParams;
-    if (request.method() === 'POST') {
-      changes.push(request.postDataJSON());
-      return route.fulfill({ json: { ok: true } });
-    }
-    if (params.get('profile') !== 'team') return route.continue();
-    if (params.get('view') === 'keys') return route.fulfill({ json: {
-      keys: [{ id: 'key-fixture', user_id: 'usr_root', project_id: 'demo', revoked_at: changes.length > 1 ? 'now' : null }],
-    } });
-    if (params.get('view') === 'machines') return route.fulfill({ json: {
-      machines: [{ id: 'station-a', stale: false }, { id: 'station-b', stale: false }],
-      primary_machine_id: changes.length ? 'station-b' : 'station-a',
-      current: { id: 'station-a', hostname: 'build-box' },
-    } });
-    return route.continue();
-  });
+test('主主机 is chosen from the AIHub\'s machines', async ({ page }) => {
   await signIn(page, [writer, admin]);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();
   await settingsTab(page, '高级').click();
-  await settings(page).getByText('主主机', { exact: true }).click();
-  const current = settings(page).locator('.pf-set-row').filter({ hasText: '当前主主机' });
-  await expect(current).toContainText('station-a（本机 · build-box）');
-  await expect(settings(page).locator('.pf-set-row').filter({ hasText: /^station-a（本机 · build-box）$/ })).toBeVisible();
-  await expect(settings(page).getByText('station-b', { exact: true })).toBeVisible();
-  await settings(page).getByRole('button', { name: '将 station-b 设为主主机' }).click();
-  await expect(current).toContainText('station-b');
-  await expect(settings(page).getByRole('button', { name: '将 station-b 设为主主机' })).toHaveCount(0);
-  await settingsTab(page, '用户').click();
-  await settings(page).getByText('API 密钥', { exact: true }).click();
-  const revoke = settings(page).getByRole('button', { name: '吊销 key-fixture' });
-  await revoke.click();
-  expect(changes).toHaveLength(1);
-  await settings(page).getByRole('button', { name: '确认吊销' }).click();
-  await expect(settings(page)).toContainText('已吊销');
-  expect(changes).toEqual([{ profile: 'team', action: 'primary', machine: 'station-b' },
-    { profile: 'team', action: 'revoke', id: 'key-fixture' }]);
+  const primary = settingsPage(page).getByRole('combobox', { name: '主主机', exact: true });
+  await expect(primary.locator('option')).toHaveText(['station-a（本机 · fixture）', 'station-b（离线）']);
+  await expect(primary).toHaveValue('station-a');
+  await primary.selectOption('station-b');
+  await expect(settingsPage(page).getByRole('status', { name: '已保存' })).toBeVisible();
+  await expect(primary).toHaveValue('station-b');
+  await settingsTab(page, '连接').click();
+  await settingsTab(page, '高级').click();
+  await expect(primary).toHaveValue('station-b');
+  expect(await writes(page)).toEqual(['primary']);
+});
+
+test('a user\'s name opens the user\'s keys: one issued shows there, one revoked after a confirmation is gone', async ({ page }) => {
+  await signIn(page, [writer, admin]);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '用户');
+  const wang = userRow(page, '王五'), name = wang.getByRole('button', { name: /^王五/ });
+  await name.click();
+  await expect(wang).toContainText('usr_wang');
+  await expect(wang).toContainText('还没有密钥');
+  await wang.getByRole('button', { name: '发密钥', exact: true }).click();
+  await wang.getByRole('button', { name: '我已保存', exact: true }).click();
+  await expect(wang).toContainText('key_1全部项目');
+  // Another user's name closes it.
+  await userRow(page, '赵六').getByRole('button', { name: /^赵六/ }).click();
+  await expect(name).toHaveAttribute('aria-expanded', 'false');
+  await expect(userRow(page, '赵六')).toContainText('还没有密钥');
+  await name.click();
+  await wang.getByRole('button', { name: '吊销 key_1', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '吊销 key_1？' });
+  await expect(confirm).toContainText('用这个密钥的主机会马上连不上，不能恢复。');
+  expect(await writes(page)).toEqual(['key']);
+  await confirm.getByRole('button', { name: '吊销', exact: true }).click();
+  await expect(wang).toContainText('0 个密钥');
+  await expect(wang).toContainText('还没有密钥');
+  expect(await writes(page)).toEqual(['key', 'revoke']);
 });
 
 test('a host whose key is no AIHub\'s admin shows no 用户 tab (settings-place.spec.ts: an opening at it lands on 项目)', async ({ page }) => {
@@ -102,30 +102,29 @@ test('an admin lists the AIHub\'s users, adds one in place and issues a key show
   await expect(settingsTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
   // The tab is the AIHub's: no choice to make.
   await expect(settings(page).getByRole('group', { name: '选择 AIHub', exact: true })).toHaveCount(0);
-  const section = settings(page).getByRole('region', { name: /^用户（\d+）$/ });
-  await expect(section).toContainText('AIHub team · 团队共享');
-  await expect(userRow(page, '管理员')).toContainText('管理员（我）');
-  await expect(userRow(page, '管理员')).toContainText('usr_root · 人 · 管理员 · 0 个密钥');
-  await expect(userRow(page, 'build-bot')).toContainText('usr_bot · 机器 · 可写');
+  const section = settingsPage(page);
+  await expect(userRow(page, '管理员')).toContainText('管理员（我）管理员 · 0 个密钥');
+  await expect(userRow(page, 'build-bot')).toContainText('机器 · 可写');
+  // Two people of one name: their rows say the ids.
+  await expect(userRow(page, '李四')).toContainText(['usr_li · 可写', 'usr_li2 · 可写']);
   await settings(page).screenshot({ path: testInfo.outputPath('users-list.png') });
 
   // A human needs an e-mail: checked before anything is sent.
-  await section.getByRole('button', { name: '新增用户', exact: true }).click();
-  const form = section.getByRole('group', { name: '在 AIHub team 新增用户' });
-  await form.getByLabel('显示名', { exact: true }).fill('钱七');
-  await form.getByLabel('显示名', { exact: true }).press('Enter');
+  await section.getByRole('button', { name: '添加用户', exact: true }).click();
+  const form = section.getByRole('group', { name: '在 AIHub team 添加用户' });
+  await form.getByLabel('名字', { exact: true }).fill('钱七');
+  await form.getByLabel('名字', { exact: true }).press('Enter');
   await expect(form.getByRole('alert')).toContainText('人类用户须填写邮箱。');
   expect(await writes(page)).toEqual([]);
   await form.getByLabel('邮箱', { exact: true }).fill('qian@example.test');
   await form.getByLabel('邮箱', { exact: true }).press('Enter');
   await expect(form).toHaveCount(0);
-  await expect(section.getByRole('status')).toHaveText('已新增用户 钱七，可在其行内发密钥。');
-  await expect(userRow(page, '钱七')).toContainText('人 · 可写 · 0 个密钥 · qian@example.test');
+  await expect(userRow(page, '钱七')).toContainText('可写 · 0 个密钥');
 
   // The key: shown once, copied or not; 「我已保存」 drops it from the page for good.
   await userRow(page, '钱七').getByRole('button', { name: '发密钥', exact: true }).click();
   const key = userRow(page, '钱七').getByRole('group', { name: '钱七 的新密钥' });
-  await expect(key).toContainText('新密钥只显示这一次，关闭后无法再查看');
+  await expect(key).toContainText('新密钥，只显示这一次');
   await expect(key.locator('code')).toHaveText('pf_fixture_secret_1');
   await expect(userRow(page, '钱七').getByRole('button', { name: '发密钥', exact: true })).toBeDisabled();
   await expect(userRow(page, '钱七')).toContainText('1 个密钥');
@@ -141,10 +140,11 @@ test('用户 stays the tab shown from one administered AIHub to another; a refus
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '用户');
   await expect(aihubRow(page, 'alpha')).toHaveAttribute('aria-current', 'page');
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub alpha · 团队共享');
+  await expect(usersList(page)).toBeVisible();
   await aihubRow(page, 'team').click();
   await expect(settingsTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team · 团队共享');
+  await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
+  await expect(usersList(page)).toBeVisible();
   expect((await page.request.post('/__fixture/projects', { data: { fail: { status: 403, error: '只有 AIHub 管理员能管理用户。',
     code: 'AUTH-403', detail: 'AUTH-403: admin role required' } } })).ok()).toBe(true);
   await userRow(page, '李四').first().getByRole('button', { name: '发密钥', exact: true }).click();
@@ -161,16 +161,18 @@ test('switching 连接 and 用户 keeps the AIHub picked', async ({ page }) => {
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/users/list') lists.push(request.url()); });
   await aihubRow(page, 'team').click();
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
-  await expect(settingsPage(page).getByRole('region', { name: '连接', exact: true })).toBeVisible();
+  await expect(settingsPage(page).getByRole('textbox', { name: '地址', exact: true })).toBeVisible();
   expect(lists).toEqual([]);
   await settingsTab(page, '用户').click();
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+  await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
+  await expect(usersList(page)).toBeVisible();
   expect(lists.length).toBeGreaterThan(0);
   await settingsTab(page, '连接').click();
   await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await expect(aihubRow(page, 'team')).toHaveAttribute('aria-current', 'page');
   await settingsTab(page, '用户').click();
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+  await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
+  await expect(usersList(page)).toBeVisible();
 });
 
 test('two administered AIHubs keep the one picked through its 连接 and 用户 tabs', async ({ page }) => {
@@ -179,11 +181,13 @@ test('two administered AIHubs keep the one picked through its 连接 and 用户 
   await goToSettings(page, '连接');
   await aihubRow(page, 'team').click();
   await settingsTab(page, '用户').click();
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+  await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
+  await expect(usersList(page)).toBeVisible();
   await settingsTab(page, '连接').click();
   await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await settingsTab(page, '用户').click();
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+  await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
+  await expect(usersList(page)).toBeVisible();
 });
 
 test('from a project page, adding an AIHub and cancelling leaves its details and 用户 tab reachable', async ({ page }) => {
@@ -197,11 +201,12 @@ test('from a project page, adding an AIHub and cancelling leaves its details and
   await expect(settings(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
   await settings(page).getByRole('button', { name: '添加 AIHub', exact: true }).click();
   const form = settings(page).getByRole('group', { name: '添加 AIHub', exact: true });
-  await form.getByRole('textbox', { name: 'AIHub ID', exact: true }).fill('cancel-me');
+  await form.getByRole('textbox', { name: '名称', exact: true }).fill('cancel-me');
   await page.keyboard.press('Escape');
   await expect(form).toHaveCount(0);
   await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
   await settingsTab(page, '用户').click();
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+  await expect(settingsPage(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
+  await expect(usersList(page)).toBeVisible();
 });

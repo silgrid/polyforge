@@ -1,6 +1,6 @@
 // carries: packages/ui/src/workspace/SettingsWorkspaces.tsx, packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add-copy.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/PanePicker.tsx, packages/ui/src/kit/ScopePicker.tsx, packages/contract/src/wire/client/workspace-wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/contract/src/workspaces.ts, packages/ui/src/workspace/workspace-read.ts
 // A workspace's life: registered by its host path, 停用 and 启用 in Settings (the sidebar's menu opens it there; pf and the
-// folder untouched), a project the AIHub maps elsewhere refused by name with a one-step 「从 A 解绑后绑到这里」, and
+// folder untouched), its projects put in and taken out, and
 // deregistered from Settings, its sessions kept as read-only history under 「已注销的工作空间」.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
@@ -76,7 +76,7 @@ test('workspaces register an existing host path and only deregister its real pat
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /actual work/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销工作空间' }).click();
+  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '注销工作空间' });
   await expect(remove.getByText(/移除登记和项目映射；目录和文件都保留/)).toBeVisible();
   await page.route('**/api/workspaces/deregister', route => route.fulfill({ status: 409,
@@ -87,13 +87,13 @@ test('workspaces register an existing host path and only deregister its real pat
   await expect(remove).toHaveCount(0);
   await expect(group(page, path)).toHaveCount(0);
   await expect(workspaceList(page).getByRole('button', { name: /未登记的映射/ })).toHaveCount(0);
+  // 设置's own 「＋」 is a page: the folders down to it, then the one shown.
   await workspaceList(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await expect(currentFix).toBeVisible();
-  await input.fill(path);
-  await go.click();
-  await expect(input).toHaveValue(path);
-  await currentFix.click();
-  await expect(add.getByText(path, { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: '添加工作空间' })).toHaveCount(0);
+  await detail(page).getByRole('navigation', { name: '路径' }).getByRole('button', { name: '/', exact: true }).click();
+  for (const name of ['srv', 'projects', 'actual work']) await detail(page).getByRole('button', { name, exact: true }).click();
+  await detail(page).getByRole('button', { name: '用这个文件夹', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { name: 'actual work', level: 2 })).toBeVisible();
   expect(requests).toEqual([
     ['/api/workspaces/register', { path }],
     ['/api/workspaces/deregister', { path }], ['/api/workspaces/deregister', { path }], ['/api/workspaces/register', { path }],
@@ -120,14 +120,6 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   expect(patches).toEqual([]);
   await enabled.uncheck();
   await expect.poll(() => patches).toEqual([{ path: '/fixture/work', disabled: true }]);
-  // Its page says the project bindings stay.
-  const disabledHelp = detail(page).getByRole('button', { name: '说明：已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。', exact: true });
-  const helpId = await disabledHelp.getAttribute('aria-controls');
-  expect(helpId).toBeTruthy();
-  expect((await enabled.getAttribute('aria-describedby'))?.split(' ')).toContain(helpId);
-  await disabledHelp.click();
-  await expect(detail(page).getByText('已停用：不在侧栏显示，不用于新会话和认领；项目绑定保留。', { exact: true })).toBeVisible();
-  await page.keyboard.press('Escape');
   await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
   await expect(workspaceList(page).getByRole('button', { name: /^beta/ })).toBeVisible();
   // The menu keeps it, greyed.
@@ -166,30 +158,43 @@ test('停用 hides a workspace and its sessions from the sidebar and the pickers
   expect(Object.keys(await scopeChoices(page))).toEqual(['Work 主仓', 'alpha', 'beta']);
 });
 
-test('a project the AIHub maps to another workspace is named on binding, and 「从 A 解绑后绑到这里」 moves it in one step', async ({ page }) => {
+test('a workspace\'s 项目: one no workspace has is put in, one is taken out, and a refusal of either says why', async ({ page }) => {
   await start(page, { list: [
     { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
     { path: '/fixture/alpha', name: 'alpha', bindings: [] },
   ] });
+  const sent: unknown[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/workspaces/binding') sent.push(request.postDataJSON()); });
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
   await workspaceTab(page, '项目').click();
-  const cell = detail(page).getByRole('region', { name: 'AIHub default' });
-  await expect(cell.locator('label', { hasText: 'polyforge' })).toContainText('已绑定到工作空间 work');
-  const refused = page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding');
-  // A click, not check(): the refusal can untick it before check() looks.
-  await cell.getByRole('checkbox', { name: /^polyforge/ }).click();
-  expect((await refused).status()).toBe(409);
-  await expect(cell.getByRole('alert')).toHaveText('项目 polyforge 已绑定到工作空间 work（AIHub default）。');
-  await expect(cell.getByRole('checkbox', { name: /^polyforge/ })).not.toBeChecked();
-  const moved = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/binding');
-  await cell.getByRole('button', { name: '从 work 解绑后绑到这里', exact: true }).click();
-  expect((await moved).postDataJSON()).toEqual({ path: '/fixture/alpha', profile: 'default', projects: ['polyforge'], expectHash: 'sha-1',
-    release: ['/fixture/work'] });
-  await expect(cell.getByRole('checkbox', { name: /^polyforge/ })).toBeChecked();
-  await expect(cell.getByRole('alert')).toHaveCount(0);
-  await expect(workspaceList(page).getByRole('button', { name: /^work/ })).toBeVisible();
-  await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
+  await expect(detail(page).getByText('还没有项目', { exact: true })).toBeVisible();
+  const take = detail(page).getByRole('combobox', { name: '放一个项目进来', exact: true });
+  const mine = detail(page).getByRole('list', { name: '项目列表', exact: true }).getByRole('listitem');
+  // polyforge is work's: only the free one is offered.
+  await expect(take.locator('option')).toHaveText(['放一个项目进来', 'sandbox（default）']);
+  await take.selectOption({ label: 'sandbox（default）' });
+  await expect(mine).toHaveText(['sandboxdefault×']);
+  await expect(take.locator('option')).toHaveText(['没有空着的项目']);
+  await workspaceList(page).getByRole('button', { name: /^work/ }).click();
+  await page.route('**/api/workspaces/binding', route => route.fulfill({ status: 409,
+    json: { error: 'config: the config file changed since it was read (CORE-409)', code: 'CORE-409', source: 'pf' } }), { times: 1 });
+  const out = mine.getByRole('button', { name: '移出 polyforge', exact: true });
+  await out.click();
+  await expect(mine.getByRole('alert')).toHaveText('配置已变，请刷新后重试。');
+  await out.click();
+  await expect(mine).toHaveCount(0);
+  await page.route('**/api/workspaces/binding', route => route.abort('connectionrefused'), { times: 1 });
+  await take.selectOption({ label: 'polyforge（default）' });
+  await expect(detail(page).getByRole('alert')).not.toHaveText('');
+  await expect(take).toHaveValue('');
+  await take.selectOption({ label: 'polyforge（default）' });
+  await expect(mine).toHaveText(['polyforgedefault×']);
+  expect(sent.filter((_, at) => ![1, 3].includes(at))).toEqual([
+    { path: '/fixture/alpha', profile: 'default', projects: ['sandbox'], expectHash: 'sha-1' },
+    { path: '/fixture/work', profile: 'default', projects: [], expectHash: 'sha-1+' },
+    { path: '/fixture/work', profile: 'default', projects: ['polyforge'], expectHash: 'sha-1++' },
+  ]);
 });
 
 test('deregistering a workspace keeps its sessions read-only under 已注销的工作空间, to continue in a new session or delete', async ({ page }) => {
@@ -200,7 +205,7 @@ test('deregistering a workspace keeps its sessions read-only under 已注销的�
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销工作空间', exact: true }).click();
+  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '注销工作空间' });
   const deregistered = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/deregister');
   await remove.getByRole('button', { name: '注销', exact: true }).click();
@@ -268,7 +273,7 @@ test('注销工作空间 closes on × or 取消 while it writes: the write finis
   await openWorkspaceSettings(page);
   await workspaceList(page).getByRole('button', { name: /^work/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销工作空间', exact: true }).click();
+  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
   const remove = page.getByRole('dialog', { name: '注销工作空间' });
   const pending = await hold(deregister);
   await remove.getByRole('button', { name: '注销', exact: true }).click();
@@ -288,7 +293,7 @@ test('注销工作空间 closes on × or 取消 while it writes: the write finis
   // One the host refuses, closed with 取消 meanwhile: the reason comes as a toast.
   await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
   await workspaceTab(page, '维护').click();
-  await detail(page).getByRole('button', { name: '注销工作空间', exact: true }).click();
+  await detail(page).getByRole('button', { name: '注销', exact: true }).click();
   const refused = await hold(deregister, { status: 409, json: { error: '工作空间 alpha 有运行中的会话。' } });
   await remove.getByRole('button', { name: '注销', exact: true }).click();
   await refused.seen;
@@ -297,35 +302,6 @@ test('注销工作空间 closes on × or 取消 while it writes: the write finis
   refused.release();
   await expect(page.getByRole('alert').filter({ hasText: '注销工作空间 alpha' })).toContainText('工作空间 alpha 有运行中的会话。');
   await expect(workspaceList(page).getByRole('button', { name: /^alpha/ })).toBeVisible();
-});
-
-test('a failed 「从 A 解绑后绑到这里」 says why and keeps its button, so it can be retried', async ({ page }) => {
-  await start(page, { list: [
-    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['polyforge'] }] },
-    { path: '/fixture/alpha', name: 'alpha', bindings: [] },
-  ] });
-  await openWorkspaceSettings(page);
-  await workspaceList(page).getByRole('button', { name: /^alpha/ }).click();
-  await workspaceTab(page, '项目').click();
-  const cell = detail(page).getByRole('region', { name: 'AIHub default' });
-  // A click, not check(): the refusal can untick it before check() looks.
-  await cell.getByRole('checkbox', { name: /^polyforge/ }).click();
-  await expect(cell.getByRole('alert')).toHaveText('项目 polyforge 已绑定到工作空间 work（AIHub default）。');
-  const offer = cell.getByRole('group', { name: '绑定冲突' });
-  const move = offer.getByRole('button', { name: '从 work 解绑后绑到这里', exact: true });
-  // pf refuses the write (the Cell file changed meanwhile), then the request does not reach the host at all.
-  await page.route('**/api/workspaces/binding', route => route.fulfill({ status: 409,
-    json: { error: 'config: the config file changed since it was read (CORE-409)', code: 'CORE-409', source: 'pf' } }), { times: 1 });
-  await move.click();
-  await expect(offer.getByRole('alert')).toHaveText('配置已变，请刷新后重试。');
-  await expect(move).toBeEnabled();
-  await page.route('**/api/workspaces/binding', route => route.abort('connectionrefused'), { times: 1 });
-  await move.click();
-  await expect(offer.getByRole('alert')).not.toHaveText('');
-  await expect(move).toBeEnabled();
-  await move.click();
-  await expect(cell.getByRole('checkbox', { name: /^polyforge/ })).toBeChecked();
-  await expect(offer).toHaveCount(0);
 });
 
 test('the sidebar\'s 重新初始化 opens Settings at the workspace\'s 维护: initialize once per mapped AIHub, its button off until each answered; the page names the host location', async ({ page }) => {
@@ -344,15 +320,15 @@ test('the sidebar\'s 重新初始化 opens Settings at the workspace\'s 维护: 
   await expect(page.getByRole('dialog', { name: '重新初始化工作空间' })).toHaveCount(0);
   await expect(detail(page).getByRole('heading', { name: 'work', exact: true })).toBeVisible();
   await expect(detail(page).getByRole('heading', { name: 'work', exact: true, level: 2 })).toBeVisible();
-  const maintenance = detail(page).getByRole('region', { name: '维护', exact: true });
-  await expect(maintenance).toBeInViewport();
+  const maintenance = detail(page);
+  await expect(workspaceTab(page, '维护')).toHaveAttribute('aria-selected', 'true');
   expect(inits).toEqual([]);
-  await maintenance.getByRole('button', { name: '重新初始化', exact: true }).click();
-  await expect(maintenance.getByRole('button', { name: '正在初始化（1/2）…' })).toBeDisabled();
+  await maintenance.getByRole('button', { name: '重建', exact: true }).click();
+  await expect(maintenance.getByRole('button', { name: '正在重建（1/2）…' })).toBeDisabled();
   gate.resolve();
   const results = maintenance.getByRole('list', { name: '初始化结果' }).getByRole('listitem');
   await expect(results).toHaveCount(2);
-  await expect(maintenance.getByRole('button', { name: '重新初始化', exact: true })).toBeEnabled();
+  await expect(maintenance.getByRole('button', { name: '重建', exact: true })).toBeEnabled();
   expect(inits).toEqual([{ path: '/fixture/work', profile: 'default' }, { path: '/fixture/work', profile: 'team' }]);
   // The first run failed (the fixture's one failure): its own retry runs it again.
   await expect(results.first()).toContainText('初始化失败。');

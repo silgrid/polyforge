@@ -1,21 +1,21 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { copyText } from '../kit/clipboard.ts';
-import { ErrorDetail } from '../kit/ui/index.ts';
-import { GroupField, GroupSelect, InlineAdd, useInlineGroup } from '../kit/settings/inline.tsx';
-import { createUser, displayNameProblem, emailProblem, issueKey, readUsers } from './users-client.ts';
+import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../kit/ui/index.ts';
+import { GroupField, GroupSelect, useInlineGroup } from '../kit/settings/inline.tsx';
+import { AddRow, FoldRow, Under } from '../kit/settings/unfold.tsx';
+import { createUser, displayNameProblem, emailProblem, issueKey, listKeys, readUsers, revokeKey } from './users-client.ts';
 import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from '@polyforge/contract';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
-import { Button, Empty, failureDetail, Icon, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
-import { HelpTip, ScrollList, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
-import { settingsScopeText } from '../kit/settings/terms.ts';
+import { Button, Empty, failureDetail, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
+import { ScrollList, SettingBlock, SettingRow, SettingsCard } from '../kit/settings/layout.tsx';
 import './settings-aihub.css';
-import { HubManagement } from './HubManagement.tsx';
+import { useList } from './HubManagement.tsx';
 import { connectionLost } from '../kit/host-login.ts';
 import { useReadAgain } from '../kit/after-outage.ts';
 import { cellName } from '../kit/aihub-label.ts';
 
-// 设置 › AIHub › 用户: an AIHub admin lists the AIHub's users, adds one and issues a user an AIHub key, shown once. AIHub decides every permission; a refusal shows in the host's words.
+// 设置 › AIHub › 用户: an AIHub admin lists the AIHub's users, adds one, issues a user an AIHub key, shown once, and revokes one. AIHub decides every permission; a refusal shows in the host's words.
 
 const kindText: Record<UserKind, string> = { human: '人', machine: '机器' };
 const roleText: Record<UserRole, string> = { writer: '可写', admin: '管理员' };
@@ -25,18 +25,17 @@ const roleOptions = (['writer', 'admin'] as const).map(value => ({ value, label:
 /** The AIHubs whose key is an admin's: the ones this page manages. */
 export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?.cells.filter(cell => cell.me?.admin) ?? [];
 
-/** The 用户 tab of an AIHub whose key is an admin's. */
-export function SettingsUsers({ props, profile }: { props: SettingsViewProps; profile: string }) {
+/** The 用户 tab of an AIHub whose key is an admin's; `revision` counts the page's 「刷新」. */
+export function SettingsUsers({ props, profile, revision }: { props: SettingsViewProps; profile: string; revision: number }) {
   const cell = adminCells(props).find(item => item.profile === profile);
-  return cell && <UserList key={cell.profile} cell={cell} />;
+  return cell && <UserList key={cell.profile} cell={cell} revision={revision} />;
 }
 
 type Read = { loading: boolean; users?: AihubUser[]; error?: string; detail?: string };
 
-/** One AIHub's users: the list, 「＋ 新增用户」 at its end, 「发密钥」 on each row. */
-function UserList({ cell }: { cell: UsersCell }) {
+function UserList({ cell, revision }: { cell: UsersCell; revision: number }) {
   const [read, setRead] = useState<Read>({ loading: true });
-  const [added, setAdded] = useState<string>();
+  const [open, setOpen] = useState<string>();
   const abort = useRef<AbortController>(undefined);
   // No answer is the connection bar's to say: the page keeps reading, and reads again once the connection is back.
   const lost = useReadAgain(() => void load());
@@ -57,81 +56,89 @@ function UserList({ cell }: { cell: UsersCell }) {
   useEffect(() => {
     void load();
     return () => abort.current?.abort();
-  }, [load]);
+  }, [load, revision]);
   const users = read.users ?? [];
-  return <>
-    <SettingsSection title={read.users ? `用户（${users.length}）` : '用户'}
-      actions={<><small className="pf-settings-scope-tag">{settingsScopeText({ aihub: cellName(cell) })}</small>
-        <Button icon={<Icon name="refresh" />} disabled={read.loading} onClick={() => void load()}>刷新</Button></>}>
-      {(read.loading && !read.users) || read.error ? <SettingBlock>
-        <ReadState loading={read.loading && !read.users} error={read.error} detail={read.detail} what="用户" onRetry={() => void load()} />
-      </SettingBlock> : null}
-      {read.users && Boolean(users.length) && <SettingBlock>
-        <ScrollList><ul className="pf-users-list" aria-label="用户列表">
-          {users.map(user => <UserRow key={user.id} cell={cell} user={user} me={user.id === cell.me?.id} onIssued={() => void load()} />)}
-        </ul></ScrollList>
-      </SettingBlock>}
-      {read.users && !users.length && <SettingBlock><Empty>暂无用户</Empty></SettingBlock>}
-      {read.users && <SettingBlock>
-        <InlineAdd label="新增用户" groupLabel={`在 ${cellName(cell)} 新增用户`} hint="Enter 新增 · Esc 取消"
-          values={{ displayName: '', kind: 'human', email: '', role: 'writer' }}
-          validate={draft => emailProblem(draft.email.trim(), draft.kind)}
-          onOpenChange={open => { if (open) setAdded(undefined); }}
-          onSave={async draft => {
-            const user = await createUser({ profile: cell.profile, displayName: draft.displayName.trim(), kind: draft.kind as UserKind,
-              role: draft.role as UserRole, ...(draft.email.trim() ? { email: draft.email.trim() } : {}) });
-            setAdded(user.displayName);
-            setRead(previous => ({ ...previous, users: [...previous.users ?? [], user] }));
-          }}>
-          <NewUserFields />
-        </InlineAdd>
-      </SettingBlock>}
-      {added && <SettingBlock><p className="pf-settings-muted" role="status">已新增用户 {added}，可在其行内发密钥。</p></SettingBlock>}
-    </SettingsSection>
-    {read.users && <HubManagement profile={cell.profile} onKeysChanged={() => void load()} />}
-  </>;
+  const named = (name: string) => users.filter(user => user.displayName === name).length;
+  return <SettingsCard>
+    {(read.loading && !read.users) || read.error ? <SettingBlock>
+      <ReadState loading={read.loading && !read.users} error={read.error} detail={read.detail} what="用户" onRetry={() => void load()} />
+    </SettingBlock> : null}
+    {read.users && (users.length ? <ScrollList tall><ul className="pf-set-list" aria-label="用户列表">
+      {users.map(user => <UserRow key={user.id} cell={cell} user={user} me={user.id === cell.me?.id} shared={named(user.displayName) > 1}
+        open={open === user.id} onToggle={() => setOpen(open === user.id ? undefined : user.id)} onKeys={() => void load()} />)}
+    </ul></ScrollList> : <SettingBlock><Empty>暂无用户</Empty></SettingBlock>)}
+    {read.users && <AddRow label="添加用户" groupLabel={`在 ${cellName(cell)} 添加用户`}
+      values={{ displayName: '', kind: 'human', email: '', role: 'writer' }}
+      validate={draft => emailProblem(draft.email.trim(), draft.kind)}
+      onSave={async draft => {
+        const user = await createUser({ profile: cell.profile, displayName: draft.displayName.trim(), kind: draft.kind as UserKind,
+          role: draft.role as UserRole, ...(draft.email.trim() ? { email: draft.email.trim() } : {}) });
+        setRead(previous => ({ ...previous, users: [...previous.users ?? [], user] }));
+      }}>
+      <NewUserFields />
+    </AddRow>}
+  </SettingsCard>;
 }
 
 function NewUserFields() {
   const { draft } = useInlineGroup<{ displayName: string; kind: string; email: string; role: string }>();
   return <>
-    <GroupField name="displayName" label="显示名" maxLength={64} placeholder="例如 张三" validate={displayNameProblem} />
-    <GroupSelect name="kind" label="类型" options={kindOptions}
-      description={<HelpTip>机器用户给另一台主机连接 AIHub 用；管理员可管理全部用户和项目。</HelpTip>} />
-    <GroupField name="email" label={draft.kind === 'human' ? '邮箱' : '邮箱（可选）'} type="email" maxLength={254} placeholder="name@example.com"
+    <GroupField name="displayName" label="名字" layout="bare" maxLength={64} placeholder="名字" validate={displayNameProblem} />
+    <GroupField name="email" label="邮箱" layout="bare" type="email" maxLength={254} placeholder={draft.kind === 'human' ? '邮箱' : '邮箱（可空）'}
       validate={value => emailProblem(value, draft.kind)} />
-    <GroupSelect name="role" label="角色" options={roleOptions} />
+    <GroupSelect name="kind" label="类型" layout="bare" options={kindOptions} />
+    <GroupSelect name="role" label="角色" layout="bare" options={roleOptions} />
   </>;
 }
 
-/** A user: name, id and type, role and keys; 「发密钥」 mints a key and shows it once, until it is put away. */
-function UserRow({ cell, user, me, onIssued }: { cell: UsersCell; user: AihubUser; me: boolean; onIssued: () => void }) {
+/** A user: 「发密钥」 mints a key and shows it once under the row, until it is put away; the name opens the user's keys. */
+function UserRow({ cell, user, me, shared, open, onToggle, onKeys }: {
+  cell: UsersCell; user: AihubUser; me: boolean;
+  /** Another user has this name: the row says the id. */
+  shared: boolean; open: boolean; onToggle: () => void;
+  /** The user's keys changed. */
+  onKeys: () => void;
+}) {
   const action = useSettingsAction();
   const [key, setKey] = useState<IssuedKey>();
-  return <li className="pf-users-row" aria-label={user.displayName}>
-    <div className="pf-settings-harness-line">
-      <span className="pf-settings-grow">{user.displayName}{me && '（我）'}
-        <small><code>{user.id}</code> · {kindText[user.kind]} · {roleText[user.role]} · {user.keys} 个密钥{user.email ? ` · ${user.email}` : ''}</small></span>
+  const facts = [shared && user.id, user.kind === 'machine' && kindText.machine, roleText[user.role], `${user.keys} 个密钥`].filter(Boolean).join(' · ');
+  return <li aria-label={user.displayName}>
+    <FoldRow label={<>{user.displayName}{me && '（我）'}</>} sub={facts} open={open} onToggle={onToggle}
+      under={<>{key && <NewKey user={user} issued={key} onDone={() => setKey(undefined)} />}
+        {open && <UserKeys key={user.keys} cell={cell} user={user} about={[!shared && user.id, user.email].filter(Boolean).join(' · ')} onRevoked={onKeys} />}</>}>
       <Button size="small" disabled={action.pending || Boolean(key)} onClick={() => void action.run(async () => {
         setKey(await issueKey(cell.profile, user.id));
-        onIssued();
-      })}>{action.pending ? '正在发放…' : '发密钥'}</Button>
-    </div>
-    {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
-    {key && <KeyPanel user={user} issued={key} onDone={() => setKey(undefined)} />}
+        onKeys();
+      })}>发密钥</Button>
+      {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
+    </FoldRow>
   </li>;
 }
 
+function UserKeys({ cell, user, about, onRevoked }: { cell: UsersCell; user: AihubUser; about: string; onRevoked: () => void }) {
+  const { data, error, reload } = useList(cell.profile, listKeys);
+  const confirm = useConfirmAction<string>();
+  const keys = data?.filter(key => key.user_id === user.id && !key.revoked_at);
+  return <Under ready={data}>
+    {about && <div className="pf-set-row"><span className="pf-set-value">{about}</span></div>}
+    {!keys ? <SettingBlock><ReadState loading={!error} error={error} what="密钥" onRetry={reload} /></SettingBlock>
+      : !keys.length && <div className="pf-set-row"><span className="pf-set-value">还没有密钥</span></div>}
+    {keys?.map(key => <SettingRow key={key.id} label={<><code className="pf-set-mono">{key.id}</code><small>{key.project_id || '全部项目'}</small></>}>
+      <Button size="small" aria-label={`吊销 ${key.id}`} onClick={() => confirm.ask(key.id)}>吊销</Button>
+    </SettingRow>)}
+    <ConfirmActionDialog action={confirm} title={`吊销 ${confirm.subject}？`} confirmLabel="吊销" points={['用这个密钥的主机会马上连不上，不能恢复。']}
+      onConfirm={id => revokeKey(cell.profile, id)} done={() => { reload(); onRevoked(); }} />
+  </Under>;
+}
+
 /** The new key, shown this once: 「复制」 and 「我已保存」, which drops it from the page for good. */
-function KeyPanel({ user, issued, onDone }: { user: AihubUser; issued: IssuedKey; onDone: () => void }) {
+function NewKey({ user, issued, onDone }: { user: AihubUser; issued: IssuedKey; onDone: () => void }) {
   const [copied, setCopied] = useState<boolean>();
-  return <div className="pf-settings-panel pf-users-key" role="group" aria-label={`${user.displayName} 的新密钥`}>
-    <p>新密钥只显示这一次，关闭后无法再查看：</p>
-    <code className="pf-users-key-text">{issued.plain}</code>
-    <div className="pf-settings-actions">
-      <Button size="small" onClick={() => copyText(issued.plain).then(() => setCopied(true), () => setCopied(false))}>复制</Button>
+  return <Under label={`${user.displayName} 的新密钥`}>
+    <SettingRow label={<span>新密钥，只显示这一次</span>} error={copied === false ? '无法复制，请手动选择文字。' : undefined}>
+      <code className="pf-set-mono pf-users-key">{issued.plain}</code>
+      <Button size="small" onClick={() => copyText(issued.plain).then(() => setCopied(true), () => setCopied(false))}>{copied ? '已复制' : '复制'}</Button>
       <Button size="small" onClick={onDone}>我已保存</Button>
-      <span className="pf-settings-muted" aria-live="polite">{copied === undefined ? '' : copied ? '已复制' : '无法复制，请手动选择文字。'}</span>
-    </div>
-  </div>;
+    </SettingRow>
+  </Under>;
 }

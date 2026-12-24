@@ -98,7 +98,7 @@ test('「＋」 on AIHub and 工作空间 opens their add forms; Esc goes back t
   await pickSettings(page, 'AIHub', 'team');
   await nav(page).getByRole('button', { name: '添加 AIHub', exact: true }).click();
   const form = settingsPage(page).getByRole('group', { name: '添加 AIHub', exact: true });
-  await expect(form.getByLabel('AIHub ID', { exact: true })).toBeFocused();
+  await expect(form.getByLabel('名称', { exact: true })).toBeFocused();
   await expect(settingsPage(page).getByRole('heading', { name: '添加 AIHub', level: 2 })).toBeVisible();
   await expect(settingsTabs(page)).toHaveCount(0);
   await expect(current(page)).toHaveAccessibleName('添加 AIHub');
@@ -111,7 +111,11 @@ test('「＋」 on AIHub and 工作空间 opens their add forms; Esc goes back t
   await expect(settingsHead(page, 'AIHub')).toHaveAttribute('aria-expanded', 'true');
   await expect(form).toBeVisible();
   await nav(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toBeVisible();
+  await expect(settingsHead(page, '工作空间')).toHaveAttribute('aria-expanded', 'true');
+  await expect(current(page)).toHaveAccessibleName('添加工作空间');
+  await expect(settingsPage(page).getByRole('heading', { name: '添加工作空间', level: 2 })).toBeVisible();
+  await expect(settingsPage(page).getByRole('navigation', { name: '路径' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
 });
 
 test('the menu works from the keyboard: a closed group\'s objects are no stop, and the row used keeps the focus', async ({ page }) => {
@@ -148,7 +152,7 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await page.keyboard.press('ArrowRight');
   await expect(settingsTab(page, '连接')).toBeFocused();
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
-  await expect(settingsPage(page).getByRole('region', { name: '连接', exact: true })).toBeVisible();
+  await expect(settingsPage(page).getByRole('textbox', { name: '地址', exact: true })).toBeVisible();
   // Away and back, on another AIHub.
   await goToSettings(page, '外观');
   await pickSettings(page, 'AIHub', 'default');
@@ -160,7 +164,7 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await expect(settingsTab(page, '项目')).toHaveAttribute('aria-selected', 'true');
 });
 
-test('every object\'s page has no way back, one title and, but for three, no scrolling as a whole', async ({ page }) => {
+test('every object\'s page has no way back, one title and, but for one, no scrolling as a whole', async ({ page }) => {
   test.setTimeout(120_000);
   await open(page);
   const objects: [SettingsGroup, string, string[]][] = [
@@ -186,6 +190,6 @@ test('every object\'s page has no way back, one title and, but for three, no scr
       if (over > 0) long.push(`${name} ${tab}`.trim());
     }
   }
-  // The three whose contents are taller than the page.
-  expect(long).toEqual(['终端', 'team 连接', 'delta 工作流']);
+  // The one whose contents are taller than the page.
+  expect(long).toEqual(['终端']);
 });

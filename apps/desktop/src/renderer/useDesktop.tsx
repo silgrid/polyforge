@@ -150,8 +150,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // The workspace a sidebar dialog acts on, and the directory the add dialog starts from.
   const [showArchived, setShowArchived] = useState(false);
   const [addPath, setAddPath] = useState<string>();
-  /** The workspace 添加工作空间 added over 设置: shown there once the add dialog closes. */
-  const addedFromSettings = useRef<string>(undefined);
   const dialogPane = useRef(0);
   /** Where 设置 is open; closed while undefined. */
   const [settings, setSettings] = useState<SettingsPlace>();
@@ -718,13 +716,12 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   // A lost login (an expiry, or a page that loads without one) signs in again by itself, at most once a minute.
   autoSignIn.current = hosts ? () => { if (autoSignInAllowed()) void signInAgain(); } : undefined;
 
-  /** 添加工作空间; `path` a directory it opens on. From 设置 (`over`) it opens over the dialog, which then shows the new one. */
-  function openWorkspaceAdd(path?: string, over = false) {
-    if (!over) setSettings(undefined);
+  /** 添加工作空间; `path` a directory it opens on. */
+  function openWorkspaceAdd(path?: string) {
+    setSettings(undefined);
     setMobileNav(false);
     setModalError('');
     setAddPath(path);
-    addedFromSettings.current = undefined;
     setDialog('workspace-add');
   }
 
@@ -1032,7 +1029,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,
     composers, teamUnread, creating, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasingSession,
-    erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, chatSendKey, paneMinWidth, compact,
+    erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, chatSendKey, paneMinWidth, compact,
     chatShowThinking, shownTheme, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest,
     setTerminalRequest, setFileWorkspace, toolButtons, focusPanel, forkAttempts, busy, modalError, setMobileNav,
     mobileNavButton, viewport, workItemFocus, setWorkItemFocus, runningJobFocus, setRunningJobFocus, navFromBack,

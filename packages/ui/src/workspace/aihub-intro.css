@@ -1,4 +1,0 @@
-/* 设置 › 工作空间: the one-click 「新建项目并绑定」 (SettingsWorkspaces.tsx). */
-.pf-settings-create-bind { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; margin-top: 8px; }
-.pf-settings-create-bind .pf-inline-add { flex: 1 1 260px; }
-.pf-settings-create-bind > .pf-settings-muted, .pf-settings-create-bind > .pf-settings-error { flex: 1 0 100%; margin: 0; }

@@ -1,0 +1,23 @@
+/* What a desktop's settings row opens under itself (unfold.tsx), and the lists whose rows do. */
+.pf-settings .pf-set-list { margin: 0; padding: 0; list-style: none; }
+.pf-settings :is(.pf-set-list > li + li, .pf-set-list + .pf-set-row, .pf-set-scroll > * + *, .pf-set-under, .pf-set-under + *) {
+  border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.pf-settings .pf-set-fold { flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+.pf-settings .pf-set-fold:disabled { cursor: default; }
+.pf-settings .pf-set-fold:not(:disabled):hover { color: var(--blue); }
+.pf-settings :is(.pf-set-fold, .pf-set-row-label) small { display: block; }
+.pf-settings .pf-set-under { background: var(--sub); scroll-margin-block: 12px; }
+.pf-settings .pf-set-under > :is(.pf-set-row, .pf-set-block) { padding-inline-start: 32px; }
+.pf-settings .pf-set-under > .pf-set-row { min-height: 40px; }
+.pf-settings .pf-set-card > :last-child.pf-set-under, .pf-settings .pf-set-card > :last-child .pf-set-under:last-child { border-end-start-radius: 9px; border-end-end-radius: 9px; }
+.pf-settings .pf-set-cross { flex: none; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 5px; background: none; color: var(--muted); font-size: calc(16px * var(--pf-ui-scale, 1)); line-height: 1; cursor: pointer; }
+.pf-settings .pf-set-cross:not(:disabled):hover { background: var(--hover); color: var(--text); }
+/* The form's fields share the line with its keys; what is wrong with them runs under both. */
+.pf-settings .pf-set-form { scroll-margin-block: 12px; }
+.pf-settings .pf-set-form > .pf-inline-group { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; padding: 0; }
+.pf-set-form .pf-inline-group > :is(.pf-inline-control, .pf-inline-stack) { flex: 1 1 130px; }
+.pf-set-form .pf-inline-group:has(> .pf-inline-stack) { align-items: end; }
+.pf-set-form .pf-inline-group > .pf-inline-control:has(> select) { flex: 0 1 auto; }
+.pf-set-form-keys { display: flex; flex: none; gap: 8px; }
+.pf-set-form :is(.pf-inline-error, .pf-inline-group-foot, .desktop-error-detail) { order: 1; flex: 1 0 100%; margin: 0; text-align: start; }
+.pf-set-form .pf-inline-status, .pf-set-form .pf-inline-group-foot:not(:has(.pf-inline-error)) { display: none; }

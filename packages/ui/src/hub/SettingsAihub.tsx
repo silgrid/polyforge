@@ -9,7 +9,7 @@ import './settings-aihub.css';
 
 /** The list row's id: no Cell id can take it (Cell ids are [a-z0-9-]). */
 export const builtinRowId = ':builtin';
-const builtinAddress = '仅主机内部';
+export const builtinAddress = '仅主机内部';
 
 /** The row at the top of the AIHub list. */
 export function BuiltinRow({ state, current, projects, onSelect }: {

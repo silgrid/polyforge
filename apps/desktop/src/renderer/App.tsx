@@ -137,7 +137,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure,
-    erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, settings,
+    erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, settings,
     setSettings, phone, clientState, clientStore, theme, compact, shownTheme,
     preferences, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest, setTerminalRequest,
     setFileWorkspace, toolButtons, focusPanel, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
@@ -438,17 +438,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     {ticketChat.dialog}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && (() => {
-      const onClose = () => {
-        setDialog(undefined);
-        // Added from 设置: 工作空间 shows the new workspace once this dialog closes.
-        const added = addedFromSettings.current;
-        addedFromSettings.current = undefined;
-        if (added && settings) setSettings({ page: 'workspaces', workspace: added });
-      };
+      const onClose = () => setDialog(undefined);
       const onAdded = (workspace: Workspace, closed: boolean) => {
-        if (currentConnectionKey.current !== connection.key) return;
-        void addedWorkspace(workspace.path, closed);
-        if (!closed && settings) addedFromSettings.current = workspace.path;
+        if (currentConnectionKey.current === connection.key) void addedWorkspace(workspace.path, closed);
       };
       return <WorkspaceAdd key={connection.key} transport={transport} connectionKey={connection.key} initialPath={addPath} onClose={onClose}
         onAdded={onAdded} onUnknown={() => {

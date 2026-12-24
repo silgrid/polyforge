@@ -104,20 +104,18 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await expect(reason).toContainText('demo');
   await expect(reason).toContainText('修正配置后会自动恢复。');
   expect(await reason.textContent()).not.toMatch(banned);
-  await expect(settings(page)).toContainText('已禁用：执行引擎未运行');
+  await expect(settings(page)).toContainText('工单不会跑：执行引擎未运行。');
 
-  // 工作空间: demo still maps a project in the default AIHub; its project list cannot be read without the engine, so the
-  // names are typed — cleared and Enter unmaps it, written to the file at once.
+  // 工作空间: demo still maps a project in the default AIHub; its project list cannot be read without the engine, but
+  // the mapping is there to take out, written to the file at once.
   await goToSettings(page, tab('工作空间'));
   await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toBeVisible();
   const detail = settingsPage(page);
   await detail.getByRole('tab', { name: '项目', exact: true }).click();
-  const binding = detail.getByRole('region', { name: 'AIHub default' });
-  const names = binding.getByRole('textbox', { name: '项目名（逗号或空格分隔）' });
-  await expect(names).toHaveValue('demo');
+  const out = detail.getByRole('button', { name: '移出 demo', exact: true });
+  await expect(out).toBeVisible();
   expect(await detail.textContent()).not.toMatch(banned);
-  await names.fill('');
-  await names.press('Enter');
+  await out.click();
   await expect.poll(async () => (await readFile(config, 'utf8')).includes('hub = "default"'), { timeout: 10_000 }).toBe(false);
   expect(await readFile(config, 'utf8')).toContain('name = "demo"');
 
@@ -127,7 +125,7 @@ test('an engine refused by its configuration: the page opens, Settings says why 
   await openSettingsAgain(page);
   await goToSettings(page, tab('AIHub'));
   await expect(settings(page).getByRole('alert').filter({ hasText: '执行引擎未运行' })).toHaveCount(0);
-  await expect(settings(page)).not.toContainText('已禁用：执行引擎未运行');
+  await expect(settings(page)).not.toContainText('执行引擎未运行');
 });
 
 /** After a reload the page is signed in already: Settings again. */

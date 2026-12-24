@@ -241,14 +241,35 @@ test('the dialog in light and dark', async ({ page }, testInfo) => {
   }
 });
 
-test('「＋ 添加工作空间」 at the end of 设置\'s list opens the dialog over 设置, which then shows the new workspace', async ({ page }) => {
-  await start(page); await rail(page).getByRole('button', { name: '设置', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  const list = settings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: '工作空间', exact: true });
-  await list.getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await expect(dialog(page)).toBeVisible(); await expect(settings).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture');
-  await rowAction(page, 'gamma', '固定').click(); await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 gamma');
-  await done(page).click(); await expect(dialog(page)).toHaveCount(0);
-  await expect(settingsPage(page).getByRole('heading', { name: 'gamma', exact: true })).toBeVisible();
-  await expect(list.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-current', 'page');
+test('设置\'s 添加工作空间 browses in the page: a folder says why it cannot be added, a new one is made in place, and adding one shows its page', async ({ page }) => {
+  await start(page, { directories: ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/system'], protected: { '/fixture/system': 'system' } });
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  await page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  const shown = settingsPage(page), folders = shown.getByRole('list', { name: '目录', exact: true });
+  await expect(folders.getByRole('listitem')).toHaveText(['alpha添加', 'beta添加', 'system系统目录', 'team里面已有工作空间', 'work已添加']);
+  await expect(shown.getByRole('button', { name: '用这个文件夹', exact: true })).toHaveCount(0);
+  await folders.getByRole('button', { name: 'team', exact: true }).click();
+  await expect(folders.getByRole('listitem')).toHaveText(['app已添加']);
+  await shown.getByRole('navigation', { name: '路径' }).getByRole('button', { name: 'fixture', exact: true }).click();
+  await folders.getByRole('button', { name: 'beta', exact: true }).click();
+  await expect(folders.getByRole('listitem')).toHaveText(['inner添加']);
+  await shown.getByRole('button', { name: '新建文件夹', exact: true }).click();
+  const form = shown.getByRole('group', { name: '新建文件夹', exact: true });
+  const name = form.getByRole('textbox', { name: '文件夹名', exact: true });
+  await name.fill('a/b');
+  await name.press('Enter');
+  await expect(form.getByRole('alert')).toContainText('名称不能为空');
+  await name.fill('notes');
+  await form.getByRole('button', { name: '添加', exact: true }).click();
+  await expect(folders.getByRole('listitem')).toHaveText(['inner添加', 'notes添加']);
+  // A refused registration says why and leaves the folders to choose from.
+  await page.route('**/api/workspaces/register', route => route.fulfill({ status: 409, json: { error: '另一个工作空间操作正在进行，请稍后重试。' } }), { times: 1 });
+  const add = folders.getByRole('button', { name: '添加 notes', exact: true });
+  await add.click();
+  await expect(shown.getByRole('alert')).toHaveText('另一个工作空间操作正在进行，请稍后重试。');
+  const sent = registered(page);
+  await add.click();
+  expect((await sent).postDataJSON()).toEqual({ path: '/fixture/beta/notes' });
+  await expect(shown.getByRole('heading', { name: 'notes', level: 2 })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: '设置分类' }).getByRole('button', { name: 'notes', exact: true })).toHaveAttribute('aria-current', 'page');
 });

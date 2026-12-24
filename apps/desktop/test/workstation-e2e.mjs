@@ -16,6 +16,10 @@ import { expectBooted } from './boot-marker.mjs';
 import { pickSettings, settingsGroup, settingsPage } from './settings-nav.ts';
 import { smokeEvidence } from './smoke-evidence.mjs';
 
+/** 工作空间 › 项目's 「放一个项目进来」: a choice names the AIHub's profile and its project. */
+const takeProject = (page, hub, project) =>
+  page.getByRole('combobox', { name: '放一个项目进来', exact: true }).selectOption(JSON.stringify([hub, project]));
+
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const serviceDir = fileURLToPath(new URL('../../station/src/', import.meta.url));
 const repoDir = fileURLToPath(new URL('../../../', import.meta.url));
@@ -721,18 +725,17 @@ async function run() {
     const initDetail = settingsPage(page);
     await initDetail.getByRole('tab', { name: '项目', exact: true }).click();
     for (const [hub, name] of [['default', 'polyforge'], ['memory-e2e', 'sandbox']]) {
-      const binding = initDetail.getByRole('region', { name: `AIHub ${hub}`, exact: true });
       const [reply] = await Promise.all([
         page.waitForResponse(r => new URL(r.url()).pathname === '/api/workspaces/binding' && r.request().method() === 'PUT'),
-        binding.getByRole('checkbox', { name: new RegExp(`^${name}`) }).check(),
+        takeProject(initDetail, hub, name),
       ]);
       assert.equal(reply.status(), 200);
       assert.equal((await reply.json()).init.memoryPolicy, 'unchanged');
       assert.equal(registered().value.project[name].hub, hub);
-      await check(binding.getByRole('checkbox', { name: new RegExp(`^${name}`) })).toBeChecked();
+      await check(initDetail.getByRole('listitem', { name, exact: true })).toContainText(hub);
     }
     await initDetail.getByRole('tab', { name: '维护', exact: true }).click();
-    await initDetail.getByRole('button', { name: '重新初始化', exact: true }).click();
+    await initDetail.getByRole('button', { name: '重建', exact: true }).click();
     await check(initDetail.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
       .toHaveText([/^AIHub default已初始化。$/, /^AIHub memory-e2e已初始化。$/]);
     await initDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -758,15 +761,14 @@ async function run() {
     // Workspaces are a settings page of their own; the menu lists them under 工作空间.
     await pickSettings(page, '工作空间', /^project/);
     await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
-    const messagesCell = settingsPage(page).getByRole('region', { name: 'AIHub messages-e2e', exact: true });
-    // The Cell's projects are ticked in place: a tick saves.
+    // The project chosen is the workspace's at once: choosing saves.
     const [bound] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding' && response.request().method() === 'PUT'),
-      messagesCell.getByRole('checkbox', { name: /^teamroom/ }).check(),
+      takeProject(settingsPage(page), 'messages-e2e', 'teamroom'),
     ]);
     assert.equal(bound.status(), 200);
-    await check(messagesCell.getByRole('checkbox', { name: /^teamroom/ })).toBeChecked();
-    await check(messagesCell.getByRole('alert')).toHaveCount(0);
+    await check(settingsPage(page).getByRole('listitem', { name: 'teamroom', exact: true })).toBeVisible();
+    await check(settingsPage(page).getByRole('alert')).toHaveCount(0);
     // Binding checks the repos before submit, then reconcile reads the AIHub project settings.
     assert.equal(hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length, 2);
     assert.equal(bound.request().postDataJSON().expectHash, unbound);
