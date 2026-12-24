@@ -341,7 +341,7 @@ test('a submission outside the queue goes only when its ticket is no longer read
   x.status.set('gone', 'canceled'); x.status.set('claimed', 'running');
   await x.start();
   assert.deepEqual(x.store().kept('toy').sort(), ['blocked', 'claimed']);
-  assert.match(x.store().reason('blocked')!, /前置票还没完成/);
+  assert.match(x.store().reason('blocked')!, /前置票还没完成，或它的仓库/);
   assert.deepEqual(x.reads, [['toy', 'a'], ['blocked'], ['gone']]);
 });
 
@@ -377,34 +377,38 @@ test('auto_run keeps away from a ticket being claimed for a session; one somebod
   assert.deepEqual(x.opened, ['b', 'a']);
 });
 
-test('auto_run says why each ready ticket nobody submitted has not started; off, nothing is said', async t => {
-  const x = setup(t);
+test('the last read says of each ready ticket nobody submitted what holds it, and with auto_run why it has not started', async t => {
+  const x = setup(t), taken = 'component toy:core is taken by toy#9 (running)';
   x.options.settings = { auto_run: true };
   x.world.paused = true;
   x.world.open = () => Promise.reject(refused('CLAIM_HELD'));
-  x.set(row('held', 'component toy:core is taken by toy#9 (running)'), row('next'), row('run'), row('asked', 'component toy:core is taken by toy#9 (running)'));
+  x.set(row('held', taken), row('next'), row('run'), row('asked', taken));
   await x.open('run');
   x.submit('asked');
   const b = await x.start();
-  const said = () => b.lined().map(({ wi, slug, reason }) => [wi, slug, reason]).filter(([wi]) => wi !== 'asked');
-  assert.deepEqual(said(), [['held', 'toy#held', '等 toy#9 做完：都改 core'], ['next', 'toy#next', '主机已暂停，到「管理主机」恢复后才能开跑']]);
+  assert.deepEqual(b.queue(), { tickets: [{ wi: 'held', reason: '等 toy#9 做完：都改 core' }, { wi: 'next', reason: '主机已暂停，到「管理主机」恢复后才能开跑' }] });
   assert.deepEqual(x.store().list().map(entry => entry.wi), ['asked'], 'only what was submitted is in the line');
   x.world.paused = false;
   await b.refresh();
   await setImmediate();
-  assert.deepEqual(said().at(-1), ['next', 'toy#next', 'CLAIM_HELD']);
+  assert.deepEqual(b.queue().tickets.at(-1), { wi: 'next', reason: 'CLAIM_HELD' });
+  const ready = x.options.queue.ready;
+  x.options.queue.ready = async () => { throw new Error('offline'); };
+  await b.refresh();
+  assert.deepEqual([b.queue().unread, b.queue().tickets.length], ['offline', 2], 'a read that failed keeps the one before it');
+  x.options.queue.ready = async () => undefined;
+  await b.refresh();
+  assert.deepEqual(b.queue(), { unread: '没有权限读这个项目的就绪队列', tickets: [] });
+  x.options.queue.ready = ready;
   x.set(row('held'));
   x.world.open = x.open;
   await b.refresh();
   await setImmediate();
-  assert.deepEqual([x.opened, b.lined()], [['next', 'held'], []]);
-  x.set(row('late', 'component toy:core is taken by toy#9 (running)'));
-  await b.refresh();
-  assert.deepEqual(said().map(([wi]) => wi), ['late']);
+  assert.deepEqual([x.opened, b.queue()], [['next', 'held'], { tickets: [] }]);
   b.stop();
-  assert.deepEqual(b.lined(), []);
   x.options.settings = { auto_run: false };
-  assert.deepEqual((await x.start()).lined(), []);
+  x.set(row('later', taken), row('free'));
+  assert.deepEqual((await x.start()).queue(), { tickets: [{ wi: 'later', reason: '等 toy#9 做完：都改 core' }, { wi: 'free' }] });
 });
 
 test('turning auto_run off takes the unclaimed tickets nobody submitted out of the line', async t => {

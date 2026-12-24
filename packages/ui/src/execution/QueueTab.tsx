@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { queueSections, type CardRow, type CardsTruncated } from '@polyforge/contract';
+import { queueSections, startable, type CardRow, type CardsTruncated } from '@polyforge/contract';
 import { Button, toast } from '@polyforge/ui/kit/components';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import type { CardsRead, OpenTicketChat } from './cards.ts';
@@ -72,7 +72,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
       onClick={() => onChat({ wi, slug, profile: row.profile, project: row.project, workspace: row.workspace })}>{draft ? '开聊' : '再聊聊'}</Button>;
     const [label, doing] = confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
     // Focus stays on the button while it runs: it is not disabled.
-    const run = !draft && !queued && !noWorkflow && <Button kind={confirm ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
+    const run = (confirm ? !noWorkflow : status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
       aria-disabled={state?.busy} onClick={() => void submit(row)}>{state?.busy ? doing : label}</Button>;
     const priority = priorities[row.priority as keyof typeof priorities];
     const error = queued ? undefined : state?.error;
@@ -92,7 +92,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
       {brief && <dl>{([['做什么', brief.what], ['为什么', brief.why], ['做完后', brief.after]] as const).map(([name, words]) =>
         <div key={name}><dt>{name}</dt><dd>{words}</dd></div>)}</dl>}
       {!draft && !confirm && lineNotes(row, error).map(note => <p key={note}>{note}</p>)}
-      {noWorkflow && !draft && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
+      {noWorkflow && confirm && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
       {confirm && row.approval && !noWorkflow && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
       {confirm && (talk || run) && <div className="queue-card-acts">{talk}{run}</div>}
       {error && <p className="run-error" role="alert">{error}</p>}

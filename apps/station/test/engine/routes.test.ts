@@ -315,7 +315,7 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
   const tickets: Record<string, any> = Object.fromEntries(ids.map((id, index) => [id, { id, slug: `p#${index + 1}`, seq: index + 1, project: 'p', project_id: 'p',
     goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
     bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
-  const state = { tickets, claims: [] as string[], blocked: new Set<string>(), held: {} as Record<string, string>, repos: [] as { name: string; url: string }[],
+  const state = { tickets, claims: [] as string[], blocked: new Set<string>(), held: {} as Record<string, string>, blocker: 'running', repos: [] as { name: string; url: string }[],
     claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>),
     put: undefined as undefined | ((settings: Record<string, unknown>, rev: number) => void) };
   const hub = await recordingHub(t, async ({ uri, body }) => {
@@ -328,7 +328,7 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
     if (uri.includes('/work-items/summary')) {
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
       const items = Object.values(tickets).filter(row => row.status === status).map(({ content: _c, attrs: _a, ...row }) =>
-        ({ ...row, ...(state.blocked.has(row.id) && { waiting_for: [{ slug: 'p#9', status: 'running' }] }) }));
+        ({ ...row, ...(state.blocked.has(row.id) && { waiting_for: [{ slug: 'p#9', status: state.blocker }] }) }));
       return json({ items, total: items.length, next_cursor: '' });
     }
     if (uri.endsWith('/session-claim') || uri.endsWith('/claim')) {
@@ -342,7 +342,7 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
     }
     if (/\/work-items\/wi_/.test(uri)) {
       const row = tickets[Object.keys(tickets).find(wi => uri.includes(wi)) ?? ''];
-      return row ? json({ ...row, ...(state.blocked.has(row.id) && { waiting_for: [{ slug: 'p#9', status: 'running' }] }) }) : json({ code: 'CORE-404', detail: 'missing' }, 404);
+      return row ? json({ ...row, ...(state.blocked.has(row.id) && { waiting_for: [{ slug: 'p#9', status: state.blocker }] }) }) : json({ code: 'CORE-404', detail: 'missing' }, 404);
     }
     if (uri.includes('/work-items')) {
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
@@ -427,6 +427,18 @@ test('a ticket held or blocked when it is submitted is taken in with what it wai
   assert.deepEqual([new Set(hub.claims).size, c.starts.list()], [2, []]);
 });
 
+test('a ticket submitted behind a child that ended without being done says so instead of waiting for it', T, async t => {
+  const hub = await ticketHub(t, ['wi_parent']);
+  const { c, card, refresh } = await ticketWorld(t, hub);
+  hub.blocked.add('wi_parent');
+  assert.equal((await c.submit('wi_parent')).queued_reason, '等 p#9 完成');
+  for (const [status, words] of [['failed', '已失败'], ['canceled', '已取消']] as const) {
+    hub.state.blocker = status;
+    await refresh();
+    assert.deepEqual([(await card('wi_parent')).status, (await card('wi_parent')).reason], ['queued', `前置票 p#9 ${words}`]);
+  }
+});
+
 test('a predecessor that fails takes the submission back: the ticket waits for its owner again', T, async t => {
   const hub = await ticketHub(t, ['wi_blocked']);
   const { c, card, refresh } = await ticketWorld(t, hub);
@@ -439,10 +451,12 @@ test('a predecessor that fails takes the submission back: the ticket waits for i
 
 test("a ticket for its executor's primary host only is refused elsewhere and leaves nothing in line", T, async t => {
   const hub = await ticketHub(t, ['wi_away']);
-  const { c, card } = await ticketWorld(t, hub);
+  const { c, card, refresh } = await ticketWorld(t, hub);
   hub.held.wi_away = 'waits for the primary host mac of its executor Ann (usr_a)';
   await assert.rejects(c.submit('wi_away'), (error: any) => error.code === 'CORE-409' && error.detail === hub.held.wi_away && refusalReason(error) === 'CLAIM_HELD');
-  assert.deepEqual([c.starts.submission('wi_away'), c.starts.list(), (await card('wi_away')).status], [undefined, [], 'ready']);
+  await refresh();
+  assert.deepEqual([c.starts.submission('wi_away'), c.starts.list(), (await card('wi_away')).status, (await card('wi_away')).reason],
+    [undefined, [], 'ready', '这张票只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）']);
 });
 
 test('a ticket submitted while held still waits after a restart and starts once free, without another submit', T, async t => {
@@ -763,20 +777,21 @@ test('auto_run leaves a ticket alone while its session claim is unanswered, and 
   await opened('wi_hand');
 });
 
-test('with auto_run a held ticket nobody submitted and one behind a predecessor are in line on their cards alone; off, both are ready', T, async t => {
+test('with auto_run a held ticket nobody submitted and one behind a predecessor are in line on their cards alone; off, both are ready with the same reason', T, async t => {
   let settings: Record<string, unknown> = { butler: { auto_run: true } };
   const hub = await ticketHub(t, ['wi_held', 'wi_behind'], () => settings);
   hub.held.wi_held = 'component p:core is taken by p#7 (running)';
   hub.blocked.add('wi_behind');
   const { w, c, card, refresh, opened } = await ticketWorld(t, hub);
   await refresh();
-  const cards = async () => Promise.all(['wi_held', 'wi_behind'].map(async wi => { const { status, reason, waitingFor } = await card(wi); return [status, reason ?? waitingFor]; }));
-  assert.deepEqual(await cards(), [['queued', '等 p#7 做完：都改 core'], ['queued', ['p#9']]]);
+  const cards = async () => Promise.all(['wi_held', 'wi_behind'].map(async wi => { const { status, reason } = await card(wi); return [status, reason]; }));
+  const said = ['等 p#7 做完：都改 core', '等 p#9 完成'];
+  assert.deepEqual(await cards(), said.map(reason => ['queued', reason]));
   const { submitted, queue } = (await w.call('GET', '/status', user())).json();
   assert.deepEqual([submitted ?? [], queue.pending, c.starts.list()], [[], 0, []]);
   settings = {};
   await c.projects.reconcile();
-  assert.deepEqual(await cards(), [['ready', undefined], ['ready', ['p#9']]]);
+  assert.deepEqual(await cards(), said.map(reason => ['ready', reason]));
   settings = { butler: { auto_run: true } };
   await c.projects.reconcile();
   assert.equal((await card('wi_held')).status, 'queued');
@@ -789,7 +804,8 @@ test('with auto_run a held ticket nobody submitted and one behind a predecessor 
   delete hub.held.wi_held;
   await refresh();
   await opened('wi_held');
-  assert.deepEqual((await c.cardFacts()).submitted, []);
+  const { submitted: left, queues } = await c.cardFacts();
+  assert.deepEqual([left, queues], [[], [{ project: 'p', auto: true, tickets: [] }]]);
 });
 
 const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';
@@ -856,7 +872,7 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   hub.blocked.add('wi_next');
   await first.engine.shutdown('test');
   const { w, card, refresh, opened } = await ticketWorld(t, hub, first.dir);
-  assert.equal((await card('wi_next')).reason, '前置票还没完成：p#9');
+  assert.equal((await card('wi_next')).reason, '等 p#9 完成');
   hub.blocked.clear();
   w.services.slots.pause();
   await refresh();

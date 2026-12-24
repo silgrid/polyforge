@@ -759,21 +759,15 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
         ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
       })),
       manual: manual.list().map(row => ({ wi: row.work_item_id, project: row.project, slug: row.slug, state: row.state })),
-      submitted: [...pendingStarts().map(({ at: _at, ...row }) => row), ...autoStarts()],
+      submitted: pendingStarts().map(({ at: _at, ...row }) => row),
       questions,
-      autoRun: [...projects.rows.values()].filter(row => row.autoStart).map(row => row.pair.project),
+      queues: [...projects.rows.values()].map(({ pair, autoStart, driver }) => ({ project: pair.project, auto: autoStart, ...driver.queue() })),
     };
   }
   /** The tickets this host is to run and has not opened, less those a person holds by hand. */
   function pendingStarts() {
     const manually = new Set(manual.list().map(row => row.work_item_id));
     return starts.list().filter(row => !manually.has(row.wi));
-  }
-  /** What auto_run is to start here, for the cards alone; a ticket submitted, starting or failed has its own row. */
-  function autoStarts() {
-    const known = new Set(starts.list().map(row => row.wi));
-    return [...projects.rows.values()].flatMap(({ driver }) => driver.lined()).filter(row => !known.has(row.wi))
-      .map(row => ({ ...row, waiting: false, auto: true as const }));
   }
   function submittedJobs(): cli.SubmittedJob[] {
     return pendingStarts().flatMap(row => row.at !== undefined && row.slug !== undefined

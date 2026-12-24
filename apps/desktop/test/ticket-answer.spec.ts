@@ -285,8 +285,35 @@ test('多行的提问：第一行是标题，其余照原来的换行是正文',
   await expect(question.getByRole('heading')).toHaveText('过目一下？');
   const body = question.locator('.butler-ask-body');
   expect(await body.evaluate(node => (node as HTMLElement).innerText)).toBe('- 改了什么：按钮\n\n报告：artifacts/verify/report.md\n我的建议：跑一遍。');
+  // Whatever else names the question names it by that line.
+  const note = '在这里发出的话是正式答复，答的是「过目一下？」。';
+  await expect(conversation(page).getByText(note, { exact: true })).toBeVisible();
   await question.getByRole('button', { name: '直接发布' }).click();
   await expect(conversation(page).locator('.butler-ask')).toHaveText('已回答：直接发布');
+});
+
+test('多行的提问没有卡片时：「卡住了，等你」那一行只写第一行，读屏也是', async ({ page }) => {
+  await openPane(page, { ...world({ pending: [{ ...smoke, title: '过目一下？\n报告：artifacts/verify/report.md' }] }), cards: [], runs: {} });
+  const line = pane(page).getByRole('region', { name: '卡住了，等你' }).getByRole('button', { name: '票管家提问 过目一下？', exact: true });
+  await expect(line.locator('.run-card-title')).toHaveText('过目一下？');
+});
+
+test('运行记录还没读到就作答：那一行在记录读到后按同样的规矩，票管家再做决定就没了', async ({ page }) => {
+  const state = world({ pending: [smoke] }), { run, ledger } = state.runs.wi_a!, later: unknown[] = [];
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/polyforge/runs/wi_a?*', async route => { await gate; await route.fulfill({ json: { run, ledger: [...ledger, ...later] } }); });
+  await openPane(page, state);
+  const question = ask(await openTicket(page), /冒烟测试/);
+  await question.getByRole('button', { name: '直接发布' }).click();
+  await expect(question).toHaveText('已回答：直接发布');
+  release();
+  await expect(stepCell(page, '构建')).toBeVisible();
+  await expect(question).toHaveText('已回答：直接发布');
+  later.push(...[{ kind: 'run.resumed' }, { kind: 'decision', action: 'park', why: '又停下' }].map((change, index) => ({ seq: ledger.length + 1 + index, at: at(30), change })));
+  await broadcast(page);
+  await expect(conversation(page).getByText('票停着等你。')).toBeVisible();
+  await expect(question).toHaveCount(0);
 });
 
 test('很长的链接不把提问撑宽：右栏最窄和加宽时都在对话区里，没有横向滚动', async ({ page }) => {

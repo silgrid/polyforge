@@ -1,8 +1,8 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { answerTicket, type ButlerPending } from './butler-client.ts';
 import type { RunSnapshot } from './RunView.tsx';
 
-/** `seq`: the run's last record when it was answered. */
+/** `seq`: the run's last record when it was answered, or as first read after. */
 type Answered = { item: ButlerPending; label: string; seq?: number };
 export type Answers = ReturnType<typeof useAnswers>;
 
@@ -17,6 +17,9 @@ export function useAnswers({ wi, asks = [], snapshot, onAnswered }: {
   // The run as it stood when it was last answered: until it is read again it only looks stopped.
   const seq = snapshot?.ledger.at(-1)?.seq;
   const [answeredAt, setAnsweredAt] = useState<number>();
+  useEffect(() => {
+    if (seq !== undefined && answered.some(row => row.seq === undefined)) setAnswered(current => current.map(row => ({ ...row, seq: row.seq ?? seq })));
+  }, [seq, answered]);
   const sending = useRef<Promise<unknown>>(undefined);
   async function give(id: string, reply?: string, about?: Answered) {
     if (sending.current) throw Object.assign(new Error('上一条答复还在发送，请稍候。'), { until: sending.current });

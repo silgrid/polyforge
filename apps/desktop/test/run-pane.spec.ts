@@ -200,7 +200,7 @@ test('队列页签：五种状态分三段，照主机的顺序，各有自己�
   await expect(queueCard(page, 'polyforge#611').locator('p')).toHaveText(['前置票还没完成：polyforge#610', '等 polyforge#612 完成']);
   await expect(queueCard(page, 'sandbox#90').locator('p')).toHaveText(['正在开跑']);
   await expect(buttons('polyforge#611')).toHaveCount(0);
-  await expect(queueCard(page, 'polyforge#612')).toHaveText(/就绪优先级 紧急.*等 polyforge#599 完成/);
+  await expect(queueCard(page, 'polyforge#612')).toHaveText(/就绪优先级 紧急/);
   await expect(buttons('polyforge#612')).toHaveText(['开跑']);
   await expect(queueCard(page, 'polyforge#633').locator('.queue-tag')).toHaveText(['审查通过', '优先级 高', '自动建']);
   await expect(queueCard(page, 'polyforge#633').locator('dt')).toHaveText(['做什么', '为什么', '做完后']);
@@ -225,13 +225,15 @@ test('队列页签：五种状态分三段，照主机的顺序，各有自己�
   await expect(filter.getByRole('button', { name: /^sandbox/ })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('开了自动开跑的项目：被占的、等前置的、马上轮到的都写明在等什么，都没有「开跑」；没开的还有', async ({ page }) => {
+test('被占的、等前置的票只写在等什么，没有「开跑」，开没开自动开跑都一样；开着时马上轮到的也没有；没被挡的就绪票才有', async ({ page }) => {
   const line = (n: number, status: string, more: Record<string, unknown>) => ({ ...queueCards()[1]!, key: `wi:default:wi_${n}`, wi: `wi_${n}`, slug: `polyforge#${n}`,
     goal: `第 ${n} 张`, status, reason: undefined, waitingFor: undefined, ...more });
-  await openWorld(page, { ...queueWorld(), cards: [line(1, 'queued', { reason: '等 polyforge#9 做完：都改 client-renderer' }), line(2, 'queued', { waitingFor: ['polyforge#1'] }),
-    line(3, 'queued', { reason: '轮到时自动开跑' }), line(4, 'ready', {})] });
+  await openWorld(page, { ...queueWorld(), cards: [line(1, 'queued', { reason: '等 polyforge#9 做完：都改 client-renderer' }), line(2, 'queued', { reason: '等 polyforge#1 完成', waitingFor: ['polyforge#1'] }),
+    line(3, 'queued', { reason: '轮到时自动开跑' }), line(4, 'ready', {}), line(5, 'ready', { reason: '等 polyforge#1 完成', waitingFor: ['polyforge#1'] }),
+    line(6, 'ready', { reason: '前置票 polyforge#1 已失败', waitingFor: ['polyforge#1'] }), line(7, 'ready', { reason: '没有工作流，不能开跑：要先在会话里审查一次', noWorkflow: true })] });
   await toQueue(page);
-  const notes = { 1: '等 polyforge#9 做完：都改 client-renderer', 2: '等 polyforge#1 完成', 3: '轮到时自动开跑' };
+  const notes = { 1: '等 polyforge#9 做完：都改 client-renderer', 2: '等 polyforge#1 完成', 3: '轮到时自动开跑', 5: '等 polyforge#1 完成', 6: '前置票 polyforge#1 已失败',
+    7: '没有工作流，不能开跑：要先在会话里审查一次' };
   for (const [n, note] of Object.entries(notes)) {
     await expect(queueCard(page, `polyforge#${n}`).locator('p')).toHaveText([note]);
     await expect(queueCard(page, `polyforge#${n}`).locator('.desktop-button')).toHaveCount(0);

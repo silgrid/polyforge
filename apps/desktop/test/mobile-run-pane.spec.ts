@@ -221,6 +221,9 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 44�
     expect(box.x + box.width).toBeLessThanOrEqual(width);
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+  // What waits offers no 「开跑」; the ready ticket nothing holds does.
+  await expect(queueCard(page, 'polyforge#611').locator('.desktop-button')).toHaveCount(0);
+  await expect(queueCard(page, 'polyforge#612').locator('.desktop-button')).toHaveText(['开跑']);
   if (width === 360) await shot(page, 'QUEUE_SHOTS', 'phone-1-states');
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'polyforge#633 的验收缺 AC2 的命令' } }), { times: 1 });

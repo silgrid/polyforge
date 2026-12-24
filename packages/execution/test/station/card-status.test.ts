@@ -68,7 +68,7 @@ test('a ticket butler that is down shows why, whatever its run waits for', () =>
 test('a run returned to its draft is a draft, a finished old run makes no card, and the last rows fill from host facts', () => {
   assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' })?.status, 'draft');
   assert.equal(state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), { claimed: false }), undefined);
-  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: {} }),
+  assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: { waiting: false } }),
     deriveCardStatus({ aiStatus: 'needs_owner' }), deriveCardStatus({ aiStatus: 'parked' })],
   [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queue' },
     { status: 'awaiting_analysis', group: 'queue' }, { status: 'parked', group: 'waiting' }]);

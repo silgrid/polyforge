@@ -308,7 +308,8 @@ engine is not running, say), it is `ready` and the same command tries again.
 A blocker that is not done or another ticket's hold is no refusal: the host
 takes the submission, the `queued:` line names what it waits for, and the
 ticket starts by itself once that is gone. Only a ticket that runs on its
-executor's primary host alone is refused elsewhere (`CLAIM_HELD`). `--session`
+executor's primary host alone is refused elsewhere (`CLAIM_HELD`), once its
+predecessors are done. `--session`
 queues nothing: either one refuses it. A `needs_owner` ticket that needs approval (source `ai`,
 or the butler's) is refused without `--approve`, and `--approve` from anyone
 but a maintainer or an admin is refused too. The page's 「确认并开跑」 is the same
@@ -715,7 +716,9 @@ registered, until they name another. Any other host's claim, automatic
 or by `pf submit`, is refused `CORE-409 CLAIM_HELD` ("waits for
 the primary host <m> of its executor <name> (<usr>)"), and while the
 primary host is offline the work item waits. A user who registered no
-machine holds nothing: their work items go to any host.
+machine holds nothing: their work items go to any host. A work item with an
+unfinished predecessor is judged once that is done: until then `pf submit` on
+any host takes it in, and afterwards its card there names the host it runs on.
 
 - `pf file edit <id> --assignee <usr_id>` makes that user the executor;
   `--assignee ""` clears it (back to the reporter). AIHub takes it only on

@@ -479,28 +479,37 @@ test('a work item detail says why a submitted ticket has not started, and nothin
   assert.deepEqual(await read(), ['queued', '前置票还没完成：polyforge#280']);
 });
 
-test('with auto_run a ready ticket behind a predecessor is in line, on its card, in the list and in its detail alike', async t => {
-  const project = 'polyforge';
-  let facts: LocalCardFacts = { ...emptyLocalCardFacts(), autoRun: [project] };
+test('a ready ticket says what keeps it from starting, or that auto_run starts it, on its card, in the list and in its detail alike', async t => {
+  const project = 'polyforge', none = '没有工作流，不能开跑：要先在会话里审查一次';
+  let facts: LocalCardFacts = emptyLocalCardFacts();
   const f = await fixture(t, { facts: () => facts });
-  const item = (n: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_l${n}`, slug: `${project}#${n}`, status: 'ready', bundle_name: 'quick-fix',
-    created_at: rowCreated, waiting_for: [{ slug: `${project}#9`, status: 'running' }], ...extra });
-  const items = [item(1), item(2, { bundle_name: null }), item(3, { waiting_for: null }), item(4), item(5), item(6, { status: 'draft' })];
-  await f.replies({ queue: { json: { items } }, 'ops status': { json: { queue: {}, jobs: [] } }, 'file show': { json: items[0] } });
-  // wi_l4 ran here before; the host read wi_l5 as next in line and wi_l6 before it went back to a draft.
+  const item = (n: number, extra: Record<string, unknown> = {}) => ({ ...row, id: `wi_l${n}`, slug: `${project}#${n}`, status: 'ready', bundle_name: 'quick-fix', created_at: rowCreated, ...extra });
+  const blocked = (status: string) => ({ waiting_for: [{ slug: `${project}#9`, status, via: 'child' }] });
+  const items = [item(1, blocked('running')), item(2, { bundle_name: null }), item(3), item(4), item(5), item(6, { status: 'draft' }), item(7, blocked('failed'))];
+  // wi_l4 ran here before; the host read wi_l5 as held and wi_l6 as ready before it went back to a draft.
   const run = { wi: 'wi_l4', project, status: 'needs_owner' as const, awaiting: 'owner' as const, returnedToDraft: false, claimed: false, ownerPaused: false };
-  const auto = { project, waiting: false, reason: '轮到时自动开跑', auto: true as const };
-  facts = { ...facts, runs: [run], submitted: [{ wi: 'wi_l5', ...auto }, { wi: 'wi_l6', ...auto }, { wi: 'wi_gone', ...auto }] };
+  const line = (auto: boolean): LocalCardFacts => ({ ...emptyLocalCardFacts(), runs: [run], queues: [{ project, auto,
+    tickets: [{ wi: 'wi_l3', ...(auto && { reason: '轮到时自动开跑' }) }, { wi: 'wi_l5', reason: '等 polyforge#8 做完：都改 core' }, { wi: 'wi_l6' }, { wi: 'wi_gone' }] }] });
   const shown = async () => {
     const { cards } = (await f.raw(`${prefix}/cards`)).body, list = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items;
-    for (const entry of cards) assert.equal(list.find((other: any) => other.id === entry.wi)?.displayStatus, entry.status, entry.wi);
-    const { displayStatus, displayReason } = (await f.raw(`${prefix}/work-items/wi_l1?profile=fixture-cell`)).body.item;
-    return [Object.fromEntries(cards.map((entry: any) => [entry.wi, [entry.status, entry.waiting ?? entry.reason ?? '']])), displayStatus, displayReason];
+    for (const entry of cards) {
+      const listed = list.find((other: any) => other.id === entry.wi);
+      await f.replies({ ...replies, 'file show': { json: items.find(other => other.id === entry.wi) } });
+      const { item: detail } = (await f.raw(`${prefix}/work-items/${entry.wi}?profile=fixture-cell`)).body;
+      assert.deepEqual([listed.displayStatus, detail.displayStatus, detail.displayReason], [entry.status, entry.status, entry.reason], entry.wi);
+    }
+    return Object.fromEntries(cards.map((entry: any) => [entry.wi, [entry.status, entry.reason]]));
   };
-  const rest = { wi_l2: ['ready', ''], wi_l3: ['ready', ''], wi_l4: ['ready', ''], wi_l6: ['draft', ''] };
-  assert.deepEqual(await shown(), [{ ...rest, wi_l1: ['queued', ''], wi_l5: ['queued', '轮到时自动开跑'] }, 'queued', '等 polyforge#9 完成']);
-  facts = emptyLocalCardFacts();
-  assert.deepEqual(await shown(), [{ ...rest, wi_l1: ['ready', ''], wi_l5: ['ready', ''] }, 'ready', undefined]);
+  const replies = { queue: { json: { items } }, 'ops status': { json: { queue: {}, jobs: [] } } };
+  await f.replies(replies);
+  const same = { wi_l2: ['ready', none], wi_l6: ['draft', undefined] };
+  facts = line(false);
+  assert.deepEqual(await shown(), { ...same, wi_l1: ['ready', '等 polyforge#9 完成'], wi_l3: ['ready', undefined], wi_l4: ['ready', undefined],
+    wi_l5: ['ready', '等 polyforge#8 做完：都改 core'], wi_l7: ['ready', '前置票 polyforge#9 已失败'] });
+  facts = line(true);
+  assert.deepEqual(await shown(), { ...same, wi_l1: ['queued', '等 polyforge#9 完成'], wi_l3: ['queued', '轮到时自动开跑'],
+    wi_l4: ['queued', '它在这台主机上停过，不会自动开跑：在会话里提交一次就接着跑'],
+    wi_l5: ['queued', '等 polyforge#8 做完：都改 core'], wi_l7: ['queued', '前置票 polyforge#9 已失败'] });
 });
 
 test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
@@ -518,7 +527,7 @@ test('the queue cards of a project nothing runs in carry their facts in the host
   const card = (n: number, day: number, over: Record<string, unknown>) => ({ key: `wi:fixture-cell:wi_q${n}`, wi: `wi_q${n}`, profile: 'fixture-cell', workspace: f.a,
     project: 'web', slug: `web#${n}`, goal: `目标 ${n}`, group: 'queue', priority: 'normal', createdAt: `2026-11-0${day}T00:00:00Z`, ...over });
   assert.deepEqual(reply.cards, [
-    card(15, 5, { status: 'ready', noWorkflow: true }), card(14, 4, { status: 'ready', waitingFor: ['web#15', 'web#9'] }),
+    card(15, 5, { status: 'ready', reason: '没有工作流，不能开跑：要先在会话里审查一次', noWorkflow: true }), card(14, 4, { status: 'ready', reason: '等 web#15、web#9 完成', waitingFor: ['web#15', 'web#9'] }),
     card(12, 2, { status: 'awaiting_analysis', noWorkflow: true }),
     card(11, 1, { status: 'awaiting_analysis', brief: { what: '关掉遥测', why: '用户要求', after: '不再上报' }, verdict: 'revise', approval: true }),
     card(13, 3, { status: 'draft', priority: 'high', butlerMade: true }), card(10, 1, { status: 'draft' })]);
