@@ -2,7 +2,6 @@ import { readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { homebrewBin } from '@polyforge/kernel';
 import { tailscaleCliPath, tailscaleSocket } from '@polyforge/host';
 import { OpError } from './operations.ts';
 import { accountPaths, command, node, type Account, type Command } from './linux.ts';
@@ -37,7 +36,6 @@ export function darwinServices(state: string, cmd: Command = command, wait = sle
   const listeners = (port: number) => Promise.all([listener(aihubPort()), listener(port)]);
   return {
     lang: 'en_US.UTF-8',
-    toolDirs: [homebrewBin],
     async stop(port) {
       for (let i = 0; i < 120; i++) {
         if ((await listeners(port)).every(pid => !pid)) return;

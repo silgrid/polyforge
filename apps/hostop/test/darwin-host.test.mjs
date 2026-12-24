@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { darwinServices, darwinUninstallPlatform } from '../darwin.ts';
 import { accountPaths, linuxPlatform } from '../linux.ts';
-import { systemPath } from '../supervisor.ts';
 import { runUninstall } from '../uninstall.ts';
 import { runLifecycle } from '../operations.ts';
 
@@ -104,8 +103,6 @@ test('a Mac install writes the host files with the Mac locale', async t => {
   assert.match(env, /^PF_STATION_AIHUB_PORT=8420$/m);
   assert.match(env, /^PF_STATION_ORIGIN=http:\/\/127\.0\.0\.1:30143$/m);
   assert.match(env, /^LANG=en_US\.UTF-8$/m);
-  // Homebrew's commands come right after the owner's own, before the system's.
-  assert.equal(/^PATH=(.*)$/m.exec(env)[1].replace(/^[^:]*:/, ''), `${home}/.local/bin:/opt/homebrew/bin:${systemPath}`);
   // The Mac host reaches the same engine data and config directories as a Linux one.
   assert.match(env, /^POLYFORGE_DATA_DIR=.*\.local\/state\/polyforge\/station\/engine$/m);
   assert.match(env, /^POLYFORGE_CONFIG_DIR=.*\.local\/state\/polyforge\/station\/config$/m);
