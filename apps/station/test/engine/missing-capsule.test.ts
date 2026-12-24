@@ -75,7 +75,9 @@ test('losing a frozen brief isolates just its holder before replay and reclaim c
     assert.match(ended[0]!, /^wi_first parked /);
     assert.ok(ended[0]!.includes(missing));
     assert.ok(!existsSync(join(index, '.claims/wi_first')));
-    assert.ok(readdirSync(capsules).some(name => name.startsWith('demo-1.quarantined.')));
+    const aside = readdirSync(capsules).find(name => /^demo-1\.quarantined\.\d+$/.test(name));
+    assert.ok(aside && lstatSync(join(capsules, aside)).isDirectory() && existsSync(join(capsules, aside, 'ledger.jsonl')));
+    assert.ok(!existsSync(join(capsules, 'demo-1')) && !readdirSync(index).includes('wi_first'));
     const reclaim = () => tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_first' });
     writeFileSync(brief, 'changed');
     await reclaim();

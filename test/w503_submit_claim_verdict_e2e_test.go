@@ -154,7 +154,7 @@ func TestSubmitRefusedByUnfinishedBlockerFailsOnTheSpot(t *testing.T) {
 			t.Fatalf("a refused submit leaves no job row, got %+v", j)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(filepath.Dir(submitCapsule(d, wi)), ".claims", wi)); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(filepath.Dir(laneCapsule(d, wi)), ".claims", wi)); !os.IsNotExist(err) {
 		t.Fatalf("expected no persisted claim intent after refusal: %v", err)
 	}
 	if status, _ := w140View(t, inst, wi)["status"].(string); status != "ready" {

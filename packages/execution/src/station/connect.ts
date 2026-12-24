@@ -842,7 +842,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       }
       const memberProject = projectOfMember(guard, id);
       if (memberProject) return memberProject;
-      if (session) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
+      // A step works in a workspace that several connections or projects can share: only its ticket tells its project.
+      if (session && !session.dispatch) return c.plan().projectsOf(c.plan().matchWorkspace(session.cwd))?.[0];
     },
     max: () => slots.hubMax(hub), setMax(n: number) { slots.setHubMax(hub, n); },
     pending() {

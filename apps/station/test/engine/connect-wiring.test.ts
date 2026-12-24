@@ -93,6 +93,9 @@ test('connect wires member failures, directory members, ended-ticket cleanup, fi
   const events: { kind: string; data: unknown }[] = [];
   station.bus.subscribe([topics.run('default', 'wi1')], null, event => { if (!('reset' in event)) events.push(event); });
   const session = await station.sessions.start(owner, { cwd: root, harness: 'pi' });
+  assert.equal(connection.projectOf(session.id), 'demo', 'a chat belongs to the project of its workspace');
+  const foreign = await station.sessions.start(owner, { cwd: root, harness: 'pi', profile: { kind: 'step', env: {} } });
+  assert.equal(connection.projectOf(foreign.id), undefined, 'a step of another connection that shares the workspace');
   await connection.guard.setWoken('wi1', 'beta', { session: session.id, live: true });
   await connection.tools.ended(session.id, 'exit_other');
   await tick();
