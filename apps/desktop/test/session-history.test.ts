@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { History, HistoryNotice, HistoryTool, Message } from '@polyforge/contract';
-import { historyBefore, keepLoadedHistory, keepWake } from '@polyforge/ui/session/model';
+import { HeardRows, historyBefore, keepLoadedHistory, keepWake } from '@polyforge/ui/session/model';
 
 const message = (entryId: string | undefined, text = entryId ?? 'live'): Message =>
   ({ role: 'user', text, ...(entryId === undefined ? {} : { entryId }) });
@@ -110,6 +110,29 @@ test('a wake longer than the tail keeps its notice and the answer before it, the
   assert.equal(keepWake(shown, heard, whole, false), whole);
   assert.equal(keepWake({ ...shown, notices: [] }, heard, tail, false), tail);
   assert.equal(keepWake({ ...shown, entryIds: [...shown.entryIds, 'v'], messages: [...shown.messages, message('v')] }, heard, tail, false), tail);
+});
+
+test('after a gap no live row joins what the page shows until a read that started after it succeeds', { timeout: 10_000 }, () => {
+  const shown = history(['u', 'n'], { hasMore: true, before: 'u', noticeIds: ['n'] });
+  shown.messages.pop();
+  const heard = new HeardRows();
+  const merge = (tail: History) => keepWake(shown, heard.following.map(row => typeof row === 'string'
+    ? { tool: { key: row, name: 'bash', status: 'success' as const } } : { message: row }), tail, false);
+  const tail = (from: number, to: number): History => {
+    const rows = Array.from({ length: to - from + 1 }, (_, n) => `t${from + n}`);
+    return { entryIds: rows, messages: [], tools: rows.map(tool), hasMore: true, before: `t${from}` };
+  };
+  // Steps 1–100 went by unheard; 101 comes before the history is read.
+  const late = heard.read();
+  heard.lose();
+  heard.add('call-t101');
+  late(shown);
+  const loaded = tail(52, 101), read = heard.read();
+  assert.equal(merge(loaded), loaded);
+  read(loaded);
+  // From that read on the rows follow it again.
+  heard.add('call-t102');
+  assert.deepEqual(heard.following, ['call-t102']);
 });
 
 test('「从此处编辑」 shows the rows before the edited one, under the same cursor', { timeout: 10_000 }, () => {

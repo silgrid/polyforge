@@ -51,6 +51,41 @@ export function keepWake(previous: History, heard: readonly HeardRow[], tail: Hi
   };
 }
 
+type Heard = string | (Message & { entryId: string });
+
+/** The rows that came live since the history was last read, a call by its key, for keepWake to join to it. */
+export class HeardRows {
+  private rows: Heard[] = [];
+  private losses = 0;
+  /** The losses up to the last read that succeeded: a later one leaves a gap before the rows. */
+  private covered = 0;
+
+  add(row: Heard) {
+    if (!this.rows.includes(row)) this.rows.push(row);
+  }
+
+  /** Rows may have gone by unheard. */
+  lose() {
+    this.rows = [];
+    this.losses++;
+  }
+
+  /** The rows that follow the last read with none missing between. */
+  get following(): readonly Heard[] {
+    return this.losses === this.covered ? this.rows : [];
+  }
+
+  /** A read starts; the returned function takes the history it made, once it succeeded. */
+  read(): (loaded: History) => void {
+    const before = new Set(this.rows), { losses } = this;
+    return loaded => {
+      this.covered = losses;
+      const held = new Set([...loaded.entryIds, ...loaded.tools.map(tool => tool.key)]);
+      this.rows = this.rows.filter(row => !before.has(row) && !held.has(typeof row === 'string' ? row : row.entryId));
+    };
+  }
+}
+
 /** Where the round opens whose answer the last wakes came after; undefined when no wake followed the last user message. */
 function wakeStart({ entryIds, messages, tools, notices = [] }: History): number | undefined {
   const rows = new Map<string, 'user' | 'reply' | 'call' | 'wake'>();
