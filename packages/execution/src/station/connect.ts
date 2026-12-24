@@ -16,7 +16,7 @@ import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow'
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
-  returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
+  returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
@@ -465,15 +465,23 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     forge: pullRequests({ run: async (repo, cmd, args, signal) => (await exec(cmd, args, { cwd: repo.dir, signal })).stdout.trim(),
       record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),
   });
-  async function reclaim(wi: string, principal: ToolPrincipal, signal: AbortSignal) {
-    if ((await client.getWorkItem(wi)).status !== 'ready') throw new PfError('DAEMON-409', 'The parked work item is not ready');
+  /** The owner's words to a run whose claim is released. They are kept first, so no failed start loses them; the ticket then starts by itself, and its butler reads them in its first prompt. */
+  async function answerParked(run: Run, text: string, by: string | undefined) {
+    const { wi, lane: { project } } = run;
+    const { status, slug } = await client.getWorkItem(wi);
+    if (status !== 'ready') throw new PfError('DAEMON-409', 'The parked work item is not ready');
+    const ack = await mailbox.answer({ hub, project }, run, text, by, true);
+    // Written down before the old run goes: a crash after that leaves a ticket the queue starts.
+    starts.submit(wi, { project, slug: slug ?? wi, at: ack.at });
     // Keep the sealed scene apart: start must check out the hub ledger and task refs, not reuse claim.json.
     await guard.discard(wi, () => {
       const dir = join(root, wi);
       renameSync(dir, `${dir}.quarantined.${Date.now()}`);
     });
     finishFailures.delete(wi);
-    await tools.call(principal, '/run/start', { wi }, signal);
+    station.sources.submitted(hub, project, wi);
+    starts.launch({ wi, project, slug });
+    return ack;
   }
   /** What must be opened before the owner's words can wake a run: its released claim (`parked`), or the owner's own pause (`paused`). */
   function parkOf(run: Run): 'parked' | 'paused' | undefined {
@@ -481,12 +489,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return ownerPaused(guard, run) ? 'paused' : undefined;
   }
   /** The owner's formal words to a run, with a question or without: they get a message id, and a run that waits for its owner goes on. */
-  async function answer(run: Run, text: string, by: string | undefined, principal: ToolPrincipal, signal: AbortSignal) {
+  async function answer(run: Run, text: string, by: string | undefined) {
     const park = parkOf(run);
-    if (park === 'parked') await reclaim(run.wi, principal, signal);
-    else if (park && !await mayAttach(run.wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    if (park === 'parked') return answerParked(run, text, by);
+    if (park && !await mayAttach(run.wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
     const ack = await mailbox.answer({ hub, project: run.lane.project }, run, text, by);
-    if (run.status === 'needs_owner' && park !== 'parked') await tools.resume(run.wi);
+    if (run.status === 'needs_owner') await tools.resume(run.wi);
     return ack;
   }
   /** The page's answer to a run that waits without a question; undefined: no such run here. */
@@ -500,14 +508,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const park = parkOf(run);
     // A retry finds the door its first try opened.
     if (park === 'paused' || (park && (await client.getWorkItem(wi)).status === 'parked')) await openParkDoor({ hub: client }, wi, park, false);
-    return answer(run, text, undefined, { kind: 'user' }, controller.signal);
+    return answer(run, text, undefined);
   }
   const starts = ticketStarts({ root, claims, log, waitingForSlot, ticket: async wi => JSON.parse(String(await client.getWorkItemRaw(wi))),
     open: (wi, signal) => tools.call({ kind: 'user' }, '/run/start', { wi }, AbortSignal.any([controller.signal, signal])),
     admission: project => admission(project), stopping: () => controller.signal.aborted,
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
     changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); } });
-  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts,
+  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts, taking: wi => manual.taking(wi),
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   guard.onChange(event => {
     if (!('removed' in event) && !returnedToDraft(event)) starts.drop(event.wi);

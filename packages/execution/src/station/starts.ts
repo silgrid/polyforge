@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { api } from '@polyforge/contract/host';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
-import { asPfError, errorText, write } from '@polyforge/kernel';
+import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
 import { refusalWords } from '@polyforge/workitem';
 
 export type Submission = { project: string; slug: string; at: string };
@@ -14,6 +14,8 @@ export type PendingStart = StartTicket & { at?: string; waiting: boolean; reason
 export function refusalReason(error: unknown): string | undefined {
   try { return JSON.parse(asPfError(error)?.extra?.text ?? '{}')?.reason; } catch { return undefined; }
 }
+/** AIHub's hold on a ready ticket, as the refusal of its claim states it. */
+export const claimHeld = (heldBy: string) => new PfError('CORE-409', heldBy, new GoRawJSON(JSON.stringify({ reason: 'CLAIM_HELD' })));
 /** A refusal as a card shows it. */
 const shown = (error: unknown) => refusalWords(error) ?? errorText(error);
 function unreachable(error: unknown): boolean {

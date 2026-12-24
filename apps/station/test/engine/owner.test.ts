@@ -205,6 +205,8 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   const continued = await call('/jobs/wi_local/answer', { ...input, wake: door2.park });
   assert.equal(continued.status, 'recorded');
   assert.equal((await replies()).at(-1)?.id, continued.id);
+  const started = () => t.waitFor(() => assert.deepEqual(live(), [item.id]), { timeout: 10_000 });
+  await started();
   assert.equal(git('-C', repo, 'rev-parse', 'HEAD'), head);
   assert.equal(await readFile(join(repo, 'tracked'), 'utf8'), 'uncommitted');
   assert.equal(await readFile(join(repo, 'untracked'), 'utf8'), 'new');
@@ -216,7 +218,6 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(await readFile(join(dir, '..', old, 'local-only'), 'utf8'), 'keep');
   assert.ok(!(await readdir(dir)).includes('local-only'));
   assert.equal((await call('/run/show', { wi: item.id })).seq, before.run.seq + 1);
-  assert.deepEqual(live(), [item.id]);
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
 
   // The page answers a run that waits without a question by its work item id.
@@ -235,6 +236,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     const { status, body } = await page(item.id, '放行');
     assert.equal(status, 200, JSON.stringify(body));
     assert.equal((await station.services.mailbox.ownerMessage(scope, body.id))?.text, '放行', 'it has a message id a release can quote');
+    await started();
     assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
   }
   // Answered through its question, a run the owner paused, or whose claim is released, goes on just the same.
@@ -243,6 +245,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
     const ask = await box.send(address, 'owner', { ref: { wi: item.id }, text: '接着做吗？' });
     const { status, body } = await page(ask.id, '接着做');
     assert.deepEqual([status, body.id], [200, `reply:${ask.id}`]);
+    await started();
     assert.equal((await call('/run/show', { wi: item.id })).status, 'active');
     assert.equal((await replies('接着做')).at(-1)?.id, `reply:${ask.id}`);
     assert.deepEqual(await station.services.mailbox.questions(scope, item.id), []);
@@ -255,12 +258,14 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal((await page('wi_unknown', '放行')).status, 404);
   await decide('env: the hub is down');
   failClaim = true;
-  assert.equal((await page(item.id, '再来')).status, 500);
+  assert.equal((await page(item.id, '再来')).status, 200, 'the words are kept whether or not the start succeeds');
+  await t.waitFor(() => assert.throws(() => (station.services.hub('default') as Connection).guard.get(item.id), /not open/));
   const between = await page(item.id, '再来');
   assert.deepEqual([between.status, between.body], [409, { error: '这张票正在重新开跑，这句没有发出' }]);
   failClaim = false;
   station.services.hub('default').retryClaimed!(item.id);
-  await t.waitFor(async () => assert.deepEqual(live(), [item.id]), { timeout: 10_000 });
+  await started();
+  assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2);
 
   // Ended elsewhere: what waited for the ticket goes back and nobody is asked any more.
   const human = station.services.mailbox.local({ kind: 'user' });

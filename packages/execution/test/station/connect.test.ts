@@ -84,7 +84,7 @@ test('connect marks a no-closing-session run wrapping before its follow-ups, and
   const station = {
     bus, sessions, slots: new Slots({ job: 1, task: 1, heavy: 1 }, bus), log: () => {},
     mailbox: {
-      async expireTicket() {}, async recover() {}, async poll() {}, async questions() { return []; },
+      async expireTicket() {}, async handOver() {}, async recover() {}, async poll() {}, async questions() { return []; },
       ownerMessage: () => undefined,
       for: () => ({ async send(_from: string, to: string, { text }: { text: string }) { sent.push(`${to} ${text}`); return { id: 'm' }; } }),
     },

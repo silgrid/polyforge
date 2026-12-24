@@ -203,7 +203,7 @@ export const executionRoutes = [
     return body.resume ? { resumed: true, work_item_id: result.work_item_id, deferred: true } : result;
   }),
   route(socket.postJobsAdopt, ({ c, req, body }) => c.claims.adopt(req.params.wi, String(body.bundle))),
-  jobTicket(socket.postJobsAnswer, route, async ({ c, body, req }, wi) => {
+  jobTicket(socket.postJobsAnswer, route, async ({ c, body }, wi) => {
     if (typeof body.answer_text !== 'string' || Object.keys(body).some(k => !['answer_text', 'answered_by', 'wake', 'origin'].includes(k))) throw bad('Expected answer_text');
     if (typeof body.answered_by !== 'string' || !body.answered_by.trim()) throw bad('Expected answered_by');
     const run = c.guard.get(wi);
@@ -211,7 +211,7 @@ export const executionRoutes = [
     if (park && !body.wake) return { status: 'parked', at: '', kind: '', step: run.step, spawn_n: run.round, delivered: false, park, wake: park };
     if (park === 'parked' && body.wake !== park) throw new PfError('DAEMON-409', 'Expected a parked work item');
     if (park === 'paused' && body.wake !== park) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
-    return c.answer(run, body.answer_text, body.answered_by, req.identity, req.signal);
+    return c.answer(run, body.answer_text, body.answered_by);
   }),
   jobTicket(socket.postJobsCancel, route, async ({ c }, wi) => {
     if (c.guard.list().some(run => run.wi === wi)) await c.tools.cancel(wi);
