@@ -4,7 +4,7 @@
 // (test/fixture.mjs usersRoute) from the same users and Cells as 项目.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { aihubRows, goToSettings, projectEntry, settingsDialog as settings, settingsNav as nav, settingsTab, settingsTabs } from './settings-nav.ts';
+import { aihubRows, goToSettings, projectEntry, settingsDialog as settings, settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 
 // On a desktop (dev.31 SETLAYOUT) 用户 is the third tab of the AIHub page, on an AIHub the host's key administers.
 const aihubRow = (page: Page, profile: string) => aihubRows(page).filter({ hasText: new RegExp(`^${profile}`) });
@@ -156,10 +156,16 @@ test('switching 连接 and 用户 keeps the AIHub picked', async ({ page }) => {
   await signIn(page, [writer, admin]);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '连接');
+  // The AIHub is asked for its users only once they show.
+  const lists: string[] = [];
+  page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/users/list') lists.push(request.url()); });
   await aihubRow(page, 'team').click();
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
+  await expect(settingsPage(page).getByRole('region', { name: '连接', exact: true })).toBeVisible();
+  expect(lists).toEqual([]);
   await settingsTab(page, '用户').click();
   await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team');
+  expect(lists.length).toBeGreaterThan(0);
   await settingsTab(page, '连接').click();
   await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await expect(aihubRow(page, 'team')).toHaveAttribute('aria-current', 'page');

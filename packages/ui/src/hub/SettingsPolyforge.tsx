@@ -162,7 +162,8 @@ function HubPage({ props, target, navigate, projects, select, onRefresh, version
           move={connected && cell.id !== 'default' && cell.state !== 'invalid' && cell.state !== 'removed' ? { run: props.onSetCellServer } : undefined} />}
       <CellConfig cell={cell} readOnly={readOnly} onSave={writable ? props.onSetCellLimit : undefined} host={props} />
     </TabPanel>
-    {admin && <TabPanel id="users"><SettingsUsers props={props} profile={profile} /></TabPanel>}
+    {/* An AIHub is asked for its users only while they show. */}
+    <TabPanel id="users">{tab === 'users' && <SettingsUsers props={props} profile={profile} />}</TabPanel>
     <TabPanel id="advanced" key={`advanced:${profile}`}>
       {!builtin && versionSection?.({ server: cell.server, admin })}
       {hubSection?.({ profile, writable })}
