@@ -6,13 +6,29 @@ import type { BrowserWindow } from 'electron';
 /** The window's part this module uses. */
 type PageWindow = Pick<BrowserWindow, 'show' | 'focus' | 'loadURL'> & {
   once(event: 'closed', listener: () => void): unknown;
-  readonly webContents: Pick<BrowserWindow['webContents'], 'getURL' | 'reload'>;
+  readonly webContents: Pick<BrowserWindow['webContents'], 'getURL' | 'reload'> & {
+    once(event: 'did-stop-loading', listener: () => void): unknown;
+  };
 };
 
-/** The same page through the host origin or its preview origin (the host sends the one on to the other). */
-function addressKey(origin: string, address: string): string | undefined {
+/**
+ * An address as its page (without the fragment) and its fragment, the same through the host origin or its preview origin
+ * (the host sends the one on to the other).
+ */
+function parts(address: string): { page: string; hash: string } | undefined {
   const url = URL.parse(address);
-  return url ? `${origin} ${url.pathname}${url.search}${url.hash}` : undefined;
+  return url ? { page: `${url.pathname}${url.search}`, hash: url.hash } : undefined;
+}
+
+/**
+ * Loads `address` anew in `window`. Loading an address whose page is already there only scrolls to its fragment, so the
+ * page reloads first and goes to the fragment once it is loaded.
+ */
+function loadAnew(window: PageWindow, address: string, { page, hash }: { page: string; hash: string }): void {
+  const at = parts(window.webContents.getURL());
+  if (at?.page !== page || (!hash && at.hash)) return void window.loadURL(address);
+  window.webContents.reload();
+  if (hash) window.webContents.once('did-stop-loading', () => void window.loadURL(address));
 }
 
 /**
@@ -23,13 +39,12 @@ export function createPreviewWindows() {
   const windows = new Map<string, PageWindow>();
   return {
     open(origin: string, address: string, create: () => PageWindow): void {
-      const key = addressKey(origin, address);
-      if (!key) return;
+      const named = parts(address);
+      if (!named) return;
+      const key = `${origin} ${named.page}${named.hash}`;
       const shown = windows.get(key);
       if (shown) {
-        // Its page may have moved on; `loadURL` of the address it is at would only scroll to a fragment.
-        if (addressKey(origin, shown.webContents.getURL()) === key) shown.webContents.reload();
-        else void shown.loadURL(address);
+        loadAnew(shown, address, named);
         shown.show();
         shown.focus();
         return;

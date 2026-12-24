@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { Root } from 'mdast';
 import { contentTypes } from '@polyforge/files';
 import { pageName } from '@polyforge/ui/kit/state';
-import { atPreviewOrigin, baseName, filesHref, previewHref, previewList, previewTarget, remarkPreviewLinks, splitPreviewText } from '@polyforge/ui/kit/browser';
+import { atPreviewOrigin, baseName, filesHref, previewHref, previewList, previewTarget, readableAddress, remarkPreviewLinks, splitPreviewText, writtenAddress } from '@polyforge/ui/kit/browser';
 
 const T = { timeout: 10_000 };
 
@@ -135,6 +135,9 @@ test('a static page as a 网页 tab opens it: one base for each first folder or 
     ['/files/acme/plan.html', '/files/acme/plan.html', ''],
     ['/files/acme/plan.html#a', '/files/acme/plan.html', '#a'],
     ['/files/acme/v1.2/', '/files/acme/v1.2', '/'],
+    // Without its slash a folder's version or date is no file's extension.
+    ['/files/acme/v1.2', '/files/acme/v1.2', ''],
+    ['/files/acme/report-2026.12.24', '/files/acme/report-2026.12.24', ''],
     ['/files/acme/', '/files/acme', '/'],
     ['/files/acme/index.html', '/files/acme', '/index.html'],
     // The same folder name in another workspace is another base.
@@ -168,4 +171,26 @@ test('a 网页 tab takes the pages, texts and pictures of the host\'s type table
   }
   assert.ok(previewTarget('/files/acme/A.PNG'));
   for (const saved of ['data.bin', 'a.tar.gz', 'plan.pdf?x=1.html']) assert.equal(previewTarget(`/files/acme/report/${saved}`), undefined, saved);
+});
+
+test('an address is shown with its escaped words readable, and what is typed or copied is written back as an address', T, () => {
+  const cases: [string, string][] = [
+    ['/files/acme/%E6%80%A7%E8%83%BD%20%E5%AF%B9%E6%AF%94/%E4%B8%80%EF%BC%88a%EF%BC%89.html?q=%E4%B8%AD#%E8%8A%82', '/files/acme/性能 对比/一（a）.html?q=中#节'],
+    // Lowercase escapes name another folder than uppercase ones to the tab: the base stays as it is.
+    ['/files/acme/%e6%80%a7/', '/files/acme/性/'],
+    // What would read as another address, or not at all, stays escaped.
+    ['/files/acme/100%25/a%23b%3Fc%2541/', '/files/acme/100%25/a%23b%3Fc%2541/'],
+    ['/files/acme/a%E2%80%AEb%C2%A0c%0Ad/', '/files/acme/a%E2%80%AEb%C2%A0c%0Ad/'],
+    ['/files/acme/%zz/%E6%80/', '/files/acme/%zz/%E6%80/'],
+    ['/preview/5173/a?b#c', '/preview/5173/a?b#c'],
+  ];
+  for (const [address, shown] of cases) {
+    assert.equal(readableAddress(address), shown);
+    const base = address.split('/').slice(0, 4).join('/');
+    assert.equal(writtenAddress(shown, base), address, shown);
+  }
+  const base = '/files/acme/%E6%80%A7%E8%83%BD%20%E5%AF%B9%E6%AF%94';
+  assert.equal(writtenAddress('/files/acme/性能 对比/第二 页.html', base), `${base}/%E7%AC%AC%E4%BA%8C%20%E9%A1%B5.html`);
+  assert.equal(writtenAddress(`${base}/b.html`, base), `${base}/b.html`);
+  assert.equal(previewTarget(writtenAddress('/files/acme/性能 对比2/', base))?.base, `${base}2`);
 });

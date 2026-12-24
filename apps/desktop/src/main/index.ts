@@ -135,8 +135,14 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
   });
   contents.on('will-redirect', event => { if (event.isMainFrame && !isPreviewPage(origin, event.url)) event.preventDefault(); });
   contents.on('will-attach-webview', event => event.preventDefault());
-  // The page's own title replaces it; a page without one changes nothing.
-  contents.on('did-navigate', (_event, address) => window.setTitle(pageName(URL.parse(address)?.pathname ?? '') ?? '网页'));
+  // What a page without a title is called, until the page's own replaces it. The page already shown keeps its title:
+  // Electron reports no title that stays the same.
+  let shown = '';
+  contents.on('did-navigate-in-page', (_event, address, isMainFrame) => { if (isMainFrame) shown = address; });
+  contents.on('did-navigate', (_event, address) => {
+    if (address !== shown) window.setTitle(pageName(URL.parse(address)?.pathname ?? '') ?? '网页');
+    shown = address;
+  });
   void window.loadURL(url);
   return window;
 }

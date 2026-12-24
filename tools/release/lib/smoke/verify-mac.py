@@ -222,7 +222,7 @@ lights = (12, 16)
 chunks = [name for name in os.listdir(f'{unpacked}/out/main') if name.startswith('ssh-session-') and name.endswith('.js')]
 ssh = open(f'{unpacked}/out/main/{chunks[0]}', encoding='utf8').read()
 print(f'PASS main: one BaseWindow with WebContentsViews (no BrowserWindow), traffic lights at {lights}, clipboard for the '
-      f'host page\'s own origin, GitHub device page, release notes and https://login.tailscale.com pages in the system browser')
+      f'host page\'s own origin, web pages off the host in the system browser at most one a second, preview windows kept to the host\'s own previews and static pages')
 print('PASS dev.25 in main: no Mac image switch (stageUpdate, update-config.json, kiri-deployment, 已恢复原镜像与卷 gone)')
 # No .node anywhere in the package (dev.22: ssh2's native parts stay external).
 native = []

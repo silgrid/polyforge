@@ -426,6 +426,7 @@ try {
   const previewReads = [];
   const { origin: previewOrigin } = await serve((req, res) => {
     previewReads.push(req.url);
+    if (req.url === '/files/acme/tall/') return html(res, '<p style="height:4000px">上</p><h2 id="b">下</h2><p style="height:4000px"></p>');
     if (req.url !== '/files/acme/untitled/') return html(res, `<h1>dev ${req.url}</h1><a href="https://example.com/from-tab" target="_blank" rel="noreferrer">站外</a>`);
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     res.end('<!doctype html><p>没有标题</p>');
@@ -801,7 +802,26 @@ try {
   await openLinks([untitledAt]);
   await expect.poll(() => readsOf('/files/acme/untitled/')).toBeGreaterThan(loaded);
   assert.ok(readsOf('/files/acme/report/') > before);
-  assert.equal((await previewWindows()).length, 2);
+  // Loaded anew, a page keeps its own title.
+  const again = readsOf('/files/acme/report/');
+  await openLinks([reportAt]);
+  await expect.poll(() => readsOf('/files/acme/report/')).toBeGreaterThan(again);
+  await delay(500);
+  assert.deepEqual(await previewWindows(), [[reportAt, '远端页面'], [untitledAt, 'untitled']]);
+  // An address with a fragment is loaded anew too, wherever in the page its window is, and shows that place.
+  const tallAt = `${previewOrigin}/files/acme/tall/#b`;
+  const inTall = script => app.evaluate(({ BrowserWindow }, text) => BrowserWindow.getAllWindows()
+    .find(window => window.webContents.getURL().includes('/files/acme/tall/'))?.webContents.executeJavaScript(text), script);
+  await openLinks([tallAt]);
+  await expect.poll(() => inTall('scrollY'), { timeout: 20_000 }).toBeGreaterThan(3_000);
+  for (const elsewhere of ['scrollTo(0, 0)', 'location.hash = "top"; scrollTo(0, 0)']) {
+    await inTall(elsewhere);
+    const tall = readsOf('/files/acme/tall/');
+    await openLinks([tallAt]);
+    await expect.poll(async () => [readsOf('/files/acme/tall/') > tall, await inTall('scrollY > 3000 && location.hash')], { timeout: 20_000 }).toEqual([true, '#b']);
+    assert.deepEqual((await previewWindows()).filter(([url]) => url.includes('/tall/')), [[tallAt, '远端页面']]);
+  }
+  assert.equal((await previewWindows()).length, 3);
   await app.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.close(); });
   await expect.poll(previewWindows).toEqual([]);
   await openLinks([untitledAt]);

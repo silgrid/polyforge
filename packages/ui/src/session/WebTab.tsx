@@ -20,7 +20,7 @@ import { hostJson } from '../kit/host-login.ts';
 import { usePhone } from '../kit/mobile-shell.ts';
 import { PreviewOriginContext } from '../kit/web-tab-context.ts';
 import type { PaneAction, WebTab } from './pane-layout.ts';
-import { atPreviewOrigin, baseName, basePort, previewList, previewTarget } from '../kit/preview-link.ts';
+import { atPreviewOrigin, baseName, basePort, previewList, previewTarget, readableAddress, writtenAddress } from '../kit/preview-link.ts';
 import { Button, EmptyState } from '../kit/ui/index.ts';
 import './web-tab.css';
 
@@ -82,7 +82,10 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
   // fresh loads of the same address (重试, the address opened again).
   const [source, setSource] = useState(() => ({ path: tab.path, load: 0 }));
   const [ready, setReady] = useState(false);
+  // What the owner typed; else the address bar shows the page's address for reading, and is copied and taken as it is.
   const [draft, setDraft] = useState<string>();
+  const shownAddress = readableAddress(address);
+  const written = (text: string) => text === shownAddress ? address : writtenAddress(text.trim(), base);
   const [invalid, setInvalid] = useState(false);
   // The path this tab last saw its own page at: another (a reply's link to this base) moves the page there.
   const reported = useRef(tab.path);
@@ -177,7 +180,7 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
   const openWindow = () => window.open(atPreviewOrigin(address, origin), '_blank', 'noopener');
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    const target = previewTarget((draft ?? address).trim());
+    const target = previewTarget(written(draft ?? shownAddress));
     if (target?.base !== base) {
       setInvalid(true);
       return;
@@ -203,9 +206,16 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
         onClick={() => tell('forward')}>→</button>
       <button type="button" className="shell-button shell-icon-button" aria-label="刷新" title="刷新"
         onClick={live ? () => tell('reload') : retry}>↻</button>
-      <input className="web-tab-address" aria-label="网页地址" spellCheck={false} value={draft ?? address}
-        aria-invalid={invalid || undefined} title={invalid ? port ? `只能打开 ${base}/ 下的地址` : `只能打开 ${base} 里的网页、文本和图片` : undefined}
-        onChange={event => { setDraft(event.target.value); setInvalid(false); }} onBlur={() => { if (!invalid) setDraft(undefined); }} />
+      <input className="web-tab-address" aria-label="网页地址" spellCheck={false} value={draft ?? shownAddress}
+        aria-invalid={invalid || undefined} title={invalid ? port ? `只能打开 ${base}/ 下的地址` : `只能打开 ${readableAddress(base)} 里的网页、文本和图片` : undefined}
+        onChange={event => { setDraft(event.target.value); setInvalid(false); }} onBlur={() => { if (!invalid) setDraft(undefined); }}
+        onCopy={event => {
+          const { value, selectionStart, selectionEnd } = event.currentTarget;
+          const selected = value.slice(selectionStart ?? 0, selectionEnd ?? value.length);
+          if (!selected) return;
+          event.clipboardData.setData('text/plain', written(selected));
+          event.preventDefault();
+        }} />
       <button type="button" className="shell-button shell-icon-button" aria-label="在新窗口打开" title="在新窗口打开" onClick={openWindow}>↗</button>
     </form>
     {state.kind === 'closed' ? <EmptyState className="web-tab-empty" title={state.title}

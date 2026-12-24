@@ -127,10 +127,33 @@ export function previewTarget(text: string): PreviewTarget | undefined {
   const files = href.startsWith('/files/');
   const base = files ? filesBase(url.pathname) : /^\/preview\/[^/]+/.exec(href)![0];
   if (!base || !(url.pathname.startsWith(`${base}/`) || (files && url.pathname === base))) return;
-  const extension = files ? /\.([^./]*)$/.exec(url.pathname)?.[1] : undefined;
+  // Without a letter it is no extension but the end of a folder's name written without its slash (`v1.2`, a date).
+  const extension = files ? /\.([^./]*[a-z][^./]*)$/i.exec(url.pathname)?.[1] : undefined;
   if (extension !== undefined && !tabFiles.has(extension.toLowerCase())) return;
   const path = `${url.pathname.slice(base.length)}${url.search}${url.hash}`;
   return path.startsWith('//') || path.length > maxAddress ? undefined : { base, path };
+}
+
+/**
+ * `address` for reading: its escaped words, spaces and punctuation as they are. What would mean something else in an
+ * address, is not seen or is no text stays escaped.
+ */
+export function readableAddress(address: string): string {
+  return address.replace(/(?:%[0-9a-f]{2})+/gi, escaped => {
+    try {
+      return decodeURIComponent(escaped).replace(/[!-/:-@[-`{-~]|[^\p{L}\p{M}\p{N}\p{P}\p{S} ]/gu, char =>
+        `%${Array.from(new TextEncoder().encode(char), byte => byte.toString(16).toUpperCase().padStart(2, '0')).join('%')}`);
+    } catch {
+      return escaped;
+    }
+  });
+}
+
+/** The address `text` stands for in a tab of `base` that shows it by readableAddress: the base as it is, the rest escaped. */
+export function writtenAddress(text: string, base: string): string {
+  const shown = readableAddress(base);
+  return (text.startsWith(shown) ? `${base}${text.slice(shown.length)}` : text)
+    .replace(/[^\x21-\x7e]+/g, words => encodeURIComponent(words.toWellFormed()));
 }
 
 /** The port of a dev server's base; undefined for a static page's. */

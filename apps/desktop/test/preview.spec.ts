@@ -55,6 +55,8 @@ test.beforeEach(() => {
   put('report/index.html', '<!doctype html><title>测试报告</title><h1>测试报告 第 1 版</h1><a href="b.html">第二页</a>');
   put('report/b.html', '<!doctype html><title>第二页</title><h1>报告第二页</h1>');
   put('性能 对比/index.html', '<!doctype html><h1>性能对比</h1>');
+  put('性能 对比/第二 页.html', '<!doctype html><h1>性能第二页</h1>');
+  put('v1.2/index.html', '<!doctype html><title>一点二版</title><h1>一点二版</h1>');
   put('plan.txt', '一份文本');
   put('plan.pdf', '%PDF-1.4');
 });
@@ -422,7 +424,7 @@ test('a reply\'s preview paths are links through the host; a click opens a 网�
 const filesReply = [
   '两份报告：[测试报告](/files/work/report/) 和 [性能对比](</files/work/性能 对比/>)，测试报告的 [第二页](/files/work/report/b.html)。',
   '',
-  '另有 `/files/work/plan.txt`、[计划](/files/work/plan.pdf)、[丢了的](/files/work/gone/) 和 [全部报告](/files/work/)。',
+  '另有 `/files/work/plan.txt`、[计划](/files/work/plan.pdf)、[丢了的](/files/work/gone/) 和 [全部报告](/files/work/)，[旧版](/files/work/v1.2)。',
 ].join('\n');
 const slow = { timeout: 20_000 };
 const reportBase = '/files/work/report';
@@ -512,6 +514,39 @@ test('a static page tab\'s address takes the same report only, and 在新窗口�
   await expect(popup).toHaveURL(`${preview}/files/work/report/b.html`, slow);
 });
 
+test('a static page tab\'s address reads in words, and is copied, taken and loaded as the address it is', async ({ page, request }) => {
+  await openFilesReply(page, request);
+  await link(page, '性能对比').click();
+  const tab = tabOf(page, compareBase);
+  const frame = shownPage(page, compareBase);
+  const address = tab.getByLabel('网页地址');
+  await expect(frame.getByRole('heading')).toHaveText('性能对比', slow);
+  await expect(address).toHaveValue('/files/work/性能 对比/', slow);
+  const copied = () => address.evaluate(element => {
+    const input = element as HTMLInputElement;
+    input.select();
+    const event = new ClipboardEvent('copy', { clipboardData: new DataTransfer(), bubbles: true, cancelable: true });
+    input.dispatchEvent(event);
+    return [event.defaultPrevented, event.clipboardData!.getData('text/plain')];
+  });
+  expect(await copied()).toEqual([true, `${compareBase}/`]);
+  // As it is shown, then with a page typed after it.
+  await address.press('Enter');
+  await expect(address).not.toHaveAttribute('aria-invalid');
+  await address.fill('/files/work/性能 对比/第二 页.html');
+  await address.press('Enter');
+  await expect(frame.getByRole('heading')).toHaveText('性能第二页', slow);
+  await expect(address).toHaveValue('/files/work/性能 对比/第二 页.html');
+  expect(await copied()).toEqual([true, `${compareBase}/${encodeURIComponent('第二 页.html')}`]);
+  const loaded = reads(`${compareBase}/${encodeURIComponent('第二 页.html')}`);
+  await tab.getByRole('button', { name: '刷新' }).click();
+  await expect.poll(() => reads(`${compareBase}/${encodeURIComponent('第二 页.html')}`), slow).toBe(loaded + 1);
+  await address.fill('/files/work/性能 对比2/');
+  await address.press('Enter');
+  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  await expect(address).toHaveAttribute('title', '只能打开 /files/work/性能 对比 里的网页、文本和图片');
+});
+
 test('a static page tab comes back after a reload, where it was and at its address', async ({ page, request }) => {
   await openFilesReply(page, request);
   await link(page, '第二页').click();
@@ -563,6 +598,10 @@ test('⌘/Ctrl-click and a middle click open a static page in a page of its own,
   await link(page, '全部报告').click();
   await expect(shownPage(page, '/files/work').getByRole('heading')).toHaveText('全部报告', slow);
   await expect(webTabs(page)).toHaveText(['plan.txt', '全部报告'], slow);
+  // A folder whose name ends as a file's would, without its slash.
+  await backToSession(page);
+  await link(page, '旧版').click();
+  await expect(shownPage(page, '/files/work/v1.2').getByRole('heading')).toHaveText('一点二版', slow);
 });
 
 test.describe('on a 390 px phone', () => {

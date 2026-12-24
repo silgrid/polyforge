@@ -13,13 +13,15 @@ const preview = 'http://127.0.0.1:30144';
 function fakeWindow() {
   const calls: string[] = [];
   let closed = () => {};
+  let stopped = () => {};
   return {
-    calls, at: '', close: () => closed(),
+    calls, at: '', close: () => closed(), stop: () => stopped(),
     once: (_event: 'closed', listener: () => void) => { closed = listener; },
     show: () => { calls.push('show'); },
     focus: () => { calls.push('focus'); },
     async loadURL(address: string) { calls.push(`load ${address}`); },
-    webContents: { getURL(): string { return window.at; }, reload: () => { calls.push('reload'); } },
+    webContents: { getURL(): string { return window.at; }, reload: () => { calls.push('reload'); },
+      once: (_event: 'did-stop-loading', listener: () => void) => { stopped = listener; } },
   };
 }
 let window: ReturnType<typeof fakeWindow>;
@@ -31,25 +33,50 @@ test('an address opened again brings its window forward, loaded anew; another ad
     created += 1;
     return window = fakeWindow();
   });
-  open(origin, `${preview}/files/acme/report/#a`);
+  const report = `${preview}/files/acme/report/`;
+  open(origin, report);
   const first = window;
-  first.at = `${preview}/files/acme/report/#a`;
+  first.at = report;
   assert.deepEqual([created, first.calls], [1, []]);
-  open(origin, `${preview}/files/acme/report/#a`);
-  assert.deepEqual([created, first.calls], [1, ['reload', 'show', 'focus']]);
+  const again = (address: string) => {
+    first.calls.length = 0;
+    open(origin, address);
+    assert.equal(created, 1, address);
+    return first.calls;
+  };
+  assert.deepEqual(again(report), ['reload', 'show', 'focus']);
   // Through the host's own origin, which sends it on: the same page.
-  open(origin, `${origin}/files/acme/report/#a`);
-  assert.deepEqual([created, first.calls.length], [1, 6]);
+  assert.deepEqual(again(`${origin}/files/acme/report/`), ['reload', 'show', 'focus']);
   // The user went elsewhere in it: the address asked for comes back.
-  first.at = `${preview}/files/acme/report/b.html`;
-  open(origin, `${preview}/files/acme/report/#a`);
-  assert.deepEqual(first.calls.slice(6), [`load ${preview}/files/acme/report/#a`, 'show', 'focus']);
-  for (const [host, address] of [[origin, `${preview}/files/acme/report/`], [origin, `${preview}/files/acme/report/?x=1#a`],
+  for (const elsewhere of [`${report}b.html`, `${report}#c`]) {
+    first.at = elsewhere;
+    assert.deepEqual(again(report), [`load ${report}`, 'show', 'focus'], elsewhere);
+  }
+  for (const [host, address] of [[origin, `${preview}/files/acme/report/#a`], [origin, `${preview}/files/acme/report/?x=1#a`],
     [origin, `${preview}/preview/5173/`], ['https://office.example.com', 'https://office.example.com:8443/files/acme/report/#a']]) {
     const before = created;
     open(host, address);
     assert.equal(created, before + 1, `${host} ${address}`);
   }
+});
+
+test('an address with a fragment is loaded anew and then shown at that place, wherever in the page its window is', T, () => {
+  const windows = createPreviewWindows();
+  const address = `${preview}/files/acme/report/#a`;
+  const open = () => windows.open(origin, address, () => window = fakeWindow());
+  open();
+  for (const at of [address, `${preview}/files/acme/report/#b`, `${preview}/files/acme/report/`]) {
+    window.at = at;
+    window.calls.length = 0;
+    open();
+    assert.deepEqual(window.calls, ['reload', 'show', 'focus'], at);
+    window.stop();
+    assert.deepEqual(window.calls.slice(3), [`load ${address}`], at);
+  }
+  window.at = `${preview}/files/acme/report/b.html`;
+  window.calls.length = 0;
+  open();
+  assert.deepEqual(window.calls, [`load ${address}`, 'show', 'focus']);
 });
 
 test('a closed window is forgotten: its address opens a new one', T, () => {
