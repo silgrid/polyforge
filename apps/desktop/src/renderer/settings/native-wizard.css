@@ -26,15 +26,15 @@
 .native-wizard-checks > li:first-child { border-top: 0; }
 .native-wizard-checks > li[data-status='warn'] { background: var(--amber-bg); }
 .native-wizard-checks > li[data-status='fail'] { background: var(--red-bg); }
-.native-wizard-checks .native-wizard-mark { width: calc(16px * var(--pf-ui-scale, 1)); height: calc(16px * var(--pf-ui-scale, 1));
+.native-wizard-mark { flex: none; width: calc(16px * var(--pf-ui-scale, 1)); height: calc(16px * var(--pf-ui-scale, 1));
   border-radius: 50%; display: grid; place-items: center; color: var(--surface); font-size: calc(11px * var(--pf-ui-scale, 1));
   font-weight: var(--pf-ui-medium, 600); }
-.native-wizard-checks > li[data-status='pass'] .native-wizard-mark { background: var(--green); }
-.native-wizard-checks > li[data-status='warn'] .native-wizard-mark { background: var(--amber); }
-.native-wizard-checks > li[data-status='fail'] .native-wizard-mark { background: var(--red); }
-.native-wizard-checks > li[data-status='checking'] .native-wizard-mark { background: none; border: 2px solid var(--line);
+[data-status='pass'] > .native-wizard-mark { background: var(--green); }
+[data-status='warn'] > .native-wizard-mark { background: var(--amber); }
+[data-status='fail'] > .native-wizard-mark { background: var(--red); }
+[data-status='checking'] > .native-wizard-mark { background: none; border: 2px solid var(--line);
   border-top-color: var(--blue); animation: native-wizard-spin 0.8s linear infinite; }
-.native-wizard-checks > li[data-status='unfinished'] .native-wizard-mark { background: var(--hover); color: var(--muted); }
+[data-status='unfinished'] > .native-wizard-mark { background: var(--hover); color: var(--muted); }
 .native-wizard-checks .workstation-dialog-fix { margin-top: 6px; }
 @keyframes native-wizard-spin { to { transform: rotate(360deg); } }
 
@@ -88,3 +88,30 @@
   margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); }
 .native-wizard-hint { margin-right: auto; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .native-wizard-center-foot { width: 100%; max-width: calc(440px * var(--pf-ui-scale, 1)); }
+
+/* 「检查主机」（HostCheckWindow）：结论条、四行状态和默认收起的日志。 */
+.host-check-verdict { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 8px; background: var(--sub); }
+.host-check-verdict[data-status='pass'] { background: var(--green-bg); }
+.host-check-verdict[data-status='warn'] { background: var(--amber-bg); }
+.host-check-verdict[data-status='fail'] { background: var(--red-bg); }
+.host-check-verdict > .native-wizard-mark { width: calc(22px * var(--pf-ui-scale, 1)); height: calc(22px * var(--pf-ui-scale, 1)); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.host-check-verdict[data-status='unfinished'] > .native-wizard-mark { background: var(--muted); color: var(--surface); }
+.host-check-verdict > div { flex: 1; min-width: 0; }
+.host-check-verdict b { font-size: calc(15px * var(--pf-ui-scale, 1)); font-weight: 600; }
+.host-check-verdict p { margin: 0; color: var(--dim); }
+.host-check-rows { margin: 0; padding: 0; list-style: none; }
+.host-check-rows > li { display: grid; grid-template-columns: auto calc(96px * var(--pf-ui-scale, 1)) minmax(0, 1fr) auto; align-items: center; gap: 2px 10px;
+  padding: 9px 2px; border-bottom: 1px solid var(--line); }
+.host-check-rows > li:last-child { border-bottom: 0; }
+.host-check-rows b { font-weight: var(--pf-ui-medium, 600); }
+.host-check-rows b + span { display: flex; flex-wrap: wrap; gap: 0 16px; color: var(--muted); }
+.host-check-rows small { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-variant-numeric: tabular-nums; }
+.host-check-rows [data-down] { color: var(--red); }
+.host-check-logs { margin: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.host-check-logs > summary { padding: 8px 12px; color: var(--dim); font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: inherit; cursor: pointer; }
+.host-check-logs > .desktop-tabs { margin: 0; padding: 0 12px; }
+.host-check-logs > .native-wizard-logtext { border: 0; border-radius: 0; }
+@media (max-width: 560px) {
+  .host-check-rows > li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .host-check-rows b + span { grid-area: 2 / 2 / auto / -1; }
+}

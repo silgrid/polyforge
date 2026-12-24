@@ -1,22 +1,22 @@
-// The host check window: connects over SSH (saved app-key target or the shared SSH login panel), reads hostop status,
-// shows the supervisor, services, ports, hold/host-op state and log tails, and offers 启动 when the supervisor is not running.
+// The host check window: connects over SSH (saved app-key target or the shared SSH login panel), reads hostop status and
+// says it in one verdict with its action (启动, 管理主机), four rows (supervisor, services, ports) and the log tails.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ReactNode } from 'react';
 import type { HostStatus } from '@polyforge/host';
-import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostBusyMessage, hostReady } from '../../shared/host-ready.ts';
+import { HOST_READY_POLL_MS, HOST_READY_TIMEOUT_MS, hostReady, hostVerdict } from '../../shared/host-ready.ts';
+import type { HostVerdict } from '../../shared/host-ready.ts';
 import type { NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { settleRemote } from '../client-workstations.ts';
-import { copyText } from '@polyforge/ui/kit/browser';
-import { Button, Dialog } from '@polyforge/ui/kit/components';
+import { copyText, formatDuration, relativeTime, useNow } from '@polyforge/ui/kit/browser';
+import { Button, Dialog, PageTabs } from '@polyforge/ui/kit/components';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 import { SshLoginPanel } from './SshLoginPanel.tsx';
 import type { SshConnected } from './SshLoginPanel.tsx';
-import './settings-remote.css';
 import './native-wizard.css';
 const copy = WORKSTATION_COPY.hostCheck;
-const checkCopy = WORKSTATION_COPY.check;
-const wizardCopy = WORKSTATION_COPY.wizard;
 const kindCopy = WORKSTATION_COPY.busy.kind;
 const stepCopy = WORKSTATION_COPY.install.step;
+const { doneMark, failMark } = WORKSTATION_COPY.install;
 const failedOf = (error: unknown) => error instanceof Error ? error.message : copy.failed;
 type StatusSource = { kind: 'saved'; id: string } | { kind: 'session'; id: string; hostId?: string };
 type StartProblem = keyof typeof copy.startReasons | 'timeout';
@@ -31,9 +31,10 @@ function supervisorText(supervisor: HostStatus['supervisor']): string {
     ...(supervisor.startedAt !== undefined ? [copy.startedAt(supervisor.startedAt)] : []),
     ...(supervisor.version !== undefined ? [copy.version(supervisor.version)] : [])].join(' · ');
 }
+const opWords = (op: NonNullable<HostStatus['hostOp']>) => ({ kind: kindCopy[op.kind as keyof typeof kindCopy] ?? op.kind,
+  step: stepCopy[op.step as keyof typeof stepCopy] ?? op.step });
 function hostOpText(op: NonNullable<HostStatus['hostOp']>): string {
-  const kind = kindCopy[op.kind as keyof typeof kindCopy] ?? op.kind;
-  const step = stepCopy[op.step as keyof typeof stepCopy] ?? op.step;
+  const { kind, step } = opWords(op);
   return `${kind} · ${step} · ${op.client}${op.ownerAlive ? '' : ` · ${copy.interrupted}`}`;
 }
 function statusSummary(status: HostStatus): string[] {
@@ -60,6 +61,41 @@ function diagnosticText(name: string, status: HostStatus): string {
     `[${copy.logAihub}]`, status.logs.aihub || copy.logEmpty,
   ].join('\n');
 }
+/** What the window says at its top: a read's verdict, or that it is checking, waiting for a start, or needs a login. */
+type View = HostVerdict | 'root-install' | 'checking' | 'starting' | 'login';
+/** A mark's look (native-wizard.css): 'checking' spins. */
+type Mark = 'pass' | 'warn' | 'fail' | 'checking' | 'unfinished';
+const viewMark: Record<View, Mark> = { ok: 'pass', unreachable: 'warn', busy: 'warn', interrupted: 'warn', held: 'warn', stopped: 'fail',
+  failed: 'fail', checking: 'checking', starting: 'checking', login: 'unfinished', 'not-installed': 'unfinished', 'root-install': 'unfinished' };
+const markText: Record<Mark, string> = { pass: doneMark, warn: '!', fail: failMark, checking: '', unfinished: '–' };
+const uptime = (startedAt: string | undefined, now: number) =>
+  startedAt === undefined ? undefined : formatDuration(now - Date.parse(startedAt), true);
+/** The verdict's title and the line under it; `at` is the account and address, empty when unknown. */
+function viewText(view: View, status: HostStatus | undefined, now: number, at: string, error: string): [string, string] {
+  const words = copy.verdict;
+  if (view === 'checking') return [copy.checking, at ? words.connecting(at) : copy.connecting];
+  if (view === 'starting') return [words.starting, words.startingBody];
+  if (view === 'root-install') return [words.rootInstall, words.rootInstallBody];
+  if (view === 'login') return [words.login, error || words.loginBody];
+  if (status === undefined || view === 'not-installed') return [words.notInstalled, words.notInstalledBody(at)];
+  if ((view === 'busy' || view === 'interrupted') && status.hostOp !== null) {
+    const { kind, step } = opWords(status.hostOp);
+    return view === 'busy' ? [words.busy(kind), words.busyBody(step, status.hostOp.client)] : [words.interrupted(kind), words.interruptedBody(step)];
+  }
+  if (view === 'held') return [words.held, words.heldBody];
+  if (view === 'stopped') return [words.stopped, words.stoppedBody];
+  if (view === 'failed') return [words.failed, status.stationIssue ?? words.failedBody];
+  if (view === 'unreachable') return [words.unreachable, words.unreachableBody(status.ports.page.port)];
+  return [words.ok, words.okBody(status.supervisor.version ?? status.current ?? '', uptime(status.supervisor.startedAt, now))];
+}
+/** One row: its mark, name, what it is doing and for how long; `pending` (checking, starting) spins instead of failing. */
+function CheckRow({ name, up, pending, since, children }: { name: string; up: boolean; pending?: string; since?: string; children: ReactNode }) {
+  const mark = pending !== undefined ? 'checking' : up ? 'pass' : 'fail';
+  return <li data-status={mark}>
+    <span className="native-wizard-mark" aria-hidden="true">{markText[mark]}</span>
+    <b>{name}</b><span>{pending ?? children}</span>{pending === undefined && <small>{since}</small>}
+  </li>;
+}
 export type HostCheckWindowProps = {
   bridge: Pick<NativeRemoteBridge, 'action' | 'check'>;
   ssh?: NativeSetupSsh;
@@ -79,7 +115,10 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
   const [session, setSession] = useState<string>();
   const [status, setStatus] = useState<HostStatus>();
   const [error, setError] = useState('');
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<'check' | 'start' | undefined>(savedHostId === undefined ? undefined : 'check');
+  const [checkedAt, setCheckedAt] = useState(0);
+  const [logs, setLogs] = useState<{ open?: boolean; tab?: keyof HostStatus['logs'] }>({});
+  const now = useNow();
   const [needLogin, setNeedLogin] = useState(false);
   const [starting, setStarting] = useState(false);
   const [startProblem, setStartProblem] = useState<StartProblem>();
@@ -104,23 +143,23 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
         return undefined;
       }
       if (result.reason === 'not-installed' || result.reason === 'root-install') {
-        setUnavailable(result.reason); setStatus(undefined); setError(''); setNeedLogin(false);
+        setCheckedAt(Date.now()); setUnavailable(result.reason); setStatus(undefined); setError(''); setNeedLogin(false);
         return result.reason;
       }
       throw new Error(result.message);
     }
     if (result.status === undefined) throw new Error(copy.failed);
-    setStatus(result.status); setUnavailable(undefined); setError(''); setNeedLogin(false);
+    setCheckedAt(Date.now()); setStatus(result.status); setUnavailable(undefined); setError(''); setNeedLogin(false);
     return result.status;
   }, [bridge]);
   useEffect(() => {
     active.current = true;
-    if (savedHostId === undefined) { setNeedLogin(true); setLoading(false); return; }
-    setLoading(true);
+    if (savedHostId === undefined) { setNeedLogin(true); setLoading(undefined); return; }
+    setLoading('check');
     void (async () => {
       try { await callStatus({ kind: 'saved', id: savedHostId }); }
       catch (failed) { if (active.current) { setError(failedOf(failed)); setNeedLogin(true); } }
-      finally { if (active.current) setLoading(false); }
+      finally { if (active.current) setLoading(undefined); }
     })();
     return () => { active.current = false; statusSeq.current++; startingRef.current = false; };
   }, [callStatus, savedHostId]);
@@ -131,7 +170,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     if (savedHostId !== undefined) void bridge.check(savedHostId, { action: 'close' }).catch(() => {});
   }, [ssh, bridge, savedHostId]);
   async function refreshStatus(announceLoading = false) {
-    if (announceLoading) { setLoading(true); setCopied(''); }
+    if (announceLoading) { setLoading('check'); setCopied(''); }
     try {
       if (session !== undefined) await callStatus({ kind: 'session', id: session, ...(savedHostId !== undefined && { hostId: savedHostId }) });
       else if (savedHostId !== undefined) await callStatus({ kind: 'saved', id: savedHostId });
@@ -139,7 +178,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     } catch (failed) {
       if (active.current) setError(failedOf(failed));
     } finally {
-      if (active.current && announceLoading) setLoading(false);
+      if (active.current && announceLoading) setLoading(undefined);
     }
   }
   async function connected(result: SshConnected) {
@@ -152,7 +191,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
     if (status === undefined || !status.installed || status.hold || status.hostOp !== null || starting || startingRef.current) return;
     startingRef.current = true;
     let polling = false;
-    setLoading(true);
+    setLoading('start');
     setStartProblem(undefined);
     setError('');
     setCopied('');
@@ -182,7 +221,7 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
       if (active.current) setError(failedOf(failed));
     } finally {
       if (!polling) startingRef.current = false;
-      if (active.current) setLoading(false);
+      if (active.current) setLoading(undefined);
     }
   }
   useEffect(() => {
@@ -223,66 +262,52 @@ export function HostCheckWindow({ bridge, ssh, initial, savedHostId, name, entry
       if (active.current) setCopied(copy.copyFailed);
     }
   }
-  const op = status?.hostOp ?? null;
-  const interrupted = op !== null && !op.ownerAlive;
-  const blocked = status !== undefined && (status.hold || status.hostOp !== null);
-  const firewall = status !== undefined && entryDown && status.supervisor.running && status.services.station.running &&
-    status.services.aihub.running && status.ports.page.listening;
-  const showStart = status !== undefined && status.installed && !status.supervisor.running && !blocked && !starting;
-  return <Dialog title={copy.title(name)} onClose={onClose} size="large">
-    {status === undefined && loading && <p className="desktop-field-hint" role="status">{copy.checking}</p>}
-    {status === undefined && !loading && (unavailable !== undefined ? <>
-      <p role="alert">{unavailable === 'root-install' ? wizardCopy.rootInstallBlocked : checkCopy.notInstalled}</p>
-      <footer className="native-wizard-foot">
-        <Button busy={loading} onClick={() => void refreshStatus(true)}>{copy.refresh}</Button>
-      </footer>
-    </> : <>
-      {error && <p role="alert">{error}</p>}
-      <SshLoginPanel ssh={ssh} initial={initial} chooseAccount={ssh !== undefined} allowPassword={ssh !== undefined}
-        submitLabel={copy.connect} trustLabel={copy.trust} cancelLabel={copy.cancel} onCancel={onClose}
-        pendingLabel={copy.connecting} onConnected={connected} />
-    </>)}
-    {status !== undefined && <>
-      {(!status.installed || status.current === null) && <p className="native-wizard-banner">{checkCopy.notInstalled}</p>}
-      {blocked && <section className="workstation-dialog-card" data-tone="warn">
-        <h3>{interrupted ? copy.interruptedTitle : copy.inProgress}</h3>
-        <p>{hostBusyMessage(status)}</p>
-        {onManage && <Button onClick={onManage}>{copy.manage}</Button>}
-      </section>}
-      {firewall && <p className="native-wizard-banner">{copy.firewall(status.ports.page.port)}</p>}
-      <dl className="native-wizard-info">
-        <div><dt>{copy.supervisor}</dt><dd>{supervisorText(status.supervisor)}</dd></div>
-        <div><dt>{copy.station}</dt><dd>{serviceText(status.services.station)}</dd></div>
-        <div><dt>{copy.aihub}</dt><dd>{serviceText(status.services.aihub)}</dd></div>
-        <div><dt>{copy.pagePort}</dt><dd>{copy.portLine(status.ports.page.port, status.ports.page.listening)}</dd></div>
-        <div><dt>{copy.previewPort}</dt><dd>{copy.portLine(status.ports.preview.port, status.ports.preview.listening)}</dd></div>
-        <div><dt>{copy.aihubPort}</dt><dd>{copy.portLine(status.ports.aihub.port, status.ports.aihub.listening)}</dd></div>
-        <div><dt>{copy.hold}</dt><dd>{status.hold ? copy.holdOn : copy.holdOff}</dd></div>
-        <div><dt>{copy.hostOp}</dt><dd>{op === null ? copy.none : hostOpText(op)}</dd></div>
-      </dl>
-      {status.stationIssue !== undefined && <section>
-        <h4>{copy.stationIssue}</h4>
-        <pre className="native-wizard-quote"><code>{status.stationIssue}</code></pre>
-      </section>}
-      <h4>{copy.logsTitle}</h4>
-      {([['supervisor', copy.logSupervisor], ['station', copy.logStation], ['aihub', copy.logAihub]] as const).map(([key, label]) =>
-        <details key={key} className="native-wizard-log" open>
-          <summary>{label}</summary>
-          <pre className="native-wizard-logtext"><code>{status.logs[key] || copy.logEmpty}</code></pre>
-        </details>)}
-      {starting && <p role="status">{copy.startingWait}</p>}
-      {startProblem !== undefined && <p role="alert">
-        {startProblem === 'timeout' ? copy.startTimeout : copy.startReasons[startProblem]}
-        {onManage && (startProblem === 'hold' || startProblem === 'operation') &&
-          <Button onClick={onManage}>{copy.manage}</Button>}
-      </p>}
-      {error && <p role="alert">{error}</p>}
-      <footer className="native-wizard-foot">
-        {copied && <span className="native-wizard-hint" role="status">{copied}</span>}
-        <Button busy={loading} disabled={starting} onClick={() => void refreshStatus(true)}>{copy.refresh}</Button>
-        <Button onClick={() => void copyDiagnostics()}>{copy.copyDiagnostic}</Button>
-        {showStart && <Button kind="primary" busy={loading} disabled={loading} onClick={() => void startHost()}>{copy.start}</Button>}
-      </footer>
-    </>}
+  const checking = loading === 'check';
+  const verdict = status !== undefined ? hostVerdict(status, entryDown) : unavailable;
+  const view: View = checking ? 'checking' : starting ? 'starting' : verdict ?? 'login';
+  const at = session === undefined && initial ? `${initial.user}@${initial.host}` : '';
+  const [title, body] = viewText(view, status, now, at, error);
+  const logTab = logs.tab ?? (verdict !== 'failed' ? 'supervisor' : status?.services.station.running && !status.services.aihub.running ? 'aihub' : 'station');
+  const logsOpen = logs.open ?? (verdict === 'failed' && !starting);
+  const pending = (up?: boolean) => checking ? copy.row.checking : starting && !up ? copy.verdict.starting : undefined;
+  const service = (name: string, state?: HostStatus['services']['station']) =>
+    <CheckRow name={name} up={state?.running === true} pending={pending(state?.running)} since={state?.running ? uptime(state.startedAt, now) : undefined}>
+      {state?.running ? copy.running : <span data-down>{copy.row.stopped}</span>}</CheckRow>;
+  const ports = status && ([[copy.row.page, status.ports.page], [copy.row.preview, status.ports.preview], [copy.row.aihub, status.ports.aihub]] as const);
+  const portsUp = ports?.every(([, port]) => port.listening) === true;
+  return <Dialog title={copy.title(name)} onClose={onClose} size="large" footer={view === 'login' ? undefined : <>
+    <span className="native-wizard-hint" role="status">{copied || (!checking && copy.checked(relativeTime(checkedAt, now)))}</span>
+    {status !== undefined && <Button onClick={() => void copyDiagnostics()}>{copy.copyDiagnostic}</Button>}
+    {checking && status === undefined ? <Button onClick={onClose}>{copy.cancel}</Button>
+      : <Button busy={checking} disabled={starting || loading === 'start'} onClick={() => void refreshStatus(true)}>{copy.recheck}</Button>}
+  </>}>
+    <section className="host-check-verdict" data-status={viewMark[view]}>
+      <span className="native-wizard-mark" aria-hidden="true">{markText[viewMark[view]]}</span>
+      <div role="status"><b>{title}</b><p>{body}</p></div>
+      {view === 'stopped' && <Button kind="primary" busy={loading === 'start'} onClick={() => void startHost()}>{copy.start}</Button>}
+      {onManage && (viewMark[view] === 'warn' && view !== 'unreachable' || view === 'failed') &&
+        <Button kind={view === 'failed' ? undefined : 'primary'} onClick={onManage}>{copy.manage}</Button>}
+    </section>
+    {startProblem !== undefined && viewMark[view] === 'fail' && <p role="alert">
+      {startProblem === 'timeout' ? copy.startTimeout : copy.startReasons[startProblem]}</p>}
+    {error && !checking && view !== 'login' && <p role="alert">{error}</p>}
+    {view === 'login' && <SshLoginPanel ssh={ssh} initial={initial} chooseAccount={ssh !== undefined} allowPassword={ssh !== undefined}
+      submitLabel={copy.connect} trustLabel={copy.trust} cancelLabel={copy.cancel} onCancel={onClose}
+      pendingLabel={copy.connecting} onConnected={connected} />}
+    {(checking || status !== undefined) && <ul className="host-check-rows">
+      {service(copy.row.supervisor, status?.supervisor)}
+      {service(copy.row.station, status?.services.station)}
+      {service(copy.row.aihub, status?.services.aihub)}
+      <CheckRow name={copy.row.ports} up={portsUp} pending={pending(portsUp)}>
+        {ports?.map(([label, port]) => <span key={label} data-down={!port.listening || undefined}>
+          {label} {port.port}{port.listening ? '' : ` ${copy.row.closed}`}</span>)}
+      </CheckRow>
+    </ul>}
+    {status !== undefined && <details className="host-check-logs" open={logsOpen}>
+      <summary onClick={event => { event.preventDefault(); setLogs({ ...logs, open: !logsOpen }); }}>{copy.logsTitle}</summary>
+      <PageTabs label={copy.logsTitle} value={logTab} onChange={tab => setLogs({ ...logs, tab })}
+        tabs={(['supervisor', 'station', 'aihub'] as const).map(id => ({ id, label: copy.row[id] }))} />
+      <pre className="native-wizard-logtext" role="tabpanel" aria-label={copy.row[logTab]}><code>{status.logs[logTab] || copy.logEmpty}</code></pre>
+    </details>}
   </Dialog>;
 }
