@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { join, dirname } from 'node:path';
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fakeStation, runPf } from '../verbs-step/station.ts';
 
 const step = { PF_WI_ID: 'w', PF_DAEMON_ID: 's', PF_STEP_TOKEN: 'step-test' };
@@ -51,6 +52,33 @@ test('step plan and command lease use only the dispatch identity and report the 
   assert.equal(JSON.parse(st.seen[1]!.body).heavy, true);
   assert.deepEqual(JSON.parse(st.seen[2]!.body), { phase: 'end', id: 'e', exit: 3 });
   for (const s of st.seen) assert.equal(s.headers.authorization, 'Bearer step-test');
+});
+
+test('step run waits for its turn within its shell\'s bound and exits 75 when the turn does not come', async t => {
+  let answer = '{"id":"1","waiting":"还在等全套门禁"}';
+  const st = await fakeStation(() => ({ body: answer }));
+  t.after(() => st.close());
+  const env = { ...step, PF_DAEMON_SOCKET: st.sock, BASH_MAX_TIMEOUT_MS: '600000', PF_TOOL_WINDOW_MS: '900000' };
+  const mark = st.sock + '.ran';
+  const r = await runPf(['step', 'run', '--exclusive', '--', 'touch', mark], env);
+  assert.deepEqual(r, { code: 75, stdout: answer + '\n', stderr: 'pf step run: 还在等全套门禁，原样再跑一次这条命令\n' });
+  assert.equal(existsSync(mark), false);
+  assert.deepEqual(st.seen.map(s => { const { cwd: _cwd, ...body } = JSON.parse(s.body); return body; }),
+    [{ phase: 'begin', argv: ['touch', mark], exclusive: true, wait: 300_000 }], 'no end for a command that never began');
+  answer = JSON.stringify({ id: '2', cwd: dirname(st.sock), path: st.sock + '.log' });
+  assert.equal((await runPf(['step', 'run', '--', process.execPath, '-e', 'process.exit(75)'], { ...step, PF_DAEMON_SOCKET: st.sock })).stderr, '');
+  assert.equal(JSON.parse(st.seen[1]!.body).wait, 1_800_000);
+});
+
+test('the begin of a step run lasts as long as its shell allows, not the default request timeout', async t => {
+  const { createServer } = await import('node:net');
+  const dir = mkdtempSync(join(tmpdir(), 'pf-begin-'));
+  const server = createServer(socket => { socket.on('error', () => {}); });
+  await new Promise<void>(resolve => server.listen(join(dir, 's.sock'), resolve));
+  t.after(() => { server.close(); rmSync(dir, { recursive: true }); });
+  const r = await runPf(['step', 'run', '--', 'true'], { ...step, PF_DAEMON_SOCKET: join(dir, 's.sock'), BASH_MAX_TIMEOUT_MS: '400' });
+  assert.equal(r.code, 1);
+  assert.match(r.stderr, /deadline exceeded/);
 });
 
 test('mail routes questions to owner and permits a step to send only to its own butler', async t => {

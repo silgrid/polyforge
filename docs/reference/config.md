@@ -80,7 +80,7 @@ and harness directories can start with `~/` or `/`.
 | `socket` | Station socket; default `daemon.sock` in the host data directory. The CLI also accepts `PF_DAEMON_SOCKET` or `--socket`. |
 | `max_jobs` | Host-wide job capacity. The default depends on host resources. |
 | `max_tasks` | Host-wide task slots, default 2. |
-| `heavy_slots` | Concurrent heavy commands across hubs. A step takes a slot with `pf step run --heavy`. |
+| `heavy_slots` | Concurrent heavy commands across hubs. A step takes a slot with `pf step run --heavy`. A command run alone (`--exclusive`, `pf ops exclusive`) is no part of this count. |
 | `heavy_load_threshold` | Positive load threshold for heavy work. |
 | `default_models` | Ordered fallback list of harness/model candidates. |
 | `step_timeout` | Wall-clock budget when the lane omits a step budget; default `3h`. |
@@ -401,6 +401,7 @@ with `pf step run`. A declaration alone is not evidence of execution.
 | `report` | `<name>\|junit\|<path>` | Repository convention for a check report. |
 | `rerun` | `<name>\|<template>` | Repository convention for rerunning a check. |
 | `heavy` | `<name>` | Mark a named command heavy; run it with `pf step run --heavy`. |
+| `exclusive` | `<name>` | Mark a named command, such as a whole gate, to run alone on the host; the plan carries `exclusive: true`, and it runs with `pf step run --exclusive`. |
 | `host` | `<name>` | Run the named command on the host in the repository checkout instead of wrapping it in the verification container; a plan with no container command adds no image build. |
 | `host_requires` | `<name>\|<probe>\|<hint>` | Repeatable: a host prerequisite of the repository's commands — a declaration only, bound to no command, changing no tier or lane selection (a command missing it still fails). Split at the first two `\|`: `<name>` has the `check` name shape, `<probe>` is a bash command that exits 0 when the host has the prerequisite (it cannot contain `\|`), `<hint>` is the rest of the line, kept verbatim — the install instruction. Fewer fields, a bad name, a blank probe or hint, or a probe beginning with `$(` or a backtick is diagnosed and dropped; the first one per name wins. Echoed as `host_requires: [{name, probe, hint}]` (file order), only when one is accepted. |
 | `forced_full` | glob | Repeatable: a changed path matching it forces the full tier — except on the light tier (`--tier light`, the develop lane's verification), where it forces nothing. |

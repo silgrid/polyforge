@@ -547,7 +547,8 @@ a green tag as proof that a different tree passed.
   diagnostics. A group name is present only when a group is declared
   (the repository's grouping convention, polyforge#244).
 - **Run.** Execute each command with `pf step run` and the lane's evidence
-  label. Take a heavy slot for heavy commands. A tracked
+  label. Take a heavy slot for heavy commands; run one the plan marks
+  exclusive with `--exclusive`. A tracked
   `.polyforge/Dockerfile.verify` adds explicit Docker build and run commands;
   the planner does not run them, maintain cache volumes, reap expired
   containers or set resource limits. A missing prerequisite or incomplete
