@@ -120,20 +120,21 @@ test.describe('in the page, a phone browser', () => {
     await expect(settings(page)).toHaveCount(0);
   });
 
-  test('a built-in AIHub on a phone still shows 自动运行 and its mappings, without 主主机', async ({ page }) => {
+  test('a built-in AIHub on a phone still shows 自动运行 and its mappings, without 主主机, and an unknown index state uses the connection state', async ({ page }) => {
     await signIn(page, {
       settings: { cells: [{ id: 'default', name: 'default', state: 'serving', identity: 'builtin', server: 'http://localhost:8420/',
         limit: 0, effectiveLimit: 8, workspaces: [] }], canAddCells: true, canWriteCells: true },
-      aihub: { view: { state: 'running' } },
       projects: { cells: [{ profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_root', builtin: true, projects: [] }] },
-      workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' }],
+      workspaces: { cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' }],
         list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: [] }] }] },
     });
     await open(page);
     await go(page, '连接');
     await settings(page).getByRole('navigation', { name: 'AIHub 列表', exact: true })
       .getByRole('button', { name: /^内置 AIHub/ }).click();
-    await expect(settings(page).getByRole('heading', { name: '内置 AIHub', exact: true })).toHaveCount(1);
+    const badge = settings(page).locator('.pf-settings-page-head .pf-settings-badge');
+    await expect(badge).toHaveText('运行中');
+    await expect(badge).not.toContainText('状态未知');
     await expect(settings(page).getByRole('region', { name: '自动运行', exact: true })).toBeVisible();
     await expect(settings(page).getByRole('region', { name: '工作空间映射', exact: true })).toBeVisible();
     await expect(settings(page).getByText('主主机', { exact: true })).toHaveCount(0);

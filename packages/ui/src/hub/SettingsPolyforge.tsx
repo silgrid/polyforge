@@ -271,17 +271,19 @@ function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<
           <PageHead object title={builtinName} badge={builtinBadgeOf(builtinState) ?? (cell && hubState(cell))} />
           <BuiltinDetails projects={count('default')} />
           {config}
+          {cell && butler?.()}
+          {cell && <CellMappings cell={cell} index={props.workspaces} />}
         </> : cell && <Fragment key={cell.id}>
           <PageHead object title={cellTitle(cell)} badge={hubState(cell)} description={cell.description} />
           <CellConnection cell={cell} projects={count(cell.id)}
             rotate={connected && cell.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined} />
           {versionSection?.({ server: cell.server, admin })}
           {config}
+          {butler?.()}
+          <CellMappings cell={cell} index={props.workspaces} />
           {connected && cell.id !== 'default' && cell.state !== 'removed' && <SettingsSection title="危险操作">
             <RemoveCell cell={cell} run={props.onRemoveCell} onRemoved={() => { select(undefined); level.close(); }} /></SettingsSection>}
         </Fragment>}
-        {cell && butler?.()}
-        {cell && <CellMappings cell={cell} index={props.workspaces} />}
         {profile && hubSection?.({ profile, writable })}
         {connected && profile && !builtin && <HubManagement key={`machines:${profile}`} profile={profile} />}
       </section>

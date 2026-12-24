@@ -144,7 +144,6 @@ test('the built-in AIHub hides 用户 and 主主机 even when its key is an admi
       { profile: 'default', state: 'serving', server: 'http://localhost:8420', me: 'usr_root', builtin: true, projects: [] },
       { profile: 'public', state: 'serving', server: 'https://hub.example.test', me: 'usr_me', projects: [] },
     ] },
-    aihub: { view: running },
     workspaces: { cells: [
       { profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'unknown' },
       { profile: 'public', state: 'serving', configHash: 'sha-p' },
