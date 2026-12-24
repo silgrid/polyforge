@@ -1577,6 +1577,11 @@ butler records that decision with the owner's message ID. Answering does
 not itself merge, cancel, change the lane or replace the frozen settings.
 Only a person may answer: a step or a ticket butler is refused `DAEMON-403`.
 
+A parked ticket has to be claimed again. The host keeps the words first and the
+command returns without waiting for the start. The ticket goes in line: its card
+says what it waits for, or why it did not start (「没跑起来」 with 「重试」), and
+once it runs its butler reads the words in its first prompt.
+
 Use `pf resume <wi>` to continue a paused ticket without sending new
 instructions. Use `pf cancel <wi>` only with owner consent. `pf wrap <wi>`
 closes a live run as done without the completion check, and its decision says

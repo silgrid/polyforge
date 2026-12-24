@@ -41,7 +41,7 @@ export type UnreadProject = { pair: { profile: string; project: string; workspac
 
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
   root: string, handbook: ReturnType<typeof workflow>['handbook'], settings: (project: string) => Promise<Partial<ProjectSettings>>,
-  { starts, park }: { starts: TicketStarts; park: TicketButlerOptions['park'] }) {
+  { starts, taking, park }: { starts: TicketStarts; taking(wi: string): boolean; park: TicketButlerOptions['park'] }) {
   const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
   const machine = c.cfg.machineID;
@@ -73,7 +73,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   }
   function createProgram(project: string, cwd: string, config: Partial<ProjectSettings>) {
     const abort = new AbortController();
-    const driver = projectProgram({ hub, project, machine, bus, guard, starts, settings: config.butler,
+    const driver = projectProgram({ hub, project, machine, bus, guard, starts, taking, settings: config.butler,
       queue: { ready }, capabilities: () => c.capabilities.facts(cwd),
       remind: (item, reason) => {
         const at = new Date().toISOString();
@@ -387,7 +387,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     });
     map.set(wi, row);
     ticketOwners.set(wi, project);
-    void row.start().catch(error => log(`${hub}/${project}/${wi}: ${errorText(error)}`));
+    // The butler's first prompt already carries the words the owner left for this run.
+    void station.mailbox.handOver({ hub, project }, wi).catch(error => log(`${hub}/${project}/${wi}: ${errorText(error)}`))
+      .then(() => tickets.get(project)?.get(wi) === row ? row.start() : undefined).catch(error => log(`${hub}/${project}/${wi}: ${errorText(error)}`));
   }
   function removeTicket(project: string, wi: string, force = false) {
     const row = tickets.get(project)?.get(wi);

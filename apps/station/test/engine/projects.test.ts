@@ -119,9 +119,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const parked: string[] = [];
   const projects = projectDrivers(c, station, guard, tokens, root,
     workflow({ factory: root, custom: join(root, 'custom-workflows') }).handbook, settings,
-    { starts, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
+    { starts, taking: () => false, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
   guard.onChange(event => projects.syncTicket(event));
-  station.hubs.set('local', { root, guard, projects, machine: 'here', projectOf: () => 'demo' } as never);
+  station.hubs.set('local', { root, guard, projects, claims: { sessionID: () => undefined }, machine: 'here', projectOf: () => 'demo' } as never);
   t.after(async () => {
     await projects.stop();
     await guard.close();
@@ -169,6 +169,19 @@ for (const repair of [true, false]) {
     assert.deepEqual(opened, ['ticket']);
   });
 }
+
+test('a ticket whose row goes while the words left for it are handed over starts no butler', async t => {
+  const { projects, station, guard } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });
+  const handed = Promise.withResolvers<void>();
+  t.mock.method(station.mailbox, 'handOver', () => handed.promise);
+  const subscribe = t.mock.method(station.bus, 'subscribe');
+  await guard.open('wi_gone', lane, {});
+  assert.ok(projects.rowFor('demo', 'wi_gone'));
+  await projects.stop();
+  handed.resolve();
+  await setImmediate();
+  assert.deepEqual(subscribe.mock.calls.map(call => call.arguments[0]), []);
+});
 
 for (const code of ['AUTH-401', 'AUTH-403', 'PROJECT-404']) {
   test(`ready discovery reports ${code} once and stops polling without stopping a ticket butler or losing a submission`, async t => {

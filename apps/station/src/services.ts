@@ -25,6 +25,7 @@ export interface Connected {
   guard: Guard;
   turnLimits(): TurnLimits;
   projects: ReturnType<typeof projectDrivers>;
+  claims: { sessionID(wi: string): string | undefined };
   tools: ReturnType<typeof runTools>;
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   cardFacts?(): Promise<import('@polyforge/contract').LocalCardFacts>;
@@ -294,6 +295,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     network: scope => hubs.get(scope.hub)?.network(scope.project),
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketOpen: ticketIsOpen,
+    ticketClaimed: (scope, wi) => hubs.get(scope.hub)?.claims.sessionID(wi) !== undefined,
     butlerTicket: id => service.store.sessions.get(id)?.butler?.wi,
     resolveButler(scope, wi) {
       const session = hubs.get(scope.hub)?.projects.rowFor(scope.project, wi)?.view().sessionId;

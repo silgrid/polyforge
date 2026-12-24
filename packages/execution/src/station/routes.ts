@@ -1,7 +1,7 @@
 import { socket, type Operation } from '@polyforge/contract';
 import type { api, RouteRequest } from '@polyforge/contract/host';
 import type { Bus } from '@polyforge/events';
-import { GoRawJSON, PfError } from '@polyforge/kernel';
+import { PfError } from '@polyforge/kernel';
 import type { Message, createMailbox } from '@polyforge/messaging';
 import type { Sessions } from '@polyforge/session/service';
 import type { Guard, runTools, ToolInputs, ToolPrincipal } from '../index.ts';
@@ -49,9 +49,6 @@ export function jobTicket<R>(op: Operation, route: EngineBind<R>, handle: (call:
       throw new PfError('AUTH-403', 'Wrong work item');
     }
     if (!local && !c.guard.list().some(run => run.wi === wi)) {
-      if (op === socket.postJobsAnswer) {
-        throw new PfError('DAEMON-409', `No step agent to wake for ${ref}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
-      }
       if (localOnly && !manual) throw new PfError('DAEMON-404', `No local run for ${ref}`);
       if (op === socket.getJobsOverrides || op === socket.postJobsOverrides || op === socket.getJobsParams || op === socket.getJobsArtifact) {
         throw new PfError('CORE-404', `No local capsule for ${ref}`);

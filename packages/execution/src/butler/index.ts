@@ -6,9 +6,10 @@ import { claimJudgement, type CapabilityFacts, type ReadyItem } from '@polyforge
 import type { ProjectSettings } from '@polyforge/settings';
 import { topics, type Bus, type Cursor, type Event } from '@polyforge/events';
 import { errorText } from '@polyforge/kernel';
+import { refusalWords } from '@polyforge/workitem';
 import { returnedToDraft, type Guard, type Run } from '../guard/index.ts';
 import { consumeOwnerAnswer, pendingOwnerAnswers } from '../station/owner-answers.ts';
-import type { TicketStarts } from '../station/starts.ts';
+import { claimHeld, type TicketStarts } from '../station/starts.ts';
 import { progressMark, stuckNote, stuckQuestion, StuckReasonPrefix } from './stuck.ts';
 
 type Row = { item: Pick<ReadyItem['item'], 'id' | 'project' | 'bundle_name' | 'priority' | 'created_at'> & { slug?: string }; claim: ReadyItem['claim'] };
@@ -22,6 +23,8 @@ export interface ProgramOptions {
   queue: { ready(project: string, machine: string): Promise<Row[] | undefined> };
   capabilities(): CapabilityFacts;
   starts: Pick<TicketStarts, 'submission' | 'kept' | 'claimedOf' | 'launch' | 'leave' | 'wait' | 'reason' | 'failure' | 'settle'>;
+  /** Whether a person is claiming the ticket for a session, or holds it: auto_run keeps away. */
+  taking(wi: string): boolean;
   /** Tells the owner, once per wait, why a ready ticket has not started for half an hour. */
   remind(item: Row['item'], reason: string): void;
   filing?: {
@@ -159,17 +162,18 @@ export function projectProgram(options: ProgramOptions) {
       const wait = waiting.get(wi) ?? { since: Date.now(), reminded: false };
       waiting.set(wi, wait);
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
-      const submitted = starts.submission(wi) !== undefined;
+      const why = claim.heldBy ? refusalWords(claimHeld(claim.heldBy))! : judgement.reason;
+      const submitted = starts.submission(wi) !== undefined, taken = !submitted && options.taking(wi);
       if (judgement.claim) {
         next.add(wi);
         if (!ready.has(wi)) bus.publish(wiTopic, 'wi.ready', { wi, lane: item.bundle_name });
-        if (submitted || autoRun) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
-      } else if (submitted) starts.wait(wi, judgement.reason);
+        if (submitted || (autoRun && !taken)) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
+      } else if (submitted) starts.wait(wi, why);
       if (!submitted && !autoRun) starts.leave(wi);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
         const failure = starts.failure(wi);
-        const reason = failure ? `没跑起来：${failure}` : !judgement.claim ? judgement.reason
+        const reason = failure ? `没跑起来：${failure}` : !judgement.claim ? why : taken ? '正在被会话领取，等结果'
           : submitted || autoRun ? starts.reason(wi) ?? '还在等空位' : '没有提交，项目也没开自动开跑';
         bus.publish(wiTopic, 'wi.held', { wi, reason });
         options.remind(item, reason);

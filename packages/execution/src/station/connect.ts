@@ -16,7 +16,7 @@ import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow'
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { AnalysisFace, Guard, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
-  returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot, type ToolPrincipal } from '../index.ts';
+  returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
@@ -340,6 +340,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const missing = missingClones(cwd, repositories);
     await projects.ensure(project, cwd, cwd === checked ? config : await settings(project));
     starts.submit(id, { project, at, slug: submitted.slug });
+    if (guard.list().some(run => run.wi === id && parkOf(run) === 'parked')) await setAside(id);
     station.sources.submitted(hub, submitted.project, id);
     await projects.rowFor(project)?.driver.refresh();
     return { ...queuedReply(id), missing_repos: missing };
@@ -464,15 +465,35 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     forge: pullRequests({ run: async (repo, cmd, args, signal) => (await exec(cmd, args, { cwd: repo.dir, signal })).stdout.trim(),
       record: async input => { bus.publish(`wi/${hub}/${guard.get(input.wi).lane.project}`, 'landings.changed', { wi: input.wi }); } }),
   });
-  async function reclaim(wi: string, principal: ToolPrincipal, signal: AbortSignal) {
-    if ((await client.getWorkItem(wi)).status !== 'ready') throw new PfError('DAEMON-409', 'The parked work item is not ready');
-    // Keep the sealed scene apart: start must check out the hub ledger and task refs, not reuse claim.json.
+  /** Moves a run whose claim is released out of the way of the next one, which checks out the hub ledger and task refs and must not reuse claim.json. */
+  async function setAside(wi: string) {
     await guard.discard(wi, () => {
-      const dir = join(root, wi);
-      renameSync(dir, `${dir}.quarantined.${Date.now()}`);
+      const dir = join(root, wi), aside = `${dir}.quarantined.${Date.now()}`;
+      mkdirSync(aside);
+      // The frozen lane stays: this host may have no other copy. The ledger goes last: until then a restart finds the run and moves the rest.
+      for (const name of [...readdirSync(dir).filter(name => name !== 'lane' && name !== 'ledger.jsonl'), 'ledger.jsonl']) renameSync(join(dir, name), join(aside, name));
     });
     finishFailures.delete(wi);
-    await tools.call(principal, '/run/start', { wi }, signal);
+  }
+  /** The owner's words to a run whose claim is released. They are kept first, so no failed start loses them; the ticket then starts by itself, and its butler reads them in its first prompt. */
+  async function answerParked(run: Run, text: string, by: string | undefined) {
+    const { wi, lane: { project } } = run;
+    const { status, slug } = await client.getWorkItem(wi);
+    if (status !== 'ready') throw new PfError('DAEMON-409', '这张票已不在等开跑，可能被别的主机领走了，这句没有发出');
+    const ack = await mailbox.answer({ hub, project }, run, text, by, true);
+    // Written down before the old run goes: a restart then finishes what a crash cut off, and the queue starts the ticket.
+    starts.submit(wi, { project, slug: slug ?? wi, at: ack.at });
+    await setAside(wi);
+    station.sources.submitted(hub, project, wi);
+    starts.launch({ wi, project, slug });
+    return ack;
+  }
+  /** Further words to a ticket that an answer put in line to start here: kept with the first, for the same prompt. */
+  async function answerMore(wi: string, text: string, by: string) {
+    const project = starts.list().find(row => row.wi === wi)?.project ?? '';
+    const first = mailbox.pending([`butler:${hub}/${project}`]).find(({ message }) => message.from === 'owner' && message.ref?.wi === wi)?.message.ref;
+    if (!first) throw new PfError('DAEMON-409', `No step agent to wake for ${wi}`, new GoRawJSON(JSON.stringify({ reason: 'WAKE_BY_CLAIM' })));
+    return mailbox.answer({ hub, project }, { wi, step: first.step ?? '', round: 0, lane: { project }, status: 'needs_owner' }, text, by, true);
   }
   /** What must be opened before the owner's words can wake a run: its released claim (`parked`), or the owner's own pause (`paused`). */
   function parkOf(run: Run): 'parked' | 'paused' | undefined {
@@ -480,12 +501,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     return ownerPaused(guard, run) ? 'paused' : undefined;
   }
   /** The owner's formal words to a run, with a question or without: they get a message id, and a run that waits for its owner goes on. */
-  async function answer(run: Run, text: string, by: string | undefined, principal: ToolPrincipal, signal: AbortSignal) {
+  async function answer(run: Run, text: string, by: string | undefined) {
     const park = parkOf(run);
-    if (park === 'parked') await reclaim(run.wi, principal, signal);
-    else if (park && !await mayAttach(run.wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    if (park === 'parked') return answerParked(run, text, by);
+    if (park && !await mayAttach(run.wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
     const ack = await mailbox.answer({ hub, project: run.lane.project }, run, text, by);
-    if (run.status === 'needs_owner' && park !== 'parked') await tools.resume(run.wi);
+    if (run.status === 'needs_owner') await tools.resume(run.wi);
     return ack;
   }
   /** The page's answer to a run that waits without a question; undefined: no such run here. */
@@ -499,17 +520,17 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const park = parkOf(run);
     // A retry finds the door its first try opened.
     if (park === 'paused' || (park && (await client.getWorkItem(wi)).status === 'parked')) await openParkDoor({ hub: client }, wi, park, false);
-    return answer(run, text, undefined, { kind: 'user' }, controller.signal);
+    return answer(run, text, undefined);
   }
   const starts = ticketStarts({ root, claims, log, waitingForSlot, ticket: async wi => JSON.parse(String(await client.getWorkItemRaw(wi))),
     open: (wi, signal) => tools.call({ kind: 'user' }, '/run/start', { wi }, AbortSignal.any([controller.signal, signal])),
     admission: project => admission(project), stopping: () => controller.signal.aborted,
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
     changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); } });
-  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts,
+  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts, taking: wi => manual.taking(wi),
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   guard.onChange(event => {
-    if (!('removed' in event) && !returnedToDraft(event)) starts.drop(event.wi);
+    if (!('removed' in event) && !returnedToDraft(event) && parkOf(event) !== 'parked') starts.drop(event.wi);
     projects.syncTicket(event);
     cleanupEndedTicket(mailbox, hub, event, log);
     station.recheckTicket(hub, event.wi);
@@ -603,6 +624,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await guard.recover();
     for (const run of guard.list()) {
       const { wi, lane: { project } } = run;
+      if (starts.submission(wi) && parkOf(run) === 'parked') { await setAside(wi); continue; }
       if (!c.plan().projects().includes(project)) {
         if (active(run)) {
           await guard.apply(wi, { kind: 'decision', action: 'park', why: unmapped(project) }, run);
@@ -796,7 +818,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       if (!run) return;
       projects.rowFor(run.lane.project, run.wi)?.driver.ownerReady();
     },
-    admission, mayAttach, submit, retryClaimed, parkOf, answer, answerWaiting, released: checks.released,
+    admission, mayAttach, submit, retryClaimed, parkOf, answer, answerMore, answerWaiting, released: checks.released,
     turnLimits() {
       const { silenceWindowMs, toolWindowMs, modelErrorGraceMs } = cfg.supervision;
       // The guard owns the lane budget, which can exceed the host timeout.

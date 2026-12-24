@@ -4,11 +4,11 @@ import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { createEngine, type EngineHost } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { headless } from '../../src/headless.ts';
@@ -626,6 +626,143 @@ test('a ticket back for a new plan whose claim reply was lost opens again by its
   await refresh();
   await opened('wi_plan');
   assert.deepEqual([hub.claims.at(-1), c.starts.list()], [session, []]);
+});
+
+/** What the ticket butlers are told, by a session that takes every turn. */
+function butlerPrompts(t: Parameters<typeof recordingHub>[0], { services: { sessions } }: World) {
+  const prompts: string[] = [];
+  t.mock.method(sessions, 'start', async () => {
+    sessions.hosts.set('sess_butler', { watchExit: () => () => {}, status: () => ({ running: false }) } as never);
+    return { id: 'sess_butler', butler: { generation: 1 } } as never;
+  });
+  t.mock.method(sessions, 'stop', async () => { sessions.hosts.delete('sess_butler'); });
+  t.mock.method(sessions, 'turn', async (_owner: unknown, { text }: { text: string }) => { prompts.push(text); });
+  return prompts;
+}
+/** The first prompt has the words, and no later one repeats them. */
+async function toldOnce(t: Parameters<typeof recordingHub>[0], prompts: string[], ...words: string[]) {
+  await t.waitFor(() => assert.ok(prompts.length), { timeout: 10_000 });
+  await delay(200);
+  for (const said of words) assert.deepEqual(prompts.map(text => text.split(said).length - 1), prompts.map((_, i) => i ? 0 : 1), said);
+}
+/** A ticket that ran here, stopped with its claim released and is open to be claimed again. The butlers' wake window is cut to nothing. */
+async function released(t: Parameters<typeof recordingHub>[0]) {
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number, ...rest: []) => real(run, ms === 20_000 ? 0 : ms, ...rest)) as typeof setTimeout);
+  const hub = await ticketHub(t, ['wi_stop']);
+  const first = await ticketWorld(t, hub);
+  const prompts = butlerPrompts(t, first.w), { c } = first;
+  await c.submit('wi_stop');
+  await first.opened('wi_stop');
+  await t.waitFor(() => assert.equal(prompts.length, 1));
+  await c.guard.apply('wi_stop', { kind: 'decision', action: 'park', why: 'env: 磁盘满了' }, c.guard.get('wi_stop'));
+  await t.waitFor(() => assert.equal(c.claims.sessionID('wi_stop'), undefined));
+  hub.tickets.wi_stop.status = 'ready';
+  prompts.length = 0;
+  return { ...first, hub, prompts };
+}
+
+test('an answer to a released ticket is kept when its claim is refused: after a retry the first prompt has it, once', T, async t => {
+  const { hub, c, card, opened, prompts } = await released(t);
+  hub.state.claim = () => ({ status: 409, code: 'CORE-409', reason: 'DEPENDENCY_BLOCKED' });
+  assert.ok((await c.answerWaiting('wi_stop', '磁盘清好了'))?.id);
+  await t.waitFor(async () => assert.deepEqual([(await card('wi_stop')).status, (await card('wi_stop')).retry], ['start_failed', 'submit']));
+  assert.deepEqual(prompts, []);
+  hub.state.claim = undefined;
+  await c.submit('wi_stop');
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('an answer to a released ticket does not wait for a slot: its ticket is in line at once', T, async t => {
+  const { w, c, card, opened, prompts } = await released(t);
+  const { slots } = w.services, max = slots.max('job');
+  slots.setMax('job', 0);
+  const sent = c.answerWaiting('wi_stop', '磁盘清好了');
+  assert.ok(await Promise.race([sent, delay(5000).then(() => assert.fail('the send waits for the slot'))]));
+  const { status, waiting } = await card('wi_stop');
+  assert.deepEqual([status, waiting], ['queued', 'waiting']);
+  slots.setMax('job', max);
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('a host that stops once the words are kept, before the submission: the old run does not use them up, and a submit starts the ticket with them', T, async t => {
+  const first = await released(t);
+  t.mock.method(first.c.starts, 'submit', () => { throw new Error('killed'); });
+  await assert.rejects(async () => first.c.answerWaiting('wi_stop', '磁盘清好了'), /killed/);
+  await first.w.engine.shutdown('test');
+  const { w, c, opened } = await ticketWorld(t, first.hub, first.w.dir);
+  const prompts = butlerPrompts(t, w);
+  await t.waitFor(() => assert.ok(c.projects.rowFor('p', 'wi_stop')));
+  // Somebody opens the stopped ticket's conversation.
+  await c.projects.rowFor('p', 'wi_stop')!.attach();
+  await delay(200);
+  assert.deepEqual([prompts, c.guard.get('wi_stop').status], [[], 'needs_owner']);
+  await c.submit('wi_stop');
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('a host that stops while the old run is being moved away: the ticket starts by itself after the restart, with the words', T, async t => {
+  const first = await released(t);
+  t.mock.method(first.c.guard, 'discard', async (wi: string) => {
+    await rename(join(first.c.root, wi, 'run.json'), join(first.w.dir, 'moved.json'));
+    throw new Error('killed');
+  });
+  await assert.rejects(async () => first.c.answerWaiting('wi_stop', '磁盘清好了'), /killed/);
+  await first.w.engine.shutdown('test');
+  const { w, opened } = await ticketWorld(t, first.hub, first.w.dir);
+  const prompts = butlerPrompts(t, w);
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('a second pf answer before the ticket runs is kept with the first; one to a ticket another host took says so', T, async t => {
+  const { w, c, hub, opened, prompts } = await released(t);
+  const { slots } = w.services, max = slots.max('job');
+  const answer = (answer_text: string, wake?: string) => w.call('POST', '/jobs/wi_stop/answer', user(), JSON.stringify({ answer_text, answered_by: 'usr_root', wake }));
+  hub.tickets.wi_stop.status = 'running';
+  const taken = await answer('磁盘清好了', 'parked');
+  assert.deepEqual([taken.status, taken.json().detail], [409, '这张票已不在等开跑，可能被别的主机领走了，这句没有发出']);
+  hub.tickets.wi_stop.status = 'ready';
+  slots.setMax('job', 0);
+  for (const [text, wake] of [['磁盘清好了', 'parked'], ['顺便看下日志']] as const) {
+    const reply = await answer(text, wake);
+    assert.deepEqual([reply.status, reply.json().status], [200, 'recorded'], reply.text);
+  }
+  assert.ok(c.starts.submission('wi_stop'));
+  slots.setMax('job', max);
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了', '顺便看下日志');
+});
+
+test('a host that stops once the old run is gone, before the start: the ticket starts by itself after the restart, with the words', T, async t => {
+  const first = await released(t);
+  t.mock.method(first.c.starts, 'launch', () => {});
+  assert.ok(await first.c.answerWaiting('wi_stop', '磁盘清好了'));
+  assert.deepEqual(first.c.guard.list(), []);
+  await first.w.engine.shutdown('test');
+  const { w, opened } = await ticketWorld(t, first.hub, first.w.dir);
+  const prompts = butlerPrompts(t, w);
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('auto_run leaves a ticket alone while its session claim is unanswered, and starts it once the claim turns out not to exist', T, async t => {
+  const hub = await ticketHub(t, ['wi_hand'], () => ({ butler: { auto_run: true } }));
+  hub.state.blocked.add('wi_hand');
+  const { c, refresh, opened } = await ticketWorld(t, hub);
+  hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'lost' });
+  await assert.rejects(c.manual.claim('wi_hand'), /answer was lost/);
+  hub.state.claim = undefined;
+  hub.state.blocked.clear();
+  await refresh();
+  await setImmediate();
+  assert.deepEqual([hub.claims, c.starts.list()], [[], []]);
+  await c.verify();
+  await refresh();
+  await opened('wi_hand');
 });
 
 const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';

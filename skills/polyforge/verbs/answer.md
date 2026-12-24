@@ -31,6 +31,11 @@ for its next decision on the ticket. Review the resulting state with
 `pf watch <id> --once`. For owner-review, relay the artifact links and wait
 for an explicit answer. To cancel, obtain consent and use `pf cancel`.
 
+A parked ticket is claimed again: the host keeps the words, puts the ticket in
+line and answers without waiting for the start. Do not send the words again when
+it has not started yet; the card shows the reason, and after 「没跑起来」 a retry
+(or `pf submit <id>`) starts it with the words kept.
+
 ## Failure branches
 
 If there is no live holder, inspect the work item's state and the machine
