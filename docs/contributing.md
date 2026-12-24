@@ -294,8 +294,8 @@ command heavy. Each such command, not the whole session, occupies a slot.
 - **The local gate.** The repository's full verification runs on a gate
   host the maintainers control, never in GitHub CI: `tools/gate/gate.sh`,
   run in a clean checkout of the commit, runs the groups of
-  `tools/gate/groups.tsv` — the quick checks (`Q`, comment-lint and
-  architecture lint among them), Go units and fast checks
+  `tools/gate/groups.tsv` — the quick checks (`Q`, comment-lint,
+  architecture lint and the shipped SQL directory freeze among them), Go units and fast checks
   (`G0`), dependency audit (`AU`), Go acceptance (`G2`),
   the guard crash matrix, eleven real restarts and remaining kill -9 checks
   (`G3`), native recovery (`G5`), production entry (`G6`), compatibility with

@@ -368,8 +368,12 @@ store that took the shipped `upgrade.sql` would read an edited one as
 applied and the new binary would run without the change. `deploy.sh`
 compares every dir the running version's tree and the target's tree share
 (and each candidate with its own tag, when that tag is here) and refuses a
-difference, even with `--force`; a fix ships as a new version dir. This
-needs the running version's tag in the local repo (`git fetch --tags`)
+difference, even with `--force`; a fix ships as a new version dir. A
+comment or whitespace change is a difference too. The retired internal
+`v2.4.0` … `v2.20.x` dirs are outside the freeze, in `deploy.sh` and
+`sql_frozen` alike; the local gate's `Q.sql-frozen` runs `sql_frozen` on
+every commit at merge time, so an edited shipped dir is refused before it
+merges. This needs the running version's tag in the local repo (`git fetch --tags`)
 whenever the target's tree has a `deploy/sql` dir to compare.
 If `git` cannot list a tree's `deploy/sql` (a missing object of a partial
 or shallow clone), the deploy is refused.
