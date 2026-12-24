@@ -296,6 +296,10 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketOpen: ticketIsOpen,
     ticketClaimed: (scope, wi) => hubs.get(scope.hub)?.claims.sessionID(wi) !== undefined,
+    ticketSlug(scope, wi) {
+      const slug = runForWi(scope, wi)?.run.lane.slug;
+      return typeof slug === 'string' ? slug : undefined;
+    },
     butlerTicket: id => service.store.sessions.get(id)?.butler?.wi,
     resolveButler(scope, wi) {
       const session = hubs.get(scope.hub)?.projects.rowFor(scope.project, wi)?.view().sessionId;

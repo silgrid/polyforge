@@ -36,8 +36,9 @@ export type Message = Content & {
   step?: string;
   generation?: number;
   notice?: boolean;
-  /** Of a reminder that a ticket has not started: how the ticket is called, and why it waits. */
+  /** How the ticket of a letter to the owner is called, where this host knows it. */
   slug?: string;
+  /** Of a reminder that a ticket has not started: why it waits. */
   reason?: string;
 };
 export type Query = { since?: string; unread?: boolean };

@@ -51,6 +51,8 @@ export interface MailboxPorts {
   ticketOpen?(scope: Project, wi: string): boolean;
   /** Whether this host holds the ticket's claim, so its run may take the owner's kept words; an assembly without runs treats every ticket as held. */
   ticketClaimed?(scope: Project, wi: string): boolean;
+  /** The slug of a ticket that has a run here. */
+  ticketSlug?(scope: Project, wi: string): string | undefined;
   formal?(input: { scope: Project; message: Message }): Promise<{ address: LocalAddress; message: Partial<Message> } | undefined>
     | { address: LocalAddress; message: Partial<Message> } | undefined;
   formalRoute?(input: { scope: Project; run: AnswerTarget }): 'direct' | 'execution' | undefined;
@@ -118,7 +120,7 @@ function targetAddress(value: string): LocalAddress {
 }
 
 export function createMailbox({ state, bus, projectOf, deliver, network, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines, members }: MailboxPorts) {
+  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, ticketSlug, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines, members }: MailboxPorts) {
   const localMachines = (cell?: string) => machines?.(cell) ?? [];
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
@@ -192,7 +194,10 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     bus.publish(`mailbox/${address}`, 'msg.status', { id, state, ...(reason && { reason }) });
   }
 
-  function save(message: Message) {
+  function save(input: Message) {
+    const { hub, project } = input, wi = ticketOf(input);
+    const slug = input.to === OwnerLocalAddress && !input.slug && wi && hub && project && ticketSlug?.({ hub, project }, wi);
+    const message = slug ? { ...input, slug } : input;
     if (!store.put(message)) return false;
     bus.publish(`mailbox/${message.to}`, 'msg.received', message);
     return true;
