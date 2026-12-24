@@ -117,6 +117,12 @@ func TestGateSQLFrozenScriptRefusesShippedEditsAndAllowsRetired(t *testing.T) {
 		t.Fatalf("a comment-only edit of a tag-shipped dir must be refused, got %v\n%s", err, out)
 	}
 
+	env = gateSQLFrozenEnv(filepath.Join(tmp, "no-release.env"))
+	if out, err := run(); err == nil || !strings.Contains(out, "deploy/sql/v0.3.0") {
+		t.Fatalf("a host without a release config must refuse it by the tag, got %v\n%s", err, out)
+	}
+	env = gateSQLFrozenEnv(cfg)
+
 	git("checkout", "v0.3.0", "--", "deploy/sql/v0.3.0")
 	git("checkout", recorded, "--", "deploy/sql/v0.3.1")
 	edit("deploy/sql/v2.4.0/upgrade.sql", "SELECT 2; -- comment\n")

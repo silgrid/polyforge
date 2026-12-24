@@ -28,7 +28,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 ENV LANG=C.UTF-8
 RUN apt-get update && apt-get install -y --no-install-recommends \
       bash binutils build-essential ca-certificates curl file git gh jq make \
-      procps psmisc python3 rsync tmux unzip xz-utils \
+      procps psmisc python3 rsync tmux unzip xz-utils zstd \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=go /usr/local/go/ /usr/local/go/

@@ -258,8 +258,8 @@ command heavy. Each such command, not the whole session, occupies a slot.
   outside the package (or without the prefix) and is not excluded with
   a stated reason, when an exclusion names no such test, and when the
   selection names tests by hand again.
-- **This repository's post-merge checks.** Two declarations and one local
-  gate item reach what a merge used to leave for the release:
+- **This repository's post-merge checks.** These declarations and one local
+  gate item reach what a merge used to leave for the gate or the release:
   - `scoped_command=*|GOWORK=off go run ./tools/affected-specs -run` runs
     the desktop page's Playwright specs (`apps/desktop/test/**/*.spec.ts`)
     the change reaches. `tools/affected-specs` reads the same diff as the
@@ -277,6 +277,25 @@ command heavy. Each such command, not the whole session, occupies a slot.
     `TestVerifyImageShipsThePageSpecsBrowser`). After a merge, run
     `go run ./tools/affected-specs -base <the merge's first parent>` and
     hand the list to `npm run test:browser --`.
+  - `scoped_command=*|node tools/repeat-tests/repeat.mjs "$PF_CHANGE_BASE"`
+    runs the test cases the change adds or edits over and over: the cases
+    a changed line lies in, or every case of a test file whose changed
+    lines lie in none (a shared helper). Each runs 10 times first, then on
+    towards 50 while time is left, for at most two minutes of running tests
+    (installing and compiling aside), with every processor kept busy
+    meanwhile; the output says how often each one ran. One red run fails
+    the check and prints that run's whole output. It covers
+    `apps/desktop`'s specs, the `*.test.*` files `node --test` runs, the
+    acceptance tests in `./test` and the root Go module's other tests. A
+    test red only sometimes is fixed in the work item that wrote it.
+  - The rule checks, each a `scoped_command=` with the paths that can turn
+    it red: every item of the local gate's quick group (`Q` in
+    `tools/gate/groups.tsv`), the format of the butler handbooks and the
+    lanes, and the release kit's cases that only read files
+    (`tools/release/test/repo-checks.sh`: the check inputs, the
+    `release_check=` lines, the generated release order). They belong to
+    the scoped tier, not the fast one. A new `Q` item gets its line here:
+    `TestLightTierDeclaresEveryQuickGateItem` is red without it.
   - `release_check=test-desktop` is selected by the desktop app's main and
     preload code (`apps/desktop/src/main/*`, `apps/desktop/src/preload/*`).
     Release checks run on the host in the checkout, and `check_capability=`
