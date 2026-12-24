@@ -70,21 +70,6 @@ func checkLiveRound(t *testing.T, dir, step string, round int) {
 	}
 }
 
-func waitRecoveryExit(t *testing.T, dir string) {
-	t.Helper()
-	waitUntil(t, 60*time.Second, "fix never exited without handoff", func() bool {
-		for _, c := range recoveryRows(t, dir, "ledger.jsonl") {
-			if c.Kind == "step.ended" {
-				if c.Cause != "exit_other" {
-					t.Fatalf("exit cause: %q", c.Cause)
-				}
-				return true
-			}
-		}
-		return false
-	})
-}
-
 // Pi reopens a transcript by session id. A retry advances the round, not the session.
 func checkRecoveryRounds(t *testing.T, dir, interrupted, cause string) {
 	t.Helper()

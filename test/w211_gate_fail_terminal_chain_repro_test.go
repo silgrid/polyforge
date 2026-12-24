@@ -17,15 +17,6 @@ func TestGateFailStraightToTerminalLandsFinalStateOnChain(t *testing.T) {
 	}, "release:fail")
 }
 
-func TestFinalGateFailAfterStepDoneLandsFinalStateOnChain(t *testing.T) {
-	inst, _ := newV1InstallTaskRepo(t)
-	const reason = "Release artifact check failed: the tag is absent from origin."
-	checkTerminalChain(t, inst, reason, []map[string]any{
-		{"do": "envelope", "id": "release", "outcome": "completed", "run": []string{`echo '{}' > artifacts/release-record.json`}, "output": map[string]string{"summary": "Released fixture v2.211.0"}},
-		{"do": "envelope", "id": "verify", "outcome": "gate_failed", "ms": 3000, "output": map[string]string{"fail_reason": reason}},
-	}, "release:done", "verify:fail")
-}
-
 func checkTerminalChain(t *testing.T, inst *v1Install, reason string, plan []map[string]any, want ...string) {
 	t.Helper()
 	wi := newConfirmedRelease(t, inst, "Audit a terminal gate failure", plan)

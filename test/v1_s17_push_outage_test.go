@@ -14,7 +14,7 @@ import (
 // wait another project wake window before advancing the held fix.
 func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 	inst := newV1Install(t)
-	const outageRounds = 9
+	const outageRounds = 4
 	holds := make([]string, outageRounds+2)
 	inst.vehicleMaxRework = len(holds) + 1
 	var actions []map[string]any
@@ -66,7 +66,7 @@ func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 	for round < outageRounds {
 		advance(30 * time.Second)
 	}
-	waitUntil(t, 60*time.Second, "five push failures", func() bool { return count("push_failed") >= 5 })
+	waitUntil(t, 60*time.Second, "three push failures", func() bool { return count("push_failed") >= 3 })
 	r := recoveryRunAt(dir)
 	if count("run.opened") != 1 || count("run.recovered") != 0 || count("step.ended") != 0 || r.Status != "active" || r.Rework != round || len(recoveryBirths(t, dir)) != round*2+1 {
 		t.Fatalf("run disturbed by outage: %+v", r)

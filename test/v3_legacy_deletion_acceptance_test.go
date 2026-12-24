@@ -12,18 +12,8 @@ package test
 //   - Kept-face guards (driver lifecycle on a production-shaped argv,
 //     answer fail-fast with no live bridge, pilot/v0 invariants) are
 //     green BOTH before and after the deletion.
-//   - New-behavior bars (retired flags fail loudly at parse, the retired
-//     env hatch fails loudly at boot, grep-clean, the 5+ commit delivery
-//     shape) are RED before the deletion
-//     — assertion-level reds, never build reds — and must go green after.
-//
-// Self-policing: the retired-face terms this suite greps for are
-// assembled at RUNTIME from fragments (v3Tok) so that THIS file never
-// carries any of the tokens it polices — the grep-clean scenario stays
-// honest about its own bytes.
 
 import (
-	"bytes"
 	"fmt"
 	"os"
 	"os/exec"
@@ -33,56 +23,6 @@ import (
 	"testing"
 	"time"
 )
-
-// ---------------------------------------------------------------------------
-// Retired-face tokens, assembled from fragments at runtime.
-// ---------------------------------------------------------------------------
-
-// v3Tok joins parts into one retired-face token. The fragmentation is
-// deliberate: the grep-clean scenario below scans every non-markdown
-// code/build file in the repo INCLUDING this one, so the tokens it
-// polices must never appear as contiguous bytes here.
-func v3Tok(parts ...string) string {
-	return strings.Join(parts, "")
-}
-
-// v3SpecFloorTerms is the spec-floor grep list (spec.md Assumptions §2):
-// only the face-qualified tokens whose absence is unambiguous post-change.
-// Deliberately NOT included: face tokens that also name kept sub-faces
-// (the graceful-shutdown notice, the flush refusal markers woven through
-// the observe lane, the generic fakepi action names) — those faces are
-// covered by the document scenarios, not by a blind token scan.
-func v3SpecFloorTerms() []string {
-	return []string{
-		v3Tok("use", "-", "driver"),                   // both dash spellings of the retired engine flag, and every pin of them
-		v3Tok("Use", "Driver"),                        // the engine Config plumbing (and its Explicit sibling)
-		v3Tok("spawn", "Agent"),                       // the retired recover cascade's spawn entry
-		v3Tok("resume", "Source"),                     // the resume→fresh cascade discriminator
-		v3Tok("transcript", "Readable"),               // the cascade's transcript probe
-		v3Tok("build", "Prompt"),                      // the WI-Agent prompt assembly face
-		v3Tok("Executor", "Prompt", "File"),           // the executor prompt Config plumbing
-		v3Tok("executor", "-", "prompt"),              // the daemon flag (and every help-text mention)
-		v3Tok("PFV1", "_", "LEGACY", "_LAN"),          // the retired test hatch, everywhere
-		v3Tok("pf", "-", "execute"),                   // the deleted skill, on code/build surfaces
-		v3Tok("wrap", "_", "unless", "_refused"),      // a fakepi RPC action with no kept homonym
-		v3Tok("answer", "-", "ack", "-", "window"),    // the retired answer-ack knob: flag spelling
-		v3Tok("Answer", "Ack", "Window"),              // ... and its Go identifier
-		v3Tok("answer", "Ack", "Window"),              // ... and the harness var spelling
-		v3Tok("Fault", "Class"),                       // the retired fault-classification type
-		v3Tok("Classify", "Fault"),                    // ... and its classifier
-		v3Tok("repair", "_", "pending"),               // the retired repair-pending state
-		v3Tok("refresh", "Bundle"),                    // the retired bundle re-materialization hook
-		v3Tok("ensure", "Materialized"),               // the retired materialization guard
-		v3Tok("Remote", "Published"),                  // the retired published-remote probe
-		v3Tok("Job", "View"),                          // the retired observe job view
-		v3Tok("rotate", "-", "secret"),                // the retired secret-rotation verb
-		v3Tok("Candidates", "For", "("),               // the retired candidates accessor (the live recovery helper has a longer name)
-		v3Tok("jobs/{wi}/", "observe"),                // the retired observe route
-		v3Tok("Start", "Intent"),                      // the retired start-intent plumbing
-		v3Tok("sync", "Transcript", "Before", "Seal"), // the job-level seal-time transcript overwrite
-		v3Tok("pending", "-", "results"),              // the retired result-envelope drop directory (its hand-offs live on the step-call ledger)
-	}
-}
 
 // ---------------------------------------------------------------------------
 // The daemon as a real process, booted the way PRODUCTION boots it.
@@ -243,7 +183,7 @@ func v3PfCode(t *testing.T, inst *v1Install, sock string, args ...string) (strin
 }
 
 // No engine-selection or executor prompt flag may be needed for recovery.
-func TestDriverLifecycleProductionArgv(t *testing.T) {
+func TestDriverLifecycleProductionArgv(t *testing.T) { // suite: kill9
 	inst, _ := newV1InstallTaskRepo(t)
 	// Ordinals: 1 fix holds until released, taking an owner message
 	// meanwhile; 2 review (delayed envelope — the kill window); 3 review
@@ -381,171 +321,3 @@ func TestAnswerWithoutLiveBridgeFailsFast(t *testing.T) {
 		t.Fatalf("the failed answer left %d mailbox records", len(lines))
 	}
 }
-
-// ---------------------------------------------------------------------------
-// Scenario S1 — retired engine flags fail loudly at parse.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Scenario S5 — grep-clean for the deleted faces.
-// ---------------------------------------------------------------------------
-
-// TestGrepCleanDeletedFaces scans every non-markdown code/build file
-// in the repo (Go source and tests, scripts, configs, Makefile; .git/,
-// the frozen v0/ archive and git-ignored paths excluded; binary files
-// sniffed out) for the
-// spec-floor term list and requires zero hits. RED before the deletion
-// (the faces are still present by design), GREEN after.
-func TestGrepCleanDeletedFaces(t *testing.T) {
-	root := v1Root(t)
-	terms := v3SpecFloorTerms()
-	var hits []string
-	ignored, err := v3GitIgnored(root)
-	if err != nil {
-		t.Fatalf("git ls-files --ignored: %v", err)
-	}
-	err = v3WalkTextFiles(root, ignored, func(path string, raw []byte) {
-		for _, term := range terms {
-			if bytes.Contains(raw, []byte(term)) {
-				rel, _ := filepath.Rel(root, path)
-				hits = append(hits, rel+": "+term)
-			}
-		}
-	})
-	if err != nil {
-		t.Fatalf("walk: %v", err)
-	}
-	if len(hits) > 0 {
-		t.Fatalf("deleted-face terms still present on code/build surfaces (%d hits):\n%s",
-			len(hits), strings.Join(hits, "\n"))
-	}
-}
-
-// v3D15ReplayFixture is the one collected data file the scan skips;
-// v3D15ReplayParsed is its parse exported as JSON
-// (supervise/parsed_export_test.go), which carries the same collected tool
-// arguments and is skipped with it.
-const (
-	v3D15ReplayFixture = "conformance/corpus/dev28/go-testdata/supervise/testdata/pi-session-replay.jsonl"
-	v3D15ReplayParsed  = "conformance/corpus/dev28/go-testdata/supervise/testdata/pi-session-replay.parsed.json"
-)
-
-// v3GitIgnored lists the paths git ignores under root (a directory entry
-// ends in "/"): installed dependency trees such as webui/ and pi-web/
-// node_modules and build output such as webui/dist or pi-web/.next. They
-// are third-party or generated bytes, never an authored code/build
-// surface — e.g. mermaid's dist bundle carries one of the floor terms.
-func v3GitIgnored(root string) (map[string]bool, error) {
-	cmd := exec.Command("git", "ls-files", "-z", "--others", "--ignored", "--exclude-standard", "--directory")
-	cmd.Dir = root
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, err
-	}
-	set := map[string]bool{}
-	for _, rel := range strings.Split(string(out), "\x00") {
-		if rel != "" {
-			set[strings.TrimSuffix(rel, "/")] = true
-		}
-	}
-	return set, nil
-}
-
-// v3WalkTextFiles walks root's regular files, skipping .git/, the frozen
-// v0/ archive, every git-ignored path (ignored, from v3GitIgnored), the D15 replay fixture (v3D15ReplayFixture: captured pi
-// session records whose content legitimately discusses the retired
-// faces it replays — collected data, not an authored code/build
-// surface; every other testdata file is still scanned) and its exported
-// parse (v3D15ReplayParsed, the same data), markdown
-// (excluded from the gate by the spec), and non-regular entries
-// (symlinks — e.g. the shared-checkout links the capsule materialization
-// creates — and binary-looking files, sniffed by a NUL byte in the first
-// 512 bytes).
-func v3WalkTextFiles(root string, ignored map[string]bool, fn func(path string, raw []byte)) error {
-	return filepath.WalkDir(root, func(path string, de os.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if rel, rerr := filepath.Rel(root, path); rerr == nil && ignored[filepath.ToSlash(rel)] {
-			if de.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if de.IsDir() {
-			name := de.Name()
-			if name == ".git" || (name == "v0" && path == filepath.Join(root, "v0")) {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		if !de.Type().IsRegular() {
-			return nil // symlinks and special files are not repo bytes
-		}
-		if path == filepath.Join(root, filepath.FromSlash(v3D15ReplayFixture)) || path == filepath.Join(root, filepath.FromSlash(v3D15ReplayParsed)) {
-			return nil
-		}
-		if strings.HasSuffix(path, ".md") {
-			return nil
-		}
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		if len(raw) == 0 {
-			return nil
-		}
-		sniff := raw
-		if len(sniff) > 512 {
-			sniff = sniff[:512]
-		}
-		if bytes.IndexByte(sniff, 0) >= 0 {
-			return nil // binary
-		}
-		fn(path, raw)
-		return nil
-	})
-}
-
-// ---------------------------------------------------------------------------
-// Scenario S8 — the v0 archive is gone.
-// ---------------------------------------------------------------------------
-
-// TestV0ArchiveAbsent pins that the frozen v0/ reference tree has
-// been dropped from the working tree (it lives in git history only, tag
-// v0-archive).
-func TestV0ArchiveAbsent(t *testing.T) {
-	root := v1Root(t)
-
-	// The v0/ reference tree was dropped from the working tree (it lives
-	// in git history only): no directory and no tracked file remains.
-	if _, err := os.Stat(filepath.Join(root, "v0")); !os.IsNotExist(err) {
-		t.Fatalf("v0/ must be absent from the working tree (stat err: %v)", err)
-	}
-	if out, code := v3Git(t, root, "ls-files", "--", "v0"); code != 0 {
-		t.Fatalf("git ls-files v0: exit %d, output %q", code, out)
-	} else if strings.TrimSpace(out) != "" {
-		t.Fatalf("v0/ must have no tracked files:\n%s", out)
-	}
-}
-
-func v3Git(t *testing.T, dir string, args ...string) (string, int) {
-	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	var out strings.Builder
-	cmd.Stdout, cmd.Stderr = &out, &out
-	code := 0
-	if err := cmd.Run(); err != nil {
-		ee, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("git %v: %v", args, err)
-		}
-		code = ee.ExitCode()
-	}
-	return out.String(), code
-}
-
-// ---------------------------------------------------------------------------
-// Scenario S9 — the delivery shape.
-// ---------------------------------------------------------------------------

@@ -17,7 +17,7 @@ import (
 // missing) and `pf answer` re-claims a fresh capsule. The WIP push at the
 // fix step's end already carried the uncommitted work to refs/pf-wip, so
 // the re-claimed task repo has it back — uncommitted, HEAD unchanged.
-func TestStepEndWIPSurvivesKill9(t *testing.T) {
+func TestStepEndWIPSurvivesKill9(t *testing.T) { // suite: kill9
 	inst, remote := newV1InstallTaskRepo(t)
 	const authored = "package demo // left uncommitted by the fix step\n"
 	review := map[string]any{"id": "review", "ms": 120000}

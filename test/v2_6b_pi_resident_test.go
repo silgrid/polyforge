@@ -54,7 +54,7 @@ func v26bAlive(pid int) bool {
 // the workflow on — while review's process is still running (review holds
 // its hand-off for a few seconds), so the teardown is the hand-off's own,
 // not the wrap's — and no step process of the work item outlives the wrap.
-func TestPiStepProcessTornDownAtResult(t *testing.T) {
+func TestPiStepProcessTornDownAtResult(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "6b: process torn down at the envelope",
 		[]map[string]any{
@@ -95,7 +95,7 @@ func TestPiStepProcessTornDownAtResult(t *testing.T) {
 // (the park shape: agent_start, turn_start, message_start, then nothing)
 // is the C2 death — exit_other, a same-model retry in place as a resume
 // under the next dispatch — and the workflow completes.
-func TestPiKill9MidTurnIsExitOther(t *testing.T) {
+func TestPiKill9MidTurnIsExitOther(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "6b: killed mid-turn",
 		[]map[string]any{
@@ -129,14 +129,27 @@ func TestPiKill9MidTurnIsExitOther(t *testing.T) {
 	if pid != v26bAgentPID(t, capDir, 1) {
 		t.Fatalf("the parked turn's process %d is not dispatch 1's", pid)
 	}
+	claim := inst.sessionOf(t, wi).Fingerprint
+	if claim == "" {
+		t.Fatal("running work item carries no session")
+	}
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Fatalf("kill -9 %d: %v", pid, err)
 	}
 	waitUntil(t, 60*time.Second, "guard did not record the mid-turn death", func() bool { return len(boundaryFailures(t, capDir)) > 0 })
+	if after := inst.sessionOf(t, wi).Fingerprint; after != claim {
+		t.Fatalf("same-machine recovery changed the claim's session: %q -> %q", claim, after)
+	}
 	if got := boundaryFailures(t, capDir); len(got) != 1 || got[0] != "exit_other" {
 		t.Errorf("fix failure causes %v, want one exit_other", got)
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	if after := inst.sessionOf(t, wi).Fingerprint; after != "" {
+		t.Fatalf("wrapped work item still names session %q", after)
+	}
+	if !inst.bareHasPath(t, wi, "ledger.jsonl") {
+		t.Fatal("sealed chain misses the dispatch ledger")
+	}
 	starts := boundaryStarts(t, capDir, "fix")
 	if len(boundaryFailures(t, capDir)) != 1 || len(starts) != 2 || starts[0].Session == "" || starts[0].Session != starts[1].Session || starts[0].Model != starts[1].Model {
 		t.Fatalf("want one death and a same-model resume: %+v", boundaryLedger(t, capDir))

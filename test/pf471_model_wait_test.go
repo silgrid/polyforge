@@ -14,7 +14,7 @@ import (
 
 // Two provider exits exhaust the chain and require an owner decision. The
 // hour-long quota reminder belongs to a still-live session, not these exits.
-func TestModelWaitSurvivesKill9(t *testing.T) {
+func TestModelWaitSurvivesKill9(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	d := newSessionDaemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))
 	const a, b = "pi:fixture/mw-a", "pi:fixture/mw-b"
@@ -116,14 +116,4 @@ func TestModelWaitSurvivesKill9(t *testing.T) {
 	d2.pf(t, "cancel", wi)
 	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
 	wantDispatchModels(t, d2, wi, dir, "fix="+a, "fix="+b)
-}
-
-// pf471PauseAndCancel ends a work item waiting for a model the owner's
-// way: a running work item is paused before it is cancelled.
-func pf471PauseAndCancel(t *testing.T, d *w113Daemon, inst *v1Install, wi string) {
-	t.Helper()
-	d.pfWant(inst, 0, "pause", wi)
-	inst.waitWIStatus(t, wi, "paused", 60*time.Second)
-	d.pfWant(inst, 0, "cancel", wi)
-	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
 }

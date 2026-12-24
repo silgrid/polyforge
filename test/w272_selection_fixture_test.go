@@ -2,17 +2,9 @@
 
 package test
 
-// w272_selection_fixture_test.go: the light tier's
-// selection for the asks record and the other capsule persistent formats,
-// judged against the repository's real carries declarations and conf. Kept
-// apart from w111_go_harness_carries_test.go on purpose: this file spells
-// repository paths literally (so a change to the 6c/6d headers, the three
-// consumers' headers or the conf re-judges it), and the literal-reference
-// rule selects the whole file that spells them — in its own file only these
-// fixtures are pulled in, not w111's generic carries tests (the
-// TestLightHistoricalReplay corpus caps that over-selection).
-//
-// Run (targeted): GOWORK=off go test ./test/ -run '^TestW111GoHarness(AskPaths|CapsuleFormats)SelectConsumers$' -count=1 -v
+// w272_selection_fixture_test.go: what the light tier selects for a change
+// to the files the claim-owner suite carries, judged against the
+// repository's real carries declarations and conf.
 
 import (
 	"go/ast"
@@ -25,13 +17,10 @@ import (
 	"testing"
 )
 
-// The repository files the fixtures copy their declarations
-// from. They are spelled as repository-relative paths on purpose: the
-// engine's literal-reference rule then selects this file's tests whenever
-// one of them changes, so a change to the 6d header or to the conf is
-// re-judged here.
+// The repository files the fixtures copy their declarations from, spelled as
+// repository-relative paths so the engine's literal-reference rule selects
+// this file's test when one of them changes.
 const (
-	w111SixDFile = "test/v2_6d_owner_relay_test.go"
 	w111ConfFile = ".polyforge/verify-scope.conf"
 	w111Harness  = "test/e2e-parallel.sh"
 )
@@ -172,198 +161,6 @@ func TestAdminChangesSelectPrimaryHostClaims(t *testing.T) {
 		r := w111ChangeOne(t, files, path, true)
 		if r.full() || w111HarnessSelection(t, r)[names[0]] != want {
 			t.Errorf("%s: want claim selection %t, got %+v", path, want, r)
-		}
-	}
-}
-
-// w111AskFiles is the asks-record fixture: the asks record and its readers
-// and writers as placeholders, and the 6d harness file with its real
-// opening block. dropSixD names a 6d header line fragment the negative
-// control removes.
-func w111AskFiles(t *testing.T, sixD []string, dropSixD string) map[string]string {
-	t.Helper()
-	files := map[string]string{
-		"go.mod":     "module fixture.test/w111ask\n\ngo 1.21\n",
-		"docs/x.md":  "# x\n",
-		w111Harness:  "#!/bin/sh\nexit 0\n",
-		w111ConfFile: w111RealConf(t),
-	}
-	for _, rel := range []string{
-		"internal/common/capsule/asks.go",
-		"internal/polyforge/driver/relay.go",
-		"internal/polyforge/driver/ownermsg.go",
-		"internal/polyforge/daemon/stepcall.go",
-		"internal/polyforge/daemon/answer.go",
-		"internal/polyforge/runtime/runtime.go",
-	} {
-		files[rel] = w111Placeholder(rel)
-	}
-	head := w111RealHead(t, w111SixDFile)
-	if dropSixD != "" {
-		var kept []string
-		for _, ln := range strings.SplitAfter(head, "\n") {
-			if !strings.Contains(ln, dropSixD) {
-				kept = append(kept, ln)
-			}
-		}
-		head = strings.Join(kept, "")
-	}
-	files[w111SixDFile] = w111FixtureSuite(head, sixD)
-	return files
-}
-
-// TestGoHarnessAskPathsSelectConsumers: a change
-// confined to the asks record's format or to a path that reads or writes it
-// selects the asks harness suite — v2_6d (the owner's message and its
-// delivery) — on the light tier and on the default tier alike (the paths
-// are the suite's carries declarations; the fixture plants them). The
-// expected names are parsed from the real suite; the real 6d opening block
-// and the real conf are the declarations under test.
-func TestGoHarnessAskPathsSelectConsumers(t *testing.T) {
-	sixD := w111RealTestNames(t, w111SixDFile)
-	nD := 0
-	for _, n := range sixD {
-		if n == "TestClaudeInterjectionMidTurn" || n == "TestPiInterjectionMidTurn" || n == "TestPiCrashBetweenMessageAndDeliveryReplaysOnce" {
-			nD++
-		}
-	}
-	if len(sixD) != 3 || nD != 3 {
-		t.Fatalf("the asks harness has three delivery tests in %s; parsed %v", w111SixDFile, sixD)
-	}
-	want := sixD
-	files := w111AskFiles(t, sixD, "")
-
-	mustSelect := func(r stepPlan, label string, names []string) {
-		t.Helper()
-		if r.full() {
-			t.Fatalf("%s: the change must stay scoped, got %q (diagnostics %v)", label, r.phase(""), r.Diagnostics)
-		}
-		sel := w111HarnessSelection(t, r)
-		for _, n := range names {
-			if !sel[n] {
-				t.Fatalf("%s: the harness selection must select %s (the asks record's consumer):\n%v", label, n, r.phase("scoped"))
-			}
-		}
-	}
-	mustNotSelect := func(r stepPlan, label string, names []string) {
-		t.Helper()
-		sel := w111HarnessSelection(t, r)
-		for _, n := range names {
-			if sel[n] {
-				t.Fatalf("%s: the harness selection must not select %s:\n%v", label, n, r.phase("scoped"))
-			}
-		}
-	}
-
-	// Light tier: the record, every reader and writer, and a new file of the
-	// same family each select all of them.
-	for _, rel := range []string{
-		"internal/common/capsule/asks.go",
-		"internal/polyforge/driver/relay.go",
-		"internal/polyforge/daemon/stepcall.go",
-		"internal/polyforge/daemon/answer.go",
-		"internal/polyforge/driver/ownermsg.go",
-		"internal/common/capsule/asks_more.go",
-		"internal/polyforge/driver/relay_more.go",
-	} {
-		mustSelect(w111ChangeOne(t, files, rel, true), "light "+rel, want)
-	}
-
-	// Default tier: the record and its readers and writers stay scoped with
-	// all of them — the conf forces no driver or daemon path to the full
-	// tier (the Go engine's are deleted).
-	for _, rel := range []string{
-		"internal/common/capsule/asks.go",
-		"internal/polyforge/driver/relay.go",
-		"internal/polyforge/driver/ownermsg.go",
-		"internal/polyforge/daemon/stepcall.go",
-		"internal/polyforge/daemon/answer.go",
-	} {
-		mustSelect(w111ChangeOne(t, files, rel, false), "default "+rel, want)
-	}
-
-	// Negative cases: an unrelated doc selects none of them; runtime.go
-	// (the owner's 2B ruling: not declared) selects no 6d test; and without
-	// 6d's asks declaration the record does not reach 6d — the positive
-	// cases rest on the declaration itself.
-	mustNotSelect(w111ChangeOne(t, files, "docs/x.md", true), "light docs/x.md", want)
-	mustNotSelect(w111ChangeOne(t, files, "internal/polyforge/runtime/runtime.go", true), "light internal/polyforge/runtime/runtime.go", sixD)
-	dropped := w111AskFiles(t, sixD, "internal/common/capsule/asks")
-	mustNotSelect(w111ChangeOne(t, dropped, "internal/common/capsule/asks.go", true), "light internal/common/capsule/asks.go without 6d's asks declaration", sixD)
-}
-
-// ---------------------------------------------------------------------------
-// common/capsule's other persisted formats select the
-// harness suites that accept them.
-// ---------------------------------------------------------------------------
-
-// The harness suites whose acceptance reads one of common/capsule's
-// persisted formats (selection-audit.md B, the owner's 3A ruling), spelled
-// repository-relative for the literal-reference rule as above.
-const (
-	w111PF25File   = "test/pf25_step_overrides_test.go"
-	w111V1S27File  = "test/v1_s27_gate_fail_verdict_completed_test.go"
-	w111W159File   = "test/w159_harness_acceptance_test.go"
-	w111CapsuleDir = "internal/common/capsule/"
-)
-
-// TestGoHarnessCapsuleFormatsSelectConsumers: a
-// change to the step-overrides record, the capsule record or the spawn
-// journal selects, on the light tier, every test of the harness suite that
-// accepts that format (pf25, v1_s27, w159); a new file of the overrides or
-// spawn-journal family does the same; the capsule package's files no
-// harness suite reads (epicchildren, subagents) select none of them. The
-// expected names are parsed from the real suites; their real opening blocks
-// are the declarations under test.
-func TestGoHarnessCapsuleFormatsSelectConsumers(t *testing.T) {
-	consumers := map[string][]string{}
-	for _, rel := range []string{w111PF25File, w111V1S27File, w111W159File} {
-		names := w111RealTestNames(t, rel)
-		if len(names) == 0 {
-			t.Fatalf("%s declares no Test function", rel)
-		}
-		consumers[rel] = names
-	}
-	files := map[string]string{
-		"go.mod":     "module fixture.test/w111fmt\n\ngo 1.21\n",
-		w111Harness:  "#!/bin/sh\nexit 0\n",
-		w111ConfFile: w111RealConf(t),
-	}
-	for rel, names := range consumers {
-		files[rel] = w111FixtureSuite(w111RealHead(t, rel), names)
-	}
-	for _, f := range []string{"overrides.go", "capsule.go", "spawnjournal.go", "epicchildren.go", "subagents.go"} {
-		files[w111CapsuleDir+f] = w111Placeholder(w111CapsuleDir + f)
-	}
-
-	for _, c := range []struct{ change, consumer string }{
-		{"overrides.go", w111PF25File},
-		{"capsule.go", w111V1S27File},
-		{"spawnjournal.go", w111W159File},
-		{"overrides_more.go", w111PF25File},
-		{"spawnjournal_more.go", w111W159File},
-	} {
-		rel := w111CapsuleDir + c.change
-		r := w111ChangeOne(t, files, rel, true)
-		if r.full() {
-			t.Fatalf("light %s: the change must stay scoped, got %q (diagnostics %v)", rel, r.phase(""), r.Diagnostics)
-		}
-		sel := w111HarnessSelection(t, r)
-		for _, n := range consumers[c.consumer] {
-			if !sel[n] {
-				t.Fatalf("light %s: the harness selection must select %s (%s accepts that format):\n%v", rel, n, c.consumer, r.phase("scoped"))
-			}
-		}
-	}
-	for _, f := range []string{"epicchildren.go", "subagents.go"} {
-		rel := w111CapsuleDir + f
-		sel := w111HarnessSelection(t, w111ChangeOne(t, files, rel, true))
-		for consumer, names := range consumers {
-			for _, n := range names {
-				if sel[n] {
-					t.Fatalf("light %s: no harness suite reads that file, yet %s (%s) is selected", rel, n, consumer)
-				}
-			}
 		}
 	}
 }

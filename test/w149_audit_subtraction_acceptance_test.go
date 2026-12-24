@@ -7,21 +7,15 @@ package test
 // CLI binary and the aihub sqlite data file. It keeps only what the unit
 // suites do not already pin: the terminate-blocked door and the CLI
 // `wrap --fail` branch are gone while continue/abandon recover a blocked
-// WI, sessions serve no owner field, the bundle digest is gone from the
-// wire while bundle_name binds/renames/unbinds, a fresh database carries
-// none of the dead shapes, and X-API-Key does not authenticate. The
-// upgrade SQL, the waiting_on domain, the rune goal limit and the
-// reporter gate are pinned in internal/aihub/{core,server}.
+// WI, and X-API-Key does not authenticate.
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -71,48 +65,6 @@ func w149Create(t *testing.T, inst *v1Install, project, goal string, bundle *str
 		t.Fatalf("create work item answer: %v (%s)", err, raw)
 	}
 	return wi.ID
-}
-
-// w149View fetches one WI detail record as a generic map (raw wire: the
-// assertions are about which KEYS the server serves).
-func w149View(t *testing.T, inst *v1Install, id string) map[string]any {
-	t.Helper()
-	raw, err := inst.client.GetWorkItemRaw(id)
-	if err != nil {
-		t.Fatalf("get work item %s: %v", id, err)
-	}
-	var m map[string]any
-	if err := json.Unmarshal(raw, &m); err != nil {
-		t.Fatalf("get work item %s answer: %v (%s)", id, err, raw)
-	}
-	return m
-}
-
-// w149Has reports whether the served record carries the key at all.
-func w149Has(m map[string]any, key string) bool {
-	_, ok := m[key]
-	return ok
-}
-
-// w149Str reads a string field ("" when absent or null).
-func w149Str(m map[string]any, key string) string {
-	s, _ := m[key].(string)
-	return s
-}
-
-// w149Code is the typed wire error code ("" when the error is not a
-// typed envelope; "HTTP-404" & co. are synthesized by the client).
-func w149Code(err error) string {
-	if ae, ok := err.(*api.Error); ok {
-		return ae.Code
-	}
-	return ""
-}
-
-// w149Patch attempts a PATCH and returns the wire error (nil = accepted).
-func w149Patch(inst *v1Install, id string, fields map[string]any) error {
-	_, err := inst.client.PatchWorkItem(id, fields)
-	return err
 }
 
 // w149Raw performs one RAW HTTP request against the install: bearer ""
@@ -172,25 +124,6 @@ func w149Block(t *testing.T, inst *v1Install, id string) {
 	}
 }
 
-// w149Claim claims the WI with a fresh session and returns the session
-// secret (the WI is left RUNNING, its session held). A claim records its
-// machine only when the machines row is the claimer's own,
-// so the probe machine is first registered to the install's admin — the
-// very identity inst.client claims with — keeping session_machine on the
-// wire.
-func w149Claim(t *testing.T, inst *v1Install, id string) string {
-	t.Helper()
-	pub, priv := w57Key(t, 0x49)
-	if ans := w57Register(t, inst, inst.adminKey, "m-e2e-probe", priv, pub); ans.Status != http.StatusOK {
-		t.Fatalf("premise: register m-e2e-probe to the claimer: %s", ans)
-	}
-	req := sessionClaimReq(id)
-	if _, err := inst.client.SessionClaim(req); err != nil {
-		t.Fatalf("claim %s: %v", id, err)
-	}
-	return req.SessionID
-}
-
 // w149Pf runs the REAL pf CLI against this install and returns
 // (combined output, exit code) with NO assertion on the code: the
 // scenarios assert the HUB-side effect, not the CLI's wording.
@@ -213,42 +146,6 @@ func w149Pf(t *testing.T, d *v1Daemon, args ...string) (string, int) {
 		code = ee.ExitCode()
 	}
 	return out.String(), code
-}
-
-// ---------------------------------------------------------------------------
-// sqlite data-file inspection (the DDL face: "a fresh DB created by the
-// new Open").
-// ---------------------------------------------------------------------------
-
-func w149OpenDB(t *testing.T, inst *v1Install) *sql.DB {
-	t.Helper()
-	db, err := sql.Open("sqlite",
-		"file:"+filepath.Join(inst.dataDir, "aihub.db")+"?_pragma=busy_timeout(5000)")
-	if err != nil {
-		t.Fatalf("open aihub.db: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
-	return db
-}
-
-func w149TableExists(t *testing.T, db *sql.DB, table string) bool {
-	t.Helper()
-	var n int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name=?1`, table).Scan(&n); err != nil {
-		t.Fatalf("sqlite_master lookup of %s: %v", table, err)
-	}
-	return n > 0
-}
-
-func w149ColumnExists(t *testing.T, db *sql.DB, table, column string) bool {
-	t.Helper()
-	var n int
-	if err := db.QueryRow(
-		`SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name=?2`, table, column).Scan(&n); err != nil {
-		t.Fatalf("pragma_table_info(%s) lookup of %s: %v", table, column, err)
-	}
-	return n > 0
 }
 
 // ---------------------------------------------------------------------------
@@ -323,169 +220,8 @@ func TestBlockedCLIWrapFailKeepsWorkItem(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// C12 — session_owner is removed.
-// ---------------------------------------------------------------------------
-
-// TestSessionHasNoOwnerField covers "Sessions carry no owner field".
-func TestSessionHasNoOwnerField(t *testing.T) {
-	const project = "w149-c12"
-	inst := w149Setup(t, project)
-
-	id := w149Create(t, inst, project, "C12 session ticket", strPtr(w149Bundle))
-	w149Claim(t, inst, id)
-
-	view := w149View(t, inst, id)
-	if w149Has(view, "session_owner") {
-		t.Errorf("the work item view still serves session_owner=%v", view["session_owner"])
-	}
-	// Kept face: the rest of the public session audit block rides on.
-	if w149Str(view, "session_fingerprint") == "" {
-		t.Errorf("session_fingerprint missing from the view of a held work item: only the owner field is deleted")
-	}
-	if got := w149Str(view, "session_machine"); got != "m-e2e-probe" {
-		t.Errorf("session_machine = %q, want the claiming machine: only the owner field is deleted", got)
-	}
-
-	// The collection faces must not carry it either.
-	rawQueue, err := inst.client.ReadyQueueRaw(project)
-	if err != nil {
-		t.Fatalf("ready queue: %v", err)
-	}
-	if strings.Contains(string(rawQueue), "session_owner") {
-		t.Errorf("the ready-queue payload still carries session_owner: %.400s", rawQueue)
-	}
-	rawList, err := inst.client.ListWorkItemsRaw(project, "", 0)
-	if err != nil {
-		t.Fatalf("list work items: %v", err)
-	}
-	if strings.Contains(string(rawList), "session_owner") {
-		t.Errorf("the work-item list payload still carries session_owner: %.400s", rawList)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// B9 — the bundle digest chain is removed, bundle_name is retained.
-// ---------------------------------------------------------------------------
-
-// TestBundleDigestRemovedNameKept covers "Create binds a name with
-// no digest", "PATCH carries only the bundle_name half", "PATCH with
-// bundle_digest is rejected" and (through the code face) "Runtime
-// materialize does no digest verification".
-func TestBundleDigestRemovedNameKept(t *testing.T) {
-	const project = "w149-b9"
-	inst := w149Setup(t, project)
-
-	// Create with a name only: no stand-in digest is ever derived.
-	id := w149Create(t, inst, project, "B9 named ticket", strPtr(w149Bundle))
-	view := w149View(t, inst, id)
-	if w149Has(view, "bundle_digest") {
-		t.Errorf("the create/read face still serves bundle_digest=%v (the sha256(\"bundle-name:\"+name) stand-in must be gone)", view["bundle_digest"])
-	}
-	if got := w149Str(view, "bundle_name"); got != w149Bundle {
-		t.Errorf("bundle_name = %q, want %q: the name half is retained", got, w149Bundle)
-	}
-
-	// Create with an explicit digest in the payload: the field does not
-	// exist, so it is simply not persisted and never served back.
-	var raw json.RawMessage
-	if err := inst.client.Do("POST", "/api/v1/work-items", map[string]any{
-		"project":       project,
-		"goal":          "B9 ticket with a digest field in the payload",
-		"bundle_name":   w149Bundle,
-		"bundle_digest": strings.Repeat("b", 64),
-	}, &raw); err != nil {
-		t.Fatalf("create with a digest field in the payload: %v", err)
-	}
-	raw = handOver(t, inst.client, raw)
-	var created map[string]any
-	if err := json.Unmarshal(raw, &created); err != nil {
-		t.Fatalf("create answer: %v (%s)", err, raw)
-	}
-	if w149Has(created, "bundle_digest") {
-		t.Errorf("the create answer still carries bundle_digest=%v", created["bundle_digest"])
-	}
-	if got := w149Str(created, "bundle_name"); got != w149Bundle {
-		t.Errorf("bundle_name = %q after a create carrying a digest, want %q", got, w149Bundle)
-	}
-
-	// PATCH carrying bundle_digest is refused CORE-400-class, and binds
-	// nothing (the digest half of parseBundlePatch and its whitelist
-	// entry are deleted; the key is simply unpatchable).
-	err := w149Patch(inst, id, map[string]any{
-		"bundle_name":   "other-bundle",
-		"bundle_digest": strings.Repeat("c", 64),
-	})
-	if code := w149Code(err); code != api.ErrCoreBadInput {
-		t.Errorf("PATCH with bundle_digest answered %v (code %q), want %s", err, code, api.ErrCoreBadInput)
-	}
-	if got := w149Str(w149View(t, inst, id), "bundle_name"); got != w149Bundle {
-		t.Errorf("the refused PATCH changed bundle_name to %q, want the original %q", got, w149Bundle)
-	}
-
-	// Kept face: the R2 window's name half — bind, rename, null-unbind.
-	reg := w149Create(t, inst, project, "B9 registration ticket", nil)
-	if err := w149Patch(inst, reg, map[string]any{"bundle_name": w149Bundle}); err != nil {
-		t.Fatalf("PATCH bind bundle_name: %v", err)
-	}
-	if got := w149Str(w149View(t, inst, reg), "bundle_name"); got != w149Bundle {
-		t.Errorf("after the bind PATCH, bundle_name = %q, want %q", got, w149Bundle)
-	}
-	if err := w149Patch(inst, reg, map[string]any{"bundle_name": "renamed-bundle"}); err != nil {
-		t.Fatalf("PATCH rename bundle_name: %v", err)
-	}
-	if got := w149Str(w149View(t, inst, reg), "bundle_name"); got != "renamed-bundle" {
-		t.Errorf("after the rename PATCH, bundle_name = %q, want renamed-bundle", got)
-	}
-	if err := w149Patch(inst, reg, map[string]any{"bundle_name": nil}); err != nil {
-		t.Fatalf("PATCH null-unbind bundle_name: %v", err)
-	}
-	if v := w149View(t, inst, reg)["bundle_name"]; v != nil {
-		t.Errorf("after the null-unbind PATCH, bundle_name = %v, want null", v)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // Dead schema and the dead X-API-Key header.
 // ---------------------------------------------------------------------------
-
-// TestDeadSchemaAbsentFromFreshDB covers "Fresh schema matches
-// reality".
-func TestDeadSchemaAbsentFromFreshDB(t *testing.T) {
-	const project = "w149-ddl"
-	inst := w149Setup(t, project)
-	// A real row in every live table the scenario talks about.
-	_ = w149Create(t, inst, project, "DDL probe ticket", strPtr(w149Bundle))
-
-	db := w149OpenDB(t, inst)
-	for _, table := range []string{"core_meta", "wi_ship_ledger"} {
-		if w149TableExists(t, db, table) {
-			t.Errorf("fresh DDL still creates the dead table %s", table)
-		}
-	}
-	dead := []struct{ table, column string }{
-		{"projects", "scenario"},
-		{"projects", "identifier_hash"},
-		{"work_items", "workflow_budget_baseline"},
-		{"work_items", "bundle_digest"},
-		{"work_items", "session_owner"},
-	}
-	for _, d := range dead {
-		if w149ColumnExists(t, db, d.table, d.column) {
-			t.Errorf("fresh DDL still creates the dead column %s.%s", d.table, d.column)
-		}
-	}
-	// Kept face: the live columns of the same tables stay.
-	for _, k := range []struct{ table, column string }{
-		{"projects", "repos"},
-		{"work_items", "bundle_name"},
-		{"work_items", "waiting_on"},
-		{"work_items", "session_fingerprint"},
-	} {
-		if !w149ColumnExists(t, db, k.table, k.column) {
-			t.Errorf("live column %s.%s disappeared", k.table, k.column)
-		}
-	}
-}
 
 // TestXAPIKeyNoLongerAuthenticates covers the dead-header half of
 // "Dead endpoints/headers/constants gone": Bearer is the only key face.

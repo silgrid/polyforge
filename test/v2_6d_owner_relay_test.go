@@ -1,6 +1,5 @@
-// carries: test/v2_6d_owner_relay_test.go, internal/polyforge/driver/relay.go
+// carries: test/v2_6d_owner_relay_test.go
 // carries: packages/messaging/src/mailbox/*, packages/session/src/host.ts, apps/station/src/engine/routes.ts, test/fakepi/project.go, test/session_dispatch_test.go
-// carries: internal/common/capsule/asks*.go, internal/polyforge/driver/relay*.go, internal/polyforge/daemon/stepcall.go, internal/polyforge/daemon/answer.go, internal/polyforge/driver/ownermsg.go
 package test
 
 import (
@@ -307,7 +306,7 @@ func checkPiDelivery(t *testing.T, d *v1Daemon, wi, dir string) {
 	})
 }
 
-func TestPiInterjectionMidTurn(t *testing.T) {
+func TestPiInterjectionMidTurn(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "v2 6d pi interjection", v26dToolPlan(8000, 3000), nil)
 	t.Cleanup(func() { killOrphans(wi) })
@@ -334,7 +333,7 @@ func TestPiInterjectionMidTurn(t *testing.T) {
 	}
 }
 
-func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) {
+func TestPiCrashBetweenMessageAndDeliveryReplaysOnce(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "v2 6d pi crash replay", v26dCrashPlan(), nil)
 	t.Cleanup(func() { killOrphans(wi) })

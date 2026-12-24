@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -37,7 +38,7 @@ func TestHostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	if models := host["default_models"].([]any); len(models) != 1 || models[0] != a {
 		t.Fatal("missing default row")
 	}
-	if err := fixtureUpdate(t, cfg, "host", map[string]any{"default_models": []string{b}}, cas); err != nil {
+	if err := fixtureUpdate(t, cfg, "host", map[string]any{"default_models": []string{b}, "agent_language": "zh"}, cas); err != nil {
 		t.Fatal(err)
 	}
 	engineReloadOK(t, d.sock, "")
@@ -61,5 +62,11 @@ func TestHostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	}
 	finish(wi, dir, a, "fix="+a, "fix="+a, "review="+a)
 	fresh := w113NewWI(t, inst, "e2e", "host chain after reload", envelopeVehicle())
-	finish(fresh, submitModelPlan(t, d, fresh), b, "fix="+b, "review="+b)
+	after := submitModelPlan(t, d, fresh)
+	finish(fresh, after, b, "fix="+b, "review="+b)
+	for path, want := range map[string]string{dir: "Language: English.", after: "Language: Simplified Chinese (zh-CN)."} {
+		if prompt := string(w22Read(t, filepath.Join(path, "logs", "fakepi-prompt-1.txt"))); !strings.Contains(prompt, want) {
+			t.Errorf("the first prompt of %s lacks %q", filepath.Base(path), want)
+		}
+	}
 }

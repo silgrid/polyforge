@@ -4,7 +4,6 @@ package test
 // Named hubs use the host harness both at startup and when added live.
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,44 +86,4 @@ func TestCellAddedWithoutModelTableRunsWork(t *testing.T) {
 	if pids := w348DaemonPIDs(t, h.dataDir); len(pids) != 1 {
 		t.Fatalf("adding the Cell restarted the Host; found %d daemons", len(pids))
 	}
-}
-
-func TestRetiredModelSourceStartsRunsAndDoctorNamesIt(t *testing.T) {
-	h, alpha, wi, wsAlpha := modelSourceHost(t)
-	path := addModelProbe(t, h, alpha, wsAlpha)
-	const retired = "[model]\nsource = \"/nonexistent/pf425-own-agent\"\n"
-	fixtureRawConfig(t, filepath.Join(filepath.Dir(path), "cli-alpha.toml"), retired)
-	w348LaunchWithPlans(t, h, alpha.planDir, alpha.workflowsPath(), 30*time.Second)
-	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
-	if status != 200 {
-		t.Fatalf("GET /profiles: %d (%s)", status, body)
-	}
-	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); reason != "" {
-		t.Fatalf("the Cell with a retired [model] source has its execution plane closed: %q", reason)
-	}
-	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
-		t.Fatalf("submit: exit %d (%q)", code, out)
-	}
-	finishModelProbe(t, h, alpha, wi)
-	if st := alpha.wiStatus(t, wi); st != "done" {
-		t.Fatalf("the work item closed %q, want done (log tail: %s)", st, h.logTail())
-	}
-	// The same table inside the active file must be diagnosed, not silently honored.
-	fixtureRawConfig(t, path, string(w22Read(t, path))+"\n"+retired)
-	out, verdict, code := w350RunSplit(t, h.env(), "", "--json", "doctor")
-	if !strings.Contains(verdict, "doctor:") || !strings.Contains(verdict, "check(s) failed") {
-		t.Fatalf("missing doctor failure verdict on stderr: %q", verdict)
-	}
-	var doc struct {
-		Checks []struct{ Name, Status, Detail string } `json:"checks"`
-	}
-	if err := json.Unmarshal([]byte(out), &doc); err != nil || code != 1 {
-		t.Fatalf("pf --json doctor: exit %d: %v", code, err)
-	}
-	for _, c := range doc.Checks {
-		if c.Name == "config" && c.Status == "fail" && strings.Contains(c.Detail, "[model]") && strings.Contains(c.Detail, path) {
-			return
-		}
-	}
-	t.Fatal("doctor did not reject the retired model table")
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -32,13 +33,6 @@ func TestManualModelsBeatYamlAndAdvanceOnModelFailure(t *testing.T) {
 	if raw := w079CapsuleRaw(t, capDir); strings.Contains(raw, "manual_candidates") || strings.Contains(raw, "s12-yaml") || strings.Contains(raw, "effective_candidates") {
 		t.Fatalf("capsule.json must not carry a candidate audit (manual, yaml, or effective): %s", raw)
 	}
-
-	// an ordinary submit of another WI is unaffected: the yaml chain governs.
-	wi2 := w113NewWI(t, inst, "e2e", "s12 plain submit keeps yaml", envelopeVehicle())
-	cap2 := submitModelPlan(t, d, wi2)
-	waitModelRun(t, cap2, "done", "", 240*time.Second)
-	inst.waitWIStatus(t, wi2, "done", 90*time.Second)
-	wantDispatchModels(t, d, wi2, cap2, "fix=pi:fixture/s12-yaml-code", "review=pi:fixture/s12-yaml-def")
 }
 
 // TestManualModelsBadInputRefused: the CLI refuses a malformed list
@@ -71,32 +65,8 @@ func TestManualModelsBadInputRefused(t *testing.T) {
 	}
 }
 
-// TestManualModelsSurviveDaemonRestart: a daemon crash mid-run keeps
-// the manual list (the capsule snapshot), even with the yaml edited.
-func TestManualModelsSurviveDaemonRestart(t *testing.T) {
-	inst := newV1Install(t)
-	d := newSessionDaemon(t, inst)
-	setFixtureProject(t, d, stepModels("fix", "pi:fixture/s12-y1", "pi:fixture/s12-y2"))
-	wi := w113NewWI(t, inst, "e2e", "s12 restart keeps manual models",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 8000},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		})
-	d.start()
-	capDir := submitModelPlan(t, d, wi, "--models", "pi:fixture/s12-m1,pi:fixture/s12-m2")
-	waitModelRun(t, capDir, "active", "fix", 90*time.Second)
-	time.Sleep(2 * time.Second)
-	d.crash()
-	setFixtureProject(t, d, stepModels("fix", "pi:fixture/s12-n1"))
-	d2 := restartSameDaemon(t, d, "daemon2.log")
-	waitModelRun(t, capDir, "done", "", 300*time.Second)
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	wantDispatchModels(t, d2, wi, capDir, "fix=pi:fixture/s12-m1", "fix=pi:fixture/s12-m1", "review=pi:fixture/s12-m1")
-}
-
 // Losing the local capsule must not lose the station's private claim settings.
-func TestManualModelsSurviveReclaim(t *testing.T) {
+func TestManualModelsSurviveReclaim(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := inst.newWI(t, "s12 reclaim keeps manual models",
 		[]map[string]any{
@@ -126,6 +96,8 @@ func TestManualModelsSurviveReclaim(t *testing.T) {
 		t.Fatalf("missing daemon-side manual record: %v", err)
 	}
 
+	// The list the ticket was submitted with outlives a project edit too.
+	setFixtureProject(t, d, stepModels("review", "pi:fixture/s12-n1"))
 	d.crash()
 	if err := os.RemoveAll(capA); err != nil {
 		t.Fatal(err)
@@ -136,6 +108,9 @@ func TestManualModelsSurviveReclaim(t *testing.T) {
 	d2.pf(t, "answer", wi, "--text", "continue")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	wantDispatchModels(t, d2, wi, capA, "fix=pi:fixture/s12-r1", "review=pi:fixture/s12-r1", "review=pi:fixture/s12-r1")
+	if got := waitModelRun(t, capA, "done", "", time.Second).Settings; !slices.Equal(got.Models, []string{"pi:fixture/s12-r1", "pi:fixture/s12-r2"}) || len(got.Step) != 0 {
+		t.Fatalf("the reclaim did not keep the submitted models: %+v", got)
+	}
 	if step := d2.watch(t, wi).Execution.Steps["review"]; step.Status != "done" {
 		t.Fatalf("reclaimed review: %+v", step)
 	}

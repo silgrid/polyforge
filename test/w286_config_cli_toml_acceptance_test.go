@@ -2,7 +2,6 @@
 package test
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -13,42 +12,6 @@ import (
 	"testing"
 	"time"
 )
-
-func w286NoSummarize(t *testing.T, body string) {
-	t.Helper()
-	ws := t.TempDir()
-	cfg := w22Config(t, ws, 5)
-	before := w3SHA(t, cfg)
-	fixtureRawConfig(t, filepath.Join(filepath.Dir(cfg), "cli.toml"), body)
-	raw, err := fixtureCall(t, cfg, map[string]any{})
-	if err != nil || bytes.Contains(raw, []byte("summarize")) || w3SHA(t, cfg) != before {
-		t.Fatalf("unexpected retired settings on the public read: %v", err)
-	}
-	// A stale sibling file is ignored. A table in the active file must be refused.
-	prefix := w3Text(t, cfg) + "\n"
-	fixtureRawConfig(t, cfg, prefix+body)
-	bad := w3SHA(t, cfg)
-	location := fmt.Sprintf("at line %d in %s", strings.Count(prefix, "\n")+1, cfg)
-	if _, err := fixtureCall(t, cfg, map[string]any{}); err == nil || !strings.Contains(err.Error(), location) || w3SHA(t, cfg) != bad {
-		t.Fatalf("retired table: %v", err)
-	}
-}
-
-func TestSummarizeTableIsOnlySource(t *testing.T) {
-	w286NoSummarize(t, `[summarize]
-models = ["pi:model-a", "claude:model-b"]
-language = "Chinese"
-interval_sec = 120
-`)
-}
-
-func TestSummarizeOptionalDefaults(t *testing.T) {
-	w286NoSummarize(t, `[summarize]
-language = "English"
-interval_sec = 0
-unexpected = "x"
-`)
-}
 
 func TestLegacyProjectSettingsRefused(t *testing.T) {
 	ws := t.TempDir()

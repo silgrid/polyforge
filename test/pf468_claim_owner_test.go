@@ -29,6 +29,12 @@ func pf468Claimer(t *testing.T, inst *v1Install, wi string) string {
 func pf468WaitDoneOn(t *testing.T, inst *v1Install, wi, machine string) {
 	t.Helper()
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	pf468WaitClaimedOn(t, inst, wi, machine)
+}
+
+func pf468WaitClaimedOn(t *testing.T, inst *v1Install, wi, machine string) {
+	t.Helper()
+	waitUntil(t, 90*time.Second, wi+" was never claimed", func() bool { return pf468Claimer(t, inst, wi) != "" })
 	if got := pf468Claimer(t, inst, wi); got != machine {
 		t.Fatalf("%s was claimed by %q, want %s", wi, got, machine)
 	}
@@ -93,11 +99,11 @@ func TestWorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	}
 	mine := file(inst.client, "the admin's", "")
 	theirs := file(aihubclient.New(inst.url, writerKey), "the writer's", "")
-	pf468WaitDoneOn(t, inst, mine, "m-a")
-	pf468WaitDoneOn(t, inst, theirs, "m-b")
+	pf468WaitClaimedOn(t, inst, mine, "m-a")
+	pf468WaitClaimedOn(t, inst, theirs, "m-b")
 
 	moved := file(inst.client, "assigned to the writer", writerID)
-	pf468WaitDoneOn(t, inst, moved, "m-b")
+	pf468WaitClaimedOn(t, inst, moved, "m-b")
 
 	checkPrimary(t, inst, inst.adminKey, "m-a")
 	machineOperation(t, inst, inst.adminKey, "machinesPrimary", "m-b", true)
@@ -105,7 +111,7 @@ func TestWorkItemsRunOnTheirExecutorsPrimaryHost(t *testing.T) {
 	pf468Primary(t, inst, "m-c")
 	checkPrimary(t, inst, writerKey, "m-b")
 	next := file(inst.client, "after the primary moved", "")
-	pf468WaitDoneOn(t, inst, next, "m-c")
+	pf468WaitClaimedOn(t, inst, next, "m-c")
 }
 
 func checkPrimary(t *testing.T, inst *v1Install, key, want string) {

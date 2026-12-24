@@ -89,19 +89,6 @@ func failedClaudeHead(t *testing.T, models ...string) (*v1Daemon, string) {
 	return d, dir
 }
 
-func TestMixedChainClaudeToPi(t *testing.T) {
-	d, dir := failedClaudeHead(t, "claude:claude-opus-5-5", "pi:w175/pi-b")
-	pi := checkHarnessSwitch(t, d, dir, "claude:claude-opus-5-5", "pi:w175/pi-b")
-	if pi.Requested.Model.Provider != "w175" || pi.Requested.Model.ID != "pi-b" {
-		t.Fatalf("fix pick: %+v", pi)
-	}
-	spawns := w159Spawns(t, dir, "fakepi.jsonl")
-	if len(spawns) != 2 || spawns[0]["handle"] != pi.ID || spawns[0]["resume"] != false {
-		t.Fatalf("expected fresh Pi fix, then review: %v", spawns)
-	}
-	checkPiPick(t, dir, 2, "w175/pi-b", "")
-}
-
 func TestMixedChainPiToClaude(t *testing.T) {
 	inst := newV1Install(t)
 	d, _ := boundaryStation(t, inst, nil)

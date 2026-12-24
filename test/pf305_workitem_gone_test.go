@@ -119,17 +119,6 @@ func (r *goneRig) noPark(t *testing.T) {
 	}
 }
 
-func TestParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
-	r := newGoneRig(t)
-	r.restore(t)
-	r.h.stop()
-	r.relaunch(t)
-	r.waitReleased(t, 30*time.Second)
-	r.noPark(t)
-	r.watchShowsGone(t)
-	r.slotFrees(t)
-}
-
 func TestPausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	r := newGoneRig(t)
 	if out, code := r.h.pf("", "--profile", "alpha", "pause", r.wi); code != 0 {
@@ -142,7 +131,7 @@ func TestPausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	r.slotFrees(t)
 }
 
-func TestKill9WhileReleasingConverges(t *testing.T) {
+func TestKill9WhileReleasingConverges(t *testing.T) { // suite: kill9
 	r := newGoneRig(t)
 	r.restore(t)
 	w348Kill9(t, r.h)

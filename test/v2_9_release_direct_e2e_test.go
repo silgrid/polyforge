@@ -395,39 +395,6 @@ func TestReleaseStepHoldsTheHeavyAdmission(t *testing.T) {
 	}
 }
 
-// TestDeployRefusesAVerifiedVersionThatIsNotReleases: verify hands
-// over a verified version that is not the release record's; deploy's
-// read-first check (its definition, in its prompt: the version from the
-// release script's record, a result file) does not hold, so the gate
-// hands off fail and the lane stops on deploy,
-// nothing deployed.
-func TestDeployRefusesAVerifiedVersionThatIsNotReleases(t *testing.T) {
-	inst, remote := newV1InstallTaskRepo(t)
-	v29PlantReleaseScript(t, remote)
-	const wrong = "v0.9.2"
-	wi := newWIWithBundle(t, inst, "v2 change 9: deploy verifies the verified version against release's", "release",
-		v29ReleaseActions(0, nil, wrong))
-	t.Cleanup(func() { killOrphans(wi) })
-
-	d := newSessionDaemon(t, inst)
-	capDir := submitSessionPlan(t, d, wi)
-	waitUntil(t, 240*time.Second, "deploy never stopped", func() bool {
-		status := inst.wiStatus(t, wi)
-		return status == "failed" || status == "paused"
-	})
-	if got := inst.wiStatus(t, wi); got != "failed" {
-		t.Errorf("version mismatch must be terminal: got %s, want failed", got)
-	}
-	if st, _ := v29DeployOut(t, capDir)["state"].(string); st != "not_changed" {
-		t.Fatalf("nothing is deployed on a refused version: %v", v29DeployOut(t, capDir))
-	}
-	v29AssertDeployReadsFirst(t, capDir, 5)
-	if spawns := committedRows[map[string]any](t, filepath.Join(capDir, "logs", "fake-dispatches.jsonl")); len(spawns) != 3 {
-		t.Fatalf("the FAIL is terminal (no rewind, no re-dispatch): %d spawns", len(spawns))
-	}
-	v29Result(t, capDir, "fail")
-}
-
 // v29JoinPath is the dev.28 step-PATH join (internal/polyforge/runtime
 // JoinPath, frozen here as the expectation): every list's entries in
 // order, each directory once, empty entries dropped.

@@ -131,8 +131,8 @@ func corpusTasks() []task.Task {
 // named spawn, staged the way the daemon records one — its call line,
 // then its ok result line.
 var corpusLedgers = map[string]int64{
-	"fix-handoff-done-spawn2":   2,   // TestTwoRulesAtOnceOneVerdictOneFailure
-	"fix-handoff-done-spawn999": 999, // TestLedgerSpawnFence
+	"fix-handoff-done-spawn2":   2,
+	"fix-handoff-done-spawn999": 999,
 }
 
 // corpusWrite writes every fixture with the dev.28 (oracle) writers under

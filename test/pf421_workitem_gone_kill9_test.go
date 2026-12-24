@@ -13,7 +13,7 @@ import (
 	"github.com/silgrid/polyforge/internal/common/crashpoint"
 )
 
-func TestKill9BetweenReleaseWritesKeepsWorkItemGone(t *testing.T) {
+func TestKill9BetweenReleaseWritesKeepsWorkItemGone(t *testing.T) { // suite: kill9
 	r := newGoneRig(t)
 	r.restore(t)
 	r.h.stop()

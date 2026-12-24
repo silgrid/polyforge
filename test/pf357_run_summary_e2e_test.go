@@ -45,7 +45,7 @@ func runSummariesOf(t *testing.T, inst *v1Install, wi string) []runSummaryRow {
 	return out
 }
 
-func TestRunSummaryKill9BeforeTheDoneEnd(t *testing.T) {
+func TestRunSummaryKill9BeforeTheDoneEnd(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := runNotesWI(t, inst, "pf357: kill -9 after the run summary")
 	d := crashAfterRunWrite(t, inst, wi, "run-summary")

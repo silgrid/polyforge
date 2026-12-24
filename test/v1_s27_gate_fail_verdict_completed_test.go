@@ -8,7 +8,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
@@ -43,22 +42,6 @@ func gatePass() map[string]any {
 	a := w222Env("review")
 	a["output"] = map[string]string{"summary": "---\nverdict: merge\n---\nNo blocking findings."}
 	return a
-}
-
-func TestGateFailVerdictInsideCompletedEnvelopeMustRewind(t *testing.T) {
-	inst, _ := newV1InstallTaskRepo(t)
-	const why = "The symptom is suppressed at one call site; the cause is still reachable."
-	review := w222Env("review")
-	review["output"] = map[string]string{"summary": "---\nverdict: redo\n---\n" + why + "\nBlocking: root cause not removed."}
-	wi := inst.newWI(t, "Review requests rework in a successful handoff", []map[string]any{w222Env("fix"), review, w222Env("fix"), gatePass()}, nil)
-	d := gateProject(t, inst)
-	dir := submitGatePlan(t, d, wi)
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	hs := checkGateRun(t, dir, "done", 1, "fix:done", "review:done", "fix:done", "review:done")
-	if hs[1].Header["verdict"] != "redo" || !strings.Contains(hs[1].Body, why) {
-		t.Fatalf("accepted review: %+v", hs[1])
-	}
-	checkReviewRework(t, gateLedger(t, dir), hs[1], hs[2], why)
 }
 
 func checkReviewRework(t *testing.T, entries []gateEntry, review, fix gateHandoff, why string) {

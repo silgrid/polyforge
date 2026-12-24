@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-func TestStepAgentRefusedWorkflowLaneRoutes(t *testing.T) {
+func TestStepAgentRefusedWorkflowLaneRoutes(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	h := newLaneHost(t, inst)
 	base := "/api/lanes"

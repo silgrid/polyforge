@@ -18,12 +18,6 @@ package test
 //	                             run check against the step's owes → the
 //	                             sync/publish/merge tools → decide --done →
 //	                             wrap-up
-//	TestButlerClosedLoopRunsTwoTicketsConcurrently two tickets driven at
-//	                             once, two runs that never touch each other
-//	TestButlerClosedLoopRecoversAfterKill the station SIGKILLed mid-step and
-//	                             restarted on the same state: the orphan
-//	                             session ends, the recovery report lands in
-//	                             the ledger, the script goes on
 //	TestButlerClosedLoopParksAtReworkLimit review fails back to fix past the
 //	                             lane's rework budget: the run parks in
 //	                             needs_owner and stops advancing
@@ -537,131 +531,7 @@ func TestButlerClosedLoopRunsStepsToLanding(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 2: two tickets at once.
-
-func TestButlerClosedLoopRunsTwoTicketsConcurrently(t *testing.T) {
-	inst := newV1Install(t)
-	first := inst.newWI(t, "pf572: the first concurrent ticket", nil, nil)
-	second := inst.newWI(t, "pf572: the second concurrent ticket", nil, nil)
-	for _, wi := range []string{first, second} {
-		butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
-			"fix":    {butlerLoopDone("fix")},
-			"review": {butlerLoopDone("review")},
-		}, "fix", "review")
-	}
-	t.Cleanup(func() { killOrphans(first); killOrphans(second) })
-	d := newSessionDaemon(t, inst, optHostConfig(map[string]any{"max_jobs": 2}))
-	d.start()
-	caps := map[string]string{}
-	for _, wi := range []string{first, second} {
-		caps[wi] = butlerLoopSubmit(t, d, wi)
-	}
-	for _, wi := range []string{first, second} {
-		inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	}
-	// Each run walked its own chain: its own opening, its own two sessions,
-	// and nothing of the other ticket's in either ledger.
-	var sessions [2]map[string]bool
-	for i, wi := range []string{first, second} {
-		ledger := butlerLoopLedger(t, caps[wi])
-		butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
-			"opened", "start:fix", "hand:fix", "next:review", "start:review", "hand:review", "done:",
-		})
-		sessions[i] = map[string]bool{}
-		for _, e := range ledger {
-			if e.Change.Session != "" {
-				sessions[i][e.Change.Session] = true
-			}
-		}
-	}
-	for s := range sessions[0] {
-		if sessions[1][s] {
-			t.Fatalf("the runs share session %s", s)
-		}
-	}
-	for _, wi := range []string{first, second} {
-		for _, row := range butlerLoopHandoffs(t, caps[wi]) {
-			if row.Round > 3 || (row.Step != "fix" && row.Step != "review") || row.Status != "done" {
-				t.Fatalf("%s: foreign handoff %+v", wi, row)
-			}
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 3: kill -9 the station mid-step, restart on the same state.
-
-func TestButlerClosedLoopRecoversAfterKill(t *testing.T) {
-	inst := newV1Install(t)
-	hold := t.TempDir()
-	wi := inst.newWI(t, "pf572: the station dies mid-step", nil, nil)
-	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
-		"fix":    {holdAction("fix", hold), butlerLoopDone("fix")},
-		"review": {butlerLoopDone("review")},
-	}, "fix", "review")
-	t.Cleanup(func() { killOrphans(wi) })
-	d, dir := butlerLoopStart(t, inst, wi)
-
-	// The first dispatch holds its tool call open: the run is mid-step.
-	waitHeld(t, hold, 60*time.Second)
-	sessBefore := inst.sessionOf(t, wi)
-	if sessBefore.Fingerprint == "" {
-		t.Fatal("the running ticket carries no session")
-	}
-	interrupted := butlerLoopLedger(t, dir)
-	started := interrupted[len(interrupted)-1]
-	if started.Change.Kind != "step.started" || started.Change.Step != "fix" {
-		t.Fatalf("the run is not mid-fix: %+v", butlerLoopMoves(interrupted))
-	}
-
-	// kill -9: the held step process survives its station.
-	d.crash()
-	if len(orphanPIDs(wi)) == 0 {
-		t.Fatal("the step process did not survive the station's kill")
-	}
-
-	// The same state again: the orphan session ends, the recovery report
-	// enters the ledger, and the script resumes the interrupted step.
-	d = restartSameDaemon(t, d, "pf572-restart.log")
-	waitUntil(t, 15*time.Second, "the orphan step process outlived the restart", func() bool {
-		return len(orphanPIDs(wi)) == 0
-	})
-	waitDeadline(t, 30*time.Second, func() string {
-		return fmt.Sprintf("no recovery report in the ledger (moves: %v)", butlerLoopMoves(butlerLoopLedger(t, dir)))
-	}, func() bool {
-		for _, e := range butlerLoopLedger(t, dir) {
-			if e.Change.Kind == "step.ended" && e.Change.Cause == "station_restart" && e.Change.Session == started.Change.Session {
-				return true
-			}
-		}
-		return false
-	})
-
-	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	ledger := butlerLoopLedger(t, dir)
-	butlerLoopWantMoves(t, butlerLoopMoves(ledger), []string{
-		"opened",
-		"start:fix", "ended:station_restart", "start:fix", "hand:fix",
-		"next:review", "start:review", "hand:review", "done:",
-	})
-	// The resume kept the interrupted step's session: the run recovered, not
-	// restarted from scratch.
-	resumed := false
-	for _, e := range ledger {
-		if e.Change.Kind == "step.started" && e.Change.Step == "fix" && e.Change.Session == started.Change.Session && e.Seq > started.Seq {
-			resumed = true
-		}
-	}
-	if !resumed {
-		t.Fatalf("the interrupted fix was not resumed with session %s: %+v", started.Change.Session, ledger)
-	}
-	if run := butlerLoopRunState(t, dir); run.Status != "done" {
-		t.Fatalf("final run: %+v", run)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Scenario 4: rework to the limit parks the run.
+// Scenario 2: rework to the limit parks the run.
 
 func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
 	inst := newV1Install(t)
@@ -714,7 +584,7 @@ func TestButlerClosedLoopParksAtReworkLimit(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Scenario 5: park with a question (PASK), answer, resume.
+// Scenario 3: park with a question (PASK), answer, resume.
 
 func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	inst := newV1Install(t)

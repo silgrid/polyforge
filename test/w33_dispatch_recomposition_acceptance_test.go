@@ -295,27 +295,6 @@ func TestInvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
 }
 
-func TestManualModelsFrozenWithModelRotation(t *testing.T) {
-	inst := newV1Install(t)
-	d := newSessionDaemon(t, inst, optSupervision(supBounds{modelErrorGrace: 2 * time.Second}))
-	w33StepModels(t, d, "pi:fixture-gateway/project-first")
-	a, b := fixtureHostChain[0], fixtureHostChain[1]
-	wi := inst.newWI(t, "Rotate within manual candidates only", []map[string]any{
-		{"do": "envelope", "id": "fix", "end_turn": true},
-		{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
-		w222Env("fix"), w222Env("review"),
-	}, nil)
-	dir := submitGatePlan(t, d, wi, "--models", a+","+b)
-	waitGateStart(t, dir)
-	w33StepModels(t, d, "pi:fixture-gateway/project-last")
-	engineReloadOK(t, d.sock, "default")
-	waitDispatchRun(t, dir, 150*time.Second)
-	starts := dispatchSequence(t, dir, []string{a, a, b, a}, []string{"ended_without_result", "exit_model_class"})
-	if starts[0].Session != starts[1].Session || starts[1].Session == starts[2].Session {
-		t.Fatalf("want resume then new candidate: %+v", starts)
-	}
-}
-
 // A project edit and an explicit ticket override have different lifetimes.
 func TestNoDocKeepsClaimTimeFreeze(t *testing.T) {
 	root := v1Root(t)

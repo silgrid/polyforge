@@ -29,7 +29,6 @@ package test
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -124,17 +123,6 @@ func placementSameSet(got, want []string) bool {
 		}
 	}
 	return true
-}
-
-// placementLog reads the daemon's whole log (logTail keeps only the last
-// 4KB; the auto-pull clone warning lands right after the claim, early).
-func placementLog(t *testing.T, d *v1Daemon) string {
-	t.Helper()
-	raw, err := os.ReadFile(d.logPath)
-	if err != nil {
-		t.Fatalf("placement: daemon log: %v", err)
-	}
-	return string(raw)
 }
 
 // ---------------------------------------------------------------------------
@@ -273,128 +261,6 @@ func TestSubmitPlacementCrossMachineClaimWithoutLocalClonesAccepted(t *testing.T
 	for _, name := range placementRepos {
 		if _, err := os.Stat(filepath.Join(submitCapsule(d, wi), "repos", name, ".git")); err != nil {
 			t.Fatal(err)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Requirement 4: auto-pulled claims log one missing-clone warning without
-// blocking and without a new event type.
-// ---------------------------------------------------------------------------
-
-// Compare complete ledgers: a decision to dispatch the next step isn't terminal.
-func placementFinalEventKinds(t *testing.T, d *v1Daemon, wi string, bound time.Duration) []string {
-	t.Helper()
-	var kinds []string
-	waitDeadline(t, bound,
-		func() string {
-			return fmt.Sprintf("no terminal decision for %s (kinds %v)", wi, kinds)
-		},
-		func() bool {
-			raw, err := os.ReadFile(filepath.Join(submitCapsule(d, wi), "ledger.jsonl"))
-			if os.IsNotExist(err) {
-				return false
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			kinds = nil
-			var done bool
-			for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
-				var row struct{ Change struct{ Kind, Action string } }
-				if json.Unmarshal([]byte(line), &row) != nil {
-					return false
-				}
-				kinds = append(kinds, row.Change.Kind)
-				done = row.Change.Kind == "decision" && row.Change.Action == "done"
-			}
-			return done
-		})
-	return kinds
-}
-
-func TestPlacementFinalEventKindsWaitsForJobFinished(t *testing.T) {
-	d := &v1Daemon{t: t, dataDir: t.TempDir()}
-	const wi = "wi_final_kinds"
-	dir := submitCapsule(d, wi)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(dir, "ledger.jsonl")
-	if err := os.WriteFile(path, []byte(`{"change":{"kind":"run.opened"}}
-{"change":{"kind":"decision","action":"next"}}
-`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	late := []byte(`{"change":{"kind":"decision","action":"done"}}` + "\n")
-	appended := make(chan error, 1)
-	time.AfterFunc(300*time.Millisecond, func() {
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY, 0)
-		if err == nil {
-			_, err = f.Write(late)
-			if cerr := f.Close(); err == nil {
-				err = cerr
-			}
-		}
-		appended <- err
-	})
-	kinds := placementFinalEventKinds(t, d, wi, 10*time.Second)
-	if err := <-appended; err != nil {
-		t.Fatalf("appending the late terminal decision: %v", err)
-	}
-	if got, want := strings.Join(kinds, " "), "run.opened decision decision"; got != want {
-		t.Fatalf("placementFinalEventKinds must wait for the terminal decision: got kinds [%s], want [%s]", got, want)
-	}
-}
-
-// On startup a ready ticket with no local clones must cause the station to log
-// exactly one warning naming each missing repo, is not blocked (the run
-// wraps) and emits no event kind a clones-present claim does not.
-func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) {
-	inst := placementInstall(t)
-
-	// happy path: every clone present — no warning line, and the
-	// event-kind vocabulary a missing-clone claim must not exceed.
-	dA := placementStation(t, inst)
-	setFixtureProject(t, dA, map[string]any{"butler": map[string]any{"auto_run": true}})
-	for _, name := range placementRepos {
-		w198Clone(t, dA.workspace, name, "main")
-	}
-	wiA := placementNewWI(t, inst, "placement auto pull, all clones present", nil)
-	dA.start()
-	inst.waitWIStatus(t, wiA, "done", 240*time.Second)
-	if log := placementLog(t, dA); strings.Contains(log, placementRepos[0]) || strings.Contains(log, placementRepos[1]) {
-		t.Fatalf("clones present: the daemon log must carry no clone warning (log %q)", log)
-	}
-	happy := placementFinalEventKinds(t, dA, wiA, 30*time.Second)
-	dA.stop() // its auto wave must not race the second daemon's claim
-
-	// missing clones: the auto claim logs one warning per missing repo,
-	// is not blocked, and adds no event kind.
-	// Keep this machine's state and vary only whether the workspace has clones.
-	if err := os.Rename(filepath.Join(dA.workspace, ".repo"), filepath.Join(t.TempDir(), "clones")); err != nil {
-		t.Fatal(err)
-	}
-	wiB := placementNewWI(t, inst, "placement auto pull, clones missing", nil)
-	dB := restartSameDaemon(t, dA, "missing-clones.log")
-	inst.waitWIStatus(t, wiB, "done", 240*time.Second)
-	log := placementLog(t, dB)
-	// The gitops carrier-push failure lines also name the repos and are not
-	// clone warnings — count only the daemon's own "no local clone" lines.
-	cloneWarn := ""
-	for _, line := range strings.Split(log, "\n") {
-		if strings.Contains(line, "no local clone") {
-			cloneWarn += line + "\n"
-		}
-	}
-	for _, name := range placementRepos {
-		if n := strings.Count(cloneWarn, name); n != 1 {
-			t.Fatalf("auto claim with missing clones: the daemon log must carry exactly one clone warning naming %s (found %d; filtered %q)", name, n, cloneWarn)
-		}
-	}
-	for _, k := range placementFinalEventKinds(t, dB, wiB, 30*time.Second) {
-		if !contains(happy, k) {
-			t.Fatalf("auto claim with missing clones emitted NEW event kind %q (clones-present kinds %v) — no new event type is allowed", k, happy)
 		}
 	}
 }

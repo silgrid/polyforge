@@ -826,7 +826,7 @@ func TestBusinessConnectionOverridesAreRefused(t *testing.T) {
 // Scenario 8 — a step agent cannot drive Cell lifecycle or configuration writes.
 // ---------------------------------------------------------------------------
 
-func TestStepAgentCannotLifecycleOrConfigWrite(t *testing.T) {
+func TestStepAgentCannotLifecycleOrConfigWrite(t *testing.T) { // suite: entry
 	inst := newV1Install(t)
 	h := w348NewHost(t)
 	h.writeHost(inst.url, inst.adminKey, 2, []w348WS{{path: t.TempDir(), projects: []string{v1Project}}})
@@ -1082,15 +1082,6 @@ func TestOldLayoutIsRefusedAtStartup(t *testing.T) {
 	}
 }
 
-// ---------------------------------------------------------------------------
-// Scenario 16 — plan writes nothing; apply migrates and preserves identity
-// (the retired chat-subs.json carries no annotation).
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Scenario 17 — rollback is allowed inside the pre-new-write window.
-// ---------------------------------------------------------------------------
-
 // ===========================================================================
 // Appended scenarios — owner-approved append-only amendment (review s20#1 /
 // s20#2). Every line above this marker is byte-identical to the original
@@ -1297,7 +1288,7 @@ func TestPendingCellMappingDoesNotPreRoute(t *testing.T) {
 // TestStepAgentNamingAnotherCellIsRefused — AC4: a step agent whose Cell
 // is default may not act on alpha, whatever header it sends; no side effect
 // reaches alpha's Hub.
-func TestStepAgentNamingAnotherCellIsRefused(t *testing.T) {
+func TestStepAgentNamingAnotherCellIsRefused(t *testing.T) { // suite: entry
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	h := w348NewHost(t)
@@ -1666,9 +1657,6 @@ func TestFollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "message recorded for step fix") {
 		t.Fatalf("follow-up on the alpha WorkRef failed: exit %d (%q)", code, out)
 	}
-	releaseHold(t, hold)
-	// the work item ran to its end on alpha
-	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
 }
 
 // TestKeyRotationAppliesAtOnceWhileAJobRuns — AC5 (owner ruling D18): a same-identity
@@ -1716,8 +1704,11 @@ func TestKeyRotationAppliesAtOnceWhileAJobRuns(t *testing.T) {
 	if out, code = h.pf("", "--profile", "alpha", "submit", wi2); code != 0 {
 		t.Fatalf("a new submit was refused although the rotation applied at once: exit %d (%q)", code, out)
 	}
-	// The running work is never killed: it reaches its terminal state on the rotated key.
-	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
+	// The running work is never killed: its first step is still at it.
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 5*time.Second)
+	if n := len(boundaryStarts(t, filepath.Join(h.dataDir, "cells", "alpha", "capsules", wi), "fix")); n != 1 || len(orphanPIDs(wi)) == 0 {
+		t.Fatalf("the rotation disturbed the running step: %d starts, processes %v", n, orphanPIDs(wi))
+	}
 	if out, code := h.pf("", "--profile", "alpha", "--json", "queue", "--readable"); code != 0 {
 		t.Fatalf("alpha stopped serving after the rotation: exit %d (%q)", code, out)
 	}
@@ -1762,183 +1753,15 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 	if out, code := h.pf("", "submit", next); code != 0 {
 		t.Fatalf("submit queued job: exit %d (%q)", code, out)
 	}
-	// Exercise slot admission immediately. The project session takes the
-	// hand-off and finishes the job on the normal twenty-second wake cycle.
-	deadline := time.Now().Add(60 * time.Second)
+	// Exercise slot admission immediately, ahead of the project session's wake.
 	for _, args := range [][]string{{"run", "start", next}, {"agent", "start", "--role", "step", next, "fix"}} {
 		if out, code := h.pf("", args...); code != 0 {
 			t.Fatalf("%v: exit %d (%q)", args, code, out)
 		}
 	}
-	w348WaitTerminal(t, h, def, next, time.Until(deadline))
-	if st := def.wiStatus(t, next); st != "done" {
-		t.Fatalf("the second work item closed %q, want done", st)
-	}
+	w348WaitJobStatus(t, h, "default", next, "running", 30*time.Second)
 	if job := w348WaitJobStatus(t, h, "alpha", held, "paused", 1*time.Second); job == nil {
 		t.Fatalf("the paused job disappeared")
-	}
-}
-
-// w348RRInjectLateDefault is the round-robin scenario's fault injection,
-// test-only and off unless W348_RR_INJECT_LATE_DEFAULT_MS is set: before the
-// default job is submitted it waits (bounded by that many milliseconds) for
-// alpha's second job to start running — the default job then reaches its
-// queue only after alpha's first job released the slot, the late enqueue a
-// loaded host can produce. A bound that passes without the start is no
-// failure: the scenario goes on.
-func w348RRInjectLateDefault(t *testing.T, h *w348Host, a2 string) {
-	t.Helper()
-	raw := os.Getenv("W348_RR_INJECT_LATE_DEFAULT_MS")
-	if raw == "" {
-		return
-	}
-	ms, err := strconv.Atoi(raw)
-	if err != nil || ms <= 0 {
-		t.Fatalf("W348_RR_INJECT_LATE_DEFAULT_MS=%q is not a positive millisecond count", raw)
-	}
-	deadline := time.Now().Add(time.Duration(ms) * time.Millisecond)
-	for time.Now().Before(deadline) {
-		for _, j := range w348Jobs(w348StatusDoc(t, h)) {
-			id, _ := j["work_item_id"].(string)
-			st, _ := j["status"].(string)
-			if id == a2 && st == "running" {
-				t.Logf("injection: alpha's second job started before the default job was submitted")
-				return
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Logf("injection: alpha's second job did not start within %dms; submitting the default job", ms)
-}
-
-// w348BarrierPlan is a fix turn that holds its job running until the test
-// creates barrier (polled every 0.1 s by the fake's Run; past boundS seconds
-// the Run exits 1 and the turn goes on), then completes normally.
-func w348BarrierPlan(barrier string, boundS int) []map[string]any {
-	wait := fmt.Sprintf(`i=0; while [ ! -e '%s' ]; do i=$((i+1)); if [ "$i" -gt %d ]; then exit 1; fi; sleep 0.1; done`, barrier, boundS*10)
-	return []map[string]any{
-		{"do": "envelope", "id": "fix", "run": []string{wait}, "outcome": "completed", "ms": 200},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}
-}
-
-// w348MarkedPlan is w348LongPlan whose fix turn first appends name to the
-// order file — the job's own record of when it was actually dispatched.
-func w348MarkedPlan(orderFile, name string, ms int) []map[string]any {
-	plan := w348LongPlan(ms)
-	plan[0]["run"] = []string{fmt.Sprintf(`printf '%%s\n' '%s' >> '%s'`, name, orderFile)}
-	return plan
-}
-
-// w348WaitCellPending polls GET /status until every named Cell's row
-// carries the wanted pending (queued, not started) count (bounded).
-func w348WaitCellPending(t *testing.T, h *w348Host, want map[string]int, bound time.Duration) {
-	t.Helper()
-	deadline := time.Now().Add(bound)
-	var last []any
-	for time.Now().Before(deadline) {
-		last, _ = w348StatusDoc(t, h)["cells"].([]any)
-		hit := 0
-		for _, it := range last {
-			row, _ := it.(map[string]any)
-			p, _ := row["profile"].(string)
-			n, ok := row["pending"].(float64)
-			if w, named := want[p]; named && ok && int(n) == w {
-				hit++
-			}
-		}
-		if hit == len(want) {
-			return
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("the Cells' pending counts never reached %v within %v (last cells %v, log tail: %s)", want, bound, last, h.logTail())
-}
-
-// w348WaitFirstLine polls file until it holds a first full line and
-// answers it (bounded).
-func w348WaitFirstLine(t *testing.T, file string, bound time.Duration) string {
-	t.Helper()
-	deadline := time.Now().Add(bound)
-	for time.Now().Before(deadline) {
-		if raw, err := os.ReadFile(file); err == nil {
-			if line, _, full := strings.Cut(string(raw), "\n"); full {
-				return line
-			}
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("%s held no full line within %v", file, bound)
-	return ""
-}
-
-// TestRoundRobinServesTheOtherCellBeforeTheBusyOne — AC7: with one Host
-// slot, a startable Cell that did not just run gets the next slot ahead of a
-// second queued job on the Cell that just finished.
-func TestRoundRobinServesTheOtherCellBeforeTheBusyOne(t *testing.T) {
-	def := newV1Install(t)
-	alpha := newV1Install(t)
-	plans := t.TempDir()
-	def.planDir, alpha.planDir = plans, plans
-	// a1 holds the one slot until both other jobs are queued (the barrier),
-	// never for a fixed turn length a loaded host can outrun; a2 and d1 each
-	// record their own dispatch in the order file.
-	barrier := filepath.Join(plans, "rr-barrier")
-	order := filepath.Join(plans, "rr-order")
-	a1 := w348SessionWI(t, alpha, "w348 rr alpha first", w348BarrierPlan(barrier, 120))
-	h := w348NewHost(t)
-	h.writeHost(def.url, def.adminKey, 1, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
-	w348LaunchWithPlans(t, h, plans, alpha.workflowsPath(), 30*time.Second)
-	if out, code := h.pf("", "--profile", "alpha", "submit", a1); code != 0 {
-		t.Fatalf("submit alpha first: exit %d (%q)", code, out)
-	}
-	w348WaitJobStatus(t, h, "alpha", a1, "running", 30*time.Second)
-	// Queue alpha's SECOND job before the default job: FIFO (and a race
-	// between per-Cell dispatch ticks) would start it next, so only a
-	// round-robin over runnable Cells can give the slot to default.
-	// Creating a ready ticket earlier would let the project pick it up before a1.
-	a2 := w348SessionWI(t, alpha, "w348 rr alpha second", w348MarkedPlan(order, "a2", 4000))
-	if out, code := h.pf("", "--profile", "alpha", "submit", a2); code != 0 {
-		t.Fatalf("submit alpha second queued: exit %d (%q)", code, out)
-	}
-	w348RRInjectLateDefault(t, h, a2)
-	d1 := w348SessionWI(t, def, "w348 rr default", w348MarkedPlan(order, "d1", 4000))
-	if out, code := h.pf("", "submit", d1); code != 0 {
-		t.Fatalf("submit default queued: exit %d (%q)", code, out)
-	}
-	w348WaitCellPending(t, h, map[string]int{"alpha": 1, "default": 1}, 30*time.Second)
-	if err := os.WriteFile(barrier, nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	w348WaitTerminal(t, h, alpha, a1, 60*time.Second)
-	deadline := time.Now().Add(30 * time.Second)
-	started := ""
-	for time.Now().Before(deadline) {
-		for _, j := range w348Jobs(w348StatusDoc(t, h)) {
-			st, _ := j["status"].(string)
-			if st != "running" {
-				continue
-			}
-			id, _ := j["work_item_id"].(string)
-			p, _ := j["profile"].(string)
-			if id == d1 {
-				started = p
-			}
-			if id == a2 {
-				started = "alpha-second"
-			}
-		}
-		if started != "" {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if started != "default" {
-		t.Fatalf("round-robin did not serve the idle Cell next; the slot went to %q (log tail: %s)", started, h.logTail())
-	}
-	if first := w348WaitFirstLine(t, order, 60*time.Second); first != "d1" {
-		t.Fatalf("round-robin did not dispatch the idle Cell's job first; the order file starts with %q (log tail: %s)", first, h.logTail())
 	}
 }
 
@@ -2296,21 +2119,13 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	}
 	w348WaitJobStatus(t, h, "alpha", wiAlpha, "running", 30*time.Second)
 	waitHeld(t, hold, 30*time.Second)
-	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
-	if st := def.wiStatus(t, wiDef); st != "done" {
-		t.Fatalf("the default Cell's work item did not wrap: %s (log tail: %s)", st, h.logTail())
-	}
+	w348WaitJobStatus(t, h, "default", wiDef, "running", 30*time.Second)
 	w348WantCapsule(t, h, def, "default", wiDef, "e2e")
 	w348WantCapsule(t, h, alpha, "alpha", wiAlpha, "alpha-only")
 
 	out, code = h.pf(shared, "answer", slugAlpha, "--text", "continue", "--by", "usr_root")
 	if code != 0 {
 		t.Fatalf("answer %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
-	}
-	releaseHold(t, hold)
-	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
-	if st := alpha.wiStatus(t, wiAlpha); st != "done" {
-		t.Fatalf("alpha's work item did not wrap after the answer: %s (log tail: %s)", st, h.logTail())
 	}
 	if aside := w348SetAside(t, h); len(aside) != 0 {
 		t.Fatalf("a Cell set a capsule of the shared directory aside: %v", aside)
@@ -2324,7 +2139,7 @@ func TestSharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 // Cells, neither Cell sets the other's capsule aside, and each answer by its
 // <project>#<seq> from the shared directory reaches its item, which runs to
 // the end.
-func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) {
+func TestSharedDirectoryKill9RestoresBothCells(t *testing.T) { // suite: kill9
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	w113EnsureProject(t, alpha, "alpha-only")

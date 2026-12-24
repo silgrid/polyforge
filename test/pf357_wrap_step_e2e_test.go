@@ -57,26 +57,6 @@ type wrapStepItem struct {
 	Attrs  map[string]json.RawMessage `json:"attrs"`
 }
 
-func wrapStepEvents(t *testing.T, inst *v1Install, wi string) []string {
-	t.Helper()
-	var it struct {
-		Attrs struct {
-			Events []struct {
-				Type    string         `json:"type"`
-				Payload map[string]any `json:"payload"`
-			} `json:"events"`
-		} `json:"attrs"`
-	}
-	if err := inst.client.Do("GET", "/api/v1/work-items/"+wi+"?include=events", nil, &it); err != nil {
-		t.Fatalf("events of %s: %v", wi, err)
-	}
-	var out []string
-	for _, e := range it.Attrs.Events {
-		out = append(out, e.Type)
-	}
-	return out
-}
-
 func wrapStepChecks(t *testing.T, inst *v1Install, wi string) {
 	t.Helper()
 	var it wrapStepItem
@@ -134,24 +114,7 @@ func wrapStepChecks(t *testing.T, inst *v1Install, wi string) {
 	}
 }
 
-func TestWrapStepRunsWhileWrapping(t *testing.T) {
-	inst := newV1Install(t)
-	wi := wrapStepWI(t, inst, "the wrap step")
-	d := runNotesDaemon(t, inst)
-	d.start()
-	t.Cleanup(func() { killOrphans(wi) })
-	runNotesDump(t, d, wi)
-	d.pf(t, "submit", wi)
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	wrapStepChecks(t, inst, wi)
-	ev := strings.Join(wrapStepEvents(t, inst, wi), ",")
-	if !strings.Contains(ev, "session_wrapping") {
-		t.Fatalf("no wrapping before the close: %s", ev)
-	}
-	checkDispatches(t, d, wi, "fix,review,wrap")
-}
-
-func TestWrapStepKill9AfterItsHandOff(t *testing.T) {
+func TestWrapStepKill9AfterItsHandOff(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := wrapStepWI(t, inst, "kill -9 after the wrap step's hand-off")
 	d := crashAfterRunWrite(t, inst, wi, "attrs")
@@ -170,7 +133,7 @@ func TestWrapStepKill9AfterItsHandOff(t *testing.T) {
 // host, B claims it, runs
 // the wrap step again from the chain and closes it done — one ledger item,
 // one summary, the notes marked once.
-func TestWrapStepFinishedOnAnotherHost(t *testing.T) {
+func TestWrapStepFinishedOnAnotherHost(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wi := wrapStepWI(t, inst, "a host dies in the wrap step")
 	crashAfterRunWrite(t, inst, wi, "attrs", optMachineID("m-a"))

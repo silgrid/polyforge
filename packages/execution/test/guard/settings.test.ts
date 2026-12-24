@@ -22,6 +22,11 @@ test('concurrent overrides see the preceding turn and replay exactly the applied
   assert.deepEqual(second.step.effective, ['claude:opus']);
   assert.deepEqual(second.step.params, [{ name: 'count', value: '3', by: 'b' }]);
   assert.equal(guard.ledger('one').length, 3);
+  const kept = guard.get('one').settings;
+  await guard.apply('one', { kind: 'step.started', step: 'work', session: 'judged' });
+  await guard.apply('one', { kind: 'step.handed_off', session: 'judged' });
+  await guard.apply('one', { kind: 'decision', action: 'rework', target: 'work', why: 'again' }, guard.get('one'));
+  assert.deepEqual([guard.get('one').rework, guard.get('one').settings], [1, kept], 'a rework keeps the overrides');
   const live = await guard.apply('one', { kind: 'step.started', step: 'work', session: 'live', model: 'claude:opus' });
   const updated = await guard.settings('one', run => override(run, { step: 'work', clear_models: true }));
   assert.equal(updated.step.model_effect_scope, 'next_dispatch');

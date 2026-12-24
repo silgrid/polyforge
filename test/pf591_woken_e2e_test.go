@@ -184,7 +184,7 @@ func TestStepsExchangeMailWhileOneRuns(t *testing.T) {
 // mail; only the first has a letter its beta has not received. Each ticket butler hears
 // of its own interrupted member once, that letter alone wakes a step, in the session it
 // had, and the current step waits for --resume.
-func TestWokenStepsSurviveKill9(t *testing.T) {
+func TestWokenStepsSurviveKill9(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)
 	wokenLane(t, inst)
 	wis := []string{

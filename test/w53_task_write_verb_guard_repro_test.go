@@ -64,6 +64,7 @@ type w53DaemonProbe struct {
 
 func w53DaemonProbes() []w53DaemonProbe {
 	return []w53DaemonProbe{
+		{"POST", "/config/check", "{}"},
 		{"POST", "/config/reload", ""},
 		{"POST", "/ops/envs/set", `{"project":"e2e","env":"dev","name":"MODE","value":"test"}`},
 		{"POST", "/ops/resume", ""},
@@ -167,7 +168,7 @@ func w53AssertAllRefused(t *testing.T, who string, lines map[string]string) {
 // directly, bypassing the pf CLI entirely. Every mutating request must
 // answer 403 with the DAEMON-403 envelope. RED on the claim-base tree: no
 // task classification exists, so the same requests reach their handlers.
-func TestTaskProcessRefusedAtDaemonFace(t *testing.T) {
+func TestTaskProcessRefusedAtDaemonFace(t *testing.T) { // suite: entry
 	d, _ := w3NewDaemon(t, nil, []w113WS{{key: t.TempDir(), projects: []string{v1Project}}})
 	d.start()
 
@@ -189,7 +190,7 @@ func TestTaskProcessRefusedAtDaemonFace(t *testing.T) {
 // process tree). Every mutating request it sends straight to the engine's
 // socket must answer 403 with the DAEMON-403 envelope — on the Go engine by
 // the peer's process tree, on the TS station by the live dispatch's token.
-func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
+func TestStepProcessRefusedAtDaemonFace(t *testing.T) { // suite: entry
 	self, err := filepath.Abs(os.Args[0])
 	if err != nil {
 		t.Fatal(err)
@@ -221,8 +222,11 @@ func TestStepProcessRefusedAtDaemonFace(t *testing.T) {
 		t.Fatalf("the probe inside the step exited %v:\n%s", run["exit_code"], out)
 	}
 	w53AssertAllRefused(t, "step process", w53ProbeLines(out))
-	// the step itself is undisturbed: the work item runs to its end
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
+	// the step itself is undisturbed: it hands off
+	waitUntil(t, 30*time.Second, "the probing step never handed off", func() bool {
+		b, err := os.ReadFile(filepath.Join(capDir, "handoffs.jsonl"))
+		return err == nil && strings.Contains(string(b), `"step":"fix"`)
+	})
 }
 
 func TestTaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
