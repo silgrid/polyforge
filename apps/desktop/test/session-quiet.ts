@@ -438,8 +438,7 @@ export async function subagentWaiting(page: Page, request: APIRequestContext) {
   await expect(waiting.locator('.session-running-detail-waiting-label')).toHaveText(['跑 G2', 'run-g.sh G3']);
   await expect(waiting.locator('.session-running-detail-waiting-state')).toHaveText(['运行中', '运行中']);
   await expect(waiting.locator('pre, .session-running-detail-log')).toHaveCount(0);
-  // One reports: still waiting on the other, in the panel and (the popover opened again, which a press outside the panel
-  // closes it for) in the list.
+  // One reports: still waiting on the other, in the panel and in the list, which stays open under it.
   expect((await seed({ status: 'running', waiting: { since: Date.now() - 5_000,
     tasks: [command('wait-g2', '跑 G2', 'completed'), command('wait-g3', 'run-g.sh G3', 'running')] } })).ok()).toBe(true);
   await expect(waiting.locator('.session-running-detail-waiting-state')).toHaveText(['已完成', '运行中']);

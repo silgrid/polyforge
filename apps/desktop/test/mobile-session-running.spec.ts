@@ -1,6 +1,7 @@
 // carries: packages/ui/src/session/SessionRunningList.tsx, packages/ui/src/session/SessionPopover.tsx, packages/ui/src/session/session-running-detail.css, packages/ui/src/session/session-view.css
 // On a phone, once per phone width: the 「后台 N」 button beside the state above the composer, shown while sub-agents or
-// tasks run, takes a finger; its popover stays on the screen and its rows take a finger too.
+// tasks run, takes a finger; its popover, as wide as the message box, stays on the screen, its rows one under another and
+// a finger high, and under a row's detail.
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { emit, open } from './session-quiet.ts';
@@ -59,4 +60,36 @@ test('on a phone an idle session with two background tasks shows 空闲 and 后�
   await expect.poll(() => pressArea(page)).toEqual([true, true]);
   const list = await popoverFits(page);
   await expect(list.getByRole('listitem')).toHaveCount(2);
+});
+
+test('on a phone the list is as wide as the message box, one row a line; a detail opens over it, another row switches it', async ({ page, request }) => {
+  await emit(request, 'seed-pi', { type: 'agent_start' });
+  await open(page, /^Pi 历史/);
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-pi');
+  for (const n of [1, 2, 3, 4]) {
+    const task = { taskId: `job-${n}`, kind: 'bash', label: `npm run job-${n}`, status: 'running', startedAt: Date.now() - 9_000 + n * 1_000, detail: 'output' };
+    expect((await request.post('/__fixture/background', { data: { id: 'seed-pi', task, log: 'line\n'.repeat(200) } })).ok()).toBe(true);
+  }
+  await expect(runningButton(page)).toHaveText('后台 4');
+  const list = await popoverFits(page);
+  const popover = page.locator('.session-running-popover');
+  const [box, message] = [(await popover.boundingBox())!, (await page.locator('.session-composer-box').last().boundingBox())!];
+  expect(Math.abs(box.x - message.x)).toBeLessThan(1);
+  expect(Math.abs(box.width - message.width)).toBeLessThan(1);
+  expect(await popover.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  const rows = list.getByRole('button');
+  const tops = await Promise.all((await rows.all()).map(async row => (await row.boundingBox())!.y));
+  expect(new Set(tops).size).toBe(4);
+
+  const drawer = page.getByRole('dialog', { name: '后台任务详情' });
+  await rows.nth(0).tap();
+  await expect(drawer.getByRole('heading', { level: 2 })).toHaveText('npm run job-1');
+  await rows.nth(3).tap();
+  await expect(drawer.getByRole('heading', { level: 2 })).toHaveText('npm run job-4');
+  await drawer.getByRole('button', { name: '关闭详情' }).tap();
+  await expect(drawer).toHaveCount(0);
+  await expect(rows.nth(3)).toBeFocused();
+  await runningButton(page).tap();
+  await expect(list).toHaveCount(0);
 });

@@ -44,25 +44,24 @@
 
 /* The panel: floats over the foot of the transcript, right above the running list and the composer, in the message
    column (pi-web's subagent panel); its height its content's up to min(60vh, 560px), or what its top edge was dragged to,
-   never more than the transcript's room. It does not block the rest. */
+   never more than the transcript's room. It does not block the rest. In the top layer; --frame-*: its room (placeDetail). */
 .session-transcript-frame {
   position: relative;
 }
 
 .session-running-detail {
   --session-kind: var(--session-task);
-  position: absolute;
-  z-index: 3;
-  inset-block-end: 6px;
-  inset-inline: 0;
+  position: fixed;
+  inset: auto var(--frame-right) calc(var(--frame-bottom) + 6px) var(--frame-left);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
-  width: calc(min(100%, var(--session-chat-width)) - 2 * var(--session-gutter));
+  width: calc(min(var(--frame-width), var(--session-chat-width)) - 2 * var(--session-gutter));
   height: var(--session-detail-height, auto);
-  max-height: min(var(--session-detail-height, min(60vh, 560px)), calc(100% - 12px));
+  max-height: min(var(--session-detail-height, min(60vh, 560px)), calc(var(--frame-height) - 12px));
   min-height: 0;
   margin-inline: auto;
+  padding: 0;
   overflow: hidden;
   border: 1px solid color-mix(in srgb, var(--session-kind) 35%, var(--line));
   /* A thin, soft accent on the left (pi-web's SubagentPanelFrame), quiet in both themes. */
@@ -75,12 +74,12 @@
 }
 
 .session-view[data-rail] .session-running-detail {
-  inset-inline-end: var(--session-rail-width);
+  right: calc(var(--frame-right) + var(--session-rail-width));
 }
 
 /* A phone: no drag, the full width. */
 .session-running-detail:not(:has(> .session-running-detail-resize)) {
-  width: calc(100% - 12px);
+  width: calc(var(--frame-width) - 12px);
 }
 
 /* The top edge: a drag or ↑/↓ sets the height. */
@@ -513,14 +512,6 @@ code.session-running-detail-kind {
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--desktop-menu-shadow);
-}
-
-/* In the popover the list is one column and the popover scrolls, not the list. */
-.session-popover .session-running,
-.session-running-popover .session-running {
-  grid-template-columns: minmax(0, 1fr);
-  max-height: none;
-  overflow: visible;
 }
 
 @media (max-width: 700px), (any-pointer: coarse) {

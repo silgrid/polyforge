@@ -233,7 +233,7 @@ test('a panel closes on a press outside it or a Tab out of it, not on the runnin
   const items = (await runningList(page)).getByRole('button');
   const drawer = taskDrawer(page);
   const heading = drawer.getByRole('heading', { level: 2 });
-  // A row's press closes the popover: each opens it again.
+  // A press outside closes the list with the panel: each opens it again.
   const open = async (n = 0) => { await (await runningList(page)).getByRole('button').nth(n).click(); await expect(drawer).toBeVisible(); };
 
   // A press in the transcript, and one in the composer, which keeps the focus it took.
@@ -283,6 +283,149 @@ test('a panel closes on a press outside it or a Tab out of it, not on the runnin
   for (let n = 0; n < 12 && await drawer.count(); n++) await page.keyboard.press('Tab');
   await expect(drawer).toHaveCount(0);
   await page.evaluate(() => localStorage.removeItem('polyforge.session-detail-height'));
+});
+
+// The list is as wide as the message box and stays open under a row's detail.
+const runningPopover = (page: Page) => page.locator('.session-running-popover');
+const box = async (locator: Locator) => (await locator.boundingBox())!;
+const jobs = (n: number): Task[] => Array.from({ length: n }, (_, at) => ({ taskId: `job-${at + 1}`, kind: 'bash', label: `npm run job-${at + 1}`,
+  status: 'running', startedAt: Date.now() - (n - at) * 1_000, detail: 'output' }));
+
+for (const width of [1440, 900]) test(`at ${width} px the 后台 list has the message box's edges, sits on the button row and lays its rows side by side`, async ({ page, request }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await openRunning(page);
+  for (const task of jobs(9)) await seed(request, task, { log: 'ok\n' });
+  const rows = (await runningList(page)).getByRole('button');
+  await expect(rows).toHaveCount(9);
+  const list = await box(runningPopover(page));
+  const message = await box(page.locator('.session-composer-box').last());
+  expect(Math.abs(list.x - message.x)).toBeLessThan(1);
+  expect(Math.abs(list.width - message.width)).toBeLessThan(1);
+  const gap = (await box(runningButton(page))).y - (list.y + list.height);
+  expect(gap).toBeGreaterThanOrEqual(0);
+  expect(gap).toBeLessThan(10);
+  // As many 260 px columns as fit inside the padding and border, 4 px apart.
+  const boxes = await Promise.all((await rows.all()).map(box));
+  const columns = boxes.filter(row => row.y === boxes[0].y).length;
+  expect(columns).toBe(Math.floor((list.width - 14 + 4) / 264));
+  expect(columns).toBeGreaterThan(1);
+  for (const row of boxes) expect(row.width).toBeGreaterThanOrEqual(260);
+  expect(await runningPopover(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+});
+
+test('by mouse: a row\'s detail opens over the list, another row switches it, 关闭 returns to that row, Esc closes the list; a press outside closes both', async ({ page, request }) => {
+  await openRunning(page);
+  for (const task of jobs(4)) await seed(request, task, { log: logLines(1, 200) });
+  const list = await runningList(page);
+  const row = (n: number) => list.getByRole('button', { name: new RegExp(`npm run job-${n}`) });
+  const drawer = taskDrawer(page);
+  const heading = drawer.getByRole('heading', { level: 2 });
+  await row(1).click();
+  await expect(heading).toHaveText('npm run job-1');
+  await expect(drawer).toBeFocused();
+  await expect(list).toBeVisible();
+  // Presses inside the detail are not outside the list; every row stays in reach.
+  await drawer.locator('.session-running-detail-log').click();
+  await expect(list).toBeVisible();
+  await row(2).click();
+  await expect(heading).toHaveText('npm run job-2');
+  await expect(drawer).toHaveCount(1);
+  await drawer.getByRole('button', { name: '关闭详情' }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(list).toBeVisible();
+  await expect(row(2)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(runningButton(page)).toBeFocused();
+
+  // Esc takes the detail first also when the press before it fell on the list's own padding.
+  await runningList(page);
+  await row(3).click();
+  await runningPopover(page).click({ position: { x: 3, y: 3 } });
+  await expect(drawer).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(row(3)).toBeFocused();
+  await runningPopover(page).click({ position: { x: 3, y: 3 } });
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+
+  // A press outside, and the button again, close the list and its detail.
+  await runningList(page);
+  await row(1).click();
+  await expect(drawer).toBeVisible();
+  await page.mouse.click(5, 5);
+  await expect(drawer).toHaveCount(0);
+  await expect(list).toHaveCount(0);
+  await runningList(page);
+  await row(1).click();
+  await expect(drawer).toBeVisible();
+  await runningButton(page).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(list).toHaveCount(0);
+});
+
+test('by keyboard: rows open their details over the list, Esc closes the detail, then the list; the turn goes on', async ({ page, request }) => {
+  await openRunning(page);
+  for (const task of jobs(3)) await seed(request, task, { log: 'ok\n' });
+  const list = page.getByRole('list', { name: '运行中的子 Agent 和任务' });
+  const row = (n: number) => list.getByRole('button', { name: new RegExp(`npm run job-${n}`) });
+  const drawer = taskDrawer(page);
+  await runningButton(page).focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Tab');
+  await expect(row(1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(drawer.getByRole('heading', { level: 2 })).toHaveText('npm run job-1');
+  await expect(drawer).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(row(1)).toBeFocused();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(drawer.getByRole('heading', { level: 2 })).toHaveText('npm run job-2');
+  // Its row ends while its detail is open: the focus goes back to the button of the list, which stays.
+  await seed(request, { ...jobs(3)[1], status: 'completed' });
+  await expect(list.getByRole('listitem')).toHaveCount(2);
+  await expect(status(drawer)).toHaveText('已完成');
+  await page.keyboard.press('Escape');
+  await expect(drawer).toHaveCount(0);
+  await expect(list).toBeVisible();
+  await expect(runningButton(page)).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(runningButton(page)).toBeFocused();
+  // A focused row that goes with its work leaves the focus nowhere: Esc still closes the list.
+  await page.keyboard.press('Enter');
+  await row(1).focus();
+  await seed(request, { ...jobs(3)[0], status: 'completed' });
+  await expect(list.getByRole('listitem')).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await expect(runningButton(page)).toBeFocused();
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
+});
+
+test('the last task\'s end takes the list and its button, not the open detail; 定位 closes the list with the detail', async ({ page, request }) => {
+  await openRunning(page);
+  await card(request, 2, 'bg_run', { command: 'npm run job-1' });
+  const [task] = jobs(1);
+  await seed(request, { ...task, toolKey: key(2) }, { log: 'ok\n' });
+  const list = await runningList(page);
+  const drawer = taskDrawer(page);
+  await list.getByRole('button').click();
+  await drawer.getByRole('button', { name: '定位' }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(list).toHaveCount(0);
+  await expect(thread(page).locator(`details[data-tool-key="${key(2)}"] summary`)).toBeFocused();
+
+  await (await runningList(page)).getByRole('button').click();
+  await expect(list).toBeVisible();
+  await seed(request, { ...task, toolKey: key(2), status: 'completed' });
+  await expect(runningCount(page)).toHaveCount(0);
+  await expect(list).toHaveCount(0);
+  await expect(status(drawer)).toHaveText('已完成');
+  await expect(drawer).toBeFocused();
 });
 
 /** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
@@ -376,11 +519,10 @@ test('a background sub-agent\'s drawer shows its description, profile, status, t
   // A sub-agent has no stop here (first version).
   await expect(drawer.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
 
-  // Esc closes the drawer and focus goes back to the 后台 button whose list opened it.
+  // Esc closes the drawer and focus goes back to the row that opened it, in the list that stayed.
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
-  await expect(runningButton(page)).toBeFocused();
-  await runningList(page);
+  await expect(item).toBeFocused();
   await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
 
   // It ends while open: the status, the call left running reads unknown, the session is read once more, and the result
@@ -394,7 +536,7 @@ test('a background sub-agent\'s drawer shows its description, profile, status, t
   await expect(steps.getByRole('article').last()).toHaveText('三处说明都已核对。');
   await expect(drawer.getByRole('region', { name: '结果' })).toHaveText('结果没有结果');
   await expect(runningCount(page)).toHaveCount(0);
-  // Its opener went with the last work: Esc closes the drawer and the focus goes to the composer.
+  // The row that opened it went with the last work: Esc closes the drawer and the focus goes to the composer.
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
   await expect(page.getByLabel('消息', { exact: true })).toBeFocused();
@@ -761,13 +903,13 @@ test('a detail opens as a panel over the foot of the transcript, right above the
   const panel = taskDrawer(page);
   await expect(panel.locator('.session-running-detail-log')).toContainText('line 200');
   const box = (await panel.boundingBox())!;
-  const dock = (await page.locator('.session-dock').boundingBox())!;
+  const list = (await page.locator('.session-running-popover').boundingBox())!;
   const frame = (await page.locator('.session-transcript-frame').boundingBox())!;
   const column = (await page.locator('.session-dock-column').boundingBox())!;
-  // Over the transcript's foot, above the running list and the composer, as wide as the message column.
+  // Over the transcript's foot, above the open running list and the composer, as wide as the message column.
   expect(box.y).toBeGreaterThanOrEqual(frame.y);
-  expect(box.y + box.height).toBeLessThanOrEqual(dock.y + 1);
-  expect(dock.y - (box.y + box.height)).toBeLessThan(12);
+  expect(box.y + box.height).toBeLessThanOrEqual(list.y + 1);
+  expect(list.y - (box.y + box.height)).toBeLessThan(12);
   // (The transcript's frame and the dock centre the column each in its own box: a few pixels apart at most.)
   expect(Math.abs(box.x - column.x)).toBeLessThan(8);
   expect(Math.abs(box.width - column.width)).toBeLessThan(12);

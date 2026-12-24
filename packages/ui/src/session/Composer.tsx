@@ -17,7 +17,7 @@ import { sentAttachments } from '../kit/session-upload.ts';
 export function Composer({ state: pane }: { state: ReturnType<typeof useSessionPane> }) {
   const { session, updateComposer, onForgetFork, location, harnessChoice, onManageConnections, readOnly, record,
     showLocation, unavailable, history, tools, status, loading, ready, attachments, references, attaching, editing,
-    pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, setReveal, error, fileLinks, usage, input,
+    pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
     summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, tone, forkPhase, showStop, stopDisabled, stopButton,
@@ -64,8 +64,8 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
         <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone} />
-        <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
-          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
+        <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => { setDetail(undefined); setReveal({ key }); }}
+          reveal={reveal} onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
           onGone={() => (input.current ?? summaryToggle.current)?.focus({ preventScroll: true })} />
         {needsConfirmation && showStop && !session.archived && stopButton}
         <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
