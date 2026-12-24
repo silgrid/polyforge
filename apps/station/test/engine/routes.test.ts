@@ -154,7 +154,8 @@ async function cardItems(t: Parameters<typeof serveItems>[0], w: World) {
 }
 async function dispose(w: World): Promise<void> {
   await w.engine.shutdown('test');
-  await rm(w.dir, { recursive: true, force: true });
+  // A git the engine left behind may still write its last objects.
+  await rm(w.dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 }
 
 test('the station serves exactly STATION_ROUTES', T, async () => {

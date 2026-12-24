@@ -659,7 +659,7 @@ VF=$(VERIFY_PARALLEL=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-
 VFP=$(VERIFY_PARALLEL_MAX_LOAD=100000 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
 ok 'verify（dry-run，分路）：test-browser（Playwright workers 8）、segfetch-test、其余 station 两项、其余 6 项各一路，一次拿重任务锁，各项不再各自 flock' bash -c '
   [[ $1 == *"4 路并行"*"一次拿重任务锁 $2：test-browser（Playwright workers 8） | segfetch-test | bundle-test site-test | typecheck test-unit test-e2e-workstation test-desktop service-typecheck service-test"* &&
-     $1 == *"CLIENT_BROWSER_WORKERS=4 npm run test:browser"* && $1 == *"(cd /w/source/apps/desktop && npm run typecheck)"* &&
+     $1 == *"CLIENT_BROWSER_WORKERS=8 npm run test:browser"* && $1 == *"(cd /w/source/apps/desktop && npm run typecheck)"* &&
      $1 != *"flock $2 unshare"* ]]' _ "$VFP" "$HEAVY_LOCK"
 VFPO=$(VERIFY_PARALLEL_MAX_LOAD=100000 VERIFY_BROWSER_WORKERS=3 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
 ok 'verify（dry-run，分路）：VERIFY_BROWSER_WORKERS 可覆盖默认值' bash -c '

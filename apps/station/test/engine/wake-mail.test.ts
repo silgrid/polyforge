@@ -769,11 +769,12 @@ test('a woken member uses its own lane step budget for timeout', async t => {
 test('mail during the real crash cleanup window stays pending', async t => {
   const w = await world(t, { envelope: true, hold: turn => turn.step === 'alpha' && /alpha@1/.test(turn.text) });
   const started = await go(w, 'alpha');
-  void w.tools.ended(started.session, 'exit_other');
+  const cleanup = w.tools.ended(started.session, 'exit_other');
   await until(() => !w.station.sessions.hosts.has(started.session), 'host gone');
   const sent = await w.sendButler('alpha', 'MAILZ');
   await tick(800);
   assert.notEqual((await w.butlerBox().status(sent.id)).state, 'failed');
+  await cleanup;
 });
 
 test('a failed wake keeps an outsider owner letter queued', async t => {

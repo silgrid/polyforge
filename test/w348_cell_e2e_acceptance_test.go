@@ -1745,6 +1745,10 @@ func TestWaitingJobFreesItsSlot(t *testing.T) {
 		t.Fatalf("submit held job: exit %d (%q)", code, out)
 	}
 	w348WaitJobStatus(t, h, "alpha", held, "running", 30*time.Second)
+	// The job reads running before its step does; a pause between the two is refused as busy.
+	waitUntil(t, 30*time.Second, "the held job's step never started", func() bool {
+		return len(boundaryStarts(t, filepath.Join(h.dataDir, "cells", "alpha", "capsules", held), "fix")) == 1
+	})
 	if out, code := h.pf("", "--profile", "alpha", "pause", held); code != 0 {
 		t.Fatalf("pause the held job: exit %d (%q)", code, out)
 	}

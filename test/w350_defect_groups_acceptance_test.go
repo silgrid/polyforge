@@ -301,6 +301,10 @@ func TestDisabledCellRefusesResume(t *testing.T) {
 		t.Fatalf("submit: exit %d (%q)", code, out)
 	}
 	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
+	// The job reads running before its step does; a pause between the two is refused as busy.
+	waitUntil(t, 30*time.Second, "the job's step never started", func() bool {
+		return len(boundaryStarts(t, filepath.Join(h.dataDir, "cells", "alpha", "capsules", wi), "fix")) == 1
+	})
 	if out, code := h.pf("", "--profile", "alpha", "pause", wi); code != 0 {
 		t.Fatalf("pause: exit %d (%q)", code, out)
 	}
