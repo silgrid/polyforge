@@ -408,7 +408,7 @@ then upgrade the host's Bundle, then `pf answer <wi>`: the engine
 continues from the capsule. A rollback to dev.28 keeps the built-in AIHub's
 data and the on-disk state. A data dir still on the pre-Cell layout is
 migrated first, with the host stopped, by the `pf` of GitHub release v0.2.4
-(`pf migrate cell-layout --apply --data-dir <dir>`): dev.29 and later
+(its arguments: `migrate cell-layout --apply --data-dir <dir>`): dev.29 and later
 require `layout-version=cells-v1`.
 dev.29's image is base level 3 (it adds `curl` and `govulncheck`), so an
 older host's settings offer an image update as well; the dev.29 Bundle
