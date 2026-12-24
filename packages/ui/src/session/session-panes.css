@@ -82,8 +82,7 @@
 }
 .pane-menu-popover .shell-button { width: 100%; padding: 4px 7px; }
 .pane-switcher { border-inline-end: 1px solid var(--line); }
-.pane-switcher summary { width: 36px; gap: 2px; }
-.pane-switcher summary .shell-icon:last-child { width: 9px; }
+.pane-switcher summary { width: 36px; }
 .pane-switcher .pane-menu-popover { inset-inline: 4px auto; width: 230px; }
 .pane-switcher .pane-menu-popover .shell-button { min-height: 44px; justify-content: space-between; overflow-wrap: anywhere; }
 .pane-switcher .pane-menu-popover [aria-current] { background: var(--blue-bg); color: var(--blue); }

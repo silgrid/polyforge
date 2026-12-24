@@ -106,7 +106,7 @@ export default defineConfig({
     });
   }),
   webServer: slotPorts.map((slotPort, index) => ({
-    command: 'node test/serve-fixture.mjs',
+    command: 'exec node test/serve-fixture.mjs',
     env: { CLIENT_FIXTURE_PORT: String(slotPort), CLIENT_FIXTURE_ASSETS: fixtureAssets, CLIENT_FIXTURE_LOG: fixtureLog(slotPort),
       CLIENT_FIXTURE_BUILD: index === 0 ? '1' : '0' },
     url: `http://127.0.0.1:${slotPort}`,

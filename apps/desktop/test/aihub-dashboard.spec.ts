@@ -5,6 +5,7 @@ import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { cursorOf, dashState, routeDashboard, stepRows } from './aihub-dashboard-fixture.ts';
 import type { DashRequest, DashState } from './aihub-dashboard-fixture.ts';
+import { expectNoArrows } from './scope-picker.ts';
 
 const forbiddenWords = ['工作站', '客户端', '宿主机', 'Cell'];
 const settingsCell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
@@ -175,6 +176,7 @@ test('执行: running read whole and shown 25 a page; the others 25 a page with 
   for (const [name, all] of [['工作流', '全部工作流'], ['步骤', '全部步骤'], ['harness', '全部 harness'], ['模型', '全部模型'], ['机器', '全部机器'], ['分组', '不分组']]) {
     await expect(toolbar.getByRole('combobox', { name, exact: true }).locator('option').first()).toHaveText(all);
   }
+  await expectNoArrows(page);
   // a grouping chosen still says what it does (「按机器分组」, not 「机器」)
   await expect(toolbar.getByRole('combobox', { name: '分组', exact: true }).locator('option')).toHaveText(
     ['不分组', '按项目分组', '按工作流分组', '按机器分组', '按步骤分组', '按 harness 分组', '按模型分组']);
@@ -615,4 +617,38 @@ test('dev.31 an AIHub before the live view: running\'s step and model columns re
   await expect(list(page).locator('td[data-label="步骤"]').first()).toContainText('此 AIHub 版本不提供实时数据');
   await tab(page, '模型与 harness').click();
   await expect(dash(page).getByRole('region', { name: '现在在跑' })).toContainText('此 AIHub 版本不提供实时数据');
+});
+
+// Owner 2026-12-24: the title was squeezed to one character a line. With long titles, machine and step names it keeps a
+// readable width with and without a detail beside the list, takes three lines at most, and nothing is cut off at the right.
+test('执行: a work item\'s title stays readable beside the other columns and beside a detail', async ({ page }, info) => {
+  const state = dashState();
+  const long = '工作流改成每台主机一份，项目里选用哪一条；去掉工作空间选择框和内置工作流的安装按钮，升级主机就跟着更新';
+  for (const row of state.rows.running) {
+    row.goal = long;
+    row.machine = 'ip-172-31-20-114';
+    row.startedAt = new Date(Date.now() - 95 * 60_000).toISOString();
+    if (row.live) { row.live.step = 'pre-submit-analysis'; row.live.round = 2; row.live.stepStartedAt = new Date(Date.now() - 80 * 60_000).toISOString(); row.live.throttled = true; }
+  }
+  await openDashboard(page, state);
+  await tab(page, '执行').click();
+  const titles = list(page).locator('tbody .dash-title');
+  const card = dash(page).locator('.dash-table-card');
+  const readable = async (width: number, what: string) => {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(listRows(page)).toHaveCount(25);
+    for (const title of (await titles.all()).slice(0, 5)) {
+      expect(await lines(title), `${what} at ${width}`).toBeLessThanOrEqual(3);
+      expect(await title.evaluate(element => element.getBoundingClientRect().width), `${what} at ${width}`).toBeGreaterThan(110);
+    }
+    expect(await card.evaluate(element => element.scrollWidth - element.clientWidth), `${what} at ${width}`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: info.outputPath(`aihub-active-${width}-${what.replaceAll(' ', '-')}.png`) });
+  };
+  await expect(listRows(page).first().getByRole('button')).toHaveAttribute('title', long);
+  for (const width of [1920, 1440, 1280]) await readable(width, 'the list');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await listRows(page).first().getByRole('button').first().click();
+  await expect(dash(page).getByRole('region', { name: '工单详情' })).toBeVisible();
+  // 1280 has no room for both: there the detail takes the list's place.
+  for (const width of [2560, 1920, 1440]) await readable(width, 'beside the detail');
 });
