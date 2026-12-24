@@ -10,10 +10,8 @@
 // pf-station src/engine/datalock.ts (flock(1) on <data-dir>/daemon.lock,
 // held by a child for the station's lifetime).
 //
-// The refusal texts are kept verbatim, including the ones naming
-// `pf migrate cell-layout`, a verb the migration drops: the texts are part of
-// the byte-for-byte contract until the lane that drops the verb rewrites
-// them.
+// This release has no verb that migrates a pre-Cell data dir: the refusal
+// names the last GitHub release whose pf does.
 
 import * as fs from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -75,14 +73,12 @@ export function oldLayoutItems(dataDir: string): string[] {
   return out;
 }
 
-const migrateHint = 'run `pf migrate cell-layout` (plan) then `pf migrate cell-layout --apply` with the daemon stopped';
-
 /**
  * checkLayout gates the runtime on the data dir's layout: the current
  * version passes; a different version is refused; no version over
- * pre-Cell state is refused naming the migration (never auto-migrated);
+ * pre-Cell state is refused naming the release that migrates it (never auto-migrated);
  * no version over no state is a fresh data dir (fresh=true: the caller
- * initializes it with initLayout). A refusal throws Go's text.
+ * initializes it with initLayout).
  */
 export function checkLayout(dataDir: string): { fresh: boolean } {
   const v = readLayoutVersion(dataDir);
@@ -92,12 +88,12 @@ export function checkLayout(dataDir: string): { fresh: boolean } {
     case '': {
       const old = oldLayoutItems(dataDir);
       if (old.length > 0) {
-        throw new Error(`data dir ${dataDir} carries the pre-Cell layout (${old.join(', ')}) and no ${LayoutVersionFile}: ${migrateHint}`);
+        throw new Error(`data dir ${dataDir} carries the pre-Cell layout (${old.join(', ')}) and no ${LayoutVersionFile}: stop the host, run \`pf migrate cell-layout --apply --data-dir ${dataDir}\` with the pf of GitHub release v0.2.4 (the last one that has it), then start the host again`);
       }
       return { fresh: true };
     }
     default:
-      throw new Error(`data dir ${dataDir} has layout version ${diagnosticString(v)}, this runtime needs ${diagnosticString(CurrentLayout)}: upgrade or downgrade pf to match, or ${migrateHint}`);
+      throw new Error(`data dir ${dataDir} has layout version ${diagnosticString(v)}, this runtime needs ${diagnosticString(CurrentLayout)}: start the Polyforge version that wrote it`);
   }
 }
 
