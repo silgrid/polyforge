@@ -38,4 +38,3 @@ test('queue --mine: the human table of the merged mapping, every mapped project\
     sc.cleanup();
   }
 });
-

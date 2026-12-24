@@ -193,4 +193,3 @@ test('liveKey keys each job by (wi, state, step, harness) in a stable order; liv
   tc.core.pendingServer = 'http://next:8420';
   assert.equal(liveDrain(tc.core), 'connection', 'a pending connection change drains the Cell first');
 });
-

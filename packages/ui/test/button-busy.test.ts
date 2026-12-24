@@ -37,4 +37,3 @@ test('createAction is immediately busy, single-flight, slow after 300ms and keep
   assert.equal(store.getSnapshot().error, '');
   store.dispose();
 });
-
