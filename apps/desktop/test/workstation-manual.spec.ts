@@ -3,13 +3,14 @@
 import { execFileSync } from 'node:child_process';
 import { X509Certificate } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { parseHostCert } from '@polyforge/host';
-import { viteHarness } from './vite-harness.ts';
+import { launcherHarness } from './vite-harness.ts';
+
+const launcher = launcherHarness();
 
 const dir = mkdtempSync(join(tmpdir(), 'pf-manual-cert-'));
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-sha256', '-days', '2', '-nodes',
@@ -105,77 +106,63 @@ async function fakeLauncher(page: Page) {
 }
 
 test('manual add shows the certificate, ticks it and retries with the cert to save; http on a TLS port says https only', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'workstation-manual-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await fakeLauncher(page);
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await expect(page.locator('#native-setup')).toHaveText('添加远程主机（SSH）');
-    expect(await page.locator('#add').evaluate(details => (details as HTMLDetailsElement).open)).toBe(false);
-    await page.locator('#add-title').click();
-    const dialog = page.getByRole('dialog', { name: '手动添加（高级）' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole('button', { name: '通过 SSH 连接（自动读取证书和主机密钥）' })).toBeVisible();
-    const address = dialog.getByLabel('主机地址');
-    await expect(address).toHaveAttribute('placeholder', 'host.example.com');
-    await expect(dialog.locator('[placeholder*=":8443"]')).toHaveCount(0);
+  await fakeLauncher(page);
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await expect(page.locator('#native-setup')).toHaveText('添加远程主机（SSH）');
+  expect(await page.locator('#add').evaluate(details => (details as HTMLDetailsElement).open)).toBe(false);
+  await page.locator('#add-title').click();
+  const dialog = page.getByRole('dialog', { name: '手动添加（高级）' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByRole('button', { name: '通过 SSH 连接（自动读取证书和主机密钥）' })).toBeVisible();
+  const address = dialog.getByLabel('主机地址');
+  await expect(address).toHaveAttribute('placeholder', 'host.example.com');
+  await expect(dialog.locator('[placeholder*=":8443"]')).toHaveCount(0);
 
-    await dialog.getByLabel('主机名称').fill('办公室自签');
-    await dialog.getByRole('combobox', { name: '连接协议' }).selectOption('http');
-    await expect(dialog.getByText('HTTP 会明文传输主机密钥，只适合内网或 VPN。')).toBeVisible();
-    await address.fill('tls.example.invalid:8443');
-    await dialog.getByLabel('主机密钥').fill('secret-key');
-    await dialog.getByRole('button', { name: '添加并打开' }).click();
-    await expect(dialog.getByText('这个地址是 HTTPS，请改用 https://')).toBeVisible();
+  await dialog.getByLabel('主机名称').fill('办公室自签');
+  await dialog.getByRole('combobox', { name: '连接协议' }).selectOption('http');
+  await expect(dialog.getByText('HTTP 会明文传输主机密钥，只适合内网或 VPN。')).toBeVisible();
+  await address.fill('tls.example.invalid:8443');
+  await dialog.getByLabel('主机密钥').fill('secret-key');
+  await dialog.getByRole('button', { name: '添加并打开' }).click();
+  await expect(dialog.getByText('这个地址是 HTTPS，请改用 https://')).toBeVisible();
 
-    await dialog.getByRole('combobox', { name: '连接协议' }).selectOption('https');
-    await address.fill(hostLabel);
-    const add = dialog.getByRole('button', { name: '添加并打开' });
-    await add.click();
-    await expect(dialog.getByRole('heading', { name: `无法验证 ${hostLabel} 的 HTTPS 证书` })).toBeVisible();
-    await expect(dialog.getByText(fingerprint)).toBeVisible();
-    await expect(dialog.locator('pre code')).toHaveText([
-      'openssl x509 -in /var/lib/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256',
-      'openssl x509 -in ~/.local/state/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256',
-    ]);
-    await expect(dialog.getByRole('checkbox', { name: '我已核对，指纹一致' })).not.toBeChecked();
-    await expect(add).toBeDisabled();
-    await expect(dialog.getByText('请先勾选已核对指纹一致。')).toBeVisible();
+  await dialog.getByRole('combobox', { name: '连接协议' }).selectOption('https');
+  await address.fill(hostLabel);
+  const add = dialog.getByRole('button', { name: '添加并打开' });
+  await add.click();
+  await expect(dialog.getByRole('heading', { name: `无法验证 ${hostLabel} 的 HTTPS 证书` })).toBeVisible();
+  await expect(dialog.getByText(fingerprint)).toBeVisible();
+  await expect(dialog.locator('pre code')).toHaveText([
+    'openssl x509 -in /var/lib/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256',
+    'openssl x509 -in ~/.local/state/polyforge/station/host/tls/server.crt -noout -fingerprint -sha256',
+  ]);
+  await expect(dialog.getByRole('checkbox', { name: '我已核对，指纹一致' })).not.toBeChecked();
+  await expect(add).toBeDisabled();
+  await expect(dialog.getByText('请先勾选已核对指纹一致。')).toBeVisible();
 
-    // Changing the key drops the captured certificate; asking again fetches it anew.
-    await dialog.getByLabel('主机密钥').fill('secret-key-2');
-    await expect(dialog.getByRole('heading', { name: `无法验证 ${hostLabel} 的 HTTPS 证书` })).toHaveCount(0);
-    await add.click();
-    await expect(dialog.getByRole('heading', { name: `无法验证 ${hostLabel} 的 HTTPS 证书` })).toBeVisible();
-    await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
-    const retry = dialog.getByRole('button', { name: '信任证书并连接' });
-    await expect(retry).toBeEnabled();
-    await retry.click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.locator('#hosts')).toContainText('办公室自签');
-    const calls = await page.evaluate(() => (window as unknown as { __manualCalls: Array<[string, Record<string, unknown>]> }).__manualCalls);
-    const adds = calls.filter(call => call[0] === 'add').map(call => call[1]!);
-    expect(adds[0]!.cert).toBeUndefined();
-    expect(adds.at(-1)).toMatchObject({ name: '办公室自签', origin: selfOrigin, key: 'secret-key-2', cert: certPem });
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+  // Changing the key drops the captured certificate; asking again fetches it anew.
+  await dialog.getByLabel('主机密钥').fill('secret-key-2');
+  await expect(dialog.getByRole('heading', { name: `无法验证 ${hostLabel} 的 HTTPS 证书` })).toHaveCount(0);
+  await add.click();
+  await expect(dialog.getByRole('heading', { name: `无法验证 ${hostLabel} 的 HTTPS 证书` })).toBeVisible();
+  await dialog.getByRole('checkbox', { name: '我已核对，指纹一致' }).check();
+  const retry = dialog.getByRole('button', { name: '信任证书并连接' });
+  await expect(retry).toBeEnabled();
+  await retry.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('#hosts')).toContainText('办公室自签');
+  const calls = await page.evaluate(() => (window as unknown as { __manualCalls: Array<[string, Record<string, unknown>]> }).__manualCalls);
+  const adds = calls.filter(call => call[0] === 'add').map(call => call[1]!);
+  expect(adds[0]!.cert).toBeUndefined();
+  expect(adds.at(-1)).toMatchObject({ name: '办公室自签', origin: selfOrigin, key: 'secret-key-2', cert: certPem });
 });
 
 test('the SSH entry on the manual form closes it and opens the native wizard', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'workstation-manual-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await fakeLauncher(page);
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    await page.locator('#add-title').click();
-    const dialog = page.getByRole('dialog', { name: '手动添加（高级）' });
-    await dialog.getByRole('button', { name: '通过 SSH 连接（自动读取证书和主机密钥）' }).click();
-    await expect(dialog).toHaveCount(0);
-    await expect(page.getByRole('dialog', { name: '添加远程 Linux 主机' })).toBeVisible();
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+  await fakeLauncher(page);
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  await page.locator('#add-title').click();
+  const dialog = page.getByRole('dialog', { name: '手动添加（高级）' });
+  await dialog.getByRole('button', { name: '通过 SSH 连接（自动读取证书和主机密钥）' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('dialog', { name: '添加远程 Linux 主机' })).toBeVisible();
 });

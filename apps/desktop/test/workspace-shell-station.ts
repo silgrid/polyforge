@@ -32,7 +32,7 @@ export async function station(page: Page) {
   process.env.HOME = home;
   // Its own dependency cache, scanned at startup: another spec's Vite cannot make this page reload halfway. One per worker
   // slot: workspace-shell.spec.ts and the phone projects' mobile-terminal.spec.ts run at the same time (playwright.config.ts).
-  const vite = await createServer({ configFile: false, cacheDir: `.cache/vite-workspace-shell-${process.env.TEST_PARALLEL_INDEX ?? 0}`, logLevel: 'warn',
+  const vite = await createServer({ configFile: false, cacheDir: `.cache/vite-workspace-shell-${process.env.CLIENT_FIXTURE_PORT}`, logLevel: 'warn',
     optimizeDeps: { entries: ['test/workspace-shell-fixture.tsx'] }, server: { middlewareMode: true, ws: false, watch: null } });
   const server = await serveWorkspaceShellFixture(root, root, new Map([['one', first], ['two', second]]), (req, res) => {
     if (req.url === '/') {

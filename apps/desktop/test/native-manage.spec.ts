@@ -1,13 +1,12 @@
 // The manage window of a native remote Linux host (renderer/settings/NativeManageWindow.tsx): the host list's ⋯ and
 // the launcher's 管理（SSH） entries, the five sections' operations over the nativeActions stub, the danger gates and
 // the operation progress's three shapes. The fixture stubs follow native-first-use.spec.ts's shapes.
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { settingsPage } from './settings-nav.ts';
-import { viteHarness } from './vite-harness.ts';
+import { launcherHarness } from './vite-harness.ts';
+
+const launcher = launcherHarness();
 
 /**
  * The page's polyforgeClient stub: two host rows (the native one with a saved SSH target), the action log on
@@ -321,67 +320,60 @@ test('the host check window prefills the saved SSH target when no saved check se
 });
 
 test('the launcher\'s 管理（SSH） opens the manage window prefilled and hands a bare host to the install wizard', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'native-manage-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const calls: unknown[] = [];
-      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
-        workstations: async () => [
-          { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
-            status: 'offline', offlineReason: 'auth-expired' },
-        ],
-        localAvailability: async () => null,
-        manageWorkstation: async () => ({ host: '203.0.113.10', port: 22, user: 'root' }),
-        nativeSetup: {
-          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
-          connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
-          close: async (id: string) => { calls.push(id); },
-          action: async (_id: string, input: { action: string }) => {
-            // The main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
-            const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
-              'status', 'start-host', 'readdress', 'station-log', 'resume-interrupted'];
-            if (!allowed.includes(input.action)) return { ok: false, code: 'not-found' };
-            calls.push(input);
-            if (input.action === 'check') return { ok: true, check: { checks: [], versions: [] } };
-            if (input.action === 'check-uninstall') return { ok: true, manage: { version: null, hostname: 'box', snapshots: [] } };
-            return { ok: true, progress: null };
-          },
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
+    const calls: unknown[] = [];
+    Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+      dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+      workstations: async () => [
+        { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
+          status: 'offline', offlineReason: 'auth-expired' },
+      ],
+      localAvailability: async () => null,
+      manageWorkstation: async () => ({ host: '203.0.113.10', port: 22, user: 'root' }),
+      nativeSetup: {
+        identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+        connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
+        close: async (id: string) => { calls.push(id); },
+        action: async (_id: string, input: { action: string }) => {
+          // The main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
+          const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
+            'status', 'start-host', 'readdress', 'station-log', 'resume-interrupted'];
+          if (!allowed.includes(input.action)) return { ok: false, code: 'not-found' };
+          calls.push(input);
+          if (input.action === 'check') return { ok: true, check: { checks: [], versions: [] } };
+          if (input.action === 'check-uninstall') return { ok: true, manage: { version: null, hostname: 'box', snapshots: [] } };
+          return { ok: true, progress: null };
         },
-      } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    // The row's own button overlays the whole li (its ::after makes the row clickable), so the mouse never reaches
-    // 管理（SSH）; the keyboard does (a baseline finding for the main session, not this lane's file).
-    const manageEntry = page.getByRole('button', { name: '管理（SSH）' });
-    await manageEntry.focus();
-    await manageEntry.press('Enter');
-    const dialog = page.getByRole('dialog', { name: '管理 box' });
-    await expect(dialog).toBeVisible();
-    await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
-    await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22');
-    await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
-      { action: 'status' });
-    const connects = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as { attempt?: string }[])
-      .filter(input => typeof input?.attempt === 'string'));
-    expect(connects.length).toBeGreaterThan(0);
-    expect(connects.every(input => !('savedHostId' in input))).toBe(true);
-    // No current native install: the window says so and its main action hands over to the install wizard.
-    await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
-    await dialog.getByRole('button', { name: '打开安装向导' }).click();
-    await expect(page.locator('#native-setup-dialog .desktop-dialog')).toBeVisible();
-    // The wizard starts from the window's own saved SSH target.
-    await expect(page.locator('#native-setup-dialog').getByLabel('服务器地址')).toHaveValue('203.0.113.10');
-    await expect(page.locator('#native-setup-dialog').getByLabel('SSH 端口')).toHaveValue('22');
-    await expect(dialog).toHaveCount(0);
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+      },
+    } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  // The row's own button overlays the whole li (its ::after makes the row clickable), so the mouse never reaches
+  // 管理（SSH）; the keyboard does (a baseline finding for the main session, not this lane's file).
+  const manageEntry = page.getByRole('button', { name: '管理（SSH）' });
+  await manageEntry.focus();
+  await manageEntry.press('Enter');
+  const dialog = page.getByRole('dialog', { name: '管理 box' });
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
+  await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22');
+  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+    { action: 'status' });
+  const connects = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as { attempt?: string }[])
+    .filter(input => typeof input?.attempt === 'string'));
+  expect(connects.length).toBeGreaterThan(0);
+  expect(connects.every(input => !('savedHostId' in input))).toBe(true);
+  // No current native install: the window says so and its main action hands over to the install wizard.
+  await expect(dialog.getByRole('region', { name: '概览' })).toContainText('未发现当前原生安装。');
+  await dialog.getByRole('button', { name: '打开安装向导' }).click();
+  await expect(page.locator('#native-setup-dialog .desktop-dialog')).toBeVisible();
+  // The wizard starts from the window's own saved SSH target.
+  await expect(page.locator('#native-setup-dialog').getByLabel('服务器地址')).toHaveValue('203.0.113.10');
+  await expect(page.locator('#native-setup-dialog').getByLabel('SSH 端口')).toHaveValue('22');
+  await expect(dialog).toHaveCount(0);
 });
 
 test('an operation\'s end re-reads the section data, and 刷新 re-reads it on demand', async ({ page }) => {
@@ -428,65 +420,58 @@ test('the access section shows the certificate\'s expiry, amber within the healt
 });
 
 test('the manage window the launcher opens can upgrade and uninstall through the launcher\'s whitelist', async ({ page }) => {
-  const cache = await mkdtemp(join(tmpdir(), 'native-manage-'));
-  const launcher = await viteHarness('src/launcher/index.html', cache);
-  try {
-    await page.addInitScript(() => {
-      const noop = () => {};
-      const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
-      const calls: unknown[] = [];
-      // The main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
-      const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
-        'status', 'start-host', 'readdress', 'station-log', 'resume-interrupted'];
-      let started = false;
-      Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
-        dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
-        workstations: async () => [
-          { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
-            status: 'offline', offlineReason: 'auth-expired' },
-        ],
-        localAvailability: async () => null,
-        manageWorkstation: async () => ({ host: '203.0.113.10', port: 22, user: 'root' }),
-        nativeSetup: {
-          identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
-          connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
-          close: async (id: string) => { calls.push(id); },
-          action: async (_id: string, input: { action: string }) => {
-            if (!allowed.includes(input.action)) return { ok: false, code: 'not-found' };
-            calls.push(input);
-            if (input.action === 'check') return { ok: true, check: { checks: [],
-              versions: [{ version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }], installed: '0.3.0-rc.5' } };
-            if (input.action === 'check-uninstall') return { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: [] } };
-            if (input.action === 'poll') return started
-              ? { ok: true, progress: { status: 'committed', events: [{ step: 'commit', ev: 'committed', t: '2026-12-16T10:00:00Z' }] } }
-              : { ok: true, progress: null };
-            if (input.action === 'start' || input.action === 'uninstall') { started = true; return { ok: true }; }
-            return { ok: true };
-          },
+  await page.addInitScript(() => {
+    const noop = () => {};
+    const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:synthetic-fingerprint' };
+    const calls: unknown[] = [];
+    // The main process's launcher whitelist (remote-install.ts): anything outside it answers not-found.
+    const allowed = ['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request',
+      'status', 'start-host', 'readdress', 'station-log', 'resume-interrupted'];
+    let started = false;
+    Object.assign(window, { setupCalls: calls, polyforgeLauncher: {
+      dark: false, onTheme: noop, onWorkstations: noop, onStatus: noop, onLocalOp: noop,
+      workstations: async () => [
+        { id: 'r-box', local: false, name: 'box', origin: 'https://203.0.113.10:8443', current: false,
+          status: 'offline', offlineReason: 'auth-expired' },
+      ],
+      localAvailability: async () => null,
+      manageWorkstation: async () => ({ host: '203.0.113.10', port: 22, user: 'root' }),
+      nativeSetup: {
+        identity: async () => ({ publicKey: 'ssh-ed25519 synthetic-public-key' }),
+        connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'fixture-session', hostKey, keyAdded: false }; },
+        close: async (id: string) => { calls.push(id); },
+        action: async (_id: string, input: { action: string }) => {
+          if (!allowed.includes(input.action)) return { ok: false, code: 'not-found' };
+          calls.push(input);
+          if (input.action === 'check') return { ok: true, check: { checks: [],
+            versions: [{ version: '0.3.0-rc.6', source: { type: 'channel', channel: 'rc' } }], installed: '0.3.0-rc.5' } };
+          if (input.action === 'check-uninstall') return { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: [] } };
+          if (input.action === 'poll') return started
+            ? { ok: true, progress: { status: 'committed', events: [{ step: 'commit', ev: 'committed', t: '2026-12-16T10:00:00Z' }] } }
+            : { ok: true, progress: null };
+          if (input.action === 'start' || input.action === 'uninstall') { started = true; return { ok: true }; }
+          return { ok: true };
         },
-      } });
-    });
-    await page.goto(`${launcher.origin}/src/launcher/index.html`);
-    const manageEntry = page.getByRole('button', { name: '管理（SSH）' });
-    await manageEntry.focus();
-    await manageEntry.press('Enter');
-    const dialog = page.getByRole('dialog', { name: '管理 box' });
-    await expect(dialog).toBeVisible();
-    await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
-    await expect(dialog.getByRole('region', { name: '概览' })).toBeVisible();
-    // 版本: the upgrade crosses the launcher bridge and finishes.
-    await dialog.getByRole('button', { name: '版本', exact: true }).click();
-    await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
-    await expect(dialog.getByText('操作已完成')).toBeVisible();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
-      { action: 'start', start: { kind: 'upgrade', version: '0.3.0-rc.6' } });
-    // 卸载: the keep-data uninstall crosses the same bridge.
-    await dialog.getByRole('button', { name: '卸载', exact: true }).click();
-    await dialog.getByRole('region', { name: '卸载' }).getByRole('button', { name: '卸载，保留数据' }).click();
-    await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
-      { action: 'uninstall', version: '0.3.0-rc.5' });
-  } finally {
-    await launcher.close();
-    await rm(cache, { recursive: true, force: true });
-  }
+      },
+    } });
+  });
+  await page.goto(`${launcher.origin}/src/launcher/index.html`);
+  const manageEntry = page.getByRole('button', { name: '管理（SSH）' });
+  await manageEntry.focus();
+  await manageEntry.press('Enter');
+  const dialog = page.getByRole('dialog', { name: '管理 box' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
+  await expect(dialog.getByRole('region', { name: '概览' })).toBeVisible();
+  // 版本: the upgrade crosses the launcher bridge and finishes.
+  await dialog.getByRole('button', { name: '版本', exact: true }).click();
+  await dialog.getByRole('region', { name: '版本' }).getByRole('button', { name: '升级' }).click();
+  await expect(dialog.getByText('操作已完成')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+    { action: 'start', start: { kind: 'upgrade', version: '0.3.0-rc.6' } });
+  // 卸载: the keep-data uninstall crosses the same bridge.
+  await dialog.getByRole('button', { name: '卸载', exact: true }).click();
+  await dialog.getByRole('region', { name: '卸载' }).getByRole('button', { name: '卸载，保留数据' }).click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
+    { action: 'uninstall', version: '0.3.0-rc.5' });
 });
