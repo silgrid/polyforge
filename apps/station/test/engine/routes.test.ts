@@ -15,7 +15,7 @@ import { createEngine, type EngineHost } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { headless } from '../../src/headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
-import { releaseEvents, type Connection } from '@polyforge/execution';
+import { refusalReason, releaseEvents, type Connection } from '@polyforge/execution';
 import { drainRefusal, type HubCore } from '@polyforge/hub/host';
 import { refusalWords } from '@polyforge/workitem';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
@@ -315,14 +315,15 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
   const tickets: Record<string, any> = Object.fromEntries(ids.map((id, index) => [id, { id, slug: `p#${index + 1}`, seq: index + 1, project: 'p', project_id: 'p',
     goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
     bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
-  const state = { tickets, claims: [] as string[], blocked: new Set<string>(), repos: [] as { name: string; url: string }[],
+  const state = { tickets, claims: [] as string[], blocked: new Set<string>(), held: {} as Record<string, string>, repos: [] as { name: string; url: string }[],
     claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>),
     put: undefined as undefined | ((settings: Record<string, unknown>, rev: number) => void) };
   const hub = await recordingHub(t, async ({ uri, body }) => {
     const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
     if (uri.includes('/ready-queue')) {
       await state.queue?.();
-      return json({ view: 'items', items: Object.values(tickets).filter(row => row.status === 'ready' && !state.blocked.has(row.id)) });
+      return json({ view: 'items', items: Object.values(tickets).filter(row => row.status === 'ready' && !state.blocked.has(row.id))
+        .map(row => ({ ...row, held_by: state.held[row.id] ?? '' })) });
     }
     if (uri.includes('/work-items/summary')) {
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
@@ -400,6 +401,63 @@ test('a submitted ticket is claimed and opened by the host: one card through the
   await opened('wi_ticket');
   assert.deepEqual(await card('wi_ticket'), { ...base, status: 'butler_starting', group: 'running' });
   assert.deepEqual([new Set(hub.claims).size, c.starts.list(), c.claims.pending()], [1, [], []]);
+});
+
+test('a ticket held or blocked when it is submitted is taken in with what it waits for, and starts by itself once free', T, async t => {
+  const hub = await ticketHub(t, ['wi_held', 'wi_blocked']);
+  const { c, card, refresh, opened } = await ticketWorld(t, hub);
+  hub.held.wi_held = 'component p:core is taken by p#7 (running)';
+  hub.blocked.add('wi_blocked');
+  for (const [wi, holder] of [['wi_held', /p#7/], ['wi_blocked', /p#9/]] as const) {
+    const answer = await c.submit(wi);
+    assert.deepEqual([answer.accepted, answer.state], [true, 'queued']);
+    assert.match(answer.queued_reason, holder);
+    const { status, reason } = await card(wi);
+    assert.equal(status, 'queued');
+    assert.match(reason, holder);
+  }
+  assert.deepEqual(hub.claims, []);
+  delete hub.held.wi_held;
+  await refresh();
+  await opened('wi_held');
+  hub.blocked.delete('wi_blocked');
+  await refresh();
+  await opened('wi_blocked');
+  assert.deepEqual([new Set(hub.claims).size, c.starts.list()], [2, []]);
+});
+
+test('a predecessor that fails takes the submission back: the ticket waits for its owner again', T, async t => {
+  const hub = await ticketHub(t, ['wi_blocked']);
+  const { c, card, refresh } = await ticketWorld(t, hub);
+  hub.blocked.add('wi_blocked');
+  await c.submit('wi_blocked');
+  hub.tickets.wi_blocked.status = 'needs_owner';
+  await refresh();
+  assert.deepEqual([c.starts.submission('wi_blocked'), c.starts.list(), (await card('wi_blocked')).status], [undefined, [], 'awaiting_analysis']);
+});
+
+test("a ticket for its executor's primary host only is refused elsewhere and leaves nothing in line", T, async t => {
+  const hub = await ticketHub(t, ['wi_away']);
+  const { c, card } = await ticketWorld(t, hub);
+  hub.held.wi_away = 'waits for the primary host mac of its executor Ann (usr_a)';
+  await assert.rejects(c.submit('wi_away'), (error: any) => error.code === 'CORE-409' && error.detail === hub.held.wi_away && refusalReason(error) === 'CLAIM_HELD');
+  assert.deepEqual([c.starts.submission('wi_away'), c.starts.list(), (await card('wi_away')).status], [undefined, [], 'ready']);
+});
+
+test('a ticket submitted while held still waits after a restart and starts once free, without another submit', T, async t => {
+  const hub = await ticketHub(t, ['wi_ticket']);
+  hub.held.wi_ticket = 'component p:core is taken by p#7 (running)';
+  const first = await world(true, hub.url);
+  remotes(first.dir, hub.tickets);
+  await (first.services.hub('default') as Connection).submit('wi_ticket');
+  await first.engine.shutdown('test');
+  const { c, card, refresh, opened } = await ticketWorld(t, hub, first.dir);
+  await t.waitFor(async () => assert.match((await card('wi_ticket')).reason ?? '', /p#7/), { timeout: 20_000 });
+  assert.deepEqual([hub.claims, c.starts.submission('wi_ticket')?.slug], [[], 'p#1']);
+  delete hub.held.wi_ticket;
+  await refresh();
+  await opened('wi_ticket');
+  assert.equal(new Set(hub.claims).size, 1);
 });
 
 test('a submission survives a host that stops before its claim and starts once, without another submit', T, async t => {

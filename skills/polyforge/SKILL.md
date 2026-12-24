@@ -212,7 +212,7 @@ where the result will appear.
 3. A work item shown as `queued/preparing` is submitted but not yet registered
    with a monitor — normal for a few seconds, not an error.
 4. **A follow-up promise needs a means.** When you promise the owner to do
-   something once work finishes ("I'll submit the next one when this
+   something once work finishes ("I'll file the next one when this
    is merged"), say in the same reply how you will learn that it is due — one
    of these two, never neither:
    - **Start a monitor** when the session outlives the wait: use the host's
@@ -221,7 +221,7 @@ where the result will appear.
      or `pf watch <wi> --once`, and exit when the work finishes or gets stuck
      — a terminal such as failed, parked or candidates exhausted — which wakes the session. It may also perform a
      mechanical action the owner has already approved for that exact case
-     (e.g. `pf submit` the next ticket once its blocker is done) only
+     (e.g. `pf wrap` an unbound parent once its children are done) only
      when the trigger is mechanically decidable and the action adds no new
      judgment; otherwise it only notifies.
    - **Point at the work item view** when it cannot: a one-shot sub-agent
