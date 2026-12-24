@@ -82,7 +82,7 @@ export type TeamSendRemember = {
   owner: string; conversationId: string; messageId: string; seq: number; recipient: string; agent: string; replyTo?: string;
 };
 export type TeamHub = {
-  who(target: Target): Promise<{ owner: string; reason?: undefined } | { owner?: undefined; reason?: string }>;
+  who(target: Target): Promise<{ owner?: string }>;
   contacts(target: Target): Promise<unknown>;
   conversations(target: Target): Promise<unknown>;
   history(target: Target, conversation: string, limit: number): Promise<unknown>;
@@ -264,9 +264,9 @@ function createTeamCell(hub: TeamHub) {
   }
 
   async function listed(target: Target, id: string, verify: Verify) {
-    const { owner, reason } = await readOwner(target);
+    const { owner } = await readOwner(target);
     verify();
-    if (!owner) throw new PfError('HTTP-503', reason ?? identityUnavailable);
+    if (!owner) throw new PfError('HTTP-503', identityUnavailable);
     const conversations = await readConversations(target, owner);
     verify();
     if (!conversations) throw new PfError('HTTP-503', conversationsUnavailable);
@@ -332,9 +332,9 @@ function createTeamCell(hub: TeamHub) {
 
   return {
     async list(target: Target, verify: Verify) {
-      const { owner, reason } = await readOwner(target);
+      const { owner } = await readOwner(target);
       verify();
-      if (!owner) return { owner: null, contacts: [], conversations: [], projects: [], unavailable: reason ?? identityUnavailable };
+      if (!owner) return { owner: null, contacts: [], conversations: [], projects: [], unavailable: identityUnavailable };
       const [contacts, rows, projects] = await Promise.all([
         readContacts(target, owner), readConversations(target, owner), readProjects(target, owner)]);
       verify();
@@ -409,9 +409,9 @@ function createTeamCell(hub: TeamHub) {
       if (sends.has(key)) throw new PfError('HTTP-409', '此收件人已有发送请求正在处理。');
       sends.add(key);
       try {
-        const { owner, reason } = await readOwner(target);
+        const { owner } = await readOwner(target);
         verify();
-        if (!owner) throw new PfError('HTTP-503', reason ?? identityUnavailable);
+        if (!owner) throw new PfError('HTTP-503', identityUnavailable);
         let existing: Listed | undefined;
         let conversations: Listed[] | undefined;
         let send: { to: string; conversation_id: string };
@@ -482,9 +482,9 @@ function createTeamCell(hub: TeamHub) {
 
     /** `pf msg group create`: the owner creates the group and is its first member. */
     async createGroup(target: Target, input: { name: string; members: string[] }, verify: Verify) {
-      const { owner, reason } = await readOwner(target);
+      const { owner } = await readOwner(target);
       verify();
-      if (!owner) throw new PfError('HTTP-503', reason ?? identityUnavailable);
+      if (!owner) throw new PfError('HTTP-503', identityUnavailable);
       if (input.members.includes(owner)) throw new PfError('HTTP-400', '群成员不需要包含自己。');
       const result = await hub.create(target, input);
       verify();
