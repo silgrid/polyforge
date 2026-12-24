@@ -1,5 +1,4 @@
 // Unicode 15 printability is part of the diagnostic format, independent of the Node version.
-// Generated from conformance/tables/b2-gocompat-vectors.json text_print.
 export const diagnosticEscapes = new RegExp(String.raw`["\\]|[^` +
   String.raw`\u{20}-\u{7e}\u{a1}-\u{ac}\u{ae}-\u{377}\u{37a}-\u{37f}\u{384}-\u{38a}\u{38c}\u{38e}-\u{3a1}\u{3a3}-\u{52f}` +
   String.raw`\u{531}-\u{556}\u{559}-\u{58a}\u{58d}-\u{58f}\u{591}-\u{5c7}\u{5d0}-\u{5ea}\u{5ef}-\u{5f4}\u{606}-\u{61b}` +

@@ -21,6 +21,7 @@ import { StreamParser, supportsUsage } from '../src/parse/usage.ts';
 import { ContextReader } from '../src/sessionjsonl/contextusage.ts';
 import { ExecRunner, Manager, Store, type RunSpec } from '../src/task/index.ts';
 import { parseCandidate } from '../src/harness/index.ts';
+import { later } from '../../../test/fixtures/teardown.ts';
 
 
 const T = { timeout: 30_000 };
@@ -28,7 +29,7 @@ const fixture = new URL('../src/adapters/fixtures/acp.mjs', import.meta.url);
 
 async function tmp(t: TestContext, prefix = 'pf-agy-'): Promise<string> {
   const dir = await mkdtemp(join(tmpdir(), prefix));
-  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  later(t, () => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
   return dir;
 }
 
@@ -178,7 +179,7 @@ test('ACP adapter enforces policy at start and permission request: off refused e
   await mkdir(cwd); await mkdir(stateDir); await copyFile(fixture, bin); await chmod(bin, 0o755);
   const adapter = createAntigravityAdapter(() => bin);
   const started: { close(): unknown }[] = [];
-  t.after(async () => { for (const r of started) await Promise.resolve(r.close()).catch(() => {}); });
+  later(t, async () => { for (const r of started) await Promise.resolve(r.close()).catch(() => {}); });
   const launch = async (over: Record<string, unknown> = {}) => {
     const events: Record<string, any>[] = [];
     const exited = Promise.withResolvers<Error | undefined>();
@@ -215,10 +216,10 @@ test('agy ACP permission picks only once-options and cancels persistent-only off
   const fx = await acpFixture(t);
   const savedLog = process.env.S4_ACP_FIXTURE_LOG;
   process.env.S4_ACP_FIXTURE_LOG = fx.log;
-  t.after(() => { if (savedLog === undefined) delete process.env.S4_ACP_FIXTURE_LOG; else process.env.S4_ACP_FIXTURE_LOG = savedLog; });
+  later(t, () => { if (savedLog === undefined) delete process.env.S4_ACP_FIXTURE_LOG; else process.env.S4_ACP_FIXTURE_LOG = savedLog; });
   const adapter = createAntigravityAdapter(() => fx.bin);
   const launched: { close(): unknown }[] = [];
-  t.after(async () => { for (const runtime of launched) await Promise.resolve(runtime.close()).catch(() => {}); });
+  later(t, async () => { for (const runtime of launched) await Promise.resolve(runtime.close()).catch(() => {}); });
   const settle = async (runtime: { options?(): { busy?: boolean } }, events: Record<string, any>[]) => {
     for (let i = 0; i < 300; i++) {
       if (!runtime.options?.().busy || events.some(e => e.type === 'extension_ui_request')) return;
@@ -262,7 +263,7 @@ test('agy ACP cached usage aliases accumulate across processes without double co
   const saved = Object.fromEntries(['S4_ACP_FIXTURE_LOG', 'S4_ACP_FIXTURE_CACHED_USAGE']
     .map(key => [key, process.env[key]]));
   Object.assign(process.env, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_CACHED_USAGE: '1' });
-  t.after(() => { for (const [key, value] of Object.entries(saved)) {
+  later(t, () => { for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   } });
   const adapter = createAntigravityAdapter(() => fx.bin);
@@ -285,7 +286,7 @@ test('agy ACP config option projection keeps strength model IDs', async t => {
   const saved = Object.fromEntries(keys.map(key => [key, process.env[key]]));
   Object.assign(process.env, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_STRENGTH_MODELS: '1',
     S4_ACP_FIXTURE_MODEL_RESULT: 'empty' });
-  t.after(() => { for (const [key, value] of Object.entries(saved)) {
+  later(t, () => { for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   } });
   const adapter = createAntigravityAdapter(() => fx.bin);
@@ -319,7 +320,7 @@ test('agy ACP spawn environment filters station secrets, keeps the Step whitelis
     CLAUDE_CONFIG_DIR: '/fixture/claude', ACP_POLICY_MARKER: 'base-marker', UNLISTED_BASE_MARKER: 'base-only',
     AGY_CLI_FORCE_FILE_TOKEN_STORAGE: '0', AGY_CLI_DISABLE_AUTO_UPDATE: '0', S4_ACP_FIXTURE_LOG: fx.log,
   });
-  t.after(() => { for (const [key, value] of Object.entries(saved)) {
+  later(t, () => { for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) delete process.env[key]; else process.env[key] = value;
   } });
   const adapter = createAntigravityAdapter(() => fx.bin);
@@ -527,7 +528,7 @@ echo '{"type":"result","status":"failed","errors":["upstream down"]}'
     store: new Store(data), facts: facts as never, resolve: async () => ['antigravity:gemini-test'],
     workDir: async () => ws, runner: { run: async () => ({ result: { report: 'ok', tokens: 2, tokenCapped: false }, err: null }) },
   });
-  t.after(() => m.close());
+  later(t, () => m.close());
   const tk = await m.spawn({ project: 'p', prompt: 'hi' });
   for (let i = 0; i < 200; i++) {
     const got = await m.show(tk.id);

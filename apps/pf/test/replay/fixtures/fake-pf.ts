@@ -1,4 +1,4 @@
-// fake-pf.ts — a stand-in pf for the replay's own tests (selftest.test.ts): it exercises what a real pf
+// fake-pf.ts — a stand-in pf for the replay's own tests (selftest.ts, red.test.ts): it exercises what a real pf
 // leans on — the env, a config file, the engine socket, stdout/stderr and the exit code — with no Go and no
 // TS pf. `fake-pf echo <word>`: GET /profiles, POST /echo {"word":<word>} on PF_DAEMON_SOCKET, print the
 // answer, the config file and HOME; `fake-pf fail`: an envelope on stderr, exit 1;

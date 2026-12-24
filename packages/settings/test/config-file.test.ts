@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { withWriteLock } from '@polyforge/kernel';
+import { later, stop } from '../../../test/fixtures/teardown.ts';
 import { configFile, ConfigConflict, withEnv, type HostConfig } from '../src/index.ts';
 
 function fixture(t: TestContext, source?: string) {
   const root = mkdtempSync(join(tmpdir(), 'settings-'));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const path = join(root, 'config.toml');
   if (source) writeFileSync(path, source);
   return { file: configFile(path), path, text: () => readFileSync(path, 'utf8') };
@@ -20,7 +21,7 @@ test('processes wait for the file lock, reread under it and keep both unrelated 
   const { file, path } = fixture(t);
   const writers = ['jobs', 'tasks', 'hub'].map(mode => {
     const child = fork(new URL('./config-writer.ts', import.meta.url), [path, mode]);
-    t.after(() => { if (child.exitCode === null) child.kill(); });
+    later(t, () => stop(child));
     return { child, ready: once(child, 'message'), exit: once(child, 'exit') };
   });
   await withWriteLock(path, async () => {

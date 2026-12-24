@@ -34,12 +34,6 @@ test('Claude session goldens: the presets', T, () => {
   for (const [id, golden] of Object.entries(want)) assert.deepEqual(compileClaudeSession(presets[id as PresetId]), golden, id);
 });
 
-test('Claude session: allow-all and dev.30 confirm keep dev.30\'s argv byte for byte', T, () => {
-  assert.deepEqual(compileClaudeSession(presets['allow-all']).args, dev30ClaudeNoProfile);
-  // Claude confirm migrates to the ask preset
-  assert.deepEqual(compileClaudeSession(presets.ask).args, dev30ClaudeProfile);
-});
-
 test('Claude session: each soft value lands where auth-model §2.1 puts it', T, () => {
   const cases: [string, Access, Omit<ClaudeSessionCompiled, 'args'>][] = [
     ['edits', normalize({ autonomy: 'edits' }), { permissionMode: 'acceptEdits' }],

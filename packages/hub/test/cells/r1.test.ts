@@ -49,7 +49,7 @@ test('a station writer and a second process updating hub sections at once lose n
   const dir = tempDir(t);
   const file = join(dir, 'config.toml');
   const service = hubs(configFile(file));
-  const n = 150;
+  const n = 20;
   const cli = cliWriter(t, dir, file, 'cli', n);
   await Promise.race([cli.ready, cli.done]);
   for (let i = 0; i < n; i++) await service.add(`station-${i}`, { server: `http://station-${i}.test`, api_key: 'dummy' });

@@ -1,5 +1,5 @@
 // suite.ts — replays the whole cli-unit recording (or a selection) and builds the report
-// (CR). Used by run.ts (the command line) and replay.test.ts (node --test).
+// (CR). Used by run.ts (the command line) and test/kernel/golden.test.ts.
 
 import { readFileSync } from 'node:fs';
 import { cpus } from 'node:os';

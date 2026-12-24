@@ -10,18 +10,25 @@ import { configFile, ConfigConflict } from '@polyforge/settings';
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'lockchild.ts');
 
-function tmp(t: { after(fn: () => void): void }): string {
+/** The running test's children: they end before the directory they write in goes. */
+const children: ChildProcess[] = [];
+
+function tmp(t: { after(fn: () => unknown): void }): string {
   const d = mkdtempSync(join(tmpdir(), 'c4-lock-'));
-  t.after(() => rmSync(d, { recursive: true, force: true }));
+  t.after(async () => {
+    for (const p of children.splice(0)) {
+      p.kill('SIGKILL');
+      await exited(p);
+    }
+    rmSync(d, { recursive: true, force: true });
+  });
   return d;
 }
 
 /** Starts a lockchild and resolves once it printed want (its stdout so far). */
-function child(t: { after(fn: () => void): void }, args: string[], want: string): Promise<ChildProcess> {
+function child(args: string[], want: string): Promise<ChildProcess> {
   const p = spawn(process.execPath, ['--conditions=source', CHILD, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
-  t.after(() => {
-    if (p.exitCode === null && p.signalCode === null) p.kill('SIGKILL');
-  });
+  children.push(p);
   return new Promise((resolve, reject) => {
     let out = '';
     let err = '';
@@ -70,9 +77,7 @@ test('two processes bumping one config.toml counter through section CAS lose no 
   const N = 80;
   const a = spawn(process.execPath, ['--conditions=source', CHILD, 'count', file, String(N)], { stdio: 'inherit' });
   const b = spawn(process.execPath, ['--conditions=source', CHILD, 'count', file, String(N)], { stdio: 'inherit' });
-  t.after(() => {
-    for (const p of [a, b]) if (p.exitCode === null) p.kill('SIGKILL');
-  });
+  children.push(a, b);
   assert.deepEqual(await Promise.all([exited(a), exited(b)]), [0, 0]);
   assert.equal(config.read().host.max_jobs, 2 * N);
   const before = readFileSync(file);
@@ -84,7 +89,7 @@ test('two processes bumping one config.toml counter through section CAS lose no 
 test('a holder killed with SIGKILL leaves its lock behind; the next writer takes it over', { timeout: 30_000 }, async (t) => {
   const d = tmp(t);
   const file = join(d, 'polyforge', 'config.toml');
-  const holder = await child(t, ['hold', file], 'held');
+  const holder = await child(['hold', file], 'held');
   const lock = writeLockDir(file);
   assert.equal(readLockHolder(lock)!.pid, holder.pid);
   holder.kill('SIGKILL');
@@ -100,7 +105,7 @@ test('a holder killed with SIGKILL leaves its lock behind; the next writer takes
 test('a live holder is waited for (no takeover), and its release lets the waiter in', { timeout: 30_000 }, async (t) => {
   const d = tmp(t);
   const file = join(d, 'polyforge', 'config.toml');
-  const holder = await child(t, ['hold', file], 'held');
+  const holder = await child(['hold', file], 'held');
   // still held after 400 ms: the waiter gives up through its signal, nothing written
   await assert.rejects(withWriteLock(file, () => 'got it', { signal: AbortSignal.timeout(400) }), { name: /AbortError|TimeoutError/ });
   assert.equal(readLockHolder(writeLockDir(file))!.pid, holder.pid, 'a live holder keeps its lock');
@@ -117,7 +122,7 @@ test('stale records: a reused pid (other starttime), another boot, a zombie-free
   const file = join(d, 'config.toml');
   const lock = writeLockDir(file);
   const me = selfHolder();
-  const stranger = await child(t, ['sleep'], 'up');
+  const stranger = await child(['sleep'], 'up');
   const strangerAlive = { pid: stranger.pid!, starttime: '', boot: '' };
   const cases: [string, string][] = [
     ['reused pid', `${me.pid} 1 ${me.boot}\n`],

@@ -1,8 +1,7 @@
 // aihub-invoke.ts — the TS twin of conformance/go/aihubcall's Invoke: runs
 // one client call named as in Go, with Go's JSON arguments, and answers the
-// same language-neutral result ({"ok": answer} | {"err": error}). Shared by
-// the vector replay (aihub-client.test.ts) and the live AIHub comparison
-// (aihub-live.test.ts).
+// same language-neutral result ({"ok": answer} | {"err": error}), for the
+// vector replay (aihub-client.test.ts).
 
 import { GoRawJSON } from '@polyforge/kernel';
 import { decode, go, marshal, api, encodeDocument, OrderedObject, type GoType } from '@polyforge/contract/host';

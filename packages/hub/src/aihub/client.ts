@@ -5,8 +5,7 @@
 // (forward) and the CLI verbs use it.
 //
 // It is held to the Go client request for request and result for result
-// (conformance/tables/aihubclient-vectors.json; the live comparison in
-// test/aihub-live.test.ts): the same method, request URI, headers and body
+// (conformance/tables/aihubclient-vectors.json): the same method, request URI, headers and body
 // bytes on the wire — net/http's own additions included (Accept-Encoding:
 // gzip with transparent decompression, Content-Length: 0 on a bodiless
 // POST/PUT/PATCH, the redirect policy: 301/302/303 turn into a bodiless GET,

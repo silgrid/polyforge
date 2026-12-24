@@ -9,13 +9,10 @@ package test
 // test/w246_skill_execution_intent_guard_test.go, whose users moved).
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"gopkg.in/yaml.v3"
 )
 
 // v1Root is the module root (the tests run with cwd = the contract
@@ -43,32 +40,12 @@ func w68Flat(t *testing.T, rel string) string {
 	return strings.Join(strings.Fields(string(b)), " ")
 }
 
-// w246FrontmatterDescription answers the SKILL.md frontmatter's parsed
-// description value — the block between the opening and closing `---`,
-// unmarshalled as strict YAML the way pi's loader reads it — or the
-// parse error.
-func w246FrontmatterDescription(body string) (string, error) {
-	lines := strings.Split(body, "\n")
-	if len(lines) < 2 || strings.TrimSpace(lines[0]) != "---" {
-		return "", errW246NoFrontmatter
+// w68Raw reads one repo-relative file whole (no flattening).
+func w68Raw(t *testing.T, rel string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(v1Root(t), filepath.FromSlash(rel)))
+	if err != nil {
+		t.Fatal(err)
 	}
-	end := -1
-	for i, ln := range lines[1:] {
-		if strings.TrimSpace(ln) == "---" {
-			end = i + 1
-			break
-		}
-	}
-	if end < 0 {
-		return "", errW246NoFrontmatter
-	}
-	var fm struct {
-		Description string `yaml:"description"`
-	}
-	if err := yaml.Unmarshal([]byte(strings.Join(lines[1:end], "\n")), &fm); err != nil {
-		return "", err
-	}
-	return fm.Description, nil
+	return string(b)
 }
-
-var errW246NoFrontmatter = errors.New("no `---` delimited frontmatter block")

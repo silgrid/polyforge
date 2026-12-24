@@ -3,8 +3,7 @@
   "TestPF233HelpFileNamesRedo"
  ],
  "c5_exclusive_create": [
-  "TestC5FileCreateExclusiveRefusal",
-  "TestC5OpsIntegrateIsGone"
+  "TestC5FileCreateExclusiveRefusal"
  ],
  "config_workflows": [
   "TestWorkflowsReadDaemonUnreachable",
@@ -153,7 +152,6 @@
  ],
  "stepctx": [
   "TestDispatchAndActorBoundaries",
-  "TestRemovedStepVerbsAreUnknownCommands",
   "TestStepModeNeedsBothMarkersAndRefusesDoctor",
   "TestStepRecallAndShowGoThroughTheDaemon",
   "TestStepRecallCannotBrowse",
@@ -289,7 +287,6 @@
  "verbs_watch": [
   "TestHostDrainAndEventCursors",
   "TestFollowUpResolvesLikeAnyCellCommand",
-  "TestHelpGroupsAreExplicitMetadata",
   "TestRetiredWatchFacesAreGone",
   "TestWatchOnceDemandFlagMapsToQueryParam"
  ],

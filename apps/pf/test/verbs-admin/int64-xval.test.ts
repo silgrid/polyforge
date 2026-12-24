@@ -1,26 +1,18 @@
-// int64-xval.test.ts — the int64 flags against the Go pf (F1 §4): Go's
-// `pf msg list --after/--before` and `pf msg ack --seq` are flag.Int64 (and `--limit` a 64-bit flag.Int), each
-// forwarded to the AIHub as typed. The Go pf's answers (cli.Run in conformance/go/b2configxval, run as a child
-// against this file's fake station) are frozen in conformance/tables/t0fix-int64-xval-vectors.json from that tool
-// at 4592eaea (the tool is deleted with the Go pf). The TS pf is a bin/pf child (scripts/build.mjs) with one sealed
-// environment (temp HOME/XDG/data dir, PATH, the fake station's socket) against one fake station on a unix socket —
-// GET /profiles answers the default Cell, /aihub/<path> a canned AIHub — and must answer every vector as Go did:
-// the exit code, stdout, stderr and the requests the station saw, byte for byte. The
-// vectors sit on the edges a JS number cannot hold: 2^53 - 1, 2^53, 2^53 + 1, the int64 maximum and minimum,
-// one past each (Go's "value out of range" refusal) and the 0x / underscore spellings ParseInt(s, 0, 64) takes.
+// The int64 flags of `pf msg list` (--after, --before, --limit) and `pf msg ack --seq` through a built bin/pf against a
+// fake station on a unix socket: a value a JS number cannot hold reaches the AIHub as typed. The spellings and the
+// range refusal are kernel/flag.test.ts's vectors.
 
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, '..', '..');
-const repoRoot = resolve(pkg, '..', '..');
 const T = { timeout: 300_000 };
 
 const made: string[] = [];
@@ -105,29 +97,6 @@ async function tsPfRun(args: string[]): Promise<Ran> {
 
 const P53 = 2n ** 53n;
 const MAX = 2n ** 63n - 1n;
-
-/**
- * The vectors (every int64 edge — 2^53 - 1, 2^53, 2^53 + 1, the maximum and minimum and one past each — and the 0x /
- * underscore spellings on --before, --after= and --seq; 2^53 + 1, the maximum and one past it on --limit; `msg ack`
- * without --seq, which reads the newest with before=MaxInt64 first), each with the Go pf's answer.
- */
-const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 't0fix-int64-xval-vectors.json'), 'utf8')) as { vectors: { argv: string[]; go: Ran }[] };
-
-test('int64 flags: the TS pf forwards and refuses every edge value exactly as the Go pf did (msg list --after/--before/--limit, msg ack --seq)', T, async () => {
-  let diffs = 0;
-  const report: string[] = [];
-  for (const { argv, go } of table.vectors) {
-    const t = await tsPfRun(argv);
-    try {
-      assert.deepEqual(t, go);
-    } catch {
-      diffs++;
-      if (report.length < 6) report.push(`pf ${argv.join(' ')}\n  go: ${JSON.stringify(go)}\n  ts: ${JSON.stringify(t)}`);
-    }
-  }
-  console.log(`int64 vectors: ${table.vectors.length}, ${diffs} differ`);
-  assert.equal(diffs, 0, report.join('\n'));
-});
 
 test('int64 flags: the exact value reaches the wire (2^53 + 1 and the int64 maximum are not rounded)', T, async () => {
   const list = await tsPfRun(['msg', 'list', '--conversation', 'c1', '--before', String(MAX), '--after', String(P53 + 1n), '--limit', String(MAX)]);

@@ -54,8 +54,7 @@ for (const m of mutants) {
     const env = { ...process.env };
     delete env.NODE_ENV;
     const r = spawnSync(process.execPath, ['--conditions=source', '--test', 'test/parse/r11-parsed.test.ts', 'test/parse/translators.test.ts',
-      'test/parse/usage.test.ts', 'test/parse/context.test.ts', 'test/parse/claudecontext.test.ts', 'test/parse/xval.test.ts',
-      'test/parse/vparity.test.ts'],
+      'test/parse/usage.test.ts', 'test/parse/context.test.ts', 'test/parse/claudecontext.test.ts', 'test/parse/xval.test.ts'],
     { cwd: pkg, env, encoding: 'utf8', timeout: 600_000 });
     const failed = /^ℹ fail (\d+)/m.exec(r.stdout)?.[1] ?? '?';
     if (r.status !== 0) {

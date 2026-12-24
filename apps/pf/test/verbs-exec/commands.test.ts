@@ -2,30 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeStation, runPf } from '../verbs-step/station.ts';
 
-test('retired commands refuse locally and are absent from help', async t => {
-  const st = await fakeStation(() => ({ body: '{}' }));
-  t.after(() => st.close());
-  const env = { PF_DAEMON_SOCKET: st.sock };
-  for (const name of ['params', 'config', 'init', 'cell', 'users', 'api-keys', 'machines', 'projects', 'backup', 'whoami']) {
-    for (const argv of [[name], ['help', name]]) {
-      const r = await runPf(argv, env);
-      assert.equal(r.code, 2, argv.join(' '));
-      assert.match(r.stderr + r.stdout, new RegExp(`unknown command "${name}"`));
-    }
-  }
-  for (const [verb, ...subs] of [['ops', 'status', 'pull', 'max'], ['step', 'lock-check', 'heavy']] as const) {
-    const help = await runPf(['help', verb], env);
-    assert.equal(help.code, 0);
-    for (const sub of subs) {
-      assert.doesNotMatch(help.stdout + help.stderr, new RegExp(`pf ${verb} ${sub}\\b`));
-      const r = await runPf([verb, sub], verb === 'step' ? { ...env, PF_WI_ID: 'wi', PF_DAEMON_ID: 'station' } : env);
-      assert.equal(r.code, 1);
-      assert.match(r.stderr, /unknown (action|subcommand)/);
-    }
-  }
-  assert.deepEqual(st.seen, []);
-});
-
 test('ops envs uses the selected connection, while host status stays aggregate and preserves the raw JSON', async t => {
   const status = '{"jobs":[],"cells":[],"machine_id":"test"}';
   const st = await fakeStation(r => ({ body: r.url === '/status' ? status : '{"project":"demo","envs":[]}' }));

@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { later, stop } from '../../../test/fixtures/teardown.ts';
 import { AIHUB_ENTRY, checkPf, NODE_ENTRY, PF_WRAPPER } from './package.mjs';
 
 const cli = fileURLToPath(new URL('./native-package.mjs', import.meta.url));
@@ -31,7 +32,7 @@ async function piExtensionSources(dir = extensions, parent = 'station/pi-extensi
 
 async function fixture(t) {
   const root = await mkdtemp(join(tmpdir(), 'polyforge-bundle-test-'));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const artifact = join(root, 'pf-artifact');
   const workflows = join(artifact, 'workflows');
   const skill = join(artifact, 'skills', 'polyforge');
@@ -93,7 +94,7 @@ async function fixture(t) {
 
 async function extract(t, archive) {
   const dir = await mkdtemp(join(tmpdir(), 'polyforge-bundle-extract-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   execFileSync('tar', ['-xf', archive, '-C', dir]);
   return dir;
 }
@@ -184,7 +185,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   let stderr = '';
   station.stderr.on('data', chunk => { stderr += chunk; });
   const exited = new Promise(resolve => station.once('exit', resolve));
-  t.after(() => station.kill('SIGKILL'));
+  later(t, () => stop(station));
   let status = 0;
   for (let i = 0; i < 100 && status !== 200 && station.exitCode === null; i++) {
     status = await webAuth(port, `127.0.0.1:${port}`);
