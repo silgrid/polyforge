@@ -27,6 +27,7 @@ import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
+import { workflow } from '@polyforge/workflow';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -718,7 +719,7 @@ test('a project whose settings cannot be used is listed with the reason, and a p
   let settings: Record<string, unknown> | undefined;
   const hub = await ticketHub(t, ['wi_old'], () => settings);
   const { w, c, opened } = await ticketWorld(t, hub);
-  const served = await serveRoute(t, signedIn({ ...butlerPages(w.services, w.dir), ...projectSettingsPages(w.services) }));
+  const served = await serveRoute(t, signedIn({ ...butlerPages(w.services, w.dir, workflow({ factory: WORKFLOWS, custom: join(w.dir, 'custom') }).handbook), ...projectSettingsPages(w.services) }));
   const row = async () => (await served.raw('/api/butler')).body.rows;
   const base = { cell: 'default', project: 'p', cwd: join(w.dir, 'ws'), ended: [], pending: [] };
   assert.deepEqual(await row(), [{ ...base, unread: { reason: '项目设置读不到（AIHub 不可达或拒绝读取）' } }]);

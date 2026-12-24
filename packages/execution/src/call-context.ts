@@ -11,8 +11,8 @@ import type { AihubClient } from '@polyforge/hub';
 import type { LaneRoots } from '@polyforge/workflow';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import {
-  AmbiguousCwdError, candidates, configFile, defaultConfigPath, DefaultProfile, indexOf, matchCwd,
-  resolveHost, unknownProfileDetail, validName, workspacePlan, type ConfigDocument, type CwdCandidate,
+  AmbiguousCwdError, configFile, defaultConfigPath, DefaultProfile, matchCwd,
+  resolveHost, unknownProfileDetail, validName, workspacePlan, type ConfigDocument,
   type IndexEntry, type Plan,
 } from '@polyforge/settings';
 import { INDEX_TIMEOUT_MS, stationClient, type StationLink, type StationRoute } from './engine-call.ts';
@@ -143,12 +143,7 @@ export class CallContext<Init extends CallInit = CallInit> {
     return this.flagProfile.trim() || this.env.PF_PROFILE?.trim() || '';
   }
 
-  #diskIndex(): IndexEntry[] {
-    const doc = this.config;
-    return Object.keys(doc.hub).flatMap(name => indexOf(name, workspacePlan(doc, name)));
-  }
-
-  async #resolve(local: boolean): Promise<string> {
+  async #resolve(): Promise<string> {
     const profile = this.explicitProfile();
     if (profile) {
       const bad = validName(profile);
@@ -159,8 +154,7 @@ export class CallContext<Init extends CallInit = CallInit> {
     try {
       rows = await this.hostIndex();
     } catch (err) {
-      if (!local) throw indexUnreadable(err as Error);
-      rows = this.#diskIndex();
+      throw indexUnreadable(err as Error);
     }
     try {
       return matchCwd(rows, this.cwd, this.#projectHint) ?? DefaultProfile;
@@ -173,7 +167,7 @@ export class CallContext<Init extends CallInit = CallInit> {
   async cellProfile(): Promise<string> {
     if (this.#profile === undefined) {
       try {
-        this.#profile = await this.#resolve(false);
+        this.#profile = await this.#resolve();
       } catch (err) {
         this.#resolveErr = err as Error;
         this.#profile = '';
