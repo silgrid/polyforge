@@ -23,7 +23,9 @@
 #   E2E_TAGS   go build tags of the test binary (default: none)
 #   E2E_LOGS   a directory that keeps every test's -v log and the verdict
 #              table (times: name, seconds, PASS|FAIL|SKIP) after the run
-#              (default: none — the work dir and its logs are removed)
+#              (default: none — the work dir and its logs are removed);
+#              a red test's log is there before its FAIL line, for a caller
+#              that stops the run
 #   E2E_SKIP   an EXTENDED regexp (grep -E, not RE2) over top-level test
 #              names not to run (default: none), e.g. '^(TestA|TestB)$' — how
 #              a verification run excludes the failures it proved
@@ -105,6 +107,7 @@ E2E_WORK=$work PFV1_PREBUILT_BINS=$work/bin xargs -P "$jobs" -n 1 sh -c '
 		echo "$1 0" >>"$E2E_WORK/rc"
 	else
 		echo "$1 $?" >>"$E2E_WORK/rc"
+		[ -z "${E2E_LOGS:-}" ] || { mkdir -p "$E2E_LOGS" && cp "$E2E_WORK/logs/$1.log" "$E2E_LOGS/"; }
 		echo "FAIL $1"
 	fi
 ' _ <"$work/queue"
