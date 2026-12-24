@@ -3,7 +3,7 @@
 // with its steps at the top, a step's flyout covers the screen and its next model can be changed there. 「队列」: a ticket is
 // talked through and confirmed from its card.
 import { expect, test } from '@playwright/test';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -179,7 +179,24 @@ test('正在看的票结束了：回到卡片页，写它已结束 @phone-390-on
   await cardOf(page, 'sandbox#600').tap();
   cards = [{ ...cards[0]!, status: 'draft', group: 'queue' }];
   await broadcast(page);
-  await expect(pane(page).getByRole('status').filter({ hasText: 'sandbox#600 不在跑了，在「队列」里' })).toBeVisible();
+  const moved = pane(page).getByRole('status').filter({ hasText: 'sandbox#600 不在跑了，在「队列」里' });
+  await expect(moved).toBeVisible();
+  // Read, it goes with the tab, and with the panel.
+  await toQueue(page);
+  await toRunning(page);
+  await expect(moved).toHaveCount(0);
+  const [draft] = cards;
+  cards = state.cards.slice(1);
+  await broadcast(page);
+  await cardOf(page, 'sandbox#600').tap();
+  cards = [draft!];
+  await broadcast(page);
+  await expect(moved).toBeVisible();
+  await pane(page).getByRole('button', { name: '关闭运行态' }).tap();
+  await expect(pane(page)).toBeHidden();
+  await tool(page).tap();
+  await expect(pane(page).getByText('现在没有在跑的票')).toBeVisible();
+  await expect(moved).toHaveCount(0);
 });
 
 test('队列：开聊把话填进会话，确认只提交一次；按钮高 44，不出界', async ({ page }) => {

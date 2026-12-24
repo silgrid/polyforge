@@ -126,7 +126,8 @@ export function TicketConversation({ row, asks, onAnswered, onBack, onOpenWorkIt
   // The button pressed goes with what it ends; the focus stays in the conversation.
   const settle = () => { if (document.activeElement === document.body) body.current?.focus({ preventScroll: true }); };
   const reread = async () => { onAnswered(); await butler.reload(); requestAnimationFrame(settle); };
-  const hint = down || starting ? '票管家起来后才能发消息' : row.status === 'stuck' || (stopped && !question) ? '告诉票管家接下来怎么做'
+  const hint = down || starting ? '票管家起来后才能发消息' : !opening && !shown && (sessionError || butler.read?.error) ? '会话没读到，现在不能发消息'
+    : row.status === 'stuck' || (stopped && !question) ? '告诉票管家接下来怎么做'
     : question ? '也可以直接打字回答' : '给票管家发消息';
   const title = cardTitle(row);
   return <section ref={root} className="run-conv" aria-label="票管家对话">

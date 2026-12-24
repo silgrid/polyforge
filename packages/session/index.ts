@@ -146,16 +146,17 @@ export type LifecycleRound = {
   /** The round's asynchronous usage refresh, when the adapter exposes one. */
   usage?: Promise<void>;
 };
-/** Text prepared at attach for the first accepted business input; non-butler workflow-system input skips handbooks. */
+/** Text prepared for the first accepted business input; non-butler workflow-system input skips handbooks. */
 export type SessionPreface = { handbooks?: string; handover?: string };
 /**
- * A session's injected lifecycle: `prepare` builds the attach's first-input preface (consumed once on acceptance);
+ * A session's injected lifecycle: `prepare` builds the preface of the first input after an attach, once that input holds
+ * the session; `consumed` runs when it was accepted and answers false to have the next input prepare again;
  * `ended` runs at each normal business round end and may hold ordinary admission with its returned work; `hold` pauses
  * a session from attach until it resolves.
  */
 export type SessionLifecycle = {
   prepare?(): Promise<SessionPreface | undefined> | SessionPreface | undefined;
-  consumed?(): void;
+  consumed?(): boolean | void;
   ended?(round: LifecycleRound): Promise<void> | void;
   hold?: Promise<void>;
 };
@@ -226,7 +227,8 @@ export function sessions(options: SessionOptions) {
   let waiterSeq = 0;
   const lifecycles = new Map<string, SessionLifecycle>();
   const paused = new Map<string, Set<Promise<void>>>();
-  const prefaces = new Map<string, SessionPreface>();
+  /** The attached sessions whose next input carries a preface. */
+  const prefaces = new Set<string>();
   const watchStops = new Map<string, { promise: Promise<void>; stop(): void; stopped: boolean }>();
   const boundary: DispatchBoundary = {
     beforeSettle(id, turn) {
@@ -266,16 +268,10 @@ export function sessions(options: SessionOptions) {
     };
     void promise.then(release, release);
   }
-  async function installLifecycle(id: string, lifecycle: SessionLifecycle | undefined, signal?: AbortSignal): Promise<void> {
+  function installLifecycle(id: string, lifecycle: SessionLifecycle | undefined): void {
     if (!lifecycle) return;
     lifecycles.set(id, lifecycle);
-    prefaces.delete(id);
-    if (lifecycle.prepare) {
-      let prepared: SessionPreface | undefined;
-      try { prepared = await lifecycle.prepare(); } catch { prepared = undefined; }
-      signal?.throwIfAborted();
-      if (prepared && (prepared.handbooks || prepared.handover)) prefaces.set(id, prepared);
-    }
+    if (lifecycle.prepare) prefaces.add(id); else prefaces.delete(id);
     if (lifecycle.hold) holdSession(id, Promise.resolve(lifecycle.hold).catch(() => {}));
   }
   function clearWatch(id: string) {
@@ -550,8 +546,7 @@ export function sessions(options: SessionOptions) {
     const item = session(id);
     requireWorkflowHostSession(principal, item);
     if (stopping.has(id)) await stopping.get(id)!.closed;
-    try { await installLifecycle(id, lifecycle, signal); }
-    catch (error) { prefaces.delete(id); return refusal(error); }
+    installLifecycle(id, lifecycle);
     const host = hostFor(item, profile);
     try {
       await host.resume();
@@ -644,11 +639,13 @@ export function sessions(options: SessionOptions) {
         return { outcome: 'accepted' as const, turn };
       }, error => ({ outcome: 'refused' as const, ...admissionDetail(error) }));
     }
-    const prepared = internal ? undefined : prefaces.get(input.id);
-    const lifecycle = prepared ? lifecycles.get(input.id) : undefined;
-    const preface = prepared ? [source === 'workflow-system' && !item.butler ? undefined : prepared.handbooks, prepared.handover]
-      .filter(Boolean).join('\n\n') : '';
-    const reservation = host.reserve({ ...input, ...(preface ? { text: `${preface}\n\n${input.text}` } : {}), source });
+    const lifecycle = !internal && prefaces.has(input.id) ? lifecycles.get(input.id) : undefined;
+    const preface = lifecycle && (async () => {
+      let prepared: SessionPreface | undefined;
+      try { prepared = await lifecycle.prepare!(); } catch { /* the input goes without it */ }
+      return [source === 'workflow-system' && !item.butler ? undefined : prepared?.handbooks, prepared?.handover].filter(Boolean).join('\n\n');
+    });
+    const reservation = host.reserve({ ...input, ...(preface ? { preface } : {}), source });
     if (reservation.outcome === 'deferred') return reservation;
     if (reservation.outcome === 'refused') return { ...reservation, status: 409 };
     const wasWaiting = waiting.delete(input.id);
@@ -664,9 +661,8 @@ export function sessions(options: SessionOptions) {
     rounds.set(input.id, round);
     if (wasWaiting) watches.get(input.id)?.requestStarted();
     try { turn.submitted = reservation.start(() => {
-      if (!prepared || prefaces.get(input.id) !== prepared) return;
-      prefaces.delete(input.id);
-      lifecycle?.consumed?.();
+      if (!lifecycle || lifecycles.get(input.id) !== lifecycle) return;
+      if (lifecycle.consumed?.() !== false) prefaces.delete(input.id);
     }); }
     catch (error) {
       settleRound(input.id, error instanceof PfError ? error.detail : error instanceof Error ? error.message : String(error));

@@ -921,8 +921,8 @@ test('建工单：标题与目标必填，默认选中 develop，没选工作流
   // 「工作流」, one list: this host's built-in lanes, then its custom ones.
   const lane = dialog.getByRole('combobox', { name: '工作流' });
   await expect(lane).toHaveValue('develop');
-  await expect(lane.locator('option')).toHaveText(['先不选，存为草稿', 'develop · 已安装', 'epic · 已安装', 'integrate · 已安装',
-    'release · 已安装', 'docs-review · 本地', 'nope · 本地']);
+  await expect(lane.locator('option')).toHaveText(['先不选，存为草稿', 'develop · 内置', 'epic · 内置', 'integrate · 内置',
+    'release · 内置', 'docs-review · 本地', 'nope · 本地']);
   expect(await lane.locator('optgroup').evaluateAll(groups => groups.map(group => group.getAttribute('label')))).toEqual(['工作流']);
   await expect(dialog.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
   // An installed lane runs on this host: no hint; a custom one says it runs only on this host.

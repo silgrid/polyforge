@@ -290,7 +290,7 @@ export function WorkflowPage({ revision, blocked, ensureSession, renderSession, 
           <Button onClick={() => { setDiscard(undefined); setDiscardError(''); setDiscardConflict(false); }} disabled={discardBusy}>取消</Button>
           <Button kind="danger" busy={discardBusy} disabled={!!resaveBusy} onClick={() => void discardCopy(discard)}>丢弃</Button>
         </>}>
-        <p>{discard.kind === 'new' ? '副本和它的会话会一起移除。' : '丢弃后回到已保存的内容。'}</p>
+        <p>{!discard.lastSavedName ? '副本和它的会话会一起移除。' : '丢弃后回到已保存的内容。'}</p>
         {discardError && <div className="wf-error" role="alert">
           <p>丢弃失败：{discardError}</p>
           {discardConflict && <Button size="small" busy={resaveBusy === discard.id} disabled={!!resaveBusy} onClick={() => void resaveCopy(discard.id, true)}>重存</Button>}

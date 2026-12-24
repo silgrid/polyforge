@@ -293,6 +293,22 @@ test('accepted mail stays claimed until echo, missing butlers stay pending and r
   assert.equal(attempts, 3);
 });
 
+test('a recovery held up at one address still delivers the letters of the others, each address in order', async t => {
+  const f = fixture(t);
+  f.admit = () => ({ outcome: 'deferred', reason: 'connections-starting', wait: false });
+  const ids: string[] = [];
+  for (const [to, text] of [[agentA, 'slow 1'], [agentA, 'slow 2'], [agentB, 'other']] as const) ids.push((await f.service.local(user).send({ to, text })).id);
+  const reboot = f.start();
+  f.calls.length = 0;
+  const gate = Promise.withResolvers<void>();
+  f.admit = async ({ message }) => { if (message.id === ids[0]) await gate.promise; return { outcome: 'accepted' }; };
+  const recovering = reboot.recover();
+  await t.waitFor(() => assert.deepEqual(f.calls.map(call => call.id), [ids[0], ids[2]]));
+  gate.resolve();
+  await recovering;
+  assert.deepEqual(f.calls.map(call => call.id), [ids[0], ids[2], ids[1]]);
+});
+
 test('failure notice recovery is idempotent across failed, marker-only and notice-written crashes', async t => {
   const sessionBox = join('mailbox', encodeURIComponent(`session:${idA}`) + '.jsonl');
   const mailboxWith = (state: string, published: string[], crash: 'status' | 'notice' | null, notify?: () => void) =>

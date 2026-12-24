@@ -145,6 +145,8 @@ export type WorkRow = {
   id: string; project: string; goal: string; status: string; displayStatus?: WorkItemDisplayStatus; profile: string; slug?: string;
   /** The work item's lane (the wire's `bundle_name`). */
   bundle?: string;
+  /** A work item's detail: why it is in its display status, as its card says it. */
+  displayReason?: string;
   summary?: string; content?: string; updatedAt?: string; currentStep?: string; model?: string; startedAt?: string; endedAt?: string;
   wallMs?: number;
   /** How many work items name it their parent (the AIHub's summary row); absent: none known. */
@@ -229,8 +231,8 @@ function workNotes(value: unknown): WorkNote[] | undefined {
 
 /** A row of the 工单 page as the host sends it; throws on one that does not name itself, its project and its Cell. */
 export function workRow(value: unknown, task: boolean): WorkRow {
-  const { id, project, goal, status, displayStatus, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt, endedAt, wallMs,
-    childCount, comments, source, approval, notes, notesError, brief, review, blockerParked, version } = record(value);
+  const { id, project, goal, status, displayStatus, displayReason, profile, slug, bundle_name, summary, content, updatedAt, currentStep, model, startedAt,
+    endedAt, wallMs, childCount, comments, source, approval, notes, notesError, brief, review, blockerParked, version } = record(value);
   if (typeof id !== 'string' || !id.trim() || id === '.' || id === '..' || typeof project !== 'string' || !project.trim() ||
       !validProfile(profile) || typeof goal !== 'string' || typeof status !== 'string' || !status.trim() ||
       (!task && (typeof slug !== 'string' || !slug.trim()))) throw new Error('主机返回了无效的记录。');
@@ -239,6 +241,7 @@ export function workRow(value: unknown, task: boolean): WorkRow {
   return {
     id, project, goal, status, profile,
     ...(!task && typeof displayStatus === 'string' && displayStatus.trim() ? { displayStatus: displayStatus as WorkItemDisplayStatus } : {}),
+    ...(!task && optionalText(displayReason) ? { displayReason: displayReason as string } : {}),
     slug: !task && typeof slug === 'string' ? slug : undefined,
     bundle: !task && typeof bundle_name === 'string' ? bundle_name : undefined,
     summary: task && typeof summary === 'string' ? summary : undefined,

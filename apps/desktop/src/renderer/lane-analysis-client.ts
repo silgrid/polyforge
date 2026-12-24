@@ -70,5 +70,5 @@ export function improvementPrompt(suggestions: readonly Suggestion[]): string {
     `   建议改动：${s.change}`,
     ...s.expected ? [`   预期：${s.expected}（指标 ${s.metric}）`] : [`   预期改善：${s.metric}`],
   ].join('\n'));
-  return `请基于当前编辑副本处理下面 ${suggestions.length} 条改进意见：逐条说明改动，把修改应用到当前副本即可；不要执行命令、跑测试或修改已保存的工作流；保存前请用 pf workflows validate 自检，保存由用户确认。\n\n${lines.join('\n\n')}`;
+  return `请基于当前编辑副本处理下面 ${suggestions.length} 条改进意见：逐条说明改动，把修改应用到当前副本即可；不要执行命令、跑测试或修改已保存的工作流；保存前请在副本目录里用 pf workflows validate . 自检，保存由用户确认。\n\n${lines.join('\n\n')}`;
 }

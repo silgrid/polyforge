@@ -13,13 +13,19 @@ import type { ProjectSettings } from '@polyforge/settings';
 import { ticketButlerModels } from '@polyforge/workspace';
 import { readPi } from '@polyforge/settings/service';
 import { butlerHandbookPreface, type workflow } from '@polyforge/workflow';
-import { contentFactsOf, projectProgram, readyLanes, ticketButler, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
+import { contentFactsOf, projectProgram, readTicketHandbook, readyLanes, ticketButler, ticketOpen, type Guard, type Run, type TicketButlerOptions } from '../index.ts';
 import type { StationWiring } from './connect.ts';
 import type { TicketStarts } from './starts.ts';
 import { ticketPreface } from '../addressbook.ts';
 
 // The owner the butler's session turns run as (the app's services keep their own).
 const owner = { kind: 'user' } as const;
+const handbookWaitMs = 20_000;
+async function within<T>(ms: number, task: Promise<T>): Promise<T> {
+  const { promise: late, reject } = Promise.withResolvers<never>();
+  const timer = setTimeout(() => reject(new Error(`AIHub 超过 ${ms / 1000} 秒没有回答`)), ms);
+  try { return await Promise.race([task, late]); } finally { clearTimeout(timer); }
+}
 
 /** AIHub answered a project's settings and they do not parse. */
 export class InvalidSettings extends PfError {
@@ -165,7 +171,11 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       let unread = false;
       const [parts, projectText] = await Promise.all([
         Promise.all(butlerHandbookPreface.map(part => handbook.read(part).catch(() => undefined))),
-        station.handbook?.read(pair).catch(() => { unread = true; return undefined; }),
+        within(handbookWaitMs, readTicketHandbook(client, project)).catch(error => {
+          unread = true;
+          onError(new Error(`项目手册没读到，下一条输入再读：${errorText(error)}`));
+          return undefined;
+        }),
       ]);
       const handbooks = [...parts, projectText?.text].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
       // A failed read is not a handbook change: without a hash the session keeps the one it has.
@@ -182,7 +192,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         throw new Error(reason);
       }
       if (state === 'no-model') become('starting');
-      const { handbooks, book } = await readBooks();
       const previous = id ? sessions.store.sessions.get(id) : undefined;
       const resuming = Boolean(previous && previous.harness === pick.harness &&
         sameModel(previous.requested?.model, pick.requested?.model) && previous.requested?.effort === pick.requested?.effort);
@@ -190,10 +199,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
       token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: expectedGeneration, round: 0 });
       const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
-      const lifecycle = lifecycleFor(handbooks, book, resuming && book !== undefined && previous!.butler!.book !== book);
-      const butlerKey = { cell: hub, project, wi, generation: expectedGeneration, ...(book !== undefined && { book }) };
-      const session = resuming ? await sessions.resume(owner, { id: previous!.id, profile, lifecycle }, abort.signal) :
-        await sessions.start(owner, { ...pick, cwd, profile, lifecycle, butler: butlerKey }, abort.signal);
+      const butlerKey = { cell: hub, project, wi, generation: expectedGeneration };
+      const session = resuming ? await sessions.resume(owner, { id: previous!.id, profile, lifecycle: lifecycle() }, abort.signal) :
+        await sessions.start(owner, { ...pick, cwd, profile, lifecycle: lifecycle(), butler: butlerKey }, abort.signal);
       id = session.id;
       generation = session.butler!.generation;
       tokens.bindSession(token, id);
@@ -220,21 +228,32 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         ready.then(finish, finish);
       });
     }
-    function lifecycleFor(handbooks: string, book: string | undefined, changed: boolean): SessionLifecycle {
-      const current = changed && handbooks ? `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbooks}` : handbooks;
+    function lifecycle(): SessionLifecycle {
+      // `carried`: an input took the handbooks without the project's own, which could not be read.
+      let sent: string | undefined, carried = false;
       return {
         async prepare() {
-          if (pendingHandover) consumingHandover = true;
+          sent = undefined;
+          const { handbooks, book } = await readBooks();
+          if (carried && book === undefined) return;
+          const session = sessions.store.sessions.get(id!);
+          const changed = session?.firstMessage !== undefined && book !== undefined && session.butler?.book !== book;
+          const current = changed && handbooks ? `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbooks}` : handbooks;
           const preface = ticketPreface({ handbooks: current, guard, root, wi });
+          sent = book;
+          if (pendingHandover) consumingHandover = true;
           return { ...(preface ? { handbooks: preface } : {}), ...(pendingHandover ? { handover: pendingHandover } : {}) };
         },
         consumed() {
-          const session = changed && id ? sessions.store.sessions.get(id) : undefined;
-          if (session) sessions.store.update(session, { butler: { ...session.butler!, book: book! } });
-          if (!consumingHandover) return;
-          consumingHandover = false;
-          pendingHandover = undefined;
-          lastHandoverAt = new Date().toISOString();
+          const session = sent && id ? sessions.store.sessions.get(id) : undefined;
+          if (session && session.butler!.book !== sent) sessions.store.update(session, { butler: { ...session.butler!, book: sent! } });
+          if (consumingHandover) {
+            consumingHandover = false;
+            pendingHandover = undefined;
+            lastHandoverAt = new Date().toISOString();
+          }
+          carried = true;
+          return sent !== undefined;
         },
         ended(round) {
           const run = currentRun();

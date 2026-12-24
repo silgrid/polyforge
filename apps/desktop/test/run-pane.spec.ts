@@ -773,3 +773,66 @@ test('窄窗口：步骤浮框盖住一部分面板但不出界', async ({ page 
   expect(box.width).toBeGreaterThanOrEqual(300);
   expect(box.x + box.width).toBeLessThanOrEqual(720 - 12);
 });
+
+test('「确认并开跑」成功后焦点在这张卡片的标题上', async ({ page }) => {
+  await openWorld(page, queueWorld());
+  const card = queueCard(page, 'polyforge#633');
+  await card.getByRole('button', { name: '确认并开跑' }).press('Enter');
+  await expect(card).toContainText('正在开跑');
+  await expect(card.getByRole('button', { name: /^polyforge#633/ })).toBeFocused();
+});
+
+test('开跑被拒而票已不在队列里：提示写票号和原因', async ({ page }) => {
+  await openWorld(page, queueWorld());
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
+    json: { ok: false, outcome: 'refused', stage: 'before_ready', error: '这张票已经取消' } }), { times: 1 });
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: queueCards().filter(item => item.wi !== 'wi_ready'), failures: [] } }));
+  await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
+  await expect(page.getByText('polyforge#612 没有开跑：这张票已经取消', { exact: true })).toBeVisible();
+  await expect(queueCard(page, 'polyforge#612')).toHaveCount(0);
+});
+
+test('等结果时焦点移到了别处：成功后不抢回来', async ({ page }) => {
+  await openWorld(page, queueWorld());
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/api/polyforge/prep', async route => { await gate; await route.continue(); });
+  await queueCard(page, 'polyforge#633').getByRole('button', { name: '确认并开跑' }).press('Enter');
+  const other = queueCard(page, 'polyforge#560').getByRole('button', { name: /^polyforge#560/ });
+  await other.focus();
+  release();
+  await expect(queueCard(page, 'polyforge#633')).toContainText('正在开跑');
+  await expect(other).toBeFocused();
+});
+
+test('开跑被拒而票已经在跑：不说「没有开跑」', async ({ page }) => {
+  await openWorld(page, queueWorld());
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409, json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'wi_ready is running, not ready' } }));
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [], cards: queueCards().map(item => item.wi === 'wi_ready' ? { ...item, status: 'running', group: 'running' } : item) } }));
+  await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
+  await expect(queueCard(page, 'polyforge#612')).toHaveCount(0);
+  await expect(tabOf(page, /^运行态/).locator('.side-tab-count')).toHaveText('1');
+  // A toast goes by itself: seen at all is wrong.
+  expect(await page.getByText('没有开跑').waitFor({ timeout: 1500 }).then(() => true, () => false)).toBe(false);
+});
+
+test('票管家在没看着时换代：再点开那张票，没发出的字搬到新会话', async ({ page }) => {
+  const state = world(alpha, beta, gamma);
+  await openWorld(page, state);
+  await cardOf(page, 'polyforge#500').click();
+  await composer(page).fill('打了一半');
+  await cardOf(page, 'docs#700').click();
+  await expect(composer(page)).toHaveValue('');
+  await butlerIs(page, state, { generation: 2, sessionId: 'butler-wi_b' });
+  await cardOf(page, 'polyforge#500').click();
+  await expect(composer(page)).toHaveValue('打了一半');
+  // And with the panel closed.
+  await tool(page).click();
+  await expect(pane(page)).toBeHidden();
+  await butlerIs(page, state, { generation: 3, sessionId: 'butler-wi_c' });
+  await tool(page).click();
+  await cardOf(page, 'polyforge#500').click();
+  await expect(composer(page)).toHaveValue('打了一半');
+  await cardOf(page, 'docs#700').click();
+  await expect(composer(page)).toHaveValue('');
+});

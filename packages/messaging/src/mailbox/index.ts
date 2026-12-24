@@ -833,14 +833,12 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       list.push(id);
       byAddress.set(address, list);
     }
-    for (const [address, ids] of byAddress) {
-      await serialized(address, async () => {
-        for (const id of ids) {
-          const message = store.get(address, id);
-          if (message && (store.status(address, id)?.state ?? message.status) === 'pending') await attemptDelivery(address, message);
-        }
-      });
-    }
+    await Promise.all([...byAddress].map(([address, ids]) => serialized(address, async () => {
+      for (const id of ids) {
+        const message = store.get(address, id);
+        if (message && (store.status(address, id)?.state ?? message.status) === 'pending') await attemptDelivery(address, message);
+      }
+    })));
     for (const { address, id } of store.failed()) {
       await serialized(address, async () => {
         const message = store.get(address, id);

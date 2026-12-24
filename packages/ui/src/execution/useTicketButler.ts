@@ -13,7 +13,6 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
   const [sessionError, setSessionError] = useState<string>();
   const [restarting, setRestarting] = useState<{ busy?: true; error?: string }>({});
   const { transport, connectionKey } = ticketButler ?? {};
-  const opened = useRef<string>(undefined);
   const controller = useRef<AbortController>(undefined);
   /** Settles once the read is shown, so what asked for it stays busy until then. */
   const reload = useCallback(async () => {
@@ -47,8 +46,7 @@ export function useTicketButler(cell: string, project: string, wi: string, ticke
     call(transport, 'butlerSession', { key: connectionKey, cell, project, wi }).then(
       value => {
         if (opening.signal.aborted) return;
-        if (opened.current && opened.current !== value.id && !value.archived) ticketButler?.moveDraft?.(opened.current, value.id);
-        opened.current = value.id;
+        if (!value.archived) ticketButler?.onOpened?.(`${connectionKey}/${cell}/${wi}`, value.id);
         setSession(value);
       },
       error => { if (!opening.signal.aborted) setSessionError(errorText(error)); });

@@ -3,7 +3,7 @@
 // the 运行态 panel's step row and step flyout, and what the panel shows of a ticket that has not run or cannot be read.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { cardOf, conversation, pane, queueCard, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning } from './run-world.ts';
+import { cardOf, conversation, longHistory, pane, queueCard, stepCell, stepFlyout, steps as panelSteps, tool, toQueue, toRunning } from './run-world.ts';
 
 const catalogs = {
   pi: [
@@ -1113,6 +1113,28 @@ test('面板的步骤浮框: 长会话不伸出窗口，内部历史可滚动', 
   await thread.evaluate(el => { el.scrollTop = 0; });
   await thread.evaluate(el => { el.scrollTop = el.scrollHeight; });
   expect(await thread.evaluate(el => el.scrollTop)).toBeGreaterThan(0);
+});
+
+test('面板的步骤浮框: 关掉再打开，停在上次读到的那条', async ({ page }) => {
+  await resetHost(page);
+  await longHistory(page, 'step-review');
+  await connect(page);
+  await openConversation(page);
+  const box = stepFlyout(page), read = box.getByText('第 11 条记录', { exact: true });
+  const fromTop = async () => (await read.boundingBox())!.y - (await box.locator('.session-thread').boundingBox())!.y;
+  await stepCell(page, '审查').click();
+  // It opens at its end, before anything was read in it.
+  await expect(box.getByText('第 39 条记录', { exact: true })).toBeInViewport();
+  await read.evaluate(node => node.scrollIntoView({ block: 'start' }));
+  await expect(read).toBeInViewport();
+  const place = await fromTop();
+  // The place is kept a frame after the scroll.
+  await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await page.keyboard.press('Escape');
+  await expect(box).toHaveCount(0);
+  await stepCell(page, '审查').click();
+  await expect(read).toBeInViewport();
+  expect(Math.abs(await fromTop() - place)).toBeLessThanOrEqual(2);
 });
 
 test('步骤会话的主机原文收成派发说明一行，展开看原文', async ({ page }) => {

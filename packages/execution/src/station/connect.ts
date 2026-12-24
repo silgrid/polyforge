@@ -15,7 +15,7 @@ import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, sync
 import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
-import { AnalysisFace, Guard, butlerPf, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
+import { AnalysisFace, Guard, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
   returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
@@ -61,7 +61,6 @@ export interface StationWiring {
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
   directReplies?: DirectReplies;
   threshold(): number;
-  handbook: ReturnType<typeof butlerPf>['handbook'] | undefined;
 }
 
 export { ownerPaused } from './card-facts.ts';
@@ -699,8 +698,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     await catalogue();
     await projects.reconcile();
     if (controller.signal.aborted) return;
-    await station.mailbox.recover().catch(error => log(errorText(error)));
-    if (controller.signal.aborted) return;
+    // A letter to a butler waits for its session and handbook; the engine's start does not.
+    void station.mailbox.recover().catch(error => log(errorText(error)));
     station.directReplies?.attach(hub, client);
     if (!poll) {
       const run = () => void mail().catch(error => log(errorText(error)));
