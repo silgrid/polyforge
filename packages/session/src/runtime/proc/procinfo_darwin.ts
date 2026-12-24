@@ -76,7 +76,9 @@ export function noteStepProcesses(env: Readonly<Record<string, string>> | undefi
 /** The live processes of a step (`token`) or, without one, of a whole work item. */
 export async function darwinStepProcesses(markers: readonly string[], token?: string): Promise<number[]> {
   const step = token === undefined ? undefined : noted.get(token);
-  const [marked, list] = [await markedPids(markers), await darwinProcesses()];
+  // What was written down does not depend on ps showing environments.
+  const marked = await markedPids(markers).catch(() => new Set<number>());
+  const list = await darwinProcesses();
   // A pid that moved to another group is another process by now.
   const seeds = list.filter(p => marked.has(p.pid) || step?.pids.get(p.pid) === p.pgrp).map(p => p.pid);
   const found = family(list, seeds, step?.groups ?? new Set());

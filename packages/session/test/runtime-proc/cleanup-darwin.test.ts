@@ -50,6 +50,20 @@ for (const detached of [true, false]) {
   }));
 }
 
+test('a step\'s commands are ended even when ps shows no environment at all', linux, t => owning(async o => {
+  onMac(t);
+  const read = darwinPs.read;
+  t.mock.method(darwinPs, 'read', async (args: string[]) => {
+    if (args.includes('-E')) throw new Error('ps failed: fixture');
+    return read(args);
+  });
+  const { pid } = o.start('/bin/sh', ['-c', '/bin/sleep 300 & wait']);
+  assert.ok(await until(async () => (await groupMembers(pid!)).length === 2, 20_000));
+  noteStepProcesses({ PF_STEP_TOKEN: 'unseen' }, pid);
+  assert.equal((await cleanup({ wiID: 'wi', daemonID: 'station', stepToken: 'unseen' }, 5_000)).err, null);
+  assert.deepEqual(await groupMembers(pid!), []);
+}));
+
 test('after a station crash a Mac ends what still names the work item, with what it started', linux, t => owning(async o => {
   onMac(t);
   const wi = runMarker('crash'), daemonID = runMarker('station');
