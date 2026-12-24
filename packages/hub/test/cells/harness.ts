@@ -253,10 +253,7 @@ export function testHubContext(o: TestHubOptions): TestHubContext {
     face: initialFace(o.chosenRole ?? '', o.launcher ?? ''),
     ports: fakePorts(hub, live, rt, o.newHub),
   });
-  if (o.workflowsDir) core.ports.laneExclusive = laneReader(o.workflowsDir, project => {
-    try { return live.getMapping().workspaceFor(project) || o.dataDir; }
-    catch { return o.dataDir; }
-  });
+  if (o.workflowsDir) core.ports.laneExclusive = laneReader(o.workflowsDir, join(o.dataDir, 'custom-workflows'));
   const hubRef: Hub = { profile };
   cores.set(hubRef, core);
   return { core, rt, hub, hubRef };

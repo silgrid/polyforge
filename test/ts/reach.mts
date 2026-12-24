@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { socketOperation } from '@polyforge/contract';
-import { contentHash, formatLane, initializeWorkspace } from '@polyforge/workflow';
+import { formatLane } from '@polyforge/workflow';
 import { reachTools } from './reach-tools.mts';
 import { authorize, identify } from '@polyforge/identity';
 import { createBus } from '@polyforge/events';
@@ -15,7 +15,6 @@ import { selectPage } from '../../apps/station/src/faces/http.ts';
 
 const root = await mkdtemp(join(tmpdir(), 'station-reach-'));
 const workspace = join(root, 'workspace');
-const scenarioWorkspace = join(root, 'scenario-workspace');
 const config = join(root, 'config.toml');
 const workflows = fileURLToPath(new URL('../../workflows', import.meta.url));
 const adapter = { available: async () => false, start: async () => { throw new Error('unexpected start'); } };
@@ -23,7 +22,6 @@ const principals = ['none', 'host', 'device', 'step', 'task', 'butler'] as const
 
 async function inventory() {
   await mkdir(workspace);
-  await mkdir(scenarioWorkspace);
   await writeFile(config, `[hub.default]
 server = "http://127.0.0.1:9"
 api_key = "fixture"
@@ -68,20 +66,13 @@ hub = "default"
     const factory = join(root, 'factory');
     await mkdir(join(factory, 'sample'), { recursive: true });
     for (const [file, data] of Object.entries(files)) await writeFile(join(factory, 'sample', file), data);
-    await initializeWorkspace(factory, scenarioWorkspace);
-    const hub = { async doRaw(method: string, path: string) {
-      if (method === 'GET') return Buffer.from(JSON.stringify(path.endsWith('/workflows') ? [] : files));
-      return Buffer.from(JSON.stringify({ name: 'sample', version: 1 }));
-    } };
     const scenarioPorts = { bus, mailbox: { service, scope },
-      workflow: { workspace: scenarioWorkspace, factory, project: scope.project, version: 1, hub, profile: 'default' } };
+      workflow: { factory, custom: join(root, 'custom-workflows') } };
     const { fixture, measured } = await reachTools(scenarioPorts);
     const copyId = 'wf_0000000000000000';
     const laneBody = (method: string, path: string): Record<string, unknown> => {
       if (method === 'GET') return {};
       if (path === '/api/lanes/remove') return { name: 'reach-write', ifHash: 'sha256:' + '0'.repeat(64) };
-      if (path === '/api/lanes/publish') return { name: 'sample' };
-      if (path === '/api/lanes/builtin') return { name: 'sample', seedHash: contentHash(files), expect: 'installed', ifHash: contentHash(files) };
       if (path === '/api/lanes/copies') return { kind: 'new', name: 'reach-open' };
       if (path === '/api/lanes/copies/{id}') return { path: 'LANE.md', content: files['LANE.md'] };
       if (path === '/api/lanes/copies/{id}/save') return {};
@@ -99,8 +90,7 @@ hub = "default"
       for (const kind of principals) {
         try {
           const address = kind === 'butler' ? to : 'owner';
-          const query = new URLSearchParams({ for: address, topics: 'mailbox/owner', wait: '0s',
-            workspace: scenarioWorkspace, project: scope.project, profile: 'default', name: 'sample', version: '1' });
+          const query = new URLSearchParams({ for: address, topics: 'mailbox/owner', wait: '0s', name: 'sample', version: '1' });
           let body: Record<string, unknown>;
           let params: Record<string, string> | undefined;
           if (row.path.startsWith('/api/lanes')) {

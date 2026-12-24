@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/settings/SettingsWorkstations.tsx, apps/desktop/src/renderer/client-workstations.ts, packages/ui/src/kit/workstation-copy.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { goToSettings, hostTab } from './settings-nav.ts';
+import { goToSettings } from './settings-nav.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';
 
 // Settings → 主机's 网络 block of a remote host, against a fake host list in the page (polyforgeClient.workstations).
@@ -93,16 +93,15 @@ test('Settings → 主机: a remote host\'s 网络, 直连 applied at once @host
   expect(await named(page, 'signInAgain')).toEqual([]);
   // Another host, over HTTP and direct: the switch on.
   await manageHost(page, '实验室');
-  const labNetwork = settings(page).getByRole('region', { name: '实验室' }).getByRole('region', { name: settingsCopy.network, exact: true });
+  const labNetwork = settings(page).getByRole('region', { name: settingsCopy.network, exact: true });
   await expect(labNetwork.getByRole('switch', { name: settingsCopy.proxy })).toBeChecked();
 });
 
 test('Settings → 主机: a Mac app without the proxy field shows no 网络 @host30', async ({ page }) => {
   await openSignedIn(page, [{ ...office, current: true }]);
   await openHostSettings(page);
-  // 网络 would be on 连接, the tab shown first.
+  // 网络 would be on 概况, the tab shown first.
   await expect(settings(page).getByRole('region', { name: '连接', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('region', { name: settingsCopy.network, exact: true })).toHaveCount(0);
-  await hostTab(page, '资源与安装').click();
   await expect(settings(page).getByRole('region', { name: '版本', exact: true })).toBeVisible();
 });

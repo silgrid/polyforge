@@ -1,14 +1,16 @@
 import { laneOps, ownerInbox, OwnerLocalAddress, type Operation } from '@polyforge/contract';
-import { ensureLaneSession, laneSessionPort, listLaneSessions, ownerReply } from '@polyforge/execution';
-import { LaneError, workflow } from '@polyforge/workflow';
+import { ensureLaneSession, listLaneSessions, ownerReply } from '@polyforge/execution';
+import { LaneError, type workflow } from '@polyforge/workflow';
 import { pageKey } from './http.ts';
 import { HttpError, json, readJson, refused, writeError, type Data } from '../http.ts';
 import { owner, type StationServices } from '../services.ts';
-import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody, parseLaneQuery } from './lane-requests.ts';
+import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLaneBody } from './lane-requests.ts';
 import type { PageBindings, PageCall } from './page.ts';
 
-export function executionPages(services: StationServices, factory: string, registered: (workspace: string) => boolean,
-  options: { ensure?: (workspace: string) => Promise<unknown> } = {}): PageBindings {
+/** `settled`: the start's reconcile of the custom workflows, which the workflow pages wait for. */
+export function executionPages(services: StationServices, { lanes, custom, settled }: {
+  lanes: ReturnType<typeof workflow>['lanes']; custom: string; settled?: Promise<unknown>;
+}): PageBindings {
   // The one run the read names, or the guard's own not-open refusal as the page's 404.
   function runOf(hub: ReturnType<StationServices['hub']>, wi: string) {
     try { return hub.guard.get(wi); } catch { throw new HttpError(404, `Run not open: ${wi}`); }
@@ -82,39 +84,22 @@ export function executionPages(services: StationServices, factory: string, regis
     if (typeof value !== 'string' || !value) throw new HttpError(400, 'Expected lane name');
     return value;
   }
-  const allRows = () => all();
   for (const row of Object.values(laneOps)) bind(row, async (call, body) => {
-    const q = call.url.searchParams;
-    let laneQuery: ReturnType<typeof parseLaneQuery>;
-    try { laneQuery = parseLaneQuery(q); } catch (error) {
-      if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
-      throw error;
-    }
-    const { workspace, project, profile: requestedProfile } = laneQuery;
-    if (!registered(workspace)) throw new HttpError(403, 'Workspace or project out of scope');
-    let match: ReturnType<typeof all>[number] | undefined;
-    if (project !== '') {
-      match = allRows().find(({ pair }) => pair.workspace === workspace && pair.project === project
-        && (requestedProfile === undefined || pair.profile === requestedProfile));
-      if (!match) throw new HttpError(403, 'Workspace or project out of scope');
-    }
+    await settled;
+    const payload = () => {
+      try { return parseLaneBody(row, body); } catch (error) {
+        if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
+        throw error;
+      }
+    };
     try {
-      await options.ensure?.(workspace);
-      const source = match?.source ?? workflow({ factory, workspace, version: 1, sessions: laneSessionPort(services.sessions, workspace) });
-      const { lanes } = source;
-      const payload = () => {
-        try { return parseLaneBody(row, body); } catch (error) {
-          if (error instanceof LaneRequestError) throw new HttpError(400, error.message);
-          throw error;
-        }
-      };
       return await laneAnswer(row, {
-        lanes, payload, name, copyId: call.params.id, query: q,
+        lanes, payload, name, copyId: call.params.id, query: call.url.searchParams,
         hooks: {
-          ensureSession: session => ensureLaneSession(services.sessions, { workspace, ...session }),
+          ensureSession: session => ensureLaneSession(services.sessions, custom, session),
           workflowSessions: sessionsQuery => {
             const workflowId = sessionsQuery.get('id');
-            return listLaneSessions(services.sessions, { workspace, ...(workflowId ? { id: workflowId } : {}) });
+            return listLaneSessions(services.sessions, { ...(workflowId ? { id: workflowId } : {}) });
           },
         },
       });

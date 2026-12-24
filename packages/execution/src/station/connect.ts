@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
+import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, parseProjectSettings, settingsProblems, type Catalog, type HarnessUse, type LaneHeader, type LocalCardFacts } from '@polyforge/contract';
 import { type api, type cli } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
@@ -12,7 +12,7 @@ import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { createMailbox, DirectReplies, DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
 import { configFile, importedProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, type PendingProjectSettings } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
-import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
+import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
@@ -21,7 +21,7 @@ import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
 import { queryLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
-import { projectDrivers } from './projects.ts';
+import { InvalidSettings, projectDrivers } from './projects.ts';
 import { openParkDoor } from '../verbs/answer.ts';
 import { localRunFacts, ownerPaused, parkNote } from './card-facts.ts';
 import { refusalReason, ticketStarts } from './starts.ts';
@@ -215,7 +215,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     }
   }
   const file = configFile(cfg.configPath);
-  const settingsUnreadable = '项目设置读不到（AIHub 不可达或设置不合法）';
+  const settingsUnreadable = '项目设置读不到（AIHub 不可达或拒绝读取）';
   const settings = async (project: string) => {
     const cwd = workspace(project);
     // A hand edit can invalidate a project before the next mapping reload.
@@ -227,7 +227,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const pending = pendingProjectSettings(cfg.hostDataDir, hub, project);
     const merge = (raw: unknown) => {
       try { return parseProjectSettings(raw); }
-      catch (error) { throw new PfError('DAEMON-414', `项目设置不合法：${errorText(error)}`); }
+      catch (error) { throw new InvalidSettings(`项目设置不合法：${errorText(error)}`, settingsProblems(raw)); }
     };
     let record;
     try { record = await client.getProjectSettings(project); }
@@ -239,21 +239,18 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if ((record.settings_rev ?? 0) === 0 && pending) return merge(importedProjectSettings(pending));
     return merge(record.settings);
   };
-  const lanes = (project: string, online = true) => {
-    const cwd = workspace(project);
-    return workflow({ factory: cfg.workflowsDir, workspace: cwd, version: 1,
-      registry: online ? laneRegistry(client) : undefined, sessions: laneSessionPort(sessions, cwd) });
-  };
+  const { lanes, handbook } = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
+    registry: laneRegistry(client), sessions: laneSessionPort(sessions) });
   const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
   const controller = new AbortController();
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
-  const headers = new Map<string, LaneHeader[]>();
+  let headers: LaneHeader[] = [];
   const mailState: MailState = { machines: [], nonAdmin: false };
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
   // Push and close failures live in memory: after a restart the next retry failure records them again.
   const finishFailures = new Map<string, string>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
-    lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
+    lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
   const markWrapping = async (wi: string) => {
     const id = claims.sessionID(wi);
     if (id) await client.sessionEnd(wi, { session_id: id, status: 'wrapping' });
@@ -293,7 +290,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
-    laneOf: (p, name) => headers.get(p)?.find(row => row.lane === name) ?? null, log });
+    laneOf: (_project, name) => headers.find(row => row.lane === name) ?? null, log });
   const stepAgent = { harnessRoot: cfg.harnessRoot || cfg.dataDir,
     operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit };
   const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
@@ -510,7 +507,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     admission: project => admission(project), stopping: () => controller.signal.aborted,
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
     changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); } });
-  const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings, { starts,
+  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts,
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   guard.onChange(event => {
     if (!('removed' in event) && !returnedToDraft(event)) starts.drop(event.wi);
@@ -519,27 +516,15 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     station.recheckTicket(hub, event.wi);
   });
   async function catalogue() {
-    const failed = new Set<string>();
-    for (const ws of c.plan().workspaces()) {
-      if (!existsSync(ws) || station.disabled(ws)) { failed.add(ws); continue; }
-      try { await initializeWorkspace(cfg.workflowsDir, ws); }
-      catch (error) { failed.add(ws); log(`workflow init ${ws}: ${errorText(error)}`); }
-    }
-    for (const project of c.plan().projects()) {
-      let ws = '';
-      try { ws = workspace(project); } catch { /* unmapped project */ }
-      if (failed.has(ws)) { headers.delete(project); continue; }
-      try {
-        const source = lanes(project, false).lanes;
-        const valid: LaneHeader[] = [];
-        for (const { name } of await source.list()) {
-          try { valid.push((await source.read(name)).header); } catch (err) { log(errorText(err)); }
-        }
-        headers.set(project, valid);
-      } catch (error) {
-        headers.delete(project);
-        log(`workflow list ${project}: ${errorText(error)}`);
+    try {
+      const valid: LaneHeader[] = [];
+      for (const { name } of await lanes.list()) {
+        try { valid.push((await lanes.read(name)).header); } catch (err) { log(errorText(err)); }
       }
+      headers = valid;
+    } catch (error) {
+      headers = [];
+      log(`workflow list: ${errorText(error)}`);
     }
   }
   let poll: NodeJS.Timeout | undefined;
@@ -594,8 +579,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       // The local ledger and artifacts can be ahead of the last push at the time of the crash.
       if (opened?.kind === 'run.opened') {
         try {
-          const { project, lane_pin } = opened.lane as Snapshot;
-          await lanes(project).lanes.snapshot(lane_pin.name, join(quarantine, 'lane'), lane_pin);
+          const { lane_pin } = opened.lane as Snapshot;
+          await lanes.snapshot(lane_pin.name, join(quarantine, 'lane'), lane_pin);
           const gitDir = join(cfg.dataDir, 'git', `${wi}.git`);
           const remoteURL = `${cfg.gitRemoteBase.replace(/\/$/, '')}/${wi}.git`;
           const opts = { workItemID: wi, username: wi, secret: session, gitDir, capsuleDir: quarantine, remoteURL };
@@ -861,7 +846,7 @@ export function activity(station: StationWiring, tasks: TaskSlots, get: () => Co
     async reconcileMapping() {
       await get()?.reconcile().catch(error => station.log(errorText(error)));
     },
-    laneExclusive: async (p, name) => !!(await get()?.lanes(p).lanes.read(name))?.header.exclusive,
+    laneExclusive: async (_project, name) => !!(await get()?.lanes.read(name))?.header.exclusive,
     liveJobs: async () => get()?.activityRows() ?? [],
     liveSlots: async () => ({ max: max(), busy: running(), pending: pending(), tasks_max: tasks.max(), tasks_busy: runningTasks() }),
     startQueries: () => get()?.startQueries(),

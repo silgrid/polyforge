@@ -253,6 +253,11 @@ export function SettingBlock({ children, className }: { children: ReactNode; cla
   return <div className={className ? `pf-set-block ${className}` : 'pf-set-block'}>{children}</div>;
 }
 
+/** A long list inside a card: on a desktop it scrolls there, the page does not. `tall`: the page's one list. */
+export function ScrollList({ children, tall }: { children: ReactNode; tall?: boolean }) {
+  return <div className="pf-set-scroll" data-tall={tall || undefined}>{children}</div>;
+}
+
 /**
  * A card folded under a summary, collapsed by default. `changed` states how many settings inside differ from their
  * defaults; `open` controls it, and `defaultOpen` opens it on mount (a section a health fix points into).

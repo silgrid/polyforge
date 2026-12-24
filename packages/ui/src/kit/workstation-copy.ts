@@ -114,7 +114,6 @@ export const WORKSTATION_COPY = {
     /** 设置 › 主机 › 此主机: the host this window shows. */
     nav: `此${TERM.host}`,
     /** Back from another saved host's page (the host menu's 「管理…」) to 此主机. */
-    back: `返回此${TERM.host}`,
     status: { online: '在线', offline: '离线', 'host-mismatch': '地址不符', unchecked: '未检查' } satisfies Record<WorkstationStatus, string>,
     open: `打开${TERM.host}`,
     /** Only this Mac's record of a host goes (K3, K4): the entry says so. */

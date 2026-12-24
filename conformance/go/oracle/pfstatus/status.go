@@ -28,6 +28,8 @@ type StatusResponse struct {
 	// WorkflowsDir is the absolute workflows dir the daemon runs bundles
 	// from (pf doctor judges the workspace yaml's step-id keys by it).
 	WorkflowsDir string `json:"workflows_dir,omitempty"`
+	// CustomWorkflowsDir is the host's directory of custom workflows, edit copies and changed handbooks.
+	CustomWorkflowsDir string `json:"custom_workflows_dir,omitempty"`
 	// Harnesses is the daemon's view of the step harness binaries
 	// (polyforge#159): found, version, credential variables set/unset —
 	// never a value. Only on GET /status?harnesses=1 (it may run

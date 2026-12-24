@@ -92,21 +92,16 @@ test('placement is scoped to the selected hub; missing connections and connectio
   assert.deepEqual(st.seen, []);
 });
 
-test('only local listing can use disk when the index is down, and it ignores disabled workspaces', async t => {
+test('a routed verb is refused while the index is down; the lane list needs no index', async t => {
   const st = await fakeStation(() => ({ status: 503, body: '{"code":"DAEMON-503","detail":"offline"}' }));
   t.after(() => st.close());
-  const { path, ws, file } = await configured(st.sock);
+  const { path, ws } = await configured(st.sock);
   const invoke = (...args: string[]) => runPf(['--json', '--config', path, ...args], {}, { cwd: ws.workspace });
   const routed = await invoke('resume', 'app#1');
   assert.equal(routed.code, 1);
   assert.equal(JSON.parse(routed.stderr).code, 'DAEMON-410');
   assert.deepEqual(st.seen.map(req => req.url), ['/profiles']);
-  const list = async () => {
-    const r = await invoke('workflows', 'list', '--cwd', ws.workspace);
-    assert.equal(r.code, 0, r.stderr);
-    return JSON.parse(r.stdout);
-  };
-  assert.deepEqual((await list()).projects.sort(), ['app', 'other']);
-  await file.update(ws, { disabled: true }, file.read(ws));
-  assert.deepEqual((await list()).projects ?? [], []);
+  const list = await invoke('workflows', 'list');
+  assert.equal(list.code, 0, list.stderr);
+  assert.deepEqual(st.seen.map(req => req.url), ['/profiles', '/status']);
 });

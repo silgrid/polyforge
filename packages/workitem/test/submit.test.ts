@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { ERROR_CODES } from '@polyforge/contract/host';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
 import type { WorkContext } from '../src/verbs/context.ts';
-import { deadPredecessors } from '../src/verbs/file/ops.ts';
+import { deadPredecessors, fileAnalysisConfirm, pageWords } from '../src/verbs/file/ops.ts';
 import { submitTicket, type SubmitInput } from '../src/verbs/submit/ops.ts';
 
 const acceptance = '## 验收\n\n- AC1 x\n\n';
@@ -42,7 +42,13 @@ function world(over: Record<string, unknown> = {}, refuse: { edge?: Error; move?
     } } as unknown as WorkContext;
   const submit = (input: Partial<SubmitInput> = {}) => submitTicket(ctx, { wi: 'alpha#1', laneRequires: async (_, bundle) => bundle !== 'integrate',
     onReady: () => { calls.push(['ready']); }, ...input });
-  return { wi: row, calls, submit };
+  return { wi: row, calls, submit, ctx };
+}
+/** What the page says for a refusal: whole Chinese sentences with no command in them. */
+async function onPage(run: Promise<unknown>): Promise<string | undefined> {
+  const said = pageWords(await run.then(() => assert.fail('not refused'), error => error));
+  assert.doesNotMatch(said ?? '', /pf |--/);
+  return said;
 }
 const move = (from: string, extra = {}) => ['patch', 'wi_1', { expected_updated_at: 't1', transition: { from, to: 'ready', note: 'pf submit', ...extra } }];
 const claim = (body: object) => ['claim', '/jobs/{wi}/claim', 'alpha#1', body];
@@ -64,20 +70,26 @@ test('a ready ticket is only claimed; so is a draft whose lane requires no accep
   assert.deepEqual(free.calls, [move('draft'), ['ready'], plain]);
 });
 
-const refusals: [name: string, over: Record<string, unknown>, want: RegExp][] = [
-  ['a draft whose lane requires acceptance', { status: 'draft' }, /alpha#1 is a draft whose plan is not reviewed yet[^]*pf file review alpha#1 --content/],
-  ['a draft with no workflow', { status: 'draft', bundle_name: null }, /names no workflow[^]*pf file review alpha#1 --content/],
-  ['a waiting ticket with no workflow', { bundle_name: null }, /names no workflow[^]*pf file review alpha#1 --content/],
-  ['a version ticket not confirmed yet', { bundle_name: null, attrs: { release: { milestone: 'v2' } } }, /version ticket[^]*pf file release confirm alpha#1/],
-  ['no acceptance', { content: analysis }, /has no acceptance section/],
-  ['no analysis', { content: acceptance }, /has no analysis section[^]*pf file review alpha#1/],
-  ['an AI-started ticket without the approval', { source: 'ai' }, /started by an AI \(source ai\)[^]*--approve/],
-  ['a finished ticket', { status: 'done' }, /is terminal \(done\)/],
+const refusals: [name: string, over: Record<string, unknown>, want: RegExp, page: string][] = [
+  ['a draft whose lane requires acceptance', { status: 'draft' }, /alpha#1 is a draft whose plan is not reviewed yet[^]*pf file review alpha#1 --content/,
+    '这张票的方案还没审过，先在会话里审查一次再开跑'],
+  ['a draft with no workflow', { status: 'draft', bundle_name: null }, /names no workflow[^]*pf file review alpha#1 --content/,
+    '这张票还没有工作流，先在会话里审查一次，审查通过时会绑上'],
+  ['a waiting ticket with no workflow', { bundle_name: null }, /names no workflow[^]*pf file review alpha#1 --content/,
+    '这张票还没有工作流，先在会话里审查一次，审查通过时会绑上'],
+  ['a version ticket not confirmed yet', { bundle_name: null, attrs: { release: { milestone: 'v2' } } }, /version ticket[^]*pf file release confirm alpha#1/,
+    '这是版本票，要维护者先在工单页点「确认发版」'],
+  ['no acceptance', { content: analysis }, /has no acceptance section/, '票里没有验收，先在会话里补上'],
+  ['no analysis', { content: acceptance }, /has no analysis section[^]*pf file review alpha#1/, '票里没有「分析」，先在会话里补上，再审查一次方案'],
+  ['an AI-started ticket without the approval', { source: 'ai' }, /started by an AI \(source ai\)[^]*--approve/,
+    '这张票是 AI 建的，要维护者同意；刷新后点「确认并开跑」'],
+  ['a finished ticket', { status: 'done' }, /is terminal \(done\)/, '这张票已经结束，不能再开跑；要接着做就新建一张票'],
 ];
-for (const [name, over, want] of refusals) {
+for (const [name, over, want, page] of refusals) {
   test(`refused before anything is written: ${name}`, async () => {
     const w = world(over);
     await assert.rejects(w.submit(), want);
+    assert.equal(await onPage(w.submit()), page);
     assert.deepEqual(w.calls, []);
   });
 }
@@ -131,4 +143,45 @@ test('a ticket that cannot be read is left to the claim, not called ready', asyn
   const w = world({}, { read: new PfError(ERROR_CODES.ErrDaemonHubUnavailable, 'down') });
   await w.submit();
   assert.deepEqual(w.calls, [plain]);
+});
+
+const conflict = (reason: string) => new PfError(ERROR_CODES.ErrCoreConflict, 'refused', new GoRawJSON(JSON.stringify({ reason })));
+test("a refused move reads the same on the page whether it was submitted or confirmed; pf's own text stays", async () => {
+  const cases: [Parameters<typeof world>[1], RegExp, string][] = [
+    [{ edge: new PfError(ERROR_CODES.ErrCoreNotFound, 'no such ticket') }, /依赖 line names alpha#7/, '正文「依赖」一行写的前置票 alpha#7 加不上，先在会话里改正这一行'],
+    [{ move: new PfError(ERROR_CODES.ErrAuthForbidden, 'not yours') }, /not yours/, '只有工单的报告人、项目维护者或管理员能确认这张票，请他们来点'],
+    [{ move: conflict('CONTENT_STALE') }, /refused/, '这张票刚被别人改过，刷新后看一眼再试'],
+    [{ move: conflict('STATUS_CHANGED') }, /refused/, '这张票刚被别人改过，刷新后看一眼再试'],
+  ];
+  for (const [refuse, want, page] of cases) {
+    const { submit, ctx } = world({}, refuse);
+    const confirm = () => fileAnalysisConfirm(ctx, { ref: 'alpha#1' });
+    await assert.rejects(submit(), want);
+    await assert.rejects(confirm(), want);
+    assert.deepEqual([await onPage(submit()), await onPage(confirm())], [page, page]);
+  }
+});
+
+test('an edge that fails for another reason than the line itself is not blamed on it', async () => {
+  for (const edge of [new Error('connect ECONNREFUSED'), new PfError('CORE-503', 'unavailable'), new PfError(ERROR_CODES.ErrAuthForbidden, 'not yours')]) {
+    assert.equal(await onPage(world({}, { edge }).submit()), undefined, edge.message);
+  }
+});
+
+test('an approval AIHub refuses names who may give it: the reporter may not', async () => {
+  const { submit } = world({ source: 'ai' }, { move: new PfError(ERROR_CODES.ErrAuthForbidden, 'an approval requires admin or project maintainer') });
+  assert.equal(await onPage(submit({ approve: true })), '这张票是 AI 建的，只有项目维护者或管理员能同意开跑，请他们来点');
+});
+
+test("a claim's refusal keeps the page's words through the restated error; an unknown one has none", async () => {
+  const held = world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, 'component a is taken by alpha#3 (running)', new GoRawJSON('{"reason":"CLAIM_HELD"}')) });
+  await assert.rejects(held.submit(), /^PfError: CORE-409: alpha#1 was not submitted — aihub refused the claim; nothing stays queued: component a is taken by alpha#3 \(running\)$/);
+  assert.equal(await onPage(held.submit()), '还轮不到这张票，等占着的票放开后才能开跑（component a is taken by alpha#3 (running)）');
+  const claimed = async (reason: string, detail: string) =>
+    onPage(world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, detail, new GoRawJSON(JSON.stringify({ reason }))) }).submit());
+  assert.equal(await claimed('CLAIM_HELD', 'waits for the primary host mac of its executor Ann (usr_a)'),
+    '这张票只能在执行人的主力主机上跑，到那台主机上开跑（waits for the primary host mac of its executor Ann (usr_a)）');
+  assert.equal(await claimed('ALREADY_HELD', 'the work item is already held by session s'), '这张票已经在跑，不用再开');
+  const unknown = world({}, { claim: new PfError(ERROR_CODES.ErrCoreConflict, 'not claimable') });
+  assert.equal(await onPage(unknown.submit()), undefined);
 });

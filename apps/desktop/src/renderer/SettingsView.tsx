@@ -7,7 +7,7 @@ import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage } from './settings/nav.tsx';
 import { settingsPath } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
-import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageNotices, PageScope, ReadState } from '@polyforge/ui/kit/components';
+import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageNotices, PageScope, ReadState, TabMemory } from '@polyforge/ui/kit/components';
 import type { DetailFrame } from '@polyforge/ui/kit/components';
 import { EmptyState } from '@polyforge/ui/kit/components';
 import { useResolvedTheme } from '@polyforge/ui/kit/theme';
@@ -80,12 +80,11 @@ function SettingsFrame({ props, failed }: { props: SettingsViewProps; failed: bo
  * that lists objects, ui.tsx useDetailLevel), entered from the page's list or opened at a place naming one (nav.tsx
  * `detail`).
  */
-type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean; detail: boolean; menu?: string };
+type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<string, number>>; list: boolean; detail: boolean };
 
 /**
- * The dialog: its title and ×, the two-column menu on the left (settings/nav.tsx desktopMenu: pages, Harness, AIHub
- * connections with their projects, workspaces), the page on the right with one notice place atop it; the menu and the
- * content scroll on their own. Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」:
+ * The dialog: its title and ×, the menu on the left (settings/DesktopMenu.tsx: every object of 设置, one group open),
+ * the object's page on the right with one notice place atop it; the menu and the content scroll on their own. Every change saves where it is made (its row's ✓), so there is no footer and no 「完成」:
  * × and Esc close it (owner Q10).
  *
  * On a phone (mobile-shell.ts usePhone) the same navigation is two levels on the whole screen (dev.30 M-SETTINGS):
@@ -124,42 +123,11 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   // Back from an object: its row on the page's list takes the focus.
   const left = useRef(false);
   const closing = useRef(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const [workspacesOpen, setWorkspacesOpen] = useState(false);
-  // A desktop menu changes the selected object in place; without a remembered object it lands on the first one.
-  const menuData = phone ? undefined : nav.desktopMenu(props, groups, projects);
-  let page = at.page;
-  let target = at.target;
-  if (menuData) {
-    const hubs = menuData.hubs;
-    const firstHub = hubs[0]?.cell;
-    if (target.cell && hubs.length && !hubs.some(hub => hub.cell === target.cell)) target = { ...target, cell: firstHub, project: undefined };
-    if (page === 'models' && !target.harness) target = { ...target, harness: menuData.harnesses[0]?.id ?? 'pi' };
-    if (page === 'projects' && !target.project) {
-      const first = menuData.projects.find(item => item.cell === target.cell) ?? menuData.projects[0];
-      if (first) target = { ...target, cell: first.cell, project: first.name };
-      else if (projects.list.data && !projects.list.loading) { page = 'cells'; target = { ...target, cell: target.cell ?? firstHub, project: undefined }; }
-    }
-    if (page === 'cells' && !target.cell) target = { ...target, cell: firstHub };
-    if (page === 'users') {
-      const adminHub = hubs.find(hub => hub.admin)?.cell;
-      if (adminHub) target = { ...target, cell: target.cell ?? adminHub };
-      else { page = 'cells'; target = { ...target, cell: target.cell ?? firstHub }; }
-    }
-    if (page === 'workspaces' && !target.workspace) {
-      const workspace = menuData.workspaces.find(item => !item.disabled) ?? menuData.workspaces[0];
-      const path = workspace?.path ?? (menuData.unregistered ? 'unregistered' : undefined);
-      if (path) target = { ...target, workspace: path };
-    }
-  }
+  const hosts = nav.useClientWorkstations();
+  const [tabMemory] = useState(() => new Map<string, string>());
+  const menu = phone ? undefined : nav.desktopMenu(props, groups, projects, at.target, hosts);
+  const { page, target } = menu ? nav.desktopPlace(at.page, at.target, menu) : at;
   const row = landingPage(page, groups);
-  const activePage = row.id;
-  const selectedCell = activePage === 'cells' || activePage === 'projects' || activePage === 'users' ? target.cell : undefined;
-  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(() => new Set(selectedCell ? [selectedCell] : menuData?.hubs[0] ? [menuData.hubs[0].cell] : []));
-  useEffect(() => {
-    if (!selectedCell) return;
-    setUnfolded(previous => previous.has(selectedCell) ? previous : new Set(previous).add(selectedCell));
-  }, [selectedCell, at.page, at.target.project]);
   const listing = phone && at.list;
   // A desktop's page a phone was sent to (a link, a jump): it says so in its place, under ←.
   const asked = navPage(at.page);
@@ -240,13 +208,16 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     setAt(previous => ({ page, target, list: false, detail: Boolean(landing.detail?.(target)), visits: placed
       ? { ...previous.visits, [mount]: (previous.visits[mount] ?? 0) + 1 } : previous.visits }));
   }
-  /** A desktop menu row: changes the selected object in place, with no visit and so no remount. */
-  function pick(page: SettingsPage, target: SettingsTarget = {}, menu?: string) {
-    navigated.current = true;
-    setAt(previous => ({ page, target, visits: previous.visits, list: false, detail: false, menu }));
-    setMenuOpen(false);
+  /** Another object in place, with no visit and so no remount. Picked in the menu, its row keeps the focus. */
+  function pick(page: SettingsPage, target: SettingsTarget = {}) {
+    navigated.current = false;
+    scroll.current?.scrollTo(0, 0);
+    setAt(previous => ({ page, target, visits: previous.visits, list: false, detail: false }));
   }
-  function setMenu(menu?: string) { setAt(previous => previous.menu === menu ? previous : { ...previous, menu }); }
+  function select(page: SettingsPage, target?: SettingsTarget) {
+    pick(page, target);
+    navigated.current = true;
+  }
 
   /**
    * A phone's object back to its page's list, a page back to the list of pages; on that list (and on a desktop) closes
@@ -263,7 +234,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       leaveObject();
       return;
     }
-    setAt(previous => ({ ...previous, target: {}, list: true, detail: false, menu: undefined }));
+    setAt(previous => ({ ...previous, target: {}, list: true, detail: false }));
   }
 
   /**
@@ -272,7 +243,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
    */
   const leaveObject = useCallback(() => {
     navigated.current = true;
-    setAt(previous => previous.detail ? { ...previous, target: {}, detail: false, menu: undefined } : previous);
+    setAt(previous => previous.detail ? { ...previous, target: {}, detail: false } : previous);
   }, []);
   // A row of a page's list picked: on a phone its object a level deeper, at the place 设置 opened at when one is left
   // (Harness opened at a section of no Harness named shows that section of the one picked).
@@ -304,7 +275,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
           <DetailFrameProvider value={active ? level : keptLevel}>
             <PageScope value={(active ? row : item).scope}>
               {item.render({ props, page: active ? row.id : item.id, active,
-                target: mountOf(row) === mount ? target : {}, navigate, projects, menu: active ? at.menu : undefined, setMenu, select: pick })}
+                target: mountOf(row) === mount ? target : {}, navigate, projects, select })}
             </PageScope>
           </DetailFrameProvider>
         </FrameActions>
@@ -330,7 +301,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       <Button icon={<Icon name="close" />} kind="icon" size="small" aria-label="关闭设置" onClick={onClose} />
     </header>}
     <div className="pf-settings-layout">
-      <nav className="pf-settings-categories" aria-label="设置分类" ref={categories} hidden={phone && !listing} data-open={menuOpen || undefined}>
+      <nav className="pf-settings-categories" aria-label="设置分类" ref={categories} hidden={phone && !listing}>
         {phone ? groups.map(group => <NavGroup key={group.id} title={group.title}>
           {group.pages.map(item => {
             const summary = item.summary?.(props);
@@ -340,8 +311,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
               <span className="pf-settings-nav-go"><Icon name="chevron" /></span>
             </button>;
           })}
-        </NavGroup>) : menuData && <DesktopMenu {...{ menuData, row, activePage, target, at, menuOpen, setMenuOpen, pick, unfolded, setUnfolded,
-          workspacesOpen, setWorkspacesOpen, onAddWorkspace: props.onAddWorkspace }} />}
+        </NavGroup>) : menu && <nav.DesktopMenu menu={menu} page={page} target={target} pick={pick} onAddWorkspace={props.onAddWorkspace} />}
       </nav>
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
         <PageNotices notices={[
@@ -356,123 +326,13 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
             <EmptyState className="pf-settings-desktop-only">{desktopOnlyText}</EmptyState>
           </section>
           {kept.map(pageSection)}
-        </> : mounted.map(pageSection)}
+        </> : <TabMemory value={tabMemory}>{mounted.map(pageSection)}</TabMemory>}
       </div>
     </div>
   </dialog>;
 }
 
-/** The desktop's own two-column menu: pages from settingsNav, plus the Harness, AIHub, project and workspace data. */
-function DesktopMenu({ menuData, row, activePage, target, at, menuOpen, setMenuOpen, pick, unfolded, setUnfolded,
-  workspacesOpen, setWorkspacesOpen, onAddWorkspace }: {
-  menuData: NonNullable<ReturnType<typeof import('./settings/nav.tsx').desktopMenu>>;
-  row: SettingsNavPage; activePage: SettingsPage; target: SettingsTarget;
-  at: At; menuOpen: boolean; setMenuOpen: (open: boolean) => void;
-  pick: (page: SettingsPage, target?: SettingsTarget, menu?: string) => void;
-  unfolded: ReadonlySet<string>; setUnfolded: (update: (previous: ReadonlySet<string>) => ReadonlySet<string>) => void;
-  workspacesOpen: boolean; setWorkspacesOpen: (open: boolean) => void;
-  onAddWorkspace?: () => void;
-}) {
-  const baseId = useId();
-  const firstHub = menuData.hubs[0]?.cell;
-  const disabled = menuData.workspaces.filter(item => item.disabled);
-  // The workspace its page shows: the selected one, else the first enabled, the first or the unregistered mappings.
-  const selectedWorkspace = menuData.workspaces.some(item => item.path === target.workspace) ? target.workspace
-    : target.workspace === 'unregistered' && menuData.unregistered > 0 ? 'unregistered'
-    : (menuData.workspaces.find(item => !item.disabled) ?? menuData.workspaces[0])?.path
-      ?? (menuData.unregistered > 0 ? 'unregistered' : undefined);
-  const fold = (title: string, children: ReactNode) => <NavGroup key={title} title={title}>{children}</NavGroup>;
-  return <>
-    <button type="button" className="pf-settings-menu-toggle" aria-expanded={menuOpen} onClick={() => setMenuOpen(!menuOpen)}>
-      <span>{row.label}</span><Icon name="chevron" />
-    </button>
-    <div className="pf-settings-menu-body">
-      {menuData.pages.filter(group => group.id !== 'help').map(group => fold(group.title, group.pages.map(item =>
-        <button key={item.id} type="button" data-settings-page={item.id}
-          aria-current={!at.menu && activePage === item.id ? 'page' : undefined} onClick={() => pick(item.id)}>{item.label}</button>)))}
-      {fold('Harness', menuData.harnesses.map(item => {
-        const noteId = `${baseId}-harness-${item.id}`;
-        return <button key={item.id} type="button" data-settings-page="models" data-harness={item.id} aria-label={item.name}
-          aria-describedby={item.note ? noteId : undefined}
-          aria-current={!at.menu && activePage === 'models' && target.harness === item.id ? 'page' : undefined}
-          onClick={() => pick('models', { harness: item.id })}>
-          <span>{item.name}</span>{item.note && <span id={noteId} className="pf-menu-note">{item.note}</span>}
-        </button>;
-      }))}
-      {fold('AIHub', <>
-        {menuData.hubs.length === 0 && <button type="button" data-settings-page="cells"
-          aria-current={!at.menu && activePage === 'cells' ? 'page' : undefined} onClick={() => pick('cells')}>连接</button>}
-        {menuData.hubs.map((hub, index) => {
-          const open = unfolded.has(hub.cell);
-          const projectSelected = activePage === 'projects' && target.cell === hub.cell && Boolean(target.project);
-          const current = !at.menu && target.cell === hub.cell && (activePage === 'cells' || activePage === 'users' || (projectSelected && !open));
-          const hubTitle = hub.builtin ? hub.label : `AIHub ${hub.label}`;
-          const label = `${hubTitle} 的项目`;
-          const dotId = `${baseId}-hub-status-${index}`;
-          return <div key={hub.cell} className="pf-aihub-tree-item">
-            <div className="pf-aihub-tree-head">
-              <button type="button" className="pf-aihub-tree-fold" aria-expanded={open} aria-label={label}
-                onClick={() => setUnfolded(previous => { const next = new Set(previous); if (!next.delete(hub.cell)) next.add(hub.cell); return next; })}>
-                <Icon name="chevron" />
-              </button>
-              <button type="button" className="pf-settings-list-row pf-menu-aihub-row" data-settings-page="cells" data-cell={hub.cell}
-                aria-pressed={current} aria-current={current ? 'page' : undefined} aria-describedby={hub.dot ? dotId : undefined}
-                onClick={() => hub.admin && activePage === 'users' ? pick('users', { cell: hub.cell }) : pick('cells', { cell: hub.cell, project: undefined })}>
-                <span className="pf-settings-grow">{hub.label}{hub.dot && <span className="pf-menu-dot" title="状态异常" aria-hidden="true" />}</span>
-              </button>
-              {hub.dot && <span id={dotId} className="pf-settings-sr">状态异常</span>}
-            </div>
-            {open && <div className="pf-aihub-tree-projects" role="group" aria-label={label}>
-              {hub.projects.map(project => {
-                const selected = activePage === 'projects' && target.cell === hub.cell && target.project === project.name;
-                return <button key={project.name} type="button" className="pf-settings-list-row" data-settings-page="projects"
-                  data-status={project.status} aria-pressed={selected} aria-current={selected ? 'page' : undefined}
-                  onClick={() => pick('projects', { cell: hub.cell, project: project.name })}>
-                  <span className="pf-settings-grow">{project.name}{project.status === 'deactivated' && '（已停用）'}</span>
-                </button>;
-              })}
-            </div>}
-          </div>;
-        })}
-        <button type="button" className="pf-menu-add" data-settings-page="cells" disabled={!menuData.canAddCell}
-          aria-current={at.menu === 'add-cell' ? 'page' : undefined}
-          onClick={() => pick('cells', { cell: target.cell ?? firstHub, project: undefined }, 'add-cell')}>添加 AIHub</button>
-      </>)}
-      {fold('工作空间', <>
-        {menuData.workspaces.filter(item => !item.disabled).map(item =>
-          <button key={item.path} type="button" data-settings-page="workspaces"
-            aria-current={activePage === 'workspaces' && selectedWorkspace === item.path ? 'page' : undefined}
-            onClick={() => pick('workspaces', { workspace: item.path })}>{item.name}</button>)}
-        {menuData.canAddWorkspace
-          ? <button type="button" className="pf-menu-add" data-settings-page="workspaces"
-              aria-current={!at.menu && activePage === 'workspaces' && !selectedWorkspace ? 'page' : undefined}
-              onClick={() => onAddWorkspace?.()}>添加工作空间</button>
-          : !selectedWorkspace && <button type="button" data-settings-page="workspaces"
-              aria-current={!at.menu && activePage === 'workspaces' ? 'page' : undefined}
-              onClick={() => pick('workspaces')}>工作空间</button>}
-        {(disabled.length > 0 || menuData.unregistered > 0) && <>
-          <button type="button" className="pf-menu-fold" aria-expanded={workspacesOpen} onClick={() => setWorkspacesOpen(!workspacesOpen)}>
-            <Icon name="chevron" />已停用与未登记
-          </button>
-          {workspacesOpen && <>
-            {disabled.map(item =>
-              <button key={item.path} type="button" className="pf-menu-child" data-settings-page="workspaces"
-                aria-current={activePage === 'workspaces' && selectedWorkspace === item.path ? 'page' : undefined}
-                onClick={() => pick('workspaces', { workspace: item.path })}>{item.name}</button>)}
-            {menuData.unregistered > 0 && <button type="button" className="pf-menu-child" data-settings-page="workspaces"
-              aria-current={activePage === 'workspaces' && selectedWorkspace === 'unregistered' ? 'page' : undefined}
-              onClick={() => pick('workspaces', { workspace: 'unregistered' })}>未登记的映射<small>{menuData.unregistered}</small></button>}
-          </>}
-        </>}
-      </>)}
-      {menuData.pages.filter(group => group.id === 'help').map(group => fold(group.title, group.pages.map(item =>
-        <button key={item.id} type="button" data-settings-page={item.id}
-          aria-current={!at.menu && activePage === item.id ? 'page' : undefined} onClick={() => pick(item.id)}>{item.label}</button>)))}
-    </div>
-  </>;
-}
-
-/** A group of the navigation: titled (界面, 主机, AIHub) or a run of pages that stand alone. */
+/** A group of a phone's list: titled (界面, 主机, AIHub) or a run of pages that stand alone. */
 function NavGroup({ title, children }: { title?: string; children: ReactNode }) {
   const titleId = useId();
   return <div className="pf-settings-nav-group" role="group" aria-labelledby={title ? titleId : undefined}>

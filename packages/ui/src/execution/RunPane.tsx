@@ -63,6 +63,7 @@ type Props = {
   ticketButler?: RunTicketButler;
   closeIcon: ReactNode;
   onOpenAIHubSettings?: () => void;
+  onOpenProjectSettings?: (cell: string, project: string) => void;
   /** The work-item display vocabulary (ui/workitem's labels), injected by the shell: see WorkLabels. */
   labels: WorkLabels;
   /** A Step session's record view, rendered by the app's record-mode SessionPanel. */
@@ -74,7 +75,7 @@ type Props = {
  * the conversation as a page of its own. 「队列」: the tickets that have not started. A project tab filters the cards of both.
  */
 export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, focusRequest, onFocusDone, onOpenWorkItem, onChat, onOpenTask, catalogs, useSettings,
-  ticketButler, closeIcon, onOpenAIHubSettings, labels, renderStep }: Props) {
+  ticketButler, closeIcon, onOpenAIHubSettings, onOpenProjectSettings, labels, renderStep }: Props) {
   const phone = usePhone();
   const panelId = useId();
   const pane = useRef<HTMLElement>(null);
@@ -205,12 +206,25 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
   }).join('；');
   const chip = (value: string, name: ReactNode, count: number) => <button type="button" key={value} className="run-project-tab"
     aria-pressed={value === project} onClick={() => setProject(value)}>{name} <small>{count}</small></button>;
-  /** The project filter of one tab, `keys` the project of each of its cards. */
-  const chips = (keys: readonly string[]) => keys.length > 0 && <div className="run-project-tabs" role="group" aria-label="按项目筛选卡片">
-    {chip('', '全部', keys.length)}
-    {projects.map(item => chip(rowKey(item), projects.filter(other => other.project === item.project).length > 1
-      ? `${item.project} · ${item.cell}` : item.project, keys.filter(key => key === rowKey(item)).length))}
-  </div>;
+  const nameOf = (item: ButlerRow) => projects.filter(other => other.project === item.project).length > 1 ? `${item.project} · ${item.cell}` : item.project;
+  const broken = projects.flatMap(item => item.unread ? [{ ...item, unread: item.unread }] : []);
+  /** The project filter of one tab, `keys` the project of each of its cards, and under it the projects whose tickets cannot start. */
+  const chips = (keys: readonly string[]) => <>
+    {(keys.length > 0 || broken.length > 0) && <div className="run-project-tabs" role="group" aria-label="按项目筛选卡片">
+      {chip('', '全部', keys.length)}
+      {projects.map(item => chip(rowKey(item), nameOf(item), keys.filter(key => key === rowKey(item)).length))}
+    </div>}
+    {broken.filter(item => matchesProject(item.cell, item.project)).map(item => {
+      const { reason, unknown = [], invalid } = item.unread;
+      const wrong = [...unknown.length ? [`有不认识的项 ${unknown.join('、')}`] : [], ...invalid === undefined ? [] : [`${invalid} 没有写或值不合法`]];
+      return <p key={rowKey(item)} className="run-unread" role="status">
+        {nameOf(item)}：{wrong.length ? `项目设置里${wrong.join('，')}` : reason}。修好之前它的工单不会开跑。
+        {/* A phone has no project settings page. */}
+        {phone && unknown.length > 0 && invalid === undefined && '请在电脑上打开项目设置清掉。'}
+        {!phone && wrong.length > 0 && onOpenProjectSettings && <button type="button" className="run-link" onClick={() => onOpenProjectSettings(item.cell, item.project)}>打开项目设置</button>}
+      </p>;
+    })}
+  </>;
   const empty = <div className="run-empty"><strong>现在没有在跑的票</strong><p>到「队列」确认一张，它开跑后会出现在这里。</p>
     <Button kind="primary" onClick={() => goTo('queue')}>去「队列」</Button></div>;
   const note = cards.loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>

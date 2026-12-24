@@ -14,14 +14,20 @@ import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { headless } from '../../src/headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { releaseEvents, type Connection } from '@polyforge/execution';
+import { drainRefusal, type HubCore } from '@polyforge/hub/host';
+import { refusalWords } from '@polyforge/workitem';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import { assembleCalls } from '../../src/assemble.ts';
 import { serveItems } from '../faces/items-fixture.ts';
-import { stubScope } from '../data-routes.ts';
+import { serveRoute, stubScope } from '../data-routes.ts';
+import { signedIn } from '../faces/accounts-page.ts';
+import { butlerPages } from '../../src/faces/butler.ts';
+import { projectSettingsPages } from '../../src/faces/project-settings.ts';
 import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
+import { workflow } from '@polyforge/workflow';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -377,7 +383,8 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
     goal: 'g', content: '', status: 'ready', priority: 'normal', milestone: null, labels: null, attrs: null, reporter: '', assignee: null, waiting_on: null,
     bundle_name: 'integrate', source: 'ai', created_at: '2026-12-23T00:00:00Z', updated_at: '2026-12-23T00:00:00Z', closed_at: null }]));
   const state = { tickets, claims: [] as string[], blocked: new Set<string>(), repos: [] as { name: string; url: string }[],
-    claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>) };
+    claim: undefined as undefined | (() => { status: number; code: string; reason?: string }), queue: undefined as undefined | (() => Promise<void>),
+    put: undefined as undefined | ((settings: Record<string, unknown>, rev: number) => void) };
   const hub = await recordingHub(t, async ({ uri, body }) => {
     const json = (value: unknown, status = 200) => ({ status, body: JSON.stringify(value) });
     if (uri.includes('/ready-queue')) {
@@ -406,6 +413,11 @@ async function ticketHub(t: Parameters<typeof recordingHub>[0], ids: string[], s
       const status = new URLSearchParams(uri.split('?')[1] ?? '').get('status') ?? '';
       const items = Object.values(tickets).filter(row => !status || row.status === status);
       return json({ items, total: items.length, next_cursor: '' });
+    }
+    if (uri === '/api/v1/projects/p/settings') {
+      const req = JSON.parse(body.toString());
+      state.put?.(req.settings, req.expected_rev);
+      return json({ id: 'p', name: 'p', status: 'active', settings: req.settings, settings_rev: req.expected_rev + 1 });
     }
     if (/^\/api\/v1\/projects\/p$/.test(uri)) {
       const value = settings();
@@ -486,7 +498,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   assert.equal((await card('wi_race')).status, 'queued', 'the card is there before the queue answers');
   release();
   await submitting;
-  await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CLAIM_HELD/));
+  await t.waitFor(async () => assert.equal((await card('wi_race')).reason, '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'));
   hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'down' });
   await refresh();
   await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CORE-503/));
@@ -498,7 +510,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   await t.waitFor(async () => assert.equal((await card('wi_race')).status, 'start_failed'));
   const failed = await card('wi_race');
   assert.deepEqual([failed.group, failed.retry], ['queue', 'submit']);
-  assert.match(failed.reason, /DEPENDENCY_BLOCKED/);
+  assert.equal(failed.reason, '前置票还没完成，等它做完再开跑');
   assert.match(await readFile(events, 'utf8'), /"kind":"submit_rejected"/);
   hub.state.claim = undefined;
   await refresh();
@@ -616,6 +628,42 @@ test('a ticket back for a new plan whose claim reply was lost opens again by its
   assert.deepEqual([hub.claims.at(-1), c.starts.list()], [session, []]);
 });
 
+const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';
+const unmappedWords = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
+
+test('what refuses a submit on the host has its words for the page: each one met for real, pf\'s text unchanged', T, async t => {
+  const hub = await ticketHub(t, ['wi_say']);
+  const { w, c, ws } = await ticketWorld(t, hub);
+  const refused = async (want: RegExp, words: string, act: () => unknown = () => c.submit('wi_say')) => {
+    const error = await (async () => act())().then(() => assert.fail('not refused'), caught => caught);
+    assert.match(error.message, want);
+    assert.equal(refusalWords(error), words);
+  };
+  w.services.slots.pause();
+  await refused(/^DAEMON-409: Host is paused$/, '主机已暂停，到「管理主机」恢复后才能开跑');
+  w.services.slots.resume();
+  await refused(/^DAEMON-409: this Cell is draining/, '主机正在换 AIHub 地址，换好后才能开跑',
+    () => { throw drainRefusal({ pendingServer: 'http://127.0.0.1:7' } as HubCore); });
+  w.services.disabled = () => true;
+  await refused(/^DAEMON-409: Workspace is disabled$/, unmappedWords);
+  w.services.disabled = () => false;
+  Object.assign(hub.tickets.wi_say, { bundle_name: 'gone' });
+  await refused(/^DAEMON-414: WFC-123 .*re-bind/, laneWords);
+  Object.assign(hub.tickets.wi_say, { lane_pin: { source: 'factory', name: 'gone', version: 1, hash: 'a'.repeat(64) } });
+  await refused(/^DAEMON-414: /, laneWords);
+  hub.tickets.wi_say.lane_pin = undefined;
+  hub.tickets.wi_say.status = 'parked';
+  await refused(/^DAEMON-409: wi_say is parked, not ready$/, '这张票停着等人，先答复它');
+  hub.tickets.wi_say.status = 'running';
+  await refused(/^DAEMON-409: wi_say is running, not ready$/, '这张票已经在跑，不用再开');
+  Object.assign(hub.tickets.wi_say, { project: 'q', status: 'ready' });
+  await refused(/^DAEMON-412: /, unmappedWords);
+  await w.file.update({ workspace: ws }, null, w.file.read({ workspace: ws }));
+  assert.equal((await w.call('POST', '/config/reload', user())).status, 200);
+  await refused(/^DAEMON-409: execution is disabled on this Cell/, '这台主机现在不接新票，先到「设置 › 工作空间」给它添加工作空间', () => c.admission());
+  assert.deepEqual(hub.claims, []);
+});
+
 test('a workspace disabled while a ticket is in line keeps its place, and it starts once enabled again', T, async t => {
   const hub = await ticketHub(t, ['wi_line']);
   const { w, c, ws, opened } = await ticketWorld(t, hub);
@@ -629,7 +677,7 @@ test('a workspace disabled while a ticket is in line keeps its place, and it sta
   await c.submit('wi_line');
   await disable(true);
   slots.setMax('job', max);
-  await t.waitFor(() => assert.match(c.starts.reason('wi_line') ?? '', /not mapped/));
+  await t.waitFor(() => assert.equal(c.starts.reason('wi_line'), unmappedWords));
   assert.deepEqual([c.starts.failure('wi_line'), c.starts.submission('wi_line')?.slug, hub.claims], [undefined, 'p#1', []]);
   await disable(false);
   await opened('wi_line');
@@ -648,7 +696,7 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   hub.blocked.clear();
   w.services.slots.pause();
   await refresh();
-  assert.match((await card('wi_next')).reason, /Host is paused/);
+  assert.equal((await card('wi_next')).reason, '主机已暂停，到「管理主机」恢复后才能开跑');
   assert.deepEqual(hub.claims, []);
   w.services.slots.resume();
   await refresh();
@@ -665,6 +713,34 @@ test('stored settings that still hold butler.project refuse the project by that 
   settings = { butler: { auto_run: true } };
   await c.reconcile();
   await opened('wi_old');
+});
+
+test('a project whose settings cannot be used is listed with the reason, and a page write that repairs them starts its ticket at once', T, async t => {
+  let settings: Record<string, unknown> | undefined;
+  const hub = await ticketHub(t, ['wi_old'], () => settings);
+  const { w, c, opened } = await ticketWorld(t, hub);
+  const served = await serveRoute(t, signedIn({ ...butlerPages(w.services, w.dir, workflow({ factory: WORKFLOWS, custom: join(w.dir, 'custom') }).handbook), ...projectSettingsPages(w.services) }));
+  const row = async () => (await served.raw('/api/butler')).body.rows;
+  const base = { cell: 'default', project: 'p', cwd: join(w.dir, 'ws'), ended: [], pending: [] };
+  assert.deepEqual(await row(), [{ ...base, unread: { reason: '项目设置读不到（AIHub 不可达或拒绝读取）' } }]);
+  settings = { butler: { auto_run: true, project: { models: ['pi:local/small'] } }, memory_policy: { record: ['bug'] } };
+  await c.reconcile();
+  assert.deepEqual(await row(), [{ ...base, unread: { unknown: ['butler.project'],
+    reason: '项目设置不合法：Invalid project settings: settings.butler.project (allowed: auto_run, file, ticket)' } }]);
+  assert.deepEqual([c.projects.rows.size, hub.claims], [0, []]);
+  hub.state.put = value => { settings = value; };
+  const repaired = { butler: { auto_run: true }, memory_policy: { record: ['bug'] } };
+  const saved = await served.raw('/api/projects/default/p/settings', { method: 'PUT', headers: { origin: 'https://station.test' }, body: { settings: repaired, expected_rev: 1 } });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  await opened('wi_old');
+  assert.deepEqual(await row(), [base]);
+  settings = { butler: { auto_run: 'yes' } };
+  await c.reconcile();
+  assert.ok(c.projects.rows.get('p'), 'its running ticket keeps the driver');
+  assert.equal((await row())[0].unread.invalid, 'butler.auto_run');
+  settings = repaired;
+  await c.reconcile();
+  assert.deepEqual((await row()).map((item: { unread?: unknown }) => item.unread), [undefined]);
 });
 
 test('returned-to-draft ticket shows one taking card again after resubmission', T, async t => {

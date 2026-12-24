@@ -24,28 +24,28 @@ function Props({ header }: { header: LaneHeader }) {
     ...(keys.length ? [`可调参数：${keys.join('、')}`] : []),
   ]; return <p className="wf-rules">{parts.join(' · ')}</p>;
 }
-/** One installed workflow's read-only detail; actions are handed to the page (none on a phone/narrow page). */
-export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
-  onBack, onRetry, onReloadList, onAnalyze, onEdit, onClone, onUpdate, onDelete, onProjectOverride }: {
-  entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; showBack: boolean;
+/** One workflow's read-only detail; actions are handed to the page (none on a phone/narrow page). `analyzeNote`: why it cannot be analyzed. */
+export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, analyzeNote, showBack, client, copies, copiesLoading, copiesUnknown, onEditCopy,
+  onBack, onRetry, onReloadList, onAnalyze, onEdit, onClone, onDelete, onProjectOverride }: {
+  entry: LaneEntry; detail: DetailState; readOnly: boolean; canAnalyze: boolean; analyzeNote?: string; showBack: boolean;
   client: LaneClient; copies: readonly LaneCopySummary[]; copiesLoading: boolean; copiesUnknown: boolean;
   onEditCopy: (place: WorkflowEditorPlace) => void;
   onBack: () => void; onRetry: () => void; onReloadList: () => void;
-  onAnalyze: () => void; onEdit?: () => void; onClone?: () => void; onUpdate: () => Promise<void>; onDelete: () => Promise<void>;
+  onAnalyze: () => void; onEdit?: () => void; onClone?: () => void; onDelete: () => Promise<void>;
   onProjectOverride?: () => void;
 }) {
-  const [confirming, setConfirming] = useState<'update' | 'delete'>(); const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false); const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState(''); const [conflict, setConflict] = useState(false);
   const builtin = isBuiltin(entry);
-  const updateLabel = entry.update?.versionLabel ?? detail.read?.update?.versionLabel; const label = versionText(detail.read?.versionLabel || entry.versionLabel
+  const label = versionText(detail.read?.versionLabel || entry.versionLabel
     || (entry.hash ? `sha256:${shortHash(entry.hash)}` : ''));
   const header = detail.read?.header; const files = detail.read?.files ?? {};
   const error = detail.error ?? entry.error; const briefs = Object.entries(files).filter(([path]) => path !== 'LANE.md');
-  function open(which: 'update' | 'delete') { setConfirming(which); setActionError(''); setConflict(false); }
-  async function run(which: 'update' | 'delete') {
+  function open() { setConfirming(true); setActionError(''); setConflict(false); }
+  async function remove() {
     if (busy) return; setBusy(true); setActionError(''); setConflict(false);
     try {
-      await (which === 'update' ? onUpdate() : onDelete()); setConfirming(undefined);
+      await onDelete(); setConfirming(false);
     } catch (caught) {
       const text = errorText(caught); setActionError(text);
       setConflict(/冲突|变化|changed|conflict/i.test(text));
@@ -58,11 +58,10 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, showBack, 
       {builtin ? <span className="wf-pill">内置 · 只读</span> : <span className="wf-pill wf-local-pill">本地已修改</span>}
       <span className="wf-pill wf-version-pill">{label}</span>
       <div className="wf-detail-actions">
-        {!readOnly && builtin && updateLabel && <Button kind="primary" onClick={() => open('update')}>更新到 {versionText(updateLabel)}</Button>}
         {!readOnly && !builtin && onEdit && <Button onClick={onEdit}>编辑</Button>}
         {!readOnly && onClone && <Button onClick={onClone}>克隆并编辑</Button>}
-        <Button disabled={!canAnalyze} title={!canAnalyze ? '未配置 AIHub · 项目，无法分析' : undefined} onClick={onAnalyze}>分析</Button>
-        {!readOnly && <Button kind="danger" onClick={() => open('delete')}>删除</Button>}
+        <Button disabled={!canAnalyze} title={!canAnalyze ? analyzeNote : undefined} onClick={onAnalyze}>分析</Button>
+        {!readOnly && !builtin && <Button kind="danger" onClick={open}>删除</Button>}
       </div>
     </header>
     {detail.loading && !header ? <p className="wf-muted" role="status">正在读取工作流…</p>
@@ -108,22 +107,17 @@ export function WorkflowDetail({ entry, detail, readOnly, canAnalyze, showBack, 
             <div className="wf-markdown"><SafeSessionMarkdown text={text}/></div>
           </details>)}
         </section>}
-        <WorkflowHistory client={client} entry={entry} current={detail.read} copies={copies} copiesLoading={copiesLoading}
-          copiesUnknown={copiesUnknown} readOnly={readOnly} onEditCopy={onEditCopy}/>
+        {!builtin && <WorkflowHistory client={client} entry={entry} current={detail.read} copies={copies} copiesLoading={copiesLoading}
+          copiesUnknown={copiesUnknown} readOnly={readOnly} onEditCopy={onEditCopy}/>}
       </>}
-    {confirming && <Dialog size="small" onClose={() => { setConfirming(undefined); setActionError(''); }} footer={<>
-      <Button onClick={() => { setConfirming(undefined); setActionError(''); }} disabled={busy}>取消</Button>
-      <Button kind={confirming === 'delete' ? 'danger' : 'primary'} busy={busy} onClick={() => void run(confirming)}>
-        {confirming === 'delete' ? '删除' : '确认更新'}
-      </Button>
-    </>} title={confirming === 'delete' ? `删除 ${entry.name}？` : `更新 ${entry.name} 到 ${versionText(updateLabel)}？`}>
-      {confirming === 'delete'
-        ? <p>删除后，新工单将无法再选择这个工作流。升级主机也不会将它重新安装。</p>
-        : <><p>只更新内置的 {entry.name}，已克隆的工作流保持不变。</p>
-          <p className="wf-muted">主机升级会保留当前工作流版本。只有在这里确认，才会更新。</p></>}
+    {confirming && <Dialog size="small" onClose={() => { setConfirming(false); setActionError(''); }} footer={<>
+      <Button onClick={() => { setConfirming(false); setActionError(''); }} disabled={busy}>取消</Button>
+      <Button kind="danger" busy={busy} onClick={() => void remove()}>删除</Button>
+    </>} title={`删除 ${entry.name}？`}>
+      <p>删除后，新工单不能再选它。</p>
       {actionError && <div role="alert" className="wf-error">
-        <p>{confirming === 'delete' ? '删除失败' : '更新失败'}：{actionError}</p>
-        {conflict && <Button size="small" onClick={() => { setConfirming(undefined); onReloadList(); }}>重新加载</Button>}
+        <p>删除失败：{actionError}</p>
+        {conflict && <Button size="small" onClick={() => { setConfirming(false); onReloadList(); }}>重新加载</Button>}
       </div>}
     </Dialog>}
   </section>;

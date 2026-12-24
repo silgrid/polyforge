@@ -1,6 +1,6 @@
 // no-registry.test.ts — `pf workflows` has no AIHub face: publish, clone, install, uninstall, delete and market are no
 // subcommands, the listing takes no --public or --installs, show reads no <name>@v<N>, and none of them asks AIHub for
-// anything. A host's lanes are its installed lanes and its workspaces' user lanes.
+// anything. A host's lanes are its built-in lanes and its custom ones.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

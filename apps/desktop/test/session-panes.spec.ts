@@ -196,6 +196,9 @@ test('pointer and keyboard resize tracks, extra splits stop at four, and mobile 
   await expect(panes(page).filter({ visible: true })).toHaveCount(1);
   await expect(page.getByRole('separator', { name: '调整窗格大小' })).toHaveCount(0);
   const switcher = () => selected(page).locator('summary[aria-label="切换会话窗格"]');
+  // Its one icon is as large as the layout button's; no arrow beside it (owner 2026-12-24).
+  await expect(switcher().locator('svg')).toHaveCount(1);
+  expect((await switcher().locator('svg').boundingBox())!.width).toBeGreaterThanOrEqual(13);
   await switcher().click();
   await selected(page).getByRole('button', { name: 'Claude 历史', exact: true }).click();
   await expect(switcher()).toBeFocused();

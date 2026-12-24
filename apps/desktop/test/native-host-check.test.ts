@@ -122,12 +122,65 @@ test('a dropped reused connection logs in once more on the next request', async 
   assert.equal((await f.core.savedHostCheck(1, hostId, { action: 'status' })).ok, true);
   assert.equal(f.server.open, 1);
   f.server.drop();
-  const dropped = () => (f.core as unknown as { savedChecks: Map<string, { connection?: { alive?: boolean } }> })
-    .savedChecks.get(`1:${hostId}`)?.connection;
-  assert.equal(await until(() => f.server.open === 0 && dropped()?.alive !== true), true);
+  assert.equal(await until(() => f.server.open === 0), true);
   assert.deepEqual(await f.core.savedHostCheck(1, hostId, { action: 'status' }), { ok: true, status });
   assert.equal(f.server.open, 1);
 });
+
+type HeldClient = { _sock: { writable: boolean }; emit(name: string, ...args: unknown[]): boolean };
+/** Drops the server's side of `connection` and holds back the client's notice of it: commands fail, `alive` stays true. */
+async function dropUnnoticed(server: Awaited<ReturnType<typeof fixture>>['server'], connection: unknown) {
+  const held = connection as { alive: boolean; client: HeldClient };
+  const emit = held.client.emit.bind(held.client);
+  held.client.emit = (name, ...args) => name === 'end' || name === 'close' ? true : emit(name, ...args);
+  server.drop();
+  assert.equal(await until(() => server.open === 0 && !held.client._sock.writable), true);
+  assert.equal(held.alive, true);
+}
+
+for (const path of ['savedHostCheck', 'nativeAction'] as const) {
+  const act = (f: Awaited<ReturnType<typeof fixture>>, action: string) => path === 'savedHostCheck'
+    ? f.core.savedHostCheck(1, hostId, { action }) : f.core.nativeAction(1, f.id, { action });
+  const connectionOf = (f: Awaited<ReturnType<typeof fixture>>) => {
+    const core = f.core as unknown as Record<'savedChecks' | 'sessions', Map<string, { connection?: unknown }>>;
+    return (path === 'savedHostCheck' ? core.savedChecks.get(`1:${hostId}`) : core.sessions.get(f.id))?.connection;
+  };
+  const hostops = (f: Awaited<ReturnType<typeof fixture>>, action: string) =>
+    f.server.execs.filter(exec => exec.script.includes('hostop.mjs') && exec.script.endsWith(`'${action}'`)).length;
+
+  test(`${path}: a read-only action on a dropped connection not yet noticed logs in once more and succeeds`, async t => {
+    const f = await fixture();
+    t.after(() => f.server.close());
+    assert.equal((await act(f, 'status')).ok, true);
+    const logins = f.server.logins;
+    await dropUnnoticed(f.server, connectionOf(f));
+    assert.deepEqual(await act(f, 'status'), { ok: true, status });
+    assert.equal(f.server.logins, logins + 1);
+    assert.equal(hostops(f, 'status'), 2);
+  });
+
+  test(`${path}: a changing action on a dropped connection not yet noticed is tried once, with no new login`, async t => {
+    const f = await fixture();
+    t.after(() => f.server.close());
+    assert.equal((await act(f, 'status')).ok, true);
+    const logins = f.server.logins;
+    await dropUnnoticed(f.server, connectionOf(f));
+    assert.equal(code(await act(f, 'start-host')), 'remote-failed');
+    assert.equal(f.server.logins, logins);
+    assert.equal(hostops(f, 'start-host'), 0);
+  });
+
+  test(`${path}: a command that ran and failed keeps the connection and its error`, async t => {
+    const f = await fixture(true, true);
+    t.after(() => f.server.close());
+    const first = await act(f, 'status');
+    assert.equal(first.ok === false && first.reason, 'not-installed');
+    const logins = f.server.logins;
+    assert.deepEqual(await act(f, 'status'), first);
+    assert.equal(f.server.logins, logins);
+    assert.equal(hostops(f, 'status'), 2);
+  });
+}
 
 test('concurrent saved checks share one login and a close racing them leaves no connection', async t => {
   const f = await fixture();

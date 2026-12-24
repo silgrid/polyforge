@@ -288,6 +288,61 @@ test('a claim whose answer was lost is kept as claiming and the next start confi
   assert.match(h2.logs.join('\n'), /no longer holds it/);
 });
 
+/** A claim that never reached AIHub, its answer lost: the ticket is ready now, the record still claiming. */
+async function lostClaim(t: any, status: string) {
+  const w = await setup(t);
+  w.hub.status = status;
+  w.hub.fail.set('claim-before', new AihubTransportError('connection reset'));
+  await assert.rejects(w.make().claim('alpha#1'), /answer was lost/);
+  assert.equal(w.hub.status, 'ready');
+  const restarted = w.make();
+  await restarted.load();
+  return { ...w, restarted };
+}
+
+test('a claim AIHub never took puts the ticket back where it was before the record goes; one that was ready stays', T, async (t) => {
+  for (const status of ['draft', 'needs_owner', 'ready']) {
+    const { dir, hub, restarted } = await lostClaim(t, status);
+    await restarted.reconcile();
+    assert.equal(hub.status, status);
+    assert.equal(hub.ops().includes('transition'), status !== 'ready');
+    assert.deepEqual(await onDisk(dir), []);
+  }
+});
+
+test('a way back cut off by the connection keeps the record and is made by the next check', T, async (t) => {
+  const { dir, hub, restarted } = await lostClaim(t, 'draft');
+  hub.fail.set('transition', new AihubTransportError('connection reset'));
+  await restarted.reconcile();
+  assert.deepEqual([hub.status, (await onDisk(dir)).map((x) => x.state)], ['ready', [ClaimClaiming]]);
+  await restarted.reconcile();
+  assert.deepEqual([hub.status, await onDisk(dir)], ['draft', []]);
+});
+
+test('a way back AIHub refuses, or a ticket someone moved meanwhile, ends the record', T, async (t) => {
+  const { dir, hub, restarted, logs } = await lostClaim(t, 'draft');
+  hub.fail.set('transition', new AihubError('AUTH-403', 'not yours'));
+  await restarted.reconcile();
+  assert.deepEqual([hub.status, await onDisk(dir)], ['ready', []]);
+  assert.match(logs.join('\n'), /moving alpha#1 back to draft failed, so it may still be ready: AUTH-403: not yours/);
+  const moved = await lostClaim(t, 'draft');
+  moved.hub.status = 'running';
+  await moved.restarted.reconcile();
+  assert.deepEqual([moved.hub.status, await onDisk(moved.dir)], ['running', []]);
+});
+
+test('a repeated claim still knows where the ticket was: refused, or lost again, it goes back there', T, async (t) => {
+  const refused = await lostClaim(t, 'needs_owner');
+  refused.hub.fail.set('claim-before', blocked());
+  await assert.rejects(refused.restarted.claim('alpha#1'), (e: any) => e.detail === 'unfinished blocker');
+  assert.deepEqual([refused.hub.status, await onDisk(refused.dir)], ['needs_owner', []]);
+  const lost = await lostClaim(t, 'draft');
+  lost.hub.fail.set('claim-before', new AihubTransportError('connection reset'));
+  await assert.rejects(lost.restarted.claim('alpha#1'), /answer was lost/);
+  await lost.restarted.reconcile();
+  assert.deepEqual([lost.hub.status, await onDisk(lost.dir)], ['draft', []]);
+});
+
 test('repeating a manual claim after losing the response keeps the original session', T, async t => {
   const { hub, make } = await setup(t);
   const service = make();

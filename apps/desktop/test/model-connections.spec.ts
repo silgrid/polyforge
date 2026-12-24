@@ -1,7 +1,7 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx packages/ui/src/settings/settings/ConnectionForm.tsx packages/ui/src/settings/settings/SettingsModels.tsx packages/ui/src/settings/settings/ModelPicker.tsx packages/ui/src/kit/settings/connection-types.ts packages/ui/src/settings/settings/connections.css packages/ui/src/kit/settings/inline.tsx packages/ui/src/settings/settings/workstation-connections-client.ts apps/desktop/src/renderer/settings-view.css packages/settings/src/model-connections.ts apps/station/src/settings/settings-service.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
+import { goToSettings, pickSettings } from './settings-nav.ts';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -534,7 +534,7 @@ test('a connection delete closed while it runs and refused after its card left s
     await confirm.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(confirm).toHaveCount(0);
     // The owner moves to Claude Code: Pi's card leaves the page before the refusal comes.
-    await page.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Claude Code', exact: true }).click();
+    await pickSettings(page, 'Harness', 'Claude Code');
     await expect(card).toHaveCount(0);
     gate.resolve();
     await expect(page.getByRole('alert').filter({ hasText: '删除连接 在用网关 出错' }))

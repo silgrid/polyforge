@@ -2,12 +2,13 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { write } from '@polyforge/kernel';
 import { maxHandbookBytes } from '@polyforge/execution';
-import { butlerHandbookParts, isButlerHandbookPart } from '@polyforge/workflow';
+import { butlerHandbookParts, isButlerHandbookPart, type workflow } from '@polyforge/workflow';
 import { owner, type StationServices } from '../services.ts';
 import { HttpError, json, readJson, type Data } from '../http.ts';
 import type { PageBindings, PageCall, PageHandler } from './page.ts';
 
-export function butlerPages(services: StationServices, state: string): PageBindings {
+/** `handbook`: the two handbook parts every project of this host shares. */
+export function butlerPages(services: StationServices, state: string, handbook: ReturnType<typeof workflow>['handbook']): PageBindings {
   const file = join(state, 'butler', 'settings.json');
   services.threshold = () => {
     try { return JSON.parse(readFileSync(file, 'utf8')).handoverThreshold; }
@@ -45,10 +46,13 @@ export function butlerPages(services: StationServices, state: string): PageBindi
     const item = services.hubs.get(cell)?.projects.rowFor(project, wi)?.view();
     return item && withUsage(item);
   }
-  async function view({ pair }: ReturnType<typeof row>, wanted?: string) {
+  type Mapped = Pick<ReturnType<typeof row>, 'pair'>;
+  async function view({ pair }: Mapped, wanted?: string) {
     const item = { cell: pair.profile, project: pair.project, cwd: pair.workspace };
     const pending = await services.mailbox.for(owner, { hub: item.cell, project: item.project }).inbox('owner', { unread: true });
+    const unread = services.hubs.get(item.cell)?.projects.unread.get(item.project);
     return { ...item,
+      ...(unread && { unread: { reason: unread.reason, ...unread.problems } }),
       ended: endedRows(item.cell, item.project, wanted),
       ...(wanted !== undefined && { ticket: ticketView(item.cell, item.project, wanted) }),
       pending: pending.filter(m => m.hub === item.cell && m.project === item.project).map(m => ({ ...m, title: m.text, slug: m.ref?.wi, step: m.ref?.step, options: m.options ?? [] })) };
@@ -56,7 +60,7 @@ export function butlerPages(services: StationServices, state: string): PageBindi
   async function book(driver: ReturnType<typeof row>) {
     const [ticketMemory, parts] = await Promise.all([
       services.handbook?.read(driver.pair),
-      Promise.all(butlerHandbookParts.map(part => driver.source.handbook.read(part))),
+      Promise.all(butlerHandbookParts.map(part => handbook.read(part))),
     ]);
     const [common, ticket] = parts;
     const part = (text: string) => ({ text, modified: true, factoryUpdated: false });
@@ -65,7 +69,8 @@ export function butlerPages(services: StationServices, state: string): PageBindi
   return {
     'GET /api/butler': async call => {
       const wanted = call.url.searchParams.get('wi') ?? undefined;
-      const rows = await Promise.all([...services.hubs.values()].flatMap(h => [...h.projects.rows.values()].map(driver => view(driver, wanted))));
+      const rows = await Promise.all([...services.hubs.values()].flatMap(({ projects }) =>
+        [...new Map<string, Mapped>([...projects.rows, ...projects.unread]).values()].map(item => view(item, wanted))));
       call.verify();
       json(call.res, 200, { handoverThreshold: services.threshold(), rows });
     },
@@ -86,14 +91,14 @@ export function butlerPages(services: StationServices, state: string): PageBindi
       if (part === 'ticketMemory') {
         if (!services.handbook) throw new HttpError(400, '当前连接不能编辑项目手册。');
         await services.handbook.write(driver.pair, text);
-      } else if (isButlerHandbookPart(part)) await driver.source.handbook.write(part, text);
+      } else if (isButlerHandbookPart(part)) await handbook.write(part, text);
       else throw new HttpError(400, '请选择要编辑的手册。');
       return book(driver);
     }),
     'POST /api/butler/handbook/restore': post(async ({ cell, project, part }) => {
       const driver = row(cell, project);
       if (!isButlerHandbookPart(part)) throw new HttpError(400, '请选择要恢复的工厂手册。');
-      await driver.source.handbook.reset(part);
+      await handbook.reset(part);
       return book(driver);
     }),
     'POST /api/butler/{profile}/{project}/restart': post(async (input, { profile, project }) => {

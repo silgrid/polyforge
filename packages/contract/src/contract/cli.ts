@@ -315,6 +315,7 @@ export interface StatusResponse {
   auto: boolean; // Auto bool
   workspaces: string[] | null; // Workspaces []string
   workflows_dir?: string; // WorkflowsDir string
+  custom_workflows_dir?: string; // CustomWorkflowsDir string
   harnesses?: Record<string, HarnessStatus> | null; // Harnesses map[string]cli.HarnessStatus
   shutting_down: boolean; // ShuttingDown bool
   env_warnings?: string[] | null; // EnvWarnings []string
@@ -341,6 +342,7 @@ export const StatusResponse: GoType<StatusResponse> = go.struct("cli.StatusRespo
   go.field("auto", go.bool),
   go.field("workspaces", go.slice(go.string)),
   go.field("workflows_dir", go.string, 'omitempty'),
+  go.field("custom_workflows_dir", go.string, 'omitempty'),
   go.field("harnesses", go.map(HarnessStatus), 'omitempty'),
   go.field("shutting_down", go.bool),
   go.field("env_warnings", go.slice(go.string), 'omitempty'),

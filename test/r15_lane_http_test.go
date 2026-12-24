@@ -6,7 +6,6 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/crashpoint"
 	"net/http"
 	"net/http/cookiejar"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,13 +13,6 @@ import (
 	"time"
 )
 
-func laneQuery(workspace string, extra ...string) string {
-	v := url.Values{"workspace": {workspace}, "project": {""}}
-	for i := 0; i+1 < len(extra); i += 2 {
-		v.Set(extra[i], extra[i+1])
-	}
-	return v.Encode()
-}
 func laneCopyMd(name string) string {
 	return fmt.Sprintf("---\nformat: 1\nlane: %s\nsummary: %s lane\nsteps:\n  - {id: work, run: session, brief: do.md}\n---\nbody %s\n", name, name, name)
 }
@@ -77,18 +69,18 @@ func lanePost(t *testing.T, h *butlerHost, path string, body any) map[string]any
 	}
 	return out
 }
-func laneWrite(t *testing.T, h *butlerHost, q, id, path, content, ifHash string) map[string]any {
+func laneWrite(t *testing.T, h *butlerHost, id, path, content, ifHash string) map[string]any {
 	t.Helper()
-	code, out := h.call(t, "PUT", "/api/lanes/copies/"+id+"?"+q, map[string]any{"ifHash": ifHash, "path": path, "content": content})
+	code, out := h.call(t, "PUT", "/api/lanes/copies/"+id, map[string]any{"ifHash": ifHash, "path": path, "content": content})
 	if code != 200 {
 		t.Fatalf("PUT %s: HTTP %d %v", path, code, out)
 	}
 	return out
 }
-func laneSaveUntilCrash(t *testing.T, h *butlerHost, q, id string) {
+func laneSaveUntilCrash(t *testing.T, h *butlerHost, id string) {
 	t.Helper()
 	done := make(chan struct{})
-	go func() { _, _ = h.call(t, "POST", "/api/lanes/copies/"+id+"/save?"+q, map[string]any{}); close(done) }()
+	go func() { _, _ = h.call(t, "POST", "/api/lanes/copies/"+id+"/save", map[string]any{}); close(done) }()
 	h.d.waitCrashed(60 * time.Second)
 	<-done
 }
@@ -106,7 +98,7 @@ func laneJSON(t *testing.T, path string) map[string]any {
 }
 func laneEntry(t *testing.T, local, name string) map[string]any {
 	t.Helper()
-	lanes, _ := laneJSON(t, filepath.Join(local, "_installed", "lanes.json"))["lanes"].(map[string]any)
+	lanes, _ := laneJSON(t, filepath.Join(local, "_versions", "lanes.json"))["lanes"].(map[string]any)
 	entry, _ := lanes[name].(map[string]any)
 	if entry == nil {
 		t.Fatalf("lanes.json has no entry %s: %v", name, lanes)

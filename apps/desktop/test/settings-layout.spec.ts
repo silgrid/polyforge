@@ -1,13 +1,10 @@
 // carries: apps/desktop/src/renderer/SettingsView.tsx, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/settings-view.css, packages/ui/src/kit/desktop-surfaces.css, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/inline.css, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/settings/settings/connections.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/settings-aihub.css, packages/ui/src/workspace/SettingsWorkspaces.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { aihubRows, aihubTab, aihubTabs, expectSettingsPage, goToSettings, settingsDialog as settings, settingsList, settingsNav as nav } from './settings-nav.ts';
+import { aihubRows, expectSettingsPage, goToSettings, pickSettings, projectEntry, settingsDialog as settings, settingsHead, settingsNav as nav, settingsPage, settingsTab, settingsTabs } from './settings-nav.ts';
 
-// 设置 in the desktop's layout (SETLAYOUT): a narrow first column of one-line rows
-// (界面, 主机, Harness, AIHub, 工作空间), 界面's and 主机's pages listed beside the page, each column
-// scrolling on its own; the dialog 10% larger with its type kept and every dialog's title bar 10% lower (not on a
-// phone); dev.29's rows; AIHub's projects folding under each AIHub, 项目 and 用户 the tabs of the AIHub picked, a user a
-// line; Harness and a workspace in tabs.
+// 设置 in the desktop's layout: the menu and the page beside it (settings-menu.spec.ts has the menu's own behavior), each
+// scrolling on its own; the dialog's size and title bar; the pages' rows; an object's tabs.
 
 const cell = (id: string, server: string) => ({ id, name: id, state: 'serving', server, limit: 0, effectiveLimit: 8,
   workspaces: [] });
@@ -47,29 +44,15 @@ const scrolls = (locator: Locator) => locator.evaluate(element => {
 // A 高清屏 at the default 界面字号 (12): the design's px as they are (screens.ts).
 test.use({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2 });
 
-test('the desktop menu is two columns: titled groups with their pages, Harness, AIHubs with projects, workspaces; pages have no second column', async ({ page }) => {
+test('the page fills the column beside the menu', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page, { projects: hubs('usr_me') });
   await open(page);
-  await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '其他']);
-  await expect(nav(page).getByRole('group', { name: '界面', exact: true }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端']);
-  await expect(nav(page).getByRole('group', { name: '主机', exact: true }).getByRole('button')).toHaveText(['此主机', '健康检查', 'Git 与 GitHub', '对外访问']);
-  await expect(nav(page).getByRole('group', { name: 'Harness', exact: true }).getByRole('button')).toHaveCount(3);
-  await expect(nav(page).getByRole('group', { name: 'AIHub', exact: true }).getByRole('button', { name: '添加 AIHub', exact: true })).toBeVisible();
-  for (const row of await nav(page).getByRole('button').all()) expect((await box(row)).height).toBeLessThanOrEqual(36);
   await goToSettings(page, '此主机');
   await expectSettingsPage(page, '此主机');
-  await expect(settings(page).getByRole('heading', { name: /^此主机/, level: 2 })).toBeVisible();
-  // No second in-page column: the page fills the content column, the menu stays on its left.
-  await expect(settings(page).getByRole('navigation', { name: '主机分类', exact: true })).toHaveCount(0);
-  const [menuBox, pageBox] = [await box(nav(page)), await box(settings(page).locator('.pf-settings-page:not([hidden])'))];
+  const [menuBox, pageBox] = [await box(nav(page)), await box(settingsPage(page))];
   expect(pageBox.x).toBeGreaterThan(menuBox.x + menuBox.width);
-  expect(await box(settings(page).locator('.pf-settings-content'))).toHaveProperty('width');
   await expect(settings(page).locator('.pf-settings-content')).toHaveCSS('background-color', 'rgb(247, 247, 248)');
-  await goToSettings(page, '对外访问');
-  expect((await box(nav(page).getByRole('button', { name: '对外访问', exact: true }))).y).toBeGreaterThan(menuBox.y);
-  await goToSettings(page, '外观');
-  await expect(nav(page).getByRole('button', { name: '外观', exact: true })).toHaveAttribute('aria-current', 'page');
 });
 
 test('remembered pages without an object open on the first one; a narrow window collapses the menu above the content', async ({ page }) => {
@@ -87,56 +70,41 @@ test('remembered pages without an object open on the first one; a narrow window 
   await page.context().clearCookies();
   await signIn(page, { clientState: { settingsPage: 'users' }, settings: settingsRead, projects: { cells: [] } });
   await open(page);
-  await expect(nav(page).locator('.pf-menu-aihub-row').first()).toHaveAttribute('aria-current', 'page');
+  await expect(aihubRows(page).first()).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
   await page.context().clearCookies();
   await signIn(page, { clientState: { settingsPage: 'projects' }, settings: settingsRead, projects: { cells: [] } });
   await open(page);
-  await expect(nav(page).locator('.pf-menu-aihub-row').first()).toHaveAttribute('aria-current', 'page');
+  await expect(aihubRows(page).first()).toHaveAttribute('aria-current', 'page');
   await page.keyboard.press('Escape');
 
   await page.context().clearCookies();
   await signIn(page);
   await open(page);
   await page.setViewportSize({ width: 600, height: 760 });
-  const toggle = nav(page).locator('.pf-settings-menu-toggle');
+  const toggle = nav(page).locator('.pf-menu-toggle');
   await expect(toggle).toBeVisible();
-  await expect(nav(page).getByRole('group', { name: '界面', exact: true })).toBeHidden();
+  await expect(settingsHead(page, '界面')).toBeHidden();
   await toggle.click();
   await expect(nav(page).getByRole('button', { name: '终端', exact: true })).toBeVisible();
   await nav(page).getByRole('button', { name: '终端', exact: true }).click();
   await expect(settings(page).getByRole('heading', { name: '终端', level: 2 })).toBeVisible();
-  await expect(nav(page).getByRole('group', { name: '界面', exact: true })).toBeHidden();
+  await expect(settingsHead(page, '界面')).toBeHidden();
   expect((await box(toggle)).y).toBeLessThan((await box(settings(page).locator('.pf-settings-content'))).y);
 });
 
-test('the menu shows Harness notes, an abnormal AIHub dot and the add rows last; the project list is read once for the menu and pages', async ({ page }) => {
+test('the project list is read once for the menu and the pages', async ({ page }) => {
   test.setTimeout(90_000);
-  await signIn(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
-    settings: { cells: [cell('default', 'https://hub.example.test/'), { ...cell('team', 'https://team.example.test/'), state: 'degraded' }],
-      canAddCells: true, canWriteCells: true }, projects: hubs('usr_me'),
-    workspaces: { list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/old', name: 'old', bindings: [], disabled: true }],
-      unregistered: [{ path: '/fixture/legacy', profile: 'default', projects: ['docs'] }], cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }] } });
-  const before = ((await (await page.request.get('/__fixture/trace')).json()) as { pathname: string; method: string }[])
+  await signIn(page, { settings: settingsRead, projects: hubs('usr_me') });
+  const reads = async () => ((await (await page.request.get('/__fixture/trace')).json()) as { pathname: string; method: string }[])
     .filter(call => call.pathname === '/api/settings/projects' && call.method === 'GET').length;
+  const before = await reads();
   await open(page);
-  const ai = nav(page).getByRole('group', { name: 'AIHub', exact: true });
-  await expect(ai.getByRole('button').last()).toHaveText('添加 AIHub');
-  await expect(ai.locator('.pf-menu-dot')).toHaveCount(1);
-  await expect(ai.locator('.pf-menu-aihub-row').filter({ hasText: 'team' })).toHaveAccessibleDescription('状态异常');
-  const antigravity = nav(page).getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Antigravity', exact: true });
-  await expect(antigravity).toContainText('未安装');
-  await expect(antigravity).toHaveAccessibleDescription('未安装');
-  await goToSettings(page, '连接');
-  await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('button', { name: 'alpha', exact: true })).toHaveCount(0);
-  await nav(page).getByRole('button', { name: 'alpha', exact: true }).click();
-  await expect(settings(page).getByRole('heading', { name: 'alpha', exact: true, level: 2 })).toBeVisible();
+  await (await projectEntry(page, 'alpha')).click();
+  await expect(settingsPage(page).getByRole('heading', { name: 'alpha', exact: true, level: 2 })).toBeVisible();
+  await goToSettings(page, '项目');
   await goToSettings(page, '工作空间');
-  await nav(page).getByRole('button', { name: /^已停用与未登记/ }).click();
-  await expect(nav(page).getByRole('button', { name: /^未登记的映射/ })).toBeVisible();
-  const after = ((await (await page.request.get('/__fixture/trace')).json()) as { pathname: string; method: string }[])
-    .filter(call => call.pathname === '/api/settings/projects' && call.method === 'GET').length;
-  expect(after - before).toBe(1);
+  expect(await reads() - before).toBe(1);
 });
 
 test('the dialog is 10% larger with its type kept; its title bar and every dialog\'s are 10% lower', async ({ page }) => {
@@ -176,14 +144,14 @@ test('each column scrolls on its own: the content scrolls while the menu stays p
   await signIn(page);
   await page.setViewportSize({ width: 1280, height: 500 });
   await open(page);
-  await goToSettings(page, '此主机');
+  await goToSettings(page, '终端');
   const content = settings(page).locator('.pf-settings-content');
   const navBox = await box(nav(page));
   expect(await scrolls(content)).toBe(true);
-  const [firstTop] = [(await box(nav(page).getByRole('button', { name: '外观', exact: true }))).y];
+  const firstTop = (await box(settingsHead(page, '界面'))).y;
   await content.evaluate(element => element.scrollTo(0, element.scrollHeight));
   await expect.poll(() => content.evaluate(element => element.scrollTop)).toBeGreaterThan(0);
-  expect((await box(nav(page).getByRole('button', { name: '外观', exact: true }))).y).toBe(firstTop);
+  expect((await box(settingsHead(page, '界面'))).y).toBe(firstTop);
   expect((await box(nav(page))).x).toBe(navBox.x);
 });
 
@@ -202,10 +170,9 @@ test('card rows: the label on the left with its help behind 「?」, the control
   expect(Math.abs(control.x + control.width - contentRight)).toBeLessThanOrEqual(1);
   await expect(row).toHaveCSS('border-top-width', '1px');
   expect(tip.x).toBeGreaterThanOrEqual(label.x);
-  // A section's title sits above its card; the place it writes is the page's, said beside the page's title (UI-COPY A22).
+  // A section's title sits above its card.
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toHaveCSS('font-size', '13px');
-  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
   // A fact row (no input): the value sits at the card's right edge like a control.
   await goToSettings(page, '此主机');
   const fact = settings(page).locator('.pf-set-row', { has: page.locator('.pf-set-row-label', { hasText: /^地址$/ }) });
@@ -217,11 +184,8 @@ test('Harness menu rows select Pi or Claude Code in place; the page keeps its ta
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  await goToSettings(page, 'Harness');
-  const menu = settings(page).getByRole('group', { name: 'Harness', exact: true });
-  await menu.getByRole('button', { name: 'Pi', exact: true }).click();
-  await expect(menu.getByRole('button', { name: 'Pi', exact: true })).toHaveAttribute('aria-current', 'page');
-  const detail = settings(page).getByRole('region', { name: 'Harness 详情', exact: true });
+  await pickSettings(page, 'Harness', 'Pi');
+  const detail = settingsPage(page);
   const tabs = detail.getByRole('tablist', { name: 'Pi 设置', exact: true });
   await expect(tabs.getByRole('tab')).toHaveText(['安装与登录', '模型', '默认值', '子代理', '环境变量', 'AGENTS.md']);
   await expect(tabs.getByRole('tab', { name: '安装与登录' })).toHaveAttribute('aria-selected', 'true');
@@ -231,49 +195,18 @@ test('Harness menu rows select Pi or Claude Code in place; the page keeps its ta
   await expect(detail.getByRole('heading', { name: '默认值', level: 3 })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '安装状态', level: 3 })).toBeHidden();
   // The other Harness keeps the tab shown; the menu row takes the selection without remounting the page.
-  await menu.getByRole('button', { name: 'Claude Code', exact: true }).click();
-  await expect(menu.getByRole('button', { name: 'Claude Code', exact: true })).toHaveAttribute('aria-current', 'page');
+  await pickSettings(page, 'Harness', 'Claude Code');
   await expect(detail.getByRole('tablist', { name: 'Claude Code 设置', exact: true }).getByRole('tab', { name: '默认值' }))
     .toHaveAttribute('aria-selected', 'true');
 });
 
-test('AIHub menu lists each AIHub with its projects; picking one shows its own page; 用户 is a tab only for admins', async ({ page }) => {
-  test.setTimeout(60_000);
-  await signIn(page, { settings: settingsRead, projects: hubs('usr_me') });
-  await open(page);
-  await expect(nav(page).getByRole('button', { name: '连接', exact: true })).toHaveCount(0);
-  await goToSettings(page, '连接');
-  await expect(settings(page).getByRole('heading', { name: /^AIHub default/, level: 2 })).toBeVisible();
-  await expect(aihubTabs(page)).toHaveCount(0);
-  const ai = settings(page).getByRole('group', { name: 'AIHub', exact: true });
-  const projectsOf = (name: string) => ai.getByRole('group', { name: `${name} 的项目`, exact: true });
-  const fold = (name: string) => ai.getByRole('button', { name: `${name} 的项目`, exact: true });
-  await expect(fold('AIHub default')).toHaveAttribute('aria-expanded', 'true');
-  await expect(projectsOf('AIHub default').getByRole('button')).toHaveText([/^alpha/, /^beta/]);
-  await expect(fold('AIHub team')).toHaveAttribute('aria-expanded', 'false');
-  await expect(projectsOf('AIHub team')).toHaveCount(0);
-  await fold('AIHub team').click();
-  await expect(projectsOf('AIHub team').getByRole('button')).toHaveText([/^delta/, /^gamma/]);
-  await fold('AIHub default').click();
-  await expect(projectsOf('AIHub default')).toHaveCount(0);
-  await projectsOf('AIHub team').getByRole('button', { name: /^delta/ }).click();
-  const projectTabs = settings(page).getByRole('tablist', { name: 'delta 设置', exact: true });
-  await expect(projectTabs.getByRole('tab')).toHaveText(['概况', '工作流', '管家', '记忆']);
-  await expect(projectTabs.getByRole('tab', { name: '概况', exact: true })).toHaveAttribute('aria-selected', 'true');
-  await expect(projectsOf('AIHub team').getByRole('button', { name: /^delta/ })).toHaveAttribute('aria-pressed', 'true');
-  await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-pressed', 'false');
-  await expect(settings(page).getByRole('region', { name: 'AIHub 详情', exact: true }).getByRole('heading', { name: 'delta', exact: true })).toBeVisible();
-  await aihubRows(page).filter({ hasText: 'team' }).click();
-  await expect(settings(page).getByRole('heading', { name: /^AIHub team/, level: 2 })).toBeVisible();
-});
-
-test('an AIHub whose key is an admin\'s has 用户 as its third tab, one line a user', async ({ page }) => {
+test('an AIHub whose key is an admin\'s has a 用户 tab, one line a user', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page, { settings: settingsRead, projects: hubs('usr_root') });
   await open(page);
   await goToSettings(page, '连接');
-  await expect(aihubTabs(page).getByRole('tab')).toHaveText(['详情', '用户']);
-  await aihubTab(page, '用户').click();
+  await expect(settingsTabs(page)).toHaveText(['项目', '连接', '用户', '高级']);
+  await settingsTab(page, '用户').click();
   const users = settings(page).getByRole('list', { name: '用户列表', exact: true });
   const row = users.getByRole('listitem', { name: '管理员', exact: true });
   await expect(row).toContainText('usr_root · 人 · 管理员');
@@ -285,20 +218,21 @@ test('an AIHub whose key is an admin\'s has 用户 as its third tab, one line a 
   await expect(settings(page).getByRole('group', { name: '选择 AIHub', exact: true })).toHaveCount(0);
 });
 
-test('a workspace shows in three tabs: 基本信息, 项目绑定 and 维护; its menu row is the selected workspace', async ({ page }) => {
+test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
   await goToSettings(page, '工作空间');
-  const detail = settings(page).getByRole('region', { name: '工作空间详情', exact: true });
+  const detail = settingsPage(page);
   const tabs = detail.getByRole('tablist', { name: 'work 设置', exact: true });
-  await expect(tabs.getByRole('tab')).toHaveText(['基本信息', '项目绑定', '维护']);
+  await expect(tabs.getByRole('tab')).toHaveText(['项目', '基本信息', '维护']);
+  await expect(detail.getByRole('heading', { name: '项目绑定', level: 3 })).toBeVisible();
+  await tabs.getByRole('tab', { name: '基本信息' }).click();
   const basics = detail.getByRole('region', { name: '基本信息', exact: true });
   await expect(basics.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '基本信息', level: 3 })).toBeVisible();
   await expect(basics.locator('.pf-set-group-head')).toBeVisible();
   await expect(detail.getByRole('heading', { name: '项目绑定', level: 3 })).toBeHidden();
-  await expect(settings(page).getByRole('navigation', { name: '工作空间列表', exact: true })).toHaveCount(0);
   await expect(nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: 'work', exact: true }))
     .toHaveAttribute('aria-current', 'page');
   await tabs.getByRole('tab', { name: '维护' }).click();
@@ -356,23 +290,20 @@ test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways
     });
     expect(fit, label).toEqual({ dialog: 0, content: 0, sticking: [], overlap: [] });
   };
-  const openMenu = async () => {
-    const menu = nav(page);
-    const toggle = menu.locator('.pf-settings-menu-toggle');
-    if (await toggle.isVisible() && await menu.getAttribute('data-open') !== 'true') await toggle.click();
-  };
   await goToSettings(page, '连接');
   await expect(settings(page).getByRole('heading', { name: /^内置 AIHub/, level: 2 })).toBeVisible();
   await check('连接 builtin');
-  await openMenu();
-  await nav(page).locator('.pf-menu-aihub-row').filter({ hasText: 'team' }).click();
-  await expect(settings(page).getByRole('heading', { name: /^AIHub team/, level: 2 })).toBeVisible();
+  await pickSettings(page, 'AIHub', 'team');
+  await expect(settings(page).getByRole('heading', { name: /^team/, level: 2 })).toBeVisible();
   await check('连接 team');
-  await aihubTab(page, '用户').click();
+  for (const tab of ['项目', '高级']) {
+    await settingsTab(page, tab).click();
+    await check(`AIHub ${tab}`);
+  }
+  await settingsTab(page, '用户').click();
   await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toBeVisible();
   await check('用户');
-  await openMenu();
-  await nav(page).locator('.pf-menu-add[data-settings-page="cells"]').click();
+  await pickSettings(page, 'AIHub', '添加 AIHub');
   await expect(settings(page).getByRole('group', { name: '添加 AIHub', exact: true })).toBeVisible();
   await check('添加 AIHub');
   await page.keyboard.press('Escape');
@@ -382,16 +313,12 @@ test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways
     await check(`Harness ${tab}`);
   }
   await goToSettings(page, '工作空间');
-  await expect(settings(page).getByRole('region', { name: '工作空间详情', exact: true })).toBeVisible();
+  await check('工作空间 项目');
+  await settings(page).getByRole('tab', { name: '基本信息', exact: true }).click();
   await check('工作空间 基本信息');
-  await settings(page).getByRole('tab', { name: '项目绑定', exact: true }).click();
-  await check('工作空间 项目绑定');
   await settings(page).getByRole('tab', { name: '维护', exact: true }).click();
   await check('工作空间 维护');
-  await openMenu();
-  await nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: /^已停用与未登记/ }).click();
-  await openMenu();
-  await nav(page).getByRole('button', { name: /^未登记的映射/ }).click();
+  await pickSettings(page, '工作空间', '未登记的映射');
   await expect(settings(page).getByRole('region', { name: '/fixture/legacy', exact: true })).toBeVisible();
   await check('工作空间 未登记');
 });

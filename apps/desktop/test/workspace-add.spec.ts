@@ -1,6 +1,7 @@
 // carries: packages/ui/src/workspace/WorkspaceAdd.tsx, packages/ui/src/workspace/workspace-add-copy.ts, packages/ui/src/workspace/workspace-add.css, packages/contract/src/wire/client/workspace-wire.ts, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { settingsPage } from './settings-nav.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const dialog = (page: Page) => page.getByRole('dialog', { name: '添加工作空间' });
@@ -248,6 +249,6 @@ test('「＋ 添加工作空间」 at the end of 设置\'s list opens the dialog
   await expect(dialog(page)).toBeVisible(); await expect(settings).toBeVisible(); await expect(pathField(page)).toHaveValue('/fixture');
   await rowAction(page, 'gamma', '固定').click(); await expect(dialog(page).getByRole('status')).toContainText('已登记工作空间 gamma');
   await done(page).click(); await expect(dialog(page)).toHaveCount(0);
-  await expect(settings.getByRole('region', { name: '工作空间详情' }).getByRole('heading', { name: 'gamma', exact: true })).toBeVisible();
+  await expect(settingsPage(page).getByRole('heading', { name: 'gamma', exact: true })).toBeVisible();
   await expect(list.getByRole('button', { name: /^gamma/ })).toHaveAttribute('aria-current', 'page');
 });

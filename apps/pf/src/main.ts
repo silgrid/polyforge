@@ -20,6 +20,12 @@ export async function main(argv: readonly string[]): Promise<void> {
     process.exitCode = 1;
     return;
   }
+  // A reader that is gone (`pf … | head`) ends the command quietly; any other write error still fails the run.
+  // Not before the hand-over above: touching stdout makes a pipe non-blocking for the AIHub binary too.
+  process.stdout.on('error', (err: NodeJS.ErrnoException) => {
+    if (err.code !== 'EPIPE') throw err;
+    process.exit(0);
+  });
   process.exitCode = await run(argv, { stdin, stdout: process.stdout, stderr: process.stderr, env: process.env, cwd: process.cwd() });
 }
 

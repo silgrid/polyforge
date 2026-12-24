@@ -485,8 +485,7 @@ release's private key is never read, and nothing it signs verifies on a
 host), never contacts the distribution VM, reads the release state
 and artifacts through copies, writes no handoff and never resumes.
 
-The host Bundle supplies read-only factory lanes. Publishing a lane to the
-AIHub workflow registry is separate from shipping that Bundle.
+The host Bundle supplies the read-only built-in lanes; a host upgrade changes them.
 
 The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per

@@ -1,31 +1,19 @@
-/* 设置 → Polyforge → 项目 (SettingsProjects.tsx): the AIHub groups in a 240px list, the members and repos on the right. */
-.pf-settings-tabs.pf-projects-tabs { margin-top: 16px; }
+/* A project's page and an AIHub's 项目 tab (SettingsProjects.tsx). */
 .pf-projects-workflow-select { width: min(360px, 100%); min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
   background: var(--surface); color: var(--text); font: inherit; }
 .pf-projects-workflow-missing { margin: 0; }
+.pf-project-problem { display: grid; justify-items: start; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 8px;
+  background: var(--amber-bg); overflow-wrap: anywhere; }
+.pf-project-problem > * { margin: 0; }
+.pf-project-problem ul { padding-inline-start: 20px; }
 .pf-project-graph > .wf-graph-scroll { min-width: 0; background: var(--sub); border-color: var(--line); }
 .pf-project-graph > .wf-graph-scroll svg { color: var(--text); }
 .pf-projects-unavailable { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .pf-projects-unavailable-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
-@media (min-width: 851px) {
-  .pf-settings-split.pf-projects-split { grid-template-columns: minmax(0, 240px) minmax(0, 1fr); }
-}
-.pf-projects-group + .pf-projects-group { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.pf-projects-group-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
-.pf-projects-group-head small { display: block; margin-top: 1px; font-weight: 400; }
-.pf-projects-group .pf-settings-list-row[data-status='deactivated'] { color: var(--muted); }
-.pf-projects-group .pf-inline-add { margin-top: 6px; }
 .pf-projects-create-block { margin-top: 4px; }
-.pf-projects-hub { margin-bottom: 26px; }
 .pf-settings .pf-projects-issue { margin-block: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
 .pf-projects-members { margin: 0; padding: 0; list-style: none; }
-.pf-projects-workflows { margin: 0; padding: 0; list-style: none; }
-.pf-projects-workflows li { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
-.pf-projects-workflows li + li { border-top: 1px solid var(--line); }
-.pf-projects-workflows .pf-settings-badge { margin-inline-start: 6px; }
-/* the workflow's name: bold, semibold on a 普通屏 (style.css --pf-ui-bold) */
-.pf-projects-workflows strong { font-weight: var(--pf-ui-bold, 700); }
 .pf-projects-member + .pf-projects-member { border-top: 1px solid var(--line); }
 .pf-projects-member .pf-settings-grow small { overflow-wrap: anywhere; }
 .pf-projects-member-actions { display: flex; align-items: center; gap: 8px; }

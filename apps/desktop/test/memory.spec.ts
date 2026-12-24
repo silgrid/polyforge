@@ -9,7 +9,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
-import { expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
+import { expectNoArrows, expectScopeWorkspace, pickScope, scopeButton, scopeChoices } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
 const today = new Date().toISOString();
@@ -159,6 +159,8 @@ test('authenticated memory columns, labels, search and pagination leave split dr
   // The session's workspace and its first Cell·项目 are the default scope.
   await expectScopeWorkspace(page, 'polyforge');
   await expect(scopeButton(page)).toHaveText('Polyforge');
+  await expectNoArrows(page);
+  await expect(page.locator('.shell-station-menu summary svg')).toHaveCount(1);
   expect(await scopeChoices(page)).toEqual({ polyforge: ['public.Polyforge', 'public.Sandbox'], web: ['lab.web'] });
   // Two rows leave the list's end in view: the next page is read by itself, and the end says the list is complete.
   await expect(memoryList(page).getByRole('button', { name: /首期路线图/ })).toBeVisible();

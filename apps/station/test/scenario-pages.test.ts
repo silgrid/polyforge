@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus } from '@polyforge/events';
 import { createMailbox, butlerAddress } from '@polyforge/messaging';
-import { formatLane, initializeWorkspace } from '@polyforge/workflow';
+import { formatLane } from '@polyforge/workflow';
 import { client, laneClient, ownerInbox, type CallRequest, type LaneFiles } from '@polyforge/contract';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../src/station.ts';
@@ -18,7 +18,7 @@ const laneFiles = (name: string): LaneFiles => ({
   'do.md': `do ${name}`,
 });
 
-test('signed-in pages answer only the owner inbox and manage the selected workspace through the lane client', async t => {
+test('signed-in pages answer only the owner inbox and manage the host\'s workflows through the lane client', async t => {
   const root = await mkdtemp(join(tmpdir(), 'scenario-pages-'));
   const scope = { hub: 'local', project: 'sample' };
   const bus = createBus();
@@ -28,22 +28,7 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   await mkdir(workspace);
   await mkdir(join(factory, 'seed'), { recursive: true });
   for (const [file, data] of Object.entries(laneFiles('seed'))) await writeFile(join(factory, 'seed', file), data);
-  await initializeWorkspace(factory, workspace);
-  const hub = { async doRaw(method: string, path: string) {
-    if (path === '/api/v1/workflows' && method === 'GET') return Buffer.from('[]');
-    if (method === 'GET' && /\/versions\/\d+$/.test(path)) {
-      const name = decodeURIComponent(path.split('/')[4]!);
-      return Buffer.from(JSON.stringify(laneFiles(name)));
-    }
-    if (method === 'POST' && path.endsWith('/versions')) {
-      const name = decodeURIComponent(path.split('/')[4]!);
-      return Buffer.from(JSON.stringify({ name, version: 1 }));
-    }
-    throw new Error(`unexpected hub request ${method} ${path}`);
-  } };
-  const face = scenario({ bus, mailbox: { service, scope }, workflow: {
-    workspace, factory, version: 1, project: scope.project, hub, profile: scope.hub,
-  } });
+  const face = scenario({ bus, mailbox: { service, scope }, workflow: { factory, custom: join(root, 'custom-workflows') } });
   const adapter = { available: async () => false, start: async () => { throw new Error('unexpected session'); } };
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'missing') });
@@ -123,21 +108,15 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.equal(localInbox.status, 200);
   assert.ok(localInbox.body.messages.some((row: { id: string; text: string }) => row.id === localSent.body.id && row.text === 'local hello'));
 
-  const selection = { workspace, project: scope.project, profile: scope.hub };
-  const selectionQs = new URLSearchParams(selection);
   const mobile = (method: string, path: string, data?: unknown) =>
-    request(method, `${path}?${selectionQs}`, data, phone);
+    request(method, path, data, phone);
   assert.equal((await mobile('GET', '/api/lanes')).status, 200);
-  const readQ = new URLSearchParams({ ...selection, name: 'seed' });
-  const mobileRead = await request('GET', `/api/lanes/read?${readQ}`, undefined, phone);
+  const mobileRead = await request('GET', '/api/lanes/read?name=seed', undefined, phone);
   assert.equal(mobileRead.status, 200);
   assert.deepEqual(mobileRead.body.files, laneFiles('seed'));
   const files = laneFiles('demo');
   const forbidden: [string, string, unknown?][] = [
-    ['GET', '/api/lanes/seeds'],
     ['POST', '/api/lanes/remove', { name: 'demo' }],
-    ['POST', '/api/lanes/publish', { name: 'demo' }],
-    ['POST', '/api/lanes/builtin', { name: 'seed' }],
     ['GET', '/api/lanes/copies'], ['POST', '/api/lanes/copies', { kind: 'new', name: 'copy' }],
     ['GET', '/api/lanes/copies/wf_0000000000000000'], ['PUT', '/api/lanes/copies/wf_0000000000000000', { path: 'LANE.md', content: 'x' }],
     ['DELETE', '/api/lanes/copies/wf_0000000000000000'], ['POST', '/api/lanes/copies/wf_0000000000000000/save', {}],
@@ -145,13 +124,14 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
     ['POST', '/api/lanes/versions/start', { name: 'demo', version: '1' }],
   ];
   for (const [method, path, data] of forbidden) assert.equal((await mobile(method, path, data)).status, 403, `${method} ${path}`);
-  for (const path of ['/api/lanes/copy', '/api/lanes/reset', '/api/lanes/write', '/api/lanes/drafts', '/api/lanes/drafts/dr_0000000000000000']) {
-    const response = await request('POST', `${path}?${selectionQs}`, { name: 'demo' }, cookie);
+  for (const path of ['/api/lanes/copy', '/api/lanes/reset', '/api/lanes/write', '/api/lanes/drafts', '/api/lanes/drafts/dr_0000000000000000',
+    '/api/lanes/seeds', '/api/lanes/publish', '/api/lanes/builtin']) {
+    const response = await request('POST', path, { name: 'demo' }, cookie);
     assert.equal(response.status, 404, `retired ${path}`);
   }
-  assert.equal((await request('GET', `/api/lanes/versions?${selectionQs}&name=seed`, undefined, cookie)).status, 200);
+  assert.equal((await request('GET', '/api/lanes/versions?name=seed', undefined, cookie)).status, 200);
 
-  const lanes = laneClient(transport, selection);
+  const lanes = laneClient(transport);
   assert.deepEqual((await lanes.list()).map(row => row.name), ['seed']);
   const seed = await lanes.read('seed');
   assert.deepEqual([seed.builtin, seed.readonly], [true, true]);
@@ -160,7 +140,7 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.ok((await lanes.readCopy(copy.id)).errors.length > 0);
   let written = await lanes.writeCopy(copy.id, { ifHash: copy.hash, path: 'LANE.md', content: files['LANE.md']! });
   written = await lanes.writeCopy(copy.id, { ifHash: written.hash, path: 'do.md', content: files['do.md']! });
-  const staleCopy = await request('PUT', `/api/lanes/copies/${copy.id}?${selectionQs}`, { ifHash: copy.hash, path: 'do.md', content: 'stale' }, cookie);
+  const staleCopy = await request('PUT', `/api/lanes/copies/${copy.id}`, { ifHash: copy.hash, path: 'do.md', content: 'stale' }, cookie);
   assert.deepEqual([staleCopy.status, staleCopy.body.code], [409, 'lane-conflict']);
   assert.ok((await lanes.copies()).some(row => row.id === copy.id && row.name === 'demo'));
   const saved = await lanes.saveCopy(copy.id);
@@ -171,18 +151,14 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   assert.equal(versions.length, 1);
   const version = await lanes.versionContent('demo', versions[0]!.label);
   assert.deepEqual([version.files, version.header.lane], [files, 'demo']);
-  const missingVersion = await request('GET', `/api/lanes/versions/content?${selectionQs}&name=demo&version=missing`, undefined, cookie);
+  const missingVersion = await request('GET', '/api/lanes/versions/content?name=demo&version=missing', undefined, cookie);
   assert.deepEqual([missingVersion.status, missingVersion.body.code], [404, 'lane-not-found']);
-  const conflict = await request('POST', `/api/lanes/remove?${selectionQs}`, { name: 'demo', ifHash: 'sha256:bad' }, cookie);
+  const conflict = await request('POST', '/api/lanes/remove', { name: 'demo', ifHash: 'sha256:bad' }, cookie);
   assert.deepEqual([conflict.status, conflict.body.code, conflict.body.ok], [409, 'lane-conflict', false]);
-  assert.equal((await request('POST', `/api/lanes/remove?${selectionQs}`, { name: 'demo' }, cookie)).status, 400);
-  assert.equal((await request('POST', `/api/lanes/builtin?${selectionQs}`, { name: 'seed' }, cookie)).status, 400);
-  assert.equal((await request('POST', `/api/lanes/builtin?${selectionQs}`, { name: 'seed', seedHash: seed.hash, expect: 'maybe' }, cookie)).status, 400);
-  const staleBuiltin = await request('POST', `/api/lanes/builtin?${selectionQs}`, { name: 'seed', seedHash: seed.hash, expect: 'installed', ifHash: 'sha256:bad' }, cookie);
-  assert.deepEqual([staleBuiltin.status, staleBuiltin.body.code], [409, 'lane-conflict']);
-  assert.equal((await request('POST', `/api/lanes/copies?${selectionQs}`, { kind: 'new', name: 'bad', extra: true }, cookie)).status, 400);
-  assert.equal((await request('POST', `/api/lanes/copies?${selectionQs}`, { kind: 'new', name: 'wrong-origin' }, cookie, 'https://other.invalid')).status, 403);
-  assert.equal((await request('POST', `/api/lanes/copies?${selectionQs}`, { kind: 'maybe', name: 'bad' }, cookie)).status, 400);
+  assert.equal((await request('POST', '/api/lanes/remove', { name: 'demo' }, cookie)).status, 400);
+  assert.equal((await request('POST', '/api/lanes/copies', { kind: 'new', name: 'bad', extra: true }, cookie)).status, 400);
+  assert.equal((await request('POST', '/api/lanes/copies', { kind: 'new', name: 'wrong-origin' }, cookie, 'https://other.invalid')).status, 403);
+  assert.equal((await request('POST', '/api/lanes/copies', { kind: 'maybe', name: 'bad' }, cookie)).status, 400);
   await lanes.writeCopy(copy.id, { ifHash: saved.hash, path: 'do.md', content: 'changed do\n' });
   await lanes.saveCopy(copy.id);
   assert.equal((await lanes.versions('demo')).length, 2);
@@ -199,20 +175,17 @@ test('signed-in pages answer only the owner inbox and manage the selected worksp
   const temp = await lanes.openCopy({ kind: 'new', name: 'temp-copy' });
   await lanes.discardCopy(temp.id);
   assert.equal((await lanes.copies()).some(row => row.id === temp.id), false);
-  const missing = await request('GET', `/api/lanes/copies/wf_0000000000000000?${selectionQs}`, undefined, cookie);
+  const missing = await request('GET', '/api/lanes/copies/wf_0000000000000000', undefined, cookie);
   assert.deepEqual([missing.status, missing.body.code], [404, 'lane-not-found']);
   const current = await lanes.read('demo');
   await lanes.remove('demo', { ifHash: current.hash });
-  await lanes.remove('seed', { ifHash: seed.hash });
-  assert.deepEqual((await lanes.list()).map(row => row.name), []);
-  assert.equal((await request('GET', `/api/lanes/copies/${copy.id}?${selectionQs}`, undefined, cookie)).status, 404);
-  assert.equal((await lanes.installBuiltin('seed', { seedHash: seed.hash, expect: 'absent' })).name, 'seed');
-  assert.deepEqual((await lanes.seeds()).map(row => [row.name, row.status]), [['seed', 'installed']]);
+  const builtin = await request('POST', '/api/lanes/remove', { name: 'seed', ifHash: seed.hash }, cookie);
+  assert.deepEqual([builtin.status, builtin.body.code, builtin.body.outcome], [403, 'lane-builtin-readonly', 'refused']);
+  assert.deepEqual((await lanes.list()).map(row => row.name), ['seed']);
+  assert.equal((await request('GET', `/api/lanes/copies/${copy.id}`, undefined, cookie)).status, 404);
   const clone = await lanes.openCopy({ kind: 'clone', name: 'demo-clone', source: 'seed' });
   assert.equal(clone.kind, 'clone');
   await lanes.writeCopy(clone.id, { path: 'do.md', content: 'clone do\n' });
   await lanes.saveCopy(clone.id);
-  assert.deepEqual(await lanes.publish('demo-clone'), { name: 'demo-clone', version: 1 });
-  for (const bad of [{ ...selection, workspace: root }, { ...selection, project: 'other' }, { ...selection, profile: 'other' }]) assert.equal((await request('GET', `/api/lanes?${new URLSearchParams(bad)}`, undefined, cookie)).status, 403);
-  assert.equal((await request('GET', '/api/lanes', undefined, cookie)).status, 400);
+  assert.deepEqual((await lanes.list()).map(row => row.name), ['demo-clone', 'seed']);
 });

@@ -220,7 +220,7 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   assert.equal(hub.seen.filter(r => r.uri.endsWith('/session-attach')).length, 3);
 
   // The page answers a run that waits without a question by its work item id.
-  const route = signedIn(executionPages(station.services, factory, () => false));
+  const route = signedIn(executionPages(station.services, { lanes: {} as never, custom: '' }));
   const page = async (id: string, reply: string) => {
     const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ id, reply }))]), { method: 'POST', url: '/api/inbox/ack',
       headers: { origin: 'https://host.test', 'content-type': 'application/json' } });

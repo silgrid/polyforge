@@ -34,10 +34,10 @@ export function ConfigProvider({ settings, children }: {
   return <ConfigSections.Provider value={value}>{children}</ConfigSections.Provider>;
 }
 
-/** 此主机's rarely changed host settings, folded; opened at capacity (a health fix) opens it. */
+/** 此主机's rarely changed host settings, folded unless `defaultOpen`; section 'advanced'. */
 export function HostAdvanced({ defaultOpen }: { defaultOpen?: boolean }) {
   const { host } = useContext(ConfigSections);
-  return host && <Advanced defaultOpen={defaultOpen} changed={hostAdvancedChanged(host.snapshot.value)}><HostEditor {...host} /></Advanced>;
+  return host && <Advanced id="advanced" defaultOpen={defaultOpen} changed={hostAdvancedChanged(host.snapshot.value)}><HostEditor {...host} /></Advanced>;
 }
 
 export function HubSection({ profile, writable }: { profile: string; writable: boolean }) {

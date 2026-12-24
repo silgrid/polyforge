@@ -6,8 +6,9 @@ import { changeGitIdentity, conditionText, readGitIdentity } from '@polyforge/ui
 import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from '@polyforge/ui/host/git-identity';
 import { GroupField, InlineAdd, InlineGroup } from '@polyforge/ui/kit/components';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { Button, Empty, HelpTip, Icon, PageBody, PageHead, PageNotices, ReadState, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+import { Button, Empty, HelpTip, Icon, ObjectPage, PageNotices, ReadState, SettingBlock, SettingRow, SettingsSection, TabPanel, usePageTab } from '@polyforge/ui/kit/components';
 import { SettingsGitHub } from '@polyforge/ui/host';
+import type { SettingsTarget } from '@polyforge/ui/settings';
 import './settings-git-identity.css';
 import { connectionLost } from '@polyforge/ui/kit/browser';
 import { useReadAgain } from '@polyforge/ui/kit/browser';
@@ -30,13 +31,14 @@ const who = (user: { name?: string; email?: string }) => user.email ? `${user.na
  * openSettings('github', { section }) opens at. The identity section stays with the desktop while its read and change
  * live in ui/settings (P28 moves that client into ui/host); until then the desktop assembles the page.
  */
-export function SettingsGitPage({ connected }: { connected: boolean }) {
-  return <PageBody>
-    <PageHead title="Git 与 GitHub" description="此主机上的工单和终端共用这些设置。" />
-    <GitIdentitySection connected={connected} />
-    <SettingsGitHub connected={connected} />
-  </PageBody>;
+export function SettingsGitPage({ connected, target }: { connected: boolean; target: SettingsTarget }) {
+  const [tab, setTab] = usePageTab('git', gitTabs, target);
+  return <ObjectPage title="Git 与 GitHub" description="此主机上的工单和终端共用这些设置。" tabs={gitTabs} tab={tab} onTab={setTab}>
+    <TabPanel id="identity"><GitIdentitySection connected={connected} /></TabPanel>
+    <TabPanel id="github"><SettingsGitHub connected={connected} /></TabPanel>
+  </ObjectPage>;
 }
+const gitTabs = [{ id: 'identity', label: '提交身份', sections: ['identity'] }, { id: 'github', label: 'GitHub', sections: ['account', 'gh'] }] as const;
 
 /**
  * 设置 › 主机 › Git 与 GitHub › 提交身份 (a section of its own on Git 与 GitHub, before the

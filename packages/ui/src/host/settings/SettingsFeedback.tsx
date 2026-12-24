@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 import { FeedbackContext } from '@polyforge/ui/kit/browser';
-import { Button, Empty, PageBody, PageHead, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
+import { Button, Empty, ObjectPage, SettingBlock, SettingsSection } from '@polyforge/ui/kit/components';
 import '../feedback/feedback.css';
 
 /**
@@ -15,15 +15,14 @@ const feedbackMyIssuesUrl = 'https://github.com/silgrid/polyforge/issues?q=is%3A
  */
 export function SettingsFeedback({ connected }: { connected: boolean }) {
   const feedback = useContext(FeedbackContext);
-  const head = <PageHead title="帮助与反馈" description="把遇到的问题或建议提交到 GitHub，发给 polyforge 维护者。" />;
-  if (!connected) return <PageBody>{head}<Empty>连接主机后可以反馈问题。</Empty></PageBody>;
-  return <PageBody>
-    {head}
+  const head = { title: '帮助与反馈', description: '把遇到的问题或建议提交到 GitHub，发给 polyforge 维护者。' };
+  if (!connected) return <ObjectPage {...head}><Empty>连接主机后可以反馈问题。</Empty></ObjectPage>;
+  return <ObjectPage {...head}>
     <SettingsSection title="反馈问题" help="提交前可逐项删掉不想附带的内容；内容会公开。">
       {feedback && <SettingBlock><Button kind="primary" size="small" onClick={() => feedback({})}>反馈问题</Button></SettingBlock>}
     </SettingsSection>
     <SettingsSection title="我的反馈">
       <SettingBlock><a className="feedback-entry" href={feedbackMyIssuesUrl} target="_blank" rel="noopener noreferrer">在 GitHub 查看我的 issue</a></SettingBlock>
     </SettingsSection>
-  </PageBody>;
+  </ObjectPage>;
 }

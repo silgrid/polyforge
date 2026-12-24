@@ -61,7 +61,7 @@ type Props = {
    */
   decide?: (item: WorkRow, workspace: string | undefined, onDecided: () => void, chat?: ReactNode) => ReactNode;
   /** The lanes offered by 建工单's 工作流 field, injected: this host's own list (availableLanes). */
-  lanes?: (workspace: string, project: string, signal: AbortSignal) => Promise<LaneEntry[]>;
+  lanes?: (signal: AbortSignal) => Promise<LaneEntry[]>;
   /** 建工单's project settings read for its default workflow, injected like lanes. */
   projectSettings?: (profile: string, project: string, signal: AbortSignal) => Promise<ProjectSettings>;
 };
@@ -312,11 +312,8 @@ function ItemDetail({ section, row, workspace, onList, onRead, onOpenRunning, ca
  * The design's 建工单: the Cell·项目 of the workspace, title and goal, both required. The title is pf's one-line --goal
  * and the goal text the ticket body (what to deliver and how to accept it). The 工作流 (the lane) defaults to the project's
  * default workflow; when its settings cannot be read or that workflow is unavailable on this host, nothing is
- * preselected, and the ticket stays a draft. The lanes offered
- * (GET /api/lanes), one list: the built-in ones (a development host's), the public workflows the chosen project
- * installed (the host pins the installed version when it files the work item; one whose author deleted it is not
- * offered), then the workspace's local lanes — only a host mapping this workspace runs those, which the field's hint
- * says. None at all points at 初始化车道.
+ * preselected, and the ticket stays a draft. The lanes offered are the host's one set (GET /api/lanes): the built-in
+ * ones, then its custom ones, which only this host runs, as the field's hint says. None at all points at the 工作流 page.
  * ×, Esc and 取消 close it at any time; a create under way goes on, and a toast says how it ended
  * (`closed` in onCreated; onUnknown when it may have made the work item).
  */
@@ -340,10 +337,10 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
   useEffect(() => {
     const controller = new AbortController();
     setLanes({});
-    readLanes?.(workspace, pair?.project ?? '', controller.signal).then(value => { if (!controller.signal.aborted) setLanes({ value }); },
+    readLanes?.(controller.signal).then(value => { if (!controller.signal.aborted) setLanes({ value }); },
       error => { if (!controller.signal.aborted) setLanes({ error: errorText(error) }); });
     return () => controller.abort();
-  }, [workspace, pairKey, lanesRead]);
+  }, [lanesRead]);
   const profile = pair?.profile;
   const project = pair?.project;
   const pairId = profile !== undefined && project !== undefined ? JSON.stringify([profile, project]) : '';
@@ -442,7 +439,7 @@ function CreateWorkItem({ workspace, pairs, initial, lanes: readLanes, projectSe
       无法读取项目设置，未预选默认工作流：{current.error}。仍可手动选择工作流，或先存为草稿。</p>}
     {pairId && readSettings && !current && <p className="desktop-field-hint" role="status">正在读取项目设置…</p>}
     {noLanes && <div className="work-create-no-lanes" role="note">
-      <p>这个项目还没有可用的工作流：在「工作流」页新建一条，或从内置安装入口重装一条。</p>
+      <p>还没有工作流：在「工作流」页新建一条。</p>
     </div>}
     {!lanes.value && !lanes.error && <p className="desktop-field-hint" role="status">正在读取工作流…</p>}
     {lanes.error && <ErrorDetail detail={lanes.error}>无法读取工作流，现在只能存为草稿。</ErrorDetail>}

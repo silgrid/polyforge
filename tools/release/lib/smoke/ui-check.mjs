@@ -182,13 +182,15 @@ try {
     await page.screenshot({ path: join(shots, 'jobs-unconfigured.png') });
     await jobs.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
     const settings = page.getByRole('dialog', { name: '设置', exact: true });
-    // The desktop menu's AIHub row (or its 连接 row with no AIHub) is the page shown (aria-current).
+    // The desktop menu's AIHub row (the group itself with no AIHub) is the page shown (aria-current).
     const menu = settings.getByRole('navigation', { name: '设置分类' });
     await menu.locator('[data-settings-page="cells"][aria-current="page"]').waitFor();
     // Settings → Harness: Pi installed on dev.22, its extensions not checked yet (no native Pi session ran), the npm
     // registry npmmirror (the page has one 刷新 and no 「检查安装状态」 at all; its first
     // tab, 安装与登录, shows first).
-    await menu.getByRole('group', { name: 'Harness', exact: true }).getByRole('button', { name: 'Pi', exact: true }).click();
+    const harness = menu.getByRole('group', { name: 'Harness', exact: true });
+    await harness.getByRole('button', { name: 'Harness', exact: true }).click();
+    await harness.getByRole('button', { name: 'Pi', exact: true }).click();
     const install = settings.getByRole('region', { name: '安装状态', exact: true });
     await install.getByRole('status').filter({ hasText: /^已安装 · 1\./ }).waitFor();
     await install.locator('.pf-settings-pi-extensions').filter({ hasText: '子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）' }).waitFor();

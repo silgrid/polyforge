@@ -23,7 +23,7 @@ async function open(t) {
   const guard = new Guard({ root, hub: 'default', bus: createBus(), slots: new Slots({ job: 1, task: 1, heavy: 1 }) });
   const claim = { project: 'scenario', lane, settings: {}, goal: 'original goal', content: '## Acceptance\n- original\n',
     repos: [{ name: 'project', target: 'main', source: pathToFileURL(repo).href }] };
-  const { lanes } = workflow({ workspace, factory: join(import.meta.dirname, '../../../workflows'), version: 1 });
+  const { lanes } = workflow({ factory: join(import.meta.dirname, '../../../workflows'), custom: join(workspace, 'custom-workflows') });
   const tools = runTools({ root, hub: 'default', guard, async claim() { return claim; }, snapshot: lanes.snapshot, async pin() {} });
   const run = await tools.call({ kind: 'butler' }, '/run/start', { wi });
   return { repo, env, root, workspace, wi, run, claim };
@@ -40,7 +40,7 @@ test('the isolated tool reads only frozen claim documents, not current ticket va
   let tool;
   butler({ registerTool(value) { tool = value; } });
   const read = async (...args) => (await tool.execute('request', { argv: ['read', wi, ...args] })).content[0].text;
-  const lane = join(workspace, '.polyforge/workflows', claim.lane, 'LANE.md');
+  const lane = join(workspace, 'custom-workflows', claim.lane, 'LANE.md');
   const frozen = readFileSync(lane, 'utf8');
   writeFileSync(lane, 'changed');
   claim.goal = claim.content = 'edited';

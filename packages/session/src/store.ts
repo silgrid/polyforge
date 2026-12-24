@@ -66,12 +66,10 @@ export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
     typeof key.wi === 'string' && workItemId.test(key.wi) &&
     (key.book === undefined || (typeof key.book === 'string' && handbookHash.test(key.book)));
 };
-/** A workflow session's binding as meta.json keeps it: exactly its workspace root and copy id. */
+/** A workflow session's binding as meta.json keeps it: exactly its copy id. */
 export const validWorkflowKey = (value: unknown): value is WorkflowSessionKey => {
   const key = record(value);
-  return key !== undefined && Object.keys(key).length === 2 && typeof key.workspace === 'string' &&
-    key.workspace.length > 0 && key.workspace.length <= 4096 && !key.workspace.includes('\0') && isAbsolute(key.workspace) &&
-    typeof key.id === 'string' && workflowIdPattern.test(key.id);
+  return key !== undefined && Object.keys(key).length === 1 && typeof key.id === 'string' && workflowIdPattern.test(key.id);
 };
 
 /** A point as a session keeps it: 全部放行 is no point. */

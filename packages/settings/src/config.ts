@@ -37,12 +37,10 @@ export type Config = {
   engineDown?: () => string | undefined;
   /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
   skill?: string;
-  /**
-   * The engine's --workflows-dir as launched (src.ts sets it): in a Bundle the factory lanes, whose `_butler` the
-   * butler's 恢复出厂 copies back over the host's installed one (butler.ts) and whose lanes the 工作流 page restores
-   * (workflows.ts).
-   */
+  /** The engine's --workflows-dir as launched (production.ts sets it): in a Bundle the built-in workflows and butler handbooks. */
   factoryWorkflows?: string;
+  /** The host's custom workflows, edit copies and changed handbooks, in the engine's data dir (production.ts sets it). */
+  customWorkflows?: string;
 };
 
 export function contains(root: string, path: string): boolean {

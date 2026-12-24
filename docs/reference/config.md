@@ -137,7 +137,8 @@ including its mappings, **not** the directory or its contents.
 Registration sets up the layout: workspace notes (`AGENTS.md`, else
 `CLAUDE.md`), `.repo/`, `capsules/`, `scratch/` and `www/`. Retry layout
 initialization from the workspace page if it fails after registration.
-A workspace's local lanes live in `.polyforge/workflows/<lane>/`.
+Workflow lanes are the host's, not a workspace's: see
+[the workflow contract](workflow-contract.md#user-lanes).
 
 ### Project binding
 
@@ -163,7 +164,9 @@ Settings › AIHub › 项目 (or `GET`/`PUT /api/projects/{hub}/{project}/setti
 on the station, forwarded to AIHub with `expected_rev`). The host reads them
 through the AIHub client and validates them with `parseProjectSettings`;
 an unreachable AIHub or invalid settings is `DAEMON-414`: the project claims
-no ticket until they read again, and the log names an invalid key.
+no ticket until they read again. The 运行态 panel keeps the project's tab and
+names the reason; Settings › AIHub › 项目 lists the unknown keys and removes them
+on request (the rest is written back unchanged).
 
 | Key | Meaning |
 | --- | --- |

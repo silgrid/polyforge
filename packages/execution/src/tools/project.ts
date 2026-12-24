@@ -110,7 +110,8 @@ export function projectTools(options: ToolOptions) {
     const reds = knownRedVerdict(items, branch, Date.now());
     return { ...batch, branch, new_red: latest?.new_red, reds, ok: batch.ok && reds.ok };
   }
-  async function wrap({ wi }: ToolInputs['/run/wrap']) {
+  /** Registers a ticket's close-out; `unwritten`: the summary when nobody wrote one, which only the owner's wrap may go without. */
+  async function register(wi: string, unwritten = '') {
     const run = options.guard.get(wi);
     if (running(options.guard, wi).length) throw new Error('Cannot wrap while a step or tool is running');
     const root = join(options.root, wi);
@@ -129,7 +130,7 @@ export function projectTools(options: ToolOptions) {
       return recorded;
     })();
     const wrapText = text(dir, 'wrap.md').trim();
-    const summary = (wrapText || (handed ? last!.body.trim() : '')).slice(0, 2048);
+    const summary = (wrapText || (handed ? last!.body.trim() : '')).slice(0, 2048) || unwritten;
     if (!summary || !options.attrs) throw new Error('Expected wrap summary and work item service');
     const report = JSON.parse(text(dir, 'wrap/wrap.json') || '{}');
     const patch: Record<string, unknown> = {};
@@ -192,5 +193,6 @@ export function projectTools(options: ToolOptions) {
     await options.attrs(wi, { ...patch, wrap_report: result });
     return result;
   }
-  return { '/run/landings': landings, '/run/known-red': knownRed, '/run/release-object': releaseObject, '/run/wrap': wrap };
+  return { register, paths: { '/run/landings': landings, '/run/known-red': knownRed, '/run/release-object': releaseObject,
+    '/run/wrap': ({ wi }: ToolInputs['/run/wrap']) => register(wi) } };
 }

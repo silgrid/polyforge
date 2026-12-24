@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { configFile } from '@polyforge/settings';
 import { registeredWorkspacePaths } from '@polyforge/workspace';
-import { createHarnesses } from '../src/harnesses.ts';
+import { createHarnesses, harnessPath, nodeRefusal } from '../src/harnesses.ts';
 import { createAntigravityAdapter } from '../src/harness/antigravity.ts';
 import { pathWithout } from '../../../test/ts/path.mts';
 
@@ -42,6 +42,19 @@ await symlink(process.execPath, join(ownerBin, 'node'));
 await writeFile(join(ownerBin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
 process.env.PATH = pathWithout('agy', `${ownerBin}:${process.env.PATH ?? ''}`);
 process.once('exit', () => rmSync(ownerBin, { recursive: true, force: true }));
+
+test('a harness child on a Mac searches Homebrew before the system directories, one on Linux does not', () => {
+  const system = '/usr/local/bin:/usr/bin:/bin';
+  assert.equal(harnessPath({ node: '/Users/me/.local/bin/node' }, 'darwin'), `/Users/me/.local/bin:/opt/homebrew/bin:${system}`);
+  assert.equal(harnessPath({}, 'darwin'), `/opt/homebrew/bin:${system}`);
+  assert.equal(harnessPath({ node: '/home/me/.local/bin/node' }, 'linux'), `/home/me/.local/bin:${system}`);
+  assert.equal(harnessPath({}, 'linux'), system);
+});
+
+test('a missing Node is refused with the place to link it', () => {
+  assert.equal(nodeRefusal('Pi', '>=22.19.0', {}),
+    'PATH 上没有 Node.js（node），Pi 要 Node.js >=22.19.0。请装好后把 node 放到 PATH 上，例如把 node 和 npm 链接到 ~/.local/bin。');
+});
 
 function restoreEnv(keys: string[]) {
   const original = new Map(keys.map(key => [key, process.env[key]]));

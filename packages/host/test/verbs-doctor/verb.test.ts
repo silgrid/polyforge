@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { healthChecks } from '@polyforge/contract';
 import { reloadCheck, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
-import { deadSocket, doctorJSON, fakeStation, find, initializeLanes, machine, readyQueueHub, runPf, settingsHub, statusDoc, Temps, writeLane } from './helpers.ts';
+import { deadSocket, doctorJSON, fakeStation, find, laneDirs, machine, readyQueueHub, runPf, settingsHub, statusDoc, Temps, writeLane } from './helpers.ts';
 
 const t = new Temps();
 const saved = { ...seams };
@@ -49,7 +49,6 @@ test('TestDoctorHealthyMachineAllPassExit0', T, async () => {
   const st = await live(['polyforge'], { workflowsDir: wf, stepPath: stepPathWithPf(),
     settings: { polyforge: { memory_policy: { record: ['r'] } } } });
   const m = machine(t, st.socket, ['polyforge'], 'default_models = ["pi:prov/model-a"]');
-  initializeLanes(m.ws.polyforge!, wf);
   writeFileSync(join(m.home, '.gitconfig'), '[user]\n\tname = Station\n\temail = station@example.com\n');
   const r = await doctorJSON(m.env);
   assert.deepEqual(r.doc.checks.map(c => c.name), healthChecks.doctor.map(c => c.name));
@@ -184,9 +183,8 @@ test('TestDoctorWorkspaceYamlReportsUnknownStepKeys', T, async () => {
   const wf = t.dir();
   writeLane(wf, 'autopilot', 'steps:\n  - { id: fix }\n');
   const settings: Record<string, Record<string, unknown>> = { polyforge: {} };
-  const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', workflows_dir: wf, jobs: [], queue: {} }), hub: settingsHub(settings, new Set(['polyforge'])) });
+  const st = await fakeStation(t, { status: () => JSON.stringify({ machine_id: 'm-y', ...laneDirs(wf), jobs: [], queue: {} }), hub: settingsHub(settings, new Set(['polyforge'])) });
   const m = machine(t, st.socket, ['polyforge']);
-  initializeLanes(m.ws.polyforge!, wf);
   const fix = { models: ['pi:b'] };
   const yamlRow = async () => find((await doctorJSON(m.env)).doc, 'workspace yaml');
 

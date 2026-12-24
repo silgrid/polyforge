@@ -126,7 +126,7 @@ test('file create and edit --bundle ask the host for nothing but its lanes: the 
   const draft = JSON.stringify({ id: 'wi_abc', slug: 'pf-42', project: 'polyforge', status: 'draft', bundle_name: 'develop', goal: 'g', updated_at: 't1' });
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
-    'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', workflows_dir: writeDevelopLane(sc.dir + '/lanes'), jobs: [], queue: {} }) },
+    'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', workflows_dir: writeDevelopLane(sc.dir + '/lanes'), custom_workflows_dir: sc.dir + '/custom-workflows', jobs: [], queue: {} }) },
     'POST /aihub/api/v1/work-items': { status: 200, body: draft },
     'PATCH /aihub/api/v1/work-items/pf-42': { status: 200, body: draft },
   });

@@ -7,6 +7,10 @@ import { lazyStyles } from '../scripts/vite-lazy-styles.mjs';
 import { createFixture } from './fixture.mjs';
 import { pwaManifest } from '../pwa-manifest.mjs';
 
+// Playwright starts this directly (`exec`): once it is gone, killed too and during the build too, the server goes with
+// it and frees its port.
+const runner = process.ppid;
+setInterval(() => { if (process.ppid !== runner) process.exit(); }, 2000).unref();
 const assets = resolve(process.env.CLIENT_FIXTURE_ASSETS ?? '.cache/browser-fixture');
 // One server per parallel slot (playwright.config.ts): slot 0's builds the renderer, the others start after it is up
 // (Playwright starts its web servers one after another) and serve the same files (CLIENT_FIXTURE_BUILD=0).

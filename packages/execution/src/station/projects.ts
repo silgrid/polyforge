@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
-import { candidatePicks, sameModel, type Catalog } from '@polyforge/contract';
+import { candidatePicks, sameModel, type Catalog, type SettingsProblems } from '@polyforge/contract';
 import { topics } from '@polyforge/events';
 import { AihubError } from '@polyforge/hub';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -21,8 +21,20 @@ import { ticketPreface } from '../addressbook.ts';
 // The owner the butler's session turns run as (the app's services keep their own).
 const owner = { kind: 'user' } as const;
 
+/** AIHub answered a project's settings and they do not parse. */
+export class InvalidSettings extends PfError {
+  readonly problems: SettingsProblems;
+  constructor(detail: string, { unknown, invalid }: SettingsProblems) {
+    super('DAEMON-414', detail);
+    this.problems = { unknown, ...(invalid !== undefined && { invalid }) };
+  }
+}
+
+/** A mapped project whose settings cannot be used now: none of its tickets starts. */
+export type UnreadProject = { pair: { profile: string; project: string; workspace: string }; reason: string; problems?: SettingsProblems };
+
 export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guard, tokens: TokenRegistry,
-  root: string, workflowFor: (project: string) => ReturnType<typeof workflow>, settings: (project: string) => Promise<Partial<ProjectSettings>>,
+  root: string, handbook: ReturnType<typeof workflow>['handbook'], settings: (project: string) => Promise<Partial<ProjectSettings>>,
   { starts, park }: { starts: TicketStarts; park: TicketButlerOptions['park'] }) {
   const { bus, sessions, log } = station;
   const { profile: hub, hub: client } = c;
@@ -30,6 +42,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   const rows = new Map<string, ReturnType<typeof createProgram>>();
   const tickets = new Map<string, Map<string, ReturnType<typeof createTicket>>>();
   const ticketOwners = new Map<string, string>();
+  const unread = new Map<string, UnreadProject>();
   let closed = false;
   // A session restart or project settings change doesn't lift a refusal on this hub connection.
   const denied = new Set<string>();
@@ -68,7 +81,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           await client.createWorkItemIdempotent({ project, goal, bundle_name: lane, status: 'ready', idempotency_key: idem }, 'butler');
         } }, onError });
     function onError(error: unknown) { log(`${hub}/${project}: ${errorText(error)}`); }
-    return { pair: { profile: hub, project, workspace: cwd }, source: workflowFor(project), driver, config,
+    return { pair: { profile: hub, project, workspace: cwd }, driver, config,
       autoStart: config.butler?.auto_run === true, key: driverKey(cwd, config),
       stop() { abort.abort(); driver.stop(); } };
   }
@@ -93,7 +106,6 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     let pendingHandover: string | undefined;
     let consumingHandover = false;
     let pendingRemoval = false, removed = false;
-    const source = workflowFor(project);
     const abort = new AbortController();
     function become(next: string, why?: string) {
       state = next;
@@ -152,7 +164,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     async function readBooks() {
       let unread = false;
       const [parts, projectText] = await Promise.all([
-        Promise.all(butlerHandbookPreface.map(part => source.handbook.read(part).catch(() => undefined))),
+        Promise.all(butlerHandbookPreface.map(part => handbook.read(part).catch(() => undefined))),
         station.handbook?.read(pair).catch(() => { unread = true; return undefined; }),
       ]);
       const handbooks = [...parts, projectText?.text].filter((text): text is string => typeof text === 'string' && text.length > 0).join('\n\n');
@@ -381,6 +393,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     ensureTicket(project, run.wi);
   }
   async function ensure(project: string, cwd: string, config: Partial<ProjectSettings>) {
+    unread.delete(project);
     const existing = rows.get(project);
     if (closed || existing?.pair.workspace === cwd) return;
     if (existing) {
@@ -394,7 +407,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   async function reconcile() {
     if (closed) return;
     const wanted = new Set(c.executionDisabled() ? [] : c.plan().projects());
-    for (const project of new Set([...wanted, ...rows.keys(), ...tickets.keys()])) {
+    for (const project of new Set([...wanted, ...rows.keys(), ...tickets.keys(), ...unread.keys()])) {
       if (closed) break;
       const cwd = wanted.has(project) ? c.plan().workspaceFor(project) : '';
       const enabled = cwd && !station.disabled(cwd);
@@ -407,6 +420,10 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       }
       if (closed) break;
       const old = rows.get(project);
+      if (failure?.code === 'DAEMON-414') {
+        unread.set(project, { pair: { profile: hub, project, workspace: cwd }, reason: failure.detail,
+          ...(failure instanceof InvalidSettings && { problems: failure.problems }) });
+      } else unread.delete(project);
       if (failure) {
         if (failure.code === 'DAEMON-414') {
           log(`${hub}/${project}: ${errorText(failure)}`);
@@ -433,12 +450,13 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
     rows.clear();
     tickets.clear();
     ticketOwners.clear();
+    unread.clear();
     await Promise.all(stopping);
   }
   async function checkStuck() {
     for (const row of [...tickets.values()].flatMap(map => [...map.values()])) await row.checkStuck();
   }
   const autoStart = () => [...rows.values()].some(row => row.autoStart);
-  return { rows, tickets, rowFor, reconcile, checkStuck, ensure, syncTicket,
+  return { rows, unread, tickets, rowFor, reconcile, checkStuck, ensure, syncTicket,
     ticketsOf: (project: string) => [...(tickets.get(project)?.values() ?? [])], stop, autoStart };
 }

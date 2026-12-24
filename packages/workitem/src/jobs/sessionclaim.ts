@@ -35,6 +35,8 @@ export interface SessionClaim {
   session_id: string;
   state: string;
   claimed_at: string;
+  /** the status the claim moved to ready: where the ticket goes back to when AIHub never took the claim */
+  was?: string;
 }
 
 export type SessionHub = Pick<
@@ -134,6 +136,11 @@ export class SessionClaims {
           matches = false;
         }
         if (!matches) {
+          const stuck = c.state === ClaimClaiming && c.was ? await this.#goBack(wi, c.was, 'the claim never reached AIHub') : undefined;
+          if (stuck !== undefined) {
+            this.#o.log(`daemon: session claim ${c.slug || wi}: moving ${c.slug || wi} back to ${c.was} failed, so it may still be ready: ${errorText(stuck)}`);
+            if (!refused(stuck)) return;
+          }
           this.#recs.delete(wi);
           await this.#save();
           this.#o.log(`daemon: session claim ${c.slug || wi}: AIHub no longer holds it for this host (ended, canceled or never made) — dropped`);
@@ -187,8 +194,6 @@ export class SessionClaims {
           this.#mark(held);
           return held;
         }
-        this.#recs.delete(id);
-        await this.#save();
       } else if (held !== undefined) {
         throw new PfError(ERROR_CODES.ErrDaemonConflict, `${held.slug || id} is already a session claim of this host (${held.state})`);
       }
@@ -203,9 +208,11 @@ export class SessionClaims {
           }
           await moveToReady(this.#o.hub, cur, approve, 'pf submit --session');
         }
+        // A repeated claim finds the ticket ready by the first one's move.
+        const was = waited ? cur.status : held?.was;
         const c: SessionClaim = {
           work_item_id: id, slug: cur.slug ?? '', project: cur.project ?? '', session_id: randomBytes(32).toString('hex'),
-          state: ClaimClaiming, claimed_at: stamp(this.#now()),
+          state: ClaimClaiming, claimed_at: stamp(this.#now()), ...(was && { was }),
         };
         this.#recs.set(id, c);
         await this.#save();
@@ -215,11 +222,14 @@ export class SessionClaims {
           if (refused(err)) {
             this.#recs.delete(id);
             await this.#save();
-            throw waited ? await this.#putBack(cur, asPfError(err)!) : err;
+            const stuck = was ? await this.#goBack(id, was, 'the claim was refused') : undefined;
+            if (stuck === undefined) throw err;
+            const { code, detail, extra } = asPfError(err)!;
+            throw new PfError(code, `${detail} — and moving ${c.slug || id} back to ${was} failed, so it may still be ready: ${errorText(stuck)}`, extra);
           }
           throw new PfError(
             ERROR_CODES.ErrDaemonHubUnavailable,
-            `${c.slug || id}: the claim's answer was lost (${errorText(err)}); this host checks it at AIHub at its next start, or run the same pf submit --session again`,
+            `${c.slug || id}: the claim's answer was lost (${errorText(err)}); this host checks it at AIHub by itself and moves the ticket back if the claim was never made, or run the same pf submit --session again`,
           );
         }
         crashAt('session.claimed');
@@ -233,16 +243,15 @@ export class SessionClaims {
     });
   }
 
-  /** After a refused claim: the ticket goes from ready back to where it was, unless something moved it meanwhile. Answers the refusal to throw. */
-  async #putBack(was: api.WorkItem, refusal: PfError): Promise<PfError> {
+  /** The ticket goes from ready back to where it was, unless something moved it meanwhile. Answers why it did not. */
+  async #goBack(id: string, to: string, why: string): Promise<unknown> {
     try {
-      await this.#o.hub.transitionWorkItem(was.id, { from: wistatus.StatusReady, to: was.status, note: 'pf submit --session: the claim was refused' });
-      return refusal;
+      await this.#o.hub.transitionWorkItem(id, { from: wistatus.StatusReady, to, note: `pf submit --session: ${why}` });
     } catch (err) {
       const ae = asPfError(err);
-      if (ae !== null && errorReason(ae) === 'STATUS_CHANGED') return refusal;
-      return new PfError(refusal.code, `${refusal.detail} — and moving ${was.slug || was.id} back to ${was.status} failed, so it may still be ready: ${errorText(err)}`, refusal.extra);
+      if (ae === null || errorReason(ae) !== 'STATUS_CHANGED') return err;
     }
+    return undefined;
   }
 
   #need(wi: string): SessionClaim {

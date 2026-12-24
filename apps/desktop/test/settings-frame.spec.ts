@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { fontSize, fontWeight, screens } from './screens.ts';
-import { expectSettingsPage, goToSettings, settingsDialog as settings, settingsLists, settingsNav as nav } from './settings-nav.ts';
+import { expectSettingsPage, goToSettings, settingsDialog as settings, settingsLists, settingsNav as nav, settingsPage } from './settings-nav.ts';
 
 // 设置's frame (dev.30 SETFRAME; dev.31 SETLAYOUT: dev.29's layout again): the first column's rows and 界面's and 主机's
 // lists, a page column of at least 600px at a 1280px window, no footer and no 「完成」 (× and Esc close), the page shown
@@ -33,23 +33,19 @@ const pageWidth = (page: Page) => settings(page).locator('.pf-settings-page:not(
 
 test.use({ viewport: { width: 1280, height: 980 }, deviceScaleFactor: screen.deviceScaleFactor });
 
-test('the first column lists its rows; 界面 and 主机 list their pages beside the page, which keeps at least 560px', async ({ page }) => {
+test('every page is reached from the menu and keeps at least 560px', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page);
   await open(page);
-  // The desktop's two-column menu: titled groups of rows from the navigation and the data.
-  await expect(nav(page).locator('.pf-settings-nav-title')).toHaveText(['界面', '主机', 'Harness', 'AIHub', '工作空间', '其他']);
-  await expect(nav(page).getByRole('group', { name: '界面', exact: true }).getByRole('button')).toHaveText(['外观', '使用偏好', '终端']);
   await expectSettingsPage(page, '外观');
   await expect(settings(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
-  // Every page of 界面 and 主机, then the pages standing alone.
-  const pages = [...settingsLists['界面'], ...settingsLists['主机'], 'Harness', '工作空间', '帮助与反馈'];
-  for (const name of pages) {
+  // Each page's title is its object's name: the host's, the first Harness's, the first workspace's.
+  const titles: Record<string, RegExp> = { 此主机: /已连接$/, Harness: /^Pi/, 工作空间: /^work$/ };
+  for (const name of [...settingsLists['界面'], ...settingsLists['主机'], 'Harness', '工作空间', '帮助与反馈']) {
     await go(page, name);
     await expectSettingsPage(page, name);
-    await expect(settings(page).getByRole('heading', { name: name === '此主机' ? /^此主机/ : name, exact: name !== '此主机', level: 2 }).first())
-      .toBeVisible();
+    await expect(settingsPage(page).getByRole('heading', { level: 2 })).toHaveText(titles[name] ?? name);
   }
   expect(await pageWidth(page)).toBeGreaterThanOrEqual(560);
 });
@@ -92,9 +88,8 @@ test('card rows: a section\'s title above its card; the label and its 「?」 on
   await go(page, '使用偏好');
   const sectionTitle = settings(page).getByRole('heading', { name: '侧栏', exact: true, level: 3 });
   await expect(sectionTitle).toBeVisible();
-  // The page says where it writes, once beside its title; the section does not repeat it (UI-COPY A22).
-  await expect(sectionTitle.locator('xpath=..')).not.toContainText('此主机');
-  await expect(settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-page-scope')).toHaveText('此主机');
+  // The title line is the title alone.
+  await expect(settingsPage(page).locator('.pf-settings-page-head')).toHaveText('使用偏好');
   const row = settings(page).locator('.pf-set-row', { hasText: '显示已过滤的会话' });
   const label = row.locator('.pf-set-row-label');
   const tip = row.getByRole('button', { name: '说明：仍列出被隐藏规则命中的会话。', exact: true });

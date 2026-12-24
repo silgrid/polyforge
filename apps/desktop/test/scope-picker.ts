@@ -42,3 +42,14 @@ export async function scopeChoices(root: Root, label = '项目') {
 export async function expectScopeWorkspace(root: Root, name: string, label = '项目') {
   await expect(scopeButton(root, label)).toHaveAttribute('title', new RegExp(`^${escape(name)} · `));
 }
+
+/** No dropdown shows an arrow (owner 2026-12-24): neither the platform's on a select nor one drawn on a button. */
+export async function expectNoArrows(page: Page) {
+  const found = await page.locator('select:visible, .list-filter-select:visible').evaluateAll(items => items.map(item => {
+    const style = getComputedStyle(item);
+    return { name: item.getAttribute('aria-label') ?? item.textContent, appearance: style.appearance, image: style.backgroundImage,
+      icons: item.querySelectorAll('svg').length };
+  }));
+  expect(found.length, 'dropdowns on the page').toBeGreaterThan(0);
+  expect(found.filter(item => item.appearance !== 'none' || item.image !== 'none' || item.icons)).toEqual([]);
+}

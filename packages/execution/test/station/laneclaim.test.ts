@@ -1,13 +1,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import { mkdtemp, readFile, rm, writeFile, mkdir } from 'node:fs/promises';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type LaneHeader, type LanePin } from '@polyforge/contract';
 import { type api, hasAnalysis, hasAcceptance } from '@polyforge/contract/host';
 import { laneClaims, type LaneClaimOptions } from '../../src/index.ts';
 import { freezeSettings } from '@polyforge/workspace';
+import { formatLane, workflow } from '@polyforge/workflow';
 
 const pin: LanePin = { name: 'demo', source: 'workspace', version: 0, hash: 'sha256:' + 'c'.repeat(64) };
 const header: LaneHeader = { lane: 'demo', format: 1, summary: 'test', steps: [{ id: 'sync', run: 'tool:sync' }] };
@@ -15,9 +17,7 @@ const content = '## Acceptance\n- a criterion\n## Analysis\nready';
 const item = { id: 'wi_a', project: 'alpha', bundle_name: 'demo', status: 'ready', content, seq: 3 } as api.WorkItem;
 const options = (root: string, hub: LaneClaimOptions['hub']): LaneClaimOptions => ({
   root, hub, machineID: 'here', settings: () => ({ models: ['pi:primary'] }),
-  lanes: () => ({
-    read: async () => ({ header, pin }), snapshot: async () => ({ header, pin }), frozen: async () => ({ header, pin }),
-  }),
+  lanes: { read: async () => ({ header, pin }), snapshot: async () => ({ header, pin }), frozen: async () => ({ header, pin }) },
   contentFactsOf: text => ({ acceptance: hasAcceptance(text), analysis: hasAnalysis(text) }),
 });
 
@@ -30,7 +30,7 @@ test('only an absent lane refuses submit and claim as missing, without taking th
     async sessionClaim() { assert.fail('unavailable lane reached claim'); },
   });
   const dir = join(root, 'demo');
-  const lanes = opts.lanes(item.project);
+  const lanes: LaneClaimOptions['lanes'] = { ...opts.lanes, frozen: async () => { throw new Error('nothing frozen here'); } };
   lanes.read = async (name, bound) => {
     assert.equal(name, 'demo');
     if (bound) throw new Error('lane_pin hash mismatch');
@@ -38,7 +38,7 @@ test('only an absent lane refuses submit and claim as missing, without taking th
     await readFile(join(dir, 'brief.md'));
     return { header, pin };
   };
-  const claims = laneClaims({ ...opts, lanes: () => lanes });
+  const claims = laneClaims({ ...opts, lanes });
   const missing = { code: 'DAEMON-414', message: /WFC-123 the work item's lane demo is not in this daemon's lane set.*nothing is claimed/ };
   await assert.rejects(claims.submit(item.id), missing);
   await assert.rejects(claims.claim(item.id), missing);
@@ -127,10 +127,61 @@ test('real acceptance and analysis are required before a claim unless the header
     await assert.rejects(claims.claim(item.id), error);
     assert.equal(claims.sessionID(item.id), undefined);
   }
-  const lanes = opts.lanes(item.project);
-  const automatic = laneClaims({ ...opts, lanes: () => ({ ...lanes, read: async () => ({ header: { ...header, acceptance: 'none' }, pin }) }) });
+  const automatic = laneClaims({ ...opts, lanes: { ...opts.lanes, read: async () => ({ header: { ...header, acceptance: 'none' }, pin }) } });
   text = '';
   assert.equal((await automatic.submit(item.id)).id, item.id);
+});
+
+async function realLane(root: string) {
+  const roots = { factory: join(root, 'factory'), custom: join(root, 'custom-workflows') };
+  await mkdir(join(roots.factory, 'demo'), { recursive: true });
+  await writeFile(join(roots.factory, 'demo/LANE.md'), formatLane({ ...header, steps: [{ id: 'work', run: 'session', brief: 'work.md' }] }, 'body'));
+  await writeFile(join(roots.factory, 'demo/work.md'), 'first');
+  return roots;
+}
+
+test('a claim killed while freezing its lane leaves the ticket ready and without a pin; the next claim freezes it whole', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'freeze-kill-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const roots = await realLane(root), capsules = join(root, 'capsules');
+  // Only the claim request moves a ticket out of ready and pins it: the killed process must not have sent it.
+  const code = `import { laneClaims } from '@polyforge/execution'; import { workflow } from '@polyforge/workflow';
+    const { roots, root, item } = JSON.parse(process.argv[1]);
+    await laneClaims({ root, machineID: 'here', settings: () => ({}), contentFactsOf: () => ({ acceptance: true, analysis: true }), lanes: workflow(roots).lanes,
+      hub: { getWorkItem: async () => item, sessionClaim: async () => { process.stdout.write('claimed'); throw new Error('unexpected'); } } }).claim(item.id);`;
+  const killed = spawnSync(process.execPath, ['--conditions=source', '--input-type=module', '-e', code, JSON.stringify({ roots, root: capsules, item })],
+    { cwd: join(import.meta.dirname, '../..'), encoding: 'utf8', env: { ...process.env, PF_CRASH_AT: 'lane.briefs-published' } });
+  assert.deepEqual([killed.signal, killed.stdout], ['SIGKILL', ''], killed.stderr);
+  const lane = join(capsules, item.id, 'lane');
+  assert.deepEqual([existsSync(join(lane, 'work.md')), existsSync(join(lane, 'LANE.md'))], [true, false]);
+  const { lanes } = workflow(roots);
+  const claims = laneClaims({ ...options(capsules, {
+    async getWorkItem() { return item; }, async getWorkItemRaw() { return null; },
+    async sessionClaim(req) { return { claim: { repos: [] } as unknown as api.SessionClaim, work_item: { ...item, lane_pin: req.lane_pin } }; },
+  }), lanes });
+  assert.deepEqual([claims.pending(), claims.sessionID(item.id)], [[], undefined]);
+  const claim = await claims.claim(item.id);
+  assert.equal((await lanes.frozen(lane, claim.pin)).pin.hash, (await lanes.read('demo')).hash);
+});
+
+test('a returned ticket is claimed again on the lane frozen in its own directory, without the package or the content library', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'frozen-again-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const roots = await realLane(root), capsules = join(root, 'capsules'), lane = join(capsules, item.id, 'lane');
+  const { lanes } = workflow(roots);
+  const { pin: old } = await lanes.snapshot('demo', lane);
+  // As a ticket claimed before the content library kept every claim: its own directory is the only copy.
+  await rm(roots.custom, { recursive: true });
+  await writeFile(join(roots.factory, 'demo/work.md'), 'second');
+  const claims = laneClaims({ ...options(capsules, {
+    async getWorkItem() { return { ...item, lane_pin: old as api.LanePin }; }, async getWorkItemRaw() { return null; },
+    async sessionClaim() { return { claim: { repos: [] } as unknown as api.SessionClaim, work_item: { ...item, lane_pin: old as api.LanePin } }; },
+  }), lanes });
+  assert.deepEqual((await claims.claim(item.id)).pin, old);
+  assert.equal(await readFile(join(lane, 'work.md'), 'utf8'), 'first');
+  claims.forget(item.id);
+  await writeFile(join(lane, 'work.md'), 'damaged');
+  await assert.rejects(claims.claim(item.id), { code: 'DAEMON-414', message: /cannot be restored on this host.*nothing is claimed/ });
 });
 
 test('adoption stages the pinned handoff and both carriers only for a new matching ticket', async t => {

@@ -18,7 +18,6 @@
 
 /* 设置 › 主机 › 此主机, also showing a saved host the host menu's 管理… opened: the sections are the shared ones (settings/ui.tsx); here only what is
    the host pages' own — a host's back button (返回此主机), the version rows. */
-.pf-settings-host-back { margin: -4px 0 6px -6px; }
 
 /* The SSH login: the bordered sections, the login row, the key box, the host key card, the run's phases and
    log. Neutral tokens only, so light and dark follow. */

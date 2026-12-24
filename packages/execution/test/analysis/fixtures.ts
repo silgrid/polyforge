@@ -5,7 +5,7 @@
 // and the guard exactly as the socket face hands them over.
 
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
-import { readdirSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
@@ -711,7 +711,7 @@ export class World {
         if (project !== 'proj') throw new Error(`no [workspace] maps project ${project}`);
         return self.ws;
       },
-      laneOf: (project, bundle) => laneOf(self.wf, project === 'proj' ? self.ws : '', bundle),
+      laneOf: (_project, bundle) => laneOf(self.wf, bundle),
       log: (line) => self.logs.push(line),
     });
     const hooks = this.face.taskHooks();
@@ -801,18 +801,9 @@ export class World {
   }
 }
 
-function lanesOf(wf: string, ws: string) {
-  const lanes = new Map<string, Lane>();
-  for (const root of [wf, join(ws,'.polyforge','workflows')]) {
-    for (const name of existsSync(root) ? readdirSync(root) : []) {
-      const file = join(root, name, 'LANE.md');
-      if (existsSync(file)) lanes.set(name, parseHeader(readFileSync(file, 'utf8'), name));
-    }
-  }
-  return [...lanes.values()];
-}
-export function laneOf(wf: string, ws: string, bundle: string) {
-  return lanesOf(wf, ws).find(l => l.lane === bundle) ?? null;
+export function laneOf(wf: string, bundle: string): Lane | null {
+  const file = join(wf, bundle, 'LANE.md');
+  return existsSync(file) ? parseHeader(readFileSync(file, 'utf8'), bundle) : null;
 }
 
 /** Polls cond until it holds (bounded, Go waitFor/w72WaitFor). */

@@ -33,8 +33,7 @@ const saved = async (page: Page) => (await (await page.request.get('/api/client-
 
 /** The shown page's sections, card rows aligned at one right edge, its help behind 「?」, and no banned word. */
 async function expectTidy(page: Page, sections: readonly (readonly [string, string])[]) {
-  // The page says where it writes once, beside its title; a section only where it writes elsewhere (UI-COPY A22).
-  await expect(shown(page).locator('.pf-settings-page-scope')).toHaveText('此主机');
+  // A section says where it writes only where that is not the host.
   await expect(shown(page).locator('.pf-set-group-title')).toHaveText(sections.map(([title]) => title));
   for (const [title, scope] of sections) {
     const tag = section(page, title).locator('.pf-settings-scope-tag');
@@ -191,7 +190,7 @@ test('at 390 wide every page fits and its switches and onboarding help do not ov
   await page.setViewportSize({ width: 390, height: 844 });
   for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'Git 与 GitHub', '对外访问', '帮助与反馈']) {
     await go(page, name);
-    await expect(shown(page).locator('.pf-settings-page-head h2')).toContainText(name);
+    await expect(shown(page).locator('.pf-settings-page-head h2')).toContainText(name === '此主机' ? '已连接' : name);
     const fit = await page.evaluate(() => {
       const dialog = document.querySelector('dialog.pf-settings')!;
       const content = dialog.querySelector('.pf-settings-content')!;

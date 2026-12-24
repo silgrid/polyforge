@@ -1,5 +1,5 @@
 // carries: packages/workflow/src/*, docs/reference/workflow-contract.md
-// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/pf465_installed_lanes_test.go
+// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/lane_run_test.go
 package test
 
 import (
@@ -68,7 +68,7 @@ func TestUserLaneFromTheReferenceRunsToTheEnd(t *testing.T) {
 	lane, files := referenceUserLane(t)
 	inst, _ := newV1InstallTaskRepo(t)
 	d := newSessionDaemon(t, inst)
-	laneDir := filepath.Join(d.workspace, ".polyforge", "workflows", lane)
+	laneDir := filepath.Join(customWorkflows(d), lane)
 	for rel, body := range files {
 		p := filepath.Join(laneDir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

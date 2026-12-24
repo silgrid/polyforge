@@ -2,6 +2,7 @@ import { socket } from '@polyforge/contract';
 import { bindSocket, answerError, answerJSON, ERROR_CODES, cli, marshal, type Route, type RouteHandler } from '@polyforge/contract/host';
 import { version, contractRange } from '@polyforge/host';
 import { durationText } from '@polyforge/kernel';
+import { customWorkflowsDir } from '@polyforge/workflow';
 import { faceStatus, reloadStatusSnapshot, type HubRegistry, type HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from './host.ts';
 import type { Connection } from '@polyforge/execution';
@@ -37,6 +38,7 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
     auto: connection.projects.autoStart(),
     workspaces: c.plan().workspaces(),
     workflows_dir: c.cfg.workflowsDir,
+    custom_workflows_dir: customWorkflowsDir(c.cfg.hostDataDir),
     shutting_down: c.runCtl.signal.aborted,
     env_warnings: c.cfg.envWarnings,
     env_names: Object.keys(c.host.env).sort(),

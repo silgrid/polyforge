@@ -16,9 +16,9 @@ import { GroupField, GroupSelect, InlineField, InlineGroup, InlineSecret, Inline
 import { SETTINGS_TERMS } from '../../kit/settings/terms.ts';
 import type { SettingsCatalogModel, SettingsModel } from '../../kit/model-label.ts';
 import type { SettingsHarnessChange, SettingsHarnessDefaults, SettingsModelConnection,
-  SettingsModelMetadata, SettingsViewProps } from '../../kit/settings/types.ts';
-import { Button, Empty, Icon, PageHead, PageTabs, StatusBadge, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
-import { HelpTip, PageBody, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
+  SettingsModelMetadata, SettingsTarget, SettingsViewProps } from '../../kit/settings/types.ts';
+import { Button, Empty, Icon, ObjectPage, StatusBadge, TabPanel, useDetailLevel, usePageTab, useSettingsAction } from '../../kit/settings/ui.tsx';
+import { HelpTip, ScrollList, SettingBlock, SettingRow, SettingsSection } from '@polyforge/ui/kit/components';
 import type { PageTab } from '../../kit/settings/ui.tsx';
 import { invalidateSessionOptions } from '../../kit/useSessionOptions.ts';
 import { usePhone } from '../../kit/mobile-shell.ts';
@@ -32,8 +32,7 @@ const piEffortOrder = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'
 const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '支持' }, { value: 'false', label: '不支持' }];
 
 /*
- * 设置 › Harness: Pi and Claude Code listed on the left, the one picked on the right ,
- * its sections in four tabs on a desktop (安装与登录 · 模型 · 默认值; · 子代理),
+ * 设置 › Harness: one Harness's page, its sections in tabs on a desktop (harnessTabs),
  * each a Section of ui.tsx that openSettings('models', { harness, section }) can open at (its tab shows): 'install'
  * 安装状态, 'auth' 授权状态（登录）, 'models' 模型列表管理, 'defaults' 默认值, 'subagents' 子代理 and 'types' 可用类型
  * (SettingsSubagents.tsx, read while its tab shows; on a phone while a Harness shows). One 「刷新」 at the page's
@@ -214,24 +213,22 @@ const harnessTabs = [
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
-export function SettingsModels({ props, active, harness: initial, section, claudePanel, agyPanel, onOpenDefaultChain }: {
+export function SettingsModels({ props, active, harness: initial, place, claudePanel, agyPanel, onOpenDefaultChain }: {
   props: SettingsViewProps; active: boolean;
   claudePanel: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
   agyPanel?: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
   /** The Harness it opens on (openSettings' `harness`). */
   harness?: Harness;
-  /** The section it opens on (openSettings' `section`): a desktop shows the tab holding it. */
-  section?: string;
+  /** The place it opens at (openSettings' `section`): a desktop shows the tab holding it. */
+  place?: SettingsTarget;
   /** Opens the host default chain on 主机 › 此主机. */
   onOpenDefaultChain?: () => void;
 }) {
   const [harness, setHarness] = useState<Harness>(initial ?? 'pi');
   const subagents = harnessFacts[harness].features.subagents;
-  const tabs = subagents ? harnessTabs : harnessTabs.filter(row => row.id !== 'subagents');
-  const [tab, setTab] = usePageTab<HarnessTab>(tabs, section);
+  const tabs = harnessTabs.map(row => ({ ...row, hidden: row.id === 'subagents' && !subagents }));
+  const [tab, setTab] = usePageTab<HarnessTab>('harness', tabs, place);
   const phone = usePhone();
-  // A tab's sections show while it is picked; a phone shows them all.
-  const shows = (id: HarnessTab) => phone || tab === id;
   // The saved connection whose 「选择模型」 picker is open.
   const [picking, setPicking] = useState<string>();
   const [testing, setTesting] = useState<string>();
@@ -244,7 +241,6 @@ export function SettingsModels({ props, active, harness: initial, section, claud
   useEffect(() => {
     if (initial === undefined || initial === harness) return;
     setHarness(initial);
-    if (!harnessFacts[initial].features.subagents && tab === 'subagents') setTab('setup');
     setPicking(undefined);
     test.clearError();
   }, [initial]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -253,7 +249,7 @@ export function SettingsModels({ props, active, harness: initial, section, claud
   const label = harnessLabel(harness);
   // On a phone, Pi and Claude Code are a list; one shows a level deeper under its name (ui.tsx useDetailLevel).
   const level = useDetailLevel(label);
-  const { state } = installationState(setup, harness);
+  const { state, updating } = installationState(setup, harness);
   const claudeReady = installationState(setup, 'claude').state === 'ready';
   const agyReady = installationState(setup, 'antigravity').state === 'ready';
   // The installs are read again on entering this page, and whenever the window gets the focus back (say after installing
@@ -289,7 +285,6 @@ export function SettingsModels({ props, active, harness: initial, section, claud
   function selectHarness(next: Harness) {
     if (next === harness) return;
     setHarness(next);
-    if (!harnessFacts[next].features.subagents && tab === 'subagents') setTab('setup');
     setPicking(undefined);
     test.clearError();
   }
@@ -337,31 +332,25 @@ export function SettingsModels({ props, active, harness: initial, section, claud
   const editConnection = saved(onEditConnection);
   const removeConnection = saved(onRemoveConnection);
   const setProviderKey = saved(onSetProviderKey);
-  return <div ref={page}><PageBody>
-    {!level.detail && <PageHead title="Harness"
-      actions={<><HelpTip>改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。</HelpTip>
+  const version = setup?.rows?.find(row => row.id === harness)?.version;
+  const badge = updating ? '更新中…' : state === 'ready' ? version : state && installationLabels[state];
+  return <div ref={page}><ObjectPage title={!phone ? label : level.detail ? undefined : 'Harness'} badge={!phone && badge ? { label: badge } : undefined}
+      tabs={tabs} tab={tab} onTab={setTab} actions={<><HelpTip>改的是 Pi / Claude Code / Antigravity 自己的配置，直接使用它们时也生效。</HelpTip>
         {onRefreshSettings && <Button icon={<Icon name="refresh" />} disabled={disabled || refreshing}
-          aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>}</>} />}
+          aria-busy={refreshing || undefined} onClick={refreshAll}>刷新</Button>}</>}>
     {!level.detail && props.issues?.skill && <p className="pf-settings-muted" role="note">{props.issues.skill}</p>}
-    {/* Pi and Claude Code listed on the left, the one picked on the right. */}
-    <div className={phone ? 'pf-settings-split pf-settings-harness-split' : 'pf-settings-harness-detail-only'}>
+    <div className={phone ? 'pf-settings-split pf-settings-harness-split' : undefined}>
     {phone && <nav className="pf-settings-harness-list" aria-label="Harness 列表" hidden={level.detail}>
       {harnesses.map(id => {
         const { state: status, updating } = installationState(setup, id);
         const name = harnessLabel(id);
-        // A phone's list says every install, 已安装 too; a desktop's list only what is not ready.
         const note = updating ? '更新中…' : status && (level.list || status !== 'ready') ? installationLabels[status] : undefined;
-        // A desktop's rows: a tile, the name with its note under it; a phone's a card row, the note at its right.
-        return <button key={id} type="button" className={phone ? undefined : 'pf-settings-list-row'} aria-label={name} aria-controls={detailId}
-          aria-pressed={harness === id} onClick={() => { selectHarness(id); level.open(); }}>
-          {phone ? <>{name}{note && <small>{note}</small>}</> : <>
-            <span className="pf-settings-tile" data-tone="neutral"><Icon name={id === 'pi' ? 'terminal' : 'spark'} /></span>
-            <span className="pf-settings-grow">{name}{note && <small>{note}</small>}</span></>}</button>;
+        return <button key={id} type="button" aria-label={name} aria-controls={detailId} aria-pressed={harness === id}
+          onClick={() => { selectHarness(id); level.open(); }}>{name}{note && <small>{note}</small>}</button>;
       })}
     </nav>}
     <div id={detailId} role="region" className="pf-settings-harness-detail" aria-label="Harness 详情" data-harness={harness} hidden={level.list}>
-      {!phone && <PageTabs label={`${label} 设置`} tabs={tabs} value={tab} onChange={setTab} />}
-      <div role="tabpanel" hidden={!shows('setup')}>
+      <TabPanel id="setup">
       <SettingsSection id="install" title="安装状态">
         <SettingBlock>
           <HarnessInstallation harness={harness} setup={setup} connected={Boolean(workstation?.connected)}
@@ -385,8 +374,8 @@ export function SettingsModels({ props, active, harness: initial, section, claud
           {!anti && !hasGateway && <SettingBlock><AddConnection key={harness} harness={harness} disabled={disabled} onAdd={addConnection} onProbe={onProbeModels} /></SettingBlock>}
         </>}
       </SettingsSection>
-      </div>
-      <div role="tabpanel" hidden={!shows('models')}>
+      </TabPanel>
+      <TabPanel id="models">
       <SettingsSection id="models" title="模型列表管理">
         {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : '安装后可管理模型'}</Empty></SettingBlock> : <>
           {(catalog || configuredGroups.length > 0) && <SettingBlock>
@@ -438,8 +427,8 @@ export function SettingsModels({ props, active, harness: initial, section, claud
           </details></SettingBlock>}
         </>}
       </SettingsSection>
-      </div>
-      <div role="tabpanel" hidden={!shows('defaults')}>
+      </TabPanel>
+      <TabPanel id="defaults">
       <SettingsSection id="defaults" title="默认值" className="pf-settings-harness-defaults">
         {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : '安装后可设置新会话默认值'}</Empty></SettingBlock> : <>
           {sessionDefaultsRead?.loading && <SettingBlock><p className="pf-settings-muted" role="status">正在读取会话默认值…</p></SettingBlock>}
@@ -455,20 +444,20 @@ export function SettingsModels({ props, active, harness: initial, section, claud
             !sessionDefaultsRead?.loading && <SettingBlock><Empty>默认值未加载</Empty></SettingBlock>}
         </>}
       </SettingsSection>
-      </div>
-      {subagents && <div role="tabpanel" hidden={!shows('subagents')}>
+      </TabPanel>
+      {subagents && <TabPanel id="subagents">
         <HarnessSubagents props={props} harness={harness} active={active && (phone ? !level.list : tab === 'subagents')}
           onOpenDefaultChain={onOpenDefaultChain} />
-      </div>}
-      <div role="tabpanel" hidden={!shows('env')}>
+      </TabPanel>}
+      <TabPanel id="env">
         <HarnessEnv harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'env')} />
-      </div>
-      <div role="tabpanel" hidden={!shows('instructions')}>
+      </TabPanel>
+      <TabPanel id="instructions">
         <HarnessInstructions harness={harness} disabled={disabled} active={active && (phone ? !level.list : tab === 'instructions')} />
-      </div>
+      </TabPanel>
     </div>
     </div>
-  </PageBody></div>;
+  </ObjectPage></div>;
 }
 
 const extensionStates = { enabled: '已启用', pending: '尚未检测（第一个 Pi 会话启动时检测）' };
