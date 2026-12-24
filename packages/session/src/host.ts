@@ -766,7 +766,7 @@ export class SessionHost {
     try {
       const runtime = slot.runtime ?? await (slot.starting ?? this.start(slot, stateDir));
       const ahead = preface && await preface();
-      if (this.slot !== slot || this.turn !== turn) return;
+      if (this.slot !== slot || this.turn !== turn) throw failure(409, 'Session is not running.', { accepted: false, reason: 'not-running' });
       if (ahead) {
         text = `${ahead}\n\n${text}`;
         if (this.sends[0]) this.sends[0].text = text;

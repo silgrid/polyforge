@@ -898,7 +898,7 @@ test('a failed reclaim keeps no ticket butler and a discarded ticket reopens wit
 });
 
 test('a handbook change keeps the session, runs no model turn at attach, and sends the new handbook once with the next input', async t => {
-  const { row, station, prompts, root, client } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { row, station, prompts, root, client } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const book = () => station.sessions.store.sessions.get(id)?.butler?.book;
@@ -960,7 +960,7 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
 });
 
 test('a new ticket butler that could not read the project handbook gets it with a later input, named as the one that counts', async t => {
-  const { row, station, prompts, client } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { row, station, prompts, client } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const read = t.mock.method(client as unknown as { searchMemories(): Promise<Buffer> }, 'searchMemories', async () => { throw new Error('AIHub timeout'); });
@@ -977,11 +977,13 @@ test('a new ticket butler that could not read the project handbook gets it with 
 
 test('a failed write keeps the handbook change announced for the next input', async t => {
   let fail = false;
-  const { row, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { failWrite: () => fail });
+  const { row, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true, failWrite: () => fail });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const book = () => station.sessions.store.sessions.get(id)?.butler?.book;
+  await station.sessions.turn({ kind: 'user' }, { id, text: 'taken', source: 'agent' });
   const oldBook = book();
+  assert.match(oldBook ?? '', /^[0-9a-f]{64}$/);
   writeFileSync(join(root, '_butler', 'ticket.md'), '票管家手册 新版');
   await row.restart();
   fail = true;
@@ -999,6 +1001,57 @@ test('a failed write keeps the handbook change announced for the next input', as
   await retried.turn.done;
   assert.match(prompts.at(-1)!, /^手册已更新/);
   assert.notEqual(book(), oldBook);
+});
+
+test('a ticket butler restarted before its first input is not told that an earlier handbook no longer counts', async t => {
+  const { row, station, prompts } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const id = row.view().sessionId!;
+  await row.restart();
+  assert.equal(row.view().sessionId, id);
+  await station.sessions.turn({ kind: 'user' }, { id, text: 'first', source: 'agent' });
+  assert.match(prompts[0]!, /^票管家手册\n\n通用手册\n\n票管家专属手册\n\n/);
+});
+
+for (const how of ['is restarted', 'exits'] as const) {
+  test(`a letter whose butler ${how} while the project handbook is read still arrives, once`, async t => {
+    const { row, station, prompts, client, children } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { echoUser: true });
+    t.mock.method(station.sessions, 'contextUsage', () => undefined);
+    const id = row.view().sessionId!;
+    const hub = client as unknown as { searchMemories(): Promise<Buffer> };
+    const answer = await hub.searchMemories();
+    const gate = Promise.withResolvers<void>();
+    const read = t.mock.method(hub, 'searchMemories', async () => { await gate.promise; return answer; });
+    const user = station.mailbox.local({ kind: 'user' });
+    const sending = user.send({ to: `session:${id}`, text: 'THE LETTER', scope: { hub: 'local', project: 'demo' } });
+    await t.waitFor(() => assert.equal(read.mock.callCount(), 1));
+    if (how === 'exits') {
+      children.at(-1)!.kill();
+      await t.waitFor(() => assert.equal(row.view().state, 'restarting'));
+    } else await row.restart();
+    gate.resolve();
+    const sent = await sending;
+    assert.equal(sent.state, 'pending');
+    // An exited butler takes it on its return, a restarted one at the minute's recovery.
+    if (how === 'is restarted') await station.mailbox.recover();
+    await t.waitFor(async () => assert.equal((await user.status(sent.id)).state, 'delivered'), { timeout: 10_000 });
+    assert.equal(prompts.filter(text => text.includes('THE LETTER')).length, 1);
+  });
+}
+
+test('a letter whose butler is coming up while the host stops waits for the next start', async t => {
+  const { row, station, projects } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const id = row.view().sessionId!;
+  await station.sessions.stop({ kind: 'user' }, { id });
+  const gate = Promise.withResolvers<boolean>();
+  const available = t.mock.method(station, 'available', () => gate.promise);
+  const user = station.mailbox.local({ kind: 'user' });
+  const sending = user.send({ to: `session:${id}`, text: 'left over', scope: { hub: 'local', project: 'demo' } });
+  await t.waitFor(() => assert.equal(available.mock.callCount(), 1));
+  station.hubs.delete('local');
+  await projects.stop();
+  gate.resolve(true);
+  assert.equal((await user.status((await sending).id)).state, 'pending');
 });
 
 test('mail about a running ticket waits in the logical box and moves to its butler once that is up', async t => {

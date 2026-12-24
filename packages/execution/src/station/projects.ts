@@ -199,10 +199,9 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       const expectedGeneration = resuming ? previous!.butler!.generation : maxGeneration() + 1;
       token = tokens.mint({ kind: 'butler', cell: hub, project, wi, step: '', spawnN: expectedGeneration, round: 0 });
       const profile = { kind: 'interactive' as const, env: { PF_BUTLER_TOKEN: token, PF_DAEMON_SOCKET: c.cfg.socketPath } };
-      const lifecycle = lifecycleFor(resuming);
       const butlerKey = { cell: hub, project, wi, generation: expectedGeneration };
-      const session = resuming ? await sessions.resume(owner, { id: previous!.id, profile, lifecycle }, abort.signal) :
-        await sessions.start(owner, { ...pick, cwd, profile, lifecycle, butler: butlerKey }, abort.signal);
+      const session = resuming ? await sessions.resume(owner, { id: previous!.id, profile, lifecycle: lifecycle() }, abort.signal) :
+        await sessions.start(owner, { ...pick, cwd, profile, lifecycle: lifecycle(), butler: butlerKey }, abort.signal);
       id = session.id;
       generation = session.butler!.generation;
       tokens.bindSession(token, id);
@@ -229,7 +228,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
         ready.then(finish, finish);
       });
     }
-    function lifecycleFor(resuming: boolean): SessionLifecycle {
+    function lifecycle(): SessionLifecycle {
       // `carried`: an input took the handbooks without the project's own, which could not be read.
       let sent: string | undefined, carried = false;
       return {
@@ -237,7 +236,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
           sent = undefined;
           const { handbooks, book } = await readBooks();
           if (carried && book === undefined) return;
-          const changed = (resuming || carried) && book !== undefined && sessions.store.sessions.get(id!)?.butler?.book !== book;
+          const session = sessions.store.sessions.get(id!);
+          const changed = session?.firstMessage !== undefined && book !== undefined && session.butler?.book !== book;
           const current = changed && handbooks ? `手册已更新：以下面这份为准，前文里的旧手册作废。\n\n${handbooks}` : handbooks;
           const preface = ticketPreface({ handbooks: current, guard, root, wi });
           sent = book;
