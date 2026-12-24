@@ -583,8 +583,7 @@ test('on a phone the line keeps how the work ended and cuts the name; work whose
   await page.setViewportSize({ width: 390, height: 844 });
   const long = '把整个开发版频道从头到尾重新核对一遍并整理成报告再交给主会话合入';
   const launch: Row = ['w1', { ...agentCall[1], args: { description: long, prompt: 'Check.', run_in_background: true } }];
-  let rows: Row[] = [asked[0]!, launch, asked[2]!, agentDone, call(43, 'Bash', { command: 'git log --oneline --stat --all --graph -- packages apps' })]
-    .map(row => Array.isArray(row) ? row as Row : ['w5', { ...row, ended: false }] as Row);
+  let rows: Row[] = [asked[0]!, launch, asked[2]!, agentDone];
   await routeHistory(page, 'seed-claude', () => rows);
   await emit(request, 'seed-claude', { type: 'agent_start' });
   await page.goto('/');
@@ -597,6 +596,11 @@ test('on a phone the line keeps how the work ended and cuts the name; work whose
     await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
   };
   await enter();
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  await emit(request, 'seed-claude', { type: 'tool_execution_start', toolCallId: 'call-43', toolName: 'Bash', toolKey: key(43),
+    args: { command: 'git log --oneline --stat --all --graph -- packages apps' } });
+  await expect(page.locator('.session-wake-now')).toContainText('git log --oneline');
   const [name, state] = [1, 2].map(n => page.locator(`.session-wake-label > span:nth-child(${n})`));
   const whole = (part: typeof state) => part!.evaluate(el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth);
   await expect(state!).toHaveText(' · 子 Agent 已完成');
