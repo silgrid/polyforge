@@ -13,6 +13,6 @@ export default class {
   }
   onTestEnd(test, result) {
     if (result.status === 'interrupted') return;
-    write({ name: `${relative(process.cwd(), test.location.file)}:${test.location.line} ${test.title} [${test.parent.project().name}]`, ok: test.ok() });
+    write({ name: `${relative(process.cwd(), test.location.file)}:${test.location.line} ${test.title} [${test.parent.project().name}]`, ok: test.ok(), at: Date.now() });
   }
 }

@@ -291,6 +291,10 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
     `apps/desktop`'s specs, the `*.test.*` files `node --test` runs, the
     acceptance tests in `./test` and the root Go module's other tests. A
     test red only sometimes is fixed in the work item that wrote it.
+    A selected test that never ran is red too, one behind a build tag is
+    listed as not run.
+  - The first `scoped_command=` installs the root's npm dependencies when
+    the checkout has none: the checks after it import them.
   - The rule checks, each a `scoped_command=` with the paths that can turn
     it red: every item of the local gate's quick group (`Q` in
     `tools/gate/groups.tsv`), the format of the butler handbooks and the

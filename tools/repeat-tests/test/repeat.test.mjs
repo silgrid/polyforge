@@ -114,6 +114,44 @@ test('acceptance tests run by the harness, by name, and its red run is the outpu
   }
 });
 
+test('a red test beside one the deadline stops is red, with its output', async t => {
+  const { dir, base, change } = checkout(t, { 'package.json': '{}' });
+  change({ 'tools/x/mixed.test.mjs': `import { test } from 'node:test';
+test('red', () => { throw Error('the red one'); });
+test('slow', () => new Promise(r => setTimeout(r, 60_000)));\n` });
+  const lines = [];
+  const { code } = await repeat({ root: dir, base, seconds: 3, spin: 0, log: line => lines.push(line) });
+  assert.equal(code, 1);
+  assert.match(lines.join('\n'), /Error: the red one/);
+});
+
+test('a red acceptance test beside one the deadline stops is red, with its log', async t => {
+  const harness = `case $E2E_RUN in '^$') exit 1;; esac
+echo 'the log of TestRed' > "$E2E_LOGS/TestRed.log"
+echo 'FAIL TestRed'
+sleep 60\n`;
+  const { dir, base, change } = checkout(t, { 'go.mod': 'module x\n', 'test/e2e-parallel.sh': harness });
+  change({ 'test/a_test.go': 'package test\n\nfunc TestRed(t *testing.T) {\n}\n\nfunc TestSlow(t *testing.T) {\n}\n' });
+  const lines = [];
+  const { code } = await repeat({ root: dir, base, seconds: 2, spin: 0, log: line => lines.push(line) });
+  assert.equal(code, 1);
+  assert.match(lines.join('\n'), /FAIL TestRed/);
+  assert.match(lines.join('\n'), /the log of TestRed/);
+});
+
+test('a Go test behind a build tag is listed as not run; one that never runs is red and named', async t => {
+  const go = (name, head = '') => `${head}package a\n\nimport "testing"\n\nfunc ${name}(t *testing.T) {}\n`;
+  const { dir, base, change } = checkout(t, { 'go.mod': 'module x\n\ngo 1.21\n', 'a/a.go': 'package a\n', 'b/b.go': 'package b\n' });
+  const lines = [];
+  const options = { root: dir, base, seconds: 30, spin: 0, log: line => lines.push(line) };
+  change({ 'a/tag_test.go': go('TestTagged', '//go:build sometag\n\n') });
+  assert.equal((await repeat(options)).code, 0);
+  assert.match(lines.join('\n'), /a\/tag_test\.go:7 TestTagged: needs a build tag, not run/);
+  change({ 'a/a_test.go': go('TestPlain'), 'b/b_test.go': go('TestNever').replace('package a', 'package b') + '\nfunc TestMain(m *testing.M) {}\n' });
+  assert.equal((await repeat(options)).code, 1);
+  assert.match(lines.join('\n'), /b\/b_test\.go:5 TestNever was selected but did not run/);
+});
+
 test('the root module\'s other Go tests run by name', async t => {
   const go = value => `package a\n\nimport "testing"\n\nfunc TestOne(t *testing.T) { t.Log(1) }\n\nfunc TestTwo(t *testing.T) {\n\tt.Log(${value})\n}\n`;
   const { dir, base, change } = checkout(t, { 'go.mod': 'module x\n\ngo 1.21\n', 'a/a_test.go': go(1) });

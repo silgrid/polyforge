@@ -99,6 +99,16 @@ func TestLightTierDeclaresEveryQuickGateItem(t *testing.T) {
 	}
 }
 
+// The checks run in checkouts that never installed the npm dependencies.
+func TestLightTierInstallsTheDependenciesFirst(t *testing.T) {
+	selected := scopedCommands(t, v1Root(t))
+	for _, path := range []string{"workflows/develop/steps/build.md", "internal/docfrag/docfrag.go", "tools/test-unit.sh", "tools/repeat-tests/repeat.mjs", "docs/reference/workflow-contract.md"} {
+		if got := selected(path); len(got) == 0 || !strings.Contains(got[0], "npm ci") {
+			t.Errorf("a change to %s must install the npm dependencies before its other checks: %q", path, got)
+		}
+	}
+}
+
 func TestLightTierRepeatsTheChangedTests(t *testing.T) {
 	selected := scopedCommands(t, v1Root(t))
 	for _, path := range []string{"apps/desktop/test/app.spec.ts", "packages/kernel/test/lock.test.ts", "test/step_plan_test.go"} {

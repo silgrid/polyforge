@@ -8,7 +8,7 @@
 // Playwright specs run by --repeat-each, Node test files by name with their workspace's own test:unit flags, ./test's
 // acceptance tests by test/e2e-parallel.sh (E2E_RUN), the root module's other Go tests by go test -count.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { availableParallelism, loadavg, tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -22,7 +22,8 @@ const running = new Set();
 const stop = (child, signal) => { try { process.kill(-child.pid, signal); } catch { /* it has ended */ } };
 
 // run: one command in a process group of its own, its output kept; ends the group after `seconds`, counted from the
-// moment `started` answers. { code, output, killed, used }: used is in seconds, from the same moment.
+// moment `started` answers. { code, output, before, killed, used }: used is in seconds, from the same moment; a stopped
+// run has the time of the stop in killed and what it had printed by then in before, as a test may fail of the stop.
 async function run(command, args, { cwd, env = {}, seconds = Infinity, started = () => Date.now(), signal = 'SIGTERM' }) {
   const child = spawn(command, args, {
     cwd, detached: true, stdio: ['ignore', 'pipe', 'pipe'],
@@ -30,14 +31,15 @@ async function run(command, args, { cwd, env = {}, seconds = Infinity, started =
     env: { ...process.env, GOWORK: 'off', NODE_ENV: undefined, NODE_TEST_CONTEXT: undefined, ...env },
   });
   running.add(child);
-  let output = '', began, killed = false, force;
+  let output = '', before = '', began, killed = 0, force;
   const keep = data => { output += data; };
   child.stdout.setEncoding('utf8').on('data', keep);
   child.stderr.setEncoding('utf8').on('data', keep);
   const clock = setInterval(() => {
     began ??= started();
     if (!began || killed || Date.now() - began < seconds * 1000) return;
-    killed = true;
+    killed = Date.now();
+    before = output;
     stop(child, signal);
     force = setTimeout(stop, 10_000, child, 'SIGKILL');
   }, 100);
@@ -55,7 +57,7 @@ async function run(command, args, { cwd, env = {}, seconds = Infinity, started =
   stop(child, 'SIGKILL');
   running.delete(child);
   await Promise.race([closed, sleep(2_000, undefined, { ref: false })]);
-  return { code, output, killed, used };
+  return { code, output, before, killed, used };
 }
 
 // Every test is counted as "<path>:<line> <name>".
@@ -79,7 +81,7 @@ function browser(root, files, counts, scratch) {
       // the config takes its workers from the load, which this run makes high
       env: { REPEAT_TESTS_EVENTS: events, CLIENT_BROWSER_WORKERS: process.env.CLIENT_BROWSER_WORKERS || String(Math.max(1, Math.min(8, cpus >> 2))) },
     });
-    const ended = read().filter(event => event.name);
+    const ended = read().filter(event => event.name && (!done.killed || event.at <= done.killed));
     for (const { name } of ended) count(counts, join(dir, name));
     return { used: done.used, red: ended.some(event => !event.ok) || (done.code !== 0 && !done.killed) ? done.output : undefined };
   };
@@ -113,7 +115,13 @@ function node(root, files, counts) {
     await Promise.all(Array.from({ length: Math.max(1, cpus >> 2) }, async () => {
       for (let next; !red && !killed && (next = left.shift());) {
         const done = await run(process.execPath, next.args, { cwd: next.cwd, seconds: seconds - (Date.now() - began) / 1000 });
-        if (done.killed || red) { killed = true; continue; }
+        if (red) continue;
+        if (done.killed) {
+          killed = true;
+          // a finished test's line; the stopped file's own comes after the stop
+          if (/^ *✖ .* \([\d.]+ms\)$/m.test(done.before)) red = `${next.path}\n${done.output}`;
+          continue;
+        }
         // the file itself passes when no name in it matched
         const none = done.output.includes(`✔ ${next.file} (`) || done.output.includes(`✔ ${join(next.cwd, next.file)} (`);
         if (done.code !== 0 || none) red = `${next.path}\n${none ? 'no test matched its name\n' : ''}${done.output}`;
@@ -124,13 +132,18 @@ function node(root, files, counts) {
   });
 }
 
-function acceptance(root, files, counts) {
+function acceptance(root, files, counts, scratch) {
   const names = files.flatMap(({ tests }) => tests.map(t => t.name));
-  const harness = (pattern, seconds) => run('sh', ['test/e2e-parallel.sh'], { cwd: root, seconds, env: { E2E_RUN: pattern } });
+  const logs = join(scratch, 'acceptance');
+  mkdirSync(logs);
+  const harness = (pattern, seconds) => run('sh', ['test/e2e-parallel.sh'], { cwd: root, seconds, env: { E2E_RUN: pattern, E2E_LOGS: logs } });
   const once = rounds(async seconds => {
     const done = await harness(`^(${names.join('|')})$`, seconds);
     if (!done.killed) for (const { path, tests } of files) for (const t of tests) count(counts, key(path, t));
-    return { ...done, red: done.code !== 0 && !done.killed ? done.output : undefined };
+    if (!done.killed) return { ...done, red: done.code !== 0 ? done.output : undefined };
+    // the harness names a red test at once and prints its log at the end, which a stopped one never reaches
+    const failed = [...done.before.matchAll(/^FAIL (\S+)$/gm)].map(([line, name]) => `${line}\n${readFileSync(join(logs, `${name}.log`), 'utf8')}`);
+    return { ...done, red: failed.length ? failed.join('\n') : undefined };
   });
   let built = false;
   return async (times, seconds) => {
@@ -154,10 +167,18 @@ function go(root, files, counts) {
       const done = await test(['-v', '-failfast', `-count=${times}`, '-run', `^(${[...keys.keys()].join('|')})$`], (seconds - used) / left--);
       used += done.used;
       for (const [, name] of done.output.matchAll(/^--- (?:PASS|FAIL|SKIP): (\S+) /gm)) count(counts, keys.get(name));
-      if (done.code !== 0 && !done.killed || /^--- FAIL: /m.test(done.output)) return { used, red: done.output };
+      if (done.code !== 0 && !done.killed || /^--- FAIL: /m.test(done.killed ? done.before : done.output)) return { used, red: done.output };
+      const never = done.killed ? [] : [...keys.values()].filter(name => !counts.has(name));
+      if (never.length) return { used, red: `${done.output}\n${never.map(name => `${name} was selected but did not run`).join('\n')}` };
     }
     return { used };
   };
+}
+
+// ignored: the Go files of a directory a build constraint keeps out here.
+async function ignored(root, dir) {
+  const list = await run('go', ['list', '-e', '-f', '{{join .IgnoredGoFiles "\\n"}}', `./${dir}`], { cwd: root });
+  return list.output.split('\n').map(name => join(dir, name));
 }
 
 const kinds = { browser, node, acceptance, go };
@@ -170,13 +191,16 @@ export async function repeat({ root, base, seconds = 120, least = 10, most = 50,
     const done = await run('npm', ['ci', '--prefer-offline'], { cwd: root, env: { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' } });
     if (done.code !== 0) throw Error(`npm ci failed\n${done.output}`);
   };
-  const chosen = await select(root, base, async () => {
+  const selected = await select(root, base, async () => {
     await install();
     return (await import('typescript')).default;
   });
-  const counts = new Map();
+  const counts = new Map(), chosen = [], excluded = [];
+  for (const file of selected) (file.kind === 'go' && (await ignored(root, dirname(file.path))).includes(file.path) ? excluded : chosen).push(file);
+  const unbuilt = excluded.flatMap(({ path, tests }) => tests.map(t => `   -  ${key(path, t)}: needs a build tag, not run`));
   if (!chosen.length) {
-    log('repeat-tests: the change adds or edits no test; nothing to run');
+    log(`repeat-tests: the change adds or edits no ${excluded.length ? 'other ' : ''}test; nothing to run`);
+    for (const line of unbuilt) log(line);
     return { code: 0, counts, used: 0 };
   }
   log(`repeat-tests: ${chosen.reduce((n, { tests }) => n + tests.length, 0)} added or edited tests in ${chosen.length} files`);
@@ -207,13 +231,14 @@ export async function repeat({ root, base, seconds = 120, least = 10, most = 50,
   if (red !== undefined) log(`${red}\nrepeat-tests: a run above is red`);
   log(`repeat-tests: runs of each test in ${Math.round(used)} s`);
   for (const [name, runs] of [...counts].sort(([a], [b]) => a < b ? -1 : 1)) log(`${String(runs).padStart(4)}  ${name}`);
+  for (const line of unbuilt) log(line);
   return { code: red === undefined ? 0 : 1, counts, used };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [base, ...rest] = process.argv.slice(2);
   if (!base || rest.length) { console.error('usage: node tools/repeat-tests/repeat.mjs BASE'); process.exit(2); }
-  for (const signal of ['SIGINT', 'SIGTERM']) {
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
     process.on(signal, () => { for (const child of running) stop(child, 'SIGKILL'); process.exit(1); });
   }
   const { code } = await repeat({ root: git('.', 'rev-parse', '--show-toplevel').trim(), base });

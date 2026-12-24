@@ -4,19 +4,20 @@
 # HEAD against shipped_revs; the optional arguments override the repository
 # and the release state directory (tests pass throwaway ones). Without a
 # release config, as in a work item's verification container, the shipped
-# revisions are the tags alone.
+# revisions are the tags alone; one PF_RELEASE_CONFIG names must exist.
 set -uo pipefail
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 lib=$here/../../release/lib
 # shellcheck source=../../release/lib/config.sh
 . "$lib/config.sh"
-if [[ -f $(release_config_file) ]]; then
+if [[ -n ${PF_RELEASE_CONFIG:-} || -f $(release_config_file) ]]; then
   # shellcheck source=../../release/lib/common.sh
   . "$lib/common.sh"
 else
   # shellcheck source=../../release/lib/aihub-build.sh
   . "$lib/aihub-build.sh"
   REPO=$(cd -- "$here/../../.." && pwd -P) STATE_DIR=''
+  echo '没有发布配置，只比对了 tag'
 fi
 repo=${1:-$REPO}
 state_dir=${2:-$STATE_DIR}
