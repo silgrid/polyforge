@@ -100,7 +100,7 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   assert.equal('http' in WORKSTATION_COPY.err, false);
   assert.equal(WORKSTATION_COPY.menu.add, `添加${TERM.remote}`);
   // One name for the host key and the app's SSH public key; no leftovers of the old words.
-  const { dialog, err, fail, manual, ssh, settings, wizard, manage } = WORKSTATION_COPY;
+  const { dialog, err, fail, manual, ssh, settings, wizard } = WORKSTATION_COPY;
   assert.equal(dialog.key, '主机密钥');
   assert.equal(dialog.testOk, '测试通过：主机可访问，主机密钥有效。');
   assert.equal(dialog.hostKeyFindHint, '主机密钥在主机上的路径：/var/lib/polyforge/station/host/host-key（root 安装；sudo cat 查看）或 ~/.local/state/polyforge/station/host/host-key（普通账户）。');
@@ -122,11 +122,9 @@ test('the copy names hosts only through TERM and never says 工作站, 客户端
   assert.equal(ssh.hostKeyPathHint, '服务器上的主机密钥在 /var/lib/polyforge/station/host/host-key（root 安装，用 sudo cat 查看）或 ~/.local/state/polyforge/station/host/host-key（普通账户）。');
   assert.equal(ssh.fail['password-not-allowed'], '服务器禁止密码登录：先以 root 运行追加命令，再用 SSH 公钥（本应用）。');
   assert.equal(settings.link, '地址与主机密钥');
-  assert.equal(manage.publicKey, '显示 SSH 公钥（本应用）');
   for (const text of [dialog.key, err.key, err.keyChars, dialog.testOk, fail.keyRejected('x'), manual.sshEntry, manual.certRetry,
     ssh.authKey, ssh.publicKey, ssh.regenerated, ssh.copyKey, ssh.keyNotOnServer, ssh.passwordRejected, ssh.hostKeyPathHint,
-    ssh.fail['password-not-allowed'], settings.link, settings.removeBody[0], settings.signOutHelp, settings.signOutBody,
-    manage.publicKey]) assert.doesNotMatch(text, /应用公钥|主机密码/);
+    ssh.fail['password-not-allowed'], settings.link, settings.removeBody[0], settings.signOutHelp, settings.signOutBody]) assert.doesNotMatch(text, /应用公钥|主机密码/);
   assert.equal(wizard.clientUpdate('0.3.0-rc.6', true), '请用开发版重新构建应用（需要 0.3.0-rc.6 或更新版本）。');
   assert.equal(wizard.clientUpdate('0.3.0-rc.6', false), '请先更新应用（需要 0.3.0-rc.6 或更新版本）。');
 });

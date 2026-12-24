@@ -77,7 +77,6 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const [typedUninstall, setTypedUninstall] = useState('');
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [auto, setAuto] = useState(false);
-  const [publicKey, setPublicKey] = useState('');
   const active = useRef<string>(attached?.session);
   // The busy and interrupted cards' commands name this file: the root layout's literal path, or the ordinary
   // account's own — double-quoted so the shell expands $HOME (a quoted ~ would not expand).
@@ -256,10 +255,6 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
           setUser(result.target.user);
           await initialReads(result.session);
         }} />
-      <p><Button busy={feedback.isBusy('identity')} disabled={pending} onClick={() => void run(async () => {
-        if (ssh) setPublicKey((await ssh.identity()).publicKey);
-      }, manageCopy.checking, 'identity')}>{manageCopy.publicKey}</Button></p>
-      {publicKey && <p><code>{publicKey}</code></p>}
         </> : <div className="native-manage-split">
       <nav className="native-manage-side" aria-label={manageCopy.title(entry?.name ?? host)}>
         {sections.map(name => <button key={name} type="button" className="native-manage-nav"

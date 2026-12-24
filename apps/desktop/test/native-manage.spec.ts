@@ -164,6 +164,8 @@ test('the manage login uses the shared SSH panel: password auth, host-key verifi
   await page.evaluate(() => (window as unknown as { setConnectMode(value: string): void }).setConnectMode('unknown'));
   await dialog.getByRole('radio', { name: '密码' }).click();
   await dialog.getByLabel(/密码/).fill('fixture-ssh-secret');
+  // The app's key has its one place, the fold above; the login button ends the form.
+  await expect(dialog.getByRole('button', { name: /公钥/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
   await expect(dialog.getByText('首次连接 203.0.113.10:22')).toBeVisible();
   const trust = dialog.getByRole('button', { name: '信任指纹并连接' });

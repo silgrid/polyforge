@@ -645,7 +645,6 @@ export const WORKSTATION_COPY = {
     saving: '正在保存…',
     trust: '信任指纹并连接',
     verifiedCheck: '我已在服务器上核对指纹',
-    publicKey: '显示 SSH 公钥（本应用）',
     invalidTarget: '请输入有效的 SSH 地址和端口。',
     /** 版本区：高于已装版本的候选与回退。 */
     newer: (version: string) => `有新版本 ${version}`,
