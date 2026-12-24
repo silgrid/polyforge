@@ -99,7 +99,7 @@ test('a ticket wake list excludes progress, normal tools, slot churn and heartbe
   x.notify('session/live', 'step.model_wait');
   for (const kind of ['step.handed_off', 'step.ended', 'step.overtime', 'landing.lost', 'run.recovered']) run(kind);
   run('tool.done', { cause: 'station_restart' });
-  await tick(t, 19_999);
+  await tick(t, 999);
   assert.equal(x.turns.length, 0);
   await tick(t, 1);
   assert.deepEqual(x.turns[0].events.map(e => e.kind), [
