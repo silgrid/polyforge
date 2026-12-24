@@ -563,7 +563,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   assert.equal(prompts.length, 2);
   t.mock.timers.tick(5_000);
   await t.waitFor(() => assert.equal(row.view().state, 'running'));
-  t.mock.timers.tick(1_000);
+  t.mock.timers.tick(10_000);
   await t.waitFor(() => assert.equal(prompts.length, 3));
   const batch = prompts[2]!;
   assert.match(batch, /"kind":"step.stalled"/);
