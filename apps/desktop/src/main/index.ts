@@ -1097,6 +1097,23 @@ ipcMain.handle(LOCAL_HOST.action, async (event, action: unknown): Promise<Workst
   if (!darwinLocal) return notFound();
   return localHostAction(action, darwinLocal);
 });
+/**
+ * A host page's 安装/启动 of this Mac's host: the launcher shows in that page's place, and its local row has the progress,
+ * the failure and 重试. Only the shown page may ask, so a second click finds the window switched and starts nothing.
+ */
+async function localActionFromPage(action: unknown): Promise<WorkstationResult> {
+  if (!darwinLocal || (action !== 'install' && action !== 'start')) return notFound();
+  const tell = (message: string, busy = false) => { if (onLauncherPage()) launcher!.webContents.send(STATUS, message, busy); };
+  showLauncher();
+  await launcherPage?.ready.catch(() => {});
+  if (action === 'start') tell(WORKSTATION_COPY.launcher.starting, true);
+  const result = await localHostAction(action, darwinLocal).catch((error: unknown): WorkstationFailure => {
+    console.error('Cannot run the local host action:', error);
+    return { ok: false, code: 'load-failed', message: WORKSTATION_COPY.localHost.actionFailed };
+  });
+  tell(result.ok ? '' : result.message);
+  return { ok: true };
+}
 // An unreachable tailnet row's 「删除此条目」: the same removal a host page's 管理 offers, asked first.
 ipcMain.handle(REMOVE_WORKSTATION.invoke, async (event, id: unknown): Promise<WorkstationResult> => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
@@ -1466,6 +1483,7 @@ handlePage(CLIENT_WORKSTATIONS.add, true, (host, draft) => {
   return withAttempt(host, attempt, signal => addHost({ name, origin, key, cert }, signal));
 });
 handlePage(CLIENT_WORKSTATIONS.open, true, (_host, id) => typeof id === 'string' ? openHost(id) : notFound());
+handlePage(CLIENT_WORKSTATIONS.localAction, true, (_host, action) => localActionFromPage(action));
 handlePage(CLIENT_WORKSTATIONS.update, true, (_host, id, change, options) => updateHost(id, change, options));
 handlePage(CLIENT_WORKSTATIONS.remove, true, (_host, id) => removeSaved(id));
 // Any host page may sign its own host in again (a detached page can meet the expiry too); it reloads after unless asked not to.

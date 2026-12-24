@@ -5,7 +5,7 @@ import { expectSettingsPage, goToSettings, settingsGroup, settingsPage, settings
 
 // The Mac app's host bridge (window.polyforgeClient.workstations), faked in the page: each call is recorded, and a test
 // sets the next results through window.__fakeResults.
-type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; offlineReason?: 'unreachable' | 'cert-mismatch' | 'incompatible' | 'auth-expired' };
+type Row = { id: string; local: boolean; name: string; origin: string; current: boolean; status: string; localPhase?: 'absent' | 'stopped' | 'running'; offlineReason?: 'unreachable' | 'cert-mismatch' | 'incompatible' | 'auth-expired' };
 type Fake = { rows: Row[] };
 type Call = [string, ...unknown[]];
 
@@ -50,6 +50,7 @@ async function fakeApp(page: Page, fake: Fake) {
       test: async (input: unknown) => { withAttempt('test', input); return result('test', { ok: true }); },
       add: async (draft: unknown) => { withAttempt('add', draft); return result('add', { ok: true, id: 'r-1111111111111111' }); },
       open: async (id: string) => { record('open', id); return (result('open', {}) as Record<string, unknown>)[id] ?? { ok: true }; },
+      localAction: async (action: string) => { record('localAction', action); return result('localAction', { ok: true }); },
       update: async (...args: unknown[]) => { record('update', ...args); return result('update', { ok: true }); },
       remove: async (id: string) => {
         record('remove', id);
@@ -158,6 +159,80 @@ test('the host menu lists the hosts, opens one, says when it is offline and asks
   await expect.poll(() => named(page, 'open')).toHaveLength(4);
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
   await expect(summary(page)).toBeFocused();
+});
+
+for (const [localPhase, mark, button, action] of [['absent', '未安装', '安装', 'install'], ['stopped', '未启动', '启动', 'start']] as const) {
+  test(`this Mac's host ${localPhase}: the menu and its page say ${mark}, and the page offers 「${button}」 instead of 「打开主机」 @host30`, async ({ page }, info) => {
+    const local: Row = { ...localRow(false), status: 'offline', localPhase };
+    const remote = { ...office, current: true };
+    await openSignedIn(page, { rows: [local, remote] });
+    await summary(page).click();
+    const row = options(page).getByRole('button', { name: /^本机/ });
+    await expect(row).toHaveText(`本机这台设备${mark}`);
+    await page.screenshot({ path: info.outputPath(`local-${localPhase}-menu.png`) });
+    // The row opens the host's page, not the host: no failure toast.
+    await row.click();
+    const detail = settingsPage(page);
+    await expect(detail.getByRole('heading', { name: /^本机/, level: 2 })).toHaveText(`本机${mark}`);
+    await expect(detail.getByRole('heading', { name: /^本机/ }).getByText(mark, { exact: true })).not.toHaveAttribute('data-tone', /./);
+    expect(await named(page, 'open')).toEqual([]);
+    await expect(toastBox(page)).toHaveCount(0);
+    await expect(detail.getByRole('button', { name: '打开主机' })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`local-${localPhase}-page.png`) });
+    await detail.getByRole('button', { name: button, exact: true }).click();
+    await expect.poll(() => named(page, 'localAction')).toEqual([[action]]);
+    // Back on this page once the host runs: the pushed list turns the button into 「打开主机」, which opens it.
+    await page.evaluate(rows => (window as unknown as { __setRows(rows: unknown): void }).__setRows(rows),
+      [{ ...local, status: 'online', localPhase: 'running' }, remote]);
+    await expect(detail.getByRole('heading', { name: /^本机/, level: 2 })).toHaveText('本机在线');
+    await expect(detail.getByRole('button', { name: button, exact: true })).toHaveCount(0);
+    await detail.getByRole('button', { name: '打开主机' }).click();
+    await expect.poll(() => named(page, 'open')).toEqual([['local']]);
+  });
+}
+
+test("this Mac's host running: its row has no mark and opens it, and its page offers 「打开主机」 @host30", async ({ page }, info) => {
+  await openSignedIn(page, { rows: [{ ...localRow(false), localPhase: 'running' }, { ...office, current: true }] });
+  await summary(page).click();
+  const row = options(page).getByRole('button', { name: /^本机/ });
+  await expect(row).toHaveText('本机这台设备');
+  await page.screenshot({ path: info.outputPath('local-running-menu.png') });
+  await row.click();
+  await expect.poll(() => named(page, 'open')).toEqual([['local']]);
+  await manageHost(page, '本机');
+  const detail = settingsPage(page);
+  await expect(detail.getByRole('heading', { name: /^本机/, level: 2 })).toHaveText('本机在线');
+  await expect(detail.getByRole('button', { name: '打开主机' })).toBeVisible();
+  await expect(detail.getByRole('button', { name: /^(安装|启动)$/ })).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('local-running-page.png') });
+});
+
+test('the row of a host being opened turns a spinner at once, in the open menu, until the open fails @host30', async ({ page }, info) => {
+  await openSignedIn(page, { rows: [localRow(), office, lab] });
+  await page.evaluate(() => {
+    const win = window as unknown as { polyforgeClient: { workstations: Record<string, unknown> }; __answerOpen(result: unknown): void };
+    win.polyforgeClient.workstations.open = () => new Promise(resolve => { win.__answerOpen = resolve; });
+  });
+  await summary(page).click();
+  const row = options(page).getByRole('button', { name: /^实验室/ });
+  const spinner = options(page).locator('.desktop-button-spinner');
+  await row.click();
+  await expect(row.locator('.desktop-button-spinner')).toBeVisible();
+  await expect(spinner).toHaveCount(1);
+  expect(await spinner.evaluate(node => getComputedStyle(node).animationName)).toBe('desktop-button-spin');
+  await expect(row).toHaveText('实验室http://lab.example.com:30141');
+  await expect(options(page).getByRole('button', { name: /^办公室 Linux/ })).toHaveAttribute('aria-disabled', 'true');
+  // 「正在打开」 is for a screen reader only.
+  const status = options(page).getByRole('status');
+  await expect(status).toHaveText('正在打开 实验室…');
+  expect((await status.boundingBox())!.width).toBeLessThanOrEqual(1);
+  await page.screenshot({ path: info.outputPath('host-opening-menu.png') });
+  await page.evaluate(() => (window as unknown as { __answerOpen(result: unknown): void })
+    .__answerOpen({ ok: false, code: 'unreachable', message: '实验室 当前离线。' }));
+  await expect(toastBox(page)).toHaveText('实验室 当前离线。');
+  await summary(page).click();
+  await expect(row).toHaveText('实验室http://lab.example.com:30141离线');
+  await expect(spinner).toHaveCount(0);
 });
 
 test("an offline row with a reason says why instead of its address, the row's port and the preview port with it @host30", async ({ page }) => {

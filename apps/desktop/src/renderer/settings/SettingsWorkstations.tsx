@@ -20,7 +20,7 @@ import { HostAdvanced } from '../pages/ConfigSections.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
 import { Button, Empty, HostTimeoutRows, Icon, ObjectPage, ScopeTag, SettingBlock, SettingRow, SettingsSection, TabPanel, usePageTab } from '@polyforge/ui/kit/components';
 
-const { settings: copy, dialog: dialogCopy, menu, err } = WORKSTATION_COPY;
+const { settings: copy, dialog: dialogCopy, menu, err, localHost } = WORKSTATION_COPY;
 const statusTones = { online: 'green', offline: 'red', 'host-mismatch': 'amber', unchecked: undefined } as const satisfies
   Record<WorkstationStatus, 'green' | 'red' | 'amber' | undefined>;
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
@@ -166,7 +166,8 @@ function HttpWarning() {
 
 /**
  * Another saved host (the host menu's 「管理…」): its name, address and key in place, its network, 「打开主机」 at its title,
- * and 「从这台 Mac 移除」, asked first; after its removal 此主机 shows again.
+ * and 「从这台 Mac 移除」, asked first; after its removal 此主机 shows again. This Mac's own host not installed or not
+ * started has 「安装」 or 「启动」 there instead, which goes on in the launcher.
  */
 function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: ClientHosts; askKey: boolean }) {
   const [error, setError] = useState('');
@@ -193,13 +194,25 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
     }, { key: 'open', slow: copy.opening, handled: true });
   }
 
+  /** The window switches to the launcher, whose row for this Mac's host shows the rest. */
+  async function runLocal(action: 'install' | 'start') {
+    setError('');
+    await opening.run(async () => {
+      const result = await settle(() => hosts.bridge.localAction!(action));
+      if (!result.ok) setError(result.message);
+    }, { key: 'local', handled: true });
+  }
+
   async function remove() {
     const result = await settle(() => hosts.bridge.remove(row.id));
     if (!result.ok) throw new Error(result.message);
   }
 
-  return <ObjectPage title={row.name} badge={{ label: copy.status[row.status], tone: statusTones[row.status] }}
-    actions={<Button kind="primary" icon={<Icon name="arrow" />} busy={opening.isBusy('open')} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
+  const idle = row.localPhase === 'running' ? undefined : row.localPhase;
+  return <ObjectPage title={row.name} badge={idle ? { label: localHost.phase[idle] } : { label: copy.status[row.status], tone: statusTones[row.status] }}
+    actions={idle ? <Button kind="primary" busy={opening.isBusy('local')} disabled={!hosts.bridge.localAction || Boolean(hosts.opening)}
+        onClick={() => void runLocal(idle === 'absent' ? 'install' : 'start')}>{localHost.action[idle]}</Button>
+      : <Button kind="primary" icon={<Icon name="arrow" />} busy={opening.isBusy('open')} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>}>
     <ActionFeedback action={opening} at="open" />
     {error && <p className="pf-settings-error" role="alert">{error}</p>}

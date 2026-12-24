@@ -134,8 +134,6 @@ function repairsFor(row: LauncherWorkstation): Repair[] {
   return [check, reconnect, manage];
 }
 
-/** This Mac's own row's button, by the row's phase: install while the host is absent, start while it is stopped. */
-const localLabel = { absent: '安装', stopped: '启动', running: '打开' } as const;
 /** A saved tailnet host this app cannot reach: the row names it and offers only its removal. */
 const legacyMark = '旧版主机，需要迁移';
 const legacyRemove = '删除此条目';
@@ -220,7 +218,7 @@ function renderHosts() {
     button.dataset.id = row.id;
     if (row.local) {
       button.dataset.local = 'true';
-      button.textContent = localLabel[row.localPhase ?? 'running'];
+      button.textContent = copy.localHost.action[row.localPhase ?? 'running'];
       const localKind = row.localPhase === 'absent' ? 'install' : 'start';
       button.dataset.actionKey = `local:${localKind}`;
     } else {
@@ -421,7 +419,7 @@ async function localAction(row: LauncherWorkstation, action: 'install' | 'start'
       const result = await window.polyforgeLauncher.localAction(action);
       showStatus(result.ok ? (action === 'clean' ? copy.localHost.cleanDone : '') : result.message);
     } catch {
-      showStatus('无法操作本机主机，请重试。');
+      showStatus(copy.localHost.actionFailed);
     }
   });
 }

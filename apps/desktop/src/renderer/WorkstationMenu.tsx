@@ -12,7 +12,7 @@ import { toast } from '@polyforge/ui/kit/components';
 import './workstations.css';
 
 type MenuIcon = ComponentType<{ name: 'station' | 'check' | 'plus' | 'more' }>;
-const { menu, offline: offlineCopy, manual: manualCopy } = WORKSTATION_COPY;
+const { menu, offline: offlineCopy, manual: manualCopy, localHost } = WORKSTATION_COPY;
 
 export type WorkstationMenuProps = {
   /** The menu's <details>, so the page can close it when a dialog or the settings open. */
@@ -57,8 +57,12 @@ function shortOrigin(origin: string) {
     return origin;
   }
 }
+/** This Mac's own host that does not run: not installed, or not started. */
+const idleLocal = (row: ClientWorkstation) => row.localPhase === 'absent' || row.localPhase === 'stopped' ? row.localPhase : undefined;
 /** The row's badge by its offline reason: unreachable, certificate, key and version failures each say which. */
 function macBadge(row: ClientWorkstation) {
+  const idle = idleLocal(row);
+  if (idle) return localHost.phase[idle];
   if (row.status === 'host-mismatch') return offlineCopy.badge['host-mismatch'];
   if (row.status !== 'offline') return undefined;
   return (row.offlineReason && offlineCopy.badge[row.offlineReason as keyof typeof offlineCopy.badge]) || menu.offline;
@@ -118,6 +122,8 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     const row = phone ? phoneList?.find(item => item.id === id) : hosts?.rows?.find(item => item.id === id);
     if (!row || row.current || !(phone || hosts)) return close();
     if (waiting) return;
+    // Nothing to open yet: its page has 安装 or 启动.
+    if (!phone && idleLocal(row as ClientWorkstation)) return manage(id);
     let result;
     if (phone) {
       setPhoneOpening(row as AppHost);
@@ -169,10 +175,11 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
     <div className="shell-station-popover" role="group" aria-label={TERM.host} aria-busy={waiting || undefined}>
       {rows ? rows.map(row => {
         const option = <button type="button" className="shell-button shell-station-option"
-          aria-current={row.current || undefined} aria-disabled={(waiting && !row.current) || undefined} disabled={disabled}
+          aria-current={row.current || undefined} aria-busy={opening?.id === row.id || undefined} aria-disabled={(waiting && !row.current) || undefined} disabled={disabled}
           onClick={() => void choose(row.id)}>
           <Icon name="station" /><span><strong>{row.name}</strong><small>{row.hint}</small></span>
-          {row.current ? <Icon name="check" /> : row.badge && <small className="shell-station-offline">{row.badge}</small>}
+          {opening?.id === row.id ? <span className="desktop-button-spinner" aria-hidden="true" />
+            : row.current ? <Icon name="check" /> : row.badge && <small className="shell-station-offline">{row.badge}</small>}
         </button>;
         const checkButton = !phone && onCheck && row.checkable
           ? <button type="button" className="shell-button shell-station-manage shell-station-check" disabled={disabled}
@@ -185,7 +192,7 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
       }) : <button type="button" className="shell-button shell-station-option" aria-current="true" disabled={disabled} onClick={close}>
         <Icon name="station" /><span><strong>{name}</strong><small>{own.local ? menu.localHint : own.origin}</small></span><Icon name="check" />
       </button>}
-      {opening && <p className="shell-station-status" role="status">{menu.opening(opening.name)}</p>}
+      {opening && <p className="shell-visually-hidden" role="status">{menu.opening(opening.name)}</p>}
       {(hosts || phone) && <div className="shell-station-footer">
         <button type="button" className="shell-button" disabled={waiting} onClick={() => {
           close();

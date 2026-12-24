@@ -32,6 +32,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     test: input => ipc.invoke(channel.test, input),
     add: draft => ipc.invoke(channel.add, draft),
     open: id => ipc.invoke(channel.open, id),
+    localAction: action => ipc.invoke(channel.localAction, action),
     update: (id, change, options) => ipc.invoke(channel.update, id, change, options),
     remove: id => ipc.invoke(channel.remove, id),
     signInAgain: options => ipc.invoke(channel.signInAgain, options),
