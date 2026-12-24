@@ -169,6 +169,50 @@ for (const [link, file] of [['CLAUDE.md', 'AGENTS.md'], ['AGENTS.md', 'CLAUDE.md
   });
 }
 
+test('a CLAUDE.md linked to another directory imports AGENTS.md by its path under ~, where @AGENTS.md would miss it', { timeout: 30_000 }, async t => {
+  const fx = await isolated(t);
+  const dotfiles = join(fx.root, 'dotfiles');
+  await Promise.all([fx.claudeDir, dotfiles].map(path => mkdir(path, { recursive: true })));
+  const target = join(dotfiles, 'CLAUDE.md');
+  await symlink(target, fx.claudeMd);
+  const service = createHarnessInstructions();
+  for (const [before, after] of [
+    ['规则甲', '规则甲\n@~/.claude/AGENTS.md\n'],
+    ['@AGENTS.md\n@./AGENTS.md\n', '@AGENTS.md\n@./AGENTS.md\n@~/.claude/AGENTS.md\n'],
+    ['@~/.claude/AGENTS.md\n', '@~/.claude/AGENTS.md\n'],
+  ] as const) {
+    await rm(fx.claudeFile, { force: true });
+    await writeFile(target, before);
+    for (const content of ['first', 'second']) {
+      saveClaude(service, content);
+      assert.equal(await readFile(target, 'utf8'), after, JSON.stringify(before));
+      assert.equal(await readFile(fx.claudeFile, 'utf8'), content);
+    }
+    assert.ok((await lstat(fx.claudeMd)).isSymbolicLink());
+  }
+});
+
+test('links that leave AGENTS.md beside CLAUDE.md keep the plain import', { timeout: 30_000 }, async t => {
+  const fx = await isolated(t);
+  const dotfiles = join(fx.root, 'dotfiles');
+  await mkdir(dotfiles);
+  const service = createHarnessInstructions();
+  // The whole directory is a link.
+  await symlink(dotfiles, fx.claudeDir);
+  await writeFile(join(dotfiles, 'CLAUDE.md'), '规则甲\n');
+  for (const content of ['first', 'second']) {
+    saveClaude(service, content);
+    assert.equal(await readFile(join(dotfiles, 'CLAUDE.md'), 'utf8'), '规则甲\n@AGENTS.md\n');
+  }
+  // Each file is a link into one directory.
+  await rm(fx.claudeDir);
+  await mkdir(fx.claudeDir);
+  for (const name of ['AGENTS.md', 'CLAUDE.md']) await symlink(join(dotfiles, name), join(fx.claudeDir, name));
+  saveClaude(service, 'third');
+  assert.equal(await readFile(join(dotfiles, 'CLAUDE.md'), 'utf8'), '规则甲\n@AGENTS.md\n');
+  assert.equal(await readFile(join(dotfiles, 'AGENTS.md'), 'utf8'), 'third');
+});
+
 test('a CLAUDE.md that cannot take the import fails the save before AGENTS.md changes; the same version saves once it is repaired', { timeout: 30_000 }, async t => {
   const fx = await isolated(t);
   await mkdir(fx.claudeDir, { recursive: true });

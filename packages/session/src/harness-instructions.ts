@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { failure, PfError } from '@polyforge/kernel';
 import type { Data } from './errors.ts';
 import { readSmallFile, writeFileAtomic } from '@polyforge/settings';
@@ -38,8 +38,9 @@ export const maxInstructionsRequestBytes = 6 * maxInstructionsBytes + 4096;
 const piCandidates = ['AGENTS.override.md', 'AGENTS.md', 'AGENTS.MD', 'CLAUDE.md', 'CLAUDE.MD'];
 const missingVersion = 'missing';
 const claudeMdShown = '~/.claude/CLAUDE.md';
-const claudeImport = '@AGENTS.md';
-const claudeImports = [claudeImport, '@./AGENTS.md', '@~/.claude/AGENTS.md'];
+const besideImports = ['@AGENTS.md', '@./AGENTS.md'];
+const homeImport = '@~/.claude/AGENTS.md';
+const claudeImports = [...besideImports, homeImport];
 
 const isHarness = (value: unknown): value is InstructionsHarness => isCandidateHarness(value);
 const changed = (name = 'AGENTS.md') => failure(409, `${name} 已在别处修改，请重新读取后再保存。`);
@@ -100,16 +101,24 @@ function replace(current: Loaded, content: string, reload: () => Loaded, verify:
 
 const trimmedLines = (text: string): string[] => text.split('\n').map(line => line.trim());
 
+/** The real path of a file that may not exist yet, in a directory that does. */
+function realFile(path: string): string {
+  try { return realpathSync(path); } catch { return join(realpathSync(dirname(path)), basename(path)); }
+}
+
 /** Appends the import of AGENTS.md to CLAUDE.md unless it has one or the two names are one file. */
 function importAgents(agents: Loaded, verify: () => void): void {
   const file = loadClaudeMd();
   if (file.target === agents.target) return;
   const refuse = (reason: string) => failure(409, `无法在 ${claudeMdShown} 里引用 AGENTS.md：${reason}`);
   if (file.error !== undefined) throw refuse(file.error);
-  if (trimmedLines(file.content).some(line => claudeImports.includes(line))) return;
+  // Claude Code resolves a relative import from the real directory of a linked CLAUDE.md, which may hold no AGENTS.md.
+  const beside = realFile(join(dirname(file.target), 'AGENTS.md')) === realFile(agents.path);
+  const working = beside ? claudeImports : [homeImport];
+  if (trimmedLines(file.content).some(line => working.includes(line))) return;
   // From the bytes, not `content`: decoding drops a byte order mark.
   const text = file.bytes?.toString('utf8') ?? '';
-  try { replace(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${claudeImport}\n`, loadClaudeMd, verify, 'CLAUDE.md'); }
+  try { replace(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${working[0]}\n`, loadClaudeMd, verify, 'CLAUDE.md'); }
   catch (error) {
     if (error instanceof PfError) throw error;
     throw refuse('无法写入这个文件，请检查它的权限。');
