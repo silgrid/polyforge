@@ -89,7 +89,10 @@ claimable one when the project starts ready tickets automatically), files the
 scheduled ones and reminds the owner of a ticket nobody claims. The **ticket
 butler** is one AI session per open ticket (active, or parked without being
 returned to draft); it starts by itself when the run opens and handles that
-ticket's steps, handoffs, questions, messages and recovery.
+ticket's steps, handoffs, questions, messages and recovery. When you
+decide something while the ticket runs, the butler adds it to the ticket's
+`## 已定` section, with the time and message id, and passes it on in its note
+to the steps.
 A **tool** does a defined operation such as synchronizing a branch. The
 **guard** serializes updates, checks the expected step and round, limits
 rework, and owns the locks and capacity. It does not decide whether a review

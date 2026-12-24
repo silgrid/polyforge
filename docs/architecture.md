@@ -14,9 +14,9 @@ pf CLI ─────── local socket ─┘     │                   └�
                                    └─ workspace → capsules and task repos
 ```
 
-The Linux service manager or the Mac app starts and supervises the station
-(the resident Node process). A harness or CLI invocation can exit without
-stopping it. `daemon.sock`, `PF_DAEMON_*` and `DAEMON-*` are protocol
+The supervisor process that comes in the Linux host's Bundle, or the Mac app,
+starts and supervises the station (the resident Node process). A harness or
+CLI invocation can exit without stopping it. `daemon.sock`, `PF_DAEMON_*` and `DAEMON-*` are protocol
 names, not instructions to start another service. The Go AIHub runs as a
 separate process. The built-in one ships inside the host Bundle; the team
 server ships first when a release updates both.
