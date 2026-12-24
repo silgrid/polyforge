@@ -245,7 +245,7 @@ export function NativeManageWindow({ bridge, ssh, entry, initial, onInstall, att
   const sections = Object.keys(manageCopy.nav) as (keyof typeof manageCopy.nav)[];
   return <Dialog title={manageCopy.title(entry?.name ?? host)} onClose={onClose} size="large" className="native-manage">
     {!session ? <>
-      <SshLoginPanel ssh={ssh} initial={initial} chooseAccount={chooseAccount}
+      <SshLoginPanel ssh={ssh} initial={initial} autoConnect={!!initial} chooseAccount={chooseAccount}
         submitLabel={manageCopy.connect} trustLabel={manageCopy.trust} pendingLabel={manageCopy.connecting} disabled={pending}
         onConnected={async result => {
           active.current = result.session;

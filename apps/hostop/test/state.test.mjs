@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseProcStat } from '../../../packages/kernel/index.ts';
-import { currentOwner, isHostOpOwnerAlive, lockCommand } from '@polyforge/host';
+import { currentOwner, isHostOpOwnerAlive, lockCommand, lockHeldExit } from '@polyforge/host';
 import { claimHostOp, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
 
 const id = 'op_fault';
@@ -261,6 +261,12 @@ for (const mac of [false, true]) test(`the ${mac ? 'Mac' : 'Linux'} lock command
     const result = spawnSync(file, args, { stdio: ['ignore', 'ignore', 'pipe', fd], encoding: 'utf8' });
     assert.deepEqual([result.status, result.stderr], [0, '']);
     assert.equal(free(), false);
+    const other = fs.openSync(path, 'a', 0o600);
+    try {
+      const [again, now] = lockCommand(mac, false);
+      const refused = spawnSync(again, now, { stdio: ['ignore', 'ignore', 'pipe', other], encoding: 'utf8' });
+      assert.deepEqual([refused.status, refused.stderr], [lockHeldExit, ''], 'without waiting, a held lock is refused');
+    } finally { fs.closeSync(other); }
   } finally { fs.closeSync(fd); }
   assert.equal(free(), true);
 });

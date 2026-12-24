@@ -770,7 +770,11 @@ async function run() {
     await check(settingsPage(page).getByRole('listitem', { name: 'teamroom', exact: true })).toBeVisible();
     await check(settingsPage(page).getByRole('alert')).toHaveCount(0);
     // Binding checks the repos before submit, then reconcile reads the AIHub project settings.
-    assert.equal(hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length, 2);
+    // The engine's own reconcile, once a minute, may land in between: it reads the settings once more, and the queue again.
+    const boundReads = start => hubs.requests.slice(bindMark).filter(line => line.startsWith(`messages-e2e GET /api/v1/projects/teamroom${start}`));
+    const minute = boundReads('/ready-queue').length > 1 ? 1 : 0;
+    const settingsReads = boundReads('').filter(line => line.endsWith('/teamroom')).length;
+    assert.ok(settingsReads === 2 || settingsReads === 2 + minute, `${settingsReads} reads of the bound project`);
     assert.equal(bound.request().postDataJSON().expectHash, unbound);
     const updated = (await bound.json()).configHash;
     assert.notEqual(updated, unbound);

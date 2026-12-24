@@ -115,3 +115,26 @@ test('operator pause and an ordinary park keep the step and do not request a dra
   assert.equal(w.calls.filter(c=>c.startsWith('claim')).length,1);
   assert.deepEqual(w.closed,[]);
 });
+
+test('a step the butler starts while the owner pauses or cancels is stopped too', async t => {
+  const w = setup(t);
+  w.options.cancel = async () => {};
+  await w.start();
+  const begin = () => w.tools.call(butler(w.wi), '/agent/start', { role: 'step', wi: w.wi, step: 'begin' });
+  // The butler, told the step ended, starts it again before the pause is recorded.
+  const { stopAll } = w.guard;
+  let quick = true;
+  w.guard.stopAll = async (...args) => {
+    const stopped = await stopAll.apply(w.guard, args);
+    if (quick) { quick = false; await begin(); }
+    return stopped;
+  };
+  await begin();
+  const paused = await w.tools.pause(w.wi);
+  assert.deepEqual([paused.status, paused.awaiting, paused.session], ['needs_owner', 'owner', undefined]);
+  await w.tools.resume(w.wi);
+  await begin();
+  quick = true;
+  assert.equal((await w.tools.cancel(w.wi)).status, 'fail');
+  assert.equal(w.guard.get(w.wi).session, undefined);
+});

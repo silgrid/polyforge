@@ -176,7 +176,7 @@ function renderLocalOp(row: LauncherWorkstation, described: string[]) {
     const block = document.createElement('div');
     block.className = 'local-op-log';
     block.append(Object.assign(document.createElement('span'), { textContent: copy.launcher.localOp.logTitle }));
-    block.append(Object.assign(document.createElement('pre'), { textContent: localOp!.log }));
+    block.append(Object.assign(document.createElement('pre'), { textContent: localOp!.log, tabIndex: 0 }));
     area.append(block);
   }
   return area;

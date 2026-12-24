@@ -349,7 +349,7 @@ class Station implements EngineHost {
     this.#started = true;
     const log = this.#opts.log;
     try {
-      this.#lock = await acquireDataDirLock(this.dataDir, this.#opts.env);
+      this.#lock = await acquireDataDirLock(this.dataDir);
     } catch (err) {
       throw new EngineRefusal((err as Error).message, ENGINE_EXIT.FAILURE, { cause: err });
     }
@@ -373,7 +373,7 @@ class Station implements EngineHost {
       this.#server = await listenStation({ socket: this.socket, router: this.router, tokens: this.#tokens });
     } catch (err) {
       await this.#shutdownHubs('default Cell start failure or socket refused');
-      await this.#lock.release();
+      this.#lock.release();
       const refusal = err instanceof EngineRefusal ? err : new EngineRefusal((err as Error).message, err instanceof NeedsOperatorError ? ENGINE_EXIT.NEEDS_OPERATOR : ENGINE_EXIT.FAILURE, { cause: err });
       this.#doneResolve(refusal.exitCode);
       throw refusal;
@@ -397,7 +397,7 @@ class Station implements EngineHost {
     this.#opts.log(`daemon: Host shutdown: cause=${cause}`);
     this.#services.slots.pause();
     await Promise.all([this.#server?.close(), this.#shutdownHubs(cause)]);
-    await this.#lock?.release();
+    this.#lock?.release();
     this.#doneResolve(ENGINE_EXIT.OK);
   }
 }

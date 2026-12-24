@@ -351,7 +351,7 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       if (stopped instanceof Promise) void stopped.catch(onError);
     }
     function requestRemove(force = false) {
-      if (removed || pendingRemoval) return;
+      if (removed || (pendingRemoval && !force)) return;
       if (!force && id && sessions.hosts.get(id)?.status().running) { pendingRemoval = true; return; }
       finishRemove();
     }
@@ -370,6 +370,8 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
       },
       stop() { clearTimeout(retry); abort.abort(); driver.stop(); return detach(); },
       remove: (force = false) => requestRemove(force),
+      /** Goes once the turn in progress ends. */
+      get leaving() { return pendingRemoval; },
       view() {
         const session = id && state !== 'no-model' ? sessions.store.sessions.get(id) : undefined;
         const model = session?.requested?.model;
@@ -380,9 +382,12 @@ export function projectDrivers(c: HubEngine, station: StationWiring, guard: Guar
   function ensureTicket(project: string, wi: string) {
     if (closed) return;
     const existing = tickets.get(project)?.get(wi);
-    if (existing) return;
+    if (existing && !existing.leaving) return;
     const projectRow = rows.get(project);
     if (!projectRow) return;
+    // The ticket opened again while the butler of its last run was still in its turn: the new run needs its own, handed
+    // the words that waited for it.
+    existing?.remove(true);
     const map = tickets.get(project) ?? new Map<string, ReturnType<typeof createTicket>>();
     tickets.set(project, map);
     const row = createTicket(project, wi, projectRow.pair.workspace, projectRow.config, () => {

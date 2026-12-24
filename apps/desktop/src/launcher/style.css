@@ -260,15 +260,18 @@ input:focus-visible { outline-offset: -1px; }
 .local-op-retry { position: relative; z-index: 1; padding: 2px 8px; border: 1px solid var(--line); border-radius: 4px; background: none; color: var(--dim); font-size: 11px; }
 .local-op-retry:hover:not(:disabled) { background: var(--hover); }
 /* A failed operation's log excerpt (the engine's verdict line and the tail), under the row's reason line. */
-.local-op-log { grid-area: log; }
+/* Above the row button's whole-row overlay, which would take the wheel; its scroll bar always shows. */
+.local-op-log { position: relative; z-index: 1; grid-area: log; min-width: 0; }
 .local-op-log span { color: var(--dim); font-size: 11px; }
 .local-op-log pre {
   margin: 4px 0 0; padding: 6px 8px;
   border: 1px solid var(--line); border-radius: 4px;
   background: var(--sub); color: var(--muted);
-  font-size: 11px; white-space: pre-wrap;
-  max-height: 180px; overflow: auto;
+  font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text;
+  max-height: 180px; overflow-y: auto;
 }
+.local-op-log pre::-webkit-scrollbar { width: 10px; }
+.local-op-log pre::-webkit-scrollbar-thumb { border: 2px solid var(--sub); border-radius: 5px; background: var(--muted); }
 
 /* Polyforge Dev's one-time import offer from the channel client's saved hosts and SSH trust. */
 .import-offer { display: grid; gap: 8px; margin: 12px 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
@@ -296,7 +299,7 @@ input:focus-visible { outline-offset: -1px; }
 .host-menu-item:hover:not(:disabled) { background: var(--hover); }
 .host-menu-item:disabled { opacity: .55; }
 .host-tools { flex-wrap: wrap; justify-content: flex-end; }
-.local-interrupted { grid-area: op; display: grid; gap: 4px; align-items: start; color: var(--text); font-size: 12px; }
+.local-interrupted { position: relative; z-index: 1; grid-area: op; display: grid; gap: 4px; align-items: start; color: var(--text); font-size: 12px; }
 .local-interrupted-meta { color: var(--muted); }
 .local-op-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .action-feedback { color: var(--muted); font-size: 12px; }

@@ -62,8 +62,8 @@
 #                 retired v2.x line; another major line after the target
 #                 refuses; its probe decides like every other's); a dir the
 #                 running version's tree shipped must be unchanged in the
-#                 target's (frozen from its first tag, dev and rc included)
-#                 - else refused, even with --force
+#                 target's (frozen from its first tag, dev and rc included;
+#                 the retired v2.x line excepted) - else refused, even with --force
 #   1 baseline    read-only: integrity_check, table row counts, file counts, sizes
 #   2 save old binary   docker cp <container>:/aihub -> <root>/aihub-bin-<old>-<TS>;
 #                       rollback image polyforge/aihub:<old>: if the old release has
@@ -840,6 +840,10 @@ RUNIMG_ID=""; REUSE_PLAN=""       # the running container's image ID ({{.Image}}
 GOT=""                       # probe_ctr / probe_img result
 PROBE_RAW=""                 # what each probe attempt printed (probe_ctr / probe_img reset it per call)
 SQL_TREE=""       # the target tree's deploy/sql dirs after the running version (step 0), ascending, space-separated
+# The retired internal v2.x deploy/sql line, excluded from candidates and the
+# freeze; the same regex literal as internal/aihub/migrate.go's
+# retiredVersionRe and tools/release/lib/aihub-build.sh's sql_frozen.
+RETIRED_SQL_RE='^v2\.([4-9]|1[0-9]|20)\.(0|[1-9][0-9]*)$'
 SQLVERS=""        # release tags in (OLDVER, TAG] carrying deploy/sql/<tag>/, ascending
 SQLTODO=""        # the subset whose probe reports not-yet-applied (applied in the window)
 APPLIED_VERS=""   # versions whose upgrade.sql was applied THIS run (rollback.sql targets)
@@ -1155,6 +1159,10 @@ vsort_uniq() {
       for (i = 1; i <= n; i++) print t[i]
     }'
 }
+
+# is_retired_sql <version>: whether version names the retired internal v2.x
+# deploy/sql line.
+is_retired_sql() { printf '%s\n' "$1" | grep -Eq "$RETIRED_SQL_RE"; }
 
 # tree_dirs <rev>: sets TREE_DIRS to the versions vX.Y.Z whose
 # deploy/sql/<v>/upgrade.sql is in rev's tree (one per line) - the schema a
@@ -2306,8 +2314,8 @@ fi
 # tool does not guess whether that binary carries it.
 tree_dirs "$TAG"; TAG_DIRS=$TREE_DIRS
 _tmaj=${TAG#v}; _tmaj=${_tmaj%%.*}
-sql_tree_pick=$(printf '%s\n' "$TAG_DIRS" | LC_ALL=C awk -v tag="$TAG" -v old="$OLDVER" -v maj="$_tmaj" "$VORD_AWK"'
-  $0 == "" || $0 ~ /^v2\.([4-9]|1[0-9]|20)\.(0|[1-9][0-9]*)$/ || vord($0, old) <= 0 { next }
+sql_tree_pick=$(printf '%s\n' "$TAG_DIRS" | grep -Ev "$RETIRED_SQL_RE" | LC_ALL=C awk -v tag="$TAG" -v old="$OLDVER" -v maj="$_tmaj" "$VORD_AWK"'
+  $0 == "" || vord($0, old) <= 0 { next }
   { m = $0; sub(/^v/, "", m); sub(/\..*/, "", m) }
   m != maj && vord($0, tag) > 0 { print "foreign " $0; next }
   { print "take " $0 }')
@@ -2325,7 +2333,9 @@ done
 # one as applied and the new binary would run without the change. Every dir
 # the running version's tree and the target's tree share, and every
 # candidate whose own tag is here, must be byte-identical between them;
-# else refuse, even with --force (write a new version dir instead).
+# else refuse, even with --force (write a new version dir instead). The
+# retired internal v2.x dirs are outside the freeze, as they are outside
+# the candidates.
 # A target tree without deploy/sql has nothing to compare: then (only) a
 # verified running image is enough and the running version's tag may be
 # absent here (TestReuseNeedsNoLocalOldTag).
@@ -2345,6 +2355,7 @@ else
 fi
 for v in $TAG_DIRS; do
   in_list "$v" "$TREE_DIRS" || continue
+  is_retired_sql "$v" && continue
   git -C "$SCRIPT_DIR" diff --quiet "$OLDVER:deploy/sql/$v" "$TAG:deploy/sql/$v" 2>/dev/null || {
     rc=$?
     [ "$rc" = 1 ] || die "cannot compare deploy/sql/$v between $OLDVER and $TAG (git diff exit $rc) - refusing (nothing was changed)"
@@ -2353,6 +2364,7 @@ for v in $TAG_DIRS; do
 done
 for v in $SQL_TREE; do
   [ "$v" != "$TAG" ] && [ -z "$PKG" ] || continue
+  is_retired_sql "$v" && continue
   git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$v^{commit}" >/dev/null || continue
   git -C "$SCRIPT_DIR" diff --quiet "$v:deploy/sql/$v" "$TAG:deploy/sql/$v" 2>/dev/null || {
     rc=$?

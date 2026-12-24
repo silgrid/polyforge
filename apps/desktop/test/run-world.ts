@@ -73,6 +73,9 @@ export const catalogs = {
 };
 /** Signs in with `butler` as the host's state and opens the panel; answers what the page sends to a session from then on. */
 export async function openPane(page: Page, butler: Record<string, unknown>, cells: Record<string, unknown>[] = []) {
+  // One route stays for the whole test: Chromium can lose a request in flight when a one-shot route (`times: 1`) was the
+  // last one and interception goes off with it.
+  await page.route('**/__stays-routed', route => route.continue());
   // A second call signs in again.
   await page.context().clearCookies();
   const projects = (butler.rows as { project: string }[]).map(row => row.project);
