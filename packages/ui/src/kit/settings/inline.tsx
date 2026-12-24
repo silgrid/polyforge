@@ -591,7 +591,7 @@ export function InlineRange({ value, min, max, step, reset, onChange, id: ownId,
 
 /** Radio buttons that apply on change; `layout='bare'` keeps its name as aria-label and its status beside the options. */
 export function InlineRadio({ label, value, options, onChange, disabled, description, className, layout = 'row' }: {
-  label: string; value?: string; options: readonly SettingsChoice[]; onChange?: (value: string) => Work; disabled?: boolean;
+  label: string; value?: string; options: readonly SettingsChoice[]; onChange?: (value: string) => InstantWork; disabled?: boolean;
   description?: ReactNode; className?: string; layout?: 'row' | 'bare';
 }) {
   const instant = useInstant(value, onChange && ((next?: string) => onChange(next ?? '')));

@@ -85,3 +85,13 @@
 .pf-settings-model-toggle { display: flex; align-items: center; min-height: 46px; }
 .pf-settings-model-form.pf-inline-group { gap: 10px; padding: 4px 0; }
 .pf-settings-model-form .pf-inline-stack .pf-inline-input { border-color: var(--line); }
+
+/* A desktop's 模型 tab: its connections and 添加连接 above the card; a level is a chip. */
+.pf-settings .pf-models-bar { margin-bottom: 10px; }
+.pf-settings:not([data-phone]) .pf-models .pf-set-scroll[data-tall] { max-height: max(200px, 100dvh - 520px); }
+.pf-settings .pf-levels legend { font-size: 0; }
+.pf-settings .pf-levels .pf-inline-check-options { gap: 4px; }
+.pf-settings .pf-levels label { position: relative; padding: 3px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.pf-settings .pf-levels label:has(:checked) { border-color: transparent; background: var(--blue-bg); color: var(--blue); }
+.pf-settings .pf-levels label:has(:focus-visible) { outline: 2px solid var(--blue); }
+.pf-settings .pf-levels input { position: absolute; inset: 0; opacity: 0; }

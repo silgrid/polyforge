@@ -22,8 +22,8 @@ export function useFold() {
 }
 
 /** A list's row: its name opens its values in place, under it (no children: nothing to open); `note` is a muted line under the name. */
-export function FoldRow({ name, note, control, open, onToggle, children, ...data }: {
-  name: ReactNode; note?: ReactNode; control?: ReactNode; open: boolean; onToggle: () => void; children?: ReactNode;
+export function FoldRow({ name, note, control, open = false, onToggle, children, ...data }: {
+  name: ReactNode; note?: ReactNode; control?: ReactNode; open?: boolean; onToggle?: () => void; children?: ReactNode;
   role?: string; 'aria-label'?: string; 'data-status'?: string;
 }) {
   const title = <>{name}{note && <small>{note}</small>}</>;

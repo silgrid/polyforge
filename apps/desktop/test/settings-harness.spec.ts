@@ -212,10 +212,8 @@ test('Antigravity catalog rows say the thinking level follows the model variant'
   await harnessButton(page, 'Antigravity').click();
   await detail(page).getByRole('tab', { name: '模型', exact: true }).click();
   const models = detail(page).getByRole('region', { name: '模型列表管理', exact: true });
-  await models.locator('.pf-settings-native-catalog > summary').click();
   for (const name of ['Gemini 4 Neon Low', 'Gemini 4 Neon High']) {
-    await expect(models.locator('.pf-settings-model-row').filter({ hasText: name }).locator('summary .pf-settings-badge'))
-      .toHaveText('思考档位随模型变体');
+    await expect(models.getByRole('group', { name, exact: true }).locator('small')).toHaveText('思考档位随模型变体');
   }
 });
 
