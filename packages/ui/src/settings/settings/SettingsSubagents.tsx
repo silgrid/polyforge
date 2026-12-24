@@ -155,11 +155,8 @@ export function HarnessSubagents({ props, harness, active, onOpenDefaultChain }:
 }
 
 /** 「去主机默认回退链 ›」 under a 子代理模型 on the host default chain: where its models are set. */
-function ChainLink({ kind, onOpenDefaultChain }: { kind: string; onOpenDefaultChain?: () => void }) {
-  return onOpenDefaultChain && (kind === 'chain' || kind === 'fallback')
-    ? <SettingBlock><button type="button" className="pf-set-link" onClick={onOpenDefaultChain}>去主机默认回退链 ›</button></SettingBlock>
-    : null;
-}
+const chainLink = (kind: string, onOpen?: () => void) => onOpen && (kind === 'chain' || kind === 'fallback')
+  && <button type="button" className="pf-set-link" onClick={onOpen}>去主机默认回退链 ›</button>;
 
 const useNames = () => usePhone() ? { phone: true, enabled: '启用子代理', limit: '子代理数量', model: '子代理模型' }
   : { phone: false, enabled: '启用', limit: '同时跑几个', model: '模型' };
@@ -176,6 +173,7 @@ function PiSubagentsSection({ values, save, onOpenDefaultChain }: {
   values: PiSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenDefaultChain?: () => void;
 }) {
   const names = useNames();
+  const link = chainLink(values.model.effective.kind, onOpenDefaultChain);
   const saved = (field: Field) => save && ((value: string) => save(field, value));
   const { value: limit, min, max, default: fallback } = values.limit;
   const saveLimit = saved('limit');
@@ -197,8 +195,9 @@ function PiSubagentsSection({ values, save, onOpenDefaultChain }: {
     <SettingRow label={names.model}>
       <InlineSelect layout="bare" label={names.model} value={values.model.value} options={values.model.options} onChange={saveModel} />
       {(names.phone || values.model.effective.kind !== 'parent' || values.model.chainIssue) && <span className="pf-set-value" data-effective={values.model.effective.kind}>{modelDescription(values.model)}</span>}
+      {!names.phone && link}
     </SettingRow>
-    <ChainLink kind={values.model.effective.kind} onOpenDefaultChain={onOpenDefaultChain} />
+    {names.phone && link && <SettingBlock>{link}</SettingBlock>}
   </>;
 }
 
@@ -215,6 +214,7 @@ function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
   values: ClaudeSubagents; save?: (field: Field, value: string) => Promise<void>; onOpenDefaultChain?: () => void;
 }) {
   const names = useNames();
+  const link = chainLink(values.model.effective.kind, onOpenDefaultChain);
   const saved = (field: Field) => save && ((value: string) => save(field, value));
   const { value: limit, min, max, native } = values.limit;
   const saveLimit = saved('limit');
@@ -228,7 +228,7 @@ function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
     </SettingRow>
     <SettingRow label={names.limit}
       help={names.phone && `每个会话同时运行的上限，${min}–${max}；留空用默认 ${native}。子代理不能再派子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。`}>
-      <InlineField layout="bare" label={names.limit} value={limit === null ? '' : String(limit)} inputMode="numeric" maxLength={3} placeholder={`默认（${native}）`}
+      <InlineField layout="bare" label={names.limit} value={limit === null ? '' : String(limit)} inputMode="numeric" maxLength={3} placeholder={names.phone ? `默认（${native}）` : `默认 ${native}`}
         validate={next => next.trim() === '' || (/^\d+$/.test(next.trim()) && Number(next) >= min && Number(next) <= max) ? undefined : refusal}
         onSave={saveLimit && (async next => {
           const value = next.trim() === '' ? '' : String(Number(next));
@@ -239,7 +239,8 @@ function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
     <SettingRow label={names.model}>
       <InlineSelect layout="bare" label={names.model} value={values.model.value} options={values.model.options} onChange={saveModel} />
       {(names.phone || values.model.effective.kind !== 'native' || values.model.chainIssue) && <span className="pf-set-value" data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>}
+      {!names.phone && link}
     </SettingRow>
-    <ChainLink kind={values.model.effective.kind} onOpenDefaultChain={onOpenDefaultChain} />
+    {names.phone && link && <SettingBlock>{link}</SettingBlock>}
   </>;
 }

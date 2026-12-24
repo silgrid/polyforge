@@ -187,6 +187,7 @@ test('every object\'s page has no way back, one title and no scrolling as a whol
   test.setTimeout(120_000);
   await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: manyConnections } }));
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: manyTypes }));
+  await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [] } }));
   await open(page, inUse);
   const objects: [SettingsGroup, string, string[]][] = [
     ['界面', '外观', []], ['界面', '使用偏好', []], ['界面', '终端', []],

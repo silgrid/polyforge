@@ -15,9 +15,9 @@
 .pf-subagent-type-description, .pf-subagent-type-file { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-subagent-type-errors { flex-basis: 100%; margin: 0; padding-left: 18px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--red); }
 /* A desktop's rows: the list scrolls in the card until a type opens. */
-.pf-settings:not([data-phone]) .pf-types .pf-set-scroll { max-height: max(120px, 100dvh - 630px); }
+.pf-settings:not([data-phone]) .pf-types .pf-set-scroll { max-height: max(120px, 100dvh - 640px); }
 .pf-subagent-type-editor { display: grid; gap: 8px; }
-.pf-settings:not([data-phone]) .pf-types .pf-set-scroll:has(.pf-fold-body) { max-height: none; }
+.pf-settings:not([data-phone]) .pf-types .pf-set-scroll:has(.pf-set-under) { max-height: none; }
 .pf-subagent-type-harness { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 10px 0 0; }
 .pf-subagent-type-harness legend { font-size: calc(12.5px * var(--pf-ui-scale, 1)); font-weight: 600; padding: 0 4px; }
 .pf-subagent-type-tools { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 4px 0 8px; font-size: calc(12.5px * var(--pf-ui-scale, 1)); }

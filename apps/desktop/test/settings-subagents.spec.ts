@@ -156,7 +156,7 @@ test('Claude Code\'s 子代理 section: native defaults, 子代理数量 empty f
   const model = claudeSection.getByRole('combobox', { name: '模型', exact: true });
   await expect(enabled).toBeChecked();
   await expect(limit).toHaveValue('');
-  await expect(limit).toHaveAttribute('placeholder', '默认（20）');
+  await expect(limit).toHaveAttribute('placeholder', '默认 20');
   await expect(model).toHaveValue('native');
   await expect(claudeSection.locator('[data-effective]')).toHaveCount(0);
   await expect(claudeSection.getByRole('button', { name: /^说明/ })).toHaveCount(0);
