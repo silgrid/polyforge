@@ -12,7 +12,7 @@ import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
 import type { createMailbox, DirectReplies, DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
 import { configFile, importedProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, type PendingProjectSettings } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
-import { initializeWorkspace, laneRegistry, workflow } from '@polyforge/workflow';
+import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
 import { SessionClaims } from '@polyforge/workitem';
 import { freezeSettings, isRepoClone, registeredWorkspacePaths, repoCloneDir } from '@polyforge/workspace';
 import { AnalysisFace, Guard, butlerPf, contentFactsOf, gitops, newTaskManager, productionSteps, pullRequests,
@@ -239,11 +239,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if ((record.settings_rev ?? 0) === 0 && pending) return merge(importedProjectSettings(pending));
     return merge(record.settings);
   };
-  const lanes = (project: string, online = true) => {
-    const cwd = workspace(project);
-    return workflow({ factory: cfg.workflowsDir, workspace: cwd, version: 1,
-      registry: online ? laneRegistry(client) : undefined, sessions: laneSessionPort(sessions, cwd) });
-  };
+  const hostLanes = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
+    registry: laneRegistry(client), sessions: laneSessionPort(sessions) });
+  const lanes = (_project: string) => hostLanes;
   const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
   const controller = new AbortController();
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
@@ -522,15 +520,13 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const failed = new Set<string>();
     for (const ws of c.plan().workspaces()) {
       if (!existsSync(ws) || station.disabled(ws)) { failed.add(ws); continue; }
-      try { await initializeWorkspace(cfg.workflowsDir, ws); }
-      catch (error) { failed.add(ws); log(`workflow init ${ws}: ${errorText(error)}`); }
     }
     for (const project of c.plan().projects()) {
       let ws = '';
       try { ws = workspace(project); } catch { /* unmapped project */ }
       if (failed.has(ws)) { headers.delete(project); continue; }
       try {
-        const source = lanes(project, false).lanes;
+        const source = lanes(project).lanes;
         const valid: LaneHeader[] = [];
         for (const { name } of await source.list()) {
           try { valid.push((await source.read(name)).header); } catch (err) { log(errorText(err)); }

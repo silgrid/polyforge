@@ -111,7 +111,7 @@ test('a new host package changes the built-ins at once; a lane frozen before it 
   assert.equal(await readFile(join(root, 'again/_shared/steps/sync.md'), 'utf8'), 'sync shared\n');
   assert.equal((await next.read('gamma', gamma.pin)).header.lane, 'gamma');
   await assert.rejects(next.read('gamma'), laneCode('lane-not-found'));
-  // Content no claim froze and the package no longer ships is refused, never replaced by the current lane.
+  // Without the pinned content a claim is refused, never given the current lane.
   await assert.rejects(next.read('beta', beta.pin), laneCode('lane-not-found'));
 });
 
