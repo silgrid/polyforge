@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { linuxPlatform, pfWrapper } from '../linux.ts';
+import { systemPath } from '../supervisor.ts';
 
 const version = '0.3.0-rc.5';
 
@@ -74,6 +75,7 @@ test('installed host files record the AIHub port and refuse one that meets the p
   // The station and the pf wrapper reach the host's own engine data and config under the state directory.
   const env = readFileSync(join(plain.host, 'station.env'), 'utf8');
   assert.match(env, /^PF_STATION_AIHUB_PORT=8420$/m);
+  assert.equal(/^PATH=(.*)$/m.exec(env)[1].replace(/^[^:]*:/, ''), `${plain.home}/.local/bin:${systemPath}`);
   assert.match(env, /^POLYFORGE_DATA_DIR=.*\.local\/state\/polyforge\/station\/engine$/m);
   assert.match(env, /^POLYFORGE_CONFIG_DIR=.*\.local\/state\/polyforge\/station\/config$/m);
   assert.equal(readFileSync(join(plain.home, '.local/bin/pf'), 'utf8'),

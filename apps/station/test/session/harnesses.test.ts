@@ -435,7 +435,7 @@ test('Pi runs on the owner\'s Node: none on PATH or one below its engines is ref
   };
 
   // No Node at all: refused before the registry is asked.
-  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', error: 'PATH 上没有 Node.js（node）。请装好后把 node 放到 PATH 上。' });
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', error: 'PATH 上没有 Node.js（node）。请装好后把 node 放到 PATH 上，例如把 node 和 npm 链接到 ~/.local/bin。' });
   // Ubuntu's Node 18: Pi 1.8.0 asks for >=22.19.0.
   env.PATH = old;
   assert.deepEqual(await initialize(), { id: 'pi', state: 'failed',

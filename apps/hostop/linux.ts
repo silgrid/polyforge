@@ -240,7 +240,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     const config = hostConfig();
     await atomic(join(host, 'station.env'), `PF_STATION_STATE=${state}\nPF_STATION_PORT=${config.port}\nPF_STATION_AIHUB_PORT=${config.aihubPort}\nPF_STATION_ORIGIN=${origin}\nPF_STATION_PREVIEW_ORIGIN=${preview}\n` +
       `POLYFORGE_DATA_DIR=${join(state, 'engine')}\nPOLYFORGE_CONFIG_DIR=${join(state, 'config')}\n` +
-      `PATH=${selected}/bin:${account.home}/.local/bin:${systemPath}\nLANG=${app?.lang ?? 'C.UTF-8'}\n${account.uid === 0 ? 'IS_SANDBOX=1\n' : ''}`);
+      `PATH=${[`${selected}/bin`, `${account.home}/.local/bin`, ...app?.toolDirs ?? [], systemPath].join(':')}\nLANG=${app?.lang ?? 'C.UTF-8'}\n${account.uid === 0 ? 'IS_SANDBOX=1\n' : ''}`);
   };
   // The certificate pair rides the platform's own command runner, so a test's stand-in counts as the system's openssl.
   const certRun: HostCertRun = (file, args, timeout) => call(file, [...args], timeout);

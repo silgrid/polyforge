@@ -380,7 +380,10 @@ not delete data.
 
 **The local host on a Mac.** Install the Mac app with the install line of
 [getting started](getting-started.md), step 1; its first open starts the
-local host with its built-in AIHub.
+local host with its built-in AIHub. Pi and Claude Code run on your own
+Node: the host looks for tools in `~/.local/bin`, then in Homebrew's
+`/opt/homebrew/bin`, then in the system directories. Link a `node` and
+`npm` installed elsewhere into `~/.local/bin`.
 
 **A Linux remote host.** The Mac app's **Add remote host** wizard installs
 it over SSH ([getting started](getting-started.md), step 3). Without the
@@ -392,8 +395,7 @@ for a preview; `release` and `dev` in place of `rc` for the other channels),
 check it against the sha256 the channel's signed installer manifest beside
 it names (`installer/manifest.json`: its base64 `payload` is JSON with
 `file` and `sha256`), and unpack it into
-`polyforge-host-installer/` — the installer's reference below shows the
-command. It needs Bash, GNU Coreutils, `flock`, `curl`,
+`polyforge-host-installer/`. It needs Bash, GNU Coreutils, `flock`, `curl`,
 a Docker CLI that reaches the local Docker Engine (23 or newer) and Docker
 Compose v2, and it runs as root (a root shell, or `sudo -i` first): the host
 runs as root only, its home `/root` kept in `<data-dir>/station/home` (any
@@ -416,10 +418,7 @@ but loopback is served over HTTPS only, by a Caddy front in its own container
 with its internal CA; `--scheme http` is accepted only for a loopback bind
 (127.0.0.0/8 or `::1`). The built-in AIHub of a Linux host stays off unless
 the install passes `--aihub` or it is started later from the host's
-settings. Every parameter — resource limits, the HTTPS front, offline
-installs, reinstalling, moving a host — is documented in
-[apps/station/README.md](../apps/station/README.md) (in Chinese),
-the installer's reference.
+settings.
 
 Behind a proxy, set the proxy variables (`https_proxy`, `no_proxy`, upper
 or lower case) in the shell that runs the installer: its image downloads go

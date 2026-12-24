@@ -21,6 +21,8 @@ export type HostPaths = { install: string; state: string; entry: string };
 export type SupervisorRecord = HostOpOwner & { v: 1; startedAt: string; version: string; services: Record<string, ServiceRecord> };
 export interface SupervisedServices {
   lang: string;
+  /** The platform's own tool directories, searched after `~/.local/bin`. */
+  toolDirs?: readonly string[];
   start(port: number): Promise<void>; stop(port: number): Promise<void>;
   isActive(port: number): Promise<boolean>; restartIdentity(port: number): Promise<string | null>;
 }
