@@ -14,6 +14,8 @@ import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { headless } from '../../src/headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { releaseEvents, type Connection } from '@polyforge/execution';
+import { drainRefusal, type HubCore } from '@polyforge/hub/host';
+import { refusalWords } from '@polyforge/workitem';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import { assembleCalls } from '../../src/assemble.ts';
 import { serveItems } from '../faces/items-fixture.ts';
@@ -486,7 +488,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   assert.equal((await card('wi_race')).status, 'queued', 'the card is there before the queue answers');
   release();
   await submitting;
-  await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CLAIM_HELD/));
+  await t.waitFor(async () => assert.equal((await card('wi_race')).reason, '还轮不到这张票，等占着的票或主机放开再开跑（CLAIM_HELD）'));
   hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'down' });
   await refresh();
   await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CORE-503/));
@@ -498,7 +500,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   await t.waitFor(async () => assert.equal((await card('wi_race')).status, 'start_failed'));
   const failed = await card('wi_race');
   assert.deepEqual([failed.group, failed.retry], ['queue', 'submit']);
-  assert.match(failed.reason, /DEPENDENCY_BLOCKED/);
+  assert.equal(failed.reason, '前置票还没完成，等它做完再开跑');
   assert.match(await readFile(events, 'utf8'), /"kind":"submit_rejected"/);
   hub.state.claim = undefined;
   await refresh();
@@ -616,6 +618,42 @@ test('a ticket back for a new plan whose claim reply was lost opens again by its
   assert.deepEqual([hub.claims.at(-1), c.starts.list()], [session, []]);
 });
 
+const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';
+const unmappedWords = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后再开跑';
+
+test('what refuses a submit on the host has its words for the page: each one met for real, pf\'s text unchanged', T, async t => {
+  const hub = await ticketHub(t, ['wi_say']);
+  const { w, c, ws } = await ticketWorld(t, hub);
+  const refused = async (want: RegExp, words: string, act: () => unknown = () => c.submit('wi_say')) => {
+    const error = await (async () => act())().then(() => assert.fail('not refused'), caught => caught);
+    assert.match(error.message, want);
+    assert.equal(refusalWords(error), words);
+  };
+  w.services.slots.pause();
+  await refused(/^DAEMON-409: Host is paused$/, '主机已暂停，到「管理主机」恢复后再开跑');
+  w.services.slots.resume();
+  await refused(/^DAEMON-409: this Cell is draining/, '主机正在换 AIHub 地址，等换好再开跑',
+    () => { throw drainRefusal({ pendingServer: 'http://127.0.0.1:7' } as HubCore); });
+  w.services.disabled = () => true;
+  await refused(/^DAEMON-409: Workspace is disabled$/, unmappedWords);
+  w.services.disabled = () => false;
+  Object.assign(hub.tickets.wi_say, { bundle_name: 'gone' });
+  await refused(/^DAEMON-414: WFC-123 .*re-bind/, laneWords);
+  Object.assign(hub.tickets.wi_say, { lane_pin: { source: 'factory', name: 'gone', version: 1, hash: 'a'.repeat(64) } });
+  await refused(/^DAEMON-414: /, laneWords);
+  hub.tickets.wi_say.lane_pin = undefined;
+  hub.tickets.wi_say.status = 'parked';
+  await refused(/^DAEMON-409: wi_say is parked, not ready$/, '这张票停着等人，先答复它');
+  hub.tickets.wi_say.status = 'running';
+  await refused(/^DAEMON-409: wi_say is running, not ready$/, '这张票已经在跑，不用再开');
+  Object.assign(hub.tickets.wi_say, { project: 'q', status: 'ready' });
+  await refused(/^DAEMON-412: /, unmappedWords);
+  await w.file.update({ workspace: ws }, null, w.file.read({ workspace: ws }));
+  assert.equal((await w.call('POST', '/config/reload', user())).status, 200);
+  await refused(/^DAEMON-409: execution is disabled on this Cell/, '这台主机现在不接新票，先到「设置 › 工作空间」给它添加工作空间', () => c.admission());
+  assert.deepEqual(hub.claims, []);
+});
+
 test('a workspace disabled while a ticket is in line keeps its place, and it starts once enabled again', T, async t => {
   const hub = await ticketHub(t, ['wi_line']);
   const { w, c, ws, opened } = await ticketWorld(t, hub);
@@ -629,7 +667,7 @@ test('a workspace disabled while a ticket is in line keeps its place, and it sta
   await c.submit('wi_line');
   await disable(true);
   slots.setMax('job', max);
-  await t.waitFor(() => assert.match(c.starts.reason('wi_line') ?? '', /not mapped/));
+  await t.waitFor(() => assert.equal(c.starts.reason('wi_line'), unmappedWords));
   assert.deepEqual([c.starts.failure('wi_line'), c.starts.submission('wi_line')?.slug, hub.claims], [undefined, 'p#1', []]);
   await disable(false);
   await opened('wi_line');
@@ -648,7 +686,7 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   hub.blocked.clear();
   w.services.slots.pause();
   await refresh();
-  assert.match((await card('wi_next')).reason, /Host is paused/);
+  assert.equal((await card('wi_next')).reason, '主机已暂停，到「管理主机」恢复后再开跑');
   assert.deepEqual(hub.claims, []);
   w.services.slots.resume();
   await refresh();

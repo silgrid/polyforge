@@ -1524,7 +1524,7 @@ test('submit confirms and submits in one call: the ticket ready, an approval on 
     claim: { json: { accepted: true, state: 'queued', queued_reason: 'starting on this host' } } });
   const refused = await submit();
   assert.deepEqual([refused.status, refused.body.outcome, refused.body.stage], [409, 'refused', 'before_ready'], JSON.stringify(refused.body));
-  assert.match(refused.body.error, /started by an AI/);
+  assert.equal(refused.body.error, '这张票是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
   assert.deepEqual(written(f), []);
   const taken = await submit({ approve: true });
   assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' }]);
@@ -1563,14 +1563,14 @@ test('a refused submit says whether the ticket was ready by then; an answer that
   const door = { json: { ...waiting, status: 'ready' } };
   const cases: [name: string, replies: Record<string, unknown>, stage: string | undefined, error: RegExp][] = [
     ['no acceptance', { 'file show': { json: { ...waiting, content: '## 分析\n\nx\n' } } }, 'before_ready', /^票里没有验收，先在会话里补上$/],
-    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /not reviewed yet/],
-    ['no permission', { 'file show': { json: waiting }, door: onExit('AUTH-403', 'requires its reporter') }, 'before_ready', /AUTH-403: requires its reporter/],
-    ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /changed since it was read/],
+    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /^这张票的方案还没审过，先在会话里审查一次再开跑$/],
+    ['no permission', { 'file show': { json: waiting }, door: onExit('AUTH-403', 'requires its reporter') }, 'before_ready', /^只有工单的报告人、项目维护者或管理员能确认这张票，请他们来点$/],
+    ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /^这张票刚被别人改过，刷新后看一眼再试$/],
     ['a canceled predecessor', { 'file show': { json: waiting }, door: { json: waiting }, dependencies: { json: { blocked_by: [{ slug: 'polyforge#9', status: 'canceled', kind: 'blocks' }] } } },
       'before_ready', /^前置票 polyforge#9 已取消，不会再完成；去掉这条依赖或改方案$/],
     ['a failed predecessor', { 'file show': { json: waiting }, door: { json: waiting }, dependencies: { json: { blocked_by: [{ slug: 'polyforge#9', status: 'failed', kind: 'blocks' }] } } },
       'before_ready', /^前置票 polyforge#9 已失败，不会再完成；去掉这条依赖或改方案$/],
-    ['parked elsewhere meanwhile', { 'file show': { json: { ...waiting, status: 'parked' } }, claim: onExit('DAEMON-409', 'is parked, not ready') }, 'before_ready', /is parked/],
+    ['parked elsewhere meanwhile', { 'file show': { json: { ...waiting, status: 'parked' } }, claim: onExit('DAEMON-409', 'is parked, not ready') }, 'before_ready', /^这张票停着等人，先答复它$/],
     ['no such work item', { 'file show': onExit('CORE-404', 'work item not found') }, 'before_ready', /未找到此工单/],
     ['another workspace\'s project', { 'file show': { json: { ...waiting, project: 'other', slug: 'other#286' } } }, 'before_ready', /不属于此工作空间/],
     ['the AIHub is unreachable', { 'file show': onExit('CORE-503', 'unavailable') }, 'before_ready', /无法读取工单/],

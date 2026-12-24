@@ -237,7 +237,8 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
     } catch (err) {
       const why = `${displayName(wi.slug, wi.id)}: the analysis's 依赖 line names ${blocking}, and the edge ${blocking} blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and run the same command again: `;
       const ae = asPfError(err);
-      throw ae !== null ? new PfError(ae.code, why + ae.detail, ae.extra) : new WrappedError(why, err);
+      throw worded(ae !== null ? new PfError(ae.code, why + ae.detail, ae.extra) : new WrappedError(why, err),
+        `正文「依赖」一行写的前置票 ${blocking} 加不上，先在会话里改正这一行`);
     }
   }
   const dead = await deadPredecessors(hub, wi.id);
@@ -248,8 +249,17 @@ export async function moveToReady(hub: Pick<AihubClient, 'addDependency' | 'depe
       `前置票 ${dead.map((d) => `${d.slug} ${d.status === wistatus.StatusFailed ? '已失败' : '已取消'}`).join('、')}，不会再完成；去掉这条依赖或改方案`);
   }
   const transition = { from: wi.status, to: wistatus.StatusReady, ...(note ? { note } : {}), ...(approve ? { approve: true } : {}) };
-  return raw(await hub.patchWorkItem(wi.id, { expected_updated_at: wi.updated_at, transition }));
+  try {
+    return raw(await hub.patchWorkItem(wi.id, { expected_updated_at: wi.updated_at, transition }));
+  } catch (err) {
+    const ae = asPfError(err);
+    if (ae?.code === ERROR_CODES.ErrAuthForbidden) throw worded(ae, '只有工单的报告人、项目维护者或管理员能确认这张票，请他们来点');
+    if (ae !== null && changedMeanwhile(ae)) throw worded(ae, '这张票刚被别人改过，刷新后看一眼再试');
+    throw err;
+  }
 }
+
+const changedMeanwhile = (ae: PfError): boolean => ae.code === ERROR_CODES.ErrCoreConflict && ['STATUS_CHANGED', 'CONTENT_STALE'].includes(errorReason(ae));
 
 /**
  * `pf file analysis confirm`: the person confirms a ticket waiting on them, which moves needs_owner → ready and is not
@@ -270,10 +280,10 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean }, RawJSON
   } catch (err) {
     const ae = asPfError(err);
     if (ae?.code === ERROR_CODES.ErrAuthForbidden) {
-      throw new PfError(ae.code, `file analysis confirm ${name}: only its reporter, a project maintainer or an admin may decide a ticket waiting on a person — the ticket was not moved (${ae.detail})`, ae.extra);
+      throw new PfError(ae.code, `file analysis confirm ${name}: only its reporter, a project maintainer or an admin may decide a ticket waiting on a person — the ticket was not moved (${ae.detail})`, ae.extra, { cause: err });
     }
-    if (ae?.code === ERROR_CODES.ErrCoreConflict && ['STATUS_CHANGED', 'CONTENT_STALE'].includes(errorReason(ae))) {
-      throw new PfError(ae.code, `file analysis confirm ${name}: the ticket changed meanwhile — it was not moved; read it again (pf file show ${name}): ${ae.detail}`, ae.extra);
+    if (ae !== null && changedMeanwhile(ae)) {
+      throw new PfError(ae.code, `file analysis confirm ${name}: the ticket changed meanwhile — it was not moved; read it again (pf file show ${name}): ${ae.detail}`, ae.extra, { cause: err });
     }
     throw err;
   }
