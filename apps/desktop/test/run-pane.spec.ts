@@ -766,7 +766,11 @@ test('从工单页按票号打开面板：直接选中那张票', async ({ page 
 test('窄窗口：步骤浮框盖住一部分面板但不出界', async ({ page }) => {
   await openWorld(page, world(alpha));
   await page.setViewportSize({ width: 720, height: 900 });
-  if (!await pane(page).isVisible()) await tool(page).click();
+  // The narrower page puts the panel away a moment after the resize.
+  await expect(async () => {
+    if (!await pane(page).isVisible()) await tool(page).click();
+    await expect(stepCell(page, '构建')).toBeVisible({ timeout: 1_000 });
+  }).toPass();
   await stepCell(page, '构建').click();
   const box = (await stepFlyout(page).boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(12);
