@@ -141,11 +141,10 @@ What each group covers:
   is the human close operation. `pf override` changes one ticket. `pf run`
   directs execution; `pf step` is the step agent's interface. `pf task`
   handles one-shot tasks. `pf ops` covers environments and forced recovery.
-- **Workflows:** `pf workflows` lists the installed local lanes, inspects and
+- **Workflows:** `pf workflows` lists this host's lanes, inspects and
   validates them (read-only; never calls the registry). Use the Workflows page
-  to create or edit a workflow copy, clone, and explicitly update, reinstall or
-  delete a built-in lane; built-ins are read-only in place and there is no share
-  button.
+  to create, clone or edit a workflow copy and to delete a custom lane;
+  built-ins are read-only and change with the host.
 - **Diagnostics:** `pf doctor` examines every Cell and reports configuration,
   workspace, connection and harness health. Every Cell of the machine may be unbound. See [the doctor checks](../../skills/polyforge/verbs/doctor.md#the-checks)
   for the individual probes and explicit prune options. `pf version` reports
@@ -1589,46 +1588,44 @@ below describe old results only; format 1 lanes do not ship these programs.
 
 ## `pf workflows` — list, inspect and validate lanes
 
-`pf workflows [list] [--cwd <dir>]` prints JSON with `format`, `workspace`,
-`projects`, `cells` and `lanes`. The station supplies the package root; the
-workspace's installed set (initialized built-ins plus custom lanes) is what is
-listed, never the registry and never a silent fallback to package files. Each
+`pf workflows [list]` prints JSON with `format`, `custom_dir` and `lanes`, the
+same in every directory. The lanes are the host's one set: the built-in ones of
+the host package and the custom ones in `custom_dir`, never the registry. Each
 entry includes `name`, `source`, `dir`, `header` and `errors`; `dir` is the
-real installed content directory (the content library for a built-in, or
-`.polyforge/workflows/<lane>/` for a custom lane). A broken lane has a null
+lane's directory (in the host package for a built-in, `<custom_dir>/<lane>/`
+for a custom lane). A broken lane has a null
 header; other lanes still appear. The header's `params` are lane defaults, not
 a table of `params.<project>.<name>` values. Use `pf override <wi>` for the
-values and sources on one ticket.
+values and sources on one ticket. Without a station `lanes` is empty,
+`custom_dir` is absent and `reason` says why.
 
 ### `pf workflows validate` — judge lanes against the workflow contract
 
-`pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` checks
+`pf [--json] workflows validate [<lane-dir>…]` checks
 the format 1 header in `LANE.md` and reads the referenced briefs. Pass
-explicit directories to check them without a station; a path under
-`.polyforge/workflows/_drafts/<wf_id>` is judged as an edit copy, taking the
-lane name from its `LANE.md` header (not the id) and preferring the copy's or
-lane's own `_shared/…`, falling back to `.polyforge/workflows/_shared` when it is
-absent. With no directories,
-it checks the installed lane set of `--workspace` or the mapped workspace
-containing the working directory. This needs the station's package root and
-does not initialize or write the workspace; an uninitialized workspace or an
-initialized empty manifest is reported distinctly.
+explicit directories to check them without a station; a path
+`<custom_dir>/_drafts/<wf_id>` is judged as an edit copy, taking the
+lane name from its `LANE.md` header (not the id). A `_shared/…` brief is the
+copy's or lane's own, else the one in `_shared/` of the directory that holds the
+lanes. With no directories it checks every lane of the host, which needs the
+station. It writes nothing.
 
 `pf --json workflows validate ./demo` prints `format`, `lanes` and `ok`.
-Each lane has `name`, `dir`, `errors` (strings) and `ok`.
+Each lane has `name`, `dir`, `errors` (strings) and `ok`, and a `note` when a
+built-in lane has its name too.
 Any defect exits 1. The check does not judge the instructions or execute
-steps. `pf doctor` also reports queued tickets whose lane is missing
-from their workspace (`WFC-123`).
+steps. `pf doctor` also reports queued tickets whose lane this host does
+not have (`WFC-123`).
 
 ### `pf workflows show` — one lane as the loader read it
 
-`pf workflows show <lane|lane-dir> [--cwd <dir>]` prints `header`, `files`
-and `pin` as JSON. Use a name to inspect an installed lane in the workspace,
-or a path like `./demo` to inspect a directory offline without initializing
-anything; a path under `.polyforge/workflows/_drafts/<wf_id>` reads that edit
+`pf workflows show <lane|lane-dir>` prints `header`, `files`
+and `pin` as JSON. Use a name to inspect a lane of the host,
+or a path like `./demo` to inspect a directory offline;
+a path `<custom_dir>/_drafts/<wf_id>` reads that edit
 copy by its `LANE.md` header name. `files` maps `LANE.md` and each referenced brief to its text. The
-pin identifies the source, name, version and full content hash (installed
-built-ins are `factory` version 1, custom lanes `workspace` version 0, kept
+pin identifies the source, name, version and full content hash (built-ins
+are `factory` version 1, custom lanes `workspace` version 0, kept
 legacy `registry` pins their exact archive). An unreadable or invalid lane
 exits 1; use `validate` for a report covering several directories.
 

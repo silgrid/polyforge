@@ -14,7 +14,7 @@ original chat open.
 
 The private working directory of one item. It holds the frozen lane,
 task repositories, handoffs, evidence, artifacts and durable run state.
-You can inspect it after a failure. Changing a workspace lane does not
+You can inspect it after a failure. Changing a lane does not
 rewrite the copy inside a running capsule.
 
 ### Work item
@@ -189,8 +189,7 @@ on each action, not just the identity of the host running the ticket.
 
 A directory on a work machine, registered in Settings. The layout convention
 applies at registration: workspace notes, `.repo/` clones for humans,
-`capsules/` for work items, `.polyforge/workflows/` installed workflows
-(user lanes under `<lane>/`; underscore entries are station-managed) and
+`capsules/` for work items, `.polyforge/` for generated files and
 `scratch/` for disposable output in fixed categories
 (`raw/` kept 3 days, `tasks/` and `sessions/` kept 14 days, one directory
 per run, no loose file at its top level).
@@ -245,15 +244,14 @@ verify → publish → merge, closed by the ticket butler; **integrate** — an
 integration batch over landed work; and **release** — cutting and deploying
 a release. None of the shipped lanes has a closing session step.
 
-All workflows are installed locally in the workspace: the host Bundle's
-built-in lanes are seeded into the local installed set on first initialization
-and are read-only there, while custom lanes are independent editable copies. Their edit copies live under `.polyforge/workflows/_drafts/<wf_id>/`
-(metadata `_drafts/<wf_id>.json`) and `.polyforge/workflows/_installed/lanes.json`
-records each lane's id, source and versions. There is no factory group,
-shadowing override or reset: clone or edit under a new name, update or reinstall
-a built-in explicitly, and deleting one survives a host upgrade. Edit copies
-stay outside the installed set and are not claimed until explicitly saved or
-installed. See [authoring a bundle](bundles.md).
+A host has one set of workflows for all its workspaces and projects.
+Built-in lanes are read from the host Bundle, are read-only and change with a
+host upgrade. Custom lanes are independent copies in the host's data directory
+(`custom-workflows/<lane>/`), with their edit copies under
+`_drafts/<wf_id>/` and ids and versions in `_versions/lanes.json`. Clone a
+built-in or start a new lane to edit; a custom lane takes a name of its own.
+Edit copies are not claimed until saved. A project picks its default workflow
+and each step's models in its settings. See [authoring a bundle](bundles.md).
 
 ### Gate
 
@@ -356,10 +354,10 @@ a built-in AIHub is part of that Bundle. See [release](reference/release.md).
 item for execution. `pf run start` freezes the lane and project settings,
 including step parameters, skips and model choices. `pf override` changes
 only the ticket's copy. The pin names the source, name, version and full
-content hash (including shared briefs): installed built-ins use `factory`
-version 1, custom and AIHub copies use `workspace` version 0, and old
+content hash (including shared briefs): built-ins use `factory`
+version 1, custom lanes use `workspace` version 0, and old
 `registry` pins keep their exact archive version. Recovery uses that exact
-content from the local content library or registry; a missing original fails
+content from the ticket's own snapshot, the host's content library or the registry; a missing original fails
 explicitly and a different lane of the same name is not an acceptable
 replacement.
 

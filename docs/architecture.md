@@ -65,7 +65,7 @@ services. Domain packages do not mount HTTP routes or import applications.
 | `workspace` | Registration, layout, project mapping and ticket overrides. |
 | `workitem` | Ticket operations, preparation requirements, submission and claims. |
 | `memory` | Policy, recall, injection and shared memories. |
-| `workflow` | Format validation, workspace copies, registry versions, pins and snapshots. |
+| `workflow` | Format validation, built-in and custom lanes, edit copies, versions, pins and snapshots. |
 | `files` | Workspace files, uploads and preview access. |
 | `session` | Harness driver, profiles, transcripts, task agents and session lifecycle. |
 | `messaging` | Agent mailbox, owner answers, team conversations and cross-machine delivery. |
@@ -251,7 +251,7 @@ handbooks and says that they replace the earlier ones. No model turn runs at att
 Stored sessions distinguish their kind. Ordinary sessions have none; a `butler`
 session binds a project generation with an optional ticket id and handbook hash,
 and a `workflow` session binds
-`{workspace, id}` to one workspace edit copy (`_drafts/<wf_id>/`). Workflow
+`{id}` to one edit copy of the host (`_drafts/<wf_id>/`) and has no workspace. Workflow
 sessions are opened and continued on the host only, keep the copy as cwd with
 access locked to `files: 'workspace'` and `network: 'off'`, refuse fork and
 permission changes, and stay out of the ordinary session list, directory,
