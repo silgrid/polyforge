@@ -169,9 +169,10 @@ func TestIdleCellMovesInOneStep(t *testing.T) {
 	r.launch(t)
 	r.move(t, r.newURL)
 	r.waitServing(t, r.newURL, 30*time.Second)
-	if !strings.Contains(r.h.logTail(), "restarted: its AIHub address changed to "+r.newURL) {
-		t.Fatalf("the station log does not name the restart on the new address (log tail: %s)", r.h.logTail())
-	}
+	// The line follows the Cell's serving state.
+	waitUntil(t, 10*time.Second, "the station log does not name the restart on the new address", func() bool {
+		return strings.Contains(r.h.logTail(), "restarted: its AIHub address changed to "+r.newURL)
+	})
 	r.runOne(t, "pf415 after the move")
 }
 
