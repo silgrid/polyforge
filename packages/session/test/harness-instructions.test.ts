@@ -132,10 +132,14 @@ test('a Claude Code save makes CLAUDE.md import AGENTS.md once and changes nothi
   assert.equal((await stat(fx.claudeMd)).mode & 0o777, 0o600);
   for (const [before, after] of [
     ['', '@AGENTS.md\n'],
-    ['规则甲', '规则甲\n@AGENTS.md\n'],
-    ['规则甲\r\n', '规则甲\r\n@AGENTS.md\n'],
-    ['\uFEFF规则甲\n', '\uFEFF规则甲\n@AGENTS.md\n'],
-    ['见 @AGENTS.md 的说明\n', '见 @AGENTS.md 的说明\n@AGENTS.md\n'],
+    ['规则甲', '规则甲\n\n@AGENTS.md\n'],
+    ['规则甲\r\n', '规则甲\r\n\n@AGENTS.md\n'],
+    ['规则甲\n\n', '规则甲\n\n@AGENTS.md\n'],
+    ['规则甲\r\n\r\n', '规则甲\r\n\r\n@AGENTS.md\n'],
+    ['\uFEFF规则甲\n', '\uFEFF规则甲\n\n@AGENTS.md\n'],
+    // Claude Code expands no import inside an HTML block, which only a blank line ends.
+    ['<rules>\n- 用中文\n</rules>\n', '<rules>\n- 用中文\n</rules>\n\n@AGENTS.md\n'],
+    ['见 @AGENTS.md 的说明\n', '见 @AGENTS.md 的说明\n\n@AGENTS.md\n'],
     ['规则甲\n  @AGENTS.md \r\n规则乙', '规则甲\n  @AGENTS.md \r\n规则乙'],
     ['@./AGENTS.md', '@./AGENTS.md'],
     ['@~/.claude/AGENTS.md\n', '@~/.claude/AGENTS.md\n'],
@@ -177,8 +181,8 @@ test('a CLAUDE.md linked to another directory imports AGENTS.md by its path unde
   await symlink(target, fx.claudeMd);
   const service = createHarnessInstructions();
   for (const [before, after] of [
-    ['规则甲', '规则甲\n@~/.claude/AGENTS.md\n'],
-    ['@AGENTS.md\n@./AGENTS.md\n', '@AGENTS.md\n@./AGENTS.md\n@~/.claude/AGENTS.md\n'],
+    ['规则甲', '规则甲\n\n@~/.claude/AGENTS.md\n'],
+    ['@AGENTS.md\n@./AGENTS.md\n', '@AGENTS.md\n@./AGENTS.md\n\n@~/.claude/AGENTS.md\n'],
     ['@~/.claude/AGENTS.md\n', '@~/.claude/AGENTS.md\n'],
   ] as const) {
     await rm(fx.claudeFile, { force: true });
@@ -202,14 +206,14 @@ test('links that leave AGENTS.md beside CLAUDE.md keep the plain import', { time
   await writeFile(join(dotfiles, 'CLAUDE.md'), '规则甲\n');
   for (const content of ['first', 'second']) {
     saveClaude(service, content);
-    assert.equal(await readFile(join(dotfiles, 'CLAUDE.md'), 'utf8'), '规则甲\n@AGENTS.md\n');
+    assert.equal(await readFile(join(dotfiles, 'CLAUDE.md'), 'utf8'), '规则甲\n\n@AGENTS.md\n');
   }
   // Each file is a link into one directory.
   await rm(fx.claudeDir);
   await mkdir(fx.claudeDir);
   for (const name of ['AGENTS.md', 'CLAUDE.md']) await symlink(join(dotfiles, name), join(fx.claudeDir, name));
   saveClaude(service, 'third');
-  assert.equal(await readFile(join(dotfiles, 'CLAUDE.md'), 'utf8'), '规则甲\n@AGENTS.md\n');
+  assert.equal(await readFile(join(dotfiles, 'CLAUDE.md'), 'utf8'), '规则甲\n\n@AGENTS.md\n');
   assert.equal(await readFile(join(dotfiles, 'AGENTS.md'), 'utf8'), 'third');
 });
 
@@ -245,7 +249,7 @@ test('a CLAUDE.md that cannot take the import fails the save before AGENTS.md ch
   assert.equal(await readFile(fx.claudeMd, 'utf8'), 'edited elsewhere');
   assert.equal(await readFile(fx.claudeFile, 'utf8'), 'old');
   assert.equal(save().claude.content, 'new');
-  assert.equal(await readFile(fx.claudeMd, 'utf8'), 'edited elsewhere\n@AGENTS.md\n');
+  assert.equal(await readFile(fx.claudeMd, 'utf8'), 'edited elsewhere\n\n@AGENTS.md\n');
 });
 
 test('the read says when CLAUDE.md holds rules of its own beside the import', { timeout: 30_000 }, async t => {

@@ -117,8 +117,11 @@ function importAgents(agents: Loaded, verify: () => void): void {
   const working = beside ? claudeImports : [homeImport];
   if (trimmedLines(file.content).some(line => working.includes(line))) return;
   // From the bytes, not `content`: decoding drops a byte order mark.
-  const text = file.bytes?.toString('utf8') ?? '';
-  try { replace(file, `${text}${text && !text.endsWith('\n') ? '\n' : ''}${working[0]}\n`, loadClaudeMd, verify, 'CLAUDE.md'); }
+  let text = file.bytes?.toString('utf8') ?? '';
+  if (text && !text.endsWith('\n')) text += '\n';
+  // A blank line before it: Claude Code expands no import inside an HTML block, which a last line like </rules> leaves open.
+  if (text && !/(^|\n)[ \t]*\r?\n$/.test(text)) text += '\n';
+  try { replace(file, `${text}${working[0]}\n`, loadClaudeMd, verify, 'CLAUDE.md'); }
   catch (error) {
     if (error instanceof PfError) throw error;
     throw refuse('无法写入这个文件，请检查它的权限。');
