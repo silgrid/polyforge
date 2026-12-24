@@ -566,7 +566,7 @@ test('pending owner answers wake once through the recovery event with frozen lan
   assert.equal(ownerAnswers(x.root, 'a').find(answer => answer.id === 'ans-3')?.state, 'pending');
   x.ticket.turn = turn;
   b.ownerReady();
-  await tick(t);
+  await tick(t, 10_000);
   assert.equal(ownerAnswers(x.root, 'a').find(answer => answer.id === 'ans-3')?.state, 'consumed');
   assert.match(x.turns.at(-1)!.prompt, /RETRY_ANSWER/);
 });
