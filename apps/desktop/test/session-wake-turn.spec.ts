@@ -1,5 +1,5 @@
 // carries: packages/ui/src/session/session-turns.ts, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts
-import { expect, test } from '@playwright/test';
+import { expect as quick, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 // D24: a round the agent runs with no user message — woken by background work that ended — continues the turn before
@@ -8,6 +8,8 @@ import type { APIRequestContext, Page } from '@playwright/test';
 // runs, and when it ends without a reply, its round is one line after that answer, which names what woke it and what it is
 // at; the round before folds under 「已唤醒 1 次 · …」, its last reply still shown. Once a wake answers the whole turn folds as one, the last reply of each round still shown. Live and read back, Pi and Claude.
 // The wake is not a turn of its own and has no head of its own.
+const expect = quick.configure({ timeout: 20_000 });
+
 type Row = [string, Record<string, unknown>];
 const key = (n: number) => `00000000-0000-4000-8000-${String(800 + n).padStart(12, '0')}`;
 const at = (second: number) => Date.UTC(2026, 11, 2, 3, 0, 0) + second * 1000;

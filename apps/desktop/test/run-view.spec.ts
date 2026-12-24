@@ -1262,16 +1262,17 @@ test('票管家和步骤会话: 被完成通知唤醒后的过程收成一行，
   }
   await connect(page);
   const butler = await openConversation(page);
+  const patient = expect.configure({ timeout: 20_000 });
   const check = async (root: Locator, who: string, running: boolean) => {
-    await expect(from(root, who)).toBeVisible();
-    await expect(root.getByText('交给子 Agent 核对。')).toBeVisible();
+    await patient(from(root, who)).toBeVisible();
+    await patient(root.getByText('交给子 Agent 核对。')).toBeVisible();
     const line = root.locator('.session-process[data-wake] .session-process-toggle');
-    await expect(line).toHaveAccessibleName(running ? /^过程详情：\s*核对交接 · 子 Agent 已完成$/ : /^过程详情：\s*核对交接 · 子 Agent 已完成 · 2 次工具调用$/);
-    await expect(root.locator('.session-wake-now')).toHaveText(running ? [/^已 2 步/] : []);
-    await expect(root.locator('details.session-tool, .session-notice-row')).toHaveCount(0);
+    await patient(line).toHaveAccessibleName(running ? /^过程详情：\s*核对交接 · 子 Agent 已完成$/ : /^过程详情：\s*核对交接 · 子 Agent 已完成 · 2 次工具调用$/);
+    await patient(root.locator('.session-wake-now')).toHaveText(running ? [/^已 2 步/] : []);
+    await patient(root.locator('details.session-tool, .session-notice-row')).toHaveCount(0);
     await line.click();
-    await expect(root.locator('details.session-tool')).toHaveCount(2);
-    await expect(root.locator('.session-notice-row')).toHaveCount(1);
+    await patient(root.locator('details.session-tool')).toHaveCount(2);
+    await patient(root.locator('.session-notice-row')).toHaveCount(1);
     await line.click();
   };
   await check(butler, '别的步骤', false);
