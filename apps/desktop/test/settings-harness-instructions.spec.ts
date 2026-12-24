@@ -11,17 +11,18 @@ const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exac
 const detail = settingsPage;
 const section = (page: Page) => detail(page).getByRole('region', { name: 'AGENTS.md', exact: true });
 
-type Side = { file: string; exists: boolean; content: string; version: string; error?: string };
+type Side = { file: string; exists: boolean; content: string; version: string; error?: string; claudeMdRules?: true };
 
 /** A scripted host: each Harness's file, and every request the page sent. */
 function host() {
   const files: Record<string, Side> = {
-    claude: { file: '~/.claude/CLAUDE.md', exists: true, content: '# 我的规则\n', version: 'c1' },
+    claude: { file: '~/.claude/AGENTS.md', exists: true, content: '# 我的规则\n', version: 'c1' },
     pi: { file: '~/.pi/agent/AGENTS.md', exists: false, content: '', version: 'missing' },
   };
   const state = { gets: 0, saves: 0 };
+  const refusal = { error: '' };
   const posts: Record<string, string>[] = [];
-  return { files, state, posts, async install(page: Page) {
+  return { files, state, posts, refusal, async install(page: Page) {
     await page.route('**/api/settings/harness-instructions', async route => {
       if (route.request().method() === 'GET') {
         state.gets++;
@@ -29,6 +30,7 @@ function host() {
       }
       const body = route.request().postDataJSON() as Record<string, string>;
       posts.push(body);
+      if (refusal.error) return route.fulfill({ status: 409, json: { error: refusal.error } });
       const side = files[body.harness]!;
       if (body.version !== side.version) return route.fulfill({ status: 409, json: { error: 'AGENTS.md 已在别处修改，请重新读取后再保存。' } });
       state.saves++;
@@ -60,7 +62,7 @@ test('Claude Code\'s AGENTS.md: its own file, who reads it, and a save carrying 
   await fixture.install(page);
   await openTab(page, 'Claude Code');
   const tab = section(page);
-  await expect(tab).toContainText('~/.claude/CLAUDE.md');
+  await expect(tab).toContainText('~/.claude/AGENTS.md');
   const help = tab.getByRole('button', { name: '说明：工单步骤不读这个文件。', exact: true });
   await help.click();
   await expect(tab.getByRole('tooltip')).toHaveText('工单步骤不读这个文件。');
@@ -79,6 +81,46 @@ test('Claude Code\'s AGENTS.md: its own file, who reads it, and a save carrying 
   await save.click();
   await expect(tab.getByRole('status')).toHaveText('已保存。');
   expect(fixture.posts[1]).toEqual({ harness: 'claude', content: 'v2', version: 'claude-saved-1' });
+});
+
+test('Claude Code\'s AGENTS.md says the rules left in CLAUDE.md still apply, only when there are some', async ({ page }) => {
+  const fixture = host();
+  fixture.files.claude!.claudeMdRules = true;
+  await fixture.install(page);
+  await openTab(page, 'Claude Code');
+  const tab = section(page);
+  const note = tab.getByRole('note').filter({ hasText: 'CLAUDE.md' });
+  await expect(note).toHaveText('CLAUDE.md 里原有的规则仍然生效。', { timeout: 20_000 });
+  await pickSettings(page, 'Harness', 'Pi');
+  await expect(tab.getByRole('textbox', { name: 'Pi 的 AGENTS.md', exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(note).toHaveCount(0);
+  await pickSettings(page, 'Harness', 'Claude Code');
+  await expect(note).toHaveCount(1, { timeout: 20_000 });
+  // Opening the tab again reads the file again.
+  delete fixture.files.claude!.claudeMdRules;
+  await detail(page).getByRole('tab', { name: '环境变量', exact: true }).click();
+  await detail(page).getByRole('tab', { name: 'AGENTS.md', exact: true }).click();
+  await expect(tab.getByRole('textbox', { name: 'Claude Code 的 AGENTS.md', exact: true })).toHaveValue('# 我的规则\n', { timeout: 20_000 });
+  await expect(note).toHaveCount(0, { timeout: 20_000 });
+});
+
+test('a save CLAUDE.md refused shows why, never 已保存, and saves again from the same version', async ({ page }) => {
+  const fixture = host();
+  await fixture.install(page);
+  await openTab(page, 'Claude Code');
+  const tab = section(page);
+  const editor = tab.getByRole('textbox', { name: 'Claude Code 的 AGENTS.md', exact: true });
+  await expect(editor).toHaveValue('# 我的规则\n');
+  fixture.refusal.error = '无法在 ~/.claude/CLAUDE.md 里引用 AGENTS.md：这不是普通文件。';
+  await editor.fill('v2');
+  await tab.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(tab.getByRole('alert')).toContainText('无法在 ~/.claude/CLAUDE.md 里引用 AGENTS.md：这不是普通文件。', { timeout: 20_000 });
+  await expect(tab.getByRole('status')).toHaveCount(0);
+  await expect(editor).toHaveValue('v2');
+  fixture.refusal.error = '';
+  await tab.getByRole('button', { name: '保存', exact: true }).click();
+  await expect(tab.getByRole('status')).toHaveText('已保存。', { timeout: 20_000 });
+  expect(fixture.posts.map(post => post.version)).toEqual(['c1', 'c1']);
 });
 
 test('Pi\'s missing file shows blank and the first save creates it; switching Harness edits the other file', async ({ page }) => {
@@ -124,7 +166,7 @@ test('a file changed elsewhere refuses the save, keeps the draft, and 重新读�
 
 test('a file the host cannot edit says why and offers no save; an older host says to upgrade', async ({ page }) => {
   const fixture = host();
-  fixture.files.claude = { file: '~/.claude/CLAUDE.md', exists: true, content: '', version: '', error: '文件不是 UTF-8 文本，请直接编辑这个文件。' };
+  fixture.files.claude = { file: '~/.claude/AGENTS.md', exists: true, content: '', version: '', error: '文件不是 UTF-8 文本，请直接编辑这个文件。' };
   await fixture.install(page);
   await openTab(page, 'Claude Code');
   const tab = section(page);
