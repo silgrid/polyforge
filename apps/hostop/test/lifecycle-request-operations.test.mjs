@@ -88,6 +88,16 @@ test('the versioned request CLI submits only to the same-account operation state
       { exit: 2, stdout: '', stderr: 'hostop-lifecycle-use-install-account\n' });
   });
 
+  await t.test('a failure of the machine is printed with its own words', () => {
+    const active = join(host, 'host-op.json');
+    mkdirSync(active);
+    try {
+      const result = cli(request('cancel'));
+      assert.equal(result.exit, 2);
+      assert.match(result.stderr, /^hostop-cannot-run: EISDIR: /);
+    } finally { rmSync(active, { recursive: true }); }
+  });
+
   await t.test('unreadable operation state is an error, not stale, and is not printed', () => {
     const active = join(host, 'host-op.json');
     writeFileSync(active, '{"client":"fixture metadata",', { flag: 'wx', mode: 0o600 });

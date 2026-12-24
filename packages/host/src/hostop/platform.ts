@@ -69,13 +69,18 @@ export function isHostOpOwnerAlive(owner: HostOpOwner): boolean {
   return owner.bootId === bootId() && owner.pidStart === livePidStart(owner.pid);
 }
 
+/** The command that takes an exclusive flock on the descriptor it inherits as 3; macOS has no flock(1), its perl does. */
+export function lockCommand(mac: boolean): [file: string, args: string[]] {
+  // Two statements: a `my` variable is not visible until the statement that declares it has ended.
+  return mac ? ['/usr/bin/perl', ['-Mstrict', '-MFcntl=:flock', '-e', 'open(my $h, ">>&=", 3) or die "$!\\n"; flock($h, LOCK_EX) or die "$!\\n"']] :
+    ['/usr/bin/flock', ['-x', '3']];
+}
+
 export function withHostOpLock<T>(path: string, turn: () => T): T {
   const fd = openSync(path, 'a', 0o600);
   try {
-    // flock locks the inherited open-file description; this fd holds it after flock exits.
-    // macOS has no flock(1); its perl takes the same BSD lock on the inherited descriptor.
-    const [file, args] = darwin ? ['/usr/bin/perl', ['-MFcntl=:flock', '-e', 'open(my $h, ">>&=", 3) && flock($h, LOCK_EX) or exit 1']] :
-      ['/usr/bin/flock', ['-x', '3']];
+    // The lock belongs to the inherited open-file description; this fd holds it after the command exits.
+    const [file, args] = lockCommand(darwin);
     const result = spawnSync(file, args, { stdio: ['ignore', 'ignore', 'pipe', fd] });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(`Cannot lock host operation state: ${result.stderr.toString().trim()}`);

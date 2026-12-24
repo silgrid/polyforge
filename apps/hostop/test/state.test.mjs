@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { fork, spawn } from 'node:child_process';
+import { fork, spawn, spawnSync } from 'node:child_process';
 import { once } from 'node:events';
 import fs, { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { parseProcStat } from '../../../packages/kernel/index.ts';
-import { currentOwner, isHostOpOwnerAlive } from '@polyforge/host';
+import { currentOwner, isHostOpOwnerAlive, lockCommand } from '@polyforge/host';
 import { claimHostOp, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
 
 const id = 'op_fault';
@@ -248,4 +248,19 @@ test('an owner whose command name holds spaces and parentheses is read past them
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   assert.equal(isHostOpOwnerAlive(owner), false);
+});
+
+for (const mac of [false, true]) test(`the ${mac ? 'Mac' : 'Linux'} lock command locks the descriptor it inherits until that is closed`, (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'hostop-lock-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const path = join(root, 'host-op.lock'), fd = fs.openSync(path, 'a', 0o600);
+  const free = () => spawnSync('/usr/bin/flock', ['-n', path, 'true']).status === 0;
+  try {
+    assert.equal(free(), true);
+    const [file, args] = lockCommand(mac);
+    const result = spawnSync(file, args, { stdio: ['ignore', 'ignore', 'pipe', fd], encoding: 'utf8' });
+    assert.deepEqual([result.status, result.stderr], [0, '']);
+    assert.equal(free(), false);
+  } finally { fs.closeSync(fd); }
+  assert.equal(free(), true);
 });

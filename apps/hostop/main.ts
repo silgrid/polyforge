@@ -132,6 +132,8 @@ function lstatOptional(path: string) {
 }
 
 void main(process.argv.slice(2)).then(code => { process.exitCode = code; }, error => {
-  process.stderr.write(`${error instanceof OpError ? error.message : 'hostop-cannot-run'}\n`);
+  // A parse error quotes the unreadable record, so only its code is printed.
+  process.stderr.write(`${error instanceof OpError ? error.message : error instanceof SyntaxError ? 'hostop-cannot-run' :
+    `hostop-cannot-run: ${error instanceof Error ? error.message : String(error)}`}\n`);
   process.exitCode = 2;
 });

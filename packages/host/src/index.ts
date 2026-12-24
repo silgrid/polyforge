@@ -17,7 +17,7 @@ export {
   type HostOpSource, type HostOpState, type HostOpStep, type HostOpTerminalEvent, type HostOpTerminalName,
   isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent, newHostOpId,
 } from './hostop/wire.ts';
-export { currentOwner, isHostOpOwnerAlive, processOwner, withHostOpLock } from './hostop/platform.ts';
+export { currentOwner, isHostOpOwnerAlive, lockCommand, processOwner, withHostOpLock } from './hostop/platform.ts';
 export type {
   HostServiceStatus, HostPortStatus, HostOpStatus, HostStatus, HostStartReason, HostStartResult,
 } from './hostop/status.ts';
