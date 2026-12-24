@@ -233,7 +233,7 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(theme.getByRole('status')).toHaveCount(0);
   await theme.getByRole('radio', { name: '浅色', exact: true }).check();
   await expect(settings(page).getByRole('button', { name: /^(保存|取消)$/ })).toHaveCount(0);
-  // The Shell panel's terminal settings are a page of their own: 设置 › 界面 › 终端 (dev.30).
+  // The Shell panel's terminal settings are a page of their own: 设置 › 界面 › 终端.
   await goToSettings(page, '终端');
   const terminal = settings(page).getByRole('region', { name: '终端面板', exact: true });
   await expect(terminal.getByRole('textbox', { name: '历史行数' })).toBeVisible();
