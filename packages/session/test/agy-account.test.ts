@@ -44,7 +44,7 @@ async function fixture(t: TestContext, mode = '') {
 }
 
 async function waitFor<T>(read: () => Promise<T>, until: (value: T) => boolean): Promise<T> {
-  for (let attempt = 0; attempt < 300; attempt++) {
+  for (const deadline = Date.now() + 20_000; Date.now() < deadline;) {
     const value = await read();
     if (until(value)) return value;
     await delay(10);

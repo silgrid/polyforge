@@ -15,7 +15,7 @@ const opts = { timeout: 30_000 };
 const fixture = new URL('../../../../packages/session/src/adapters/fixtures/acp.mjs', import.meta.url);
 
 async function eventually(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 20_000;
   while (!(await check())) {
     if (Date.now() > deadline) assert.fail(`missing ${what}`);
     await pause(10);

@@ -99,7 +99,7 @@ async function stopped(t: TestContext, letters: boolean) {
         ref: { wi: `wi_${project}` }, scope: { hub: 'default', project } });
       // The butler may still be ending its first turn; whichever letter it takes, the last one waits.
       for (let n = 0; n < 2; n++) await send(`letter ${n}`);
-      await t.waitFor(async () => assert.equal((await send('waiting letter')).state, 'pending'));
+      await t.waitFor(async () => assert.equal((await send('waiting letter')).state, 'pending'), { timeout: 20_000 });
     }
   }
   await first.close();

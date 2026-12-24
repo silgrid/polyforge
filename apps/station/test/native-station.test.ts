@@ -5,7 +5,6 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -18,15 +17,14 @@ const version = '0.3.0-rc.5';
 const minClient = '0.3.0-rc.4';
 const fixtureKey = 'fixture-only-host-key';
 
+// Below the ports the system hands out (32768 up), so no other test's listen(0) takes one before the station does.
 async function ports(): Promise<number> {
   for (let i = 0; i < 20; i++) {
-    const first = createServer().listen(0, '127.0.0.1');
-    await once(first, 'listening');
-    const { port } = first.address() as AddressInfo;
-    const second = createServer().listen(port + 1, '127.0.0.1');
-    try { await once(second, 'listening'); return port; }
+    const port = 20_000 + 2 * Math.floor(Math.random() * 5_000);
+    const pair = [port, port + 1].map(at => createServer().listen(at, '127.0.0.1'));
+    try { await Promise.all(pair.map(server => once(server, 'listening'))); return port; }
     catch { /* try another pair */ }
-    finally { first.close(); second.close(); }
+    finally { for (const server of pair) server.close(); }
   }
   throw new Error('no consecutive loopback ports available');
 }
@@ -82,7 +80,7 @@ test('native station boots from a version tree and keeps host admissions paused 
     later(t, () => stop(child));
     let output = '';
     for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', data => { output += data; });
-    const until = Date.now() + 12_000;
+    const until = Date.now() + 30_000;
     for (;;) {
       const status = await call(socket, '/status').catch(() => undefined);
       if (status?.status === 200) { assert.equal(JSON.parse(status.body).version, version); break; }

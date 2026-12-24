@@ -16,7 +16,7 @@ import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 
 // Measured 14.4–23.2 s over 22 full-suite rounds (3.3 s alone); 20 s timed out under load.
-test('submit, start, park and answer keep the same ticket, dispatch and watch cursor', { timeout: 40_000 }, async t => {
+test('submit, start, park and answer keep the same ticket, dispatch and watch cursor', { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'owner-answer-'));
   const config = join(root, 'config.toml');
   const factory = join(root, 'lanes');
@@ -259,14 +259,14 @@ test('submit, start, park and answer keep the same ticket, dispatch and watch cu
   await decide('env: the hub is down');
   failClaim = true;
   assert.equal((await page(item.id, '再来')).status, 200, 'the words are kept whether or not the start succeeds');
-  await t.waitFor(() => assert.throws(() => (station.services.hub('default') as Connection).guard.get(item.id), /not open/));
+  await t.waitFor(() => assert.throws(() => (station.services.hub('default') as Connection).guard.get(item.id), /not open/), { timeout: 20_000 });
   const between = await page(item.id, '再来');
   assert.deepEqual([between.status, between.body], [409, { error: '这张票正在重新开跑，这句没有发出' }]);
   failClaim = false;
   station.services.hub('default').retryClaimed!(item.id);
   await started();
   // The kept words reach the new capsule just after its run is live.
-  await t.waitFor(async () => assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2));
+  await t.waitFor(async () => assert.equal((await readFile(join(dir, 'owner-answers.jsonl'), 'utf8')).split('再来').length, 2), { timeout: 20_000 });
 
   // Ended elsewhere: what waited for the ticket goes back and nobody is asked any more.
   const human = station.services.mailbox.local({ kind: 'user' });

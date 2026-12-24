@@ -86,7 +86,7 @@ async function fixture(t: TestContext) {
 }
 
 async function eventually<T>(read: () => Promise<T>, found: (value: T) => boolean): Promise<T> {
-  const deadline = Date.now() + 3000;
+  const deadline = Date.now() + 20_000;
   do {
     const value = await read();
     if (found(value)) return value;

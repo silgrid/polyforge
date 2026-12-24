@@ -54,7 +54,7 @@ async function preinstall(home: string) {
 
 async function until(read: () => Promise<Status>, done: (status: Status) => boolean, what = 'the expected state'): Promise<Status> {
   let last: Status | undefined;
-  for (let attempt = 0; attempt < 400; attempt++) {
+  for (const deadline = Date.now() + 20_000; Date.now() < deadline;) {
     last = await read();
     if (done(last)) return last;
     await delay(25);

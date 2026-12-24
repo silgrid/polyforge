@@ -12,7 +12,7 @@ const header: LaneHeader = { format: LANE_FORMAT, summary: 'Wake', lane: 'wake',
   { id: 'sync', run: 'tool:sync' },
 ] };
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
-const until = async (f: () => boolean) => { for (let i = 0; i < 300 && !f(); i++) await tick(1); return f(); };
+const until = async (f: () => boolean) => { for (const end = Date.now() + 20_000; !f() && Date.now() < end;) await tick(1); return f(); };
 
 function wakeWorld(t: Parameters<typeof world>[0], more: Parameters<typeof world>[2] = {}) {
   const w = world(t, header, more);

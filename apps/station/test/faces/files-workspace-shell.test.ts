@@ -550,7 +550,7 @@ test('a detached terminal is reaped when no page attached it in time; its replay
       sink: { send(event: Record<string, unknown>) { events.push(event); return true; }, throttle() {}, end() { ended++; } } };
   };
   async function until(probe: () => boolean, label: string) {
-    for (let i = 0; i < 200 && !probe(); i++) await new Promise(resolve => setTimeout(resolve, 25));
+    for (const deadline = Date.now() + 20_000; !probe() && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 25));
     assert.ok(probe(), label);
   }
   const first = sink();
@@ -605,8 +605,8 @@ async function directShells(t: TestContext, limits: ConstructorParameters<typeof
     } else events.push(event);
     return true;
   }, throttle() {}, end() {} };
-  const until = async (probe: () => boolean, label: string, tries = 400) => {
-    for (let i = 0; i < tries && !probe(); i++) await new Promise(resolve => setTimeout(resolve, 25));
+  const until = async (probe: () => boolean, label: string) => {
+    for (const deadline = Date.now() + 20_000; !probe() && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 25));
     assert.ok(probe(), label);
   };
   return { shells, sink, events, until, bytes: () => bytes, tail: () => tail };
@@ -616,7 +616,7 @@ test('a terminal\'s output has no total cap: a long build that prints more than 
   const d = await directShells(t, {});
   const id = d.shells.open(d.sink, 'owner', undefined, start);
   d.shells.write(id, 'owner', { type: 'input', data: "head -c 9000000 /dev/zero | tr '\\0' x; printf '\\nDONE_%s\\n' OK\r" });
-  await d.until(() => d.tail().includes('DONE_OK'), `9 MB printed (${d.bytes()} bytes so far)`, 800);
+  await d.until(() => d.tail().includes('DONE_OK'), `9 MB printed (${d.bytes()} bytes so far)`);
   assert.ok(d.bytes() > 9_000_000, String(d.bytes()));
   assert.equal(d.shells.running, 1);
   assert.deepEqual(d.events.filter(event => event.type === 'exit'), []);

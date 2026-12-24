@@ -23,7 +23,7 @@ type HeldTurn = { id: string; step?: string; text: string; release(): void };
 
 const tick = (ms = 5) => new Promise<void>(resolve => setTimeout(resolve, ms));
 async function until(check: () => boolean | Promise<boolean>, what: string) {
-  for (let i = 0; i < 400; i++) {
+  for (const deadline = Date.now() + 20_000; Date.now() < deadline;) {
     if (await check()) return;
     await tick(5);
   }

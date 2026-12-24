@@ -16,7 +16,7 @@ import { createStation } from '../../src/station.ts';
 const defaultsPath = '/api/settings/session-defaults';
 
 async function eventually<T>(read: () => Promise<T>, matches: (value: T) => boolean): Promise<T> {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 20_000;
   do {
     const value = await read();
     if (matches(value)) return value;

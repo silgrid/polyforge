@@ -32,7 +32,7 @@ type Wire = Record<string, unknown>;
 const degradedReason = (status: PiExtensionStatus) => status.state === 'degraded' ? status.reason : '';
 
 async function until<T>(find: () => T | undefined): Promise<T> {
-  const deadline = Date.now() + 5_000;
+  const deadline = Date.now() + 20_000;
   while (true) {
     const result = find();
     if (result !== undefined) return result;

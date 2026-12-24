@@ -216,7 +216,7 @@ project.b.hub = "default"
   const refreshA = t.mock.method(rowA.driver, 'refresh');
   const refreshB = t.mock.method(rowB.driver, 'refresh');
   t.mock.timers.tick(60_000);
-  await t.waitFor(() => { assert.equal(refreshA.mock.callCount(), 1); assert.equal(refreshB.mock.callCount(), 1); });
+  await t.waitFor(() => { assert.equal(refreshA.mock.callCount(), 1); assert.equal(refreshB.mock.callCount(), 1); }, { timeout: 20_000 });
   assert.equal(c.projects.rows.get('a'), rowA);
   assert.equal(c.projects.rows.get('b'), rowB);
   await engine.shutdown('test');

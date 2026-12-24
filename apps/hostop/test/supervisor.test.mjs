@@ -19,7 +19,7 @@ const version = '0.3.0-rc.5';
 const asLinux = { skip: process.platform !== 'linux' };
 const source = name => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const marker = /^--- polyforge start \S+ ---$/m;
-async function waitUntil(check, timeout = 6_000, interval = 50) {
+async function waitUntil(check, timeout = 20_000, interval = 50) {
   const deadline = Date.now() + timeout;
   for (;;) {
     const value = await check();

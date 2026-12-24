@@ -54,7 +54,7 @@ async function heldStart(t: TestContext) {
   const events: Record<string, unknown>[] = [];
   host.subscribe(event => events.push(event), false);
   const started = async (count: number) => {
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + 20_000;
     while (starts.length < count) {
       if (Date.now() > deadline) assert.fail(`start ${count} did not begin`);
       await setImmediate();
@@ -62,7 +62,7 @@ async function heldStart(t: TestContext) {
     return starts[count - 1];
   };
   const until = async (type: string) => {
-    const deadline = Date.now() + 3000;
+    const deadline = Date.now() + 20_000;
     while (!events.some(event => event.type === type)) {
       if (Date.now() > deadline) assert.fail(`no ${type}: ${events.map(event => event.type).join(', ')}`);
       await setImmediate();

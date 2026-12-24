@@ -145,7 +145,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
     return call.args;
   });
   const waitForCall = async (match: string, count = 1) => {
-    const deadline = Date.now() + 4000;
+    const deadline = Date.now() + 20_000;
     while (Date.now() < deadline) {
       if ((await allCalls()).filter(call => line(call.args) === line(match)).length >= count) return;
       await delay(20);

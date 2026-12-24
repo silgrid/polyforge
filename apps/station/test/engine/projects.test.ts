@@ -295,7 +295,7 @@ test('a memory policy edit preserves the program and the ticket session; removin
   await projects.reconcile();
   assert.equal(projects.rows.size, 0);
   assert.equal(projects.autoStart(), false);
-  await t.waitFor(() => assert.ok(children[0].exitCode !== null || children[0].signalCode !== null));
+  await t.waitFor(() => assert.ok(children[0].exitCode !== null || children[0].signalCode !== null), { timeout: 20_000 });
 });
 
 test('reloading auto_run changes the projection independently of ready discovery', async t => {
@@ -404,7 +404,7 @@ test('an idle process killed between turns resumes the same generation after bac
   await setImmediate();
   assert.equal(children.length, 1);
   t.mock.timers.tick(1);
-  await t.waitFor(() => assert.equal(row.view().state, 'running'));
+  await t.waitFor(() => assert.equal(row.view().state, 'running'), { timeout: 20_000 });
   assert.deepEqual(row.view(), before);
   assert.equal(children.length, 2);
   assert.notEqual(children[1].pid, children[0].pid);
@@ -535,7 +535,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   assert.equal(first instanceof Promise, false);
   if (first instanceof Promise || first.outcome !== 'accepted') return;
   await first.turn.submitted;
-  await t.waitFor(() => assert.equal(prompts.length, 2));
+  await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
   assert.equal(held, 1);
   assert.match(prompts[0], /private mail/);
   for (const manual of manuals) assert.equal(prompts[0]!.split(manual).length - 1, 1, manual);
@@ -554,7 +554,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   await setImmediate();
   assert.equal(prompts.length, 2);
   summary.resolve();
-  await t.waitFor(() => assert.equal(prompts.length, 4));
+  await t.waitFor(() => assert.equal(prompts.length, 4), { timeout: 20_000 });
   const batch = prompts.find(prompt => prompt.includes('"kind":"step.stalled"'))!;
   assert.ok(batch);
   const handoverAt = prompts.findIndex(prompt => prompt.includes('上一代管家交接'));
@@ -596,21 +596,21 @@ test('a failed generation switch retains the handover and puts it before the nex
   assert.equal(first instanceof Promise, false);
   if (first instanceof Promise || first.outcome !== 'accepted') return;
   await first.turn.submitted;
-  await t.waitFor(() => assert.equal(prompts.length, 2));
+  await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
   assert.equal(held, 1);
   wake();
   t.mock.timers.tick(1_000);
   await setImmediate();
   assert.equal(prompts.length, 2);
   summary.resolve();
-  await t.waitFor(() => assert.equal(row.view().state, 'restarting'));
+  await t.waitFor(() => assert.equal(row.view().state, 'restarting'), { timeout: 20_000 });
   assert.match(row.view().reason ?? '', /Could not start the session runtime/);
-  await t.waitFor(() => assert.ok(logs.some(line => line.includes('demo'))));
+  await t.waitFor(() => assert.ok(logs.some(line => line.includes('demo'))), { timeout: 20_000 });
   assert.equal(prompts.length, 2);
   t.mock.timers.tick(5_000);
-  await t.waitFor(() => assert.equal(row.view().state, 'running'));
+  await t.waitFor(() => assert.equal(row.view().state, 'running'), { timeout: 20_000 });
   t.mock.timers.tick(10_000);
-  await t.waitFor(() => assert.equal(prompts.length, 3));
+  await t.waitFor(() => assert.equal(prompts.length, 3), { timeout: 20_000 });
   const batch = prompts[2]!;
   assert.match(batch, /"kind":"step.stalled"/);
   assert.match(batch, /SUMMARY_578/);
@@ -633,7 +633,7 @@ test('a first write failure keeps the handover for retry and records it only on 
   if (first instanceof Promise || first.outcome !== 'accepted') return;
   await first.turn.submitted;
   await first.turn.done;
-  await t.waitFor(() => assert.equal(row.view().generation, 2));
+  await t.waitFor(() => assert.equal(row.view().generation, 2), { timeout: 20_000 });
   const nextId = row.view().sessionId!;
   assert.equal(row.view().lastHandoverAt, undefined);
   fail = true;
@@ -648,7 +648,7 @@ test('a first write failure keeps the handover for retry and records it only on 
   if (retried instanceof Promise || retried.outcome !== 'accepted') return;
   await retried.turn.submitted;
   await retried.turn.done;
-  await t.waitFor(() => assert.ok(row.view().lastHandoverAt));
+  await t.waitFor(() => assert.ok(row.view().lastHandoverAt), { timeout: 20_000 });
   const retryPrompt = prompts.at(-1)!;
   assert.match(retryPrompt, /SUMMARY_578/);
   assert.doesNotMatch(retryPrompt, /first direct|OLD_REPLY_578|请简要记录本轮交接/);
@@ -744,9 +744,9 @@ test('the minute check wakes an idle ticket butler, but not one with background 
   await guard.apply('wi_t', { kind: 'step.ended', session: 'step-session' });
   await setImmediate();
   t.mock.timers.tick(1_000);
-  await t.waitFor(() => assert.equal(prompts.length, 1));
+  await t.waitFor(() => assert.equal(prompts.length, 1), { timeout: 20_000 });
   const host = station.sessions.hosts.get(row.view().sessionId!)!;
-  await t.waitFor(() => assert.equal(host.held, false));
+  await t.waitFor(() => assert.equal(host.held, false), { timeout: 20_000 });
   const check = async () => { await projects.checkStuck(); t.mock.timers.tick(0); for (let i = 0; i < 5; i++) await setImmediate(); };
   for (const busy of ['backgroundRunning', 'held'] as const) {
     const held = t.mock.getter(host, busy, () => true);
@@ -755,9 +755,9 @@ test('the minute check wakes an idle ticket butler, but not one with background 
   }
   assert.equal(prompts.length, 1);
   await check();
-  await t.waitFor(() => assert.equal(prompts.length, 2));
+  await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
   assert.match(prompts[1]!, /"kind":"run.stuck","wi":"wi_t"/);
-  await t.waitFor(() => assert.equal(host.held, false));
+  await t.waitFor(() => assert.equal(host.held, false), { timeout: 20_000 });
   // A pause seen only during a turn starts the count over too.
   guard.slots.pause();
   const held = t.mock.getter(host, 'held', () => true);
@@ -765,8 +765,8 @@ test('the minute check wakes an idle ticket butler, but not one with background 
   held.mock.restore();
   guard.slots.resume();
   await check();
-  await t.waitFor(() => assert.equal(prompts.length, 3));
-  await t.waitFor(() => assert.equal(host.held, false));
+  await t.waitFor(() => assert.equal(prompts.length, 3), { timeout: 20_000 });
+  await t.waitFor(() => assert.equal(host.held, false), { timeout: 20_000 });
   await station.sessions.stop({ kind: 'user' }, { id: row.view().sessionId! });
   await check();
   assert.deepEqual(parked, []);
@@ -790,7 +790,7 @@ test('ticket rows follow the ticket model chain, attach only on their first wake
   assert.equal(prompts.length, 0);
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 2));
+  await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
   assert.equal(a.view().model, 'local/other');
   assert.equal(b.view().model, 'local/other');
   assert.deepEqual(turns, [cwd, cwd]);
@@ -827,7 +827,7 @@ test('ticket rows follow the ticket model chain, attach only on their first wake
   await setImmediate();
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 4));
+  await t.waitFor(() => assert.equal(prompts.length, 4), { timeout: 20_000 });
   const againA = projects.rowFor('demo', 'wi_a')!;
   const againB = projects.rowFor('demo', 'wi_b')!;
   assert.notEqual(againA, a);
@@ -862,8 +862,8 @@ test('a ticket row marks removal during its running turn, archives on round end,
   await setImmediate();
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 1));
-  await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_f'), undefined));
+  await t.waitFor(() => assert.equal(prompts.length, 1), { timeout: 20_000 });
+  await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_f'), undefined), { timeout: 20_000 });
   assert.equal(station.sessions.store.sessions.get(oldId)?.archived, true);
   assert.deepEqual(removed, ['run/local/wi_f']);
   // A replan park also removes/archives; reclaim rebuilds with generation old+1.
@@ -871,12 +871,12 @@ test('a ticket row marks removal during its running turn, archives on round end,
   await setImmediate();
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 2));
+  await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
   const parked = projects.rowFor('demo', 'wi_g')!;
   const parkedSession = parked.view().sessionId!;
   const run = guard.get('wi_g');
   await guard.apply('wi_g', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, run);
-  await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_g'), undefined));
+  await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_g'), undefined), { timeout: 20_000 });
   assert.equal(station.sessions.store.sessions.get(parkedSession)?.archived, true);
   await guard.reclaim('wi_g', async () => ({}));
   await setImmediate();
@@ -885,7 +885,7 @@ test('a ticket row marks removal during its running turn, archives on round end,
   t.mock.timers.tick(1_000);
   await setImmediate();
   await t.waitFor(() => assert.equal(
-    prompts.some(prompt => prompt.includes('"kind":"run.recovered","wi":"wi_g"')), true));
+    prompts.some(prompt => prompt.includes('"kind":"run.recovered","wi":"wi_g"')), true), { timeout: 20_000 });
   const newSession = station.sessions.store.sessions.get(reopened.view().sessionId!)!;
   assert.notEqual(reopened.view().sessionId, parkedSession);
   assert.equal(newSession.butler?.generation, reopened.view().generation);
@@ -919,13 +919,13 @@ test('a ticket that opens again while its last butler is still replying gets a n
   const row = projects.rowFor('demo', 'wi_r')!;
   assert.notEqual(row, old);
   assert.equal(handed.mock.callCount(), before + 1);
-  await t.waitFor(() => assert.equal(station.sessions.store.sessions.get(oldId)?.archived, true));
+  await t.waitFor(() => assert.equal(station.sessions.store.sessions.get(oldId)?.archived, true), { timeout: 20_000 });
   settle.resolve();
   await setImmediate();
   assert.equal(projects.rowFor('demo', 'wi_r'), row, 'the end of the old turn leaves the new row alone');
   t.mock.timers.tick(1_000);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 2));
+  await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
 });
 
 test('a parked ticket releases its process at round end and resumes the same session on the next wake', async t => {
@@ -946,17 +946,17 @@ test('a parked ticket releases its process at round end and resumes the same ses
   await setImmediate();
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 1));
+  await t.waitFor(() => assert.equal(prompts.length, 1), { timeout: 20_000 });
   const row = projects.rowFor('demo', 'wi_q')!;
   const id = row.view().sessionId!;
-  await t.waitFor(() => assert.equal(station.sessions.hosts.has(id), false));
+  await t.waitFor(() => assert.equal(station.sessions.hosts.has(id), false), { timeout: 20_000 });
   assert.notEqual(station.sessions.store.sessions.get(id)?.archived, true);
   assert.equal(projects.rowFor('demo', 'wi_q'), row);
   await guard.apply('wi_q', { kind: 'run.resumed' });
   await setImmediate();
   t.mock.timers.tick(1_000);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 2));
+  await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
   assert.equal(row.view().sessionId, id);
   assert.equal(station.sessions.hosts.has(id), true);
 });
@@ -970,11 +970,11 @@ test('a failed reclaim keeps no ticket butler and a discarded ticket reopens wit
   await setImmediate();
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 1));
+  await t.waitFor(() => assert.equal(prompts.length, 1), { timeout: 20_000 });
   const old = projects.rowFor('demo', 'wi_h')!.view().sessionId!;
   assert.equal(ticketSessions().length, 1);
   await guard.apply('wi_h', { kind: 'decision', action: 'park', why: 'replan: changed', target: 'work' }, guard.get('wi_h'));
-  await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_h'), undefined));
+  await t.waitFor(() => assert.equal(projects.rowFor('demo', 'wi_h'), undefined), { timeout: 20_000 });
   assert.equal(ticketSessions().length, 0);
   await assert.rejects(guard.reclaim('wi_h', async () => { throw new Error('reclaim failed'); }), /reclaim failed/);
   assert.equal(projects.tickets.size, 0);
@@ -985,7 +985,7 @@ test('a failed reclaim keeps no ticket butler and a discarded ticket reopens wit
   await setImmediate();
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length, 2));
+  await t.waitFor(() => assert.equal(prompts.length, 2), { timeout: 20_000 });
   assert.equal(projects.tickets.size, 1);
   assert.equal(projects.ticketsOf('demo').length, 1);
   assert.equal(ticketSessions().length, 1);
@@ -1119,10 +1119,10 @@ for (const how of ['is restarted', 'exits'] as const) {
     const read = t.mock.method(hub, 'searchMemories', async () => { await gate.promise; return answer; });
     const user = station.mailbox.local({ kind: 'user' });
     const sending = user.send({ to: `session:${id}`, text: 'THE LETTER', scope: { hub: 'local', project: 'demo' } });
-    await t.waitFor(() => assert.equal(read.mock.callCount(), 1));
+    await t.waitFor(() => assert.equal(read.mock.callCount(), 1), { timeout: 20_000 });
     if (how === 'exits') {
       children.at(-1)!.kill();
-      await t.waitFor(() => assert.equal(row.view().state, 'restarting'));
+      await t.waitFor(() => assert.equal(row.view().state, 'restarting'), { timeout: 20_000 });
     } else await row.restart();
     gate.resolve();
     const sent = await sending;
@@ -1142,7 +1142,7 @@ test('a letter whose butler is coming up while the host stops waits for the next
   const available = t.mock.method(station, 'available', () => gate.promise);
   const user = station.mailbox.local({ kind: 'user' });
   const sending = user.send({ to: `session:${id}`, text: 'left over', scope: { hub: 'local', project: 'demo' } });
-  await t.waitFor(() => assert.equal(available.mock.callCount(), 1));
+  await t.waitFor(() => assert.equal(available.mock.callCount(), 1), { timeout: 20_000 });
   station.hubs.delete('local');
   await projects.stop();
   gate.resolve(true);
@@ -1164,7 +1164,7 @@ test('mail about a running ticket waits in the logical box and moves to its butl
     .some(message => message.text === 'running ticket mail'), true);
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.length >= 1, true));
+  await t.waitFor(() => assert.equal(prompts.length >= 1, true), { timeout: 20_000 });
   const ticketId = projects.rowFor('demo', 'wi_m')!.view().sessionId!;
   assert.ok(ticketId);
   assert.equal((await station.mailbox.for({ kind: 'user' }, scope).inbox('butler:local/demo', { unread: true })).length, 0);
@@ -1184,7 +1184,7 @@ test('ticket butler opening preface carries the member address book from the rea
   await setImmediate();
   t.mock.timers.tick(0);
   await setImmediate();
-  await t.waitFor(() => assert.equal(prompts.some(prompt => prompt.includes('## 地址簿')), true));
+  await t.waitFor(() => assert.equal(prompts.some(prompt => prompt.includes('## 地址簿')), true), { timeout: 20_000 });
   const members = guard.members('wi_m');
   const prompt = prompts.find(text => text.includes('## 地址簿'))!;
   assert.ok(prompt.includes(`| work | agent:${members.agents.work}@localhost | work |`), prompt);

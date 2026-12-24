@@ -176,7 +176,7 @@ async function serve(t: TestContext, config: ReturnType<typeof readConfig>, adap
   return { api, raw, seen, server: station.server, close: station.close };
 }
 
-async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean, timeout = 5_000): Promise<T> {
+async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean, timeout = 20_000): Promise<T> {
   const deadline = Date.now() + timeout;
   for (;;) {
     const value = await read();

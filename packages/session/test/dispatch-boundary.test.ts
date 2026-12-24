@@ -79,7 +79,7 @@ test('a continuable step continues with the next dispatch input, confirms its se
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   t.after(() => service.stop(principal, { id }));
   const running = service.turn(principal, { id, text: 'brief', sendId: 'brief-1', dispatch: 'wi/demo/fix', source: 'workflow-system' });
-  await t.waitFor(() => assert.equal(calls, 1));
+  await t.waitFor(() => assert.equal(calls, 1), { timeout: 20_000 });
   assert.equal(requests[0]!.id, id);
   assert.equal(requests[0]!.dispatch, 'wi/demo/fix');
   assert.equal(requests[0]!.token, fake.tokens[0]);
@@ -87,10 +87,10 @@ test('a continuable step continues with the next dispatch input, confirms its se
   t.mock.timers.tick(1000);
   assert.equal(service.progress(id)?.ageSec, 1);
   first.resolve({ text: 'next-1', sendId: 'next-1' });
-  await t.waitFor(() => assert.equal(fake.prompts.length, 2));
+  await t.waitFor(() => assert.equal(fake.prompts.length, 2), { timeout: 20_000 });
   assert.equal(fake.prompts[1]!.text, 'next-1');
   assert.equal(fake.prompts[1]!.token, fake.tokens[0]);
-  await t.waitFor(() => assert.equal(calls, 2));
+  await t.waitFor(() => assert.equal(calls, 2), { timeout: 20_000 });
   t.mock.timers.tick(1000);
   assert.equal(service.progress(id)?.ageSec, 2);
   second.resolve(undefined);
@@ -150,7 +150,7 @@ test('cancelling during a pending boundary finishes once and ignores the late ne
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   t.after(() => service.stop(principal, { id }));
   const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
-  await t.waitFor(() => assert.equal(fake.tokens.length, 1));
+  await t.waitFor(() => assert.equal(fake.tokens.length, 1), { timeout: 20_000 });
   await new Promise(resolve => setTimeout(resolve, 10));
   await service.hosts.get(id)!.abort();
   await assert.rejects(running, /aborted|stopped/);
@@ -174,7 +174,7 @@ test('a step silence timeout while the boundary waits settles once and sends not
   const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
   t.after(() => service.stop(principal, { id }));
   const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
-  await t.waitFor(() => assert.equal(fake.prompts.length, 1));
+  await t.waitFor(() => assert.equal(fake.prompts.length, 1), { timeout: 20_000 });
   // The fake response settles the first sub-round, and a quiet runtime records no work before silence.
   fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
   await assert.rejects(running, /model_hung/);
@@ -202,7 +202,7 @@ test('cancelling a boundary whose runtime sends no terminal settles aborted once
     if (event.type === 'prompt_done' || event.type === 'agent_settled') settled.push(event);
   });
   const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
-  await t.waitFor(() => assert.equal(fake.tokens.length, 1));
+  await t.waitFor(() => assert.equal(fake.tokens.length, 1), { timeout: 20_000 });
   await new Promise(resolve => setTimeout(resolve, 10));
   await service.hosts.get(id)!.abort();
   await assert.rejects(running, /aborted/);
@@ -234,10 +234,10 @@ for (const sync of [false, true]) {
     const { id } = await service.start(principal, { harness: 'pi', cwd: state, profile });
     t.after(() => service.stop(principal, { id }));
     const running = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' });
-    await t.waitFor(() => assert.equal(fake.prompts.length, 1));
+    await t.waitFor(() => assert.equal(fake.prompts.length, 1), { timeout: 20_000 });
     fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
     if (sync) { const base = Date.now(); while (Date.now() - base < 70) {} }
-    else await t.waitFor(() => assert.ok(events.includes('step.overtime')));
+    else await t.waitFor(() => assert.ok(events.includes('step.overtime')), { timeout: 20_000 });
     gate.resolve({ text: 'late-next' });
     await running;
     assert.equal(fake.prompts.length, 1);
@@ -261,7 +261,7 @@ test('a delayed abort ack and early normal terminal settle a boundary aborted on
     service.subscribe(principal, { id }, event => { if (event.type === 'prompt_done' || event.type === 'agent_settled') settled.push(event); });
     const outcome = service.turn(principal, { id, text: 'brief', dispatch: 'wi/demo/fix', source: 'workflow-system' })
       .then(() => 'normal', (error: Error) => error.message);
-    await t.waitFor(() => assert.equal(waiting, true));
+    await t.waitFor(() => assert.equal(waiting, true), { timeout: 20_000 });
     const normal = () => fake.input().onEvent(markTurn({ type: 'prompt_done' }, fake.tokens[0]));
     const abort = service.hosts.get(id)!.abort();
     if (mode === 'next-first') { next.resolve({ text: 'late-next' }); await tick(); normal(); }

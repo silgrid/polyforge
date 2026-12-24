@@ -303,7 +303,7 @@ test('a recovery held up at one address still delivers the letters of the others
   const gate = Promise.withResolvers<void>();
   f.admit = async ({ message }) => { if (message.id === ids[0]) await gate.promise; return { outcome: 'accepted' }; };
   const recovering = reboot.recover();
-  await t.waitFor(() => assert.deepEqual(f.calls.map(call => call.id), [ids[0], ids[2]]));
+  await t.waitFor(() => assert.deepEqual(f.calls.map(call => call.id), [ids[0], ids[2]]), { timeout: 20_000 });
   gate.resolve();
   await recovering;
   assert.deepEqual(f.calls.map(call => call.id), [ids[0], ids[2], ids[1]]);

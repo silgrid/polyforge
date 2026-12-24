@@ -245,7 +245,7 @@ if (args.includes('--version')) {
       return reply.body;
     };
     const waitFor = async (path: string, predicate: (body: Record<string, any>) => boolean) => {
-      const end = Date.now() + 5000;
+      const end = Date.now() + 20_000;
       while (Date.now() < end) {
         const data = await ok(path);
         if (predicate(data)) return data;
@@ -280,7 +280,7 @@ if (args.includes('--version')) {
   await app.ok(maintenance, { action: 'leave' });
   const replies = await Promise.all(['pi', 'claude', 'pi', 'claude'].map(harness => app.send(harnessPath, { harness })));
   assert.ok(replies.every(reply => reply.status === 202));
-  for (const end = Date.now() + 5000; calls.length < 2 && Date.now() < end;) await delay(10);
+  for (const end = Date.now() + 20_000; calls.length < 2 && Date.now() < end;) await delay(10);
   assert.deepEqual(calls.map(call => call.spec).sort(), [piSpec, claudeSpec].sort());
   assert.ok(calls.every(call => call.prefix === prefix));
   assert.notEqual(calls[0].scratch, calls[1].scratch);

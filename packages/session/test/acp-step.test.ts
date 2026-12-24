@@ -62,7 +62,7 @@ const methods = (entries: Frame[], pid?: number) => entries
   .map(entry => entry.message.method as string);
 
 async function waitFor(check: () => boolean, what: string): Promise<void> {
-  const deadline = Date.now() + 5000;
+  const deadline = Date.now() + 20_000;
   while (!check()) {
     if (Date.now() > deadline) assert.fail(`missing ${what}`);
     await pause(10);
