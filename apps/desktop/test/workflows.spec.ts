@@ -88,12 +88,12 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
     if (!/^format:\s*1\s*$/m.test(yaml)) errors.push('LANE.md 格式错误：需要 format: 1');
     const lane = yamlField(yaml, 'lane'), summary = yamlField(yaml, 'summary');
     if (!lane) errors.push('LANE.md 格式错误：lane');
-    if (!summary) errors.push('LANE.md 格式错误：summary');
-    if (/^steps:\s*\[\]\s*$/m.test(yaml)) errors.push('LANE.md 格式错误：steps');
+    if (!/^summary:/m.test(yaml)) errors.push('LANE.md 格式错误：summary');
+    const noSteps = /^steps:\s*\[\]\s*$/m.test(yaml);
     const prev = copy.headerHint;
     const header = errors.length ? null : { format: 1, lane, summary,
       ...(prev ? { max_rework: prev.max_rework, acceptance: prev.acceptance, exclusive: prev.exclusive, branch: prev.branch, fits: prev.fits, params: prev.params } : {}),
-      steps: prev?.steps ?? [{ id: 'work', run: 'session' }] };
+      steps: noSteps ? [] : prev?.steps?.length ? prev.steps : [{ id: 'work', run: 'session' }] };
     return { header, errors, name: lane || undefined, summary: summary || undefined };
   };
   const copyView = (copy: FakeCopy) => {
@@ -237,6 +237,7 @@ async function fakeHost(page: Page, options: FakeOptions = {}) {
         return send(readOf(pendingLane));
       }
       if (!parsed.header) return send({ error: parsed.errors.join('；'), code: 'lane-invalid' }, 422);
+      if (!parsed.header.summary || !parsed.header.steps.length) return send({ error: 'LANE.md 格式错误', code: 'lane-invalid' }, 422);
       const name = parsed.header.lane;
       if (nameUsed(name, copy.id) && name !== copy.lastSavedName && name !== copy.name) {
         return send({ error: `lane ${name} already exists`, code: 'lane-name-conflict' }, 409);
@@ -674,6 +675,8 @@ test.describe('on a phone, workflows are read-only single column with back', () 
   });
 });
 
+const wait = { timeout: 20_000 };
+const noStepsHint = '还没有步骤，在左边告诉 AI 你想要什么流程';
 const editor = (page: Page) => page.getByRole('region', { name: '工作流编辑页' });
 const detailPane = (page: Page) => page.getByRole('region', { name: '工作流详情' });
 const setStatus = (page: Page, next: object, kind: 'activity' | 'settled' = 'activity') => page.evaluate(([value, event]) => {
@@ -681,7 +684,7 @@ const setStatus = (page: Page, next: object, kind: 'activity' | 'settled' = 'act
   w.__wfSetSessionStatus?.(value); w.__wfSessionEvent?.(event);
 }, [next, kind] as const);
 
-test('workflow copy entries: built-in only clone; new raw view; edit autosaves; save confirms diff and refreshes list', async ({ page }) => {
+test('workflow copy entries: built-in only clone; new without steps; edit autosaves; save confirms diff and refreshes list', async ({ page }) => {
   const { bodies } = await fakeHost(page);
   await page.goto(url);
   await list(page).getByRole('button', { name: /^develop/ }).click();
@@ -725,11 +728,8 @@ test('workflow copy entries: built-in only clone; new raw view; edit autosaves; 
   await newDialog.getByRole('textbox', { name: '名称' }).fill('fresh-lane');
   await newDialog.getByRole('button', { name: '创建副本' }).click();
   await expect(editor(page)).toBeVisible();
-  await expect(editor(page).getByText('LANE.md 头部解析失败')).toBeVisible();
-  const raw = editor(page).getByRole('textbox', { name: 'LANE.md 原文' });
-  await expect(raw).toBeVisible();
-  await raw.fill(`---\nformat: 1\nlane: fresh-lane\nsummary: 新流程\nsteps:\n  - id: work\n    run: session\n---\n正文\n`);
   await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toHaveValue('fresh-lane');
+  await expect(editor(page).getByText(noStepsHint)).toBeVisible();
   await editor(page).getByRole('button', { name: '‹ 工作流' }).click();
   await expect(editor(page)).toHaveCount(0);
 
@@ -744,6 +744,102 @@ test('workflow copy entries: built-in only clone; new raw view; edit autosaves; 
   await cloneDialog.getByRole('button', { name: '创建副本' }).click();
   await expect(editor(page)).toBeVisible();
   await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toHaveValue('team-review-copy');
+});
+
+test('a new workflow without steps says what to do instead of an error, and saves once the conversation wrote a step', async ({ page }) => {
+  const { bodies, copies } = await fakeHost(page); await page.goto(url);
+  await page.getByRole('button', { name: '新建' }).click();
+  const dialog = page.getByRole('dialog', { name: '新建工作流' });
+  await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('fresh-lane');
+  await dialog.getByRole('button', { name: '创建副本' }).click();
+  await expect(editor(page).getByText(noStepsHint)).toBeVisible(wait);
+  await expect(editor(page).getByRole('alert')).toHaveCount(0);
+  await expect(editor(page).getByText('头部解析失败')).toHaveCount(0);
+  await expect(editor(page).getByRole('textbox', { name: 'LANE.md 原文' })).toHaveCount(0);
+  await expect(editor(page).getByRole('img', { name: '主路径与返工' })).toHaveCount(0);
+  const save = editor(page).getByRole('button', { name: '保存', exact: true });
+  await expect(save).toBeDisabled();
+  await expect(save).toHaveAccessibleDescription('至少要有一个步骤');
+  await expect(editor(page).getByText('至少要有一个步骤')).toBeVisible();
+  const name = editor(page).getByRole('textbox', { name: '工作流名称' });
+  await name.fill('first-lane');
+  await expect.poll(() => String(bodies.filter(item => item.method === 'PUT').at(-1)?.body.content), wait).toContain('lane: first-lane');
+  await expect(editor(page).getByText(noStepsHint)).toBeVisible();
+  await expect(editor(page).getByRole('alert')).toHaveCount(0);
+  // The conversation writes the copy while it replies; the editor reads it again when the reply ends.
+  await setStatus(page, { running: true });
+  await expect(name).toBeDisabled(wait);
+  const copy = [...copies.values()][0]!;
+  copy.files['LANE.md'] = '---\nformat: 1\nlane: first-lane\nsummary: 新流程\nsteps:\n  - id: work\n    run: tool:sync\n---\n正文\n';
+  copy.hash = versionHash('9');
+  await setStatus(page, {}, 'settled');
+  await expect(editor(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(wait);
+  await expect(editor(page).getByText(noStepsHint)).toHaveCount(0);
+  await expect(editor(page).getByText('至少要有一个步骤')).toHaveCount(0);
+  await expect(save).toBeEnabled(wait);
+  await save.click();
+  await page.getByRole('dialog').getByRole('button', { name: '确认保存' }).click();
+  await expect(editor(page)).toHaveCount(0, wait);
+  await expect(list(page).getByRole('button', { name: /^first-lane/ })).toBeVisible(wait);
+});
+
+test('a broken header still shows its error and the raw LANE.md', async ({ page }) => {
+  const id = 'wf_4444444444444444';
+  await fakeHost(page, { copies: [{ id, kind: 'new', baseHash: versionHash('0'), hash: versionHash('0'), createdAt: '2026-12-20T00:00:00Z', name: 'broken',
+    errors: ['LANE.md 格式错误：lane'], files: { 'LANE.md': '---\nformat: 1\nsummary: 坏\nsteps: []\n---\n正文\n' } }] });
+  await page.goto(url);
+  await list(page).locator(`[data-copy="${id}"]`).getByRole('button', { name: '继续编辑' }).click();
+  await expect(editor(page).getByText('LANE.md 头部解析失败')).toBeVisible(wait);
+  await expect(editor(page).getByRole('alert').first()).toContainText('LANE.md 格式错误：lane');
+  await expect(editor(page).getByRole('textbox', { name: 'LANE.md 原文' })).toHaveValue(/summary: 坏/);
+  await expect(editor(page).getByText(noStepsHint)).toHaveCount(0);
+});
+
+test('clearing the summary is refused at 保存 with its reason', async ({ page }) => {
+  const { bodies } = await fakeHost(page); await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  const summary = editor(page).getByRole('textbox', { name: '工作流说明' });
+  await expect(summary).toHaveValue('检查', wait);
+  await summary.fill('');
+  await expect(editor(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  await editor(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(editor(page).getByRole('alert')).toContainText('无法保存：LANE.md 格式错误：summary', wait);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(bodies.filter(item => item.path.endsWith('/save'))).toEqual([]);
+});
+
+const columns = (page: Page) => editor(page).evaluate(el => {
+  const box = (selector: string) => { const { left, right, top, bottom, width, height } = el.querySelector(selector)!.getBoundingClientRect(); return { left, right, top, bottom, width, height }; };
+  const surface = el.closest('.wf-page')!, { left, right } = surface.getBoundingClientRect();
+  return { session: box('.wf-editor-session'), main: box('.wf-editor-main'), page: { left, right },
+    pageOverflowX: surface.scrollWidth - surface.clientWidth, pageOverflowY: surface.scrollHeight - surface.clientHeight };
+});
+
+test('the workflow list and details widen to 1800', async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 1000 });
+  await fakeHost(page); await page.goto(url);
+  await expect(detail(page).getByRole('img', { name: '主路径与返工' })).toBeVisible(wait);
+  expect(await page.locator('.wf-content').evaluate(el => el.getBoundingClientRect().width)).toBe(1800);
+});
+
+test('a window too narrow for two columns stacks the conversation above the editor, without a divider or sideways scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 901, height: 800 });
+  await fakeHost(page); await page.goto(url);
+  await list(page).getByRole('button', { name: /^team-review/ }).click();
+  await detailPane(page).getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toBeVisible(wait);
+  await expect(editor(page).getByRole('separator')).toHaveCount(0);
+  const at = await columns(page);
+  expect(at.session.bottom).toBeLessThanOrEqual(at.main.top);
+  expect(at.session.height).toBe(400);
+  expect(Math.abs(at.session.width - at.main.width)).toBeLessThanOrEqual(1);
+  expect(at.pageOverflowX).toBe(0);
+  // The editor scrolls with the page, not in a box of its own.
+  expect(at.pageOverflowY).toBeGreaterThan(0);
+  expect(await editor(page).locator('.wf-editor-main').evaluate(el => el.scrollHeight - el.clientHeight)).toBe(0);
+  await page.setViewportSize({ width: 901, height: 500 });
+  await expect.poll(async () => (await columns(page)).session.height, wait).toBe(300);
 });
 
 test('copy editor locks while session busy, rereads after, handles conflicts latest/overwrite, save failure and discard pending save', async ({ page }) => {
@@ -886,6 +982,72 @@ test('App composition: the workflow editor renders the real SessionPanel through
   await composer.fill('请补充 review 步骤');
   await composer.press('Enter');
   await expect(editor.getByText('请补充 review 步骤')).toBeVisible();
+});
+
+async function openDemoEditor(page: Page) {
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: '工作流' }).click();
+  await page.getByRole('navigation', { name: '工作流列表' }).getByRole('button', { name: /^demo/ }).click(wait);
+  await page.getByRole('region', { name: '工作流详情' }).getByRole('button', { name: '编辑', exact: true }).click(wait);
+  await expect(editor(page).getByRole('textbox', { name: '消息', exact: true })).toBeVisible(wait);
+  await expect(editor(page).getByRole('textbox', { name: '工作流名称' })).toBeVisible(wait);
+}
+async function connectDemo(page: Page) {
+  expect((await page.request.post('/__fixture/reset', { data: { workspaces: { list: [
+    { path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['lib'] }] }] } } })).ok()).toBe(true);
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await openDemoEditor(page);
+}
+
+for (const width of [1440, 2200]) test(`the editor fills a ${width} window: conversation left, editor right, each scrolling on its own`, async ({ page }) => {
+  await page.setViewportSize({ width, height: 900 });
+  await connectDemo(page);
+  await editor(page).getByRole('textbox', { name: '工作流正文 Markdown' }).fill(Array.from({ length: 80 }, (_, row) => `- 第 ${row + 1} 行`).join('\n'));
+  await expect(editor(page).getByRole('listitem').filter({ hasText: '第 80 行' })).toBeAttached(wait);
+  const at = await columns(page);
+  expect(at.session.right).toBeLessThanOrEqual(at.main.left);
+  expect(Math.abs(at.session.width - at.main.width)).toBeLessThanOrEqual(20);
+  expect(at.session.left - at.page.left).toBeLessThanOrEqual(24);
+  expect(at.page.right - at.main.right).toBeLessThanOrEqual(24);
+  expect(at.pageOverflowX).toBe(0); expect(at.pageOverflowY).toBe(0);
+  const main = editor(page).getByRole('article', { name: '编辑内容' });
+  await expect.poll(() => main.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop; }), wait).toBeGreaterThan(0);
+  await expect(editor(page).getByRole('textbox', { name: '消息', exact: true })).toBeInViewport({ ratio: 1 });
+  // The keyboard reaches the conversation first.
+  expect(await editor(page).evaluate(el => Boolean(el.querySelector('.wf-editor-session')!
+    .compareDocumentPosition(el.querySelector('.wf-editor-main')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+});
+
+test('dragging the divider resizes both columns down to 360 each, and a reload keeps the share', async ({ page }) => {
+  await connectDemo(page);
+  const divider = editor(page).getByRole('separator', { name: '调整会话宽度', exact: true });
+  const drag = async (by: number) => {
+    const box = (await divider.boundingBox())!, x = box.x + box.width / 2, y = box.y + box.height / 2;
+    await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + by, y, { steps: 4 }); await page.mouse.up();
+  };
+  const before = await columns(page);
+  await drag(-150);
+  await expect.poll(async () => Math.round((await columns(page)).session.width - before.session.width), wait).toBe(-150);
+  expect(Math.round((await columns(page)).main.width - before.main.width)).toBe(150);
+  await drag(-2000);
+  await expect.poll(async () => (await columns(page)).session.width, wait).toBe(360);
+  await drag(2000);
+  await expect.poll(async () => (await columns(page)).main.width, wait).toBe(360);
+  await divider.press('Home');
+  await expect.poll(async () => (await columns(page)).session.width, wait).toBe(360);
+  await divider.press('ArrowRight');
+  await expect.poll(async () => (await columns(page)).session.width, wait).toBe(376);
+  const kept = await columns(page);
+  const room = kept.session.width + kept.main.width;
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.workflowSessionShare, wait).toBeCloseTo(376 / room, 5);
+  await page.reload();
+  await openDemoEditor(page);
+  await expect.poll(async () => (await columns(page)).session.width, wait).toBe(376);
+  // The share, not the pixels, is kept: a wider window widens both columns.
+  await page.setViewportSize({ width: 2000, height: 900 });
+  await expect.poll(async () => { const at = await columns(page); return at.session.width / (at.session.width + at.main.width); }, wait).toBeCloseTo(376 / room, 2);
 });
 
 test('wide workflow page: the content surface grows with long summary content', async ({ page }) => {

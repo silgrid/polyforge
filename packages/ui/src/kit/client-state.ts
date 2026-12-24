@@ -39,6 +39,8 @@ export type ClientState = ShellPreferences & {
   /** The files panel's tree width when it shows beside the file (FileExplorer.tsx), and whether the tree is hidden there. */
   fileTreeWidth?: number;
   fileTreeHidden?: boolean;
+  /** The workflow edit page's conversation column, as a share (0–1) of its two columns; unset is half. */
+  workflowSessionShare?: number;
   /** The side panel each center page shows; unset follows the page's default. */
   conversationPanel?: SidePanelChoice;
   memoryPanel?: SidePanelChoice;
@@ -94,6 +96,8 @@ export function decodeClientState(raw: unknown): Partial<ClientState> {
     const value = saved[key];
     if (typeof value === 'number' && Number.isFinite(value) && value > 0) result[key] = value;
   }
+  const share = saved.workflowSessionShare;
+  if (typeof share === 'number' && share > 0 && share < 1) result.workflowSessionShare = share;
   for (const key of ['conversationPanel', 'memoryPanel', 'workItemsPanel', 'workflowsPanel', 'dashboardPanel'] as const) {
     if (panelChoices.has(saved[key])) result[key] = saved[key] as SidePanelChoice;
   }
