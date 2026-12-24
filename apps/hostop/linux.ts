@@ -93,8 +93,8 @@ export const command: Command = (file, args, home, timeout = 20_000) => new Prom
 export interface Account { name: string; home: string; uid: number }
 export function accountPaths(account: Account) {
   const { name, home, uid } = account;
-  // These values appear literally in the pf wrapper and service environment files.
-  if (!/^[a-z_][a-z0-9_-]{0,31}$/.test(name) || !/^\/[A-Za-z0-9_./-]+$/.test(home) || posix.normalize(home) !== home ||
+  // These values appear literally in the pf wrapper and service environment files. A Mac's names have dots and capitals.
+  if (!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(name) || !/^\/[A-Za-z0-9_./-]+$/.test(home) || posix.normalize(home) !== home ||
       home.endsWith('/') || home.split('/').some(part => part === '.' || part === '..') || (uid === 0) !== (name === 'root')) denied('hostop-account-invalid');
   return {
     install: uid === 0 ? '/opt/polyforge' : join(home, '.local/lib/polyforge'),

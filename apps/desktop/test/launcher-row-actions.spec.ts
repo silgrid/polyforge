@@ -266,7 +266,7 @@ test('an https-required row edit verifies a self-signed certificate before retry
   await expect(row.getByText('https://203.0.113.12:8443')).toBeVisible();
 });
 
-test('the local interrupted record resumes or cleans with immediate busy feedback, a failure\'s log scrolls, and a stopped host says so', async ({ page }, info) => {
+test('the local interrupted record resumes or cleans with immediate busy feedback, a failure\'s log scrolls, and a stopped host says so', async ({ page }) => {
   await page.addInitScript(() => {
     const noop = () => {};
     const calls: unknown[] = [];
@@ -330,7 +330,6 @@ test('the local interrupted record resumes or cleans with immediate busy feedbac
   await log.hover();
   await page.mouse.wheel(0, 200);
   await expect.poll(() => log.evaluate(pre => pre.scrollTop)).toBeGreaterThan(0);
-  await row.screenshot({ path: info.outputPath('local-op-log.png') });
   // A running row whose host just stopped says 本机主机未在运行 in #status.
   await page.evaluate(() => (Reflect.get(window, 'emitLocalOp') as (view: unknown) => void)(null));
   await page.evaluate(() => (Reflect.get(window, 'setLocalPhase') as (phase: string) => void)('running'));
