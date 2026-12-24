@@ -26,6 +26,8 @@ func TestHostCatalogGovernsDispatchAndReloadsLive(t *testing.T) {
 	if got := modelRPCs(t, dir); !slices.Equal(got, []string{"fixture/w286-default-a"}) {
 		t.Fatalf("first dispatch %v, want host default only", got)
 	}
+	// The ledger records the start once the session, which sets its model first, is up.
+	waitUntil(t, 10*time.Second, "the first dispatch never reached the ledger", func() bool { return len(d.watch(t, wi).Events) > 1 })
 	holder := inst.sessionOf(t, wi)
 	events := d.watch(t, wi).Events
 	if holder.Fingerprint == "" || len(events) != 2 || events[1].Kind != "step.started" {

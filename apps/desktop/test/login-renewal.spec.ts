@@ -66,7 +66,8 @@ test('a browser asks once for the key when the work items read meets an expired 
   await signIn(page);
   await openJobs(page);
   await page.context().clearCookies();
-  await refreshJobs(page).click();
+  // The panel's timer may meet the lost login first: the prompt it opens then lies over the button.
+  await refreshJobs(page).dispatchEvent('click');
   await expect(prompt(page)).toBeVisible();
   await expect(prompt(page)).toContainText('登录已过期（会话到期，或主机密钥已更换）');
   // A phone browser or Home Screen app signed in with a pairing code has no key: the prompt names the other way back.
@@ -101,7 +102,7 @@ test('the prompt closes on ×, Esc or 稍后 while it signs in: the sign-in is a
     ['稍后', () => prompt(page).getByRole('button', { name: '稍后', exact: true }).click()],
   ] as const;
   for (const [index, [way, close]] of ways.entries()) {
-    if (index === 0) await refreshJobs(page).click();
+    if (index === 0) await refreshJobs(page).dispatchEvent('click');
     else await notice.getByRole('button', { name: '重新登录' }).click();
     await expect(prompt(page), way).toBeVisible();
     // The sign-in is held at the browser until the page drops it.
