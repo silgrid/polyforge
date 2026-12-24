@@ -792,6 +792,16 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	// The question stands once across a host restart.
 	d = butlerLoopRestartQuietly(t, d, dir)
 
+	body := func() string {
+		raw, err := inst.client.GetWorkItemRaw(wi)
+		var item struct{ Content string }
+		if err != nil || json.Unmarshal(raw, &item) != nil {
+			t.Fatalf("work item %s: %v (%s)", wi, err, raw)
+		}
+		return item.Content
+	}
+	before := body()
+
 	// The owner answers: the ack resumes the run, and the reply rides the
 	// next dispatch of the parked step as its note.
 	code, out, errText = pfAs(t, d, "--json", "msg", "ack", "--id", fmt.Sprint(box[0]["id"]), "--reply", answer, "--project", v1Project)
@@ -820,13 +830,13 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	if promptN == 0 || err != nil || !strings.HasSuffix(strings.TrimSpace(string(prompt)), answer) {
 		t.Fatalf("the owner's answer is not the resumed fix's note (prompt %d): %v (%s)", promptN, err, string(prompt))
 	}
-	var answered bool
+	answered := ""
 	for _, row := range butlerJournal(t, d) {
 		if row["type"] == "owner_answer" && row["text"] == answer {
-			answered = true
+			answered = fmt.Sprint(row["id"])
 		}
 	}
-	if !answered {
+	if answered == "" {
 		t.Fatalf("the butler never played the owner's answer (journal: %+v)", butlerJournal(t, d))
 	}
 	// The butler was told to write a ruling back, and the ticket carries it: one line at the end of 已定, with its UTC
@@ -839,15 +849,11 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	if !told {
 		t.Fatal("the butler's handbook does not ask for the ruling to be written back")
 	}
-	raw, err := inst.client.GetWorkItemRaw(wi)
-	var item struct{ Content string }
-	if err != nil || json.Unmarshal(raw, &item) != nil {
-		t.Fatalf("work item %s: %v (%s)", wi, err, raw)
-	}
-	ruling := regexp.MustCompile(`- ` + answer + `（\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ，消息 ` + regexp.QuoteMeta(fmt.Sprint(box[0]["id"])) + `）\n`)
-	if len(ruling.FindAllString(item.Content, -1)) != 1 || strings.TrimSpace(ruling.ReplaceAllString(item.Content, "")) != strings.TrimSpace(content) ||
-		!strings.Contains(item.Content, "- 正文用中文\n- "+answer) {
-		t.Fatalf("the ticket's body after the owner's answer:\n%s", item.Content)
+	after := body()
+	ruling := regexp.MustCompile(`- ` + answer + `（\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ，消息 ` + regexp.QuoteMeta(answered) + `）\n`)
+	if len(ruling.FindAllString(after, -1)) != 1 || strings.TrimSpace(ruling.ReplaceAllString(after, "")) != strings.TrimSpace(before) ||
+		!strings.Contains(after, "- 正文用中文\n- "+answer) {
+		t.Fatalf("the ticket's body after the owner's answer:\n%s", after)
 	}
 	// The answered question left the owner's unread box.
 	for _, row := range butlerLoopOwnerBox(t, d) {
