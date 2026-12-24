@@ -565,7 +565,8 @@ for (const opening of [0, 60]) test(`a wake of 80 steps watched to its end, afte
   await expect(article(page, reportText)).toBeVisible();
   if (!opening) await expect.poll(() => order(page, '把开发版频道做完')).toEqual([...beforeWake, 'wake']);
   await expect(wakeLine(page)).toHaveAccessibleName(/^过程详情：\s*开发版频道 · 子 Agent 已完成 · 80 次工具调用$/);
-  expect(reads.filter(Boolean)).toEqual([]);
+  // The first turn, folded, may have read earlier pages; the wake's end reads none.
+  expect(reads.slice(before).filter(Boolean)).toEqual([]);
   // Every step is there once, in its order.
   await wakeLine(page).click();
   await expect(thread(page).locator('.session-process[data-wake] details.session-tool .session-tool-subject')).toHaveText(work.map((_, n) => `part-${n}.md`));
