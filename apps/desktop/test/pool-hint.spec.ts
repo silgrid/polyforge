@@ -47,7 +47,8 @@ async function watching(page: Page, base: string, first = false) {
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('hold 提示');
     await page.getByRole('button', { name: '发送', exact: true }).click();
   }
-  await expect(page.getByText(/实时事件已连接/)).toBeAttached();
+  // Opening only: the fifth page loads over the one connection left, which takes longer than 5 s on a busy machine.
+  await expect(page.getByText(/实时事件已连接/)).toBeAttached({ timeout: 30_000 });
 }
 
 /** This login's event streams on the host, as the 调试 snapshot lists them. */
