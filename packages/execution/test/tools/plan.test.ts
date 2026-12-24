@@ -1,11 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, rmSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readFileSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { world, save, commit } from './world.ts';
 import { plan, type Repo } from '@polyforge/execution';
 
 const header: import('@polyforge/contract').LaneHeader = { format: 1, summary: 'Plan', lane: 'small', steps: [{ id: 'work', run: 'session', brief: 'step.md', owes: ['evidence:plan-light'] }] };
+/** A host that runs outside a container: what the plan asserts must not follow the machine the tests run on. */
+const direct = async () => undefined;
 const conf = `stack=npm
 fast_gate=echo fast
 full_command=echo all
@@ -69,7 +72,7 @@ release_check=release|src/*|echo release`);
   save(w.remote, 'package.json', '{}'); commit(w.remote);
   const run = await w.start();
   save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
-  const out = await plan(run.lane.repos, w.dir, { tier: 'light' });
+  const out = await plan(run.lane.repos, w.dir, { tier: 'light' }, true, direct);
   assert.equal(out.commands[0].name, 'build');
   const fast = out.commands.find(c => c.name === 'fast-1')!;
   assert.equal(fast.argv[0], 'docker');
@@ -91,11 +94,69 @@ host=full-1
   const run = await w.start();
   save(w.repo, 'node_modules/marker', 'installed');
   save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
-  const out = await plan(run.lane.repos, w.dir, { tier: 'full' });
+  const out = await plan(run.lane.repos, w.dir, { tier: 'full' }, true, direct);
   assert.equal(out.commands[0].name, 'build');
   assert.equal(out.commands.find(c => c.name === 'fast-1')?.argv[0], 'docker');
   assert.deepEqual(out.commands.find(c => c.name === 'full-1')?.argv, ['sh', '-c', 'echo host']);
   assert.equal(out.commands.find(c => c.name === 'full-2')?.argv[0], 'docker');
+});
+
+/** The plan of one container check and one host check, on a host with these mounts of its own. */
+async function mounted(t: import('node:test').TestContext, mounts: (repo: string) => { Source: string; Destination: string }[] | undefined, link = false) {
+  const w = world(t, header);
+  save(w.remote, '.polyforge/verify-scope.conf', 'stack=none\nfast_gate=echo check\nfull_command=echo host\nhost=full-1\n');
+  save(w.remote, '.polyforge/Dockerfile.verify', 'FROM scratch'); commit(w.remote);
+  const run = await w.start();
+  save(w.repo, 'src/a.ts', '{}'); commit(w.repo);
+  const repos = run.lane.repos as Repo[];
+  if (link) symlinkSync(w.repo, join(w.dir, 'link'));
+  const dir = link ? join(w.dir, 'link') : repos[0].dir;
+  const { commands } = await plan([{ ...repos[0], dir }], w.dir, { tier: 'full' }, true, async () => mounts(realpathSync(w.repo)));
+  return { dir, commands, volume: commands.find(c => c.name === 'fast-1')!.argv[4] };
+}
+
+test('a host outside a container mounts the checkout at its own path', async t => {
+  const { dir, volume } = await mounted(t, () => undefined);
+  assert.equal(volume, `${dir}:/repo`);
+});
+
+test('a host in a container mounts the checkout at the path the Docker machine has it', async t => {
+  const { volume } = await mounted(t, repo => [
+    { Source: '/var/run/docker.sock', Destination: '/var/run/docker.sock' }, { Source: '/data/work', Destination: dirname(repo) }]);
+  assert.match(volume, /^\/data\/work\/[^/]+:\/repo$/);
+});
+
+test('the longest mount that holds the checkout wins, whatever its place in the list', async t => {
+  const { volume } = await mounted(t, repo => [{ Source: '/data/root', Destination: '/' },
+    { Source: '/data/near', Destination: repo }, { Source: '/data/far', Destination: dirname(repo) }]);
+  assert.equal(volume, '/data/near:/repo');
+});
+
+test('a mount whose path only begins like the checkout does not hold it', async t => {
+  let inside = '';
+  const { volume } = await mounted(t, repo => {
+    inside = repo;
+    return [{ Source: '/data/root', Destination: '/' }, { Source: '/data/sibling', Destination: dirname(repo).slice(0, -1) }];
+  });
+  assert.equal(volume, `/data/root${inside}:/repo`);
+});
+
+test('a checkout reached through a link is mounted where the link leads', async t => {
+  const { volume } = await mounted(t, repo => [{ Source: '/data/near', Destination: repo }], true);
+  assert.equal(volume, '/data/near:/repo');
+});
+
+for (const [name, mounts, reason] of [
+  ['no mount holds the checkout', () => [{ Source: '/data/home', Destination: '/no-such-home' }], /no path on the Docker machine/],
+  ['the mount that holds the checkout has no path of its own', (repo: string) => [{ Source: '/data', Destination: '/' }, { Source: '', Destination: repo }], /no path on the Docker machine/],
+  ['the container cannot be inspected', () => { throw new Error('No such container: here'); }, /No such container: here/],
+] as const) test(`a container check fails with its reason, never on an empty directory, when ${name}`, async t => {
+  const { commands } = await mounted(t, mounts as Parameters<typeof mounted>[1]);
+  assert.deepEqual(commands.map(c => c.name), ['fast-1', 'full-1']);
+  const [check, host] = commands.map(c => spawnSync(c.argv[0], c.argv.slice(1), { cwd: c.cwd, encoding: 'utf8' }));
+  assert.equal(check.status, 1);
+  assert.match(check.stderr, reason);
+  assert.equal(host.stdout, 'host\n');
 });
 
 test('a plan with only host-declared full command adds no image build', async t => {

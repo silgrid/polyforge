@@ -206,7 +206,9 @@ whole gate with `pf ops exclusive -- bash tools/gate/run.sh`.
   reduces the required evidence. With a tracked `.polyforge/Dockerfile.verify`
   the plan includes Docker build and run argv instead of a separate runner;
   a command named by `host=` runs in the host checkout instead, and a plan
-  with no container command adds no image build.
+  with no container command adds no image build. On a host that itself runs in
+  a container the checkout is mounted at the path the Docker machine has for
+  it; when there is none, the container commands fail with the reason.
   See [the test gate](reference/release.md#the-test-gate).
 
 ### Repository checks
