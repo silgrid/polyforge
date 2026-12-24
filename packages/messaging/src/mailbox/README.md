@@ -2,7 +2,7 @@
 
 `@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
 deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
-resolveButler, butlerTicket, ticketOpen, formal, formalRoute, recordFormal,
+resolveButler, butlerTicket, ticketOpen, ticketClaimed, formal, formalRoute, recordFormal,
 formalState, formalUndelivered, machines, members})`. `members` is the ticket
 member-file port: `fixedStep(session)` maps a public Step session to its fixed
 `agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
@@ -153,8 +153,11 @@ group write or replay.
 `migrateSession(scope, sessionId, wi)` moves the unread pending mail of a ticket's
 replaced butler session to its present butler, or to the logical box while none is up.
 `migrate(scope, target, wi)` hands the mail that waited in the logical box for one
-ticket to that ticket's butler once it is up; a formal owner message is routed through
-the Station's `formal` callback into the current active Step or recorded for execution.
+ticket to that ticket's butler once it is up. Its formal owner messages go by
+`handOver(scope, wi)`, which the station also calls before a ticket's butler starts, so
+the first prompt has them; it moves nothing while `ticketClaimed` says this host does
+not hold the ticket, since a run whose claim is released would use the words up. A
+formal owner message is routed through the Station's `formal` callback into the current active Step or recorded for execution.
 The original id is kept, the destination is persisted before the source record is
 acknowledged and marked delivered, and a rerun neither duplicates nor re-delivers it.
 `formalState` skips a consumed or already-pending
@@ -171,7 +174,9 @@ explicit cross-machine scopes are kept rather than replaced by another Cell.
 can reply to a specific card via `ack`. `service.answer(scope, run, text, by)` records
 the writer supplied by the station and sends verbatim as a formal owner input to an
 active Step with its dispatch; an answer with no active Step is persisted for
-execution's recovery event instead of being delivered to a butler session. A
+execution's recovery event instead of being delivered to a butler session. With
+`released` (the run's claim is gone and the ticket starts anew) the answer stays in the
+logical box, outside the capsule, until `handOver`. A
 pending or failed formal answer reports that disposition instead of promising another
 dispatch.
 Only the caller can resume a parked run; a message does not change execution state.
