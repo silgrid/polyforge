@@ -10,7 +10,7 @@ import { createClaudeAdapter, createPiAdapter } from '@polyforge/session/service
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 
-/** A HOME of the test's own: the files are `<home>/.claude/CLAUDE.md` and `<home>/.pi/agent/<name>`. */
+/** A HOME of the test's own: the files are `<home>/.claude/AGENTS.md` (with the `CLAUDE.md` that imports it) and `<home>/.pi/agent/<name>`. */
 async function isolated(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-harness-instructions-'));
   const home = join(root, 'home');
@@ -26,7 +26,7 @@ async function isolated(t: TestContext) {
   await Promise.all([home, state, workspace].map(path => mkdir(path, { recursive: true, mode: 0o700 })));
   const claudeDir = join(home, '.claude');
   const piDir = join(home, '.pi', 'agent');
-  return { root, home, state, workspace, claudeDir, piDir, claudeFile: join(claudeDir, 'CLAUDE.md'), piFile: join(piDir, 'AGENTS.md') };
+  return { root, home, state, workspace, claudeDir, piDir, claudeFile: join(claudeDir, 'AGENTS.md'), claudeMd: join(claudeDir, 'CLAUDE.md'), piFile: join(piDir, 'AGENTS.md') };
 }
 
 test('the station route needs the host login, which a step agent never holds, and takes no query', { timeout: 30_000 }, async t => {
@@ -64,6 +64,7 @@ test('the station route needs the host login, which a step agent never holds, an
   assert.equal(saved.status, 200);
   assert.equal((await saved.json() as { claude: { content: string } }).claude.content, 'from the page');
   assert.equal(await readFile(fx.claudeFile, 'utf8'), 'from the page');
+  assert.equal(await readFile(fx.claudeMd, 'utf8'), '@AGENTS.md\n');
   assert.equal((await post({ ...save, version: before.claude.version }, { cookie })).status, 409);
   const beforeAgy = await (await fetch(url, { headers: { cookie } })).json() as { antigravity: { file: string; version: string } };
   assert.equal(beforeAgy.antigravity.file, '~/.gemini/AGENTS.md');
