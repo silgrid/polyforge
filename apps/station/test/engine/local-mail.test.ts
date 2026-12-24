@@ -462,7 +462,7 @@ test('a direct reply to an archived session leaves one local human notice visibl
     rows.filter(row => row.notice === true && row.id === 'failure:reply:demo:me:reply_a'));
   assert.equal((await notices()).length, 1);
   assert.match((await notices())[0]!.text, /自动回投失败/);
-  assert.equal((await notices())[0]!.from, agent);
+  assert.equal((await notices())[0]!.from, `session:${session.id}`);
   const reboot = stationServices(opts);
   await reboot.reconcile();
   const rebooted = await reboot.mailbox.local({ kind: 'user' }).inbox();
