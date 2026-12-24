@@ -239,13 +239,13 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
   const x = setup(t);
   x.set(row('a'));
   x.submit('a');
-  for (const error of [refused('CLAIM_HELD'), new AihubTransportError('connect refused'),
-    new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]) {
+  for (const [error, reason] of [[refused('CLAIM_HELD'), '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'], [new AihubTransportError('connect refused')],
+    [new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]] as const) {
     x.world.open = async () => { throw error; };
     const b = await x.start();
     await setImmediate();
     const [waiting] = x.store().list();
-    assert.deepEqual([waiting!.reason, waiting!.failed], [error.message, undefined]);
+    assert.deepEqual([waiting!.reason, waiting!.failed], [reason ?? error.message, undefined]);
     b.stop();
   }
   // The claim's answer was lost after the hub took it: the queue lists the ticket no more, the journal still does.
@@ -380,7 +380,7 @@ test('a paused host starts nothing and says so; it goes on by itself, and a stop
   x.world.paused = true;
   const b = await x.start();
   assert.deepEqual(x.opened, []);
-  assert.match(x.store().list()[0]!.reason!, /Host is paused/);
+  assert.match(x.store().list()[0]!.reason!, /^主机已暂停，/);
   x.world.paused = false;
   x.world.open = async () => { x.world.stopping = true; throw new Error('aborted'); };
   await b.refresh();

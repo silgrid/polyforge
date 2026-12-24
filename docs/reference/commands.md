@@ -451,7 +451,10 @@ or `needs_owner` ticket with no workflow is refused `CORE-409 NOT_CLAIMABLE`
 before any move; after any other refusal the station moves it from `ready`
 back to its earlier status, unless someone moved it meanwhile. What the move
 to `ready` wrote (dependency edges, the approval) stays. If the move
-back fails, the refusal says so and the ticket may still be `ready`.
+back fails, the refusal says so and the ticket may still be `ready`. A claim
+whose answer was lost is checked at AIHub by the station itself: when AIHub
+never took it, the ticket goes back to its earlier status the same way, and a
+move back cut off by the connection is tried again at the next check.
 
 While the session holds it:
 
@@ -472,9 +475,10 @@ While the session holds it:
   cancel`.
 
 The claim's secret is kept in the Cell's data directory
-(`session-claims.json`, 0600); a station restart finishes a claim whose
-answer was lost and a wrap past `wrapping`, and drops a claim AIHub no
-longer holds (a maintainer's `pf ops end-session`) with a log line.
+(`session-claims.json`, 0600); the station finishes a claim whose answer was
+lost and a wrap past `wrapping`, at its start and at each later check, and
+drops a claim AIHub no longer holds (a maintainer's `pf ops end-session`)
+with a log line.
 
 ### The landing-lock projection (`pf queue` / `pf watch`)
 
@@ -1577,8 +1581,15 @@ Only a person may answer: a step or a ticket butler is refused `DAEMON-403`.
 Use `pf resume <wi>` to continue a paused ticket without sending new
 instructions. Use `pf cancel <wi>` only with owner consent. `pf wrap <wi>`
 closes a live run as done without the completion check, and its decision says
-「owner wrap，未检查」; `pf wrap <wi> --note TEXT` closes a tracking
-ticket without a bundle. Inspect progress with `pf watch <wi> --once`.
+「owner wrap，未检查」. It registers the close-out first (summary, follow-ups,
+the wrap report) and closes the run after, so an error means the run is not
+closed and the command may be run again: nothing is registered twice. (The one
+exception: AIHub's own close failed; the host makes that up at its next start.)
+A step that is only awake to talk to another is stopped by the wrap. Without a
+wrap summary it registers 「所有者直接关票，没有写收尾摘要。」; `pf run wrap`
+still needs one. A run that waits for its owner (answer it first), went back to draft or has failed
+is refused `DAEMON-409` before anything is registered. `pf wrap <wi> --note
+TEXT` closes a tracking ticket without a bundle. Inspect progress with `pf watch <wi> --once`.
 
 ## The commands a step runs
 

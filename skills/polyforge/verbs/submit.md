@@ -170,7 +170,8 @@ it), starts it and answers without waiting for the claim. Three lines:
 - ``queued: <reason> — nothing is claimed yet; follow it, and any later refusal,
   with `pf watch <id>` ``. The reason is `starting on this host` when it starts
   now, `waiting for a free execution slot` when every slot is busy, else what it
-  waits for.
+  waits for, in the card's own words (Chinese for the usual ones: a paused host,
+  another ticket's hold, a missing workspace or workflow).
 
 From then on a hold by another ticket, an unreachable AIHub or a paused host
 only makes it wait: the host tries again by itself, at least every minute, and
@@ -310,7 +311,9 @@ as a lane run; AIHub's own refusal (`CORE-409`, not claimable or already held)
 passes through with the next move; `DAEMON-403` from a step. A refused claim
 leaves the ticket where it was: one with no workflow is refused
 (`CORE-409 NOT_CLAIMABLE`) before anything moves, any other goes back from
-`ready` to its earlier status unless someone moved it meanwhile. If the
+`ready` to its earlier status unless someone moved it meanwhile. A claim whose
+answer was lost (`DAEMON-503`) is checked by the station itself and goes back the
+same way when AIHub never took it; running the same command again is safe too. If the
 move back fails, the refusal ends with `— and moving <slug> back to <status>
 failed, so it may still be ready: <reason>`: read the ticket before going on.
 
