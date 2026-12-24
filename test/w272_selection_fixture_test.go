@@ -82,12 +82,13 @@ func w111FixtureSuite(head string, names []string) string {
 	return b.String()
 }
 
-// w111RealConf answers the real conf's go_harness=, forced_full= and
-// harness full_command= lines (read, never copied by hand).
+// w111RealConf answers the real conf's go_harness= and forced_full= lines
+// (read, never copied by hand) plus the harness full command the fixture runs
+// in its full tier.
 func w111RealConf(t *testing.T) string {
 	t.Helper()
 	var keep []string
-	harness, full := false, false
+	harness := false
 	for _, ln := range strings.Split(w111RealSource(t, w111ConfFile), "\n") {
 		switch {
 		case strings.HasPrefix(ln, "go_harness="):
@@ -95,14 +96,12 @@ func w111RealConf(t *testing.T) string {
 			keep = append(keep, ln)
 		case strings.HasPrefix(ln, "forced_full="):
 			keep = append(keep, ln)
-		case ln == "full_command=GOWORK=off sh "+w111Harness:
-			full = true
-			keep = append(keep, ln)
 		}
 	}
-	if !harness || !full {
-		t.Fatalf("%s must declare go_harness=%s and full_command=GOWORK=off sh %s (got %q)", w111ConfFile, w111Harness, w111Harness, keep)
+	if !harness {
+		t.Fatalf("%s must declare go_harness=%s (got %q)", w111ConfFile, w111Harness, keep)
 	}
+	keep = append(keep, "full_command=GOWORK=off sh "+w111Harness)
 	return strings.Join(keep, "\n") + "\n"
 }
 

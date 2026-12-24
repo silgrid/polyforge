@@ -137,8 +137,8 @@ never conflict on the notes.
   (tags included, uncommitted changes not) with the assembly committed,
   each `-with` path (an untracked build output) copied from the checkout. The checkout is not touched and
   the clone is removed; a killed run leaves only its
-  `$TMPDIR/fragments-composed-*` directory. The full tier's
-  `check=fragments-composed` runs the notes' pins and every internal
+  `$TMPDIR/fragments-composed-*` directory. The local gate's
+  `G0.fragments-composed` runs the notes' pins and every internal
   package through it.
 - Release preparation runs `go run ./tools/fragments assemble`, which
   appends the fragments to `docs/upgrade.md` and deletes them, and merges
@@ -202,7 +202,9 @@ command heavy. Each such command, not the whole session, occupies a slot.
   that can run in parallel (polyforge#253);
   `full_parallel=` is the repository's parallelism declaration. Neither
   reduces the required evidence. With a tracked `.polyforge/Dockerfile.verify`
-  the plan includes Docker build and run argv instead of a separate runner.
+  the plan includes Docker build and run argv instead of a separate runner;
+  a command named by `host=` runs in the host checkout instead, and a plan
+  with no container command adds no image build.
   See [the test gate](reference/release.md#the-test-gate).
 
 ### Repository checks
@@ -221,15 +223,17 @@ command heavy. Each such command, not the whole session, occupies a slot.
   check `check=contract-scan|fast|…`, which runs the whole-repo
   contract package's tests (the bullet below); every `go` command carries
   `GOWORK=off`.
-  Its full tail is `make test` split into its two commands — the unit
-  packages' `go test` and `sh test/e2e-parallel.sh`, so a pre-existing
-  failure can be excluded from the command that carries it (the harness takes
-  `E2E_SKIP='^(TestA|TestB)$'`, an extended regexp (`grep -E`, while `E2E_RUN`
-  is a Go regexp) of top-level tests not to run, which its trailer counts as
-  excluded; the unit line's inner `go list` carries its own `GOWORK=off`;
-  the harness drives this tree's TS pf and station, so it needs the root
-  `npm ci`) —
-  its forced-full
+  Its full tier is the local gate itself: `full_command=bash tools/gate/run.sh`
+  with `host=full-1` and `heavy=full-1`. `tools/gate/run.sh` runs
+  `tools/gate/gate.sh` directly when the host creates mount and network
+  namespaces, otherwise in a temporary container copied from the current
+  container's image and mounts, and passes arguments and the exit code
+  through. `gate.sh` runs the groups of `tools/gate/groups.tsv`, including
+  the Go unit packages (`G0.go-units`, whose inner `go list` carries its own
+  `GOWORK=off`), the acceptance harness (`G2.e2e`, which needs the root
+  `npm ci` and takes `E2E_SKIP='^(TestA|TestB)$'`, an extended regexp
+  (`grep -E`, while `E2E_RUN` is a Go regexp) of top-level tests not to run)
+  and the upgrade-notes pins (`G0.fragments-composed`). Its forced-full
   paths include `go.mod`,
   `go.sum`, `Makefile`, `.polyforge/` and the `test/` infrastructure;
   its Go spanning roots are `cmd`, `internal/aihub` and
@@ -253,8 +257,8 @@ command heavy. Each such command, not the whole session, occupies a slot.
   outside the package (or without the prefix) and is not excluded with
   a stated reason, when an exclusion names no such test, and when the
   selection names tests by hand again.
-- **This repository's post-merge checks.** Three declarations reach what a
-  merge used to leave for the release:
+- **This repository's post-merge checks.** Two declarations and one local
+  gate item reach what a merge used to leave for the release:
   - `scoped_command=*|GOWORK=off go run ./tools/affected-specs -run` runs
     the desktop page's Playwright specs (`apps/desktop/test/**/*.spec.ts`)
     the change reaches. `tools/affected-specs` reads the same diff as the
@@ -277,14 +281,14 @@ command heavy. Each such command, not the whole session, occupies a slot.
     Release checks run on the host in the checkout, and `check_capability=`
     binds them to `.polyforge/capabilities.json` capabilities; a host lacking
     one gets the check in the plan's `deferred` instead of `commands`.
-  - `check=fragments-composed|full|…` runs the tests that read the
-    upgrade notes (`internal/contracttest`, `internal/docfrag`,
-    `TestDocsQuoteTheWindowSQL` and the pins in `./test`) once more on HEAD
-    with its fragments assembled (`tools/fragments composed`, the section
-    above), so a test that reads a fragment's path, or an order only the
-    assembled file has, is red before the release. A test elsewhere that
-    reads the notes is added to that line.
-  Every internal package is in the full tail's unit line (every
+  - The local gate's `G0.fragments-composed` (`tools/gate/groups.tsv`) runs
+    the tests that read the upgrade notes (`internal/contracttest`,
+    `internal/docfrag`, `TestDocsQuoteTheWindowSQL` and the pins in `./test`)
+    once more on HEAD with its fragments assembled (`tools/fragments composed`,
+    the section above), so a test that reads a fragment's path, or an order
+    only the assembled file has, is red before the release. A test elsewhere
+    that reads the notes is added to that line.
+  Every internal package is in the local gate's `G0.go-units` command (every
   package but `./test`); a hand check after a merge runs
   `GOWORK=off go test ./internal/...` on its own.
 - **Dependency audit.** The planner can append `sh tools/audit-deps` for Go

@@ -23,7 +23,7 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var scoped, desktop, composed []string
+	var scoped, desktop []string
 	for _, line := range strings.Split(string(b), "\n") {
 		switch {
 		case strings.HasPrefix(line, "scoped_command="):
@@ -31,7 +31,7 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 		case strings.HasPrefix(line, "release_check=test-desktop|"):
 			desktop = strings.Split(strings.SplitN(line, "|", 3)[1], ",")
 		case strings.HasPrefix(line, "check=fragments-composed|"):
-			composed = append(composed, line)
+			t.Errorf("the fragments-composed check lives in the local gate's groups.tsv, not in verify-scope.conf: %s", line)
 		}
 	}
 
@@ -67,13 +67,15 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 		}
 	}
 
-	if len(composed) != 1 {
-		t.Fatalf("one check=fragments-composed line, found %d", len(composed))
+	items := gateItems(t, root)
+	composed, ok := items["G0.fragments-composed"]
+	if !ok {
+		t.Fatal("tools/gate/groups.tsv must declare G0.fragments-composed")
 	}
-	f := strings.SplitN(composed[0], "|", 3)
-	if len(f) != 3 || f[1] != "full" || !strings.Contains(f[2], "go run ./tools/fragments composed") ||
-		!strings.Contains(f[2], "./internal/contracttest") || !strings.Contains(f[2], "TestDocsQuoteTheWindowSQL") || !strings.Contains(f[2], "TestUpgradeFragments") {
-		t.Errorf("check=fragments-composed must be a full-phase run of tools/fragments composed over ./internal/contracttest and the upgrade-notes pins: %s", composed[0])
+	for _, want := range []string{"go run ./tools/fragments composed", "./internal/contracttest ./internal/docfrag", "TestDocsQuoteTheWindowSQL", "TestUpgradeFragments", "TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion", "TestDocSetUpgrade", "TestDocsTeachTheThreeMergeRoutes"} {
+		if !strings.Contains(composed, want) {
+			t.Errorf("G0.fragments-composed must run tools/fragments composed over ./internal/contracttest and the upgrade-notes pins (%q missing): %s", want, composed)
+		}
 	}
 }
 

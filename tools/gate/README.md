@@ -3,10 +3,14 @@
 仓库唯一的完整验证。只在维护者控制的门禁主机上跑（就是发版主机：要发布配置、发布依赖和签名私钥）；GitHub CI 不跑测试，只在推送 `main` 时核对这里签出的结果（`.github/workflows/pf-ci.yml` 的 `gate-verify`）。
 
 ```
+tools/gate/run.sh [gate.sh 的参数...]              # 完整档（full_command=bash tools/gate/run.sh）
 tools/gate/gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
 tools/gate/post.sh [--repo OWNER/NAME] COMMIT        # 推送之后，把签名结果贴到提交上
 node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --commit SHA [--groups tools/gate/groups.tsv] [--release] RESULT
 ```
+
+- `run.sh` 在能建挂载和网络命名空间（`unshare -n -m true`）时直接执行 `gate.sh`；不能时用 `docker inspect "$(hostname)"` 取当前容器的镜像和全部挂载，开一个临时容器跑（`--rm --init`、SYS_ADMIN/NET_ADMIN/apparmor、`--shm-size 1g`、antigravity 目录 tmpfs、node 链接、去掉镜像里的 polyforge、UTC/C.UTF-8、原样传 `HOME`、固定成 `$HOME/.local/bin` 加系统路径的 `PATH`），参数和退出码原样传递。`docker inspect` 取不到就非 0 退出并写明缺什么。
+- 有红项时，用 `tools/gate/run.sh --groups <组>` 单独重跑那个组来判断偶发；调用时把超时设到 25 分钟以上（门禁约 11 分钟，步骤里的 Bash 默认 10 分钟）。
 
 - 在要验证的提交的**干净 checkout** 里跑（HEAD 就是被验证的提交；有改动或未跟踪文件就拒绝）。跑的是这个提交自己的 `tools/gate/`。
 - 读发布配置（`PF_RELEASE_CONFIG`，默认 `~/.config/polyforge-release/release.env`，同发布工具）：记录与签名结果写在它的数据目录 `gate-records/`，签名用 `PF_RELEASE_SIGNING_KEY`。
@@ -24,7 +28,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 |---|---|---|
 | prep | 根 `npm ci`、构建 pf / aihub / fakepi | 每次 |
 | Q | 快检：[模块边界与测试名](../archlint/README.md)检查器自测、knob-audit、发布工具脚本语法与扫描器自测、comment-lint-all（全树 `-all-check`，判失败）、文档钉值、已发布 SQL 目录冻结（`lib/sql-frozen.sh`，调用发布工具的 `sql_frozen`）、`git diff --check`、门禁自己的测试 | 每次 |
-| G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
+| G0 | `make build vet fmt xrefs`、Go 单元包（`make test` 的单元命令）、fragments-composed（拼好升级说明后，只重跑会读它的测试） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、`tools/audit-deps` 依赖审计（要联网，结果随公告变） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh`（netns，开发入口；崩溃集归 G3、正式入口集归 G6、文档几条归 Q.docs-pins，这里跳过）、要联网的两例另跑 | 整棵树相同 |
 | G3 | 守卫崩溃矩阵、十一个 SIGKILL 双重启、正式入口 kill -9 集（名单见 `lib/e2e.sh`）：名单分六路并行，每路独立 workspace、日志与耗时缓存，分片跨门禁沿用 G2.e2e 记下的耗时均衡（无记录则轮发）；跑到的个数必须等于名单（G6.entry 同一接法） | 去掉 docs、tools/release、apps/android、apps/ios |

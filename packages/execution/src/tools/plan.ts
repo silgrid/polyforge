@@ -68,7 +68,7 @@ async function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boole
     const command: PlanCommand = { name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: conf.all('heavy').includes(name),
       timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group };
     commands.push(command);
-    if (onHost) hostCommands.add(command);
+    if (onHost || conf.all('host').includes(name)) hostCommands.add(command);
   }
   const configured = { fast: [] as [string, string?][], full: [] as [string, string?][] };
   const scoped: [string, string?, boolean?][] = [];

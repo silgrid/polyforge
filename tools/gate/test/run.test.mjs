@@ -23,7 +23,7 @@ function fixture(t) {
   chmodSync(join(root, 'tools', 'gate', 'run.sh'), 0o755);
   const gateArgs = join(root, 'gate-args');
   executable(join(root, 'tools', 'gate', 'gate.sh'), `#!/bin/sh
-for a in "$@"; do printf '%s\\037' "$a"; done >> "$GATE_ARGS"
+{ for a in "$@"; do printf '%s\\037' "$a"; done; printf '\\n'; } >> "$GATE_ARGS"
 exit "\${GATE_RC:-0}"
 `);
   const logs = { docker: join(root, 'docker-calls'), unshare: join(root, 'unshare-calls') };
@@ -105,13 +105,10 @@ test('no namespaces: run.sh copies the current image and mounts into a removed t
   assert.equal(args[0], 'run');
   assert.ok(args.includes('--rm'));
   assert.ok(args.includes('--init'));
-  for (const [flag, value] of [
-    ['--cap-add', 'SYS_ADMIN'], ['--cap-add', 'NET_ADMIN'], ['--security-opt', 'apparmor=unconfined'], ['--shm-size', '1g'],
-  ]) {
-    const at = args.indexOf(flag);
-    assert.ok(at > 0 && args[at + 1] === value, `${flag} ${value}`);
-  }
   const valuesOf = (flag) => args.flatMap((arg, i) => (arg === flag ? [args[i + 1]] : []));
+  assert.deepEqual(valuesOf('--cap-add'), ['SYS_ADMIN', 'NET_ADMIN']);
+  assert.deepEqual(valuesOf('--security-opt'), ['apparmor=unconfined']);
+  assert.deepEqual(valuesOf('--shm-size'), ['1g']);
   assert.deepEqual(valuesOf('-v'), ['/host/home:/root:rw', '/host/station:/var/lib/polyforge/station:ro', 'cachevol:/cache:rw']);
   assert.deepEqual(valuesOf('--tmpfs'), ['/run/tmpfs', `${f.env.HOME}/.local/share/pf-antigravity`]);
   const envs = new Map(valuesOf('-e').map((entry) => entry.split(/=(.*)/s).slice(0, 2)));

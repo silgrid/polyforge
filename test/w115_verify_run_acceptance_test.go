@@ -25,18 +25,19 @@ func TestUnitLineRunsUnderAnOuterGoWork(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := os.ReadFile(filepath.Join(v1Root(t), ".polyforge", "verify-scope.conf"))
+	raw, err := os.ReadFile(filepath.Join(v1Root(t), "tools", "gate", "groups.tsv"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var line string
 	for _, l := range strings.Split(string(raw), "\n") {
-		if v, ok := strings.CutPrefix(l, "full_command="); ok && strings.Contains(v, "go list") {
-			line = v
+		f := strings.Split(l, "\t")
+		if len(f) == 6 && f[0] == "item" && f[1] == "G0" && f[2] == "go-units" {
+			line = f[5]
 		}
 	}
 	if line == "" {
-		t.Fatal("the conf declares no go-list unit line")
+		t.Fatal("the gate table declares no go-units line")
 	}
 	root := t.TempDir()
 	w115Write(t, root, map[string]string{
