@@ -138,7 +138,7 @@ export function DesktopMenu({ menu, page, target, pick }: {
     const key = rowOf(at, place, items);
     return <button key={key} type="button" className="pf-menu-row" data-level={level} data-dim={dim || undefined} title={dim ? '已停用' : undefined} data-settings-page={at}
       data-cell={place?.cell} aria-current={key === current ? 'page' : undefined} aria-describedby={dot ? `${baseId}-dot` : undefined}
-      onClick={() => { pick(at, place); setUnfolded(false); }}><span>{label}</span>{dot && <Dot />}</button>;
+      onClick={() => { pick(at, place); setUnfolded(false); }}><span title={dim ? `${label}（已停用）` : label}>{label}</span>{dot && <Dot />}</button>;
   };
   const add = (label: string, onClick: () => void, key?: string, disabled?: boolean) => <button type="button" className="pf-menu-add" aria-label={label}
     title={label} disabled={disabled} aria-current={key === current ? 'page' : undefined} onClick={() => { onClick(); setUnfolded(false); }}><Icon name="plus" /></button>;

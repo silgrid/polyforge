@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { copyText } from '../kit/clipboard.ts';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../kit/ui/index.ts';
@@ -29,6 +29,17 @@ export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?
 export function SettingsUsers({ props, profile, revision }: { props: SettingsViewProps; profile: string; revision: number }) {
   const cell = adminCells(props).find(item => item.profile === profile);
   return cell && <UserList key={cell.profile} cell={cell} revision={revision} />;
+}
+
+/** Keys issued here and not yet 「我已保存」, by AIHub and user; without `issued`, the answer is on its way. */
+type NewKeys = Readonly<Record<string, { whose: string; issued?: IssuedKey } | undefined>>;
+const NewKeysContext = createContext<{ keys: NewKeys; keep: (id: string, key?: NewKeys[string]) => void }>({ keys: {}, keep: () => {} });
+export const NewKeysProvider = NewKeysContext.Provider;
+/** 设置 holds the new keys, so that no page shown in between loses one, and asks before it closes over one. */
+export function useNewKeys() {
+  const [keys, set] = useState<NewKeys>({});
+  const [keep] = useState(() => (id: string, key?: NewKeys[string]) => set(previous => ({ ...previous, [id]: key })));
+  return { keys, keep, unsaved: Object.values(keys).flatMap(key => key?.whose ?? []) };
 }
 
 type Read = { loading: boolean; users?: AihubUser[]; error?: string; detail?: string };
@@ -100,18 +111,24 @@ function UserRow({ cell, user, me, shared, open, onToggle, onKeys }: {
   onKeys: () => void;
 }) {
   const action = useSettingsAction();
-  const [key, setKey] = useState<IssuedKey>();
+  const { keys, keep } = useContext(NewKeysContext);
+  const id = `${cell.profile}/${user.id}`;
+  const key = keys[id];
+  async function issue() {
+    const whose = `${user.displayName}（${cellName(cell)}）`;
+    keep(id, { whose });
+    try { keep(id, { whose, issued: await issueKey(cell.profile, user.id) }); }
+    catch (failure) { keep(id); throw failure; }
+    onKeys();
+  }
   const facts = [shared && user.id, user.kind === 'machine' && kindText.machine, roleText[user.role], `${user.keys} 个密钥`].filter(Boolean).join(' · ');
   return <li aria-label={user.displayName}>
     <FoldRow name={<>{user.displayName}{me && '（我）'}</>} note={facts} open={open} onToggle={onToggle} control={<>
-      <Button size="small" disabled={action.pending || Boolean(key)} onClick={() => void action.run(async () => {
-        setKey(await issueKey(cell.profile, user.id));
-        onKeys();
-      })}>发密钥</Button>
+      <Button size="small" disabled={action.pending || Boolean(key)} onClick={() => void action.run(issue)}>发密钥</Button>
       {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}</>}>
       <UserKeys key={user.keys} cell={cell} user={user} about={[!shared && user.id, user.email].filter(Boolean).join(' · ')} onRevoked={onKeys} />
     </FoldRow>
-    {key && <NewKey user={user} issued={key} onDone={() => setKey(undefined)} />}
+    {key?.issued && <NewKey user={user} issued={key.issued} onDone={() => keep(id)} />}
   </li>;
 }
 

@@ -3,7 +3,7 @@
 // issues a user an AIHub key, whose plaintext comes back in that one answer and nowhere else.
 import { hostJson } from '../kit/host-login.ts';
 import { useScopedRead } from '../kit/after-outage.ts';
-import { displayNameIssue, userEmailRequired, validUserEmail } from '@polyforge/contract';
+import { displayNameIssue, errorText, userEmailRequired, validUserEmail } from '@polyforge/contract';
 import type { AihubUser, IssuedKey, UserCreate, UsersAccess, UsersCell } from '@polyforge/contract';
 import type { UsersAccessRead } from '../kit/settings/types.ts';
 
@@ -66,7 +66,6 @@ export const emailProblem = (value: string, kind: string) => userEmailRequired(k
  * once one says admin (UsersAccessRead, settings' types.ts). undefined until the first read; `refresh` reads again.
  */
 export function useUsersAccess(scope: string | undefined, active: boolean): UsersAccessRead {
-  const { current, loading, refresh } = useScopedRead(scope, active, readAccess,
-    failure => failure instanceof Error ? failure.message : String(failure));
+  const { current, loading, refresh } = useScopedRead(scope, active, readAccess, errorText);
   return { data: current?.data, loading, error: current?.failure, refresh };
 }

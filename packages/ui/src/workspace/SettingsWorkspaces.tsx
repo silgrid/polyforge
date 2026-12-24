@@ -240,10 +240,9 @@ function UnregisteredMappings({ props, refresh, navigate }: { props: WorkspacesP
     {[...pending].map(([path, bindings]) => <SettingsSection key={path} title={path} className="pf-settings-unregistered">
       <SettingRow label="映射"><span className="pf-set-value">
         {bindings.map(binding => `${aihubName(props.workspaces?.cells, binding.profile)}·${binding.projects.join(', ') || '无项目'}`).join('；')}
-      </span></SettingRow>
-      {props.renderWorkspaceAdd && <SettingRow label="登记此目录">
-        <Button size="small" onClick={() => navigate('workspaces', { section: 'add', workspace: path })}>登记此目录</Button>
-      </SettingRow>}
+      </span>
+        {props.renderWorkspaceAdd && <Button size="small" onClick={() => navigate('workspaces', { section: 'add', workspace: path })}>登记此目录</Button>}
+      </SettingRow>
     </SettingsSection>)}
   </ObjectPage>;
 }

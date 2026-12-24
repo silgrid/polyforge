@@ -1712,3 +1712,128 @@ test('the unknown keys and their button fit at 390 wide', async ({ page }) => {
   expect(await problem(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
   await shotAt(page, 'settings-unknown-390');
 });
+
+test('刷新 reads the workspaces and the project\'s settings again', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: spaces });
+  // Another client takes the project out of its workspace: a change here is refused until the page reads that.
+  expect(await page.evaluate(() => fetch('/api/workspaces/binding', { method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ path: '/fixture/work', profile: 'default', projects: [], expectHash: 'sha-1' }) }).then(answer => answer.status))).toBe(200);
+  await place(page, 'polyforge').selectOption({ label: 'lab' });
+  await expect(group(page).getByRole('alert')).toHaveText('配置已变，请刷新后重试。');
+  await refresh(page);
+  await expect(place(page, 'polyforge')).toHaveValue('');
+  await place(page, 'polyforge').selectOption({ label: 'lab' });
+  await expect(place(page, 'polyforge')).toHaveValue('/fixture/lab');
+  await expect(group(page).getByRole('alert')).toHaveCount(0);
+
+  expect((await seedProject(page, brokenSettings, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await expect(problem(page)).toBeVisible();
+  expect((await seedProject(page, { memory_policy: { record: ['bug'] } }, 3)).ok()).toBe(true);
+  await refresh(page);
+  await expect(problem(page)).toHaveCount(0);
+  await expect(section(page, '票管家')).toBeVisible();
+});
+
+test('a project made while another page shows is told of, not gone to', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: spaces });
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/settings/projects', async route => {
+    if (route.request().method() === 'POST') await held;
+    await route.fallback();
+  });
+  await group(page).getByRole('button', { name: '新建项目', exact: true }).click();
+  await group(page).getByLabel('项目名', { exact: true }).fill('fresh');
+  await page.keyboard.press('Enter');
+  await settingsTab(page, '高级').click();
+  answer();
+  await expect(page.getByText('已新建项目 fresh。', { exact: true })).toBeVisible();
+  await expect(settingsTab(page, '高级')).toHaveAttribute('aria-selected', 'true');
+  await expect(await projectEntry(page, 'fresh')).toBeVisible();
+});
+
+test('unsaved text of 记忆 and 手册 stays while put away, and Esc in it does not close 设置', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork, butler: true });
+  await pickProject(page, 'polyforge');
+  await settingsTab(page, '记忆').click();
+  const record = detail(page).getByRole('textbox', { name: '记下来', exact: true });
+  await record.fill('experience.a\nfact.b');
+  await settingsTab(page, '概况').click();
+  const butler = section(page, '票管家'), book = butler.getByRole('textbox', { name: '项目手册', exact: true });
+  await butler.getByRole('button', { name: '修改', exact: true }).click();
+  await book.fill('新写的一大段');
+  await butler.getByRole('button', { name: '收起', exact: true }).click();
+  await expect(book).toBeHidden();
+  await butler.getByRole('button', { name: '修改', exact: true }).click();
+  await expect(book).toHaveValue('新写的一大段');
+  await book.press('Escape');
+  await expect(book).toHaveValue('新写的一大段');
+  await settingsTab(page, '记忆').click();
+  await expect(record).toHaveValue('experience.a\nfact.b');
+  for (let press = 0; press < 3; press++) await record.press('Escape');
+  await expect(record).toHaveValue('experience.a\nfact.b');
+  await detail(page).getByRole('button', { name: '保存', exact: true }).click();
+  await expect(detail(page).getByRole('status').filter({ hasText: '已保存' })).toBeVisible();
+  await record.press('Escape');
+  await expect(settings(page)).toHaveCount(0);
+});
+
+test('quick changes of one project\'s settings are written one after another, each over the one before', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork, lanes: [workflowLane('develop', 'factory', [{ id: 'build', run: 'session' }])] });
+  expect((await seedProject(page, {}, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await settingsTab(page, '工作流').click();
+  const puts = settingsPuts(page);
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/projects/default/polyforge/settings', async route => {
+    if (route.request().method() === 'PUT') await held;
+    await route.fallback();
+  });
+  await detail(page).getByRole('switch', { name: '就绪就开跑', exact: true }).click();
+  await detail(page).getByRole('switch', { name: '跳过', exact: true }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  answer();
+  await expect.poll(() => puts.map(put => put.expected_rev)).toEqual([2, 3]);
+  expect(puts[1].settings).toEqual({ butler: { auto_run: true }, workflows: { develop: { step: { build: { skip: true } } } } });
+  await expect(detail(page).getByRole('switch', { name: '就绪就开跑', exact: true })).toBeChecked();
+  await expect(detail(page).getByRole('switch', { name: '跳过', exact: true })).toBeChecked();
+  await expect(detail(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('a filing rule\'s form gives the focus back to the rule\'s name', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  const rule = { lane: 'integrate', goal: '集成本周的票', count: ['bug'], min: 1, every_minutes: 30 };
+  expect((await seedProject(page, { butler: { file: [rule] } }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await settingsTab(page, '工作流').click();
+  const rules = section(page, '定时建票'), name = rules.getByRole('button', { name: /^集成本周的票/ });
+  const closing = { Esc: () => page.keyboard.press('Escape'), 取消: () => rules.getByRole('button', { name: '取消', exact: true }).click(),
+    保存: () => rules.getByRole('button', { name: '保存', exact: true }).click() };
+  for (const [how, close] of Object.entries(closing)) {
+    await name.click();
+    await expect(rules.getByLabel('建什么票', { exact: true }), how).toBeFocused();
+    await close();
+    await expect(name, how).toHaveAttribute('aria-expanded', 'false');
+    await expect(name, how).toBeFocused();
+  }
+});
+
+test('the projects in no workspace stay listed once the first is put in one', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: { ...spaces, list: spaces.list.map(space => ({ ...space, bindings: [] })) } });
+  await place(page, 'workbench').selectOption({ label: 'work' });
+  await expect(group(page).getByRole('button', { name: '收起', exact: true })).toBeVisible();
+  await expect(place(page, 'workbench')).toHaveValue('/fixture/work');
+  await expect(place(page, 'polyforge')).toBeVisible();
+});
+
+test('why a project did not move runs under its select, which keeps its place', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: { ...spaces, bindRefusals: [{ error: '配置已变', code: 'CORE-409' }] } });
+  const select = place(page, 'polyforge'), before = (await select.boundingBox())!;
+  await select.selectOption({ label: 'lab' });
+  await expect(group(page).getByRole('alert')).toBeVisible();
+  const after = (await select.boundingBox())!, reason = (await group(page).getByRole('alert').boundingBox())!;
+  expect(Math.abs(after.x - before.x)).toBeLessThan(1);
+  expect(reason.y).toBeGreaterThanOrEqual(after.y + after.height);
+});
