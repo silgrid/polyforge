@@ -7,6 +7,7 @@ import type { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError, writeAsync } from '@polyforge/kernel';
 import type { freezeSettings } from '@polyforge/workspace';
 import { LaneError } from '@polyforge/workflow';
+import { placeCapsule } from '../guard/index.ts';
 import { adoption } from './adopt.ts';
 
 interface Frozen { header: LaneHeader; pin: LanePin }
@@ -21,6 +22,8 @@ export interface LaneClaimOptions {
   root: string;
   hub: Pick<AihubClient, 'getWorkItem' | 'getWorkItemRaw' | 'sessionClaim'>;
   machineID: string;
+  /** The workspace that holds the project's capsules. */
+  workspace(project: string): string;
   lanes: Lanes;
   contentFactsOf(content: string): api.ContentFacts;
   settings(item: api.WorkItem): Settings | Promise<Settings>;
@@ -102,6 +105,7 @@ export function laneClaims(options: LaneClaimOptions) {
     const item = await hub.getWorkItem(ref);
     if (item.status !== 'ready') throw new PfError(ERROR_CODES.ErrDaemonConflict, `${item.id} is ${item.status}, not ready`);
     await prepare(item);
+    placeCapsule(root, options.workspace(item.project), item);
     if (explicit) await writeAsync(models(item.id), Buffer.from(JSON.stringify(explicit)), 0o600);
     else rmSync(models(item.id), { force: true });
     return item;
@@ -118,6 +122,7 @@ export function laneClaims(options: LaneClaimOptions) {
       settings.models = JSON.parse(readFileSync(models(wi), 'utf8'));
       for (const step of Object.values(settings.step ?? {})) delete step.models;
     }
+    placeCapsule(root, options.workspace(project), item);
     // Freeze before the CAS: a lost reply must not leave a held ticket dependent on mutable briefs.
     if (!await kept(wi, pin)) await lanes.snapshot(pin.name, join(root, wi, 'lane'), pin);
     const pending = { project, settings, pin, session: randomBytes(32).toString('hex') };

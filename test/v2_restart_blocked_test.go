@@ -49,14 +49,15 @@ func TestRestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) { // 
 		t.Fatalf("want fix and review before loss at round 3; got round %d", preMax)
 	}
 	d.crash()
-	if err := os.RemoveAll(capA); err != nil {
+	home := d.capsuleDir(wi)
+	if err := os.RemoveAll(home); err != nil {
 		t.Fatal(err)
 	}
 	d2 := restartRecovery(t, d)
 	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 	raw := wiRawWithEvents(t, inst, wi)
-	if !strings.Contains(raw, "capsule missing") || !strings.Contains(raw, capA) {
-		t.Fatalf("blocked reason does not name missing capsule %s: %s", capA, raw)
+	if !strings.Contains(raw, "capsule missing: "+home) {
+		t.Fatalf("blocked reason does not name missing capsule %s: %s", home, raw)
 	}
 	if st := watchSoft(d2, wi); st != nil && st.Job != nil {
 		t.Fatalf("blocked work item still held locally: %+v", st.Job)

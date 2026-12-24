@@ -404,7 +404,7 @@ func butlerMainLine(t *testing.T, harness string) {
 	}
 	if len(ticketPrompts) != 2 || len(ticketPrompts[1].Events) != 1 ||
 		ticketPrompts[1].Events[0].Kind != "step.handed_off" || ticketPrompts[1].Events[0].WI != wi || ticketPrompts[1].Events[0].Data.Step != "fix" ||
-		strings.Contains(ticketPrompts[1].Text, ticketHandbook) || !strings.Contains(ticketPrompts[1].Text, "# "+wi+" — "+filepath.Join(dir, "lane", "LANE.md")) ||
+		strings.Contains(ticketPrompts[1].Text, ticketHandbook) || !strings.Contains(ticketPrompts[1].Text, "# "+wi+" — "+filepath.Join(h.d.capsuleDir(wi), "lane", "LANE.md")) ||
 		wake.WI != wi || wake.Slug != slug || wake.Text != question || wake.ID == "" || wake.Session != ticketSession {
 		t.Fatalf("unexpected wake: %+v, prompts %v", wake, len(ticketPrompts))
 	}

@@ -111,6 +111,7 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 	wi := inst.newWI(t, "mixed harness", envelopeVehicle(), nil)
 	capDir := boundarySubmit(t, d, wi)
 	boundaryDone(t, d, wi, capDir)
+	capDir = d.capsuleDir(wi) // the scan follows no link
 	cl := w159Spawns(t, capDir, "fakeclaude.jsonl")
 	if len(cl) != 1 || cl[0]["step"] != "fix" {
 		t.Fatalf("claude spawns %v, want exactly the fix step", cl)
@@ -231,6 +232,10 @@ func TestMixedHarnessWorkItem(t *testing.T) {
 // internal import).
 func w159DashedName(t *testing.T, capDir string) string {
 	t.Helper()
+	capDir, err := filepath.EvalSymlinks(capDir)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return strings.Map(func(r rune) rune {
 		if r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' {
 			return r

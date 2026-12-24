@@ -221,14 +221,7 @@ func TestEndSessionRecovery(t *testing.T) { // suite: kill9
 	if s := inst.sessionOf(t, wi); s.Fingerprint != sessB.Fingerprint {
 		t.Fatalf("A's restart touched B's session: %+v", s)
 	}
-	quarantined := false
-	ents, _ := os.ReadDir(filepath.Dir(capA))
-	for _, e := range ents {
-		if strings.HasPrefix(e.Name(), wi+".quarantined.") {
-			quarantined = true
-		}
-	}
-	if _, err := os.Stat(capA); !quarantined || !os.IsNotExist(err) {
+	if _, err := os.Lstat(capA); len(asideScenes(t, daemonA.capsuleDir(wi))) != 1 || !os.IsNotExist(err) {
 		t.Fatal("A's stale capsule was not quarantined")
 	}
 	// No double-run: B's chain-wide dispatch count did not move.

@@ -7,7 +7,6 @@ import (
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
-	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -15,7 +14,7 @@ import (
 )
 
 func submitCapsule(d *v1Daemon, wi string) string {
-	return filepath.Join(d.dataDir, "cells", "default", "capsules", wi)
+	return d.capsuleDir(wi)
 }
 
 // Hold the first claim before forwarding it, not its response. This keeps

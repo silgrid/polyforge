@@ -495,7 +495,9 @@ func w113CheckRoute(t *testing.T, d *w113Daemon, wi, project, ws string) {
 	if err != nil || json.Unmarshal(b, &run) != nil || run.WI != wi || run.Lane.Project != project {
 		t.Fatalf("run for %s/%s: %+v (%v)", project, wi, run, err)
 	}
-	w113EmptyWorkspace(t, ws)
+	if home, err := os.Readlink(dir); err != nil || filepath.Dir(home) != filepath.Join(ws, "capsules") || !strings.HasPrefix(filepath.Base(home), project+"-") {
+		t.Fatalf("capsule of %s is %q, want it in %s (%v)", wi, home, ws, err)
+	}
 	waitUntil(t, 30*time.Second, fmt.Sprintf("no %s butler wake for %s in %s", project, wi, ws), func() bool {
 		return w113Woken(t, d, wi, project, ws)
 	})
@@ -955,12 +957,17 @@ func TestUnmappedProjectClaimRefused(t *testing.T) {
 
 func w113EmptyWorkspace(t *testing.T, ws string) {
 	t.Helper()
+	w113WorkspaceHolds(t, ws)
+}
+
+func w113WorkspaceHolds(t *testing.T, ws string, capsules ...string) {
+	t.Helper()
 	// The host's workflows are in its data dir: nothing is installed in a workspace.
 	if got := w113TopLevel(t, ws); len(got) != 1 || got[0] != "capsules" {
 		t.Fatalf("workspace %s top level = %v, want [capsules]", ws, got)
 	}
-	if got := w113TopLevel(t, filepath.Join(ws, "capsules")); len(got) != 0 {
-		t.Fatalf("run leaked into workspace %s: %v", ws, got)
+	if got := w113TopLevel(t, filepath.Join(ws, "capsules")); !slices.Equal(got, capsules) {
+		t.Fatalf("workspace %s holds the capsules %v, want %v", ws, got, capsules)
 	}
 }
 
@@ -993,15 +1000,20 @@ func w113CrashFix(t *testing.T, inst *v1Install, d *w113Daemon, project, goal st
 
 func w113CheckHome(t *testing.T, dir, wi string, pid int) {
 	t.Helper()
-	if raw, err := os.ReadFile(filepath.Join(dir, "w113-marker.txt")); err != nil || string(raw) != "in flight\n" {
-		t.Fatalf("marker file lost or changed: %q, %v", raw, err)
-	}
-	want := []string{".claims", ".members", ".submitted", filepath.Base(dir)}
+	want := []string{".claims", ".members", ".submitted", wi}
 	if got := w113TopLevel(t, filepath.Dir(dir)); !slices.Equal(got, want) {
 		t.Fatalf("capsules dir holds %v, want %v", got, want)
 	}
 	if left := w113TopLevel(t, filepath.Join(filepath.Dir(dir), ".submitted")); len(left) != 0 {
 		t.Fatalf("submissions outlived their runs: %v", left)
+	}
+	w113CheckScene(t, dir, wi, pid)
+}
+
+func w113CheckScene(t *testing.T, dir, wi string, pid int) {
+	t.Helper()
+	if raw, err := os.ReadFile(filepath.Join(dir, "w113-marker.txt")); err != nil || string(raw) != "in flight\n" {
+		t.Fatalf("marker file lost or changed: %q, %v", raw, err)
 	}
 	if r := lifecycleState(t, dir); r.WI != wi {
 		t.Fatalf("wrong work item in %s: %+v", dir, r)
@@ -1100,23 +1112,24 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 		st, _, err := engineStatus(d2.sock)
 		return err == nil && len(st.Jobs) == 0 && inst.sessionOf(t, wi).Fingerprint == "" && !v26bAlive(pid)
 	})
-	// Relinquishing the claim quarantines the old checkout beside the live path.
-	copies, err := filepath.Glob(capX + ".quarantined.*")
-	if err != nil || len(copies) != 1 {
-		t.Fatalf("quarantined runs: %v (%v)", copies, err)
+	// Relinquishing the claim quarantines the old checkout beside where it was, in a workspace no project maps now.
+	name := wiPathName(t, inst, wi)
+	copies := asideScenes(t, filepath.Join(wsX, "capsules", name))
+	if len(copies) != 1 {
+		t.Fatalf("quarantined runs: %v", copies)
 	}
 	parked := copies[0]
 	if r := lifecycleState(t, parked); r.Status != "needs_owner" || r.Session != "" {
 		t.Fatalf("unmapped run: %+v", r)
 	}
-	w113CheckHome(t, parked, wi, pid)
+	w113CheckScene(t, parked, wi, pid)
 	ledger := lifecycleLedger(t, parked)
 	last := ledger[len(ledger)-1].Change
 	if last.Kind != "decision" || last.Action != "park" || last.Why != reason {
 		t.Fatalf("unexpected park decision: %+v", last)
 	}
 	w113EmptyWorkspace(t, wsA)
-	w113EmptyWorkspace(t, wsX)
+	w113WorkspaceHolds(t, wsX, filepath.Base(parked))
 
 	// The operator restores the mapping and the human resumes: the work
 	// item is re-claimed under its project's workspace and finishes.
@@ -1139,11 +1152,12 @@ func TestUnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 	if status := boundaryStatus(t, capX); status != "done" {
 		t.Fatalf("resumed run: %s", status)
 	}
-	want := []string{".claims", ".members", ".submitted", wi, filepath.Base(parked)}
+	want := []string{".claims", ".members", ".submitted", wi}
 	if got := w113TopLevel(t, filepath.Dir(capX)); !slices.Equal(got, want) {
 		t.Fatalf("unexpected checkouts after reclaim: %v, want %v", got, want)
 	}
 	w113EmptyWorkspace(t, wsA)
+	w113WorkspaceHolds(t, wsX, name, filepath.Base(parked))
 	lifecycleHandoffs(t, capX)
 	w113CheckRoute(t, d3, wi, "acme-ops", wsX)
 }

@@ -6,6 +6,7 @@ import test, { type TestContext } from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { TokenRegistry } from '@polyforge/identity';
 import { createClaudeAdapter, createPiAdapter, sessions } from '@polyforge/session/service';
+import { claudeDispatch } from '../src/driver.ts';
 import { parseCandidate } from '../src/harness/index.ts';
 import { SUBAGENT_ENV } from '../src/pi-extensions/subagents/runtime.ts';
 import { registerSubagents } from '../src/pi-extensions/subagents/index.ts';
@@ -34,7 +35,7 @@ function setupMarkers(t: TestContext) {
   const capsule = join(root, 'station', 'cells', 'local', 'capsules', 'wi');
   const repo = join(capsule, 'repos', 'repo');
   const ancestor = join(root, 'ancestor-workspace');
-  const ancestorCapsule = join(ancestor, 'capsules', 'wi');
+  const ancestorCapsule = join(ancestor, 'capsules', 'demo-1');
   const ancestorRepo = join(ancestorCapsule, 'repos', 'repo');
   for (const dir of [homePi, homeClaude, workspace, otherWorkspace, repo, ancestorRepo]) mkdirSync(dir, { recursive: true });
   writeFileSync(join(homePi, 'AGENTS.md'), 'HOME_RULE_X\n');
@@ -43,6 +44,7 @@ function setupMarkers(t: TestContext) {
   writeFileSync(join(workspace, 'AGENTS.md'), 'WORKSPACE_RULE_A\n');
   writeFileSync(join(otherWorkspace, 'AGENTS.md'), 'OTHER_WORKSPACE_RULE_B\n');
   writeFileSync(join(ancestor, 'AGENTS.md'), 'ANCESTOR_WORKSPACE_RULE_C\n');
+  writeFileSync(join(ancestor, 'CLAUDE.md'), '@AGENTS.md\n');
   writeFileSync(join(repo, 'AGENTS.md'), 'REPO_RULE_R\n');
   writeFileSync(join(ancestorRepo, 'AGENTS.md'), 'ANCESTOR_REPO_RULE_S\n');
   const harnessRoot = join(root, 'harness-root');
@@ -274,4 +276,12 @@ test('Pi task omits the context-file exclusion', { timeout: 15_000 }, async t =>
   assert.equal(taskLaunch.env.PI_CODING_AGENT_DIR, fx.stepAgent);
   assert.equal(taskLaunch.env.PF_STEP_WORKSPACE_RULES, null);
   assert.equal(markerCount(taskLaunch, 'WORKSPACE_RULE_A'), 0);
+});
+
+test('a Claude step in a capsule of the workspace is started to read none of its instructions and settings', () => {
+  const capsuleDir = '/ws/capsules/demo-1';
+  const args = claudeDispatch({ kind: 'step', env: {}, capsuleDir, access: { files: 'read-only' } }, capsuleDir);
+  assert.ok(args.includes('--safe-mode'), 'no CLAUDE.md or AGENTS.md of a parent directory');
+  assert.equal(args[args.indexOf('--setting-sources') + 1], 'user', 'no .claude/settings.json of the workspace');
+  assert.ok(args[args.indexOf('--settings') + 1]!.includes(`Edit(/${capsuleDir}/repos/**)`));
 });
