@@ -163,7 +163,9 @@ Settings › AIHub › 项目 (or `GET`/`PUT /api/projects/{hub}/{project}/setti
 on the station, forwarded to AIHub with `expected_rev`). The host reads them
 through the AIHub client and validates them with `parseProjectSettings`;
 an unreachable AIHub or invalid settings is `DAEMON-414`: the project claims
-no ticket until they read again, and the log names an invalid key.
+no ticket until they read again. The 运行态 panel keeps the project's tab and
+names the reason; Settings › AIHub › 项目 lists the unknown keys and removes them
+on request (the rest is written back unchanged).
 
 | Key | Meaning |
 | --- | --- |

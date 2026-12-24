@@ -1589,3 +1589,72 @@ test('a plain member reads project settings disabled with a maintainer note; wor
   await expect(projectSettingsTabs(page)).toBeVisible();
   await expect(detail(page).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
 });
+
+const brokenSettings = { butler: { auto_run: true, project: { models: ['pi:fixture/swift'] } }, memory_policy: { record: ['bug'] }, old: 1 };
+const problem = (page: Page) => detail(page).getByRole('region', { name: '项目设置有问题', exact: true });
+const clearKeys = (page: Page) => problem(page).getByRole('button', { name: '清掉这几项', exact: true });
+const shotAt = async (page: Page, name: string) => {
+  if (process.env.SETTINGS_SHOTS) await page.screenshot({ path: `${process.env.SETTINGS_SHOTS}/${name}.png`, animations: 'disabled' });
+};
+
+test('settings with unknown keys open with those keys named; the button removes only them and the page is normal again', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  expect((await seedProject(page, brokenSettings, 2)).ok()).toBe(true);
+  const puts = settingsPuts(page);
+  await pickProject(page, 'polyforge');
+  await expect(problem(page).getByRole('list', { name: '不认识的项', exact: true }).getByRole('listitem')).toHaveText(['butler.project', 'old']);
+  await expect(problem(page)).toContainText('修好之前这个项目的工单不会开跑');
+  await projectSettingsTabs(page).getByRole('tab', { name: '记忆', exact: true }).click();
+  await expect(detail(page).getByLabel('记忆记录', { exact: true })).toHaveCount(0);
+  await shotAt(page, 'settings-unknown-1280');
+  expect(puts).toEqual([]);
+  await clearKeys(page).click();
+  await expect(problem(page)).toHaveCount(0);
+  await expect(detail(page).getByLabel('记忆记录', { exact: true })).toHaveValue('bug');
+  expect(puts).toEqual([{ settings: { butler: { auto_run: true }, memory_policy: { record: ['bug'] } }, expected_rev: 2 }]);
+  await shotAt(page, 'settings-cleared-1280');
+});
+
+test('unknown keys are not cleared over another writer: the refusal reads the settings again and shows them, once', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  expect((await seedProject(page, brokenSettings, 2)).ok()).toBe(true);
+  const puts = settingsPuts(page);
+  await pickProject(page, 'polyforge');
+  await expect(clearKeys(page)).toBeVisible();
+  const other = { butler: { project: {} }, default_workflow: 'epic' };
+  expect((await seedProject(page, other, 7)).ok()).toBe(true);
+  await clearKeys(page).click();
+  await expect(detail(page).getByText('项目设置已被他人修改，已重新读取，请重试。')).toBeVisible();
+  await expect(problem(page).getByRole('listitem')).toHaveText(['butler.project']);
+  await shotAt(page, 'settings-stale-1280');
+  expect(puts.map(put => put.expected_rev)).toEqual([2]);
+  await clearKeys(page).click();
+  await expect(problem(page)).toHaveCount(0);
+  await expect(detail(page).getByText('项目设置已被他人修改')).toHaveCount(0);
+  expect(puts[1]).toEqual({ settings: { butler: {}, default_workflow: 'epic' }, expected_rev: 7 });
+});
+
+test('a known key with an invalid value is named without a button; a plain member reads the unknown keys and gets no button', async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: boundWork });
+  expect((await seedProject(page, { old: 1, butler: { auto_run: 'yes' } }, 2)).ok()).toBe(true);
+  expect((await seedProject(page, brokenSettings, 2, 4, 'workbench')).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await expect(problem(page)).toContainText('没有写或值不合法：butler.auto_run。这一项改好之后，才能清掉不认识的项。');
+  await expect(problem(page).getByRole('listitem')).toHaveText(['old']);
+  await expect(clearKeys(page)).toHaveCount(0);
+  await shotAt(page, 'settings-invalid-1280');
+  await clickProject(page, 'workbench');
+  await expect(problem(page).getByRole('listitem')).toHaveText(['butler.project', 'old']);
+  await expect(clearKeys(page)).toHaveCount(0);
+  await expect(detail(page).locator('.pf-project-readonly')).toBeVisible();
+});
+
+test('the unknown keys and their button fit at 390 wide', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openProjects(page, undefined, { workspaces: boundWork });
+  expect((await seedProject(page, { ...brokenSettings, [`long_${'x'.repeat(60)}`]: 1 }, 2)).ok()).toBe(true);
+  await pickProject(page, 'polyforge');
+  await expect(clearKeys(page)).toBeVisible();
+  expect(await problem(page).evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(0);
+  await shotAt(page, 'settings-unknown-390');
+});

@@ -685,6 +685,37 @@ test('默认选「卡住了，等你」第一张，没有就选「运行中」�
   await themes(page, 'QUEUE_SHOTS', 'desktop-2-empty');
 });
 
+test('设置读不了的项目：两个页签都有它的标签和原因，没有票时也有；有不认识的项时能打开它的设置页', async ({ page }, info) => {
+  const queued = queueWorld().cards.filter(card => card.project === 'sandbox');
+  const state = { ...world({ wi: 'wi_s', slug: 'sandbox#88' }) };
+  const rows = [...state.rows, { cell: 'default', project: 'docs', pending: [], unread: { reason: '项目设置读不到（AIHub 不可达或拒绝读取）' } },
+    { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'old'] } }];
+  const hub = [{ id: 'default', name: 'default', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, workspaces: [] }];
+  const unknown = 'polyforge：项目设置里有不认识的项 butler.project、old。修好之前它的工单不会开跑。';
+  const down = 'docs：项目设置读不到（AIHub 不可达或拒绝读取）。修好之前它的工单不会开跑。';
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openWorld(page, { ...state, rows, cards: [...state.cards, ...queued] }, hub);
+  for (const [name, count] of [['运行卡片', 1], ['队列卡片', queued.length]] as const) {
+    await (name === '队列卡片' ? toQueue(page) : toRunning(page));
+    const cards = pane(page).getByRole('region', { name });
+    const tabs = cards.getByRole('group', { name: '按项目筛选卡片' }).getByRole('button');
+    await expect(tabs).toHaveText([`全部 ${count}`, 'docs 0', 'polyforge 0', `sandbox ${count}`]);
+    await expect(cards.getByRole('status').filter({ hasText: down })).toBeVisible();
+    await expect(cards.getByRole('status').filter({ hasText: down }).getByRole('button')).toHaveCount(0);
+    await expect(cards.getByRole('status').filter({ hasText: unknown })).toBeVisible();
+    await shot(page, info, `unread-${name === '运行卡片' ? 'run' : 'queue'}-1280`);
+    // A tab shows its own project's line only.
+    await tabs.filter({ hasText: 'sandbox' }).click();
+    await expect(cards.locator('.run-unread')).toHaveCount(0);
+    await tabs.filter({ hasText: '全部' }).click();
+  }
+  await openWorld(page, { ...state, rows, cards: [] }, hub);
+  const cards = pane(page).getByRole('region', { name: '运行卡片' });
+  await expect(cards.getByRole('group', { name: '按项目筛选卡片' }).getByRole('button')).toHaveText(['全部 0', 'docs 0', 'polyforge 0', 'sandbox 0']);
+  await cards.getByRole('status').filter({ hasText: unknown }).getByRole('button', { name: '打开项目设置', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: '设置', exact: true }).getByRole('heading', { name: 'polyforge', exact: true })).toBeVisible();
+});
+
 test('选过之后来了新卡片不跳；这张票没读到时还留着；它结束了才按默认重选；左右键在一排里移动', async ({ page }) => {
   const state = world(alpha, beta, gamma);
   let reply: { cards: unknown[]; failures: unknown[] } = { cards: state.cards.slice(0, 2), failures: [] };

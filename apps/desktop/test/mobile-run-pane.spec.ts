@@ -3,7 +3,7 @@
 // with its steps at the top, a step's flyout covers the screen and its next model can be changed there. 「队列」: a ticket is
 // talked through and confirmed from its card.
 import { expect, test } from '@playwright/test';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -43,6 +43,19 @@ test('手机卡片排成网格：一样宽、不超过 180，不超出容器', a
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
   const { width } = page.viewportSize()!;
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-cards-180.png` });
+});
+
+test('手机上设置读不了的项目：两个页签都写原因，不超出屏幕，「打开项目设置」够大', async ({ page }) => {
+  const state = world({ wi: 'wi_s', slug: 'sandbox#88' });
+  await openPane(page, { ...state, rows: [...state.rows,
+    { cell: 'default', project: 'polyforge', pending: [], unread: { reason: 'Invalid', unknown: ['butler.project', 'workflows.develop.step.verification.old'] } }] });
+  for (const name of ['运行卡片', '队列卡片']) {
+    if (name === '队列卡片') await toQueue(page);
+    const line = pane(page).getByRole('region', { name }).getByRole('status').filter({ hasText: 'polyforge：项目设置里有不认识的项 butler.project、' });
+    expect((await line.getByRole('button', { name: '打开项目设置' }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
+    if (process.env.RUN_PANE_SHOTS && page.viewportSize()!.width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/unread-${name === '运行卡片' ? 'run' : 'queue'}-390.png` });
+  }
 });
 
 test('the cards fill the screen; a project tab filters them', async ({ page, request }) => {
