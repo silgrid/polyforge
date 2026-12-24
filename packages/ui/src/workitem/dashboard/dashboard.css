@@ -153,11 +153,14 @@ button.dash-metric-value:hover { color: var(--blue); }
 /* Tables: desktop columns; cards with the column's name before each cell where the page is narrow. */
 .dash-table { width: 100%; border-collapse: collapse; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .dash-table th, .dash-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
-.dash-table :is(thead th, td[data-label='机器'], td[data-label='已运行'], td[data-label='步骤'], td[data-label^='已排队']) { white-space: nowrap; }
-/* A work item's title keeps a readable width however long the row's other values are; a step's note wraps instead. */
+.dash-table :is(thead th, td[data-label='已运行'], td[data-label^='已排队']) { white-space: nowrap; }
+/* 执行: a work item's title keeps a readable width however long the row's other values are, and at most three lines (its
+   tooltip has all of it); the machine, the step and the notes wrap instead. */
 .dash-table .dash-row-link { min-width: 13em; }
-.dash-table td[data-label='步骤'] { min-width: 9em; }
-.dash-table td[data-label='步骤'] small { white-space: normal; }
+.dash-table .dash-row-link .dash-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.dash-table td[data-label='机器'] { min-width: 5em; }
+.dash-table td[data-label='步骤'] { min-width: 7em; }
+.dash-table td small { white-space: normal; }
 /* 执行池's short values stay whole (no 「workstatio / n」): the machine, its operator, role, launcher, version,
    heartbeat and state; 槽位 takes what is left and wraps. */
 .dash-table :is(th[data-label='机器'], td[data-label='操作者'], td[data-label='角色'], td[data-label='启动方式'], td[data-label='版本'],
@@ -178,6 +181,8 @@ button.dash-metric-value:hover { color: var(--blue); }
    row and wrap only where the width runs out; a select is at most 180 px wide. */
 .dash-active { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
 .dash-active[data-detail] { grid-template-columns: minmax(0, 1fr) minmax(260px, 340px); }
+/* Beside the detail the list leaves out 项目 · 工作流 and harness · 模型. */
+.dash-active[data-detail] .dash-table :is(thead th, tr:not(.dash-group) td):is(:nth-child(2), :nth-child(6)) { display: none; }
 .dash-list { display: grid; gap: 10px; min-width: 0; }
 .dash-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .dash-toolbar select { min-height: 28px; max-width: 180px; }
@@ -224,10 +229,6 @@ button.dash-metric-value:hover { color: var(--blue); }
 
 /* A detail in its list's place: 「返回列表」 then, on the same row, the detail's title; only there, so a
    project's detail beside its list (900–1100 px) has none. */
-/* Beside the detail a list this narrow leaves out what the detail says: 项目 · 工作流 and harness · 模型. */
-@container dash (max-width: 1400px) {
-  .dash-active[data-detail] .dash-table :is(thead th, tr:not(.dash-group) td):is(:nth-child(2), :nth-child(6)) { display: none; }
-}
 @container dash (max-width: 1100px) {
   .dash-active[data-detail] { grid-template-columns: minmax(0, 1fr); }
   .dash-active[data-detail] .dash-list { display: none; }

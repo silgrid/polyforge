@@ -129,7 +129,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
               {group.label && <tr className="dash-group"><th colSpan={columns.length} scope="rowgroup">{group.label} · {group.all === undefined
                 ? `本页 ${group.rows.length} 张` : `${group.all} 张`}</th></tr>}
               {group.rows.map(row => <tr key={row.id} aria-selected={selected?.id === row.id}>
-                <td data-label="工单"><button type="button" className="dash-row-link" onClick={() => onSelect(row)}><ItemName row={row} /></button></td>
+                <td data-label="工单"><button type="button" className="dash-row-link" title={row.goal ?? undefined} onClick={() => onSelect(row)}><ItemName row={row} /></button></td>
                 <td data-label="项目 · 工作流"><span>{row.project}</span><small>{row.bundle ?? '—'}</small></td>
                 {queued ? <>
                   <td data-label="等待依赖">{row.waitingFor?.length ? row.waitingFor.map(wait => `${wait.slug}（${statusLabel(wait.status)}）`).join('、') : '—'}</td>
