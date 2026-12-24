@@ -24,7 +24,7 @@ const other = '/fixture/other';
 const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], cells: [], workspaces: [
   { path: home, name: 'fixture', bindings: [{ profile: 'public', projects: ['polyforge', 'web', 'sandbox'] }, { profile: 'lab', projects: ['lab'] }] },
 ] };
-const scope = (profile = 'public') => `?${new URLSearchParams({ workspace: home, profile })}`;
+const scope = (profile = 'public') => `?${new URLSearchParams({ profile })}`;
 const fixedDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const at = (time: string) => `${fixedDate}T${time}:00+08:00`;
 type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; sender?: string; senderName?: string };
@@ -72,15 +72,28 @@ let detailGates: Map<string, Promise<void>>;
 let postGate: Promise<void> | undefined;
 /** Each group create or delete waits for the next gate (in order) before the host answers. */
 let groupGates: Promise<void>[];
-type LocalAgent = { address: string; role: string; channel: string; title: string; workspace: string; harness: string; state: string };
+type LocalAgent = { address: string; role: string; channel: string; name: string; mailed: boolean; workspace: string; harness: string; state: string };
 type LocalMail = { id: string; from: string; to: string; text: string; at: string; read: boolean; status?: string; source?: string; notice?: boolean;
-  workItem?: string; ref?: { wi: string }; dispatch?: { step: string } };
+  workItem?: string; ref?: { wi: string }; dispatch?: { step: string }; slug?: string; reason?: string };
 let localAgents: LocalAgent[];
 let localMail: LocalMail[];
 /** What the team inbox asked: the local mail beside it belongs to no Cell. */
 const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/local-'));
 const localAddressA = 'agent:aaaaaaaa-1111-4111-8111-111111111111@localhost';
 const localAddressB = 'agent:bbbbbbbb-2222-4222-8222-222222222222@localhost';
+const localAgent = (address: string, name: string, extra: Partial<LocalAgent> = {}): LocalAgent =>
+  ({ address, role: 'session', channel: 'default', name, mailed: false, workspace: home, harness: 'pi', state: 'idle', ...extra });
+/** A ticket that did not start, as the host writes the reminder; an old one has neither `slug` nor `reason`. */
+const waitReminder = (n: number, extra: Partial<LocalMail> = {}): LocalMail => ({ id: `ready-wait:public:wi_wait${n}:${at('08:29')}`,
+  from: 'session:butler', to: 'user:owner@localhost', text: `polyforge#${n} 提交后一直没开跑：主机没有空位`, at: at('08:29'), read: false,
+  status: 'delivered', source: 'system', notice: true, ref: { wi: `wi_wait${n}` }, slug: `polyforge#${n}`, reason: '主机没有空位', ...extra });
+/** What no text on screen may hold: an address, a session's or a message's number, a work item's internal ID. */
+const internals = /@localhost|agent:|session:|ready-wait|failure:|wi_|[0-9a-f]{8}-/;
+const localTab = (page: Page) => panel(page).getByRole('tab', { name: '本机', exact: true });
+const localList = (page: Page) => panel(page).getByRole('region', { name: '本机列表', exact: true });
+const localThread = (page: Page) => panel(page).getByRole('region', { name: '本机消息', exact: true });
+const localSessions = (page: Page) => localList(page).getByRole('region', { name: '会话', exact: true }).getByRole('button');
+const acks = () => calls.filter(call => call.path === '/api/inbox/ack').map(call => (call.input as { id: string }).id);
 
 const toggle = (page: Page) => page.getByRole('button', { name: '团队消息', exact: true });
 const panel = (page: Page) => page.getByRole('complementary', { name: '团队消息', exact: true });
@@ -171,8 +184,8 @@ test.beforeAll(async ({}, testInfo) => {
       }
       return json(response, { kind: 'unavailable', reason: 'missing-target' });
     }
-    // Every team request names the workspace and one of its Cells.
-    if (!workspaceIndex.workspaces.some(row => row.path === searchParams.get('workspace') &&
+    // Every team request names an AIHub some workspace maps, and no workspace.
+    if (searchParams.has('workspace') || !workspaceIndex.workspaces.some(row =>
       row.bindings.some(binding => binding.profile === searchParams.get('profile')))) {
       return json(response, { error: '此 AIHub 不在工作空间的范围内。' }, 403);
     }
@@ -273,8 +286,8 @@ test.beforeEach(async ({ page }) => {
   postGate = undefined;
   groupGates = [];
   localAgents = [
-    { address: localAddressA, role: 'session', channel: 'default', title: '同名实例', workspace: home, harness: 'pi', state: 'idle' },
-    { address: localAddressB, role: 'session', channel: 'default', title: '同名实例', workspace: home, harness: 'pi', state: 'running' },
+    localAgent(localAddressA, '同名实例', { mailed: true }),
+    localAgent(localAddressB, '同名实例', { state: 'running' }),
   ];
   localMail = [{ id: 'local-in-1', from: `session:${localAddressA.slice(6, -10)}`, to: 'user:owner@localhost',
     text: '来自本机 Agent 的来信', at: at('09:50'), read: false, status: 'delivered' },
@@ -287,10 +300,12 @@ test.beforeEach(async ({ page }) => {
 
 test('same-origin cookie inbox, unread counts, direct replies, and group conversations', async ({ page }, testInfo) => {
   threads.get(zhouId)![1].text = multiline.split('\n')[0];
+  localMail = [];
   await toggle(page).click();
   await expect(panel(page).getByText('请先登录主机。')).toBeVisible();
   expect(calls).toEqual([]);
   await signIn(page);
+  // The tool button counts both tabs: 3 team messages here, no local mail.
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
   await expect(row(page, '周遥')).toHaveAccessibleDescription('2 条未读');
   await expect(row(page, '周遥')).toContainText('你：收到，谢谢。');
@@ -335,8 +350,8 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await openRow(page, '何澄');
   // New unread messages arrive upstream: the count shown is the workstation's, not a local estimate.
   index.find(item => item.id === zhouId)!.unread = 3;
-  // The panel is 团队消息: its button says 「刷新」, the whole its accessible name (UI-COPY R2).
-  await expect(panel(page).getByRole('button', { name: '刷新团队消息', exact: true })).toHaveText('刷新');
+  // An icon: its tooltip says 「刷新」, the whole its accessible name (UI-COPY R2).
+  await expect(panel(page).getByRole('button', { name: '刷新团队消息', exact: true })).toHaveAttribute('title', '刷新');
   await panel(page).getByRole('button', { name: '刷新团队消息', exact: true }).click();
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
   await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
@@ -357,7 +372,7 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   expect(posts()).toEqual([{ to: 'target-he', text: '第一条消息' }]);
   expect(calls.some(call => call.path === `${endpoint}/team%2Fzhou%20%231`)).toBe(true);
   expect(calls.every(call => call.cookie && !call.auth)).toBe(true);
-  // The panel reads the session's workspace through its first Cell.
+  // The panel reads the first AIHub of the session's workspace.
   expect(teamCalls().every(call => call.search === scope())).toBe(true);
 });
 
@@ -699,35 +714,49 @@ test('a deleted or left group leaves the list with a notice; sender names fall b
   await expect(groupList(page).getByText('暂无群聊')).toBeVisible();
 });
 
-test('another workspace appearing, or switching to one of the same Cell, keeps the draft and the open conversation', async ({ page }) => {
+test('two workspaces on one AIHub list it once, without a workspace name; one appearing keeps the draft and the open conversation', async ({ page }) => {
   await signIn(page);
   await toggle(page).click();
   await openRow(page, '周遥');
-  await reply(page, '周遥').fill('切换工作空间前的草稿');
+  await reply(page, '周遥').fill('多一个工作空间前的草稿');
   // A workspace added elsewhere: the shell reads the index again and the panel follows it in place.
-  workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'public', projects: ['web'] }] });
+  workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'public', projects: ['web'] }, { profile: 'third', projects: ['x'] }] });
   // The list rereads by a wheel pulled past its top (the station menu has no refresh item).
   const list = page.getByLabel('会话列表', { exact: true });
   await list.evaluate(el => { el.scrollTop = 0; });
   await list.hover();
   await page.waitForTimeout(350);
   await page.mouse.wheel(0, -120);
-  await expect.poll(async () => Object.keys(await scopeChoices(panel(page), 'AIHub'))).toEqual(['fixture', 'other']);
+  await expect.poll(async () => await scopeChoices(panel(page), 'AIHub')).toEqual({ '': ['public', 'lab', 'third'] });
+  await expect(scopeButton(panel(page), 'AIHub')).toHaveAttribute('title', 'public');
   await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
-  await expect(reply(page, '周遥')).toHaveValue('切换工作空间前的草稿');
-  await pickScope(panel(page), 'public', { workspace: 'other', label: 'AIHub' });
-  await expect.poll(() => calls.some(call => call.search === `?${new URLSearchParams({ workspace: other, profile: 'public' })}`)).toBe(true);
-  await expect(thread(page).getByRole('heading', { name: '周遥', exact: true })).toBeVisible();
-  await expect(reply(page, '周遥')).toHaveValue('切换工作空间前的草稿');
+  await expect(reply(page, '周遥')).toHaveValue('多一个工作空间前的草稿');
   expect(posts()).toEqual([]);
 });
 
-test('the panel reads one Cell of the session workspace; another Cell is read on its own', async ({ page }) => {
+test('the AIHub follows the session\'s workspace until the owner picks one', async ({ page }) => {
+  // The session's workspace is not the first one, and its AIHub not the first in the list.
+  workspaceIndex.workspaces.unshift({ path: other, name: 'other', bindings: [{ profile: 'lab', projects: ['lab'] }] });
+  try {
+    await signIn(page);
+    await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+    await expect(selectedPane(page)).toBeVisible();
+    await toggle(page).click();
+    await expect(scopeButton(panel(page), 'AIHub')).toHaveText('public');
+    await expect(row(page, '周遥')).toBeVisible();
+    expect(await scopeChoices(panel(page), 'AIHub')).toEqual({ '': ['lab', 'public'] });
+    await pickScope(panel(page), 'lab', { label: 'AIHub' });
+    await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
+    await rail(page).getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
+    await expect(scopeButton(panel(page), 'AIHub')).toHaveText('lab');
+  } finally { workspaceIndex.workspaces.shift(); }
+});
+
+test('the panel reads one AIHub; another one is read on its own', async ({ page }) => {
   await signIn(page);
   await toggle(page).click();
   await expect(row(page, '周遥')).toBeVisible();
-  // One registered workspace: its Cells under its name, the first one read.
-  expect(await scopeChoices(panel(page), 'AIHub')).toEqual({ fixture: ['public', 'lab'] });
+  expect(await scopeChoices(panel(page), 'AIHub')).toEqual({ '': ['public', 'lab'] });
   await expect(scopeButton(panel(page), 'AIHub')).toHaveText('public');
   await pickScope(panel(page), 'lab', { label: 'AIHub' });
   await expect(panel(page).getByText('暂无联系人或会话', { exact: true })).toBeVisible();
@@ -832,32 +861,111 @@ test('the reply box continues a Markdown list on Enter and an empty item ends it
   expect(posts()).toEqual([]);
 });
 
-// Owner 12-05 (dev30-backlog §3): one toolbar row, the AIHub picker before 「N 位联系人」 and 刷新团队消息 at its right end;
-// on a phone (390, 360 px) too, nothing running past the panel.
-for (const width of [1440, 390, 360]) {
-  test(`the AIHub picker, the contact count and 刷新团队消息 share one toolbar row (${width} px)`, async ({ page }, testInfo) => {
-    if (width < 1440) await page.setViewportSize({ width, height: 800 });
+// One row at the top (the tabs, 团队's AIHub, 刷新, ×), and nothing in it moves when the tab changes; on a
+// phone (390, 360 px) and in the narrowest and the widest panel too, nothing running past the panel.
+for (const [name, width, panelWidth] of [['desktop', 1440], ['1280', 1280], ['narrowest', 1440, 'Home'], ['widest', 1440, 'End'],
+  ['390', 390], ['360', 360]] as const) {
+  test(`the head is one row and stays put when the tab changes (${name})`, async ({ page }, testInfo) => {
+    if (width !== 1440) await page.setViewportSize({ width, height: 844 });
+    workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'an-aihub-with-a-rather-long-name', projects: ['x'] }] });
+    index[0].unread = 120;
+    localAgents[0].name = '一个名字特别长的会话，长到这一行怎么也放不下，还带着没有空格的英文 averyveryverylongwordwithoutanyspaces';
     await signIn(page);
     await toggle(page).click();
-    await expect(row(page, '周遥')).toBeVisible();
+    if (panelWidth) await page.getByRole('separator', { name: '调整右栏宽度', exact: true }).press(panelWidth);
+    await pickScope(panel(page), 'an-aihub-with-a-rather-long-name', { label: 'AIHub' });
     const box = async (target: ReturnType<Page['locator']>) => (await target.boundingBox())!;
-    const middle = (rect: { y: number; height: number }) => rect.y + rect.height / 2;
-    const bar = await box(panel(page).locator('.team-messages-toolbar'));
+    const head = panel(page).locator('header');
+    const items = () => Promise.all([head, panel(page).getByRole('tab', { name: '团队', exact: true }), localTab(page),
+      panel(page).getByRole('button', { name: /^刷新/ }), panel(page).getByRole('button', { name: '关闭团队消息栏', exact: true }),
+      panel(page).locator('.team-messages-columns:visible')].map(box));
+    const inOrder = (row: { x: number; y: number; width: number; height: number }[]) => {
+      const [bar, ...parts] = row;
+      for (const [i, part] of parts.entries()) {
+        expect(part.y).toBeGreaterThanOrEqual(bar.y);
+        expect(part.y + part.height).toBeLessThanOrEqual(bar.y + bar.height + 0.5);
+        expect(part.x).toBeGreaterThanOrEqual(i ? parts[i - 1].x + parts[i - 1].width - 0.5 : bar.x);
+        expect(part.x + part.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
+      }
+    };
+    const fits = () => panel(page).evaluate(node => [node, ...node.querySelectorAll('header, .team-messages-contact-list, .team-messages-stream')]
+      .every(part => part.scrollWidth <= part.clientWidth));
+    // The AIHub's own list is empty: read the first one, whose columns show.
+    await pickScope(panel(page), 'public', { label: 'AIHub' });
+    await expect(row(page, '周遥')).toBeVisible();
+    const team = await items();
     const picker = await box(scopeButton(panel(page), 'AIHub'));
-    const count = await box(panel(page).getByText('3 位联系人', { exact: true }));
-    const refresh = await box(panel(page).getByRole('button', { name: '刷新团队消息', exact: true }));
-    for (const item of [picker, count, refresh]) {
-      expect(Math.abs(middle(item) - middle(bar))).toBeLessThanOrEqual(2);
-      expect(item.x).toBeGreaterThanOrEqual(bar.x);
-      expect(item.x + item.width).toBeLessThanOrEqual(bar.x + bar.width + 0.5);
-    }
-    expect(picker.x + picker.width).toBeLessThanOrEqual(count.x);
-    expect(count.x + count.width).toBeLessThan(refresh.x);
-    expect(bar.x + bar.width - (refresh.x + refresh.width)).toBeLessThanOrEqual(8);
-    expect(await panel(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-    await panel(page).screenshot({ path: testInfo.outputPath(`team-messages-toolbar-${width}.png`) });
+    inOrder([team[0], team[1], team[2], picker, team[3], team[4]]);
+    // 团队's AIHub right after the tabs, 刷新 and × at the right end; the conversation starts right below.
+    expect(picker.x - (team[2].x + team[2].width)).toBeLessThanOrEqual(12);
+    expect(team[0].x + team[0].width - (team[4].x + team[4].width)).toBeLessThanOrEqual(8);
+    expect(team[5].y - (team[0].y + team[0].height)).toBeLessThanOrEqual(1);
+    expect(await fits()).toBe(true);
+    if (width === 1440 && !panelWidth) expect(team[0].height).toBe(32);
+    await localTab(page).click();
+    await expect(scopeButton(panel(page), 'AIHub')).toHaveCount(0);
+    await expect(localSessions(page)).toHaveCount(2);
+    expect(await items()).toEqual(team);
+    await localSessions(page).nth(1).click();
+    expect(await fits()).toBe(true);
+    await panel(page).screenshot({ path: testInfo.outputPath(`messages-head-${name}.png`) });
   });
 }
+
+test('the tabs look as the settings\' segmented choices do', async ({ page }) => {
+  await signIn(page);
+  await toggle(page).click();
+  const look = (target: ReturnType<Page['locator']>) => target.evaluate(node => {
+    const { color, backgroundColor, fontSize, fontWeight, borderRadius, borderTopWidth } = getComputedStyle(node);
+    return { color, backgroundColor, fontSize, fontWeight, borderRadius, borderTopWidth };
+  });
+  const tabs = panel(page).getByRole('tablist', { name: '消息类型', exact: true });
+  await expect(tabs.getByRole('tab', { name: '团队', exact: true })).toHaveAttribute('aria-selected', 'true');
+  const [chosen, plain] = [await look(tabs.getByRole('tab').nth(0)), await look(tabs.getByRole('tab').nth(1))];
+  await rail(page).getByRole('button', { name: '设置', exact: true }).click();
+  const choice = page.getByRole('dialog', { name: '设置', exact: true }).locator('.pf-inline-segments').first();
+  await expect(choice).toBeVisible();
+  expect(chosen).toEqual(await look(choice.locator('label[data-checked]')));
+  expect(plain).toEqual(await look(choice.locator('label:not([data-checked])').first()));
+});
+
+test('without an AIHub 团队 says so and 本机 works', async ({ page }) => {
+  await page.route('**/api/workspaces', route => route.fulfill({ json: { ...workspaceIndex, workspaces: [{ path: home, name: 'fixture', bindings: [] }] } }));
+  await signIn(page);
+  await toggle(page).click();
+  await expect(panel(page).getByRole('status')).toHaveText('工作空间均未配置 AIHub · 项目');
+  await expect(panel(page).getByRole('group', { name: '数据范围' })).toHaveCount(0);
+  await expect(panel(page).getByRole('button', { name: '刷新团队消息', exact: true })).toBeEnabled();
+  await localTab(page).click();
+  await expect(localSessions(page)).toHaveCount(2);
+  expect(teamCalls()).toEqual([]);
+});
+
+test('a tab keeps its draft and its open conversation, and 团队 its unread count, while the other one shows', async ({ page }) => {
+  await page.clock.install();
+  await page.reload();
+  await signIn(page);
+  await toggle(page).click();
+  const teamTab = panel(page).getByRole('tab', { name: '团队', exact: true });
+  await expect(teamTab).toHaveAccessibleDescription('3 条未读');
+  await openRow(page, '陈嘉');
+  await reply(page, '陈嘉').fill('团队草稿');
+  await localTab(page).click();
+  await localSessions(page).nth(1).click();
+  await localThread(page).getByRole('textbox').fill('本机草稿');
+  // A message for the conversation 团队 left open: it is not on screen, so it stays unread and counts.
+  threads.get('team-chen')!.push(message('chen-2', '回归报告已上传。', '09:45'));
+  index.find(item => item.id === 'team-chen')!.unread = 1;
+  await page.clock.fastForward(15_000);
+  await expect(teamTab).toHaveAccessibleDescription('4 条未读');
+  expect(reads()).toEqual([]);
+  await teamTab.click();
+  await expect(reply(page, '陈嘉')).toHaveValue('团队草稿');
+  await expect(teamTab).toHaveAccessibleDescription('3 条未读');
+  expect(reads()).toHaveLength(1);
+  await localTab(page).click();
+  await expect(localThread(page).getByRole('textbox')).toHaveValue('本机草稿');
+});
 
 /** Plays the page going to the background (`hidden`) or coming back (`visible`), as the browser reports it. */
 async function setVisibility(page: Page, state: 'hidden' | 'visible') {
@@ -889,28 +997,28 @@ test('a hidden page does not read the inbox; shown again, it reads at once', asy
 });
 
 
-test('local tab selects a unique agent address without project scope, replies to human mail and shows status', async ({ page }) => {
+test('本机 opens a session, replies to its message and shows how sending went, no ID or address on screen', async ({ page }) => {
   await signIn(page);
   await toggle(page).click();
-  await panel(page).getByRole('tab', { name: '本机', exact: true }).click();
-  const notices = panel(page).getByRole('region', { name: '本机系统提示', exact: true });
-  await expect(notices.getByText(/自动回投失败/)).toBeVisible();
+  await localTab(page).click();
   await panel(page).getByRole('button', { name: '刷新本机消息', exact: true }).click();
-  await expect(notices.getByText(/自动回投失败/)).toBeVisible();
-  const local = panel(page).getByRole('region', { name: '本机 Agent', exact: true });
-  await expect(local.getByRole('button', { name: new RegExp(localAddressA) })).toBeVisible();
-  await expect(local.getByRole('button', { name: new RegExp(localAddressB) })).toBeVisible();
-  await local.getByRole('button', { name: new RegExp(localAddressA) }).click();
-  const thread = panel(page).getByRole('region', { name: '本机消息', exact: true });
+  // Two sessions of one name: the address tells them apart in the tooltip and to a screen reader, not on screen.
+  await expect(localSessions(page)).toHaveCount(2);
+  await expect(localSessions(page).nth(0)).toHaveAccessibleDescription(localAddressB);
+  await expect(localSessions(page).nth(0)).toContainText('运行中');
+  const session = localSessions(page).nth(1);
+  await expect(session).toHaveAccessibleDescription(localAddressA);
+  await expect(session).toContainText('来自本机 Agent 的来信');
+  await session.click();
+  const thread = localThread(page);
   await expect(thread.getByRole('heading', { name: '同名实例', exact: true })).toBeVisible();
-  await expect(thread.getByText(localAddressA, { exact: true })).toBeVisible();
-  await expect(thread.getByText('人类来信', { exact: true })).toBeVisible();
-  await expect(thread.getByText('来自本机 Agent 的来信', { exact: true })).toBeVisible();
+  await expect(thread.getByRole('listitem')).toContainText('来自本机 Agent 的来信');
   await thread.getByRole('button', { name: '回信', exact: true }).click();
+  await expect(thread.getByRole('status')).toContainText('回复 同名实例：来自本机 Agent 的来信');
   await thread.getByRole('textbox', { name: '给 同名实例 的本机消息', exact: true }).fill('收到来信');
   await thread.getByRole('button', { name: '发送', exact: true }).click();
   await expect(thread.getByText('收到来信', { exact: true })).toBeVisible();
-  await expect(thread.locator('.team-messages-status')).toHaveText('delivered');
+  await expect(thread.locator('.team-messages-status')).toHaveText('已送达');
   const replyCall = calls.find(call => call.path === '/api/local-messages/reply');
   expect(replyCall?.input).toEqual({ id: 'local-in-1', text: '收到来信' });
   await thread.getByRole('textbox', { name: '给 同名实例 的本机消息', exact: true }).fill('普通本机消息');
@@ -919,32 +1027,148 @@ test('local tab selects a unique agent address without project scope, replies to
   expect(calls.find(call => call.path === '/api/local-messages' && call.method === 'POST')?.input)
     .toEqual({ to: localAddressA, text: '普通本机消息' });
   expect(calls.filter(call => call.path.startsWith('/api/local-')).every(call => call.search === '')).toBe(true);
+  expect(await panel(page).innerText()).not.toMatch(internals);
+});
+
+for (const width of [1440, 390]) test(`13 or 40 reminders are one row: the list and the conversation stay at the top; opened they are one card per kind (${width})`, async ({ page }, testInfo) => {
+  await page.setViewportSize({ width, height: 844 });
+  localMail.push(...Array.from({ length: 12 }, (_, n) => waitReminder(n + 1)));
+  await signIn(page);
+  await expect(toggle(page)).toHaveAccessibleDescription('16 条未读');
+  await toggle(page).click();
+  await expect(localTab(page)).toHaveAccessibleDescription('13 条未读');
+  await localTab(page).click();
+  const reminders = localList(page).getByRole('button', { name: '系统提醒', exact: true });
+  await expect(reminders).toHaveAccessibleDescription('13 条未读');
+  await expect(reminders).toContainText('12 张票提交后一直没开跑');
+  // The columns start right under the head and fill the panel, the sessions in view under the one row.
+  const box = async (target: ReturnType<Page['locator']>) => (await target.boundingBox())!;
+  const whole = await box(panel(page));
+  const head = await box(panel(page).locator('header'));
+  const atTop = async () => {
+    for (const part of [localList(page), localThread(page)]) {
+      const rect = await box(part);
+      expect(rect.y - (head.y + head.height)).toBeLessThanOrEqual(1);
+      expect(Math.abs(rect.y + rect.height - (whole.y + whole.height))).toBeLessThanOrEqual(1);
+    }
+    expect((await box(reminders)).y - head.y).toBeLessThan(60);
+    await expect(localSessions(page).first()).toBeInViewport();
+  };
+  await atTop();
+  expect(acks()).toEqual([]);
+
+  await reminders.click();
+  const cards = localThread(page).getByRole('group');
+  await expect(cards).toHaveCount(2);
+  await expect(cards.nth(0)).toContainText('12 张票提交后一直没开跑');
+  await expect(cards.nth(0).getByRole('listitem')).toHaveCount(12);
+  await expect(cards.nth(0).getByRole('listitem').first()).toHaveText('polyforge#1主机没有空位');
+  await expect(cards.nth(1)).toContainText('1 条回复没有送到');
+  await expect(cards.nth(1).getByRole('listitem')).toBeHidden();
+  await cards.nth(1).getByText('1 条回复没有送到').click();
+  await expect(cards.nth(1).getByRole('listitem')).toHaveText('会话「同名实例」没有收到');
+  // Shown, they are read; there is nothing to answer.
+  await expect(reminders).not.toHaveAccessibleDescription(/未读/);
+  await expect(localTab(page)).not.toHaveAccessibleDescription(/未读/);
+  await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
+  expect(acks().sort()).toEqual(localMail.filter(mail => mail.notice).map(mail => mail.id).sort());
+  await expect(localThread(page).getByRole('textbox')).toHaveCount(0);
+  await atTop();
+  expect(await panel(page).innerText()).not.toMatch(internals);
+  await panel(page).screenshot({ path: testInfo.outputPath(`messages-reminders-${width}.png`) });
+
+  // 40 of them read again: still one row, the new ones read at once as they are on screen.
+  localMail.push(...Array.from({ length: 28 }, (_, n) => waitReminder(n + 13)));
+  await panel(page).getByRole('button', { name: '刷新本机消息', exact: true }).click();
+  await expect(cards.nth(0)).toContainText('40 张票提交后一直没开跑');
+  await expect(localTab(page)).not.toHaveAccessibleDescription(/未读/);
+  await atTop();
+  expect(await panel(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+});
+
+test('a reminder opens its ticket; an old one keeps its whole sentence; the last one gone, the row goes too', async ({ page }) => {
+  localMail = [waitReminder(1), waitReminder(2, { slug: undefined, reason: undefined, text: '这张票提交后一直没开跑' }),
+    { ...waitReminder(3), id: 'failure:gone-1', ref: undefined, from: 'session:eeeeeeee-1111-4111-8111-111111111111' },
+    { ...waitReminder(4), id: 'failure:gone-2', ref: undefined, from: 'session:ffffffff-1111-4111-8111-111111111111' }];
+  await signIn(page);
+  await toggle(page).click();
+  await localTab(page).click();
+  const reminders = localList(page).getByRole('button', { name: '系统提醒', exact: true });
+  await reminders.click();
+  const cards = localThread(page).getByRole('group');
+  await expect(cards.nth(0).getByRole('listitem')).toHaveText(['polyforge#1主机没有空位', 'wi_wait2这张票提交后一直没开跑']);
+  await cards.nth(1).locator('summary').click();
+  await expect(cards.nth(1).getByRole('listitem')).toHaveText('一个已经不在的会话（2 条）');
+  await cards.nth(0).getByRole('button', { name: 'polyforge#1', exact: true }).click();
+  await expect(page.getByRole('main', { name: '工作', exact: true })).toBeVisible();
+  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  if (!await panel(page).isVisible()) await toggle(page).click();
+  // The tickets started and the host took the reminders back.
+  localMail = [];
+  await panel(page).getByRole('button', { name: '刷新本机消息', exact: true }).click();
+  await expect(reminders).toHaveCount(0);
+  await expect(localThread(page)).toHaveText('从右侧选一个');
+});
+
+test('of 600 sessions the list shows those that run or have mail; the search finds the others by the sidebar\'s name', async ({ page }) => {
+  localAgents = [...Array.from({ length: 600 }, (_, n) => localAgent(`agent:${String(n).padStart(8, '0')}-3333-4333-8333-333333333333@localhost`, `旧会话 ${n}`)),
+    // A session nobody named goes by its first message, as the host lists it in the sidebar.
+    localAgent('agent:eeeeeeee-3333-4333-8333-333333333333@localhost', '帮我看看登录为什么失败'),
+    ...localAgents, localAgent('agent:99999999-3333-4333-8333-333333333333@localhost', '主人写过信的', { mailed: true })];
+  await signIn(page);
+  await toggle(page).click();
+  await localTab(page).click();
+  const names = () => localSessions(page).evaluateAll(rows => rows.map(item => item.getAttribute('aria-label')));
+  await expect(localSessions(page)).toHaveCount(3);
+  // What runs comes first, then the latest mail.
+  expect(await names()).toEqual(['同名实例', '同名实例', '主人写过信的']);
+  const search = localList(page).getByRole('searchbox', { name: '找其他会话', exact: true });
+  await search.fill('登录');
+  await expect(localSessions(page)).toHaveCount(1);
+  await expect(localSessions(page)).toHaveAccessibleName('帮我看看登录为什么失败');
+  await localSessions(page).click();
+  await search.fill('旧会话 59');
+  await expect(localSessions(page)).toHaveCount(11);
+  await search.fill('没有这个');
+  await expect(localList(page).getByText('没有找到', { exact: true })).toBeVisible();
+  // Written to, the session found stays in the list.
+  await search.fill('');
+  await localThread(page).getByRole('textbox', { name: '给 帮我看看登录为什么失败 的本机消息', exact: true }).fill('看到了吗');
+  await localThread(page).getByRole('button', { name: '发送', exact: true }).click();
+  await expect(localThread(page).getByRole('listitem')).toContainText('看到了吗');
+  await localSessions(page).filter({ hasText: '主人写过信的' }).click();
+  await expect(localSessions(page).filter({ hasText: '帮我看看登录为什么失败' })).toContainText('你：看到了吗');
+  expect(await panel(page).innerText()).not.toMatch(internals);
 });
 
 for (const width of [1440, 390]) test(`letters from a step or a ticket butler count as unread until shown, name their ticket and take a reply (${width})`, async ({ page }) => {
   await page.setViewportSize({ width, height: 844 });
   const letter = { to: 'user:owner@localhost', read: false, status: 'delivered' };
   localMail.push(
-    { ...letter, id: 'letter-butler', from: 'session:cccccccc-1111-4111-8111-111111111111', source: 'butler', workItem: 'wi_shop12', text: '收尾好了，请看一眼结果', at: at('09:55') },
+    { ...letter, id: 'letter-butler', from: 'session:cccccccc-1111-4111-8111-111111111111', source: 'butler', workItem: 'wi_shop12', slug: 'shop#12', text: '收尾好了，请看一眼结果', at: at('09:55') },
     { ...letter, id: 'letter-step', from: 'session:dddddddd-1111-4111-8111-111111111111', source: 'step', ref: { wi: 'wi_shop15' }, dispatch: { step: 'review' }, text: '另一张票的接口也要改', at: at('09:56') });
   const teamUnread = conversations.reduce((sum, row) => sum + row.unread, 0);
   await signIn(page);
-  await expect(toggle(page)).toHaveAccessibleDescription(`${teamUnread + 2} 条未读`);
+  // The two letters and the reminder.
+  await expect(toggle(page)).toHaveAccessibleDescription(`${teamUnread + 3} 条未读`);
   await toggle(page).click();
-  const tab = panel(page).getByRole('tab', { name: '本机', exact: true });
-  await expect(tab).toHaveAccessibleDescription('2 条未读');
+  const tab = localTab(page);
+  await expect(tab).toHaveAccessibleDescription('3 条未读');
   await tab.click();
-  const others = panel(page).getByRole('button', { name: '其他来信', exact: true });
+  const others = panel(page).getByRole('button', { name: '来信', exact: true });
   await expect(others).toHaveAccessibleDescription('2 条未读');
   expect(calls.filter(call => call.path === '/api/inbox/ack')).toEqual([]);
   await others.click();
   const items = panel(page).getByRole('list', { name: '本机消息记录' }).getByRole('listitem');
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toContainText('票管家');
-  await expect(items.nth(0).getByRole('button', { name: 'wi_shop12', exact: true })).toBeVisible();
+  await expect(items.nth(0).getByRole('button', { name: 'shop#12', exact: true })).toBeVisible();
   await expect(items.nth(1)).toContainText('步骤 review');
-  await expect(items.nth(1)).toContainText('wi_shop15');
+  // A letter that names its ticket by the ID only: a link without the ID.
+  await expect(items.nth(1).getByRole('button', { name: '工单', exact: true })).toBeVisible();
+  expect(await panel(page).innerText()).not.toMatch(internals);
   await expect(others).not.toHaveAttribute('aria-description');
+  await expect(tab).toHaveAccessibleDescription('1 条未读');
   expect(calls.filter(call => call.path === '/api/inbox/ack').map(call => call.input)).toEqual([{ id: 'letter-butler' }, { id: 'letter-step' }]);
   if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/letters-${width}.png` });
   await items.nth(0).getByRole('button', { name: '回信', exact: true }).click();
