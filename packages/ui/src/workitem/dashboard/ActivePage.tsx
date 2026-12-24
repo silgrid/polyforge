@@ -5,7 +5,7 @@
 // summary — step, harness and model, a rate-limit backoff — filtered by step, harness, model and
 // machine and grouped over all of them here, 25 a page shown. 已运行 turns amber with 「本步已超过 60 分钟」 once the
 // current step — when its live summary names its start — has run longer than stepOverdueMinutes. A row without a live
-// summary says why: its machine's version sends none, or the AIHub predates the view.
+// summary says why: its machine's version sends none.
 import { useEffect } from 'react';
 import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/contract';
 import { statusLabel, stepLabel } from '../labels.tsx';
