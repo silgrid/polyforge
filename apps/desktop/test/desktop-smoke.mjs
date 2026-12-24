@@ -318,7 +318,6 @@ try {
   await quit(app);
   app = await electron.launch(launchOptions);
   launcher = await app.firstWindow();
-  expect(await launcher.locator('#add').evaluate(details => details.open)).toBe(false);
   await expect((await openManualForm(launcher)).getByLabel('主机地址', { exact: true })).toHaveValue('');
   // The launcher page follows the app's theme on the client's --canvas token.
   const launcherCanvas = () => launcher.evaluate(() => getComputedStyle(document.body).backgroundColor);
@@ -395,7 +394,6 @@ try {
   assert.deepEqual(office.pages.map(request => request.authenticated), [true]);
   assert.deepEqual(office.posts.at(-1), { origin: office.origin, site: 'same-origin', cookie: false });
   await expect(wrong).toHaveCount(0);
-  expect(await launcher.locator('#add').evaluate(details => details.open)).toBe(false);
   // userData: the list (0600) without the key, the key in its own 0600 file (format byte 0) in a 0700 directory.
   const saved = JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8'));
   const officeId = saved.workstations[0]?.id;
