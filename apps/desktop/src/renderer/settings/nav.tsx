@@ -8,7 +8,7 @@ import { SettingsGitPage } from './SettingsGitIdentity.tsx';
 import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
 import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
 import { harnessSummary, SettingsModels } from '@polyforge/ui/settings/models';
-import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge, useProjectList, writeProject } from '@polyforge/ui/hub';
+import { cellsNotices, cellsRead, cellsSummary, SettingsPolyforge, useProjectList } from '@polyforge/ui/hub';
 import type { ProjectList } from '@polyforge/ui/hub';
 export { useProjectList };
 export { useClientWorkstations } from '../client-workstations.ts';
@@ -59,10 +59,8 @@ const polyforgeExtras = {
     <AihubVersionSection server={server} admin={admin} />,
   butler: () => <SettingsButler />,
   hubSection: ({ profile, writable }: { profile: string; writable: boolean }) => <HubSection profile={profile} writable={writable} />,
-  workspacesTab: ({ props, target, navigate, projects }: {
-    props: SettingsViewProps; target: SettingsTarget; navigate: (page: SettingsPage, target?: SettingsTarget) => void; projects: ProjectList;
-  }) => <WorkspacesTab props={props} target={target} navigate={navigate}
-    createProject={async (profile, name) => { const result = await writeProject({ action: 'create', profile, name }); await projects.loadList(true); return result; }} />,
+  workspacesTab: ({ props, target, navigate }: { props: SettingsViewProps; target: SettingsTarget; navigate: (page: SettingsPage, target?: SettingsTarget) => void }) =>
+    <WorkspacesTab props={props} target={target} navigate={navigate} />,
 };
 
 export type SettingsNavPage = {

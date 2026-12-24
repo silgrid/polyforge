@@ -185,8 +185,8 @@ test('a butler session keeps its ticket and generation; a butler key that does n
 test('a workflow session keeps its binding and locks its file and network point across a reload', async t => {
   const state = await stateDir(t);
   const first = new SessionStore(state);
-  const key = { workspace: '/work/ws', id: 'wf_0123456789abcdef' };
-  const created = first.create('claude', '/work/ws/.polyforge/workflows/_drafts/wf_0123456789abcdef', { access: presets.ask },
+  const key = { id: 'wf_0123456789abcdef' };
+  const created = first.create('claude', '/data/custom-workflows/_drafts/wf_0123456789abcdef', { access: presets.ask },
     { kind: 'workflow', workflow: key });
   assert.equal(created.kind, 'workflow');
   assert.deepEqual(created.workflow, key);
@@ -213,12 +213,12 @@ test('a workflow row with a bad binding is skipped and its files stay untouched,
   const ids = ['00000000-0000-4000-8000-000000000011', '00000000-0000-4000-8000-000000000012',
     '00000000-0000-4000-8000-000000000013', '00000000-0000-4000-8000-000000000014'];
   const store = new SessionStore(state);
-  const base = store.create('pi', '/work/ws/.polyforge/workflows/_drafts/wf_0123456789abcdef');
+  const base = store.create('pi', '/data/custom-workflows/_drafts/wf_0123456789abcdef');
   const template = await meta(state, base.id);
-  const workflow = { workspace: '/work/ws', id: 'wf_0123456789abcdef' };
+  const workflow = { id: 'wf_0123456789abcdef' };
   const rows = [
-    { ...template, id: ids[0], kind: 'workflow', workflow: { workspace: 'relative', id: workflow.id } },
-    { ...template, id: ids[1], kind: 'workflow', workflow: { workspace: workflow.workspace, id: 'wf_not_hex' } },
+    { ...template, id: ids[0], kind: 'workflow', workflow: { ...workflow, workspace: '/work/ws' } },
+    { ...template, id: ids[1], kind: 'workflow', workflow: { id: 'wf_not_hex' } },
     { ...template, id: ids[2], kind: 'workflow', workflow: { ...workflow, extra: true } },
     { ...template, id: ids[3], kind: 'future', workflow },
   ];

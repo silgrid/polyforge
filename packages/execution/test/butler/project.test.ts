@@ -49,7 +49,7 @@ function setup(t: TestContext) {
   // What AIHub and the claim journal answer; `open` decides how one start ends.
   const status = new Map<string, string>(), claims = new Map<string, string>();
   const opened: string[] = [], reminded: string[][] = [], changed: string[] = [];
-  const world = { paused: false, stopping: false, open: async (wi: string, _signal?: AbortSignal): Promise<unknown> => open(wi) };
+  const world = { paused: false, stopping: false, taking: undefined as string | undefined, open: async (wi: string, _signal?: AbortSignal): Promise<unknown> => open(wi) };
   const starts = () => ticketStarts({ root, log() {}, waitingForSlot: () => false, stopping: () => world.stopping,
     claims: { sessionID: wi => claims.has(wi) ? 'held' : undefined, projectOf: wi => claims.get(wi), pending: () => [...claims.keys()] },
     open: async (wi, signal) => { opened.push(wi); await world.open(wi, signal); },
@@ -61,6 +61,7 @@ function setup(t: TestContext) {
     ...scope, machine: 'a', bus, guard, starts: starts(),
     queue: { async ready(project, machine) { reads.push([project, machine]); return rows; } },
     capabilities: () => ({ declared: new Set(['gpu']), have: new Set() }),
+    taking: wi => world.taking === wi,
     remind: (item, reason) => { reminded.push([item.id, reason]); }, onError: error => errors.push(error),
   };
   const ticket: Omit<TicketButlerOptions, 'wi'> = { ...scope, root, bus, guard, async park() {},
@@ -154,7 +155,7 @@ test('a ticket held elsewhere waits with the reason and starts once it is free; 
   await tick(t, 60_000);
   assert.equal(x.reads.length, 2);
   assert.deepEqual(x.opened, []);
-  assert.deepEqual(x.store().list().map(({ wi, slug, waiting, reason }) => [wi, slug, waiting, reason]), [['a', 'toy#a', false, 'claim_for'],
+  assert.deepEqual(x.store().list().map(({ wi, slug, waiting, reason }) => [wi, slug, waiting, reason]), [['a', 'toy#a', false, '还轮不到这张票，等占着的票放开后才能开跑（claim_for）'],
     ['c', 'toy#c', false, 'it needs the capability "unknown", which no repository of the project declares']]);
   x.set(row('a'));
   x.notify('wi/local/toy', 'landings.changed');
@@ -239,13 +240,13 @@ test('a claim held or an unreachable hub is no failure: the place and the reason
   const x = setup(t);
   x.set(row('a'));
   x.submit('a');
-  for (const error of [refused('CLAIM_HELD'), new AihubTransportError('connect refused'),
-    new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]) {
+  for (const [error, reason] of [[refused('CLAIM_HELD'), '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'], [new AihubTransportError('connect refused')],
+    [new PfError('DAEMON-414', '项目设置读不到', undefined, { cause: new AihubTransportError('timeout') })]] as const) {
     x.world.open = async () => { throw error; };
     const b = await x.start();
     await setImmediate();
     const [waiting] = x.store().list();
-    assert.deepEqual([waiting!.reason, waiting!.failed], [error.message, undefined]);
+    assert.deepEqual([waiting!.reason, waiting!.failed], [reason ?? error.message, undefined]);
     b.stop();
   }
   // The claim's answer was lost after the hub took it: the queue lists the ticket no more, the journal still does.
@@ -337,6 +338,20 @@ test('a ticket canceled while its start waits for a slot leaves the line without
   assert.deepEqual([x.store().list(), x.changed], [[], []]);
 });
 
+test('auto_run keeps away from a ticket being claimed for a session; one somebody submitted starts', async t => {
+  const x = setup(t);
+  x.options.settings = { auto_run: true };
+  x.world.taking = 'a';
+  x.set(row('a'), row('b'));
+  const b = await x.start();
+  assert.deepEqual(x.opened, ['b']);
+  await tick(t, 31 * 60_000);
+  assert.deepEqual(x.reminded, [['a', '正在被会话领取，等结果']]);
+  x.submit('a');
+  await b.refresh();
+  assert.deepEqual(x.opened, ['b', 'a']);
+});
+
 test('turning auto_run off takes the unclaimed tickets nobody submitted out of the line', async t => {
   const x = setup(t);
   x.options.settings = { auto_run: true };
@@ -380,7 +395,7 @@ test('a paused host starts nothing and says so; it goes on by itself, and a stop
   x.world.paused = true;
   const b = await x.start();
   assert.deepEqual(x.opened, []);
-  assert.match(x.store().list()[0]!.reason!, /Host is paused/);
+  assert.match(x.store().list()[0]!.reason!, /^主机已暂停，/);
   x.world.paused = false;
   x.world.open = async () => { x.world.stopping = true; throw new Error('aborted'); };
   await b.refresh();
@@ -438,7 +453,8 @@ test('a new ticket wake is run.opened and a restarted active ticket wakes run.re
 
 test('blocked work is reminded once per uninterrupted wait, preserving the wait across disconnection', async t => {
   const x = setup(t);
-  x.set(row('blocked', 'other primary'));
+  const primary = 'waits for the primary host m1 of its executor Ann (usr_a)';
+  x.set(row('blocked', primary));
   const b = await x.start();
   const read = x.options.queue.ready;
   x.options.queue.ready = async () => { throw new Error('offline'); };
@@ -448,7 +464,7 @@ test('blocked work is reminded once per uninterrupted wait, preserving the wait 
   await tick(t, 28 * 60_000);
   assert.deepEqual(x.reminded, []);
   await tick(t, 60_000);
-  assert.deepEqual(x.reminded, [['blocked', 'other primary']]);
+  assert.deepEqual(x.reminded, [['blocked', `这张票只能在执行人的主力主机上跑，到那台主机上开跑（${primary}）`]]);
   await b.refresh();
   await tick(t);
   assert.equal(x.reminded.length, 1);

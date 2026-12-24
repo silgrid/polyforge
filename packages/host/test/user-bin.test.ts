@@ -7,7 +7,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { withUserBin } from '@polyforge/kernel';
+import { withHomebrewBin, withUserBin } from '@polyforge/kernel';
 
 const unix = { skip: process.platform === 'win32' && 'needs a POSIX shell', timeout: 10_000 };
 
@@ -18,6 +18,15 @@ test('~/.local/bin goes first on PATH, once, and the rest keeps its order', () =
   // HOME of the environment names it when no home is given; nothing else changes.
   assert.deepEqual(withUserBin({ HOME: '/state/home', PATH: '/bin', LANG: 'C.UTF-8' }),
     { HOME: '/state/home', PATH: '/state/home/.local/bin:/bin', LANG: 'C.UTF-8' });
+});
+
+test('a Mac looks in Homebrew after ~/.local/bin, once; Linux does not', () => {
+  const system = '/usr/bin:/bin';
+  const mac = `/rel/bin:/h/.local/bin:/opt/homebrew/bin:${system}`;
+  assert.equal(withHomebrewBin(`/rel/bin:/h/.local/bin:${system}`, '/h', 'darwin'), mac);
+  assert.equal(withHomebrewBin(mac, '/h', 'darwin'), mac);
+  assert.equal(withHomebrewBin(system, '/h', 'darwin'), `/opt/homebrew/bin:${system}`);
+  assert.equal(withHomebrewBin(`/h/.local/bin:${system}`, '/h', 'linux'), `/h/.local/bin:${system}`);
 });
 
 test('a tool the owner put in ~/.local/bin runs ahead of a same-named one, from a fresh environment over the same HOME', unix, async t => {

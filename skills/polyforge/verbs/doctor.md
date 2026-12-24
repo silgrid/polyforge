@@ -84,15 +84,13 @@ is too old for `?harnesses=1`) answers `probe_error`, never a faked fact.
 Values never appear: set/unset, names and paths only. The human report
 does not print the object.
 
-`pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]` checks
+`pf [--json] workflows validate [<lane-dir>…]` checks
 format 1 headers and referenced briefs, not the reasoning in a workflow.
-Pass lane directories to check them offline without initializing or writing a
-workspace. Without them, the station supplies the package root and the check
-reads the installed lane set of the specified workspace or the one containing
-the current directory; an uninitialized workspace and an initialized empty
-manifest are reported distinctly, never silently replaced by package files.
-`pf workflows show` reads one installed lane or an offline directory. See
-`verbs/workflow.md` for editing and installing copies.
+Pass lane directories to check them offline without writing anything. Without
+them, the station supplies the directories and the check reads every lane of
+the host, built-in and custom; the result does not depend on the current directory.
+`pf workflows show` reads one lane of the host or an offline directory. See
+`verbs/workflow.md` for editing copies.
 
 ## The checks
 
@@ -103,8 +101,8 @@ manifest are reported distinctly, never silently replaced by package files.
 | `workspace mapping` | Each hub has usable enabled mappings. An unbound hub still serves reads. | Map the project in Settings › Workspaces. Check nested roots and duplicate hub/project mappings. |
 | `workspace dirs` | every mapped workspace pre-exists as a directory | the missing path(s), named |
 | `workspace yaml` | This report name identifies the project step settings check in AIHub project settings; `skip` when AIHub is unreachable. | Review stale step IDs, undeclared parameters and placeholder models against the effective `LANE.md`, and pending imports (请 maintainer 打开项目设置确认导入). |
-| `workflow lanes` | the daemon's package lane seeds (its workflows dir) and every mapped workspace's installed lane set (built-in content library plus custom `.polyforge/workflows/<lane>/`) load through the one lane loader under the workflow contract — the same judgement as `pf workflows validate` — and no work item in preparation of a mapped project is bound to a lane its installed set does not carry; the same row separately validates package seeds and each mapped workspace's installed set, diagnosing an uninitialized workspace or an initialized empty manifest rather than falling back to package files; `skip` while the daemon does not answer | `fail` naming every `WFC-*` defect of a package seed with its file:line and YAML path (a claim on such a lane is refused); `warn` naming every defect of an installed lane (`WFC-122` included: only that lane is unavailable), any uninitialized/empty workspace diagnosis, and listing each queued work item bound to a missing lane (`WFC-123`: a claim refuses it and it stays queued) — fix the installed lane, re-bind the work item (`pf file edit <wi> --bundle <lane>`) or cancel it |
-| `lanes available` | every mapped project has a lane to run work items on — one of its mapped workspace's installed lanes (built-ins or custom); `skip` while the daemon does not answer | `warn` naming each project with no lane — add one in the workspace (`.polyforge/workflows/`) or on the host page (工作流), or reinstall a built-in lane |
+| `workflow lanes` | the host's lanes, built-in (the host package) and custom (`custom_dir` of `pf workflows list`), load through the one lane loader under the workflow contract — the same judgement as `pf workflows validate` — and no work item in preparation of a mapped project is bound to a lane this host does not have; `skip` while the daemon does not answer | `fail` naming every `WFC-*` defect of a built-in lane with its file:line and YAML path (a claim on such a lane is refused); `warn` naming every defect of a custom lane (`WFC-122` included: only that lane is unavailable), each custom lane that has the name of a built-in one (the custom one runs; rename it to use the built-in), and each queued work item bound to a missing lane (`WFC-123`: a claim refuses it and it stays queued) — fix the custom lane, re-bind the work item (`pf file edit <wi> --bundle <lane>`) or cancel it |
+| `lanes available` | the host has a lane to run work items on, built-in or custom; `skip` while the daemon does not answer | `warn` when it has none — write one on the host page (工作流) |
 | `aihub projects` | every mapped project is known to aihub and readable with the api key (its ready-queue read — the project-member face the daemon uses; no admin role needed) | the project AND its workspace, named (an ambiguous inverse or duplicate surfaces through the config check, both workspaces named) |
 | `workspace repo clones` | no uncovered uncommitted change or unpushed local commit in the `.repo/` git clones of every existing mapped workspace and their linked worktrees (see below); `warn` at most — never `fail`, never moves the exit code; `skip` naming the unit and its reason when the covering WI state could not be read | the clone AND its owning workspace, named, with the remediation (see below) |
 | `light verification fallbacks` | Reports when a light verification needed full checks. | Review the plan diagnostics and repository declarations. |
@@ -146,9 +144,8 @@ An unknown step, undeclared parameter or placeholder first candidate is a
 warning. Correct the ID, declare the parameter in the lane header or remove
 its project value in Settings. A parameter value must be one line of at
 most 256 bytes. If the station reports no workflows directory, configured
-step keys are unchecked, not validated. An unreadable package root fails
-the check; an unreadable workspace installed set warns for that workspace,
-and an uninitialized or initialized-empty workspace is diagnosed there.
+step keys are unchecked, not validated. An unreadable lanes directory
+fails the check.
 An absent `memory_policy` uses the built-in default; the check does not write it.
 
 ## Verification scope

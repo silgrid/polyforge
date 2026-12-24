@@ -19,10 +19,10 @@ not a request. No new network operation is mounted here. Session refusals are
   including aborted and interrupted turns. The caller decides whether it got a handoff.
 - `turn(principal, {id,text}, signal?)` waits for the whole turn and rejects on prompt error, abort or exit. `deliver` only admits a prompt or queues a busy delivery.
 - `start` with `butler: {cell,project,wi,generation}` persists the generation, not its launch variables. Resume with a freshly issued interactive `profile.env`. Rotate by stopping the old id and starting a new generation.
-- Workflow editing sessions are stored sessions of kind `workflow` bound to `{workspace, id}`
-  (`id` is the workspace edit copy `wf_<16hex>`). `ensureWorkflowSession(principal,
-  {workspace, id, harness})` opens or continues the one host session for a copy with cwd
-  `<workspace>/.polyforge/workflows/_drafts/<id>/`, rechecks the binding before and after
+- Workflow editing sessions are stored sessions of kind `workflow` bound to `{id}`,
+  the host's edit copy `wf_<16hex>`; they have no workspace. `ensureWorkflowSession(principal,
+  {id, harness})` opens or continues the one host session for a copy with cwd
+  `<host data dir>/custom-workflows/_drafts/<id>/`, rechecks the binding before and after
   waiting for the harness and refuses an archived binding. Workflow sessions are host-only:
   `workflowSessions` lists them separately (default unarchived), `workflowBindings` exposes
   unarchived bindings for reconciliation, and `archiveWorkflowSession` closes and archives

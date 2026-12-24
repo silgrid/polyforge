@@ -8,9 +8,10 @@
   from the wizard). Follow
   [Linux native host operations](#linux-native-host-operations) for setup,
   upgrades and recovery. This is not an in-place update of a container host.
-- **Mac local host and existing container hosts:** start with the Mac app
-  in [getting started](getting-started.md). The container instructions
-  below do not apply to the Linux native preview.
+- **Mac local host:** start with the Mac app in
+  [getting started](getting-started.md).
+- **Existing container host:** it can only be replaced by a native one:
+  [Moving from a Linux container host](#moving-from-a-linux-container-host).
 
 This is the ops page for installing and upgrading hosts: the platform
 support matrix, how a host is installed and upgraded, the shared team AIHub,
@@ -64,8 +65,8 @@ remote-host entry. A development client reads only the dev channel, so it
 lists and installs the latest development host directly from the wizard;
 other clients read their chosen update channel and the steadier ones. On a
 Mac the desktop app manages the remote Linux host and runs the local host
-itself. There is no standalone CLI installer. For existing container hosts, use the
-[legacy instructions](#install-a-container-host).
+itself. There is no standalone CLI installer. For an existing container host, see
+[Moving from a Linux container host](#moving-from-a-linux-container-host).
 
 The native client–host compatibility window starts at the first native
 version, `0.3.0-rc.5`. There is no native previous release for it to pair
@@ -376,107 +377,30 @@ host will not contain new data written on the native host. Stopping the
 native services is not [uninstalling](#uninstall-and-keep-data) and does
 not delete data.
 
-## Install a container host
+## Install a host
 
 **The local host on a Mac.** Install the Mac app with the install line of
 [getting started](getting-started.md), step 1; its first open starts the
-local host with its built-in AIHub.
+local host with its built-in AIHub. Pi and Claude Code run on your own
+Node: the host looks for tools in `~/.local/bin`, then in Homebrew's
+`/opt/homebrew/bin`, then in the system directories. Link a `node` and
+`npm` installed elsewhere into `~/.local/bin`.
 
-**A Linux remote host.** The Mac app's **Add remote host** wizard installs
-it over SSH ([getting started](getting-started.md), step 3). Without the
-wizard, the host installer package does the same by hand on the target Linux
-amd64 server. The home page offers only the apps, no host install command:
-download the package from the download site's installer directory
-(`https://dl.polyforge.silgrid.ai/channels/rc/installer/polyforge-host-installer-<version>.tar.gz`
-for a preview; `release` and `dev` in place of `rc` for the other channels),
-check it against the sha256 the channel's signed installer manifest beside
-it names (`installer/manifest.json`: its base64 `payload` is JSON with
-`file` and `sha256`), and unpack it into
-`polyforge-host-installer/` — the installer's reference below shows the
-command. It needs Bash, GNU Coreutils, `flock`, `curl`,
-a Docker CLI that reaches the local Docker Engine (23 or newer) and Docker
-Compose v2, and it runs as root (a root shell, or `sudo -i` first): the host
-runs as root only, its home `/root` kept in `<data-dir>/station/home` (any
-other user is refused before anything changes). From that directory, with
-the host key read with echo off (so it never lands in your shell history):
+**A Linux remote host.** The desktop app installs the native host over SSH:
+[Linux native host operations](#linux-native-host-operations).
 
-```
-read -rsp 'Host key: ' ws_key
-printf '%s\n' "$ws_key" | ./install-workstation.sh \
-  --scheme https --host office.example.com --port 8443 \
-  --data-dir ~/polyforge/data --workspace-dir ~/polyforge/workspace --key-stdin
-unset ws_key
-```
+**An existing container host.** Its installer is gone: there is no new
+container install and no image upgrade. Its container keeps running as it
+is; to get newer versions, [move to a native
+host](#moving-from-a-linux-container-host).
 
-`--data-dir` holds the host's state (keys included: back it up as a secret)
-and `--workspace-dir` is mounted as the host's `/workspace`, one workspace
-per first-level folder. `--host` takes a DNS name, an IPv4 address or an IPv6
-address (`2001:db8::1`, brackets optional). A host published on any address
-but loopback is served over HTTPS only, by a Caddy front in its own container
-with its internal CA; `--scheme http` is accepted only for a loopback bind
-(127.0.0.0/8 or `::1`). The built-in AIHub of a Linux host stays off unless
-the install passes `--aihub` or it is started later from the host's
-settings. Every parameter — resource limits, the HTTPS front, offline
-installs, reinstalling, moving a host — is documented in
-[apps/station/README.md](../apps/station/README.md) (in Chinese),
-the installer's reference.
-
-Behind a proxy, set the proxy variables (`https_proxy`, `no_proxy`, upper
-or lower case) in the shell that runs the installer: its image downloads go
-through them, and it passes them into the host, which downloads its Bundle
-and runs its container engine through the same proxy. The output names the
-variables, never their values. A proxy answering 407 (missing or wrong
-credentials) fails a download at once instead of retrying. On the server
-the installer also loads the two kernel modules the host's container engine
-needs for its networks and published ports (`nft_masq`, `nft_nat`) when the
-kernel ships them but has not loaded them, and lists them in
-`/etc/modules-load.d/polyforge-kiri.conf` for the next boot on systemd
-(modules loaded by hand are added there too); on a kernel without them, or
-when loading fails, it says so and installs anyway. A new host whose HTTPS front
-does not start after the port check (its port taken meanwhile) is removed
-again — its containers, not its two directories — so the same command
-reruns as a fresh install, also after a first run that was interrupted; any
-other failure leaves it retrying, and an existing host is never removed.
-
-One server can carry several hosts, each with its own data directory,
-workspace directory and published port (its own Compose project, named after
-the data directory). The Mac app's 「新建 Docker 主机」 defaults both
-directories from the name given there — `~/polyforge/<name>/data` and
-`~/polyforge/<name>/workspace` — so another name is another host and the same
-name is the same host (installing again reinstalls or upgrades it). By hand,
-give each host its own `--data-dir`, `--workspace-dir` and `--port`: before
-it changes anything, the installer refuses a `--port` another container
-publishes (running or stopped) or, where `ss` is installed, something else
-listens on. When several hosts on one server turn on remote access, Tailscale
-adds a number to the tailnet name of each later device with the same name
-(per Tailscale's documentation; not tested here), and the name can be changed
-in the host's settings before its first login.
-
-## Upgrade the Mac app or a container host
+## Upgrade the Mac app or a host
 
 - **The Mac app** updates through its **Check for Updates…** menu item, or
   the install line again ([getting started](getting-started.md)).
-- **A host's Bundle** — its service, web pages, `pf`, workflows and skills —
-  updates inside the host: a host's updates show on Settings › Host ›
-  This host. The host's launcher runs the update as one transaction, and it is
-  what keeps the station, the built-in AIHub and tailscaled alive — there is
-  no other supervisor.
-- **A Linux host's image** is upgraded with a newer installer package:
-
-  ```
-  printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyforge/data --key-stdin
-  ```
-
-  `--upgrade` keeps the scheme, host name, port, bind address and workspace
-  directory of the last install in that data dir; the key is passed again.
-  An earlier HTTP install published on a non-loopback address moves to HTTPS
-  on the same host and port, its data kept; the Mac app's image upgrade
-  follows it on its own (it fetches the front's CA over SSH and updates the
-  saved address), and a host upgraded by hand is connected once over SSH from
-  the Mac app (no reinstall).
-  When the new image does not come up healthy and a different previous image
-  exists, the installer starts the previous image again and exits 10 (the
-  host stays usable; the new image is kept for a retry).
+- **The local host on a Mac** updates from the app's menu bar item.
+- **A Linux native host** is upgraded and rolled back from the desktop app:
+  [Linux native host operations](#linux-native-host-operations).
 
 **From 0.3.0-dev.28 to dev.29** (the release that moved the execution
 engine into the station): pause each running work item (`pf pause <wi>`),

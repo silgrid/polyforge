@@ -4,16 +4,18 @@ import { execFileSync } from 'node:child_process';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { setImmediate } from 'node:timers/promises';
+import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import { createEngine, type EngineHost } from '../../src/engine/host.ts';
 import { parseEngineArgs } from '../../src/engine/launch.ts';
 import { headless } from '../../src/headless.ts';
 import { recordingHub } from '../../../../test/ts/hub.mts';
 import { releaseEvents, type Connection } from '@polyforge/execution';
+import { drainRefusal, type HubCore } from '@polyforge/hub/host';
+import { refusalWords } from '@polyforge/workitem';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import { assembleCalls } from '../../src/assemble.ts';
 import { serveItems } from '../faces/items-fixture.ts';
@@ -25,6 +27,7 @@ import type { Identity } from '@polyforge/contract/host';
 import { configFile, type ConfigFile } from '@polyforge/settings';
 import { emptyLocalCardFacts } from '@polyforge/contract';
 import { butlerAddress } from '@polyforge/messaging';
+import { workflow } from '@polyforge/workflow';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
@@ -495,7 +498,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   assert.equal((await card('wi_race')).status, 'queued', 'the card is there before the queue answers');
   release();
   await submitting;
-  await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CLAIM_HELD/));
+  await t.waitFor(async () => assert.equal((await card('wi_race')).reason, '还轮不到这张票，等占着的票放开后才能开跑（CLAIM_HELD）'));
   hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'down' });
   await refresh();
   await t.waitFor(async () => assert.match((await card('wi_race')).reason ?? '', /CORE-503/));
@@ -507,7 +510,7 @@ test('a held claim or an unreachable AIHub keeps the place with its reason; a re
   await t.waitFor(async () => assert.equal((await card('wi_race')).status, 'start_failed'));
   const failed = await card('wi_race');
   assert.deepEqual([failed.group, failed.retry], ['queue', 'submit']);
-  assert.match(failed.reason, /DEPENDENCY_BLOCKED/);
+  assert.equal(failed.reason, '前置票还没完成，等它做完再开跑');
   assert.match(await readFile(events, 'utf8'), /"kind":"submit_rejected"/);
   hub.state.claim = undefined;
   await refresh();
@@ -625,6 +628,179 @@ test('a ticket back for a new plan whose claim reply was lost opens again by its
   assert.deepEqual([hub.claims.at(-1), c.starts.list()], [session, []]);
 });
 
+/** What the ticket butlers are told, by a session that takes every turn. */
+function butlerPrompts(t: Parameters<typeof recordingHub>[0], { services: { sessions } }: World) {
+  const prompts: string[] = [];
+  t.mock.method(sessions, 'start', async () => {
+    sessions.hosts.set('sess_butler', { watchExit: () => () => {}, status: () => ({ running: false }) } as never);
+    return { id: 'sess_butler', butler: { generation: 1 } } as never;
+  });
+  t.mock.method(sessions, 'stop', async () => { sessions.hosts.delete('sess_butler'); });
+  t.mock.method(sessions, 'turn', async (_owner: unknown, { text }: { text: string }) => { prompts.push(text); });
+  return prompts;
+}
+/** The first prompt has the words, and no later one repeats them. */
+async function toldOnce(t: Parameters<typeof recordingHub>[0], prompts: string[], ...words: string[]) {
+  await t.waitFor(() => assert.ok(prompts.length), { timeout: 10_000 });
+  await delay(200);
+  for (const said of words) assert.deepEqual(prompts.map(text => text.split(said).length - 1), prompts.map((_, i) => i ? 0 : 1), said);
+}
+/** A ticket that ran here, stopped with its claim released and is open to be claimed again. The butlers' wake window is cut to nothing. */
+async function released(t: Parameters<typeof recordingHub>[0]) {
+  const real = globalThis.setTimeout;
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number, ...rest: []) => real(run, ms === 20_000 ? 0 : ms, ...rest)) as typeof setTimeout);
+  const hub = await ticketHub(t, ['wi_stop']);
+  const first = await ticketWorld(t, hub);
+  const prompts = butlerPrompts(t, first.w), { c } = first;
+  await c.submit('wi_stop');
+  await first.opened('wi_stop');
+  await t.waitFor(() => assert.equal(prompts.length, 1));
+  await c.guard.apply('wi_stop', { kind: 'decision', action: 'park', why: 'env: 磁盘满了' }, c.guard.get('wi_stop'));
+  await t.waitFor(() => assert.equal(c.claims.sessionID('wi_stop'), undefined));
+  hub.tickets.wi_stop.status = 'ready';
+  prompts.length = 0;
+  return { ...first, hub, prompts };
+}
+
+test('an answer to a released ticket is kept when its claim is refused: after a retry the first prompt has it, once', T, async t => {
+  const { hub, c, card, opened, prompts } = await released(t);
+  hub.state.claim = () => ({ status: 409, code: 'CORE-409', reason: 'DEPENDENCY_BLOCKED' });
+  assert.ok((await c.answerWaiting('wi_stop', '磁盘清好了'))?.id);
+  await t.waitFor(async () => assert.deepEqual([(await card('wi_stop')).status, (await card('wi_stop')).retry], ['start_failed', 'submit']));
+  assert.deepEqual(prompts, []);
+  hub.state.claim = undefined;
+  await c.submit('wi_stop');
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('an answer to a released ticket does not wait for a slot: its ticket is in line at once', T, async t => {
+  const { w, c, card, opened, prompts } = await released(t);
+  const { slots } = w.services, max = slots.max('job');
+  slots.setMax('job', 0);
+  const sent = c.answerWaiting('wi_stop', '磁盘清好了');
+  assert.ok(await Promise.race([sent, delay(5000).then(() => assert.fail('the send waits for the slot'))]));
+  const { status, waiting } = await card('wi_stop');
+  assert.deepEqual([status, waiting], ['queued', 'waiting']);
+  slots.setMax('job', max);
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('a host that stops once the words are kept, before the submission: the old run does not use them up, and a submit starts the ticket with them', T, async t => {
+  const first = await released(t);
+  t.mock.method(first.c.starts, 'submit', () => { throw new Error('killed'); });
+  await assert.rejects(async () => first.c.answerWaiting('wi_stop', '磁盘清好了'), /killed/);
+  await first.w.engine.shutdown('test');
+  const { w, c, opened } = await ticketWorld(t, first.hub, first.w.dir);
+  const prompts = butlerPrompts(t, w);
+  await t.waitFor(() => assert.ok(c.projects.rowFor('p', 'wi_stop')));
+  // Somebody opens the stopped ticket's conversation.
+  await c.projects.rowFor('p', 'wi_stop')!.attach();
+  await delay(200);
+  assert.deepEqual([prompts, c.guard.get('wi_stop').status], [[], 'needs_owner']);
+  await c.submit('wi_stop');
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('a host that stops while the old run is being moved away: the ticket starts by itself after the restart, with the words', T, async t => {
+  const first = await released(t);
+  t.mock.method(first.c.guard, 'discard', async (wi: string) => {
+    await rename(join(first.c.root, wi, 'run.json'), join(first.w.dir, 'moved.json'));
+    throw new Error('killed');
+  });
+  await assert.rejects(async () => first.c.answerWaiting('wi_stop', '磁盘清好了'), /killed/);
+  await first.w.engine.shutdown('test');
+  const { w, opened } = await ticketWorld(t, first.hub, first.w.dir);
+  const prompts = butlerPrompts(t, w);
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('a second pf answer before the ticket runs is kept with the first; one to a ticket another host took says so', T, async t => {
+  const { w, c, hub, opened, prompts } = await released(t);
+  const { slots } = w.services, max = slots.max('job');
+  const answer = (answer_text: string, wake?: string) => w.call('POST', '/jobs/wi_stop/answer', user(), JSON.stringify({ answer_text, answered_by: 'usr_root', wake }));
+  hub.tickets.wi_stop.status = 'running';
+  const taken = await answer('磁盘清好了', 'parked');
+  assert.deepEqual([taken.status, taken.json().detail], [409, '这张票已不在等开跑，可能被别的主机领走了，这句没有发出']);
+  hub.tickets.wi_stop.status = 'ready';
+  slots.setMax('job', 0);
+  for (const [text, wake] of [['磁盘清好了', 'parked'], ['顺便看下日志']] as const) {
+    const reply = await answer(text, wake);
+    assert.deepEqual([reply.status, reply.json().status], [200, 'recorded'], reply.text);
+  }
+  assert.ok(c.starts.submission('wi_stop'));
+  slots.setMax('job', max);
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了', '顺便看下日志');
+});
+
+test('a host that stops once the old run is gone, before the start: the ticket starts by itself after the restart, with the words', T, async t => {
+  const first = await released(t);
+  t.mock.method(first.c.starts, 'launch', () => {});
+  assert.ok(await first.c.answerWaiting('wi_stop', '磁盘清好了'));
+  assert.deepEqual(first.c.guard.list(), []);
+  await first.w.engine.shutdown('test');
+  const { w, opened } = await ticketWorld(t, first.hub, first.w.dir);
+  const prompts = butlerPrompts(t, w);
+  await opened('wi_stop');
+  await toldOnce(t, prompts, '磁盘清好了');
+});
+
+test('auto_run leaves a ticket alone while its session claim is unanswered, and starts it once the claim turns out not to exist', T, async t => {
+  const hub = await ticketHub(t, ['wi_hand'], () => ({ butler: { auto_run: true } }));
+  hub.state.blocked.add('wi_hand');
+  const { c, refresh, opened } = await ticketWorld(t, hub);
+  hub.state.claim = () => ({ status: 503, code: 'CORE-503', reason: 'lost' });
+  await assert.rejects(c.manual.claim('wi_hand'), /answer was lost/);
+  hub.state.claim = undefined;
+  hub.state.blocked.clear();
+  await refresh();
+  await setImmediate();
+  assert.deepEqual([hub.claims, c.starts.list()], [[], []]);
+  await c.verify();
+  await refresh();
+  await opened('wi_hand');
+});
+
+const laneWords = '这台主机没有这张票的工作流，先装上它，或在会话里给票换一个工作流';
+const unmappedWords = '这台主机上没有这个项目的工作空间，或它已停用；到「设置 › 工作空间」处理后才能开跑';
+
+test('what refuses a submit on the host has its words for the page: each one met for real, pf\'s text unchanged', T, async t => {
+  const hub = await ticketHub(t, ['wi_say']);
+  const { w, c, ws } = await ticketWorld(t, hub);
+  const refused = async (want: RegExp, words: string, act: () => unknown = () => c.submit('wi_say')) => {
+    const error = await (async () => act())().then(() => assert.fail('not refused'), caught => caught);
+    assert.match(error.message, want);
+    assert.equal(refusalWords(error), words);
+  };
+  w.services.slots.pause();
+  await refused(/^DAEMON-409: Host is paused$/, '主机已暂停，到「管理主机」恢复后才能开跑');
+  w.services.slots.resume();
+  await refused(/^DAEMON-409: this Cell is draining/, '主机正在换 AIHub 地址，换好后才能开跑',
+    () => { throw drainRefusal({ pendingServer: 'http://127.0.0.1:7' } as HubCore); });
+  w.services.disabled = () => true;
+  await refused(/^DAEMON-409: Workspace is disabled$/, unmappedWords);
+  w.services.disabled = () => false;
+  Object.assign(hub.tickets.wi_say, { bundle_name: 'gone' });
+  await refused(/^DAEMON-414: WFC-123 .*re-bind/, laneWords);
+  Object.assign(hub.tickets.wi_say, { lane_pin: { source: 'factory', name: 'gone', version: 1, hash: 'a'.repeat(64) } });
+  await refused(/^DAEMON-414: /, laneWords);
+  hub.tickets.wi_say.lane_pin = undefined;
+  hub.tickets.wi_say.status = 'parked';
+  await refused(/^DAEMON-409: wi_say is parked, not ready$/, '这张票停着等人，先答复它');
+  hub.tickets.wi_say.status = 'running';
+  await refused(/^DAEMON-409: wi_say is running, not ready$/, '这张票已经在跑，不用再开');
+  Object.assign(hub.tickets.wi_say, { project: 'q', status: 'ready' });
+  await refused(/^DAEMON-412: /, unmappedWords);
+  await w.file.update({ workspace: ws }, null, w.file.read({ workspace: ws }));
+  assert.equal((await w.call('POST', '/config/reload', user())).status, 200);
+  await refused(/^DAEMON-409: execution is disabled on this Cell/, '这台主机现在不接新票，先到「设置 › 工作空间」给它添加工作空间', () => c.admission());
+  assert.deepEqual(hub.claims, []);
+});
+
 test('a workspace disabled while a ticket is in line keeps its place, and it starts once enabled again', T, async t => {
   const hub = await ticketHub(t, ['wi_line']);
   const { w, c, ws, opened } = await ticketWorld(t, hub);
@@ -638,7 +814,7 @@ test('a workspace disabled while a ticket is in line keeps its place, and it sta
   await c.submit('wi_line');
   await disable(true);
   slots.setMax('job', max);
-  await t.waitFor(() => assert.match(c.starts.reason('wi_line') ?? '', /not mapped/));
+  await t.waitFor(() => assert.equal(c.starts.reason('wi_line'), unmappedWords));
   assert.deepEqual([c.starts.failure('wi_line'), c.starts.submission('wi_line')?.slug, hub.claims], [undefined, 'p#1', []]);
   await disable(false);
   await opened('wi_line');
@@ -657,7 +833,7 @@ test('a submission behind a predecessor names it and starts once unblocked; a ho
   hub.blocked.clear();
   w.services.slots.pause();
   await refresh();
-  assert.match((await card('wi_next')).reason, /Host is paused/);
+  assert.equal((await card('wi_next')).reason, '主机已暂停，到「管理主机」恢复后才能开跑');
   assert.deepEqual(hub.claims, []);
   w.services.slots.resume();
   await refresh();
@@ -680,7 +856,7 @@ test('a project whose settings cannot be used is listed with the reason, and a p
   let settings: Record<string, unknown> | undefined;
   const hub = await ticketHub(t, ['wi_old'], () => settings);
   const { w, c, opened } = await ticketWorld(t, hub);
-  const served = await serveRoute(t, signedIn({ ...butlerPages(w.services, w.dir), ...projectSettingsPages(w.services) }));
+  const served = await serveRoute(t, signedIn({ ...butlerPages(w.services, w.dir, workflow({ factory: WORKFLOWS, custom: join(w.dir, 'custom') }).handbook), ...projectSettingsPages(w.services) }));
   const row = async () => (await served.raw('/api/butler')).body.rows;
   const base = { cell: 'default', project: 'p', cwd: join(w.dir, 'ws'), ended: [], pending: [] };
   assert.deepEqual(await row(), [{ ...base, unread: { reason: '项目设置读不到（AIHub 不可达或拒绝读取）' } }]);

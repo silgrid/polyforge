@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
+import { homebrewBin, lookPathSync, errorText, writeAsync } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
 import { candidateHarnesses, compareVersions, harnessFacts, isCandidateHarness, minimumAgyVersion, satisfiesRange,
   type AgyInstallInput, type AgyInstaller, type AgyInstallResult } from '@polyforge/contract';
@@ -57,14 +57,14 @@ const unavailable = (id: Harness) => `${labels[id]} 的命令没有报告受支�
 const checkFailed = (id: Harness, from: string) => `无法从 npm 源 ${new URL(from).host} 查询 ${labels[id]} 的最新受支持版本` +
   `（不低于 ${minimumHarnessVersions[id]}），请检查主机网络或换一个 npm 源后重试。`;
 const tooOld = (id: Harness, version: string) => `已安装的 ${labels[id]} ${version} 低于最低支持版本 ${minimumHarnessVersions[id]}。`;
-const fixedPath = '/usr/local/bin:/usr/bin:/bin';
+const fixedPath = (platform: NodeJS.Platform) => `${platform === 'darwin' ? `${homebrewBin}:` : ''}/usr/local/bin:/usr/bin:/bin`;
 
 /** The `node` and `npm` a harness runs on: what PATH finds, node's version, or why it does not answer. */
 export type HarnessNode = { node?: string; version?: string; npm?: string; error?: string };
 
 /** The PATH a harness child gets: the directory of PATH's node first, then the fixed system path. */
-export function harnessPath(found: HarnessNode): string {
-  return found.node ? `${dirname(found.node)}:${fixedPath}` : fixedPath;
+export function harnessPath(found: HarnessNode, platform = process.platform): string {
+  return found.node ? `${dirname(found.node)}:${fixedPath(platform)}` : fixedPath(platform);
 }
 
 /** PATH's node and npm (as found, links not followed: an nvm link in ~/.local/bin stays that link) and node's version. */
@@ -73,7 +73,7 @@ export async function probeNode(env: NodeJS.ProcessEnv = process.env, timeoutMs 
   const node = lookPathSync('node', path) ?? undefined;
   const npm = lookPathSync('npm', path) ?? undefined;
   if (!node) return npm ? { npm } : {};
-  const ran = await runFile(node, ['--version'], { timeoutMs, env: { PATH: fixedPath, LC_ALL: 'C.UTF-8' } });
+  const ran = await runFile(node, ['--version'], { timeoutMs, env: { PATH: fixedPath(process.platform), LC_ALL: 'C.UTF-8' } });
   const version = /^v(\d+\.\d+\.\d+)\s*$/.exec(ran.stdout)?.[1];
   return { node, ...(npm ? { npm } : {}),
     ...(version ? { version } : { error: `${node} --version 没有报告版本（${ran.code !== null ? `退出码 ${ran.code}` : ran.error ?? '没有退出'}）。` }) };
@@ -82,7 +82,7 @@ export async function probeNode(env: NodeJS.ProcessEnv = process.env, timeoutMs 
 /** Why a harness that asks for Node `range` (its engines.node; none: any) cannot be installed on `found`; undefined when it can. */
 export function nodeRefusal(label: string, range: string | undefined, found: HarnessNode): string | undefined {
   const wants = range ? `，${label} 要 Node.js ${range}` : '';
-  if (!found.node) return `PATH 上没有 Node.js（node）${wants}。请装好后把 node 放到 PATH 上。`;
+  if (!found.node) return `PATH 上没有 Node.js（node）${wants}。请装好后把 node 放到 PATH 上，例如把 node 和 npm 链接到 ~/.local/bin。`;
   if (!found.version) return found.error ?? `PATH 上的 ${found.node} 不能运行。`;
   if (range) {
     const ok = satisfiesRange(found.version, range);

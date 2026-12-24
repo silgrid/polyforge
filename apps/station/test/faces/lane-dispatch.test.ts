@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { laneOps, type LaneFiles } from '@polyforge/contract';
-import { formatLane, initializeWorkspace, LaneError } from '@polyforge/workflow';
+import { formatLane, LaneError } from '@polyforge/workflow';
 import { executionPages } from '../../src/faces/execution.ts';
 import { laneAnswer } from '../../src/faces/lane-requests.ts';
 import { scenario } from '../../src/faces/scenario.ts';
@@ -24,9 +24,6 @@ const laneFiles = (name: string): LaneFiles => ({
 async function productionFace(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'lane-dispatch-production-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const workspace = join(root, 'workspace');
-  const project = 'proj';
-  const profile = 'hub';
   const lanes = {
     async list() { return [{ name: 'seed' }]; },
     async listCopies() { return []; },
@@ -34,35 +31,22 @@ async function productionFace(t: TestContext) {
       if (options.ifHash !== undefined) throw new LaneError('lane-conflict', `lane ${name} changed since it was read; refresh and retry`);
     },
   };
-  const rows = new Map([[project, { pair: { workspace, profile, project }, source: { lanes } }]]);
-  const services = { hubs: new Map([[profile, { projects: { rows, rowFor: (project: string, wi?: string) => wi === undefined ? rows.get(project) : undefined } }]]) } as unknown as StationServices;
-  const pages = executionPages(services, join(root, 'factory'), name => name === workspace);
-  const served = await serveRoute(t, signedIn(pages));
-  return { served, query: new URLSearchParams({ workspace, project, profile }).toString() };
+  const pages = executionPages({ hubs: new Map() } as unknown as StationServices, { lanes: lanes as never, custom: join(root, 'custom-workflows') });
+  return serveRoute(t, signedIn(pages));
 }
 
 async function scenarioFace(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'lane-dispatch-scenario-'));
   t.after(() => rm(root, { recursive: true, force: true }));
-  const workspace = join(root, 'workspace');
   const factory = join(root, 'factory');
-  await mkdir(workspace);
   await mkdir(join(factory, 'seed'), { recursive: true });
   for (const [file, data] of Object.entries(laneFiles('seed'))) await writeFile(join(factory, 'seed', file), data);
-  await initializeWorkspace(factory, workspace);
-  const project = 'proj';
-  const profile = 'hub';
-  const hub = {
-    async doRaw(_method: string, _path: string): Promise<Buffer | null> { throw new Error('registry offline'); },
-  };
-  const face = scenario({ workflow: { workspace, factory, version: 1, project, hub, profile } });
-  const served = await serveRoute(t, signedIn(face.pages));
-  return { served, query: new URLSearchParams({ workspace, project, profile }).toString() };
+  return serveRoute(t, signedIn(scenario({ workflow: { factory, custom: join(root, 'custom-workflows') } }).pages));
 }
 
-async function checkDispatchTable(served: Awaited<ReturnType<typeof serveRoute>>, query: string) {
+async function checkDispatchTable(served: Awaited<ReturnType<typeof serveRoute>>) {
   const call = (method: string, path: string, body?: unknown) =>
-    served.raw(`${path}?${query}`, { method, body, headers: { origin } });
+    served.raw(path, { method, body, headers: { origin } });
   const listed = await call('GET', '/api/lanes');
   assert.equal(listed.status, 200);
   assert.deepEqual(listed.body.lanes.map((row: { name: string }) => row.name), ['seed']);
@@ -79,13 +63,11 @@ async function checkDispatchTable(served: Awaited<ReturnType<typeof serveRoute>>
 }
 
 test('the production lane face answers list, copies and stale remove requests', async t => {
-  const { served, query } = await productionFace(t);
-  await checkDispatchTable(served, query);
+  await checkDispatchTable(await productionFace(t));
 });
 
 test('the scenario lane face answers list, copies and stale remove requests', async t => {
-  const { served, query } = await scenarioFace(t);
-  await checkDispatchTable(served, query);
+  await checkDispatchTable(await scenarioFace(t));
 });
 
 test('missing workflow session hooks answer lane-not-found', async () => {

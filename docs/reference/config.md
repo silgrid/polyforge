@@ -137,7 +137,8 @@ including its mappings, **not** the directory or its contents.
 Registration sets up the layout: workspace notes (`AGENTS.md`, else
 `CLAUDE.md`), `.repo/`, `capsules/`, `scratch/` and `www/`. Retry layout
 initialization from the workspace page if it fails after registration.
-A workspace's local lanes live in `.polyforge/workflows/<lane>/`.
+Workflow lanes are the host's, not a workspace's: see
+[the workflow contract](workflow-contract.md#user-lanes).
 
 ### Project binding
 
@@ -171,7 +172,7 @@ on request (the rest is written back unchanged).
 | --- | --- |
 | `default_workflow` | Workflow bound to a ticket that names none when its plan review passes or is waived (`pf file review`). A non-empty workflow name; omit the key for the built-in `develop` (empty or invalid values are refused). A ticket's own workflow wins, and changing the setting does not move an already bound ticket. |
 | `memory_policy.record`, `memory_policy.skip` | Lists of memory types for wrap policy. Use distinct entries in each list. An absent policy uses the built-in default. |
-| `butler.auto_run` | Whether ready tickets start automatically on this project. Off, only submitted ones start. |
+| `butler.auto_run` | Whether ready tickets start automatically on this project. Off, only submitted ones start. A ticket being claimed for a session (`pf submit --session`) is left alone. |
 | `butler.file` | Filing rules, each with a `lane`, `goal`, nonempty `count` argument list, positive `min` and `every_minutes`. The host runs `count` on that interval, on the user's primary machine only, and files a `ready` ticket when it reaches `min`. The lane must be listed in the repository's [`.polyforge/butler.conf`](#polyforgebutlerconf--the-lanes-a-filing-rule-files-ready). |
 | `butler.ticket.models` | Candidate chain for a ticket butler, falling back to `host.default_models`, then Pi. A change applies to the next ticket and to a butler restarted by hand; an open conversation keeps its model. |
 | `workflows.<lane>.step.<id>.models` | Candidate chain for the named session step in that workflow. Use `verify` for develop and epic verification. |

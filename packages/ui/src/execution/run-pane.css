@@ -77,8 +77,11 @@
 .run-log { max-height: 180px; margin: 0; padding: 6px 8px; overflow: auto; border-radius: 6px; background: var(--sub);
   font: calc(11px * var(--pf-ui-scale, 1)) var(--pf-font-mono); white-space: pre; }
 .run-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
-.butler-handbook-parts { display: flex; gap: 16px; margin-bottom: 6px; }
-.butler-handbook-text { width: 100%; min-height: 280px; font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); resize: vertical; }
+.butler-handbook { display: grid; justify-items: start; gap: 10px; }
+.butler-handbook-text { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: inherit;
+  font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); resize: vertical; }
+.butler-handbook-foot { display: flex; align-items: center; gap: 8px; width: 100%; }
+.butler-handbook-foot > p { flex: 1; min-width: 0; margin: 0; }
 /* A phone: the cards in a grid, then the conversation over the whole panel; touch targets are 44 px. */
 .run-pane[data-inside] > .side-tabs-head { display: none; }
 .run-pane[data-phone] .run-cards { flex: 1; max-height: none; }

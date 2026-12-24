@@ -7,7 +7,7 @@ import { errorText, writeAsync } from '@polyforge/kernel';
 import { LaneError } from './errors.ts';
 import { parse } from 'yaml';
 import { authoringErrors, laneName, parseHeader, relativeFile, splitLane } from '../model/header.ts';
-import { isRecord, localRoot, readTreeFiles, validateLaneFiles } from './installed.ts';
+import { isRecord, readTreeFiles, validateLaneFiles } from './installed.ts';
 
 /** `_drafts/<wf_id>.json`; written last and authoritative for whether an edit copy exists. */
 export type LaneCopyMeta = { kind: LaneCopyKind; baseHash: string; lastSavedName?: string; createdAt: string };
@@ -19,25 +19,29 @@ export function newCopyId() {
   return `wf_${randomBytes(8).toString('hex')}`;
 }
 
+export function isCopyId(id: string) {
+  return COPY_ID.test(id);
+}
+
 export function checkCopyId(id: string) {
-  if (!COPY_ID.test(id)) throw new LaneError('lane-not-found', `workflow copy ${id} not found`);
+  if (!isCopyId(id)) throw new LaneError('lane-not-found', `workflow copy ${id} not found`);
   return id;
 }
 
-export function draftsRoot(workspace: string) {
-  return join(localRoot(workspace), '_drafts');
+export function draftsRoot(root: string) {
+  return join(root, '_drafts');
 }
 
-export function copyDir(workspace: string, id: string) {
-  return join(draftsRoot(workspace), checkCopyId(id));
+export function copyDir(root: string, id: string) {
+  return join(draftsRoot(root), checkCopyId(id));
 }
 
-export function copyMetaFile(workspace: string, id: string) {
-  return join(draftsRoot(workspace), `${checkCopyId(id)}.json`);
+export function copyMetaFile(root: string, id: string) {
+  return join(draftsRoot(root), `${checkCopyId(id)}.json`);
 }
 
-export function copyMetaExists(workspace: string, id: string) {
-  return COPY_ID.test(id) && existsSync(join(draftsRoot(workspace), `${id}.json`));
+export function copyMetaExists(root: string, id: string) {
+  return COPY_ID.test(id) && existsSync(join(draftsRoot(root), `${id}.json`));
 }
 
 function validateCopyMeta(value: unknown, id: string): LaneCopyMeta {
@@ -54,11 +58,11 @@ function validateCopyMeta(value: unknown, id: string): LaneCopyMeta {
   };
 }
 
-export async function readCopyMeta(workspace: string, id: string): Promise<LaneCopyMeta | null> {
+export async function readCopyMeta(root: string, id: string): Promise<LaneCopyMeta | null> {
   checkCopyId(id);
   let raw: string;
   try {
-    raw = await readFile(copyMetaFile(workspace, id), 'utf8');
+    raw = await readFile(copyMetaFile(root, id), 'utf8');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
@@ -70,19 +74,19 @@ export async function readCopyMeta(workspace: string, id: string): Promise<LaneC
   return validateCopyMeta(parsed, id);
 }
 
-export async function requireCopyMeta(workspace: string, id: string): Promise<LaneCopyMeta> {
-  const meta = await readCopyMeta(workspace, id);
+export async function requireCopyMeta(root: string, id: string): Promise<LaneCopyMeta> {
+  const meta = await readCopyMeta(root, id);
   if (!meta) throw new LaneError('lane-not-found', `workflow copy ${id} not found`);
   return meta;
 }
 
-export async function writeCopyMeta(workspace: string, id: string, meta: LaneCopyMeta) {
-  await writeAsync(copyMetaFile(workspace, id), Buffer.from(JSON.stringify(meta)), 0o600);
+export async function writeCopyMeta(root: string, id: string, meta: LaneCopyMeta) {
+  await writeAsync(copyMetaFile(root, id), Buffer.from(JSON.stringify(meta)), 0o600);
 }
 
-export async function listCopyMetas(workspace: string): Promise<LaneCopyMetaRow[]> {
+export async function listCopyMetas(root: string): Promise<LaneCopyMetaRow[]> {
   let entries: string[];
-  try { entries = await readdir(draftsRoot(workspace)); } catch (err) {
+  try { entries = await readdir(draftsRoot(root)); } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw err;
   }
@@ -91,22 +95,22 @@ export async function listCopyMetas(workspace: string): Promise<LaneCopyMetaRow[
     if (!entry.endsWith('.json')) continue;
     const id = entry.slice(0, -5);
     if (!COPY_ID.test(id)) continue;
-    const meta = await readCopyMeta(workspace, id);
+    const meta = await readCopyMeta(root, id);
     if (meta) out.push({ id, meta });
   }
   return out.sort((a, b) => b.meta.createdAt.localeCompare(a.meta.createdAt) || a.id.localeCompare(b.id));
 }
 
-export async function removeCopyMeta(workspace: string, id: string) {
-  await rm(copyMetaFile(workspace, id), { force: true });
+export async function removeCopyMeta(root: string, id: string) {
+  await rm(copyMetaFile(root, id), { force: true });
 }
 
-export async function removeCopyDir(workspace: string, id: string) {
-  await rm(copyDir(workspace, id), { recursive: true, force: true });
+export async function removeCopyDir(root: string, id: string) {
+  await rm(copyDir(root, id), { recursive: true, force: true });
 }
 
-export async function readCopyFilesRaw(workspace: string, id: string): Promise<LaneFiles> {
-  return readTreeFiles(copyDir(workspace, id));
+export async function readCopyFilesRaw(root: string, id: string): Promise<LaneFiles> {
+  return readTreeFiles(copyDir(root, id));
 }
 
 function rawHeaderFields(md: string): { name?: string; summary?: string } {
@@ -161,9 +165,9 @@ async function pruneCopyDir(dir: string, keep: Set<string>, prefix = ''): Promis
 }
 
 /** Per-file atomic copy write: briefs, then LANE.md, then extra-file cleanup, then metadata last. */
-export async function writeCopyTree(workspace: string, id: string, files: LaneFiles, meta: LaneCopyMeta) {
+export async function writeCopyTree(root: string, id: string, files: LaneFiles, meta: LaneCopyMeta) {
   checkCopyId(id);
-  const dir = copyDir(workspace, id);
+  const dir = copyDir(root, id);
   await mkdir(dir, { recursive: true, mode: 0o755 });
   const paths = Object.keys(files).sort((a, b) => Number(a === 'LANE.md') - Number(b === 'LANE.md'));
   for (const path of paths) {
@@ -176,5 +180,5 @@ export async function writeCopyTree(workspace: string, id: string, files: LaneFi
   }
   if (paths.includes('LANE.md')) await writeAsync(join(dir, 'LANE.md'), Buffer.from(files['LANE.md']!), 0o644);
   await pruneCopyDir(dir, new Set(paths));
-  await writeCopyMeta(workspace, id, meta);
+  await writeCopyMeta(root, id, meta);
 }

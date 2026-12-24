@@ -16,6 +16,10 @@ import { expectBooted } from './boot-marker.mjs';
 import { pickSettings, settingsGroup, settingsPage } from './settings-nav.ts';
 import { smokeEvidence } from './smoke-evidence.mjs';
 
+/** 工作空间 › 项目's 「放一个项目进来」: a choice names the AIHub's profile and its project. */
+const takeProject = (page, hub, project) =>
+  page.getByRole('combobox', { name: '放一个项目进来', exact: true }).selectOption(JSON.stringify([hub, project]));
+
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const serviceDir = fileURLToPath(new URL('../../station/src/', import.meta.url));
 const repoDir = fileURLToPath(new URL('../../../', import.meta.url));
@@ -721,18 +725,17 @@ async function run() {
     const initDetail = settingsPage(page);
     await initDetail.getByRole('tab', { name: '项目', exact: true }).click();
     for (const [hub, name] of [['default', 'polyforge'], ['memory-e2e', 'sandbox']]) {
-      const binding = initDetail.getByRole('region', { name: `AIHub ${hub}`, exact: true });
       const [reply] = await Promise.all([
         page.waitForResponse(r => new URL(r.url()).pathname === '/api/workspaces/binding' && r.request().method() === 'PUT'),
-        binding.getByRole('checkbox', { name: new RegExp(`^${name}`) }).check(),
+        takeProject(initDetail, hub, name),
       ]);
       assert.equal(reply.status(), 200);
       assert.equal((await reply.json()).init.memoryPolicy, 'unchanged');
       assert.equal(registered().value.project[name].hub, hub);
-      await check(binding.getByRole('checkbox', { name: new RegExp(`^${name}`) })).toBeChecked();
+      await check(initDetail.getByRole('listitem', { name, exact: true })).toContainText(hub);
     }
     await initDetail.getByRole('tab', { name: '维护', exact: true }).click();
-    await initDetail.getByRole('button', { name: '重新初始化', exact: true }).click();
+    await initDetail.getByRole('button', { name: '重建', exact: true }).click();
     await check(initDetail.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
       .toHaveText([/^AIHub default已初始化。$/, /^AIHub memory-e2e已初始化。$/]);
     await initDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
@@ -758,15 +761,14 @@ async function run() {
     // Workspaces are a settings page of their own; the menu lists them under 工作空间.
     await pickSettings(page, '工作空间', /^project/);
     await settingsPage(page).getByRole('tab', { name: '项目', exact: true }).click();
-    const messagesCell = settingsPage(page).getByRole('region', { name: 'AIHub messages-e2e', exact: true });
-    // The Cell's projects are ticked in place: a tick saves.
+    // The project chosen is the workspace's at once: choosing saves.
     const [bound] = await Promise.all([
       page.waitForResponse(response => new URL(response.url()).pathname === '/api/workspaces/binding' && response.request().method() === 'PUT'),
-      messagesCell.getByRole('checkbox', { name: /^teamroom/ }).check(),
+      takeProject(settingsPage(page), 'messages-e2e', 'teamroom'),
     ]);
     assert.equal(bound.status(), 200);
-    await check(messagesCell.getByRole('checkbox', { name: /^teamroom/ })).toBeChecked();
-    await check(messagesCell.getByRole('alert')).toHaveCount(0);
+    await check(settingsPage(page).getByRole('listitem', { name: 'teamroom', exact: true })).toBeVisible();
+    await check(settingsPage(page).getByRole('alert')).toHaveCount(0);
     // Binding checks the repos before submit, then reconcile reads the AIHub project settings.
     assert.equal(hubs.requests.slice(bindMark).filter(line => line === 'messages-e2e GET /api/v1/projects/teamroom').length, 2);
     assert.equal(bound.request().postDataJSON().expectHash, unbound);
@@ -1066,25 +1068,23 @@ async function run() {
     // pf run from source carries no release stamp (__PF_VERSION__): the engine's version is dev.
     assert.equal(settingsState.version, 'dev');
     assert.deepEqual(settingsState.cells.map(cell => [cell.id, cell.state]), [['default', 'serving'], ['memory-e2e', 'serving'], ['messages-e2e', 'serving']]);
-    // The lanes left the settings for the rail's 工作流 page (dev.28 WF design §8): the workspace's lane set, as pf judges it.
+    // The lanes are not in the settings but on the rail's 工作流 page: the host's one set.
     assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
     await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
-    const installedLane = page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已安装', exact: true })
+    const installedLane = page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已保存的工作流', exact: true })
       .getByRole('button');
     await check(installedLane).toHaveCount(1);
     await check(installedLane).toContainText('fixture-lane');
     await check(installedLane).toContainText('内置');
-    const selection = new URLSearchParams({ workspace: project, project: 'polyforge' });
-    const lanes = await page.request.get(`${origin}/api/lanes?${selection}`);
+    const lanes = await page.request.get(`${origin}/api/lanes`);
     assert.equal(lanes.status(), 200);
     assert.deepEqual((await lanes.json()).lanes.map(row => [row.name, row.source]), [['fixture-lane', 'factory']]);
-    selection.set('name', 'fixture-lane');
-    const definition = await page.request.get(`${origin}/api/lanes/read?${selection}`);
+    const definition = await page.request.get(`${origin}/api/lanes/read?name=fixture-lane`);
     assert.equal(definition.status(), 200);
     assert.equal((await definition.json()).header.steps.length, laneSteps);
     await sidebar.getByRole('button', { name: / Claude Code$/ }).click();
     await check(composer).toBeVisible();
-    console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set pf judges');
+    console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set of the host');
 
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });

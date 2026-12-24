@@ -1030,22 +1030,6 @@ func TestPlacementFollowsCliTomlOnly(t *testing.T) {
 	inst := newV1Install(t)
 	w113EnsureProject(t, inst, "acme-ops")
 	wsX, wsY := t.TempDir(), t.TempDir()
-	// The capsule lives under station state. Its frozen lane identifies the source workspace.
-	for ws, marker := range map[string]string{wsX: "wrong workspace", wsY: "mapped workspace"} {
-		lane := filepath.Join(ws, ".polyforge", "workflows", vehicleLane)
-		w25e2eWrite(t, lane, "LANE.md", `---
-format: 1
-lane: `+vehicleLane+`
-summary: `+marker+`
-steps:
-  - {id: fix, run: session, brief: fix.md}
-  - {id: review, run: session, brief: review.md, back: [fix]}
----
-Fix and review.
-`)
-		w25e2eWrite(t, lane, "fix.md", marker)
-		w25e2eWrite(t, lane, "review.md", "Review the fix.")
-	}
 	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: wsX, projects: []string{"acme-ops"}}, w113WS{key: wsY, projects: []string{"e2e"}})
 	before := string(w22Read(t, cfg))
 	if err := fixtureProject(t, cfg, wsX, "e2e", map[string]any{}); err == nil || !strings.Contains(err.Error(), "e2e") {
@@ -1058,8 +1042,6 @@ Fix and review.
 	d.start()
 	wi := w113SessionWI(t, inst, "e2e", "placement follows config.toml only", envelopeVehicle())
 	dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, nil)
-	if got := gateRead(t, dir, "lane/fix.md"); got != "mapped workspace" {
-		t.Fatalf("wrong workspace selected: frozen fix brief %q", got)
-	}
-	w079NoLeak(t, dir, "w079-drift-model", "wrong workspace")
+	w113CheckRoute(t, d, wi, "e2e", wsY)
+	w079NoLeak(t, dir, "w079-drift-model")
 }

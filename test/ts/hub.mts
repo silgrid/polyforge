@@ -1,15 +1,11 @@
 import { createServer, request, type IncomingHttpHeaders } from 'node:http';
 import type { TestContext } from 'node:test';
-import { initializeWorkspace, workflow } from '@polyforge/workflow';
+import { workflow } from '@polyforge/workflow';
 import { newProxyClient } from '../../apps/pf/src/transport/index.ts';
 
-export function laneReader(factory: string, workspace: (project: string) => string) {
-  return async (project: string, name: string) => {
-    const root = workspace(project);
-    await initializeWorkspace(factory, root);
-    const { lanes } = workflow({ factory, workspace: root, version: 1 });
-    return (await lanes.read(name)).header.exclusive === true;
-  };
+export function laneReader(factory: string, custom: string) {
+  const { lanes } = workflow({ factory, custom });
+  return async (_project: string, name: string) => (await lanes.read(name)).header.exclusive === true;
 }
 
 export interface HubSeen {

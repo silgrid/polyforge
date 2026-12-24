@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 )
 
 type projectWake struct {
@@ -297,8 +298,55 @@ func (e projectWake) answer(d *driveEnv) error {
 		return nil
 	}
 	d.journal("owner_answer", map[string]any{"wi": e.WI, "id": e.Data.ID, "text": e.Data.Text})
+	if err := e.recordDecision(); err != nil {
+		return err
+	}
 	_, err = e.start(r.Step, "--context", e.Data.Text)
 	return err
+}
+
+// recordDecision writes the owner's words back to the ticket as the handbook has it: one line at the end of the
+// body's 已定 section, once per message.
+func (e projectWake) recordDecision() error {
+	live, err := exec.Command(harnessPf(), "--json", "file", "show", e.WI).Output()
+	if hubUnavailable(err) {
+		return nil
+	}
+	var item struct{ Content string }
+	if err == nil {
+		err = json.Unmarshal(live, &item)
+	}
+	if err != nil {
+		return fmt.Errorf("file show %s: %w", e.WI, err)
+	}
+	if strings.Contains(item.Content, e.Data.ID) {
+		return nil
+	}
+	line := fmt.Sprintf("- %s（%s，消息 %s）", e.Data.Text, time.Now().UTC().Format(time.RFC3339), e.Data.ID)
+	edit := exec.Command(harnessPf(), "file", "edit", e.WI, "--content", "-")
+	edit.Stdin = strings.NewReader(appendRuling(item.Content, line))
+	if out, err := edit.CombinedOutput(); err != nil {
+		return fmt.Errorf("file edit %s: %w: %s", e.WI, err, out)
+	}
+	return nil
+}
+
+// appendRuling adds line at the end of content's 已定 section, which it opens when there is none.
+func appendRuling(content, line string) string {
+	lines := strings.Split(strings.TrimRight(content, "\n"), "\n")
+	at := slices.IndexFunc(lines, func(l string) bool { return strings.HasPrefix(l, "## 已定") })
+	if at < 0 {
+		lines = append(lines, "", "## 已定", "")
+		at = len(lines) - 1
+	}
+	end := at + 1
+	for end < len(lines) && !strings.HasPrefix(lines[end], "## ") {
+		end++
+	}
+	for end > at+1 && strings.TrimSpace(lines[end-1]) == "" {
+		end--
+	}
+	return strings.Join(slices.Insert(lines, end, line), "\n") + "\n"
 }
 
 type owingStep struct {

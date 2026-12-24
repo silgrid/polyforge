@@ -1,5 +1,5 @@
 // bench.ts — the bench of the `pf workflows` child-process tests: a fake station on a unix socket (GET /status names
-// the installed lanes root and the station's version, GET /profiles an empty index, every /aihub/<path> a 404 the test
+// the two lane directories and the station's version, GET /profiles an empty index, every /aihub/<path> a 404 the test
 // can read back), and pf run as a child process (node --conditions=source over src/main.ts) whose environment is a temp
 // HOME/XDG/data dir and the station's socket only — never the test process's own.
 
@@ -13,9 +13,10 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const CHILD = join(here, 'pf-child.ts');
 
-/** A fake station: its installed lanes root, socket, the AIHub paths pf asked for, a scratch dir, and its close. */
+/** A fake station: its built-in and custom lane directories, socket, the AIHub paths pf asked for, a scratch dir, and its close. */
 export interface Bench {
   root: string;
+  custom: string;
   socket: string;
   hub: string[];
   /** a scratch directory of the test (removed by close) */
@@ -23,14 +24,15 @@ export interface Bench {
   close(): Promise<void>;
 }
 
-/** startBench: a fake station whose installed lanes root is <dir>/workflows (only its _shared/ exists). */
+/** startBench: a fake station whose built-in lanes are <dir>/workflows (only its _shared/ exists) and custom ones <dir>/custom-workflows (absent). */
 export async function startBench(): Promise<Bench> {
   const dir = mkdtempSync(join(tmpdir(), 'pf-wfcli-'));
   const root = join(dir, 'workflows');
   mkdirSync(join(root, '_shared'), { recursive: true });
+  const custom = join(dir, 'custom-workflows');
   const socket = join(dir, 'polyforge.sock');
   const b: Bench = {
-    root, socket, hub: [], dir,
+    root, custom, socket, hub: [], dir,
     close: async () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
       rmSync(dir, { recursive: true, force: true });
@@ -42,7 +44,7 @@ export async function startBench(): Promise<Bench> {
       const url = req.url ?? '';
       if (req.method === 'GET' && url === '/status') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ jobs: [], machine_id: 'm', version: 'v0.3.0-test', workflows_dir: root }));
+        res.end(JSON.stringify({ jobs: [], machine_id: 'm', version: 'v0.3.0-test', workflows_dir: root, custom_workflows_dir: custom }));
         return;
       }
       if (req.method === 'GET' && url === '/profiles') {

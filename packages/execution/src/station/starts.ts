@@ -2,7 +2,8 @@ import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import type { api } from '@polyforge/contract/host';
 import { AihubError, AihubTransportError } from '@polyforge/hub';
-import { asPfError, errorText, write } from '@polyforge/kernel';
+import { asPfError, errorText, GoRawJSON, PfError, write } from '@polyforge/kernel';
+import { refusalWords } from '@polyforge/workitem';
 
 export type Submission = { project: string; slug: string; at: string };
 export type StartTicket = { wi: string; project: string; slug?: string };
@@ -13,6 +14,10 @@ export type PendingStart = StartTicket & { at?: string; waiting: boolean; reason
 export function refusalReason(error: unknown): string | undefined {
   try { return JSON.parse(asPfError(error)?.extra?.text ?? '{}')?.reason; } catch { return undefined; }
 }
+/** AIHub's hold on a ready ticket, as the refusal of its claim states it. */
+export const claimHeld = (heldBy: string) => new PfError('CORE-409', heldBy, new GoRawJSON(JSON.stringify({ reason: 'CLAIM_HELD' })));
+/** A refusal as a card shows it. */
+const shown = (error: unknown) => refusalWords(error) ?? errorText(error);
 function unreachable(error: unknown): boolean {
   for (let e = error, depth = 0; e instanceof Error && depth < 8; e = e.cause, depth++) {
     if (e instanceof AihubTransportError || (e instanceof AihubError && e.httpStatus >= 500)) return true;
@@ -68,7 +73,7 @@ export function ticketStarts(options: StartOptions) {
   const leave = (wi: string) => { if (claims.sessionID(wi) === undefined) starting.get(wi)?.stop.abort(); };
   const wait = (wi: string, reason: string) => { waits.set(wi, reason); };
   function refusal(project: string) {
-    try { options.admission(project); } catch (error) { return errorText(error); }
+    try { options.admission(project); } catch (error) { return shown(error); }
   }
 
   /** Starts a claimable ticket once; one that failed waits for a retry. */
@@ -85,8 +90,8 @@ export function ticketStarts(options: StartOptions) {
     void options.open(wi, stop.signal).then(() => { starting.delete(wi); }, error => {
       starting.delete(wi);
       if (options.stopping() || stop.signal.aborted) return;
-      const reason = errorText(error);
-      options.log(`start ${wi}: ${reason}`);
+      const reason = shown(error);
+      options.log(`start ${wi}: ${errorText(error)}`);
       // Held, unreachable or a host that takes nothing now is no failure: the next read of the queue tries again, on the
       // same claim if one is staged.
       if (!claimed.has(wi) && (refusalReason(error) === 'CLAIM_HELD' || unreachable(error) || refusal(project) !== undefined)) { wait(wi, reason); return; }

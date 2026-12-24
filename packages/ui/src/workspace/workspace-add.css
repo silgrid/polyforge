@@ -75,3 +75,5 @@ html[data-shell] .workspace-add .workspace-add-actions .desktop-button { flex: 1
   .workspace-add-dir.is-menu-open .workspace-add-row-menu { display: flex; flex: 1 1 100%; width: 100%; justify-content: flex-end; }
   .workspace-add .workspace-add-row-menu .workspace-add-row-action.desktop-button { flex: 1; }
 }
+.pf-settings .pf-workspace-folder > .workspace-add-crumbs { flex: 1; padding: 0; border: 0; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.pf-settings .pf-workspace-take .pf-inline-select { width: auto; max-width: 100%; }

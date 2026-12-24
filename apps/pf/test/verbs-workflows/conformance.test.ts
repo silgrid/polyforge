@@ -52,14 +52,13 @@ test('validate rejects invalid headers, unknown back targets and missing briefs 
   }
 });
 
-test('validate names a misspelled key and a done entry no step owes, for a directory and for an installed lane; show still reads it', async t => {
+test('validate names a misspelled key and a done entry no step owes, for a directory and for a custom lane; show still reads it', async t => {
   const b = await startBench();
   t.after(() => b.close());
-  const workspace = join(b.dir, 'ws');
-  const dir = join(workspace, '.polyforge/workflows/typo');
+  const dir = join(b.custom, 'typo');
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'LANE.md'), '---\nformat: 1\nlane: typo\nsummary: test\nmax_reworks: 1\ndone: [{evidence: green}]\nsteps: [{id: x, run: tool:sync, budgets: 1h, owes: ["file: a"]}]\n---\n');
-  for (const args of [[dir], ['--workspace', workspace]]) {
+  for (const args of [[dir], []]) {
     const r = await pf(b, ['--json', 'workflows', 'validate', ...args]);
     assert.equal(r.code, 1, r.stderr);
     const [lane] = JSON.parse(r.stdout).lanes;

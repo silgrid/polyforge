@@ -49,10 +49,13 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
   const latest = useRef(opener);
   useLayoutEffect(() => { latest.current = opener; });
   const [place, setPlace] = useState<CSSProperties>();
+  // The session returns to where it was last read as it mounts, which takes a dialog that is already shown.
+  const [visible, setVisible] = useState(false);
   useLayoutEffect(() => {
     const dialog = box.current!;
     if (phone) dialog.showModal();
     else dialog.show();
+    setVisible(true);
     return () => dialog.close();
   }, [phone]);
   useLayoutEffect(() => {
@@ -115,7 +118,7 @@ export function StepFlyout({ step, run, ledger, waiting = false, labels, catalog
     </div>
     <div className="step-flyout-set">{session ? settings
       : <p className="step-flyout-program"><span>下次模型</span>不用模型，由程序执行</p>}</div>
-    {shown ? <div key={shown.session} className="step-flyout-session">{renderStep(shown.session)}</div>
+    {shown ? <div key={shown.session} className="step-flyout-session">{visible && renderStep(shown.session)}</div>
       : <div className="step-flyout-note" tabIndex={0} role="region" aria-label={session ? `${name}的会话` : `${name}的结果`}>
         {session ? <p className="step-flyout-none">{nothing}</p>
           : idle ? <p className="step-flyout-none">{step.state === 'skipped' ? '这一步跳过了，没有结果。' : '这一步还没开始，没有结果。'}</p>

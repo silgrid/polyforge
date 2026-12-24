@@ -67,7 +67,7 @@ tailscale/                主机自带的 Tailscale 节点：Linux 用 pkgs.tail
 Node 的版本和各平台归档的 sha256 钉在 `runtime.json`；Tailscale 的版本、两个 Linux 架构归档与 LICENSE 的 sha256 钉在 `tailscale.json`（版本与 `apps/android/tsbridge/go.mod` 的 `tailscale.com` 模块同升，发布工具的 `tailscale_dir` 与 `tools/dev-build.sh` 都按它下载并核对；darwin 无钉值，`tailscale_source_dir` 用该版本的模块源码构建，版本即钉值）。
 
 - `pf`：不能是 ELF，必须通过 `node --check`；打包器运行一次 `pf --json version`，取它的 version 和 commit 给 station 盖戳。`bin/pf` 不来自制品：打包器写入固定的 sh 包装（`PF_WRAPPER`），按 `$0` 找到版本目录，用同包的 `runtime/bin/node` 运行旁边的 `pf.mjs`；`$0` 不是以 `/bin/pf` 结尾的绝对路径时退出 70。
-- 车道由工作空间按需复制；出厂车道随 Bundle 只读提供。
+- 内置工作流直接从 Bundle 的 `workflows/` 读，只读；换包重启就是新的。
 - station 由打包器当场构建（`build-station.mjs`）：esbuild 把 `apps/station/src/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，只依赖 `node:` 内置模块。也可以单独构建：`node apps/station/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。产物与在哪个目录构建无关：esbuild 以仓库根为工作目录，模块注释只写相对仓库根的路径。
 - station 旁的文件（`stationEntries`）：`station/package.json`（取自 `apps/station/package.json`，`type: module` 给 Pi 扩展的 TypeScript 用）；`packages/session/src/adapters/*.{mjs,py}`（station 按路径交给 node 或 pi 加载，只能 import `node:` 模块或彼此）；`station/pi-extensions/`：`packages/session/src/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`。`station.mjs` 里每个 service 或 session 适配器模块的 `import.meta.url` 仍指向它在 `station/` 下原来的位置，所以这些按路径打开的文件留在原处。
 - 页面：`web/index.html` 和 `web/assets/` 下的 Vite 资源（扩展名白名单，必须有 JavaScript）。

@@ -198,7 +198,7 @@ test('Harness menu rows select Pi or Claude Code in place; the page keeps its ta
     .toHaveAttribute('aria-selected', 'true');
 });
 
-test('an AIHub whose key is an admin\'s has a 用户 tab, one line a user', async ({ page }) => {
+test('an AIHub whose key is an admin\'s has a 用户 tab, one row a user', async ({ page }) => {
   test.setTimeout(60_000);
   await signIn(page, { settings: settingsRead, projects: hubs('usr_root') });
   await open(page);
@@ -207,11 +207,7 @@ test('an AIHub whose key is an admin\'s has a 用户 tab, one line a user', asyn
   await settingsTab(page, '用户').click();
   const users = settings(page).getByRole('list', { name: '用户列表', exact: true });
   const row = users.getByRole('listitem', { name: '管理员', exact: true });
-  await expect(row).toContainText('usr_root · 人 · 管理员');
-  // The name and its line on one line: the row as tall as its 发密钥 button and a little.
-  const [name, line] = await Promise.all([row.locator('.pf-settings-grow'), row.locator('.pf-settings-grow small')].map(box));
-  expect(Math.abs(line.y + line.height / 2 - (name.y + name.height / 2))).toBeLessThanOrEqual(3);
-  expect((await box(row)).height).toBeLessThan(40);
+  await expect(row).toContainText('管理员 · 0 个密钥');
   // No choice of AIHub here: the tab is the AIHub's.
   await expect(settings(page).getByRole('group', { name: '选择 AIHub', exact: true })).toHaveCount(0);
 });
@@ -224,19 +220,19 @@ test('a workspace shows in three tabs: 项目, 基本信息 and 维护', async (
   const detail = settingsPage(page);
   const tabs = detail.getByRole('tablist', { name: 'work 设置', exact: true });
   await expect(tabs.getByRole('tab')).toHaveText(['项目', '基本信息', '维护']);
-  await expect(detail.getByRole('heading', { name: '项目绑定', level: 3 })).toBeVisible();
+  const take = detail.locator('.pf-workspace-take, .pf-set-value');
+  await expect(take.first()).toBeVisible();
   await tabs.getByRole('tab', { name: '基本信息' }).click();
-  const basics = detail.getByRole('region', { name: '基本信息', exact: true });
-  await expect(basics.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
-  await expect(detail.getByRole('heading', { name: '基本信息', level: 3 })).toBeVisible();
-  await expect(basics.locator('.pf-set-group-head')).toBeVisible();
-  await expect(detail.getByRole('heading', { name: '项目绑定', level: 3 })).toBeHidden();
+  await expect(detail.getByRole('textbox', { name: '名称', exact: true })).toBeVisible();
+  await expect(take.first()).toBeHidden();
+  // The tab says it: no title repeats it.
+  await expect(detail.getByRole('heading', { level: 3 })).toHaveCount(0);
   await expect(nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: 'work', exact: true }))
     .toHaveAttribute('aria-current', 'page');
   await tabs.getByRole('tab', { name: '维护' }).click();
-  await expect(detail.getByRole('button', { name: '重新初始化', exact: true })).toBeVisible();
-  await expect(detail.getByRole('button', { name: '注销工作空间', exact: true })).toBeVisible();
-  await expect(detail.getByRole('heading', { name: '基本信息', level: 3 })).toBeHidden();
+  await expect(detail.getByRole('button', { name: '重建', exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '注销', exact: true })).toBeVisible();
+  await expect(detail.getByRole('textbox', { name: '名称', exact: true })).toBeHidden();
 });
 
 test('「⋯ → 重新初始化」 on a workspace opens its 维护 tab', async ({ page }) => {
@@ -249,7 +245,7 @@ test('「⋯ → 重新初始化」 on a workspace opens its 维护 tab', async 
   await expect(nav(page).getByRole('group', { name: '工作空间', exact: true }).getByRole('button', { name: 'work', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(settings(page).getByRole('tablist', { name: 'work 设置', exact: true }).getByRole('tab', { name: '维护' }))
     .toHaveAttribute('aria-selected', 'true');
-  await expect(settings(page).getByRole('button', { name: '重新初始化', exact: true })).toBeInViewport();
+  await expect(settings(page).getByRole('button', { name: '重建', exact: true })).toBeInViewport();
 });
 
 test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways scroll or overlapping row parts', async ({ page }) => {
@@ -299,7 +295,7 @@ test('AIHub, users, Harness and workspace pages fit at 390 wide without sideways
     await check(`AIHub ${tab}`);
   }
   await settingsTab(page, '用户').click();
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toBeVisible();
+  await expect(settings(page).getByRole('list', { name: '用户列表', exact: true })).toBeVisible();
   await check('用户');
   await pickSettings(page, 'AIHub', '添加 AIHub');
   await expect(settings(page).getByRole('group', { name: '添加 AIHub', exact: true })).toBeVisible();

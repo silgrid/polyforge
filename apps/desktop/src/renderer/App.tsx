@@ -119,6 +119,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const state = useDesktop({ transport });
   const composerRef = useRef(state.composers);
   composerRef.current = state.composers;
+  // Each ticket's butler session as last opened: a butler may change while nobody looks at its ticket.
+  const ticketSessions = useRef(new Map<string, string>());
   useEffect(() => {
     const offFiles = registerRefreshParticipant({ id: '文件栏', dirty: () => fileEdits.anyDirty() });
     const offComposer = registerRefreshParticipant({ id: '普通会话输入', dirty: () => {
@@ -137,7 +139,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const panelModels = useDispatchModelsOf(state.workstationSettings, state.settingsScope);
   const { origin, hosts, appHosts, restoring, password, setPassword, layout, dispatchPanes, composers, teamUnread,
     creating, dialog, setDialog, nativeRemote, nativeSsh, nativeAvailable, workspaceRevision, erasure,
-    erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, addedFromSettings, dialogPane, settings,
+    erasingSession, erasing, removeWorktrees, setRemoveWorktrees, addPath, dialogPane, settings,
     setSettings, phone, clientState, clientStore, theme, compact, shownTheme,
     preferences, stateSettled, runningJobs, keptFiles, fileReveal, setFileReveal, terminalRequest, setTerminalRequest,
     setFileWorkspace, toolButtons, focusPanel, forkAttempts, currentConnectionKey, busy, modalError, mobileNav, setMobileNav,
@@ -146,7 +148,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     onConversationPage, memoryOpen, workItemsOpen, workflowsOpen, aihubOpen, panel, panelOpen, jobsOpened, butlers, cards, attention, leftWidth,
     railFolded, rightMax, rightWidth, shellStyle, workspaceState, workspaceIndex, removedWorkspaceLabel,
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, narrow,
-    activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, sessionWorkspace, dataScope,
+    activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
     teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey, openInFiles, quoteTarget,
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, quoteTeamMessage, updateSessionComposer, open,
@@ -189,7 +191,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // The 工单 page and the 运行态 flyout share the ticket butler region inside RunView, with the shell's session component.
   const ticketButler: RunTicketButler | undefined = connection ? {
     transport, connectionKey: connection.key,
-    moveDraft: (from, to) => {
+    onOpened: (ticket, to) => {
+      const from = ticketSessions.current.get(ticket);
+      ticketSessions.current.set(ticket, to);
+      if (!from || from === to) return;
       const typed = ({ draft, attachments, references }: ComposerState) => Boolean(draft || attachments.length || references.length);
       const { sessions } = composerRef.current ?? {};
       const left = sessions?.get(from), there = sessions?.get(to);
@@ -324,8 +329,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
           }} />
         </div>}
         {workflowsOpen && <div className="shell-center-page">
-          <WorkflowPage key={connection?.key} initialWorkspace={sessionWorkspace} blocked={dataBlocked}
-            revision={workspaceRevision} configure={dataConnectionAction} addWorkspace={addWorkspaceAction}
+          <WorkflowPage key={connection?.key} blocked={dataBlocked}
+            revision={workspaceRevision} configure={dataConnectionAction}
             ensureSession={connection ? request => call(transport, 'ensureWorkflowSession', { key: connection.key, ...request }) : undefined}
             onOpenProjectSettings={target => openSettings('projects', { cell: target.cell, project: target.project, section: 'workflows', ...(target.workflow ? { workflow: target.workflow } : {}) })}
             updateComposer={connection ? (sessionId, update) => updateSessionComposer(connection.key, sessionId, update) : undefined}
@@ -438,17 +443,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     {ticketChat.dialog}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && (() => {
-      const onClose = () => {
-        setDialog(undefined);
-        // Added from 设置: 工作空间 shows the new workspace once this dialog closes.
-        const added = addedFromSettings.current;
-        addedFromSettings.current = undefined;
-        if (added && settings) setSettings({ page: 'workspaces', workspace: added });
-      };
+      const onClose = () => setDialog(undefined);
       const onAdded = (workspace: Workspace, closed: boolean) => {
-        if (currentConnectionKey.current !== connection.key) return;
-        void addedWorkspace(workspace.path, closed);
-        if (!closed && settings) addedFromSettings.current = workspace.path;
+        if (currentConnectionKey.current === connection.key) void addedWorkspace(workspace.path, closed);
       };
       return <WorkspaceAdd key={connection.key} transport={transport} connectionKey={connection.key} initialPath={addPath} onClose={onClose}
         onAdded={onAdded} onUnknown={() => {

@@ -1071,7 +1071,8 @@ test('the workspace menu opens Settings at its rows (Q6): 重命名 at the name,
   }
   await menu('work', '重新初始化');
   await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
-  await expect(detail.getByRole('region', { name: '维护', exact: true })).toBeInViewport();
+  await expect(detail.getByRole('tab', { name: '维护', exact: true })).toHaveAttribute('aria-selected', 'true');
+  await expect(detail.getByRole('button', { name: '重建', exact: true })).toBeInViewport();
   await expect(page.getByRole('dialog', { name: /重命名工作空间|重新初始化工作空间|停用工作空间/ })).toHaveCount(0);
   expect(writes).toEqual([]);
 });

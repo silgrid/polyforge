@@ -49,6 +49,8 @@ export interface MailboxPorts {
   butlerTicket?(session: string): string | undefined;
   /** Whether a ticket has an open run, so a ticket butler owns it; an assembly without runs treats every ticket as open. */
   ticketOpen?(scope: Project, wi: string): boolean;
+  /** Whether this host holds the ticket's claim, so its run may take the owner's kept words; an assembly without runs treats every ticket as held. */
+  ticketClaimed?(scope: Project, wi: string): boolean;
   formal?(input: { scope: Project; message: Message }): Promise<{ address: LocalAddress; message: Partial<Message> } | undefined>
     | { address: LocalAddress; message: Partial<Message> } | undefined;
   formalRoute?(input: { scope: Project; run: AnswerTarget }): 'direct' | 'execution' | undefined;
@@ -116,7 +118,7 @@ function targetAddress(value: string): LocalAddress {
 }
 
 export function createMailbox({ state, bus, projectOf, deliver, network, admitMail, echoed, validateReply, notifyFailure,
-  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines, members }: MailboxPorts) {
+  available, dispatchOf, resolveButler, butlerTicket, ticketOpen = () => true, ticketClaimed = () => true, formal, formalRoute, recordFormal, formalState, formalUndelivered, machines, members }: MailboxPorts) {
   const localMachines = (cell?: string) => machines?.(cell) ?? [];
   const fixedStep = (session: string) => members?.fixedStep?.(session);
   const memberOf = (address: LocalAddress) => members?.resolve?.(address);
@@ -419,24 +421,31 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
   }
 
+  /** Hands the owner's formal words that waited in the logical box for one ticket to its run, which this host must have claimed: a released run would use them up. */
+  async function handOver(scope: Project, wi: string) {
+    if (!ticketClaimed(scope, wi)) return;
+    const from = butlerAddress(scope);
+    for (const message of store.inbox(from, { unread: true })) {
+      if (!formalOwner(message) || ticketOf(message) !== wi) continue;
+      const known = formalState?.({ scope, message });
+      const routed = known ? undefined : await formal?.({ scope, message });
+      if (routed) store.put({ ...message, ...routed.message, id: message.id, to: routed.address, read: false, status: 'pending' });
+      else if (!known) {
+        if (!recordFormal) continue;
+        await recordFormal({ scope, message });
+      }
+      movedOn(from, message.id);
+      if (routed?.address.startsWith('session:')) await flush(routed.address);
+    }
+  }
+
   /** Hands the mail that waited in the logical box for one ticket to that ticket's butler, now up. */
   async function migrate(scope: Project, target: { session: string; generation?: number }, wi: string) {
     const from = butlerAddress(scope);
     const address = `session:${target.session}` as const;
+    await handOver(scope, wi);
     for (const message of store.inbox(from, { unread: true })) {
-      if (message.notice || message.source === 'system' || ticketOf(message) !== wi) continue;
-      if (formalOwner(message)) {
-        const known = formalState?.({ scope, message });
-        const routed = known ? undefined : await formal?.({ scope, message });
-        if (routed) store.put({ ...message, ...routed.message, id: message.id, to: routed.address, read: false, status: 'pending' });
-        else if (!known) {
-          if (!recordFormal) continue;
-          await recordFormal({ scope, message });
-        }
-        movedOn(from, message.id);
-        if (routed?.address.startsWith('session:')) await flush(routed.address);
-        continue;
-      }
+      if (message.notice || message.source === 'system' || formalOwner(message) || ticketOf(message) !== wi) continue;
       store.put({ ...message, to: address, read: false, status: 'pending', source: inferredSource(message),
         hub: scope.hub, project: scope.project, scope, ...(target.generation !== undefined && { toGeneration: target.generation }) });
       movedOn(from, message.id);
@@ -764,7 +773,8 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     return store.inbox('owner', { unread: true }).filter(m => sameProject(scope, m) && m.ref?.wi === wi);
   }
 
-  async function answer(scope: Project, run: AnswerTarget, text: string, by?: string): Promise<protocol.OwnerMessageAck & { id: string }> {
+  /** `released`: the run's claim is gone. The words then wait in the logical butler box, on disk and outside the capsule, until the ticket's next run takes them (`handOver`). */
+  async function answer(scope: Project, run: AnswerTarget, text: string, by?: string, released = false): Promise<protocol.OwnerMessageAck & { id: string }> {
     if (run.lane.project !== scope.project) deny();
     if (run.status === 'done' || run.status === 'fail') throw new PfError('CORE-409', 'Run has ended.');
     if (invalidText(text)) throw new PfError('CORE-400', 'Invalid message text.');
@@ -772,7 +782,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     const ref = { wi: run.wi, step: run.step };
     let id: string;
     let disposition = 'wake';
-    const execution = formalRoute?.({ scope, run }) === 'execution' && recordFormal !== undefined;
+    const execution = !released && formalRoute?.({ scope, run }) === 'execution' && recordFormal !== undefined;
     if (run.session && !execution) {
       const target = projectOf(run.session);
       if (target && !sameProject(scope, target)) deny();
@@ -823,14 +833,12 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
       list.push(id);
       byAddress.set(address, list);
     }
-    for (const [address, ids] of byAddress) {
-      await serialized(address, async () => {
-        for (const id of ids) {
-          const message = store.get(address, id);
-          if (message && (store.status(address, id)?.state ?? message.status) === 'pending') await attemptDelivery(address, message);
-        }
-      });
-    }
+    await Promise.all([...byAddress].map(([address, ids]) => serialized(address, async () => {
+      for (const id of ids) {
+        const message = store.get(address, id);
+        if (message && (store.status(address, id)?.state ?? message.status) === 'pending') await attemptDelivery(address, message);
+      }
+    })));
     for (const { address, id } of store.failed()) {
       await serialized(address, async () => {
         const message = store.get(address, id);
@@ -882,7 +890,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
   }
 
   return { for: bind, resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
-    takeForDispatch, expireDispatch, expireTicket, pending, failPending, migrate, migrateSession, ingest: receive, recover,
+    takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)),
     poll: (scope: Project) => remote.poll(scope, async msg => { await receive(msg); }) };
 }

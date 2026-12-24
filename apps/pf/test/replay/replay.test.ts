@@ -83,7 +83,7 @@ if (PF === '') {
         what: 'a lane file dropped from the recorded tree',
         fn: (ev) => {
           const tree = ev.tree as Record<string, unknown> | undefined;
-          if (ev.kind === 'run' && ev.run === 1 && tree) delete tree['<tmp>/001/ws/.polyforge/workflows/notes/steps/check.md'];
+          if (ev.kind === 'run' && ev.run === 1 && tree) delete tree['<tmp>/900/custom-workflows/notes/steps/check.md'];
           return ev;
         },
         want: /stdout/,

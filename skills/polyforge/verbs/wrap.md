@@ -7,6 +7,15 @@ automatically. A lane's own run is closed by its ticket butler with `pf run
 decide --done`, which is checked first; this verb is the owner's close, skips
 that check, and the decision it records says 「owner wrap，未检查」.
 
+It registers the close-out first (the summary, the follow-ups, the wrap
+report) and closes the run after. An error therefore means the run is not
+closed: fix the cause and run it again, nothing is registered twice. The one
+exception is a failure of AIHub's own close: the host makes that up at its next
+start. A step that is only awake to talk to another is stopped by the wrap; a
+step or tool the run is on still refuses it. When nobody
+wrote a wrap summary it registers 「所有者直接关票，没有写收尾摘要。」 and
+closes all the same.
+
 Before wrapping a work item whose close restates a repo's state, sync that clone first:
 SKILL.md session rule 8.
 
@@ -96,6 +105,9 @@ list is empty).
 | Code | When | What to tell the user |
 |---|---|---|
 | `DAEMON-404` | No local job and the work item is not parked or terminal on the server | It is not running here — check `pf watch <id> --once`; if it runs elsewhere, wrap it there. |
+| `DAEMON-409` `票停着等你，先答复它再关` | The run waits for its owner (a question, a pause, a park); nothing was registered | `pf answer <id> --text "<words>"` first, then wrap; or `pf cancel <id>` to abandon it. |
+| `DAEMON-409` `票已退回草稿，不能关成完成；不做了就取消它` | The run went back to draft for a new plan; nothing was registered | Settle the new plan and submit it again, or `pf cancel <id>`; an answer is refused too. |
+| `DAEMON-409` `票已失败，不能关成完成` | The run failed; nothing was registered | It is already ended as failed; new work needs a new ticket. |
 | `DAEMON-409` `the work item is parked …` | A close of a work item parked on an incomplete result (polyforge#116) or by a pause during its claim: a parked workflow never completed, so there is nothing to seal — a `wrap` or a `pause` of a parked workflow is refused | Use `pf answer <id> --text "<words>"` to continue it, or `pf cancel <id>` to abandon it — the exits of a parked workflow. |
 | `DAEMON-409` `the close is parked …` / `the release of this work item is parked …` | The work item's previous driver Run did not stop within its bounded teardown and may still be writing the capsule, so the close (or pause) — or the daemon's release of a session that is no longer its own — waits: nothing is pushed, saved, sealed or quarantined next to it | Nothing to redo: the close finishes by itself once that Run exits (`pf watch <id> --once` shows `close_parked`, then the close's own events); a daemon restart also finishes it. Do not repeat the verb meanwhile — it gets the same answer. |
 | `DAEMON-409` | The job's close is already in progress: it is retried with backoff up to the chain's bound (24 hours from the first retry), or the record is parked after a typed 4xx refusal or `retry_exhausted` — an exhausted chain's answer says `retry chain is exhausted` | Wait only while it is still retrying. If the answer says the retry chain is exhausted, or `pf watch <id> --once` shows `close_refused`, `session_verify_outage` or `retry_exhausted`, the close will not settle by itself: fix the credential or hub state and restart the station (the host's service manager runs it), which reconciles the record afresh. `pf cancel <id>` frees only the hub side. |

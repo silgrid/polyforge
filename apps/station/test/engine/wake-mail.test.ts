@@ -945,7 +945,7 @@ test('a letter to butler sent through the station follows the ticket it names, a
     assert.equal((await send(person, {}, 'wi1', { project })).to, `session:${butler.id}`, `the ticket tells the project, not ${project || 'nothing'}`);
   }
   const inbox = () => station.mailbox.local({ kind: 'user' }).inbox({ unread: true });
-  const pages = executionPages(station, '', () => false);
+  const pages = executionPages(station, { lanes: {} as never, custom: '' });
   assert.ok((await inbox()).some(message => message.id === report.id));
   const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ id: report.id }))]), { method: 'POST', url: '/api/inbox/ack',
     headers: { origin: 'https://host.test', 'content-type': 'application/json' } });

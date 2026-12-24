@@ -4,7 +4,7 @@ import { jsonOf, PfRefusal, type Pf } from '@polyforge/contract/host';
 import type { WorkspaceScope } from '@polyforge/workspace';
 import type { PageBindings, PageCall } from './page.ts';
 
-// 主机页「工作流」的车道分析: the page asks the station of the workspace's AIHub (its Cell) to analyze a lane, then reads
+// 主机页「工作流」的车道分析: the page asks the station of the project's AIHub (its Cell) to analyze a lane, then reads
 // the record back until it settles. The station counts and checks everything; this module only routes.
 //
 // Reach: host page routes behind the host login cookie (verify()); a step agent never reaches them — the station's
@@ -19,14 +19,14 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
   const badRequest = (message: string) => new HttpError(400, message);
   const notFound = (message: string) => new HttpError(404, message, { code: 'not-found' });
 
-  /** The (workspace, AIHub, project) the request names, when the workspace maps that project there. */
-  async function placeOf(workspace: unknown, profile: unknown, project?: unknown): Promise<{ ws: string; profile: string }> {
-    if (typeof workspace !== 'string' || typeof profile !== 'string') throw badRequest('须指定工作空间和 AIHub。');
-    const pairs = await scope.pairs(workspace);
+  /** The workspace that maps the project (or any, for a record read by its id) on the AIHub the request names. */
+  async function placeOf(profile: unknown, project?: unknown): Promise<{ ws: string; profile: string }> {
+    if (typeof profile !== 'string') throw badRequest('须指定 AIHub。');
+    const pairs = await scope.pairs();
     if (!pairs) throw new HttpError(503, '暂时读不到工作空间的项目映射。');
-    const mapped = pairs.filter(pair => pair.profile === profile && (project === undefined || pair.project === project));
-    if (!mapped.length) throw notFound('这个工作空间没有在该 AIHub 上映射这个项目。');
-    return { ws: workspace, profile };
+    const mapped = pairs.find(pair => pair.profile === profile && (project === undefined || pair.project === project));
+    if (!mapped) throw notFound('本机没有工作空间绑定该 AIHub 上的这个项目。');
+    return { ws: mapped.workspace, profile };
   }
 
   async function station(op: string, at: { ws: string; profile: string }, method: string, path: string, options: { query?: string; body?: Data },
@@ -59,7 +59,7 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
       for (const key of ['version', 'since', 'until'] as const) {
         if (input[key] !== undefined && typeof input[key] !== 'string') throw badRequest(`${key} 无效。`);
       }
-      const at = await placeOf(input.workspace, input.profile, input.project);
+      const at = await placeOf(input.profile, input.project);
       const body: Data = { project: input.project, lane: input.lane, ...input.version ? { version: input.version } : {},
         ...input.since ? { since: input.since } : {}, ...input.until ? { until: input.until } : {}, ...input.allProjects === true ? { all_projects: true } : {} };
       reply(call, await station('lane analysis', at, 'POST', '/lane-analysis', { body }, startTimeoutMs));
@@ -69,14 +69,14 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
       const lane = query.get('lane') ?? '';
       const project = query.get('project') ?? '';
       if (!lanePattern.test(lane) || !project) throw badRequest('须指定项目和车道。');
-      const at = await placeOf(query.get('workspace'), query.get('profile'), project);
+      const at = await placeOf(query.get('profile'), project);
       reply(call, await station('lane analyses', at, 'GET', '/lane-analysis', { query: new URLSearchParams({ project, lane }).toString() }, readTimeoutMs));
     },
     'GET /api/workflow-analyses/{id}': async call => {
       const id = call.params.id;
       if (!idPattern.test(id)) throw notFound('分析不存在。');
       const query = call.url.searchParams;
-      const at = await placeOf(query.get('workspace'), query.get('profile'));
+      const at = await placeOf(query.get('profile'));
       reply(call, await station('lane analysis', at, 'GET', `/lane-analysis/${id}`, {}, readTimeoutMs));
     },
   };

@@ -1,25 +1,25 @@
-/* A project's page and an AIHub's 项目 tab (SettingsProjects.tsx). */
-.pf-projects-workflow-select { width: min(360px, 100%); min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px;
-  background: var(--surface); color: var(--text); font: inherit; }
+/* A project's page and an AIHub's 项目 tab (SettingsProjects.tsx, ProjectSettings.tsx). */
+.pf-settings :is(.pf-projects, .pf-project-page) .pf-set-row-control .pf-inline-select { width: 170px; }
+.pf-settings .pf-projects-head { min-height: 36px; justify-content: space-between; color: var(--muted); }
+.pf-settings .pf-projects-head > :last-child { width: 170px; }
+.pf-settings .pf-projects-search { margin-inline-start: auto; }
 .pf-projects-workflow-missing { margin: 0; }
-.pf-project-problem { display: grid; justify-items: start; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 8px;
-  background: var(--amber-bg); overflow-wrap: anywhere; }
-.pf-project-problem > * { margin: 0; }
-.pf-project-problem ul { padding-inline-start: 20px; }
-.pf-project-graph > .wf-graph-scroll { min-width: 0; background: var(--sub); border-color: var(--line); }
-.pf-project-graph > .wf-graph-scroll svg { color: var(--text); }
+.pf-project-problem { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--red); border-radius: 10px;
+  color: var(--red); overflow-wrap: anywhere; }
+.pf-project-problem > p { flex: 1; min-width: 0; }
+.pf-project-problem > .desktop-button { flex: none; }
+/* The steps card continues below the tab's page, which ends without a gap of its own. */
+.pf-settings .pf-project-settings-tab > .pf-set-page + .pf-set-group { margin-top: 20px; }
+.pf-settings .pf-project-step + .pf-set-block { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.pf-settings .pf-project-memory { display: block; resize: vertical; }
 .pf-projects-unavailable { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .pf-projects-unavailable-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--muted);
   font-size: calc(12px * var(--pf-ui-scale, 1)); min-width: 0; overflow-wrap: anywhere; }
-.pf-projects-create-block { margin-top: 4px; }
-.pf-settings .pf-projects-issue { margin-block: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
-.pf-projects-members { margin: 0; padding: 0; list-style: none; }
-.pf-projects-member + .pf-projects-member { border-top: 1px solid var(--line); }
-.pf-projects-member .pf-settings-grow small { overflow-wrap: anywhere; }
-.pf-projects-member-actions { display: flex; align-items: center; gap: 8px; }
-.pf-projects-member-actions .pf-inline-control { flex: 0 0 auto; }
-.pf-projects-member-note { margin: -2px 0 0; padding-bottom: 6px; }
-.pf-projects-picker { display: grid; gap: 6px; min-width: 0; }
+.pf-projects-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); color: var(--muted); }
+.pf-projects-issue > .desktop-error { flex: 0 1 auto; }
+/* 添加成员: the people found run under the form's line. */
+.pf-projects-picker { order: 1; flex: 1 0 100%; }
+.pf-projects-picker:empty { display: none; }
 .pf-projects-results { display: grid; gap: 2px; max-height: 220px; overflow-y: auto; margin: 0; padding: 0; border: 0; min-width: 0; }
 .pf-projects-results legend { margin-bottom: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-projects-results label { display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
@@ -27,18 +27,3 @@
 .pf-projects-results label[data-member] { color: var(--muted); }
 .pf-projects-results label > span { min-width: 0; overflow-wrap: anywhere; }
 .pf-projects-results input { accent-color: var(--blue); }
-/* 仓库: the name, then the address taking the rest of the line; a narrow page puts the address under the name. The
-   description is the line under them, in the muted small face until it is edited. */
-.pf-projects-repos { margin: 0; padding: 0; list-style: none; }
-.pf-projects-repo + .pf-projects-repo { border-top: 1px solid var(--line); }
-.pf-projects-repo-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; padding-block: 5px; }
-.pf-projects-repo-name { flex: 0 1 150px; min-width: 0; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 600); }
-.pf-projects-repo-url { flex: 1 1 200px; min-width: 0; }
-code.pf-projects-repo-url { padding-block: 5px; overflow-wrap: anywhere; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-projects-repo-note { margin: -2px 0 0; padding-bottom: 6px; overflow-wrap: anywhere; }
-.pf-settings .pf-projects-repo-note .pf-inline-input { min-height: calc(26px * var(--pf-ui-scale, 1)); padding-block: 3px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings .pf-projects-repo-note .pf-inline-input:focus { color: var(--text); }
-/* A row's 「删除」/「移除」 keeps its distance from the row's everyday controls (K18). */
-.pf-settings .pf-projects-remove { margin-inline-start: 12px; color: var(--muted); }
-.pf-projects-issue { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.pf-projects-issue > .desktop-error { flex: 0 1 auto; }

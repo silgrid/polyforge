@@ -43,9 +43,9 @@ export function world(t: { after(cleanup: () => void): void }, header: LaneHeade
   });
   const files: Record<string, string> = { 'LANE.md': formatLane(header, 'lane text') };
   for (const { brief } of header.steps) if (brief) files[brief] = 'do work';
-  for (const [path, body] of Object.entries(files)) save(root, `.polyforge/workflows/${header.lane}/${path}`, body);
+  for (const [path, body] of Object.entries(files)) save(root, `custom-workflows/${header.lane}/${path}`, body);
   const pin: LanePin = { source: 'workspace', name: header.lane, version: 0, hash: contentHash(files) };
-  const { lanes } = workflow({ workspace: root, factory: join(root, 'factory'), version: 3 });
+  const { lanes } = workflow({ factory: join(root, 'factory'), custom: join(root, 'custom-workflows') });
   const calls: string[] = [];
   const ordinary: string[] = [];
   const settings = { step: { work: { params: { x: 'project' } } } };

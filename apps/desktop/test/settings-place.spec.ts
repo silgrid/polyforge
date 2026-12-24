@@ -70,6 +70,7 @@ test.use({ viewport: { width: 1280, height: 900 } });
 
 test('connection details save the selected AIHub revision through the section editor', async ({ page }) => {
   await openAt(page, { page: 'cells', cell: 'team', section: 'config' });
+  await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
   await settingsTab(page, '高级').click();
   const limit = settings(page).getByRole('region', { name: 'AIHub 配置' }).getByLabel('并发上限', { exact: true });
   await limit.fill('6');
@@ -126,13 +127,13 @@ test('{ page: projects, section: workflows, workflow } selects that workflow and
     laneEntry('ship', 'workspace', [{ id: 'ship', run: 'session' }])];
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows', workflow: 'ship' }, projects,
     { workspaces, lanes });
-  await expect(settings(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true })).toHaveValue('ship');
-  await expect(settings(page).getByRole('img', { name: '主路径与返工' })).toBeVisible();
+  await expect(settings(page).getByRole('combobox', { name: '看哪个工作流的步骤', exact: true })).toHaveValue('ship');
+  await expect(settings(page).getByRole('group', { name: '步骤', exact: true })).toBeVisible();
   await expect(settings(page).getByRole('region', { name: '步骤 ship', exact: true })).toBeVisible();
 
   await openAt(page, { page: 'projects', cell: 'team', project: 'delta', section: 'workflows', workflow: 'ghost' }, projects,
     { workspaces, lanes });
-  await expect(settings(page).getByRole('combobox', { name: '配置步骤的工作流', exact: true })).toHaveValue('develop');
+  await expect(settings(page).getByRole('combobox', { name: '看哪个工作流的步骤', exact: true })).toHaveValue('develop');
   await expect(settings(page).getByRole('status').filter({ hasText: 'ghost 本机不可用' })).toBeVisible();
   await expect(settings(page).getByRole('region', { name: '步骤 build', exact: true })).toBeVisible();
 });
@@ -152,7 +153,7 @@ test('{ page: users, cell } for an AIHub admin opens 用户 on that AIHub, once 
   await expect(current(page)).toHaveText('team');
   await expect(settingsTab(page, '用户')).toHaveAttribute('aria-selected', 'true');
   await expect(aihubRows(page).filter({ hasText: 'team' })).toHaveAttribute('aria-current', 'page');
-  await expect(settings(page).getByRole('region', { name: /^用户（\d+）$/ })).toContainText('AIHub team · 团队共享');
+  await expect(settings(page).getByRole('list', { name: '用户列表', exact: true })).toBeVisible();
 });
 
 test('{ page: models, section } opens the Harness tab holding that section', async ({ page }) => {

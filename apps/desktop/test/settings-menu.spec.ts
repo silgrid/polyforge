@@ -60,7 +60,10 @@ test('one group of the menu is open at a time, the shown page\'s first; closing 
   await expect(nav(page).locator('[data-level]')).toHaveCount(0);
   await expect(settingsPage(page).getByRole('heading', { name: '外观', level: 2 })).toBeVisible();
   // No arrow: the only icons are the two ＋.
-  await expect(nav(page).locator('.pf-menu svg')).toHaveCount(2);
+  for (const group of heads) await expect(settingsHead(page, group).locator('svg'), group).toHaveCount(1);
+  await settingsHead(page, '主机').click();
+  await expect(nav(page).locator('[data-level] svg')).toHaveCount(0);
+  await settingsHead(page, '主机').click();
   // 帮助与反馈 has nothing under it: it is its page, and leaves no group open.
   await goToSettings(page, '终端');
   await goToSettings(page, '帮助与反馈');
@@ -98,7 +101,7 @@ test('「＋」 on AIHub and 工作空间 opens their add forms; Esc goes back t
   await pickSettings(page, 'AIHub', 'team');
   await nav(page).getByRole('button', { name: '添加 AIHub', exact: true }).click();
   const form = settingsPage(page).getByRole('group', { name: '添加 AIHub', exact: true });
-  await expect(form.getByLabel('AIHub ID', { exact: true })).toBeFocused();
+  await expect(form.getByLabel('名称', { exact: true })).toBeFocused();
   await expect(settingsPage(page).getByRole('heading', { name: '添加 AIHub', level: 2 })).toBeVisible();
   await expect(settingsTabs(page)).toHaveCount(0);
   await expect(current(page)).toHaveAccessibleName('添加 AIHub');
@@ -111,7 +114,11 @@ test('「＋」 on AIHub and 工作空间 opens their add forms; Esc goes back t
   await expect(settingsHead(page, 'AIHub')).toHaveAttribute('aria-expanded', 'true');
   await expect(form).toBeVisible();
   await nav(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
-  await expect(page.getByRole('dialog', { name: '添加工作空间', exact: true })).toBeVisible();
+  await expect(settingsHead(page, '工作空间')).toHaveAttribute('aria-expanded', 'true');
+  await expect(current(page)).toHaveAccessibleName('添加工作空间');
+  await expect(settingsPage(page).getByRole('heading', { name: '添加工作空间', level: 2 })).toBeVisible();
+  await expect(settingsPage(page).getByRole('navigation', { name: '路径' })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(1);
 });
 
 test('the menu works from the keyboard: a closed group\'s objects are no stop, and the row used keeps the focus', async ({ page }) => {
@@ -148,7 +155,7 @@ test('an object\'s tabs: ← and → go through them, and the next object of its
   await page.keyboard.press('ArrowRight');
   await expect(settingsTab(page, '连接')).toBeFocused();
   await expect(settingsTab(page, '连接')).toHaveAttribute('aria-selected', 'true');
-  await expect(settingsPage(page).getByRole('region', { name: '连接', exact: true })).toBeVisible();
+  await expect(settingsPage(page).getByRole('textbox', { name: '地址', exact: true })).toBeVisible();
   // Away and back, on another AIHub.
   await goToSettings(page, '外观');
   await pickSettings(page, 'AIHub', 'default');
@@ -176,7 +183,7 @@ const manyTypes = {
 const inUse = { ...data, settings: { ...data.settings, harnessCatalogs: { pi: manyModels.map(model => ({ ...model, provider: 'native' })), claude: manyModels },
   piAuthorizations: many(6, index => ({ provider: `provider-${index}`, method: index % 2 ? 'oauth' : 'api-key' })) } };
 
-test('every object\'s page has no way back, one title and, but for two, no scrolling as a whole', async ({ page }) => {
+test('every object\'s page has no way back, one title and no scrolling as a whole', async ({ page }) => {
   test.setTimeout(120_000);
   await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: manyConnections } }));
   await page.route('**/api/settings/subagents', route => route.fulfill({ json: manyTypes }));
@@ -210,6 +217,5 @@ test('every object\'s page has no way back, one title and, but for two, no scrol
       }
     }
   }
-  // The two whose contents are taller than the page.
-  expect(long).toEqual(['team 连接', 'delta 工作流']);
+  expect(long).toEqual([]);
 });

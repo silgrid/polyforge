@@ -2,7 +2,7 @@
 // The station's pf in its own process (assemble.ts): the service-wide slots and time limit, pf's refusals as one
 // PfRefusal, the engine that does not run, the route statuses of a refusal (U4), the read failures 「复制详情」 shows —
 // and every station request in process, never over a socket, even where the pf library hands the work to a copy of
-// the invocation routed to one Cell (forCell), as the lane listing does for a directory several Cells map.
+// the invocation routed to one Cell (forCell), as a read of a directory several Cells map does.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -15,8 +15,7 @@ import { createSettingsService } from '../src/settings/settings-service.ts';
 import { readRegistry } from '@polyforge/hub/host';
 import { answer, override } from '@polyforge/execution';
 import { readHostFacts } from '@polyforge/execution';
-import { initializeWorkspace, inspectLanes } from '@polyforge/workflow';
-import { cwdWorkspace } from '@polyforge/workspace';
+import { inspectLanes } from '@polyforge/workflow';
 import { answerJSON } from '@polyforge/contract/host';
 import { Router } from '@polyforge/identity';
 import { listenStation } from '../src/faces/socket.ts';
@@ -210,7 +209,7 @@ test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with
   assert.deepEqual([offline.code, offline.detail], ['DAEMON-410', 'the station engine is not running']);
 });
 
-test('a directory several Cells map: the lane listing reads the station facts in process, never over the socket (forCell)', T, async t => {
+test('a directory several Cells map: a read routed to one of them asks the station in process, never over the socket (forCell)', T, async t => {
   const s = station(t);
   const shared = join(s.root, 'shared');
   mkdirSync(shared);
@@ -223,27 +222,21 @@ test('a directory several Cells map: the lane listing reads the station facts in
   const router = new Router({ hubs: { resolve: profile => ({ profile }) } });
   router.registerRoute('GET', '/status', 'host', async req => {
     overSocket.push(`${req.method} ${req.path}`);
-    return answerJSON(200, JSON.stringify({ workflows_dir: builtinLanes }));
+    return answerJSON(200, JSON.stringify({ workflows_dir: builtinLanes, custom_workflows_dir: join(s.root, 'custom-workflows') }));
   });
   const server = await listenStation({ socket, router, tokens: { resolve: () => null } });
   t.after(() => server.close());
   const pf = assembleCalls({ engine: () => s.router, env: { ...s.env, PF_DAEMON_SOCKET: socket } });
   const doc = await pf.local('workflows', { cwd: shared }, async cli => {
-    const facts = await readHostFacts(cli);
-    const { workspace, projectCells } = await cwdWorkspace(cli, shared);
-    if (!workspace) throw new Error('no workspace');
-    const before = await inspectLanes(facts.workflowsDir, workspace);
-    await initializeWorkspace(facts.workflowsDir, workspace);
-    return { ...facts, cells: Object.fromEntries(projectCells ?? []), state: before.state, lanes: await inspectLanes(facts.workflowsDir, workspace) };
+    const facts = await readHostFacts(cli.forCell('lab'));
+    return { ...facts, cells: await cli.candidateCells(), lanes: await inspectLanes(facts.laneRoots!) };
   });
-  assert.deepEqual(doc.cells, { alpha: 'default', beta: 'lab' }, 'the directory is the shared one');
-  assert.equal(doc.state, 'uninitialized');
-  assert.equal(doc.lanes.state, 'initialized');
+  assert.deepEqual(doc.cells, ['default', 'lab'], 'the directory is the shared one');
   assert.ok(doc.lanes.some(lane => lane.name === 'develop'));
   assert.deepEqual(overSocket, [], 'no request leaves the process');
   assert.ok(s.seen.includes('|GET /status'), s.seen.join('\n'));
   assert.equal(doc.reachable, true);
-  assert.equal(doc.workflowsDir, builtinLanes);
+  assert.equal(doc.laneRoots?.factory, builtinLanes);
 });
 
 test('a page\'s call is the Cell file\'s user: PF_USER_ID and PF_PROFILE of the station\'s environment never reach pf', T, async t => {

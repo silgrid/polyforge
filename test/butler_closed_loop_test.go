@@ -31,8 +31,9 @@ package test
 //	                             parks with --question (one owner message in
 //	                             the same operation, the step's latest
 //	                             evidence auto-cited), the owner's ack
-//	                             resumes the run and the reply rides the
-//	                             next dispatch
+//	                             resumes the run, the reply is written back
+//	                             to the ticket's 已定 and rides the next
+//	                             dispatch
 //	TestButlerClosedLoopRefusedDoneRunsTheOwingStepAgain a --done the
 //	                             completion check refuses, made good
 //	TestButlerClosedLoopReworkLimitOwnerAnswerAndRestart the owner's answer
@@ -43,6 +44,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -718,7 +720,8 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	inst := newV1Install(t)
 	question := "which wording should the final line take?"
 	answer := "照复核建议的措辞收尾"
-	wi := inst.newWI(t, "pf572: a step that asks its owner", nil, nil)
+	content := "## 已定\n\n- 正文用中文\n\n" + v1AcceptanceContent
+	wi := inst.newWIContent(t, "pf572: a step that asks its owner", content, nil, nil)
 	butlerLoopPlan(t, inst, wi, map[string][]map[string]any{
 		"fix": {
 			{"do": "envelope", "id": "fix", "outcome": "ask", "question": question,
@@ -789,6 +792,16 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	// The question stands once across a host restart.
 	d = butlerLoopRestartQuietly(t, d, dir)
 
+	body := func() string {
+		raw, err := inst.client.GetWorkItemRaw(wi)
+		var item struct{ Content string }
+		if err != nil || json.Unmarshal(raw, &item) != nil {
+			t.Fatalf("work item %s: %v (%s)", wi, err, raw)
+		}
+		return item.Content
+	}
+	before := body()
+
 	// The owner answers: the ack resumes the run, and the reply rides the
 	// next dispatch of the parked step as its note.
 	code, out, errText = pfAs(t, d, "--json", "msg", "ack", "--id", fmt.Sprint(box[0]["id"]), "--reply", answer, "--project", v1Project)
@@ -817,14 +830,30 @@ func TestButlerClosedLoopAsksAndAutoCites(t *testing.T) {
 	if promptN == 0 || err != nil || !strings.HasSuffix(strings.TrimSpace(string(prompt)), answer) {
 		t.Fatalf("the owner's answer is not the resumed fix's note (prompt %d): %v (%s)", promptN, err, string(prompt))
 	}
-	var answered bool
+	answered := ""
 	for _, row := range butlerJournal(t, d) {
 		if row["type"] == "owner_answer" && row["text"] == answer {
-			answered = true
+			answered = fmt.Sprint(row["id"])
 		}
 	}
-	if !answered {
+	if answered == "" {
 		t.Fatalf("the butler never played the owner's answer (journal: %+v)", butlerJournal(t, d))
+	}
+	// The butler was told to write a ruling back, and the ticket carries it: one line at the end of 已定, with its UTC
+	// time and message id, the rest of the body as it was.
+	told := false
+	for _, row := range butlerJournal(t, d) {
+		text, _ := row["text"].(string)
+		told = told || row["type"] == "butler_prompt" && strings.Contains(text, "先写回票，再往下派")
+	}
+	if !told {
+		t.Fatal("the butler's handbook does not ask for the ruling to be written back")
+	}
+	after := body()
+	ruling := regexp.MustCompile(`- ` + answer + `（\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ，消息 ` + regexp.QuoteMeta(answered) + `）\n`)
+	if len(ruling.FindAllString(after, -1)) != 1 || strings.TrimSpace(ruling.ReplaceAllString(after, "")) != strings.TrimSpace(before) ||
+		!strings.Contains(after, "- 正文用中文\n- "+answer) {
+		t.Fatalf("the ticket's body after the owner's answer:\n%s", after)
 	}
 	// The answered question left the owner's unread box.
 	for _, row := range butlerLoopOwnerBox(t, d) {

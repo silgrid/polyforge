@@ -17,7 +17,6 @@ import { go, marshal } from '@polyforge/contract/host';
 import type { OpContext } from '@polyforge/execution';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
 import { fileShow } from '@polyforge/workitem';
-import { initializeWorkspace } from '@polyforge/workflow';
 import { attrsFromFlags } from '../../src/verbs/file/create.ts';
 import { cannedWI, noIndex, runPf, scratch, startStation, writeDevelopLane, type Seen } from './helpers.ts';
 
@@ -27,10 +26,9 @@ const route = (s: Seen): string => `${s.method} ${s.path}`;
 test('file create --stdin: the advisory and the analysis notice on stderr, the stdin body filed as given (Go TestFileCreateAcceptanceCarrierStdin)', { timeout: 20_000 }, async () => {
   const sc = await scratch();
   const lanes = writeDevelopLane(join(sc.dir, 'lanes'));
-  await initializeWorkspace(lanes, sc.ws);
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
-    'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm-c', workflows_dir: lanes, jobs: [], queue: {} }) },
+    'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm-c', workflows_dir: lanes, custom_workflows_dir: join(sc.dir, 'custom-workflows'), jobs: [], queue: {} }) },
     'POST /aihub/api/v1/work-items': { status: 200, body: cannedWI },
   });
   try {

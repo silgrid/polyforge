@@ -170,7 +170,7 @@ The twelve domains under `packages/`, one line each:
 - `workspace` — registration, layout, project mapping, ticket overrides.
 - `workitem` — ticket operations, preparation requirements, submission, claims.
 - `memory` — policy, recall, injection, shared memories.
-- `workflow` — format validation, workspace copies, registry versions, pins, snapshots.
+- `workflow` — format validation, the host's custom lanes and edit copies, versions, pins, snapshots.
 - `files` — workspace files, uploads, preview access.
 - `session` — harness driver, profiles, transcripts, task agents, session lifecycle.
 - `messaging` — agent mailbox, owner answers, team conversations, cross-machine delivery.

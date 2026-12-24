@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { initializeWorkspace } from '@polyforge/workflow';
 import { noIndex, runPf, scratch, startStation, type Answer, type Seen } from '../verbs-file/helpers.ts';
 const T = { timeout: 20_000 };
 const reviewed = '## Acceptance\n\n- AC1 it works\n\n## 分析\n\n- fixture\n';
@@ -25,7 +24,6 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: Record<s
   const lanes = join(sc.dir, 'lanes');
   writeLane(lanes, 'develop', 'required');
   writeLane(lanes, 'integrate', 'none');
-  await initializeWorkspace(lanes, sc.ws);
   const now = { ...wi };
   const patch = (s: Seen): Answer => {
     const { transition, ...fields } = JSON.parse(s.body);
@@ -34,7 +32,7 @@ async function fixture(t: { after(fn: () => Promise<void>): void }, wi: Record<s
   };
   const st = await startStation(sc.dir, {
     'GET /profiles': noIndex,
-    'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', workflows_dir: lanes, jobs: [], queue: {} }) },
+    'GET /status': { status: 200, body: JSON.stringify({ machine_id: 'm1', workflows_dir: lanes, custom_workflows_dir: join(sc.dir, 'custom-workflows'), jobs: [], queue: {} }) },
     'GET /aihub/api/v1/work-items/pf-42': () => ({ status: 200, body: JSON.stringify(now) }),
     'GET /aihub/api/v1/work-items/wi_abc/dependencies': { status: 200, body: '{"blocking":[],"blocked_by":[]}' },
     'PATCH /aihub/api/v1/work-items/wi_abc': patch,

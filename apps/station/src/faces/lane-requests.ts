@@ -8,21 +8,11 @@ export class LaneRequestError extends Error {
   }
 }
 
-export type LaneScopeQuery = { workspace: string; project: string; profile?: string };
 export type LaneBody = Record<string, unknown>;
 export type LaneRouteHooks = {
   ensureSession?: (input: { id: string; harness: CandidateHarness }) => Promise<unknown>;
   workflowSessions?: (query: URLSearchParams) => Promise<unknown> | unknown;
 };
-
-export function parseLaneQuery(params: URLSearchParams): LaneScopeQuery {
-  const workspace = params.get('workspace');
-  const project = params.get('project');
-  if (!workspace) throw new LaneRequestError('Expected workspace');
-  if (project === null) throw new LaneRequestError('Expected project');
-  const profile = params.get('profile');
-  return { workspace, project, ...(profile !== null && profile !== '' ? { profile } : {}) };
-}
 
 export function laneErrorStatus(code: LaneErrorCode, unavailable = 503): number {
   switch (code) {
@@ -53,18 +43,6 @@ export function parseLaneBody(row: Operation, body: unknown): LaneBody {
   if (row.method === 'POST' && row.path === '/api/lanes/remove') {
     allowed(data, ['name', 'ifHash']);
     return { name: text(data, 'name'), ifHash: text(data, 'ifHash') };
-  }
-  if (row.method === 'POST' && row.path === '/api/lanes/publish') {
-    allowed(data, ['name']);
-    return { name: text(data, 'name') };
-  }
-  if (row.method === 'POST' && row.path === '/api/lanes/builtin') {
-    allowed(data, ['name', 'seedHash', 'expect', 'ifHash']);
-    const expect = data.expect;
-    if (expect !== 'installed' && expect !== 'absent') throw new LaneRequestError('Expected expect');
-    const ifHash = text(data, 'ifHash', false);
-    return { name: text(data, 'name'), seedHash: text(data, 'seedHash'), expect,
-      ...(ifHash !== undefined ? { ifHash } : {}) };
   }
   if (row.method === 'POST' && row.path === '/api/lanes/copies') {
     allowed(data, ['kind', 'name', 'summary', 'source']);
@@ -112,19 +90,10 @@ export async function laneAnswer(row: Operation, input: {
   switch (row) {
     case laneOps.list: return { lanes: await lanes.list() };
     case laneOps.read: return await lanes.read(name(query.get('name')));
-    case laneOps.seeds: return { seeds: await lanes.seeds() };
     case laneOps.remove: {
       const p = payload();
       await lanes.remove(name(p.name), { ifHash: name(p.ifHash) });
       return { ok: true };
-    }
-    case laneOps.publish: return await lanes.publish(name(payload().name));
-    case laneOps.installBuiltin: {
-      const p = payload();
-      return await lanes.installBuiltin(name(p.name), {
-        seedHash: name(p.seedHash), expect: p.expect as 'installed' | 'absent',
-        ...(p.ifHash !== undefined ? { ifHash: name(p.ifHash) } : {}),
-      });
     }
     case laneOps.copies: return { copies: await lanes.listCopies() };
     case laneOps.openCopy: return await lanes.openCopy(payload() as unknown as LaneOpenCopyInput);

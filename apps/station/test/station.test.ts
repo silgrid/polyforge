@@ -1111,7 +1111,6 @@ test('raw attachments apply workstation auth, origin, route, filename, media typ
   await mkdir(cwd);
   await mkdir(outside);
   const { api, raw } = await serve(t, config, fakeAdapter().adapter);
-  await eventually(async () => existsSync(join(cwd, '.polyforge/workflows/_installed/manifest.json')), Boolean);
   await api.authenticate(authorization);
   const { id } = await api.create('claude', cwd);
   const cookie = await stationCookie(raw);
@@ -1129,7 +1128,7 @@ test('raw attachments apply workstation auth, origin, route, filename, media typ
   for (const invalidPath of [path.split('?')[0], `${path}&name=duplicate`, ...['', '../escape', 'a\\b', 'a\0b', '文'.repeat(73)].map(name => uploadPath(id, name))]) {
     assert.equal((await raw(invalidPath, options)).status, 400, invalidPath);
   }
-  assert.deepEqual((await readdir(cwd)).filter(name => name !== '.polyforge'), []);
+  assert.deepEqual(await readdir(cwd), []);
   const attachments = join(cwd, '.polyforge-attachments');
   await symlink(outside, attachments);
   assert.equal((await raw(path, options)).status, 409);
@@ -1138,7 +1137,7 @@ test('raw attachments apply workstation auth, origin, route, filename, media typ
   await symlink(outside, cwd);
   assert.equal((await raw(path, options)).status, 403);
   assert.deepEqual(await readdir(outside), []);
-  assert.deepEqual((await readdir(join(workspace, 'moved'))).filter(name => name !== '.polyforge'), []);
+  assert.deepEqual(await readdir(join(workspace, 'moved')), []);
 });
 
 test('raw attachments reject oversized declared and chunked bodies and accept exactly 10 MiB', linuxUpload, async t => {
@@ -1173,7 +1172,6 @@ test('raw attachment auth and cwd are checked after an in-flight body', linuxUpl
   const outside = join(root, 'outside');
   await mkdir(cwd);
   const { api, raw, server } = await serve(t, config, fakeAdapter().adapter);
-  await eventually(async () => existsSync(join(cwd, '.polyforge/workflows/_installed/manifest.json')), Boolean);
   await api.authenticate(authorization);
   const { id } = await api.create('pi', cwd);
 
@@ -1192,9 +1190,9 @@ test('raw attachment auth and cwd are checked after an in-flight body', linuxUpl
     }
     req.end();
     assert.equal(await response, change === 'logout' ? 401 : 403);
-    assert.deepEqual((await readdir(cwd)).filter(name => name !== '.polyforge'), []);
+    assert.deepEqual(await readdir(cwd), []);
   }
-  assert.deepEqual((await readdir(outside)).filter(name => name !== '.polyforge'), []);
+  assert.deepEqual(await readdir(outside), []);
 });
 
 test('raw attachment writes recheck auth after opening the exclusive file', linuxUpload, async t => {
@@ -1259,7 +1257,6 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   execFileSync('mkfifo', [join(cwd, 'pipe')]);
   const { adapter, calls } = fakeAdapter();
   const { api, raw } = await serve(t, config, adapter);
-  await eventually(async () => existsSync(join(cwd, '.polyforge/workflows/_installed/manifest.json')), Boolean);
   await api.authenticate(authorization);
   const { id } = await api.create('pi', cwd);
   const headers = { cookie: await stationCookie(raw), origin, 'sec-fetch-site': 'same-origin' };
@@ -1269,7 +1266,6 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   for (const response of [await list(), await list('')]) {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { path: '', entries: [
-      { name: '.polyforge', path: '.polyforge', kind: 'directory' },
       { name: folder, path: folder, kind: 'directory' },
       { name: 'empty.txt', path: 'empty.txt', kind: 'file' },
     ], truncated: false });
@@ -2662,11 +2658,10 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
 });
 
 test('the lane list and the editor need a host login, which a step agent never holds; retired AIHub workflow routes are absent', { timeout: 20_000 }, async t => {
-  const { config, workspace } = await setup(t);
+  const { config } = await setup(t);
   const { raw } = await serve(t, config, fakeAdapter().adapter);
-  const ws = `workspace=${encodeURIComponent(join(workspace, 'project'))}`;
-  const list = `/api/lanes?${ws}&project=`;
-  const installed = [`/api/lanes/read?${ws}&project=&name=develop`];
+  const list = '/api/lanes';
+  const installed = ['/api/lanes/read?name=develop'];
   for (const path of [list, ...installed]) {
     const anonymous = await raw(path);
     assert.equal(anonymous.status, 401, path);
@@ -2677,13 +2672,12 @@ test('the lane list and the editor need a host login, which a step agent never h
   assert.equal(listed.status, 200);
   const body = await jsonOf(listed);
   assert.deepEqual([body.lanes.filter((l: { source: string }) => l.source === 'workspace'), body.hubs], [[], undefined]);
-  assert.equal((await raw(`/api/lanes?${ws}&project=unknown`, { headers: { cookie } })).status, 403);
-  for (const path of ['/api/public-workflows/notes?profile=cell-a', '/api/workflow-installs?profile=cell-a', `/api/workflow-migrations?${ws}&lane=notes&profile=cell-a`,
+  for (const path of ['/api/public-workflows/notes?profile=cell-a', '/api/workflow-installs?profile=cell-a', '/api/workflow-migrations?lane=notes&profile=cell-a',
     '/api/workflow-confirmations?profile=cell-a&wi=wi_1', '/api/workflow-market']) {
     assert.equal((await raw(path, { headers: { cookie } })).status, 404, path);
   }
-  for (const path of [`/api/lanes/reset?${ws}&project=`, `/api/lanes/copy?${ws}&project=`,
-    `/api/lanes/write?${ws}&project=`, `/api/lanes/drafts?${ws}&project=`]) {
+  for (const path of ['/api/lanes/reset', '/api/lanes/copy',
+    '/api/lanes/write', '/api/lanes/drafts']) {
     assert.equal((await raw(path, { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
       body: JSON.stringify({ name: 'develop', target: 'copy' }) })).status, 404, path);
   }

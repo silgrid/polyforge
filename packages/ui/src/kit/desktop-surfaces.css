@@ -214,7 +214,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 .desktop-toast[data-tone='error'] { color: var(--red); }
 
 /* A select opens the platform's picker and shows no arrow, on a phone too (owner 2026-12-24); it tints under the pointer. */
-select { min-height: calc(28px * var(--pf-ui-scale, 1)); border-radius: 5px; appearance: none; text-overflow: ellipsis; }
+select { min-height: calc(28px * var(--pf-ui-scale, 1)); border-radius: 5px; line-height: normal; appearance: none; text-overflow: ellipsis; }
 select:hover:not(:disabled) { background-color: var(--hover); }
 
 /* Focus rings sit inside controls on overlays and menus (desktop-surfaces.css:186-187); elsewhere style.css offsets them 3px. */

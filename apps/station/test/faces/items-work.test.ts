@@ -16,8 +16,6 @@ import { Guard, Slots } from '@polyforge/execution';
 import type { Pair } from '@polyforge/workspace';
 import { snapshot as watchSnapshot } from '@polyforge/execution';
 import { stubScope, unregistered } from '../data-routes.ts';
-import { initializeWorkspace } from '@polyforge/workflow';
-import { builtinLanes } from '../station-fake.ts';
 import { serveItems } from './items-fixture.ts';
 import { workItemsStation, type WorkReply } from './items-station.ts';
 
@@ -463,6 +461,22 @@ test('cards derive host statuses, list background tasks and skip version and old
   assert.equal(listStatus.get('wi_draft'), 'draft');
   await f.replies({ 'file show': { json: item('wi_done', 'done') } });
   assert.equal((await f.raw(`${prefix}/work-items/wi_done?profile=fixture-cell`)).body.item.displayStatus, 'done');
+});
+
+test('a work item detail says why a submitted ticket has not started, and nothing of one nobody submitted', async t => {
+  const submitted = { project: 'polyforge', slug: 'polyforge#286', waiting: false };
+  let facts: LocalCardFacts = emptyLocalCardFacts();
+  const f = await fixture(t, { facts: () => facts });
+  await f.replies({ 'file show': { json: { ...row, status: 'ready' } } });
+  const read = async () => {
+    const { item } = (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body;
+    return [item.displayStatus, item.displayReason];
+  };
+  assert.deepEqual(await read(), ['ready', undefined]);
+  facts = { ...facts, submitted: [{ wi, ...submitted, failed: '克隆仓库失败' }] };
+  assert.deepEqual(await read(), ['start_failed', '克隆仓库失败']);
+  facts = { ...facts, submitted: [{ wi, ...submitted, reason: '前置票还没完成：polyforge#280' }] };
+  assert.deepEqual(await read(), ['queued', '前置票还没完成：polyforge#280']);
 });
 
 test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
@@ -1072,7 +1086,6 @@ test('creating a work item names its workspace Pair, passes the title as one fla
 test('a create on a lane that needs no preparation moves its draft to ready', async t => {
   const f = await fixture(t);
   f.station.cell('fixture-cell', { userId: 'usr_owner', workspaces: { [f.a]: ['polyforge'] } });
-  await initializeWorkspace(builtinLanes, f.a);
   const pair = { workspace: f.a, profile: 'fixture-cell', project: 'polyforge' };
   const created = { ...row, id: 'wi_created1', slug: 'polyforge#287', status: 'draft', goal: '整理发布记录', bundle_name: 'integrate', updated_at: at };
   await f.replies({ 'file create': { json: created } });
@@ -1518,13 +1531,12 @@ const written = (f: Awaited<ReturnType<typeof fixture>>) => f.station.seen.filte
 
 test('submit confirms and submits in one call: the ticket ready, an approval on the move, then claimed or queued with its reason', async t => {
   const f = await fixture(t);
-  await initializeWorkspace(builtinLanes, f.a);
   const submit = (extra = {}) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'submit', ...extra } });
   await f.replies({ 'file show': { json: { ...waiting, source: 'ai' } }, door: { json: { ...waiting, status: 'ready' } },
     claim: { json: { accepted: true, state: 'queued', queued_reason: 'starting on this host' } } });
   const refused = await submit();
   assert.deepEqual([refused.status, refused.body.outcome, refused.body.stage], [409, 'refused', 'before_ready'], JSON.stringify(refused.body));
-  assert.match(refused.body.error, /started by an AI/);
+  assert.equal(refused.body.error, '这张票是 AI 建的，要维护者同意；刷新后点「确认并开跑」');
   assert.deepEqual(written(f), []);
   const taken = await submit({ approve: true });
   assert.deepEqual([taken.status, taken.body], [200, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' }]);
@@ -1543,7 +1555,6 @@ test('a submit of a ticket this host already claimed opens its run again: no che
     asked.push([profile, id]);
     return held ? { accepted: true, state: 'queued', queued_reason: 'starting on this host' } : undefined;
   } });
-  await initializeWorkspace(builtinLanes, f.a);
   const send = (action: string) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action } });
   await f.replies({ 'file show': { json: { ...waiting, status: 'running' } }, claim: { json: { accepted: true, state: 'claimed' } } });
   assert.deepEqual((await send('submit')).body, { ok: true, action: 'submit', state: 'queued', queuedReason: 'starting on this host' });
@@ -1558,19 +1569,18 @@ test('a submit of a ticket this host already claimed opens its run again: no che
 
 test('a refused submit says whether the ticket was ready by then; an answer that never came is unknown', async t => {
   const f = await fixture(t);
-  await initializeWorkspace(builtinLanes, f.a);
   const submit = async () => (await f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'submit' } })).body;
   const door = { json: { ...waiting, status: 'ready' } };
   const cases: [name: string, replies: Record<string, unknown>, stage: string | undefined, error: RegExp][] = [
     ['no acceptance', { 'file show': { json: { ...waiting, content: '## 分析\n\nx\n' } } }, 'before_ready', /^票里没有验收，先在会话里补上$/],
-    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /not reviewed yet/],
-    ['no permission', { 'file show': { json: waiting }, door: onExit('AUTH-403', 'requires its reporter') }, 'before_ready', /AUTH-403: requires its reporter/],
-    ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /changed since it was read/],
+    ['not reviewed', { 'file show': { json: { ...waiting, status: 'draft' } } }, 'before_ready', /^这张票的方案还没审过，先在会话里审查一次再开跑$/],
+    ['no permission', { 'file show': { json: waiting }, door: onExit('AUTH-403', 'requires its reporter') }, 'before_ready', /^只有工单的报告人、项目维护者或管理员能确认这张票，请他们来点$/],
+    ['edited meanwhile', { 'file show': { json: waiting }, door: onExit('CORE-409', 'changed since it was read', 'CONTENT_STALE') }, 'before_ready', /^这张票刚被别人改过，刷新后看一眼再试$/],
     ['a canceled predecessor', { 'file show': { json: waiting }, door: { json: waiting }, dependencies: { json: { blocked_by: [{ slug: 'polyforge#9', status: 'canceled', kind: 'blocks' }] } } },
       'before_ready', /^前置票 polyforge#9 已取消，不会再完成；去掉这条依赖或改方案$/],
     ['a failed predecessor', { 'file show': { json: waiting }, door: { json: waiting }, dependencies: { json: { blocked_by: [{ slug: 'polyforge#9', status: 'failed', kind: 'blocks' }] } } },
       'before_ready', /^前置票 polyforge#9 已失败，不会再完成；去掉这条依赖或改方案$/],
-    ['parked elsewhere meanwhile', { 'file show': { json: { ...waiting, status: 'parked' } }, claim: onExit('DAEMON-409', 'is parked, not ready') }, 'before_ready', /is parked/],
+    ['parked elsewhere meanwhile', { 'file show': { json: { ...waiting, status: 'parked' } }, claim: onExit('DAEMON-409', 'is parked, not ready') }, 'before_ready', /^这张票停着等人，先答复它$/],
     ['no such work item', { 'file show': onExit('CORE-404', 'work item not found') }, 'before_ready', /未找到此工单/],
     ['another workspace\'s project', { 'file show': { json: { ...waiting, project: 'other', slug: 'other#286' } } }, 'before_ready', /不属于此工作空间/],
     ['the AIHub is unreachable', { 'file show': onExit('CORE-503', 'unavailable') }, 'before_ready', /无法读取工单/],

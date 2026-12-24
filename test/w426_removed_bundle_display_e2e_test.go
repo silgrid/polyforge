@@ -1,5 +1,5 @@
 // carries: apps/pf/src/verbs/queue/*, apps/station/src/engine/watch.ts
-// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/pf465_installed_lanes_test.go
+// carries: test/session_dispatch_test.go, test/fakepi/project.go, test/lane_run_test.go
 package test
 
 // w426_removed_bundle_display_e2e_test.go: AC4 — a work
@@ -112,7 +112,7 @@ func TestTerminalWorkItemOnRemovedBundleStillDisplays(t *testing.T) {
 	}
 	for _, name := range listedLanes(t, d2) {
 		if name == vehicleLane {
-			t.Fatalf("the workspace manifest still lists %s after the package removed it", vehicleLane)
+			t.Fatalf("pf workflows list still shows %s after the package removed it", vehicleLane)
 		}
 	}
 

@@ -122,8 +122,8 @@ real permission and tool-restriction behavior remain a device check.
 
 ### Custom workflow bundles
 
-Copy or install a lane in the Workflows page, or write `LANE.md` and its
-briefs in `.polyforge/workflows/<lane>/`. Check the [format and worked
+Clone or create a lane in the Workflows page, or write `LANE.md` and its
+briefs in `<custom_dir>/<lane>/` (`pf workflows list` prints `custom_dir`). Check the [format and worked
 example](reference/workflow-contract.md) before filing an item with
-`pf file create --bundle <name>`. The editable copy belongs to this
-workspace; publication is a separate choice.
+`pf file create --bundle <name>`. The lane belongs to this
+host: every project on it can pick it.

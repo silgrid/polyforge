@@ -37,7 +37,7 @@ func TestEpicLaneDocsContract(t *testing.T) {
 	for _, want := range []string{
 		"Child branch template, e.g. `epic/{seq}`",
 		"`pf run start <wi>` claims and snapshots",
-		"New claims resolve only the installed set; a deleted or uninstalled lane is refused.", "Execution always uses the frozen claim snapshot, and changing or deleting the installed lane cannot change a running item.",
+		"A new claim takes the lane as this host has it; a name the host does not have is refused.", "Execution always uses the frozen claim snapshot, and changing or deleting the installed lane cannot change a running item.",
 	} {
 		if !strings.Contains(ref, want) {
 			t.Errorf("docs/reference/workflow-contract.md must state %q", want)

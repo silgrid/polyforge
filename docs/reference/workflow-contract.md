@@ -52,7 +52,7 @@ confirms. The review checks the lane's `fits`.
 
 Saving a lane and `pf workflows validate` refuse a header or step key that is
 not in these tables, naming the key and the ones available, and a `done` entry
-that no step owes (「没有步骤会产出它」). Reading an installed lane does not
+that no step owes (「没有步骤会产出它」). Reading a saved lane does not
 check either, so a lane installed earlier keeps working until its next save.
 
 ### Body
@@ -389,31 +389,29 @@ these checks, and its decision says 「owner wrap，未检查」.
 
 ## User lanes
 
-Workflows are installed locally in `.polyforge/workflows/`: built-in lanes
-from the host package are initialized into the installed set and are read-only
-there; custom lanes live in `.polyforge/workflows/<lane>/`. Underscore entries
-under `.polyforge/workflows/` (`_installed/manifest.json`, `_installed/lanes.json`
-holding each lane's id, source and version history, the immutable content
-library, `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata)
-are station-managed; `_installed/custom.json` is no longer read.
-A custom lane does not shadow a built-in of the same name: a pre-existing custom
-lane keeps its files and is reported as a conflict until explicitly removed or
-handled by name. Built-ins update, reinstall and delete only on explicit
-action; a host upgrade preserves installed content, user edits and deletions.
-Edit copies live under `_drafts/`, outside the installed set; the copy's
-`LANE.md` header lane name is authoritative (not its id), copies are never
-claimed by a work item, and only an explicit save or install writes the
-installed set. A save whose content changed records its version (`YYYYMMDD.N`,
-UTC) in `_installed/lanes.json` and stores its content in the content library;
+A host has one set of lanes, shared by all its workspaces and projects.
+Built-in lanes are read from the host package: they are read-only and a host
+upgrade changes them. Custom lanes live in `<custom_dir>/<lane>/`;
+`custom_dir` is `<state>/engine/custom-workflows/`, printed by
+`pf workflows list`. Under it the station manages `_versions/` (`lanes.json`
+holding each lane's id, source and version history, and the immutable content
+library), `_drafts/<wf_id>/` edit copies with `<wf_id>.json` metadata, and `_butler/`.
+A save refuses the name of a built-in. A custom lane already there when a host
+upgrade ships a built-in of its name keeps running until it is renamed.
+An edit copy's `LANE.md` header lane name is authoritative (not its id), copies are never
+claimed by a work item, and only an explicit save writes the lane.
+A save whose content changed records its version (`YYYYMMDD.N`,
+UTC) in `_versions/lanes.json` and stores its content in the content library;
 version history, comparison and starting from an older version read those
 records. Check a copy offline with
-`pf workflows validate .polyforge/workflows/_drafts/<wf_id>`. The
-[authoring guide](../bundles.md) covers editing and recovery. The same lookup
-applies to the two butler handbooks at `.polyforge/workflows/_butler/{common,ticket}.md`: a ticket butler loads both, and the project's own handbook memory (`rule.butler-ticket`), at process start.
+`pf workflows validate <custom_dir>/_drafts/<wf_id>`. The
+[authoring guide](../bundles.md) covers editing and recovery. The two butler
+handbooks are the host's too: `<custom_dir>/_butler/{common,ticket}.md` when edited,
+else the host package's. A ticket butler loads both, and the project's own handbook memory (`rule.butler-ticket`), at process start.
 
 ### A user lane, end to end
 
-Create `.polyforge/workflows/notes/` in the workspace. Save each block at
+Create `<custom_dir>/notes/`. Save each block at
 the indicated path under that directory. The first file is `LANE.md`:
 
 ```markdown LANE.md
@@ -469,28 +467,24 @@ draft 交接正文给出说明。check 对照工单目标核对正文，列出�
 有遗漏则用 pf step handoff --status fail --body @check.txt 列出差异。
 ```
 
-Run `pf workflows validate .polyforge/workflows/notes` from the workspace.
+Run `pf workflows validate <custom_dir>/notes`.
 File with `pf file create --project <project> --bundle notes --goal <goal>`;
 provide acceptance and a passed `pf file review <wi>` before `pf submit <wi>`. Expect two session
 records on the normal path and a checked note in the work item.
 
 ## Installed lanes
 
-Publishing stores a versioned archive in the AIHub registry when available.
-Installing writes an independent local copy; there is no upstream merge.
-New claims resolve only the installed set; a deleted or uninstalled lane is
-refused. `lane_pin` contains `{source, name, version, hash}` with the full
-content hash including `_shared` briefs: an installed built-in is pinned as
-`factory` version 1, a custom or AIHub copy as `workspace` version 0, and an
-existing `registry` pin keeps its exact archive version. To recover a pinned
-lane, read the exact content hash from the local content library (or the
-registry archive for a `registry` pin); editing or deleting a custom lane
-first archives its old content so existing claims can still be restored. A
+A new claim takes the lane as this host has it; a name the host does not have
+is refused. `lane_pin` contains `{source, name, version, hash}` with the full
+content hash including `_shared` briefs: a built-in is pinned as
+`factory` version 1, a custom lane as `workspace` version 0, and an
+existing `registry` pin keeps its exact archive version in the AIHub registry. A
+claim also stores the content in the content library. To claim a pinned
+work item again, the station uses the snapshot in the ticket's directory, else the
+content with that exact hash in the content library or the host package (the
+registry archive for a `registry` pin). A
 missing original or hash mismatch is an error, never a request for the latest
 lane of the same name. Cross-machine adoption without the content fails
-explicitly. Edit copies and their autosave edits are not installations and
-are not claimable until explicitly saved; a save records its version in
-`_installed/lanes.json`, stores its content in the content library and writes
-the installed lane. Execution always uses
+explicitly. Execution always uses
 the frozen claim snapshot, and changing or deleting the installed lane cannot
-change a running item.
+change a running item. Neither can a host upgrade.

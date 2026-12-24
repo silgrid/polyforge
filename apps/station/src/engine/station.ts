@@ -402,11 +402,16 @@ class Station implements EngineHost {
   }
 }
 
+/** The host's data dir: the engine's Cells and the host's custom workflows live under it. */
+export function hostDataDir(launch: EngineLaunch, opts: Pick<EngineOptions, 'cwd' | 'env' | 'home'>): string {
+  return resolve(opts.cwd, launch.dataDir || defaultDataDir(opts.home, { ...opts.env, HOME: opts.home }));
+}
+
 /** Go daemon.Main's assembly half, up to NewHost (see createEngine). */
 export async function assembleStation(launch: EngineLaunch, opts: EngineOptions, services: StationServices): Promise<EngineHost> {
   const env = { ...opts.env, HOME: opts.home };
   const cfgPath = launch.config ? resolve(opts.cwd, launch.config) : defaultConfigPath(env);
-  const dataDir = resolve(opts.cwd, launch.dataDir || defaultDataDir(opts.home, env));
+  const dataDir = hostDataDir(launch, opts);
   try { await importLegacyProjectSettings(cfgPath, dataDir); }
   catch (error) { opts.log(`project settings import: ${errorText(error)}`); }
   let doc: RuntimeConfig;

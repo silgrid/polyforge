@@ -11,7 +11,7 @@ test('the doctor verb doc shows --json before the verb', () => {
   b.split('\n').forEach((line, i) => {
     assert.ok(!(line.includes('pf workflows') && line.includes('[--json]')), `${p}:${i + 1} shows --json after the verb: ${line}`);
   });
-  assert.ok(b.includes('pf [--json] workflows validate [--workspace <dir>] [<lane-dir>…]'), `${p} lacks the usable form`);
+  assert.ok(b.includes('pf [--json] workflows validate [<lane-dir>…]'), `${p} lacks the usable form`);
 });
 
 test('the lane authoring skill directs validation of the editable header and briefs', () => {

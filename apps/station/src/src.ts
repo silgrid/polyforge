@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { EngineUsageError, parseEngineArgs, type EngineLaunch } from './engine/index.ts';
 import { readConfig } from '@polyforge/settings/service';
-import { withUserBin, errorText } from '@polyforge/kernel';
+import { withHomebrewBin, withUserBin, errorText } from '@polyforge/kernel';
 import { production } from './production.ts';
 import { hostTlsProbe } from './station.ts';
 
@@ -36,6 +36,8 @@ async function main(): Promise<void> {
   delete process.env.PF_STATION_PASSWORD;
   delete process.env.PI_CODING_AGENT_DIR;
   delete process.env.CLAUDE_CONFIG_DIR;
+  // The process's own PATH, not a copy: the harness lookups read it. An upgrade keeps the host's station.env as it is.
+  if (process.env.PATH) process.env.PATH = withHomebrewBin(process.env.PATH);
   let station: ReturnType<typeof production>;
   try {
     station = production(config, launch, { env: withUserBin({ ...process.env }), home: homedir(),

@@ -92,8 +92,8 @@ The skill routes by intent only (`SKILL.md` §Project routing).
 
 The lane's step table is the `steps:` list in its `workflows/<lane>/LANE.md`:
 every acceptance criterion of an execution ticket must name the
-step of that table that carries it. A lane absent from the selected
-workspace cannot be claimed. Use `pf workflows list` to check it.
+step of that table that carries it. A lane this host does not have
+cannot be claimed. Use `pf workflows list` to check it.
 
 A ticket filed without `--bundle` is a registration ticket: `pf submit`
 refuses it. A passed `pf file review` binds it to the project's
@@ -149,7 +149,7 @@ prose it may skip:
 Any read of `<workspace>/.repo/<name>` behind these slots (manifests, conf, code) happens
 after the session clone sync: SKILL.md session rule 8.
 
-**Size and risk.** When the project carries lanes of its own, or you cannot
+**Size and risk.** When the host has custom lanes, or you cannot
 tell which lane fits, look at `pf workflows list` and `pf workflows show
 <lane>` (each lane's description and its `fits`), recommend one and let the
 owner decide in the talk; the plan review checks `fits` again. Never choose a lane whose step table carries no step for the acceptance criteria:

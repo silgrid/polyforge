@@ -1,7 +1,6 @@
 // How the pages name an AIHub and its projects (D1, owner 2026-12-02): the Cell that is the host's built-in AIHub
 // reads 「内置 AIHub」; any other Cell by its profile.
 import type { BuiltinState } from '@polyforge/contract';
-import { newProjectName } from '@polyforge/contract';
 import type { BadgeTone } from './settings/ui.tsx';
 
 type NamedCell = { profile: string; builtin?: unknown };
@@ -35,13 +34,4 @@ const builtinStateTone: Partial<Record<BuiltinState, BadgeTone>> = { running: 'b
 /** The badge of the built-in AIHub, from the workspace index's cached state; none while it is unknown. */
 export function builtinBadge(state: BuiltinState | undefined): { text: string; tone?: BadgeTone } | undefined {
   return state ? { text: builtinStateText[state], tone: builtinStateTone[state] } : undefined;
-}
-
-/**
- * The project name offered for a folder (「新建项目〈目录名〉并绑定」): lower case, each run of other characters one `-`,
- * at most 40; undefined when nothing of the name is left (a name in Chinese, say).
- */
-export function suggestedProject(folder: string): string | undefined {
-  const name = folder.toLowerCase().replace(/[^a-z0-9_-]+/g, '-').replace(/^[-_]+/, '').slice(0, 40).replace(/-+$/, '');
-  return newProjectName.test(name) ? name : undefined;
 }

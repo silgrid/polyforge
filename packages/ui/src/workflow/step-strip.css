@@ -1,0 +1,6 @@
+.wf-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); }
+.wf-strip > button { position: relative; min-height: 32px; padding: 4px 12px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface);
+  color: var(--text); font: calc(12px * var(--pf-ui-scale, 1)) var(--pf-font-mono); cursor: pointer; }
+.wf-strip > button:hover { background: var(--hover); }
+.wf-strip > button[aria-pressed='true'] { border-color: var(--blue); background: var(--blue-bg); color: var(--blue); }
+.wf-strip > button[data-marked]::after { content: ''; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--blue); }

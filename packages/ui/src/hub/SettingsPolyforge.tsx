@@ -3,7 +3,7 @@ import type { FocusEvent, ReactNode } from 'react';
 import { hubNamePattern } from '@polyforge/contract';
 import type { WorkspaceIndex } from '@polyforge/contract';
 import { FailureReason } from '@polyforge/ui/kit/components';
-import { GroupField, GroupSecret, InlineField, InlineGroup, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
+import { GroupField, GroupSecret, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
 import type {
   SettingsCell, SettingsHostTimeout, SettingsPage, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsTarget, SettingsViewProps,
 } from '../kit/settings/types.ts';
@@ -13,9 +13,10 @@ import type { BadgeTone, PageNotice } from '@polyforge/ui/kit/components';
 import { HubProjects, ProjectPage } from './SettingsProjects.tsx';
 import type { ProjectList } from './SettingsProjects.tsx';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
-import { HubManagement } from './HubManagement.tsx';
+import { HubManagement, PrimaryMachine } from './HubManagement.tsx';
+import { RowForm } from '../kit/settings/unfold.tsx';
 import { usePhone } from '@polyforge/ui/kit/browser';
-import { AihubEmpty, builtinBadgeOf, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
+import { AihubEmpty, builtinAddress, builtinBadgeOf, BuiltinDetails, BuiltinRow, builtinRowId } from './SettingsAihub.tsx';
 import { builtinName } from '../kit/aihub-label.ts';
 import { ConfirmActionDialog, useConfirmAction } from '@polyforge/ui/kit/components';
 
@@ -24,10 +25,10 @@ type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 /** The page's cross-domain parts, injected by the composition that renders it (nav.tsx). */
 export type PolyforgeExtras = {
   /** The 工作空间 page this mount hosts while it shows (ui/workspace's, cross-domain here). */
-  workspacesTab?: (input: { props: SettingsViewProps; target: SettingsTarget; navigate: Navigate; projects: ProjectList }) => ReactNode;
+  workspacesTab?: (input: { props: SettingsViewProps; target: SettingsTarget; navigate: Navigate }) => ReactNode;
   /** 「版本与升级」 under an AIHub's details (the desktop's SSH bridge, AihubUpgrade.tsx). */
   versionSection?: (input: { server: string | undefined; admin: boolean }) => ReactNode;
-  /** 「自动运行」 under a Cell's details (the desktop's butler-client). */
+  /** 「自动运行」 under a phone's AIHub details (the desktop's butler-client). */
   butler?: () => ReactNode;
   /** The AIHub's config editor section under its details (the composition's ConfigSections). */
   hubSection?: (input: { profile: string; writable: boolean }) => ReactNode;
@@ -55,11 +56,11 @@ export function SettingsPolyforge({ page, workspacesTab, ...rest }: { page: Sett
     setRevision(value => value + 1);
   };
   if (usePhone()) return <PhoneCells {...rest} />;
-  if (page === 'workspaces') return workspacesTab?.({ props, target, navigate, projects });
+  if (page === 'workspaces') return workspacesTab?.({ props, target, navigate });
   if (target.section === 'add') return <AddHub props={props} target={target} select={select} />;
   if (page === 'projects') return <ProjectPage key={JSON.stringify([target.cell, target.project])} props={props} projects={projects}
     profile={profileOf(target.cell)} target={target} navigate={navigate} revision={revision} onRefresh={refresh} />;
-  return <HubPage {...rest} onRefresh={refresh} />;
+  return <HubPage {...rest} revision={revision} onRefresh={refresh} />;
 }
 
 const profileOf = (cell?: string) => cell === builtinRowId ? 'default' : cell ?? '';
@@ -131,8 +132,8 @@ const hubState = (cell: SettingsCell) => ({ label: <>{cell.state ? states[cell.s
   tone: cell.state ? stateTones[cell.state] : undefined });
 
 /** An AIHub's page: its projects, its connection, its users (an admin's key only), and the rest. */
-function HubPage({ props, target, navigate, projects, select, onRefresh, versionSection, butler, hubSection }: HubPageProps
-  & Omit<PolyforgeExtras, 'workspacesTab'> & { onRefresh: () => void }) {
+function HubPage({ props, target, navigate, projects, select, revision, onRefresh, versionSection, hubSection }: HubPageProps
+  & Omit<PolyforgeExtras, 'workspacesTab' | 'butler'> & { revision: number; onRefresh: () => void }) {
   const hub = useHub({ props, id: target.cell });
   const { cell, builtin, profile, admin, connected, writable } = hub;
   const tabs = [
@@ -146,35 +147,68 @@ function HubPage({ props, target, navigate, projects, select, onRefresh, version
     {hub.empty ? <AihubEmpty connected={connected} addBlocked={hub.reason} onAdd={() => select('cells', { section: 'add' })} />
       : hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
   </ObjectPage>;
-  const mappings = cellMappings(props.workspaces, profile);
   const badge = builtin ? builtinBadgeOf(props.workspaces?.cells.find(item => item.profile === 'default')?.builtin) : hubState(cell);
   const readOnly = writable ? undefined : readOnlyReason(connected, cell);
   const at = { cell: builtin ? builtinRowId : cell.id };
+  const troubles = builtin ? [] : [cell.executionDisabled && `工单不会跑：${cell.executionDisabledReason ? executionReasons[cell.executionDisabledReason] : '已禁用'}。`,
+    cell.heartbeat === 'error' && '心跳异常。'].filter(Boolean);
   return <ObjectPage title={builtin ? builtinName : cell.name ?? cell.id} badge={badge} actions={refresh} tabs={tabs} tab={tab} onTab={setTab}>
     {hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
+    {troubles.length > 0 && <p className="pf-settings-error pf-aihub-trouble" role="note">{troubles.join('')}</p>}
     <TabPanel id="projects">
-      <HubProjects projects={projects} profile={profile} connected={connected} navigate={navigate}
+      <HubProjects key={profile} props={props} projects={projects} profile={profile} connected={connected} navigate={navigate}
         onSelect={name => select('projects', { ...at, project: name })} />
     </TabPanel>
     <TabPanel id="connection" key={`connection:${profile}`}>
-      {builtin ? <BuiltinDetails projects={projectCount(mappings)} />
-        : <CellConnection cell={cell} projects={projectCount(mappings)} navigate={navigate} rotate={connected && cell.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined}
-          move={connected && cell.id !== 'default' && cell.state !== 'invalid' && cell.state !== 'removed' ? { run: props.onSetCellServer } : undefined} />}
-      <CellConfig cell={cell} readOnly={readOnly} onSave={writable ? props.onSetCellLimit : undefined} host={props} />
+      <HubConnection props={props} cell={cell} builtin={builtin} readOnly={readOnly} connected={connected} opened={target.focus === 'key'} />
     </TabPanel>
-    {/* An AIHub is asked for its users only while they show. */}
-    <TabPanel id="users">{tab === 'users' && <SettingsUsers props={props} profile={profile} />}</TabPanel>
+    {/* An AIHub is asked for its users, and its machines, only while they show. */}
+    <TabPanel id="users">{tab === 'users' && <SettingsUsers props={props} profile={profile} revision={revision} />}</TabPanel>
     <TabPanel id="advanced" key={`advanced:${profile}`}>
       {!builtin && versionSection?.({ server: cell.server, admin })}
-      {hubSection?.({ profile, writable })}
-      {connected && <HubManagement profile={profile} />}
-      {!builtin && <>
-        {butler?.()}
-        <CellMappings cell={cell} index={props.workspaces} navigate={navigate} />
-        {connected && cell.id !== 'default' && cell.state !== 'removed' && <RemoveCell cell={cell} run={props.onRemoveCell} onRemoved={() => select('cells')} />}
-      </>}
+      <SettingsCard>
+        {connected && tab === 'advanced' && <PrimaryMachine key={revision} profile={profile} />}
+        <SettingRow label="机器 ID"><code className="pf-set-mono">{cell.machineId ?? '未知'}</code></SettingRow>
+        {cell.configPath && <SettingRow label="配置文件"><code className="pf-settings-path pf-set-mono">{cell.configPath}</code></SettingRow>}
+        {hubSection?.({ profile, writable })}
+        {!builtin && connected && cell.id !== 'default' && cell.state !== 'removed' &&
+          <RemoveCell cell={cell} run={props.onRemoveCell} onRemoved={() => select('cells')} />}
+      </SettingsCard>
     </TabPanel>
   </ObjectPage>;
+}
+
+/** 连接: the address, the key, whose key it is, and how many work items the AIHub runs here at once. */
+function HubConnection({ props, cell, builtin, readOnly, connected, opened }: {
+  props: SettingsViewProps; cell: SettingsCell; builtin: boolean; readOnly?: string; connected: boolean;
+  /** 设置 was opened at the key. */
+  opened: boolean;
+}) {
+  const access = props.usersAccess;
+  const identity = access?.data?.cells.find(item => item.profile === cell.id);
+  const usable = connected && cell.state !== 'invalid';
+  return <SettingsCard>
+    {builtin ? <SettingRow label="地址"><span className="pf-set-value">{builtinAddress}</span></SettingRow>
+      : usable && cell.id !== 'default' && cell.state !== 'removed' ? <MoveServer cell={cell} run={props.onSetCellServer} />
+      : <SettingRow label="地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code></SettingRow>}
+    {!builtin && usable && <ChangeKey cell={cell} run={props.onRotateCellKey} opened={opened} />}
+    <SettingRow label="身份" error={identity?.issue?.error ?? (access?.data ? undefined : access?.error)}>
+      <span className="pf-set-value">{identity?.me?.displayName ?? (access?.loading ? '正在读取…' : '未知')}</span></SettingRow>
+    <HubLimit cell={cell} onSave={readOnly ? undefined : props.onSetCellLimit} />
+    {readOnly && <SettingBlock><p className="pf-settings-muted" role="note">{readOnly}</p></SettingBlock>}
+  </SettingsCard>;
+}
+
+/** The AIHub's own limit; empty (the host's 0) follows the host's. */
+function HubLimit({ cell, onSave }: { cell: SettingsCell; onSave: SettingsViewProps['onSetCellLimit'] }) {
+  const { limit } = cell;
+  return <SettingRow label="同时跑的工单">
+    <InlineField layout="bare" label="同时跑的工单" value={limit ? String(limit) : ''} placeholder={limit === undefined ? '未知' : '跟随主机'} inputMode="numeric"
+      onSave={onSave && limit !== undefined ? async value => {
+        if (Number(value) !== limit) await onSave({ id: cell.id, limit: Number(value), expected: limit });
+      } : undefined}
+      validate={value => /^\d*$/.test(value) && Number.isSafeInteger(Number(value)) ? undefined : '请填整数，留空跟随主机。'} />
+  </SettingRow>;
 }
 
 /** 「添加 AIHub」: its form, kept while the list is read again; cancelled, back on the AIHub shown before. */
@@ -188,7 +222,7 @@ function AddHub({ props, target, select }: Pick<HubPageProps, 'props' | 'target'
 }
 
 /** A phone's AIHub › 连接: the AIHubs, the one picked a level deeper (ui.tsx useDetailLevel). It lists, checks and re-keys them only. */
-function PhoneCells({ props, target, navigate, versionSection, butler, hubSection }: Omit<HubPageProps, 'projects' | 'select'> & Omit<PolyforgeExtras, 'workspacesTab'>) {
+function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<HubPageProps, 'projects' | 'select' | 'navigate'> & Omit<PolyforgeExtras, 'workspacesTab'>) {
   const [id, select] = useState(target.cell);
   const { connected, read, builtinCell, listed, builtin, cell, profile, admin, writable, empty } = useHub({ props, id });
   const builtinState = props.workspaces?.cells.find(item => item.profile === 'default')?.builtin;
@@ -230,14 +264,14 @@ function PhoneCells({ props, target, navigate, versionSection, butler, hubSectio
           {config}
         </> : cell && <Fragment key={cell.id}>
           <PageHead object title={cellTitle(cell)} badge={hubState(cell)} description={cell.description} />
-          <CellConnection cell={cell} projects={count(cell.id)} navigate={navigate}
+          <CellConnection cell={cell} projects={count(cell.id)}
             rotate={connected && cell.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined} />
           {versionSection?.({ server: cell.server, admin })}
           {config}
           {butler?.()}
-          <CellMappings cell={cell} index={props.workspaces} navigate={navigate} />
-          {connected && cell.id !== 'default' && cell.state !== 'removed' && <RemoveCell cell={cell} run={props.onRemoveCell}
-            onRemoved={() => { select(undefined); level.close(); }} />}
+          <CellMappings cell={cell} index={props.workspaces} />
+          {connected && cell.id !== 'default' && cell.state !== 'removed' && <SettingsSection title="危险操作">
+            <RemoveCell cell={cell} run={props.onRemoveCell} onRemoved={() => { select(undefined); level.close(); }} /></SettingsSection>}
         </Fragment>}
         {profile && hubSection?.({ profile, writable })}
         {connected && profile && <HubManagement key={`machines:${profile}`} profile={profile} />}
@@ -266,7 +300,7 @@ function CellAdd({ onAdd, onRefresh, onAdded, onCancel }: {
   onCancel: () => void;
 }) {
   const [failed, setFailed] = useState(false);
-  return <InlineGroup adding autoFocus label="添加 AIHub" values={blankCell} onCancel={left => { setFailed(false); if (!left) onCancel(); }}
+  return <RowForm label="添加 AIHub" submit="连接" values={blankCell} onClose={left => { setFailed(false); if (!left) onCancel(); }}
     onSave={async ({ id, server, apiKey }) => {
       if (!onAdd) throw new Error('当前连接不支持添加 AIHub。');
       setFailed(false);
@@ -275,25 +309,26 @@ function CellAdd({ onAdd, onRefresh, onAdded, onCancel }: {
       onAdded(id);
     }}>
     <CellAddFields />
-    {failed && onRefresh && <Button icon={<Icon name="refresh" />} onClick={() => void onRefresh()}>刷新并核对</Button>}
-  </InlineGroup>;
+    {failed && onRefresh && <Button size="small" icon={<Icon name="refresh" />} onClick={() => void onRefresh()}>刷新并核对</Button>}
+  </RowForm>;
 }
 
 function CellAddFields() {
   const { draft } = useInlineGroup<CellDraft>();
   return <>
-    <GroupField name="id" label="AIHub ID" placeholder="例如 team-dev" mono validate={id =>
+    <GroupField name="id" label="名称" layout="bare" placeholder="名称，如 team-dev" validate={id =>
       !hubNamePattern.test(id) || id === 'default'
-        ? '小写字母、数字或 -，最多 32 位，不能用 default。' : undefined} />
-    <GroupField name="server" label="AIHub 地址" placeholder="https://hub.example.com" inputMode="url" mono
-      description={draft.server.trim().toLowerCase().startsWith('http://') ? 'HTTP 连接不加密。' : undefined}
-      validate={server => validAIHubAddress(server) ? undefined : '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。'} />
-    <GroupSecret name="apiKey" label="AIHub 密钥" configured={false} placeholder="" validate={apiKey =>
+        ? '名称用小写字母、数字或 -，最多 32 位，不能用 default。' : undefined} />
+    <GroupField name="server" label="地址" layout="bare" placeholder="https://…" inputMode="url"
+      validate={server => validAIHubAddress(server) ? undefined : addressProblem} />
+    <GroupSecret name="apiKey" label="密钥" layout="bare" configured={false} placeholder="密钥" validate={apiKey =>
       apiKey.length < 1 || apiKey.length > 512 || /[^A-Za-z0-9_.~+\/=-]/.test(apiKey)
         ? '密钥须为 1–512 个字符，仅含字母、数字和 _ . ~ + / = -。' : undefined} />
+    {draft.server.trim().toLowerCase().startsWith('http://') && <p className="pf-inline-error pf-settings-muted" role="note">HTTP 连接不加密。</p>}
   </>;
 }
 
+const addressProblem = '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。';
 function validAIHubAddress(value: string) {
   if (value.length > 512 || /\s/.test(value)) return false;
   const match = /^https?:\/\/(\[[0-9a-f:.]+\]|[a-z0-9.-]+)(?::[1-9]\d{0,4})?\/?$/i.exec(value);
@@ -319,33 +354,25 @@ function executionText(cell: SettingsCell) {
   return cell.executionDisabledReason ? `已禁用：${executionReasons[cell.executionDisabledReason]}` : '已禁用';
 }
 
-/** How the AIHub is reached and whether it answers. */
-function CellConnection({ cell, projects, navigate, rotate, move }: {
-  cell: SettingsCell; projects?: number; navigate: Navigate;
+/** On a phone, how the AIHub is reached and whether it answers. */
+function CellConnection({ cell, projects, rotate }: {
+  cell: SettingsCell; projects?: number;
   /** Present for a connected workstation's valid Cell; run is missing while settings reload. */
   rotate?: { run: SettingsViewProps['onRotateCellKey'] };
-  /** Present for a connected workstation's named, valid Cell on a wide screen (a phone only reads the address). */
-  move?: { run: SettingsViewProps['onSetCellServer'] };
 }) {
-  // A phone offers no way to 工作空间, a page it does not list.
-  const phone = usePhone();
   return <SettingsSection title="连接">
-    {move ? <MoveServer cell={cell} run={move.run} /> : <SettingRow label="AIHub 地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code></SettingRow>}
+    <SettingRow label="AIHub 地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code></SettingRow>
     <SettingRow label="机器 ID"><code className="pf-set-mono">{cell.machineId ?? '未知'}</code></SettingRow>
     <SettingRow label="最近心跳"><span className="pf-set-value">{cell.heartbeat === 'ok' ? '正常' : cell.heartbeat === 'error' ? '异常' : '未知'}</span></SettingRow>
     <SettingRow label="已映射项目"><span className="pf-set-value">{projects === undefined ? '未知' : `${projects} 个`}</span></SettingRow>
-    <SettingRow label="工单执行">
-      <span className="pf-set-value">{executionText(cell)}</span>
-      {!phone && cell.executionDisabled && cell.executionDisabledReason === 'no-workspace' &&
-        <Button size="small" onClick={() => navigate('workspaces', { section: 'bindings' })}>去工作空间映射 ›</Button>}</SettingRow>
+    <SettingRow label="工单执行"><span className="pf-set-value">{executionText(cell)}</span></SettingRow>
     <SettingRow label="有效并发上限"><span className="pf-set-value">{cell.effectiveLimit === 0 ? '沿用主机上限' : cell.effectiveLimit ?? '未知'}</span></SettingRow>
     {cell.configPath && <SettingRow label="配置文件"><code className="pf-settings-path pf-set-mono">{cell.configPath}</code></SettingRow>}
     {rotate && <RotateKey cell={cell} run={rotate.run} />}
   </SettingsSection>;
 }
 
-function CellMappings({ cell, index, navigate }: { cell: SettingsCell; index?: WorkspaceIndex; navigate: Navigate }) {
-  const phone = usePhone();
+function CellMappings({ cell, index }: { cell: SettingsCell; index?: WorkspaceIndex }) {
   const mappings = cellMappings(index, cell.id);
   // pf's directories for this Cell and the ones the workspace index maps to it, once each.
   const paths = cell.workspaces || mappings ? [...new Set([...cell.workspaces ?? [], ...mappings?.keys() ?? []])] : undefined;
@@ -355,13 +382,12 @@ function CellMappings({ cell, index, navigate }: { cell: SettingsCell; index?: W
       const registered = index?.workspaces.find(workspace => workspace.path === path);
       return <SettingRow key={path} label={registered?.name ?? path}>
         <span className="pf-set-value">{projects?.length ? projects.join('、') : projects ? '未配置项目' : '未知'}</span>
-        {registered && !phone && <Button size="small" onClick={() => navigate('workspaces', { workspace: path, section: 'bindings' })}>编辑 ›</Button>}
       </SettingRow>;
     }) : <SettingBlock><Empty>{paths ? '暂无工作空间' : '工作空间未知'}</Empty></SettingBlock>}
   </SettingsSection>;
 }
 
-/** Keep the timeout controls in place, but their values and write permission belong to the host. */
+/** A phone's 运行参数; the two timeouts are the host's, which a desktop keeps under 主机. */
 function CellConfig({ cell, readOnly, onSave, host }: {
   cell: SettingsCell; readOnly?: string;
   onSave: SettingsViewProps['onSetCellLimit']; host: SettingsViewProps;
@@ -420,18 +446,18 @@ function sameDuration(next: string | null, current: string | null) {
   return next === current || (next !== null && current !== null && durationNs(next) !== undefined && durationNs(next) === durationNs(current));
 }
 
-
 function RemoveCell({ cell, run, onRemoved }: { cell: SettingsCell; run: SettingsViewProps['onRemoveCell']; onRemoved: () => void }) {
   const confirm = useConfirmAction();
   const result = `已移除 AIHub ${cell.id}，本机历史保留。`;
-  return <SettingsSection title="危险操作">
-    <SettingRow label="移除此连接" controlId="cell-remove" help="停止并删除此连接及映射，本机历史保留。">
-      <Button id="cell-remove" size="small" disabled={!run} onClick={() => confirm.ask(true)}>移除 AIHub</Button>
+  const phone = usePhone();
+  return <>
+    <SettingRow label={phone ? '移除此连接' : '移除这个 AIHub'} controlId="cell-remove" help={phone && '停止并删除此连接及映射，本机历史保留。'}>
+      <Button id="cell-remove" size="small" disabled={!run} onClick={() => confirm.ask(true)}>{phone ? '移除 AIHub' : '移除'}</Button>
     </SettingRow>
     {run && <ConfirmActionDialog action={confirm} title={`移除 AIHub ${cell.id}？`} confirmLabel="移除" result={result}
       onConfirm={() => run({ id: cell.id })} done={onRemoved}
       points={['停止此 AIHub，删除地址、密钥和映射。', '本机历史保留。', '有工单或任务时会被拒绝，不做更改。']} />}
-  </SettingsSection>;
+  </>;
 }
 
 const moveText: Record<SettingsServerStatus, string> = {
@@ -443,35 +469,20 @@ const moveText: Record<SettingsServerStatus, string> = {
 
 /** A changed address must still identify the same AIHub and user. */
 function MoveServer({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onSetCellServer'] }) {
-  const [editing, setEditing] = useState(false);
   const [moved, setMoved] = useState<SettingsServerStatus>();
   const [detail, setDetail] = useState('');
-  if (!editing) {
-    return <>
-      <SettingRow label="AIHub 地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code>
-        <Button size="small" disabled={!run} onClick={() => { setMoved(undefined); setDetail(''); setEditing(true); }}>修改</Button></SettingRow>
-      {moved && <SettingBlock><p className="pf-settings-muted" role="status">{moveText[moved]}</p></SettingBlock>}
-    </>;
-  }
   return <>
-    <SettingRow label="AIHub 地址" htmlFor="cell-server" help="须是同一 AIHub、同一用户；有工单时等空闲后切换。">
-      <div className="pf-settings-move" data-settings-target="server">
-        <InlineField layout="bare" label="AIHub 地址" value={cell.server ?? ''} mono inputMode="url" autoFocus placeholder="https://hub.example.com"
-          validate={server => validAIHubAddress(server) ? undefined : '请输入 AIHub 的 HTTP(S) 根地址，不含路径、参数或凭据。'}
-          onSave={run && (async server => {
-            setDetail('');
-            try {
-              const status = (await run({ id: cell.id, server })).status;
-              setMoved(status);
-              setEditing(false);
-            } catch (failure) {
-              setDetail(failureDetail(failure));
-              throw failure;
-            }
-          })} />
-        <Button size="small" onClick={() => { setDetail(''); setEditing(false); }}>取消</Button>
-      </div>
+    <SettingRow label="地址" htmlFor="cell-server" help="只能换成同一 AIHub、同一用户的地址；有工单时等空闲后切换。">
+      <InlineField layout="bare" label="地址" value={cell.server ?? ''} mono inputMode="url" placeholder="https://hub.example.com"
+        validate={server => validAIHubAddress(server) ? undefined : addressProblem}
+        onSave={run && (async server => {
+          setMoved(undefined);
+          setDetail('');
+          try { setMoved((await run({ id: cell.id, server })).status); }
+          catch (failure) { setDetail(failureDetail(failure)); throw failure; }
+        })} />
     </SettingRow>
+    {moved && <SettingBlock><p className="pf-settings-muted" role="status">{moveText[moved]}</p></SettingBlock>}
     {detail && <SettingBlock><details className="desktop-error-detail pf-settings-rotate-detail"><summary>详情</summary><pre>{detail}</pre></details></SettingBlock>}
   </>;
 }
@@ -484,7 +495,33 @@ const rotateText: Record<SettingsRotateStatus, string> = {
   overridden: '已写入，但被服务启动参数覆盖，不会生效。',
 };
 
-/** Clear the draft as soon as the host takes the new key. */
+/** 「更换」 opens the new key's form in the row's place. */
+function ChangeKey({ cell, run, opened }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey']; opened: boolean }) {
+  const [open, setOpen] = useState(opened);
+  const [rotated, setRotated] = useState<SettingsRotateResult>();
+  const [detail, setDetail] = useState('');
+  return <>
+    {open ? <div data-settings-target="key"><RowForm label="更换密钥" submit="更换" values={{ apiKey: '' }} onClose={() => { setDetail(''); setOpen(false); }}
+      onSave={async ({ apiKey }) => {
+        if (!run) throw new Error('正在读取主机设置，请稍后再试。');
+        setDetail('');
+        try { setRotated(await run({ id: cell.id, apiKey })); }
+        catch (failure) { setDetail(failureDetail(failure)); throw failure; }
+        setOpen(false);
+      }}>
+      <span>密钥</span>
+      <GroupSecret name="apiKey" label="新密钥" layout="bare" configured={false} placeholder="新密钥，须属同一用户"
+        validate={apiKey => apiKey && apiKey.length <= 512 && !/\s/.test(apiKey) ? undefined : '请输入新的 AIHub 密钥。'} />
+      {detail && <details className="desktop-error-detail"><summary>详情</summary><pre>{detail}</pre></details>}
+    </RowForm></div> : <SettingRow label="密钥">
+      <span className="pf-set-value">••••••••</span>
+      <Button size="small" disabled={!run} onClick={() => { setRotated(undefined); setOpen(true); }}>更换</Button>
+    </SettingRow>}
+    {rotated && <SettingBlock><p className="pf-settings-muted" role="status">{rotateText[rotated.status]}</p></SettingBlock>}
+  </>;
+}
+
+/** A phone's key field. Clear the draft as soon as the host takes the new key. */
 function RotateKey({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onRotateCellKey'] }) {
   const [rotated, setRotated] = useState<SettingsRotateResult>();
   // pf's own words for a refusal, under 「详情」. InlineSecret shows only the sentence and clears it on a change, Esc, × or

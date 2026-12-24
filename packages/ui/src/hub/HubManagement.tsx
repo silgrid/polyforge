@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
-import { listKeys, listMachines, revokeKey, setPrimary } from './users-client.ts';
+import { listMachines, setPrimary } from './users-client.ts';
+import type { Machines } from './users-client.ts';
+import { InlineSelect } from '../kit/settings/inline.tsx';
 import { Button, Empty, useSettingsAction } from '../kit/settings/ui.tsx';
 import { ErrorDetail } from '../kit/ui/index.ts';
 import { Advanced, SettingBlock, SettingRow } from '@polyforge/ui/kit/components';
 
-function useList<T>(profile: string, read: (profile: string, signal: AbortSignal) => Promise<T>) {
+export function useList<T>(profile: string, read: (profile: string, signal: AbortSignal) => Promise<T>) {
   const [data, setData] = useState<T>();
   const [error, setError] = useState<string>();
   const [revision, update] = useState(0);
@@ -19,48 +21,39 @@ function useList<T>(profile: string, read: (profile: string, signal: AbortSignal
     return () => request.abort();
   }, [profile, read, revision]);
   const reload = () => update(n => n + 1);
+  return { data, reload, error };
+}
+
+const machineLabel = (data: Machines, id: string) => data.current?.id === id ? `${id}（本机 · ${data.current.hostname}）` : id;
+
+function MachinesList({ profile }: { profile: string }) {
+  const { data, reload, error } = useList(profile, listMachines);
   const action = useSettingsAction();
   const status = error ? <ErrorDetail>{error} <Button onClick={reload}>重试</Button></ErrorDetail>
     : !data ? <p role="status">正在读取…</p> : action.error && <ErrorDetail detail={action.detail}>{action.error}</ErrorDetail>;
-  return { data, reload, action, status };
-}
-
-function KeyList({ profile, onChange }: { profile: string; onChange: () => void }) {
-  const { data, action, reload, status } = useList(profile, listKeys);
-  const [confirm, select] = useState<string>();
-  return <>{status && <SettingBlock>{status}</SettingBlock>}{!data?.length && data && <SettingBlock><Empty>暂无密钥</Empty></SettingBlock>}
-    {data?.map(key => <SettingRow key={key.id} label={<span><code className="pf-set-mono">{key.id}</code>{' '}
-      <span className="pf-set-value">{key.user_id} · {key.project_id || '全部项目'}</span></span>}>
-      {key.revoked_at ? '已吊销' : confirm === key.id ? <>
-        <Button disabled={action.pending} onClick={() => select(undefined)}>取消</Button>
-        <Button disabled={action.pending} onClick={() => void action.run(async () => {
-          await revokeKey(profile, key.id);
-          select(undefined);
-          reload();
-          onChange();
-        })}>确认吊销</Button>
-      </> : <Button aria-label={`吊销 ${key.id}`} disabled={action.pending} onClick={() => select(key.id)}>吊销</Button>}
-    </SettingRow>)}
-  </>;
-}
-
-function MachinesList({ profile }: { profile: string }) {
-  const { data, action, reload, status } = useList(profile, listMachines);
-  const label = (id: string) => data?.current?.id === id ? `${id}（本机 · ${data.current.hostname}）` : id;
   return <>{status && <SettingBlock>{status}</SettingBlock>}{data && <>
-    <SettingRow label="当前主主机"><span className="pf-set-value">{data.primary_machine_id ? label(data.primary_machine_id) : '未设置'}</span></SettingRow>
+    <SettingRow label="当前主主机"><span className="pf-set-value">{data.primary_machine_id ? machineLabel(data, data.primary_machine_id) : '未设置'}</span></SettingRow>
     {!data.machines.length && <SettingBlock><Empty>暂无主机</Empty></SettingBlock>}
-    {data.machines.map(machine => <SettingRow key={machine.id} label={<span>{label(machine.id)}{machine.stale && '（离线）'}</span>}>
+    {data.machines.map(machine => <SettingRow key={machine.id} label={<span>{machineLabel(data, machine.id)}{machine.stale && '（离线）'}</span>}>
       {data.primary_machine_id !== machine.id && <Button aria-label={`将 ${machine.id} 设为主主机`} disabled={action.pending}
         onClick={() => void action.run(async () => { await setPrimary(profile, machine.id); reload(); })}>设为主主机</Button>}
     </SettingRow>)}
   </>}</>;
 }
 
-export function HubManagement({ profile, onKeysChanged }: { profile: string; onKeysChanged?: () => void }) {
+/** A phone's 「主主机」, folded and read once opened. */
+export function HubManagement({ profile }: { profile: string }) {
   const [open, setOpen] = useState(false);
-  return <Advanced title={onKeysChanged ? 'API 密钥' : '主主机'} open={open} onOpenChange={setOpen}>
-    {open && (onKeysChanged ? <KeyList key={profile} profile={profile} onChange={onKeysChanged} />
-      : <MachinesList key={profile} profile={profile} />)}
-  </Advanced>;
+  return <Advanced title="主主机" open={open} onOpenChange={setOpen}>{open && <MachinesList key={profile} profile={profile} />}</Advanced>;
+}
+
+/** A desktop's 「主主机」 row: the AIHub's machines to choose from. */
+export function PrimaryMachine({ profile }: { profile: string }) {
+  const { data, reload, error } = useList(profile, listMachines);
+  return <SettingRow label="主主机" error={error}>
+    {data ? <InlineSelect layout="bare" label="主主机" value={data.primary_machine_id || undefined} placeholder="未设置"
+      options={data.machines.map(machine => ({ value: machine.id, label: `${machineLabel(data, machine.id)}${machine.stale ? '（离线）' : ''}` }))}
+      onChange={id => setPrimary(profile, id).then(() => {})} />
+      : error ? <Button size="small" onClick={reload}>重试</Button> : <span className="pf-set-value" role="status">正在读取…</span>}
+  </SettingRow>;
 }
