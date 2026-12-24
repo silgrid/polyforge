@@ -239,19 +239,18 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if ((record.settings_rev ?? 0) === 0 && pending) return merge(importedProjectSettings(pending));
     return merge(record.settings);
   };
-  const hostLanes = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
+  const { lanes, handbook } = workflow({ factory: cfg.workflowsDir, custom: customWorkflowsDir(cfg.hostDataDir),
     registry: laneRegistry(client), sessions: laneSessionPort(sessions) });
-  const lanes = (_project: string) => hostLanes;
   const manual = new SessionClaims({ dataDir: cfg.dataDir, hub: client, machineID: () => machine, log });
   const controller = new AbortController();
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
-  const headers = new Map<string, LaneHeader[]>();
+  let headers: LaneHeader[] = [];
   const mailState: MailState = { machines: [], nonAdmin: false };
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
   // Push and close failures live in memory: after a restart the next retry failure records them again.
   const finishFailures = new Map<string, string>();
   const claims = laneClaims({ root, hub: client, machineID: machine, contentFactsOf,
-    lanes: project => lanes(project).lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
+    lanes, settings: async item => freezeSettings(await settings(item.project), item.bundle_name ?? '', c.live.getDefaultModels()) });
   const markWrapping = async (wi: string) => {
     const id = claims.sessionID(wi);
     if (id) await client.sessionEnd(wi, { session_id: id, status: 'wrapping' });
@@ -291,7 +290,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
-    laneOf: (p, name) => headers.get(p)?.find(row => row.lane === name) ?? null, log });
+    laneOf: (_project, name) => headers.find(row => row.lane === name) ?? null, log });
   const stepAgent = { harnessRoot: cfg.harnessRoot || cfg.dataDir,
     operatorAgentDir: cfg.operatorAgentDir, operatorAgentDirExplicit: cfg.operatorAgentDirExplicit };
   const tasks = newTaskManager(analysis, { store: new TaskStore(cfg.dataDir),
@@ -508,7 +507,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     admission: project => admission(project), stopping: () => controller.signal.aborted,
     opened: wi => guard.list().some(run => run.wi === wi && !returnedToDraft(run)),
     changed: ({ wi, project }, error) => { bus.publish(topics.wi(hub, project), 'ticket.start_failed', { wi, error }); } });
-  const projects = projectDrivers(c, station, guard, tokens, root, lanes, settings, { starts,
+  const projects = projectDrivers(c, station, guard, tokens, root, handbook, settings, { starts,
     park: ({ wi, step, round }, why, question) => tools.call({ kind: 'user' }, '/run/decide', { wi, action: 'park', why, question, expect: { step, round } }) });
   guard.onChange(event => {
     if (!('removed' in event) && !returnedToDraft(event)) starts.drop(event.wi);
@@ -517,25 +516,15 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     station.recheckTicket(hub, event.wi);
   });
   async function catalogue() {
-    const failed = new Set<string>();
-    for (const ws of c.plan().workspaces()) {
-      if (!existsSync(ws) || station.disabled(ws)) { failed.add(ws); continue; }
-    }
-    for (const project of c.plan().projects()) {
-      let ws = '';
-      try { ws = workspace(project); } catch { /* unmapped project */ }
-      if (failed.has(ws)) { headers.delete(project); continue; }
-      try {
-        const source = lanes(project).lanes;
-        const valid: LaneHeader[] = [];
-        for (const { name } of await source.list()) {
-          try { valid.push((await source.read(name)).header); } catch (err) { log(errorText(err)); }
-        }
-        headers.set(project, valid);
-      } catch (error) {
-        headers.delete(project);
-        log(`workflow list ${project}: ${errorText(error)}`);
+    try {
+      const valid: LaneHeader[] = [];
+      for (const { name } of await lanes.list()) {
+        try { valid.push((await lanes.read(name)).header); } catch (err) { log(errorText(err)); }
       }
+      headers = valid;
+    } catch (error) {
+      headers = [];
+      log(`workflow list: ${errorText(error)}`);
     }
   }
   let poll: NodeJS.Timeout | undefined;
@@ -590,8 +579,8 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       // The local ledger and artifacts can be ahead of the last push at the time of the crash.
       if (opened?.kind === 'run.opened') {
         try {
-          const { project, lane_pin } = opened.lane as Snapshot;
-          await lanes(project).lanes.snapshot(lane_pin.name, join(quarantine, 'lane'), lane_pin);
+          const { lane_pin } = opened.lane as Snapshot;
+          await lanes.snapshot(lane_pin.name, join(quarantine, 'lane'), lane_pin);
           const gitDir = join(cfg.dataDir, 'git', `${wi}.git`);
           const remoteURL = `${cfg.gitRemoteBase.replace(/\/$/, '')}/${wi}.git`;
           const opts = { workItemID: wi, username: wi, secret: session, gitDir, capsuleDir: quarantine, remoteURL };
@@ -857,7 +846,7 @@ export function activity(station: StationWiring, tasks: TaskSlots, get: () => Co
     async reconcileMapping() {
       await get()?.reconcile().catch(error => station.log(errorText(error)));
     },
-    laneExclusive: async (p, name) => !!(await get()?.lanes(p).lanes.read(name))?.header.exclusive,
+    laneExclusive: async (_project, name) => !!(await get()?.lanes.read(name))?.header.exclusive,
     liveJobs: async () => get()?.activityRows() ?? [],
     liveSlots: async () => ({ max: max(), busy: running(), pending: pending(), tasks_max: tasks.max(), tasks_busy: runningTasks() }),
     startQueries: () => get()?.startQueries(),

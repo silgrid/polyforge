@@ -15,7 +15,7 @@ test('the scoped session gets frozen lane paths on workflow events without handb
   const workspace = await mkdtemp(join(tmpdir(), 'butler-'));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const factory = join(import.meta.dirname, '../../../../workflows');
-  const { handbook, lanes } = workflow({ workspace, factory, version: 1 });
+  const { handbook, lanes } = workflow({ factory, custom: join(workspace, 'custom-workflows') });
   assert.match(await handbook.read('common'), /取消必须先得到用户明确同意/);
   await handbook.write('common', 'synthetic instructions');
   const root = join(workspace, 'runs');
