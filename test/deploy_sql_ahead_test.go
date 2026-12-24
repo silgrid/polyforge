@@ -279,3 +279,42 @@ func TestDeployCandidatesReview(t *testing.T) {
 		}
 	})
 }
+
+// TestDeployFrozenSQLDirCommentOnlyAndRetired: the frozen comparison is
+// byte for byte (a comment-only edit of a shipped dir is refused too), while
+// the retired internal v2.x dirs are outside the freeze exactly as they are
+// outside the upgrade-SQL candidates.
+func TestDeployFrozenSQLDirCommentOnlyAndRetired(t *testing.T) {
+	t.Run("a comment-only edit of a shipped non-retired dir is refused", func(t *testing.T) {
+		d := realTreeWorld(t, "v0.3.0-rc.1")
+		dir := filepath.Join(d.repo, "deploy", "sql", "v0.3.1")
+		b, err := os.ReadFile(filepath.Join(dir, "upgrade.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wf(t, filepath.Join(dir, "upgrade.sql"), string(b)+"-- comment only\n", 0o644)
+		d.git("add", "-A")
+		d.git("commit", "-q", "-m", "comment-only edit of v0.3.1")
+		d.release("v0.3.0-rc.2", true, digNew, digNew)
+		out, err := d.run("", "v0.3.0-rc.2", "--dry-run")
+		if exitCode(err) != 1 || !strings.Contains(out, "REFUSED: deploy/sql/v0.3.1 changed after v0.3.0-rc.1 shipped it") {
+			t.Fatalf("want exit 1 + the frozen-dir refusal, got %v\n%s", err, out)
+		}
+	})
+	t.Run("an edit of a retired v2.x dir is allowed", func(t *testing.T) {
+		d := realTreeWorld(t, "v0.3.0-rc.1")
+		dir := filepath.Join(d.repo, "deploy", "sql", "v2.4.0")
+		b, err := os.ReadFile(filepath.Join(dir, "upgrade.sql"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wf(t, filepath.Join(dir, "upgrade.sql"), string(b)+"-- comment only\n", 0o644)
+		d.git("add", "-A")
+		d.git("commit", "-q", "-m", "comment-only edit of retired v2.4.0")
+		d.release("v0.3.0-rc.2", true, digNew, digNew)
+		out, err := d.run("", "v0.3.0-rc.2", "--dry-run")
+		if err != nil || strings.Contains(out, "REFUSED") {
+			t.Fatalf("want the retired v2.x edit allowed, got %v\n%s", err, out)
+		}
+	})
+}

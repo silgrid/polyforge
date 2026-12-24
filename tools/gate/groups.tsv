@@ -25,6 +25,7 @@ item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory 
 item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
 item	Q	comment-lint-all	cmd	host	GOWORK=off go run ./tools/commentlint -all-check HEAD
 item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestDocSet|TestUpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion|TestUpgradeFragments)' -skip '^TestDocSetInTreePointersFollowMoves$' ./test/
+item	Q	sql-frozen	cmd	host	bash tools/gate/lib/sql-frozen.sh
 item	Q	diff-check	cmd	host	git diff --check "$GATE_BASE"
 item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
 group	G0	tree	always
