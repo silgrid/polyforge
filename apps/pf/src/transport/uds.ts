@@ -20,6 +20,8 @@ export interface UdsExchange {
   headers: readonly (readonly [string, string])[];
   body: Uint8Array | null;
   signal?: AbortSignal;
+  /** answer on the first part of an answer the station keeps open, and leave the connection to `release` */
+  hold?: boolean;
 }
 
 /** The answer: status, headers (lower-cased names → values in order), the transfer-decoded body. */
@@ -27,6 +29,8 @@ export interface UdsAnswer {
   status: number;
   headers: Record<string, string[]>;
   body: Buffer;
+  /** ends an answer still open (`hold`) */
+  release?: () => void;
 }
 
 // Keep the socket and file refusals stable where libuv names the error differently.
@@ -195,7 +199,14 @@ export function udsExchange(x: UdsExchange): Promise<UdsAnswer> {
     });
     sock.on('data', (d: Buffer) => {
       try {
-        if (r.feed(d)) settle(null, { status: r.status, headers: r.headers, body: r.body() });
+        if (settled) return;
+        const complete = r.feed(d), answer = { status: r.status, headers: r.headers, body: r.body() };
+        if (complete) settle(null, answer);
+        else if (x.hold && r.chunks.length) {
+          settled = true;
+          sig?.removeEventListener('abort', onAbort);
+          resolve({ ...answer, release: () => sock!.destroy() });
+        }
       } catch (e) {
         settle(e as Error);
       }

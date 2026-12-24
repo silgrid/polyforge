@@ -8,7 +8,7 @@
 // interface.md §2.
 
 import { AihubClient, decodeAnswer, query, type HubTransport } from '@polyforge/hub';
-import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, proxyBase } from '@polyforge/execution';
+import { ENGINE_TIMEOUT_MS, StationDownError, engineHost, parseWireError, proxyBase } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
 
 import { DialError, udsExchange } from './uds.ts';
@@ -73,6 +73,16 @@ export function udsTransport(opts: UdsOptions): EngineTransport {
       return { status: ans.status, headers: h, body: ans.body };
     },
   };
+}
+
+/** Holds the host's test gate for `command`: resolves when it is granted, however long that takes; the call it returns gives it back. */
+export async function holdExclusive(socket: string, token: string, command: string): Promise<() => void> {
+  const body = Buffer.from(JSON.stringify({ command }));
+  const headers: [string, string][] = [['Host', engineHost], ['Content-Type', 'application/json'], ['Content-Length', String(body.length)],
+    ...(token ? [['Authorization', 'Bearer ' + binary(token)] as [string, string]] : []), ['Connection', 'close']];
+  const answer = await udsExchange({ socket, method: 'POST', target: '/ops/exclusive', headers, body, hold: true });
+  if (!answer.release) throw parseWireError(answer.status, answer.body);
+  return answer.release;
 }
 
 function stationDownDetail(socket: string, reason: string): string {

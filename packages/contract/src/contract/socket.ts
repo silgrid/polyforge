@@ -35,6 +35,8 @@ export interface EngineResponse {
   status: number;
   headers: Record<string, string>;
   body: Uint8Array;
+  /** The body is all there is to say, but the socket face keeps the answer open until the caller leaves (its signal). */
+  hold?: boolean;
 }
 
 /**

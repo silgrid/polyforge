@@ -912,7 +912,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
       ownerPaused: run.ownerPaused, ...(run.stuck ? { stuck: true } : {}), ...(run.parkWhy ? { parkWhy: run.parkWhy } : {}), ...(run.unmappedReason ? { unmappedReason: run.unmappedReason } : {}),
       ...(run.failWhy ? { failWhy: run.failWhy } : {}), ...(run.reworkWhy ? { reworkWhy: run.reworkWhy } : {}),
-      ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.butler ? { butler: run.butler } : {}) };
+      ...(run.finishReason ? { finishReason: run.finishReason } : {}), ...(run.gated ? { gated: true } : {}), ...(run.butler ? { butler: run.butler } : {}) };
     return {
       aiStatus: item.status, versionTicket: Boolean(item.version),
       submitted, hasQuestion: facts.questions.includes(item.id),

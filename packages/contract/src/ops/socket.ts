@@ -27,6 +27,7 @@ export const socket = {
   postJobsCancel: op('socket', 'POST /jobs/{wi}/cancel', owner),
   postOpsPause: op('socket', 'POST /ops/pause', user),
   postOpsResume: op('socket', 'POST /ops/resume', user),
+  postOpsExclusive: op('socket', 'POST /ops/exclusive', user),
   getOpsEnvs: op('socket', 'GET /ops/envs', user),
   getOpsEnvsShow: op('socket', 'GET /ops/envs/show', user),
   postOpsEnvsSet: op('socket', 'POST /ops/envs/set', user),

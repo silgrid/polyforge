@@ -135,6 +135,7 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `POST /jobs/{wi}/cancel` | user, butler |
 | `POST /ops/pause` | user |
 | `POST /ops/resume` | user |
+| `POST /ops/exclusive` | user |
 | `GET /ops/envs` | user |
 | `GET /ops/envs/show` | user |
 | `POST /ops/envs/set` | user |

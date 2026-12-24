@@ -191,6 +191,61 @@ test('a client that half-closes after its request still gets a slow answer', T, 
   });
 });
 
+/** A caller in a process of its own that sends `request` and then only reads; resolves once `sees` came back ('' = once it sent). */
+async function caller(sock: string, request: string, sees = '') {
+  const child = spawn(process.execPath, ['-e', `const c = require('node:net').connect(process.argv[1]);
+    c.on('connect', () => c.write(process.argv[2], () => process.stdout.write('sent'))); c.pipe(process.stdout);`, sock, request], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let out = '';
+  await new Promise<void>((resolve, reject) => {
+    child.stdout.on('data', chunk => { out += chunk; if (out.includes(sees || 'sent')) resolve(); });
+    child.once('exit', () => reject(new Error(`caller ended: ${out}`)));
+  });
+  return child;
+}
+
+/** One route whose handler waits for `answer`, and what its request's signal did. */
+async function waitingStation(t: { after(fn: () => Promise<void>): void }, hold: boolean) {
+  const { dir, sock } = await tempSocket();
+  const r = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
+  const arrived = Promise.withResolvers<void>(), answer = Promise.withResolvers<void>(), gone = Promise.withResolvers<void>();
+  r.registerRoute('POST', '/ops/exclusive', 'host', async q => {
+    q.signal.addEventListener('abort', () => gone.resolve(), { once: true });
+    arrived.resolve();
+    await answer.promise;
+    return { ...answerJSON(200, '{"granted":true}'), ...(hold && { hold }) };
+  });
+  const s = await listenStation({ socket: sock, router: r, tokens: new TokenRegistry() });
+  let closed: Promise<void> | undefined;
+  const close = () => closed ??= s.close();
+  t.after(async () => { answer.resolve(); await close(); await rm(dir, { recursive: true, force: true }); });
+  return { close, sock, arrived: arrived.promise, answer: () => answer.resolve(), gone: gone.promise };
+}
+
+test('a caller killed while its answer is worked on ends the request', T, async t => {
+  const w = await waitingStation(t, false);
+  const child = await caller(w.sock, req('POST', '/ops/exclusive', {}, '{}'));
+  await w.arrived;
+  child.kill('SIGKILL');
+  await w.gone;
+});
+
+test('a held answer sends its body at once and stays open until the caller is killed or the station closes', T, async t => {
+  for (const end of ['kill', 'close'] as const) {
+    const w = await waitingStation(t, true);
+    const calling = caller(w.sock, req('POST', '/ops/exclusive', {}, '{}'), 'granted');
+    await w.arrived;
+    w.answer();
+    const child = await calling;
+    t.after(async () => { child.kill('SIGKILL'); });
+    let gone = false;
+    void w.gone.then(() => { gone = true; });
+    await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(gone, false, 'open while the caller lives');
+    if (end === 'kill') child.kill('SIGKILL'); else await w.close();
+    await w.gone;
+  }
+});
+
 test('every answer is framed by Content-Length, large or small, HTTP/1.1 or 1.0 (dev.30 P4)', T, async () => {
   await withStation(async (s) => {
     const small = await exchange(s.socket, req('GET', '/jobs/w/artifact?n=10'));
