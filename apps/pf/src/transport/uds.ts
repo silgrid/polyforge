@@ -200,9 +200,11 @@ export function udsExchange(x: UdsExchange): Promise<UdsAnswer> {
     sock.on('data', (d: Buffer) => {
       try {
         if (settled) return;
-        const complete = r.feed(d), answer = { status: r.status, headers: r.headers, body: r.body() };
+        const complete = r.feed(d);
+        if (!complete && !(x.hold && r.chunks.length)) return;
+        const answer = { status: r.status, headers: r.headers, body: r.body() };
         if (complete) settle(null, answer);
-        else if (x.hold && r.chunks.length) {
+        else {
           settled = true;
           sig?.removeEventListener('abort', onAbort);
           resolve({ ...answer, release: () => sock!.destroy() });
