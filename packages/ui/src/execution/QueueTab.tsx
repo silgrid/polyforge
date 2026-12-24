@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { queueSections, type CardRow, type CardsTruncated } from '@polyforge/contract';
-import { Button } from '@polyforge/ui/kit/components';
+import { Button, toast } from '@polyforge/ui/kit/components';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import type { CardsRead, OpenTicketChat } from './cards.ts';
 import { submitCard } from './PrepReady.tsx';
@@ -36,6 +36,14 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
   // By card, so a refusal stays readable when it moved the ticket to another section.
   const [sent, setSent] = useState<Record<string, Sent | undefined>>({});
   const busy = useRef(new Set<string>());
+  const accepted = useRef<string>(undefined);
+  // The button pressed went with the submit: the focus stays on its card.
+  useEffect(() => {
+    const key = accepted.current;
+    accepted.current = undefined;
+    if (key && document.activeElement === document.body) document.querySelector<HTMLElement>(`.queue-card-open[data-card="${CSS.escape(key)}"]`)
+      ?.focus({ preventScroll: true });
+  }, [sent]);
   // A refusal is about the ticket as it was: it goes with the ticket's next move, and when the panel closes.
   useEffect(() => setSent(current => Object.fromEntries(Object.entries(current).filter(([key, value]) => !value?.error
     || (open && (!value.status || value.status === rows.find(row => row.key === key)?.status))))), [open, rows]);
@@ -46,11 +54,14 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     tell({ busy: true });
     const error = await submitCard(row);
     // An accepted one stays busy until the read that shows it in the line.
-    if (!error) await reload();
+    if (!error) { await reload(); accepted.current = key; }
     busy.current.delete(key);
     tell(error ? { error } : undefined);
     if (!error) return;
-    const status = (await reload())?.find(item => item.key === key)?.status ?? row.status;
+    const read = await reload(), now = read?.find(item => item.key === key);
+    // It left the queue, and its card with it.
+    if (read && now?.group !== 'queue') { tell(); toast(`${cardRef(row)} ${error}`, { tone: 'error' }); return; }
+    const status = now?.status ?? row.status;
     setSent(current => current[key]?.error === error ? { ...current, [key]: { error, status } } : current);
   }
   function card(row: CardRow, index: number) {

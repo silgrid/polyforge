@@ -114,9 +114,10 @@ function predecessorComment(item: WorkRow): string | undefined {
 
 /**
  * What a ticket on its way to running asks of a person: a draft to be talked through, a reviewed ticket to be
- * confirmed (one click confirms and submits, a maintainer's approval included), a ready one nobody took to be run.
- * One component through all three, so a refusal stays readable when the ticket turned ready under it. `chat`: the
- * page's 「在会话里聊」. onDecided follows every answer, so the page reads the ticket again.
+ * confirmed (one click confirms and submits, a maintainer's approval included), a ready one nobody took to be run, one
+ * whose start failed to be retried; a queued one says what it waits for. One component through them all, so a refusal
+ * stays readable when the ticket turned ready under it. `chat`: the page's 「在会话里聊」. onDecided follows every
+ * answer, so the page reads the ticket again.
  */
 export function PrepDecision({ item, workspace, chat, onDecided }: {
   item: WorkRow; workspace?: string; chat?: ReactNode; onDecided: () => void;
@@ -128,10 +129,11 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   shown.current = item;
   const name = item.slug ?? item.id;
   const reread = state.answered !== item;
-  const failure = state.stage && reread ? { ...state, error: refusedAs(item.status, state.stage) ?? state.error } : state;
+  const display = item.displayStatus ?? item.status, reason = item.displayReason;
+  const failed = display === 'start_failed', queued = display === 'queued';
+  const failure = state.stage && reread && !failed ? { ...state, error: refusedAs(item.status, state.stage) ?? state.error } : state;
   const box = useFocusBack(Boolean(state.error), item);
-  const hidden = item.status !== 'draft' && item.status !== 'needs_owner'
-    && ((item.displayStatus ?? item.status) !== 'ready' || !item.bundle);
+  const hidden = queued || (!failed && item.status !== 'draft' && item.status !== 'needs_owner' && (display !== 'ready' || !item.bundle));
   useEffect(() => {
     if (!hidden || !state.stage) return;
     toast(`${name} 没有开跑：${state.detail}`, { tone: 'error' });
@@ -156,7 +158,12 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
     {state.sending ? '正在提交…' : accepted ? '已提交' : label}</Button>;
   const { review } = item;
 
+  if (queued && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="排队中"><p>{reason}</p></div>;
   if (hidden) return null;
+  if (failed) return <div className="work-callout work-prep-decision" role="group" aria-label="没跑起来">
+    {reason && !failure.detail && <p>{reason}</p>}
+    <div ref={box} className="work-prep-actions">{run('重试')}<PrepFailure state={failure} /></div>
+  </div>;
   if (item.status === 'draft') return <div className="work-callout work-prep-decision" role="group" aria-label="还没聊清楚">
     <strong>还没聊清楚</strong>
     <p>先在会话里说清要做什么、怎么算做完，审查一遍后再由你确认开跑。</p>

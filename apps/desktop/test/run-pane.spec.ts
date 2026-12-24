@@ -742,3 +742,21 @@ test('窄窗口：步骤浮框盖住一部分面板但不出界', async ({ page 
   expect(box.width).toBeGreaterThanOrEqual(300);
   expect(box.x + box.width).toBeLessThanOrEqual(720 - 12);
 });
+
+test('「确认并开跑」成功后焦点在这张卡片的标题上', async ({ page }) => {
+  await openWorld(page, queueWorld());
+  const card = queueCard(page, 'polyforge#633');
+  await card.getByRole('button', { name: '确认并开跑' }).press('Enter');
+  await expect(card).toContainText('正在开跑');
+  await expect(card.getByRole('button', { name: /^polyforge#633/ })).toBeFocused();
+});
+
+test('开跑被拒而票已不在队列里：提示写票号和原因', async ({ page }) => {
+  await openWorld(page, queueWorld());
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
+    json: { ok: false, outcome: 'refused', stage: 'before_ready', error: '这张票已经取消' } }), { times: 1 });
+  await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { cards: queueCards().filter(item => item.wi !== 'wi_ready'), failures: [] } }));
+  await queueCard(page, 'polyforge#612').getByRole('button', { name: '开跑 polyforge#612' }).click();
+  await expect(page.getByText('polyforge#612 没有开跑：这张票已经取消', { exact: true })).toBeVisible();
+  await expect(queueCard(page, 'polyforge#612')).toHaveCount(0);
+});
