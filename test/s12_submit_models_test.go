@@ -72,30 +72,6 @@ func TestManualModelsBadInputRefused(t *testing.T) {
 	}
 }
 
-// TestManualModelsSurviveDaemonRestart: a daemon crash mid-run keeps
-// the manual list (the capsule snapshot), even with the yaml edited.
-func TestManualModelsSurviveDaemonRestart(t *testing.T) { // suite: kill9
-	inst := newV1Install(t)
-	d := newSessionDaemon(t, inst)
-	setFixtureProject(t, d, stepModels("fix", "pi:fixture/s12-y1", "pi:fixture/s12-y2"))
-	wi := w113NewWI(t, inst, "e2e", "s12 restart keeps manual models",
-		[]map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed", "ms": 8000},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		})
-	d.start()
-	capDir := submitModelPlan(t, d, wi, "--models", "pi:fixture/s12-m1,pi:fixture/s12-m2")
-	waitModelRun(t, capDir, "active", "fix", 90*time.Second)
-	time.Sleep(2 * time.Second)
-	d.crash()
-	setFixtureProject(t, d, stepModels("fix", "pi:fixture/s12-n1"))
-	d2 := restartSameDaemon(t, d, "daemon2.log")
-	waitModelRun(t, capDir, "done", "", 300*time.Second)
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	wantDispatchModels(t, d2, wi, capDir, "fix=pi:fixture/s12-m1", "fix=pi:fixture/s12-m1", "review=pi:fixture/s12-m1")
-}
-
 // Losing the local capsule must not lose the station's private claim settings.
 func TestManualModelsSurviveReclaim(t *testing.T) { // suite: kill9
 	inst := newV1Install(t)

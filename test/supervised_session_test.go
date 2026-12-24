@@ -121,16 +121,6 @@ func supervisedDispatches(t *testing.T, dir string, ends ...string) []supervised
 	return starts
 }
 
-func supervisedRetry(t *testing.T, dir, cause string) []supervisedEntry {
-	t.Helper()
-	s := supervisedDispatches(t, dir, cause, "step.handed_off", "step.handed_off")
-	a, b := s[0].Change, s[1].Change
-	if a.Step != "fix" || b.Step != "fix" || s[2].Change.Step != "review" || a.Model != fixtureHostChain[0] || b.Model != a.Model || a.Session != b.Session {
-		t.Fatalf("expected fix resume without advancing candidate, then review: %+v", s)
-	}
-	return s
-}
-
 // Only the project model needs additional choices. Every step still runs
 // through the station's own session adapter and the regular fakepi binary.
 func supervisedButler(t *testing.T, d *v1Daemon) {

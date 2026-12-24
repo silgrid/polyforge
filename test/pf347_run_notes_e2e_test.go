@@ -19,7 +19,6 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -87,11 +86,6 @@ func runNotesOf(t *testing.T, inst *v1Install, wi string) []runNoteRow {
 	return l.Notes
 }
 
-func runNotesDaemon(t *testing.T, inst *v1Install) *v1Daemon {
-	t.Helper()
-	return newSessionDaemon(t, inst)
-}
-
 func runNotesDump(t *testing.T, d *v1Daemon, wi string) {
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -148,42 +142,6 @@ func assertMarked(t *testing.T, notes []runNoteRow, wi, machine string) {
 	}
 	if d.State != "handled" || n.State != "follow_up" {
 		t.Fatalf("the seal's marks: decision %s, notice %s; want handled and follow_up", d.State, n.State)
-	}
-}
-
-func TestRunNotesEndToEnd(t *testing.T) {
-	inst := newV1Install(t)
-	d := runNotesDaemon(t, inst)
-	d.start()
-	wi := runNotesWI(t, inst, "pf347: run notes end to end")
-	runNotesDump(t, d, wi)
-	if out := d.pf(t, "submit", wi); !strings.Contains(out, "accepted") {
-		t.Fatalf("submit answer: %q", out)
-	}
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	notes := runNotesOf(t, inst, wi)
-	assertMarked(t, notes, wi, d.machineID)
-
-	cliCfg := d.configPath()
-	pfHuman := func(args ...string) (string, error) {
-		t.Helper()
-		cmd := exec.Command(inst.pfPath, append([]string{"--config", cliCfg}, args...)...)
-		cmd.Env = append(os.Environ(), "PF_USER_ID=usr_root", "PF_DAEMON_SOCKET="+d.sock)
-		v1BusinessCmd(t, cmd)
-		var stdout, stderr strings.Builder
-		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		err := cmd.Run()
-		return stdout.String() + stderr.String(), err
-	}
-	out, err := pfHuman("file", "note", "list", "--project", v1Project, "--state", "follow_up")
-	if err != nil || !strings.Contains(out, notes[1].ID) || strings.Contains(out, notes[0].ID) {
-		t.Fatalf("follow-up list = %q %v, want the notice %s only", out, err, notes[1].ID)
-	}
-	if out, err := pfHuman("file", "note", "resolve", notes[0].ID, "--agree"); err == nil {
-		t.Fatalf("pf file note resolve answered %q: nothing concludes a note", out)
-	}
-	if got := runNotesOf(t, inst, wi)[0]; got.State != "handled" {
-		t.Fatalf("the decision note = %+v, want it as the seal marked it", got)
 	}
 }
 

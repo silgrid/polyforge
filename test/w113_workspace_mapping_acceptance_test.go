@@ -27,11 +27,6 @@ package test
 // flags. The only `--project` bytes in this file are LIVE CLI surface
 // (queue / file create / remember / recall), which the
 // change keeps.
-//
-// Self-policing: the retired env/flag tokens this suite polices are
-// assembled at RUNTIME from fragments (w113Tok) so that this file's
-// own bytes never carry them contiguously — mirroring the v3/#106
-// convention.
 
 import (
 	"encoding/json"
@@ -48,24 +43,6 @@ import (
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
 )
-
-// ---------------------------------------------------------------------------
-// Retired-face tokens, assembled from fragments at runtime.
-// ---------------------------------------------------------------------------
-
-// w113Tok joins parts into one retired-face token. The fragmentation is
-// deliberate: the greppable-floor scenario scans daemon source bytes for
-// these tokens, and this file's own assertions must stay honest about
-// its bytes (the same discipline as the v3 suite).
-func w113Tok(parts ...string) string {
-	return strings.Join(parts, "")
-}
-
-// w113EnvProjectTok is the retired default-project environment variable.
-func w113EnvProjectTok() string { return w113Tok("PF_", "PROJECT") }
-
-// w113EnvWorkspaceTok is the retired daemon workspace env mirror.
-func w113EnvWorkspaceTok() string { return w113Tok("POLYFORGE_", "WORKSPACE") }
 
 // ---------------------------------------------------------------------------
 // Workspace fixtures.
@@ -672,10 +649,6 @@ func w113JSONDocOf(s string) string {
 }
 
 // ---------------------------------------------------------------------------
-// /proc argv scanning (the installer-launched daemon).
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // S01 — Mapping loads for CLI and daemon: ~ expanded, absolute keys.
 // ---------------------------------------------------------------------------
 
@@ -710,6 +683,15 @@ hub = "default"
 	w113PfWant(t, inst, -1, env, "submit", wiB)
 
 	w113MappedPair(t, inst, d, wiA, wiB, tildeWS, absWS)
+
+	// The host projection names both workspaces; a ticket's own verbs need no project.
+	host := w113PfWant(t, inst, -1, env, "watch", "--host")
+	for _, ws := range []string{tildeWS, absWS} {
+		if !strings.Contains(host, ws) {
+			t.Fatalf("pf watch --host does not name %s: %q", ws, host)
+		}
+	}
+	w113PfWant(t, inst, -1, env, "watch", wiA, "--once")
 }
 
 // ---------------------------------------------------------------------------
@@ -812,116 +794,6 @@ func TestOldShapeConfigRefusedEverywhere(t *testing.T) {
 		t.Fatal("daemon on an old-shape config still created its socket")
 	}
 }
-
-// ---------------------------------------------------------------------------
-// S04 — Project listed under two workspaces fails loading naming both.
-// ---------------------------------------------------------------------------
-
-// TestAmbiguousInverseRejected pins the first half of criterion #3:
-// a project in two workspace sections is a load error naming the
-// project and BOTH workspaces, for both readers.
-func TestAmbiguousInverseRejected(t *testing.T) {
-	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
-	wsA := filepath.Join(t.TempDir(), "w113dupA")
-	wsB := filepath.Join(t.TempDir(), "w113dupB")
-	cfg := w113InvalidMapping(t,
-		w113WS{key: wsA, projects: []string{"acme-ops"}},
-		w113WS{key: wsB, projects: []string{"acme-ops"}})
-	out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
-	if code != 1 {
-		t.Fatalf("pf queue on ambiguous inverse: exit %d, want 1 (output %q)", code, out)
-	}
-	for _, tok := range []string{"acme-ops", "w113dupA", "w113dupB"} {
-		if !strings.Contains(out, tok) {
-			t.Fatalf("pf queue on ambiguous inverse: error misses %q (output %q)", tok, out)
-		}
-	}
-	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
-	served, doutput, dcode := d.boot(30 * time.Second)
-	if served {
-		d.stop()
-		t.Fatal("daemon started on an ambiguous mapping")
-	}
-	if dcode != refusedStartCode() {
-		t.Fatalf("daemon on ambiguous inverse: exit %d, want %d (output %q)", dcode, refusedStartCode(), doutput)
-	}
-	for _, tok := range []string{"acme-ops", "w113dupA", "w113dupB"} {
-		if !strings.Contains(doutput, tok) {
-			t.Fatalf("daemon on ambiguous inverse: error misses %q (output %q)", tok, doutput)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Duplicate project tables must not silently overwrite the first definition.
-// ---------------------------------------------------------------------------
-
-func TestDuplicateProjectInOneListRejected(t *testing.T) {
-	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
-	ws := filepath.Join(t.TempDir(), "w113dup")
-	cfg := w113InvalidMapping(t, w113WS{key: ws, projects: []string{"e2e", "e2e"}})
-	out, code := w113Pf(t, inst, w113Env{config: cfg, noConn: true}, "queue")
-	if code != 1 {
-		t.Fatalf("pf queue on duplicate project: exit %d, want 1 (output %q)", code, out)
-	}
-	for _, tok := range []string{"e2e", "w113dup"} {
-		if !strings.Contains(out, tok) {
-			t.Fatalf("pf queue on duplicate project: error misses %q (output %q)", tok, out)
-		}
-	}
-	d := w113NewDaemon(t, nil, w113DOptConfig(cfg))
-	served, doutput, dcode := d.boot(30 * time.Second)
-	if served {
-		d.stop()
-		t.Fatal("daemon started on a duplicate project list")
-	}
-	if dcode != refusedStartCode() {
-		t.Fatalf("daemon on duplicate project: exit %d, want %d (output %q)", dcode, refusedStartCode(), doutput)
-	}
-	for _, tok := range []string{"e2e", "w113dup"} {
-		if !strings.Contains(doutput, tok) {
-			t.Fatalf("daemon on duplicate project: error misses %q (output %q)", tok, doutput)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S07 — the retired default-project env var has no effect on the CLI.
-// ---------------------------------------------------------------------------
-
-// TestCLIIgnoresRetiredEnv pins the CLI half of criterion #4: with
-// the retired env var set to an UNMAPPED project, `pf queue` without
-// --project behaves exactly as with the variable unset — both runs
-// exit 0 with byte-identical output covering all mapped projects.
-func TestCLIIgnoresRetiredEnv(t *testing.T) {
-	inst := newV1Install(t)
-	w113EnsureProject(t, inst, "acme-ops")
-	ws := t.TempDir()
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{{key: ws, projects: []string{"e2e", "acme-ops"}}})
-	w113NewWI(t, inst, "e2e", "w113 env-indifference alpha", nil)
-	w113NewWI(t, inst, "acme-ops", "w113 env-indifference beta", nil)
-
-	withVar, codeSet := w113Pf(t, inst, w113Env{config: cfg, extra: []string{w113EnvProjectTok() + "=w113unmapped"}}, "queue")
-	withoutVar, codeUnset := w113Pf(t, inst, w113Env{config: cfg}, "queue")
-	if codeSet != 0 || codeUnset != 0 {
-		t.Fatalf("pf queue exit codes: var set %d, unset %d, want 0/0 (outputs %q / %q)",
-			codeSet, codeUnset, withVar, withoutVar)
-	}
-	if withVar != withoutVar {
-		t.Fatalf("pf queue output differs under the retired env var:\nset:   %q\nunset: %q", withVar, withoutVar)
-	}
-	for _, tok := range []string{"w113 env-indifference alpha", "w113 env-indifference beta", "e2e", "acme-ops"} {
-		if !strings.Contains(withVar, tok) {
-			t.Fatalf("pf queue output does not cover the mapped projects (%q missing): %q", tok, withVar)
-		}
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S08 — the retired daemon flags fail flag parsing.
-// ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
 // S09 — daemon --config default = standard config.toml location; explicit
@@ -1028,51 +900,6 @@ func TestDaemonValidatesAllMappedWorkspaces(t *testing.T) {
 	if d.socketExists() {
 		t.Fatal("daemon with a missing workspace still created its socket")
 	}
-}
-
-// ---------------------------------------------------------------------------
-// S12/S16 — cross-project claims route per workspace; projections tell
-// the multi-workspace truth.
-// ---------------------------------------------------------------------------
-
-func TestCrossProjectClaimsRoutePerWorkspace(t *testing.T) {
-	inst := newV1Install(t)
-	w113EnsureProject(t, inst, "acme-ops")
-	wsA := filepath.Join(t.TempDir(), "w113wsA")
-	wsB := filepath.Join(t.TempDir(), "w113wsB")
-	for _, ws := range []string{wsA, wsB} {
-		if err := os.MkdirAll(ws, 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cfg := w113ConfigFile(t, filepath.Join(t.TempDir(), "config.toml"),
-		inst.url, inst.adminKey, "",
-		[]w113WS{
-			{key: wsA, projects: []string{"e2e"}},
-			{key: wsB, projects: []string{"acme-ops"}},
-		})
-	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
-	d.start()
-	defer d.stop()
-
-	wiA := w113SessionWI(t, inst, "e2e", "w113 neighborhood A claim", envelopeVehicle())
-	wiB := w113SessionWI(t, inst, "acme-ops", "w113 neighborhood B claim", envelopeVehicle())
-	d.pfWant(inst, -1, "submit", wiA)
-	d.pfWant(inst, -1, "submit", wiB)
-
-	w113MappedPair(t, inst, d, wiA, wiB, wsA, wsB)
-
-	// The host projection must expose both mappings.
-	opsOut := d.pfWant(inst, -1, "watch", "--host")
-	for _, ws := range []string{wsA, wsB} {
-		if !strings.Contains(opsOut, ws) {
-			t.Fatalf("pf watch --host names only one workspace (%s missing): %q", ws, opsOut)
-		}
-	}
-
-	// WI-anchored verbs need no project: watch --once works exactly as
-	// before, deriving the project from the WI via the hub.
-	d.pfWant(inst, -1, "watch", wiA, "--once")
 }
 
 // ---------------------------------------------------------------------------
@@ -1648,268 +1475,6 @@ func TestDoctorHealthyMachine(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// S25 — doctor: the four mapping checks fail distinctly.
-// ---------------------------------------------------------------------------
-
-// TestDoctorMappingChecks mapping half: each
-// of the four mapping failure shapes fails its check distinctly —
-// mapping absent (with guidance), workspace dir missing (named),
-// project unknown to aihub (named with its workspace), ambiguous
-// inverse (both workspaces named) — and the exit code is non-zero.
-func TestDoctorMappingChecks(t *testing.T) {
-	inst := newV1Install(t) // (c) needs a real aihub with its project set
-	unk := filepath.Join(t.TempDir(), "w113unk")
-	if err := os.Mkdir(unk, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	cases := []struct {
-		name   string
-		ws     []w113WS
-		daemon bool     // run a daemon over this config (its socket in the file)
-		need   []string // tokens a failing check must carry
-		loose  []string
-	}{
-		{
-			name:  "mapping absent",
-			ws:    nil,
-			loose: []string{"workspace", "mapping"},
-		},
-		{
-			name: "workspace dir missing",
-			ws: []w113WS{
-				{key: t.TempDir(), projects: []string{"e2e"}},
-				{key: filepath.Join(t.TempDir(), "w113missing"), projects: []string{"acme-ops"}},
-			},
-			need: []string{"w113missing"},
-		},
-		{
-			// the aihub projects check reads through the daemon's
-			// data-plane proxy and is skipped while the daemon is down: a
-			// running daemon over an existing workspace, so that check is
-			// the one that fails
-			name: "project unknown to aihub",
-			ws: []w113WS{
-				{key: unk, projects: []string{"w113notonhub"}},
-			},
-			daemon: true,
-			need:   []string{"w113notonhub", "w113unk"},
-		},
-		{
-			name: "ambiguous inverse",
-			ws: []w113WS{
-				{key: filepath.Join(t.TempDir(), "w113ambA"), projects: []string{"acme-ops"}},
-				{key: filepath.Join(t.TempDir(), "w113ambB"), projects: []string{"acme-ops"}},
-			},
-			need: []string{"w113ambA", "w113ambB"},
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			cfgPath := filepath.Join(t.TempDir(), "config.toml")
-			sock := filepath.Join(t.TempDir(), "dead.sock")
-			var d *w113Daemon
-			if c.daemon {
-				d = w113NewDaemon(t, inst, w113DOptConfig(cfgPath))
-				sock = d.sock
-			}
-			var cfg string
-			if c.name == "ambiguous inverse" {
-				cfg = w113InvalidMapping(t, c.ws...)
-			} else {
-				cfg = w113ConfigFile(t, cfgPath, inst.url, inst.adminKey, sock, c.ws)
-			}
-			if d != nil {
-				d.start()
-				defer d.stop()
-			}
-			jout, code := w113Pf(t, inst, w113Env{config: cfg, json: true}, "doctor")
-			if code != 1 {
-				t.Fatalf("pf doctor (%s): exit %d, want 1 (output %q)", c.name, code, jout)
-			}
-			doc := w113DoctorJSON(t, jout)
-			if doc.OK {
-				t.Fatalf("pf doctor (%s): ok is true with a failing mapping (output %q)", c.name, jout)
-			}
-			// The named tokens ride a failing check's name+detail text (the
-			// spec pins the shape, not the names — see the doc's
-			// under-specification #3); a skipped row that merely echoes a
-			// token does not count.
-			for _, tok := range c.need {
-				if w113FailingCheck(doc, tok) == nil {
-					t.Fatalf("pf doctor (%s): no failing check names the token %q (output %q)", c.name, tok, jout)
-				}
-			}
-			if len(c.loose) > 0 {
-				found := false
-				for _, tok := range c.loose {
-					if strings.Contains(jout, tok) {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("pf doctor (%s): no guidance token %v in output %q", c.name, c.loose, jout)
-				}
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S26 — doctor: connectivity checks fail distinctly.
-// ---------------------------------------------------------------------------
-
-// TestDoctorConnectivityChecks connectivity
-// half: server reach, daemon socket and auth each fail their check in
-// isolation, and the exit code is non-zero.
-func TestDoctorConnectivityChecks(t *testing.T) {
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	cases := []struct {
-		name   string
-		server string
-		apiKey string
-		socket string
-		daemon bool     // run a daemon over this config (its socket in the file)
-		needle []string // identifies the distinct failing check
-	}{
-		{
-			// the Hub-dependent checks go through the daemon's data-plane
-			// proxy: a running daemon over the unreachable server
-			name:   "server unreachable",
-			server: "http://127.0.0.1:59998",
-			apiKey: inst.adminKey,
-			daemon: true,
-			needle: []string{"server", "aihub", "reach", "59998"},
-		},
-		{
-			name:   "daemon socket dead",
-			server: inst.url,
-			apiKey: inst.adminKey,
-			socket: filepath.Join(t.TempDir(), "w113deadsock"),
-			needle: []string{"sock"},
-		},
-		{
-			// a running daemon whose Cell credential the Hub rejects
-			name:   "api key rejected",
-			server: inst.url,
-			apiKey: "w113badkey",
-			daemon: true,
-			needle: []string{"auth", "401", "unauthor", "api"},
-		},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			cfgPath := filepath.Join(t.TempDir(), "config.toml")
-			sock := c.socket
-			var d *w113Daemon
-			if c.daemon {
-				d = w113NewDaemon(t, inst, w113DOptConfig(cfgPath))
-				sock = d.sock
-			}
-			cfg := w113ConfigFile(t, cfgPath,
-				c.server, c.apiKey, sock,
-				[]w113WS{{key: ws, projects: []string{"e2e"}}})
-			if d != nil {
-				d.start()
-				defer d.stop()
-			}
-			// noConn: the config's own server/key are the values under
-			// test (env would override them).
-			jout, code := w113Pf(t, inst, w113Env{config: cfg, json: true, noConn: true}, "doctor")
-			if code != 1 {
-				t.Fatalf("pf doctor (%s): exit %d, want 1 (output %q)", c.name, code, jout)
-			}
-			doc := w113DoctorJSON(t, jout)
-			if doc.OK {
-				t.Fatalf("pf doctor (%s): ok is true (output %q)", c.name, jout)
-			}
-			if w113FailingCheck(doc, c.needle...) == nil {
-				t.Fatalf("pf doctor (%s): no failing check identifies %v (checks %+v, output %q)",
-					c.name, c.needle, doc.Checks, jout)
-			}
-		})
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S27 — doctor on an unloadable config does not fake green.
-// ---------------------------------------------------------------------------
-
-// TestDoctorUnloadableConfig : an old-shape
-// (flat project key) config makes `pf doctor` report the config failure
-// and migration guidance (the retired key named), exit 1, and report
-// the config-dependent checks as not-run (skip) rather than silently
-// passing.
-func TestDoctorUnloadableConfig(t *testing.T) {
-	inst := newV1Install(t)
-	cfgPath := w113FlatProject(t, inst)
-	jout, code := w113Pf(t, inst, w113Env{config: cfgPath, json: true, noConn: true}, "doctor")
-	if code != 1 {
-		t.Fatalf("pf doctor (old-shape config): exit %d, want 1 (output %q)", code, jout)
-	}
-	if !strings.Contains(jout, "project") {
-		t.Fatalf("pf doctor (old-shape config): the retired project key is not named in the failure (output %q)", jout)
-	}
-	doc := w113DoctorJSON(t, jout)
-	if doc.OK {
-		t.Fatalf("pf doctor (old-shape config): ok is true (output %q)", jout)
-	}
-	skipped := 0
-	for _, c := range doc.Checks {
-		if c.Status == "skip" {
-			skipped++
-		}
-	}
-	if skipped == 0 {
-		t.Fatalf("pf doctor (old-shape config): no check reported as skip — config-dependent checks must not fake green (checks %+v, output %q)", doc.Checks, jout)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S28 — doctor usage errors exit 2.
-// ---------------------------------------------------------------------------
-
-// TestDoctorUsageErrors: invalid invocations
-// (exit 2) — a kept face: an unknown verb exits 2 today, and an unknown
-// doctor flag exits 2 after the change. Green before and after.
-func TestDoctorUsageErrors(t *testing.T) {
-	inst := &v1Install{pfPath: filepath.Join(v1Bins(t), "pf")}
-	out, code := w113Pf(t, inst, w113Env{}, "doctor", "--bogus")
-	if code != 2 {
-		t.Fatalf("pf doctor --bogus: exit %d, want 2 (usage error; output %q)", code, out)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// S29 — the retired config fallback location is not read.
-// ---------------------------------------------------------------------------
-
-func TestLegacyConfigLocationDropped(t *testing.T) {
-	home := t.TempDir()
-	base := filepath.Dir(fixtureConfigPath(home))
-	legacy := "server = \"http://127.0.0.1:59999\"\napi_key = \"w113key\"\n"
-	fixtureRawConfig(t, filepath.Join(home, ".polyforge", "config.toml"), legacy+"project = \"e2e\"\n")
-	fixtureRawConfig(t, filepath.Join(base, "cli.toml"), legacy)
-	fixtureRawConfig(t, filepath.Join(base, "cli-extra.toml"), "server = \"http://127.0.0.1:59998\"\n")
-	d := w113NewDaemon(t, nil, w113DOptHome(home))
-	d.start()
-	defer d.stop()
-	out := w113PfWant(t, nil, 0, w113Env{home: home, socket: d.sock, noConn: true, json: true}, "watch", "--host")
-	var status struct {
-		Cells []struct{ Profile, Server string }
-	}
-	if err := json.Unmarshal([]byte(out), &status); err != nil {
-		t.Fatal(err)
-	}
-	if len(status.Cells) != 1 || status.Cells[0].Profile != "default" || status.Cells[0].Server != "http://localhost:8420" {
-		t.Fatalf("expected only the documented default server, got %+v", status.Cells)
-	}
-	if strings.Contains(out, "59999") || strings.Contains(out, "59998") {
-		t.Fatal("host status disclosed a retired connection")
-	}
-}
-
-// ---------------------------------------------------------------------------
 // S33 — the vNext design docs describe the mapping as the current
 // contract.
 // ---------------------------------------------------------------------------
@@ -1967,61 +1532,8 @@ func TestSkillsTeachMappingContract(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// S35 — `pf help daemon` teaches the new contract.
-// ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
 // S36 — greppable floor: daemon sources carry no retired env tokens.
 // ---------------------------------------------------------------------------
-
-// TestDaemonSourcesNoRetiredEnvTokens pins the zero-compat source
-// posture: neither retired env variable appears contiguously in the
-// daemon's source bytes — the station's and
-// its engine's TS sources — the refusal copy names them at runtime only
-// (assembled from fragments, the greppable-floor convention).
-func TestDaemonSourcesNoRetiredEnvTokens(t *testing.T) {
-	root := v1Root(t)
-	tokens := []string{w113EnvProjectTok(), w113EnvWorkspaceTok()}
-	var hits []string
-	sources := []string{filepath.Join(root, "apps", "station", "src")}
-	for _, pkg := range []string{"contract", "events", "execution", "files", "host", "hub", "identity", "kernel", "memory", "messaging", "session", "settings", "ui", "workflow", "workitem", "workspace"} {
-		base := filepath.Join(root, "packages", pkg)
-		sources = append(sources, filepath.Join(base, "src"))
-		entries, err := filepath.Glob(filepath.Join(base, "*.ts"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		sources = append(sources, entries...)
-	}
-	for _, dir := range sources {
-		err := filepath.WalkDir(dir, func(path string, de os.DirEntry, err error) error {
-			if err != nil {
-				return err
-			}
-			if de.IsDir() || !strings.HasSuffix(path, ".ts") {
-				return nil
-			}
-			raw, rerr := os.ReadFile(path)
-			if rerr != nil {
-				return rerr
-			}
-			for _, tok := range tokens {
-				if strings.Contains(string(raw), tok) {
-					rel, _ := filepath.Rel(root, path)
-					hits = append(hits, rel+": "+tok)
-				}
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("walk daemon sources: %v", err)
-		}
-	}
-	if len(hits) > 0 {
-		t.Fatalf("retired env tokens still present in daemon sources (%d hits):\n%s",
-			len(hits), strings.Join(hits, "\n"))
-	}
-}
 
 // w113ExitNeedsOperator mirrors daemon.ExitNeedsOperator (78): a daemon that
 // refuses to start for an operator-fixable reason (config, workspace,

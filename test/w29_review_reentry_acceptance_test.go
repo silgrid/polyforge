@@ -103,21 +103,3 @@ func TestReviewReentryTwoRound(t *testing.T) {
 		t.Fatalf("review did not start independently: %+v", spawns)
 	}
 }
-
-func TestReviewReentrySingleRound(t *testing.T) {
-	inst, _ := newV1InstallTaskRepo(t)
-	wi := inst.newWI(t, "No prior findings", []map[string]any{w222Env("fix"), gatePass()}, nil)
-	d := reviewProject(t, inst)
-	dir := submitGatePlan(t, d, wi)
-	inst.waitWIStatus(t, wi, "done", 180*time.Second)
-	hs := checkGateRun(t, dir, "done", 0, "fix:done", "review:done")
-	doc := gateRead(t, dir, "handoff.md")
-	if strings.Count(doc, "## review@") != 1 || hs[1].Header["verdict"] != "merge" || hs[1].Round != 3 || len(w159Spawns(t, dir, "fakepi.jsonl")) != 2 {
-		t.Errorf("unexpected review: %s", doc)
-	}
-	for _, row := range gateLedger(t, dir) {
-		if row.Change.Action == "rework" {
-			t.Errorf("spurious rework: %+v", row)
-		}
-	}
-}

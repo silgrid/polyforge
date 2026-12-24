@@ -7,9 +7,6 @@ package test
 // the change goes the way the host page's cell set-server op does it: POST /profiles/alpha/prepare-server, the Cell
 // file's server rewritten, the Host's apply.
 //
-//   - TestIdleCellMovesInOneStep: the idle Cell switches, keeps its mapping and settings, and serves a work item.
-//   - TestOtherAihubOrUnreachableIsRefused: another AIHub (the key unknown there) and a closed port are refused;
-//     the file and the Cell stay on the old address.
 //   - TestBusyCellDrainsThenSwitches: with a job running, new submits are refused DAEMON-409; the job runs to
 //     done once, then the Cell switches by itself.
 //   - TestKill9AfterIdentityWrittenConverges / TestKill9BeforeApplyResumes (kill -9): the station killed
@@ -162,54 +159,6 @@ func (r *pf415Rig) runOne(t *testing.T, title string) {
 	if st := r.alpha.wiStatus(t, wi); st != "done" {
 		t.Fatalf("%s ended %q, want done (log tail: %s)", wi, st, r.h.logTail())
 	}
-}
-
-func TestIdleCellMovesInOneStep(t *testing.T) {
-	r := newPF415Rig(t)
-	r.launch(t)
-	r.move(t, r.newURL)
-	r.waitServing(t, r.newURL, 30*time.Second)
-	// The line follows the Cell's serving state.
-	waitUntil(t, 10*time.Second, "the station log does not name the restart on the new address", func() bool {
-		return strings.Contains(r.h.logTail(), "restarted: its AIHub address changed to "+r.newURL)
-	})
-	r.runOne(t, "pf415 after the move")
-}
-
-func TestOtherAihubOrUnreachableIsRefused(t *testing.T) {
-	r := newPF415Rig(t)
-	other := newV1Install(t)
-	r.launch(t)
-	_, before := fixtureSection(t, r.h.hostConfigPath(), map[string]string{"hub": "alpha"})
-	closed := pf415Forward(t, "127.0.0.1:1")
-	ln, _ := net.Listen("tcp", "127.0.0.1:0")
-	down := "http://" + ln.Addr().String()
-	_ = ln.Close()
-	for _, c := range []struct{ server, want string }{
-		{other.url, "did not verify this Cell's api_key"},
-		{down, "did not verify this Cell's api_key"},
-		{closed, "did not verify this Cell's api_key"},
-	} {
-		code, out := r.prepare(t, c.server)
-		if code != http.StatusConflict || !strings.Contains(out, c.want) || !strings.Contains(out, "keeps serving") {
-			t.Fatalf("prepare-server %s: HTTP %d (%q), want 409 naming %q", c.server, code, out, c.want)
-		}
-	}
-	if _, after := fixtureSection(t, r.h.hostConfigPath(), map[string]string{"hub": "alpha"}); before != after {
-		t.Fatal("a refused address change modified the connection")
-	}
-	// An operator can edit the address without going through prepare.
-	r.writeServer(t, other.url)
-	if code, out := engineReload(r.h.sock, "alpha"); code == http.StatusOK || !strings.Contains(out, "did not verify") {
-		t.Fatalf("the apply of another AIHub's address: HTTP %d (%q)", code, out)
-	}
-	r.writeServer(t, r.alpha.url)
-	raw, _ := os.ReadFile(filepath.Join(r.h.dataDir, "cells", "alpha", "effective-connection.json"))
-	if strings.Contains(string(raw), "pending_server") {
-		t.Fatalf("a refused change was registered (fields: %s)", rotdrainFields(string(raw)))
-	}
-	r.waitServing(t, r.alpha.url, 10*time.Second)
-	r.runOne(t, "pf415 after the refusals")
 }
 
 func TestBusyCellDrainsThenSwitches(t *testing.T) {

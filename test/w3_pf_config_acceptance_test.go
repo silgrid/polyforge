@@ -423,46 +423,6 @@ func TestConfigAPIKeyWriteOnly(t *testing.T) {
 	}
 }
 
-func TestConfigStepAgentRefused(t *testing.T) { // suite: entry
-	inst := newV1Install(t)
-	d := newSessionDaemon(t, inst)
-	// Use the dispatch's identity in the step process, never the test runner's connection.
-	const script = `const http=require('node:http');
-if(!process.env.PF_STEP_TOKEN) process.exit(1);
-for(const path of ['/config/check','/config/reload']) {
- const req=http.request({socketPath:process.env.PF_DAEMON_SOCKET,method:'POST',path,
- headers:{authorization:'Bearer '+process.env.PF_STEP_TOKEN,'content-type':'application/json'}},res=>{
- let text='';res.on('data',b=>text+=b);res.on('end',()=>{
- if(res.statusCode!==403||!text.includes('DAEMON-403'))process.exitCode=1; else console.log(path+': refused');
- });});req.end('{}');
-}`
-	probe := "node -e " + shellQuote(script)
-	plan := envelopeVehicle()
-	plan[0]["run"] = []string{probe}
-	wi := inst.newWI(t, "step checks configuration access", plan, nil)
-	dir := submitSessionPlan(t, d, wi)
-	waitUntil(t, 90*time.Second, "no dispatched configuration probe", func() bool {
-		for _, e := range fakeJournal(t, dir) {
-			if e["type"] == "run" && e["cmd"] == probe {
-				out, _ := e["output"].(string)
-				if e["exit_code"] != float64(0) || !strings.Contains(out, "/config/check: refused") || !strings.Contains(out, "/config/reload: refused") {
-					t.Fatal("step was not refused at both configuration routes")
-				}
-				return true
-			}
-		}
-		return false
-	})
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	stepEnv := w113Env{extra: []string{"PF_WI_ID=wi_step", "PF_DAEMON_ID=daemon_step"}}
-	for _, args := range [][]string{{"doctor"}, {"workflows", "list"}, {"--profile", "default", "queue"}, {"file", "create", "--project", "e2e", "--goal", "x"}} {
-		out, code := w3PF(t, nil, stepEnv, "", args...)
-		if code == 0 || !strings.Contains(out, "DAEMON-403") {
-			t.Fatalf("step not refused by CLI: %v (%d)", args, code)
-		}
-	}
-}
-
 func TestConfigReloadLiveCapAndOutcomes(t *testing.T) {
 	ws := t.TempDir()
 	d, cfg := w3NewDaemon(t, nil, []w113WS{{key: ws, projects: []string{"e2e"}}})

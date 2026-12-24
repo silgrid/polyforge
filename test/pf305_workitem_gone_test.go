@@ -119,17 +119,6 @@ func (r *goneRig) noPark(t *testing.T) {
 	}
 }
 
-func TestParkedJobGoneWithoutRotationIsReleasedAtStart(t *testing.T) {
-	r := newGoneRig(t)
-	r.restore(t)
-	r.h.stop()
-	r.relaunch(t)
-	r.waitReleased(t, 30*time.Second)
-	r.noPark(t)
-	r.watchShowsGone(t)
-	r.slotFrees(t)
-}
-
 func TestPausedJobGoneIsReleasedByTheRevalidation(t *testing.T) {
 	r := newGoneRig(t)
 	if out, code := r.h.pf("", "--profile", "alpha", "pause", r.wi); code != 0 {

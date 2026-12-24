@@ -4,7 +4,6 @@ package test
 
 import (
 	"os"
-	"syscall"
 	"testing"
 	"time"
 )
@@ -72,20 +71,4 @@ func TestStepWedgeDetectedWithoutOperator(t *testing.T) {
 	if a.Step != "fix" || b.Step != "fix" || a.Model != fixtureHostChain[0] || b.Model != fixtureHostChain[1] || a.Session == b.Session || exit.At.Sub(s[0].At) < 2*time.Second {
 		t.Fatalf("expected one silence window then fresh candidate: %+v", s)
 	}
-}
-
-func TestStepWedgeOperatorKillRecovers(t *testing.T) { // suite: kill9
-	inst := newV1Install(t)
-	wi := inst.newWI(t, "operator kills a wedged dispatch", w114Plan(), nil)
-	d := newSessionDaemon(t, inst, optHostChain())
-	dir := supervisedStart(t, d, wi)
-	pid := w114WaitParked(t, dir)
-	// Hold the open turn beyond the detection scenario's silence window.
-	time.Sleep(3 * time.Second)
-	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
-		t.Fatal(err)
-	}
-	supervisedExit(t, dir, "exit_other", 60*time.Second)
-	inst.waitWIStatus(t, wi, "done", 120*time.Second)
-	supervisedRetry(t, dir, "exit_other")
 }

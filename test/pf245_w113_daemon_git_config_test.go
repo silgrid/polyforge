@@ -6,7 +6,7 @@ package test
 // only the test run's hermetic global git config rewrites back to the
 // local bare repository. The daemon's git must read that same config,
 // or its claim clone dials https://forge.invalid and the workflow never
-// starts (TestAbsentAndEmptyYamlRunExactlyAsHead's timeout).
+// starts.
 
 import (
 	"os"

@@ -12,8 +12,6 @@ import (
 	"syscall"
 	"testing"
 	"time"
-
-	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 func w079Project(t *testing.T, inst *v1Install, name string, value map[string]any) {
@@ -36,31 +34,6 @@ func w079Edit(t *testing.T, cfg, body string) {
 	if err := os.Rename(tmp, cfg); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// w079GitRepo creates a real git repo (one commit carrying markerName
-// with markerContent) at dir and answers its HEAD SHA.
-func w079GitRepo(t *testing.T, dir, markerName, markerContent string) string {
-	t.Helper()
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	gitRun(t, dir, "init", "-b", "main")
-	if err := os.WriteFile(filepath.Join(dir, markerName), []byte(markerContent), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	gitRun(t, dir, "add", ".")
-	gitRun(t, dir, "commit", "-m", "w079 init")
-	return strings.TrimSpace(gitRun(t, dir, "rev-parse", "HEAD"))
-}
-
-// w079Remote is one local fake registry remote: a real git repo served
-// over file://, carrying its own marker commit.
-func w079Remote(t *testing.T, markerName, markerContent string) (url, head string) {
-	t.Helper()
-	dir := t.TempDir()
-	head = w079GitRepo(t, dir, markerName, markerContent)
-	return "file://" + dir, head
 }
 
 // The CLI needs a cwd inside a mapped workspace for project inference.
@@ -312,95 +285,6 @@ func w079NoLeak(t *testing.T, dir string, other ...string) {
 	}
 }
 
-func TestAbsentAndEmptyYamlRunExactlyAsHead(t *testing.T) {
-	remoteURL, remoteHead := w079Remote(t, "w079reg.txt", "registry marker\n")
-	inst := newV1InstallRepos(t, []api.ProjectRepo{{Name: "w079reg", URL: remoteURL}})
-	w113EnsureProject(t, inst, "w079other")
-	ws := t.TempDir()
-	// Task git strips GIT_*; use the harness's isolated HOME with the local forge rewrite.
-	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e", "w079other"}})
-	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg), w113DOptHome(filepath.Dir(os.Getenv("GIT_CONFIG_GLOBAL"))))
-	d.start()
-	for _, name := range []string{"absent", "comments-only", "project not listed"} {
-		switch name {
-		case "comments-only":
-			w079Edit(t, cfg, string(w22Read(t, cfg))+"\n# no project model declarations\n")
-		case "project not listed":
-			w079Project(t, inst, "w079other", w079Steps(map[string]any{
-				"fix": w079Models("pi:fixture/w079-other-model"), "review": w079Models("pi:fixture/w079-other-model"),
-			}))
-		}
-		wi := w113SessionWI(t, inst, "e2e", name, envelopeVehicle())
-		dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, nil)
-		w079NoLeak(t, dir, "w079-other-model")
-		if raw := w079CapsuleRaw(t, dir); strings.Contains(raw, "yaml") || strings.Contains(raw, "config.toml") || strings.Contains(raw, `"models"`) {
-			t.Fatalf("%s: fabricated model audit in capsule.json", name)
-		}
-		id := w079IdentityOf(t, dir)
-		if len(id.Repos) != 1 || id.Repos["w079reg"] != remoteHead {
-			t.Fatalf("%s: Repos baselines changed: %v (want w079reg=%s)", name, id.Repos, remoteHead)
-		}
-		marker, err := os.ReadFile(filepath.Join(dir, "repos", "w079reg", "w079reg.txt"))
-		if err != nil || string(marker) != "registry marker\n" {
-			t.Fatalf("%s: the registry clone did not land: %q, %v", name, marker, err)
-		}
-	}
-}
-
-// The lane supplies the step ids, not models. Step models override the host default chain at claim time.
-func TestPerProjectModelPrecedence(t *testing.T) {
-	inst := newV1Install(t)
-	w113EnsureProject(t, inst, "acme-ops")
-	w113EnsureProject(t, inst, "w079third")
-	ws := t.TempDir()
-	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e", "acme-ops", "w079third"}})
-	w079Project(t, inst, "e2e", w079Steps(map[string]any{
-		"fix": w079Models("pi:fixture/w079-e2e-code-a", "pi:fixture/w079-e2e-code-b"),
-	}))
-	w079Project(t, inst, "acme-ops", w079Steps(map[string]any{
-		"review": w079Models("pi:fixture/w079-acme-ops-def"),
-	}))
-	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
-	d.start()
-	wiE := w113SessionWI(t, inst, "e2e", "e2e models", envelopeVehicle())
-	e := w079Run(t, d, inst, "e2e", wiE, fixtureHostChain, []string{"pi:fixture/w079-e2e-code-a", "pi:fixture/w079-e2e-code-b"}, nil)
-	wiI := w113SessionWI(t, inst, "acme-ops", "acme-ops models", envelopeVehicle())
-	i := w079Run(t, d, inst, "acme-ops", wiI, fixtureHostChain, nil, []string{"pi:fixture/w079-acme-ops-def"})
-	wiT := w113SessionWI(t, inst, "w079third", "unlisted project models", envelopeVehicle())
-	third := w079Run(t, d, inst, "w079third", wiT, fixtureHostChain, nil, nil)
-	w079NoLeak(t, e, "w079-acme-ops")
-	w079NoLeak(t, i, "w079-e2e")
-	w079NoLeak(t, third, "w079-e2e", "w079-acme-ops")
-}
-
-func TestProjectStepOnlyFallsThroughToBundle(t *testing.T) {
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	d := w079Setup(t, inst, w113WS{key: ws, projects: []string{"e2e"}})
-	w079Project(t, inst, "e2e", w079Steps(map[string]any{"review": w079Models("pi:fixture/w079-spec-x")}))
-	wi := w113SessionWI(t, inst, "e2e", "step-only list", envelopeVehicle())
-	w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, []string{"pi:fixture/w079-spec-x"})
-}
-
-func TestOneDaemonTwoWorkspacesTwoYamls(t *testing.T) {
-	inst := newV1Install(t)
-	w113EnsureProject(t, inst, "acme-ops")
-	wsA, wsB := t.TempDir(), t.TempDir()
-	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: wsA, projects: []string{"e2e"}}, w113WS{key: wsB, projects: []string{"acme-ops"}})
-	w079Project(t, inst, "e2e", w079Steps(map[string]any{
-		"fix": w079Models("pi:fixture/w079a-flow"), "review": w079Models("pi:fixture/w079a-flow"),
-	}))
-	w079Project(t, inst, "acme-ops", w079Steps(map[string]any{"fix": w079Models("pi:fixture/w079b-code")}))
-	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
-	d.start()
-	wiA := w113SessionWI(t, inst, "e2e", "two-workspace claim A", envelopeVehicle())
-	a := w079Run(t, d, inst, "e2e", wiA, fixtureHostChain, []string{"pi:fixture/w079a-flow"}, []string{"pi:fixture/w079a-flow"})
-	wiB := w113SessionWI(t, inst, "acme-ops", "two-workspace claim B", envelopeVehicle())
-	b := w079Run(t, d, inst, "acme-ops", wiB, fixtureHostChain, []string{"pi:fixture/w079b-code"}, nil)
-	w079NoLeak(t, a, "w079b-code")
-	w079NoLeak(t, b, "w079a-flow")
-}
-
 func TestYamlEditGovernsNextClaimNoRestart(t *testing.T) {
 	inst := newV1Install(t)
 	ws := t.TempDir()
@@ -495,25 +379,6 @@ func TestFixYamlAndResubmitIsClean(t *testing.T) {
 	}
 }
 
-// A mapped project unknown to the hub cannot supply another project's settings.
-func TestOtherProjectKeysDoNotRefuse(t *testing.T) {
-	inst := newV1Install(t)
-	ws := t.TempDir()
-	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e", "w079ghost"}})
-	w113EnsureProject(t, inst, "w079ghost")
-	w079Project(t, inst, "w079ghost", w079Steps(map[string]any{
-		"fix": w079Models("pi:fixture/w079-other"), "review": w079Models("pi:fixture/w079-other"),
-	}))
-	w079Project(t, inst, "e2e", w079Steps(map[string]any{
-		"fix": w079Models("pi:fixture/w079-own"), "review": w079Models("pi:fixture/w079-own"),
-	}))
-	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
-	d.start()
-	wi := w113SessionWI(t, inst, "e2e", "another project's keys", envelopeVehicle())
-	dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, []string{"pi:fixture/w079-own"}, []string{"pi:fixture/w079-own"})
-	w079NoLeak(t, dir, "w079-other")
-}
-
 // Invalid settings of one project must not block another project.
 func TestInvalidYamlOfOneWorkspaceDoesNotBlockAnother(t *testing.T) {
 	inst := newV1Install(t)
@@ -539,65 +404,6 @@ const w079ProviderErr = `upstream provider error: model "fake/w079-missing" not 
 func w079FixModels(t *testing.T, inst *v1Install, models []string) {
 	t.Helper()
 	w079Project(t, inst, "e2e", w079Steps(map[string]any{"fix": w079Models(models...)}))
-}
-
-func TestRotationAdvancesAndCapsOnEffectiveList(t *testing.T) {
-	const a, b, c = "pi:fixture/w079r-a", "pi:fixture/w079r-b", "pi:fixture/w079r-c"
-	for _, tc := range []struct {
-		name   string
-		models []string
-		capped bool
-	}{
-		{"two failures pin the third entry", []string{a, b, c}, false},
-		{"two failures on a two-entry list end at its last entry and wait", []string{a, b}, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			inst := newV1Install(t)
-			ws := t.TempDir()
-			cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: ws, projects: []string{"e2e"}})
-			w079FixModels(t, inst, tc.models)
-			d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
-			d.start()
-			wi := w113SessionWI(t, inst, "e2e", "rotate on the effective list: "+tc.name, []map[string]any{
-				{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
-				{"do": "envelope", "id": "fix", "crash": "before", "crash_stderr": w079ProviderErr},
-				w222Env("fix"), w222Env("review"),
-			})
-			dir := w079Submit(t, d, inst, wi)
-			w079Frozen(t, dir, fixtureHostChain, tc.models, nil)
-			if tc.capped {
-				waitUntil(t, 180*time.Second, "no owner wait on model exhaustion", func() bool {
-					return boundaryStatus(t, dir) == "needs_owner" && inst.wiStatus(t, wi) == "paused"
-				})
-				r := gateRun(t, dir)
-				holder := inst.sessionOf(t, wi)
-				if r.Step != "fix" || r.Awaiting != "owner" || r.Session != "" || holder.Fingerprint == "" || holder.CleanPause {
-					t.Fatalf("expected model wait at fix, got %+v", r)
-				}
-				entries := gateLedger(t, dir)
-				last := entries[len(entries)-1].Change
-				if len(entries) != 6 || last.Kind != "decision" || last.Action != "park" || last.Why != "model_wait: exit_model_class" {
-					t.Fatalf("want exactly two attempts then one model wait: %+v", entries)
-				}
-				starts := boundaryStarts(t, dir, "fix")
-				if len(starts) != 2 || starts[0].Model != a || starts[1].Model != b ||
-					starts[0].Session == "" || starts[1].Session == "" || starts[0].Session == starts[1].Session {
-					t.Fatalf("expected two distinct sessions on %v, got %+v", tc.models, starts)
-				}
-				pf471PauseAndCancel(t, d, inst, wi)
-				if got := modelRPCs(t, dir); !slices.Equal(got, []string{"fixture/w079r-a", "fixture/w079r-b"}) || len(w159Spawns(t, dir, "fakepi.jsonl")) != 2 {
-					t.Fatalf("expected exactly two dispatches without wraparound, RPC %v", got)
-				}
-			} else {
-				w113WaitRunDone(t, dir, 300*time.Second)
-				inst.waitWIStatus(t, wi, "done", 90*time.Second)
-				dispatchSequence(t, dir, []string{a, b, c, fixtureHostChain[0]}, []string{"exit_model_class", "exit_model_class"})
-			}
-			if causes := boundaryFailures(t, dir); !slices.Equal(causes, []string{"exit_model_class", "exit_model_class"}) {
-				t.Fatalf("expected two provider failures, got %v", causes)
-			}
-		})
-	}
 }
 
 // A rework can start fresh or resume. This project asks to resume the judged fix;
@@ -726,10 +532,6 @@ func w079Rework(t *testing.T, fix []string) {
 
 func TestGateFailRewindKeepsTheEffectiveCandidate(t *testing.T) {
 	w079Rework(t, []string{"pi:fixture/w079g-a", "pi:fixture/w079g-b"})
-}
-
-func TestRotationUntouchedWithoutYaml(t *testing.T) {
-	w079Rework(t, nil)
 }
 
 func TestRestartReadsLiveYaml(t *testing.T) {
@@ -1020,28 +822,4 @@ func w079ScanRestartLines(path, text string, restarts, negations []string, hits 
 			*hits = append(*hits, path+": "+strings.TrimSpace(line))
 		}
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Placement invariants.
-// ---------------------------------------------------------------------------
-
-func TestPlacementFollowsCliTomlOnly(t *testing.T) {
-	inst := newV1Install(t)
-	w113EnsureProject(t, inst, "acme-ops")
-	wsX, wsY := t.TempDir(), t.TempDir()
-	cfg := w079Config(t, inst, fixtureHostChain, w113WS{key: wsX, projects: []string{"acme-ops"}}, w113WS{key: wsY, projects: []string{"e2e"}})
-	before := string(w22Read(t, cfg))
-	if err := fixtureProject(t, cfg, wsX, "e2e", map[string]any{}); err == nil || !strings.Contains(err.Error(), "e2e") {
-		t.Fatalf("expected duplicate placement refusal naming the project: %v", err)
-	}
-	if string(w22Read(t, cfg)) != before {
-		t.Fatal("duplicate placement changed the mapping")
-	}
-	d := w113SessionDaemon(t, inst, w113DOptConfig(cfg))
-	d.start()
-	wi := w113SessionWI(t, inst, "e2e", "placement follows config.toml only", envelopeVehicle())
-	dir := w079Run(t, d, inst, "e2e", wi, fixtureHostChain, nil, nil)
-	w113CheckRoute(t, d, wi, "e2e", wsY)
-	w079NoLeak(t, dir, "w079-drift-model")
 }

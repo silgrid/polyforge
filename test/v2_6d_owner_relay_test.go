@@ -1,6 +1,5 @@
-// carries: test/v2_6d_owner_relay_test.go, internal/polyforge/driver/relay.go
+// carries: test/v2_6d_owner_relay_test.go
 // carries: packages/messaging/src/mailbox/*, packages/session/src/host.ts, apps/station/src/engine/routes.ts, test/fakepi/project.go, test/session_dispatch_test.go
-// carries: internal/common/capsule/asks*.go, internal/polyforge/driver/relay*.go, internal/polyforge/daemon/stepcall.go, internal/polyforge/daemon/answer.go, internal/polyforge/driver/ownermsg.go
 package test
 
 import (

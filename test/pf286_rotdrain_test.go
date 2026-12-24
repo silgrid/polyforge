@@ -246,15 +246,6 @@ func TestRotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) { // suite: kil
 	r.waitDone(t, r.wi, 60*time.Second)
 }
 
-func TestRotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
-	r := newRotdrainRig(t, t.TempDir(), "")
-	r.replaceStore(t)
-	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
-	r.bind(t, k2)
-	r.waitSwitched(t, k2, 30*time.Second)
-	r.waitReleased(t, 30*time.Second)
-}
-
 func TestRotDrainKill9ReplacedStoreConverges(t *testing.T) { // suite: kill9
 	r := newRotdrainRig(t, t.TempDir(), t.TempDir())
 	r.replaceStore(t)

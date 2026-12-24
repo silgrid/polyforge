@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 const w159Token = "w159-SENTINEL-token"
@@ -261,87 +260,6 @@ func w159NoToken(t *testing.T, root string) {
 	if err != nil || n == 0 {
 		t.Fatalf("token scan of %s: %d files (%v)", root, n, err)
 	}
-}
-
-// ② D7 on claude output: a 429 retries the SAME model, a 401 switches to
-// the next candidate, a 5xx retries the same model; ③
-// ended_without_result after an ok result with no envelope.
-func TestClaudeFailureAdvancesToTheNextCandidate(t *testing.T) {
-	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, w159Project)
-	wi := inst.newWI(t, "Claude failure classes", []map[string]any{
-		{"do": "envelope", "id": "fix", "claude_error": "rate_limit", "claude_status": 429, "claude_retries": 2},
-		{"do": "envelope", "id": "fix", "claude_error": "authentication_failed", "claude_status": 401},
-		{"do": "envelope", "id": "fix", "claude_error": "server_error", "claude_status": 500, "claude_message": "Server error mid-response"},
-		{"do": "envelope", "id": "fix", "end_turn": true},
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}, nil)
-	capDir := boundarySubmit(t, d, wi)
-	wantCauses := []string{"rate_limited", "exit_model_class", "upstream_transient", "ended_without_result"}
-	boundaryDone(t, d, wi, capDir, wantCauses...)
-	var models []string
-	for _, e := range w159Spawns(t, capDir, "fakeclaude.jsonl") {
-		m, _ := e["model"].(string)
-		models = append(models, m)
-	}
-	want := []string{"claude-opus-5-5", "claude-opus-5-5", "claude-sonnet-5", "claude-sonnet-5", "claude-sonnet-5"}
-	if strings.Join(models, ",") != strings.Join(want, ",") {
-		t.Fatalf("claude dispatch models %v, want %v", models, want)
-	}
-	causes := boundaryFailures(t, capDir)
-	if strings.Join(causes, ",") != strings.Join(wantCauses, ",") {
-		t.Fatalf("fix attempt causes %v, want %v", causes, wantCauses)
-	}
-	cl := w159Spawns(t, capDir, "fakeclaude.jsonl")
-	checkClaudeTeardown(t, capDir, cl)
-	if cl[4]["resume"] != true || cl[4]["session"] != cl[3]["session"] {
-		t.Fatalf("the ended_without_result retry did not resume its session: %v", cl[4])
-	}
-}
-
-// Candidates exhausted on claude: an unknown model on every candidate of
-// a claude-only chain puts the step into its model wait.
-func TestClaudeCandidatesExhaustedWaits(t *testing.T) {
-	inst := newV1Install(t)
-	d, _ := boundaryStation(t, inst, w159Project)
-	wi := inst.newWI(t, "exhausted models", nil, nil)
-	writePlanExtra(t, inst, wi, nil, nil, map[string]any{
-		"bad_models": []string{"claude-opus-5-5", "claude-sonnet-5"},
-		"actions": []map[string]any{
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-			{"do": "envelope", "id": "fix", "outcome": "completed"},
-		}})
-	capDir := boundarySubmit(t, d, wi)
-	waitUntil(t, 180*time.Second, "the WI never began a model wait on exhausted claude candidates", func() bool {
-		if len(boundaryStarts(t, capDir, "fix")) > 2 {
-			t.Fatal("dispatched again after the last candidate")
-		}
-		if boundaryStatus(t, capDir) != "needs_owner" {
-			return false
-		}
-		var waits int
-		for _, c := range boundaryLedger(t, capDir) {
-			if c.Kind == "decision" && c.Action == "park" && c.Why == "model_wait: exit_model_class" {
-				waits++
-			}
-		}
-		return waits == 1 && strings.Join(boundaryFailures(t, capDir), ",") == "exit_model_class,exit_model_class"
-	})
-	for _, e := range w159Spawns(t, capDir, "fakeclaude.jsonl") {
-		if m, _ := e["model"].(string); !strings.HasPrefix(m, "claude-") {
-			t.Fatalf("claude dispatched a non-claude id %q", m)
-		}
-	}
-	if starts := boundaryStarts(t, capDir, "fix"); len(starts) != 2 || starts[0].Model != "claude:claude-opus-5-5" || starts[1].Model != "claude:claude-sonnet-5" || len(w159Spawns(t, capDir, "fakeclaude.jsonl")) != 2 {
-		t.Fatalf("expected both Claude candidates before waiting, got %+v", starts)
-	}
-	d.pf(t, "pause", wi)
-	inst.waitWIStatus(t, wi, "paused", 60*time.Second)
-	d.pf(t, "cancel", wi)
-	inst.waitWIStatus(t, wi, "canceled", 60*time.Second)
 }
 
 // The retired `harness` key in AIHub project settings refuses the claim

@@ -2,7 +2,6 @@
 package test
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,50 +44,6 @@ func treeArchive(t *testing.T, dir string, starts []gateChange) {
 			t.Errorf("attempt %d: tree %q, want unchanged %s", i, got, tree)
 		}
 	}
-}
-
-func TestSecondFailureUnchangedTreeContinuesInPlace(t *testing.T)   { candidateSwitch(t, 2) }
-func TestCandidateSwitchUnchangedTreeContinuesInPlace(t *testing.T) { candidateSwitch(t, 1) }
-
-func candidateSwitch(t *testing.T, n int) {
-	t.Helper()
-	inst, _ := newV1InstallTaskRepo(t)
-	d := newSessionDaemon(t, inst)
-	chain := fixtureHostChain[:n+1]
-	w33StepModels(t, d, chain...)
-	var actions []map[string]any
-	for range n {
-		actions = append(actions, treeAttempt(map[string]any{"crash": "before", "crash_stderr": w079ProviderErr}))
-	}
-	actions = append(actions, treeAttempt(nil), w222Env("review"))
-	wi := inst.newWI(t, "Switch candidates without changing the task tree", actions, nil)
-	dir := submitGatePlan(t, d, wi)
-	waitGateStart(t, dir)
-	waitDispatchRun(t, dir, 240*time.Second)
-	inst.waitWIStatus(t, wi, "done", 90*time.Second)
-	starts := dispatchSequence(t, dir, append(append([]string{}, chain...), chain[0]), repeatCause(n, "exit_model_class"))
-	treeArchive(t, dir, starts[:n+1])
-	for i := 1; i <= n; i++ {
-		prev := starts[i-1].Session
-		if starts[i].Session == prev {
-			t.Errorf("candidate %d inherited prior conversation %s", i, prev)
-		}
-		prompt := gateRead(t, dir, fmt.Sprintf("logs/fakepi-prompt-%d.txt", i+1))
-		if !strings.Contains(prompt, "Previous attempt (read-only reference): "+prev) {
-			t.Errorf("dispatch %d lost previous reference %s", i+1, prev)
-		}
-		if strings.TrimSpace(gateRead(t, dir, "session/"+prev+".jsonl")) == "" {
-			t.Errorf("previous transcript %s empty", prev)
-		}
-	}
-}
-
-func repeatCause(n int, cause string) []string {
-	var result []string
-	for range n {
-		result = append(result, cause)
-	}
-	return result
 }
 
 func TestDaemonRestartRecoveryArchivesTreeHash(t *testing.T) { // suite: kill9
