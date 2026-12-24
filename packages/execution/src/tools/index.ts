@@ -15,6 +15,8 @@ import { checkDone } from './done.ts';
 export type { Claim, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { join } from 'node:path';
+import { ERROR_CODES } from '@polyforge/contract/host';
+import { PfError } from '@polyforge/kernel';
 import { butlerAddress } from '@polyforge/messaging';
 import { returnedToDraft, type Guard, type Decision, type Expect, type Run, type LedgerEntry } from '../guard/index.ts';
 import { isReplanBlock, ReplanReasonPrefix } from '../workflow/prep.ts';
@@ -88,8 +90,9 @@ export function runTools(options: ToolOptions) {
       if (guard.get(wi).status !== 'active') life.release(wi);
     }
   }
+  const { register, paths } = projectTools(options);
   const handlers = {
-    ...projectTools(options),
+    ...paths,
     '/run/start': life.start,
     '/run/sync': gitTool(options, 'sync', life),
     '/run/publish': gitTool(options, 'publish', life),
@@ -154,11 +157,16 @@ export function runTools(options: ToolOptions) {
     if (run.status === 'needs_owner') return run;
     return (await handlers['/run/decide']({ wi, action: 'park', why: 'owner 暂停', expect: run })).run;
   }
-  /** The owner's `pf wrap` closes first and registers after; it is the only close without the completion check. */
+  /**
+   * The owner's `pf wrap` registers first and closes after: an error means it is not closed and may be run again. It is
+   * the only close without the completion check, and the only one that needs no summary.
+   */
   async function ownerWrap(wi: string) {
     const run = guard.get(wi);
+    if (run.status === 'needs_owner') throw new PfError(ERROR_CODES.ErrDaemonConflict, '票停着等你，先答复它再关');
+    if (run.status === 'fail') throw new PfError(ERROR_CODES.ErrDaemonConflict, '票已失败，不能关成完成');
+    await register(wi, '所有者直接关票，没有写收尾摘要。');
     if (run.status !== 'done') await decide({ wi, action: 'done', why: 'owner wrap，未检查', expect: run });
-    await handlers['/run/wrap']({ wi });
   }
   function resume(wi: string) { return guard.apply(wi, { kind: 'run.resumed' }); }
   async function cancel(wi: string) {
