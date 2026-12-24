@@ -273,6 +273,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (!wi || !root) return undefined;
     return ownerAnswers(root, wi).find(answer => answer.id === message.id)?.state;
   }
+  /** The last answer being kept for each ticket: a capsule still to be made must not let a later answer pass an earlier one. */
+  const keeping = new Map<string, Promise<unknown>>();
   async function persistFormal(input: { scope: Project; message: Message; run?: { wi: string; lane?: unknown }; reason?: string }) {
     const { scope, message, run, reason } = input;
     const cell = cellFor(scope.hub);
@@ -282,18 +284,25 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (!wi || !/^[A-Za-z0-9_.-]+$/.test(wi)) {
       throw new PfError('CORE-500', 'Cannot persist the owner answer without a work item.');
     }
-    const found = run ?? cell?.guard?.list().find(row => row.wi === wi);
-    const opened = !found && cell?.guard?.ledger?.(wi)[0]?.change;
-    await cell.placeCapsule?.(wi);
-    const written = recordOwnerAnswer(root, wi, { id: message.id, wi, project: message.project ?? scope.project,
-      text: message.text, ...(message.by && { by: message.by }), at: message.at,
-      ...(message.step && { step: message.step }),
-      ...(message.dispatch?.round !== undefined && { round: message.dispatch.round }),
-      ...(message.dispatch?.session && { session: message.dispatch.session }),
-      ...(message.dispatch && { dispatch: message.dispatch }),
-      ...(reason && { reason }), frozenLane: found?.lane ?? (opened && opened.kind === 'run.opened' ? opened.lane : null) });
-    if (written) cell?.ownerAnswerRecorded?.(wi);
-    return true;
+    const keep = async () => {
+      const found = run ?? cell?.guard?.list().find(row => row.wi === wi);
+      const opened = !found && cell?.guard?.ledger?.(wi)[0]?.change;
+      await cell.placeCapsule?.(wi);
+      const written = recordOwnerAnswer(root, wi, { id: message.id, wi, project: message.project ?? scope.project,
+        text: message.text, ...(message.by && { by: message.by }), at: message.at,
+        ...(message.step && { step: message.step }),
+        ...(message.dispatch?.round !== undefined && { round: message.dispatch.round }),
+        ...(message.dispatch?.session && { session: message.dispatch.session }),
+        ...(message.dispatch && { dispatch: message.dispatch }),
+        ...(reason && { reason }), frozenLane: found?.lane ?? (opened && opened.kind === 'run.opened' ? opened.lane : null) });
+      if (written) cell?.ownerAnswerRecorded?.(wi);
+      return true;
+    };
+    const key = `${scope.hub}/${wi}`;
+    const next = (keeping.get(key) ?? Promise.resolve()).then(keep, keep);
+    keeping.set(key, next);
+    try { return await next; }
+    finally { if (keeping.get(key) === next) keeping.delete(key); }
   }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
     members: { fixedStep: session => firstOf(connection => connection.memberMailbox?.fixedStep?.(session)), resolve: memberFor },
