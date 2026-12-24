@@ -3,7 +3,7 @@ import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } fr
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
 import { readPiModels } from '@polyforge/settings';
-import { jobTicket, ownerPaused, ownerReply, readArtifact, remoteWatch, snapshot, toolCall,
+import { jobTicket, openParkDoor, ownerPaused, ownerReply, readArtifact, remoteWatch, snapshot, toolCall,
   transcript, type Connection } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import { agyStepRefusal } from '@polyforge/session/service';
@@ -235,7 +235,10 @@ export const executionRoutes = [
     }
     const run = c.guard.get(wi);
     if (run.awaiting === 'owner' && !c.claims.sessionID(wi)) throw new PfError('DAEMON-409', 'A parked work item requires a new claim');
-    if (ownerPaused(c.guard, run) && !await c.mayAttach(wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    if (ownerPaused(c.guard, run)) {
+      await openParkDoor({ hub: c.client }, wi, 'paused', false);
+      if (!await c.mayAttach(wi)) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
+    }
     if (run.status === 'needs_owner') await c.tools.resume(wi);
     return { resumed: run.status === 'needs_owner', work_item_id: wi, outcome: run.status === 'active' ? 'already_live' : run.status === 'needs_owner' ? 'attached' : 'closed' };
   }),

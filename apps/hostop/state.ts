@@ -175,10 +175,10 @@ export function claimHostOp(hostDir: string, claim: HostOpClaim): HostOpClaimRes
       return { status: 'resumed', run: getRun(hostDir, state) };
     }
     if (active) {
-      if (claim.id === active.id || active.phase !== 'stuck' || !terminal || claim.kind !== 'install') {
+      if (claim.id === active.id || active.phase !== 'stuck' || claim.kind !== 'install') {
         return { status: 'blocked', active };
       }
-      syncTerminal(hostDir, active.id);
+      if (terminal) syncTerminal(hostDir, active.id);
     }
 
     ensureDirectory(opsDir(hostDir));
