@@ -1,0 +1,21 @@
+/* A desktop's settings lists (rows.tsx): rows that open in place, the add form on one line. */
+.pf-settings .pf-fold > .pf-set-row { padding-block: 4px; }
+.pf-settings :is(.pf-set-row, .pf-fold, .pf-set-block, .pf-inline-group) + .pf-fold,
+.pf-settings .pf-fold + :is(.pf-set-row, .pf-set-block),
+.pf-settings :is(.pf-set-row, .pf-fold, .pf-set-block, ul) + .pf-add-line { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
+.pf-settings .pf-fold-name { flex: 1 1 auto; min-width: 0; padding: 0; border: 0; background: none; text-align: start; overflow-wrap: anywhere; }
+.pf-settings .pf-fold-name > small { display: block; }
+.pf-settings button.pf-fold-name { min-height: 38px; cursor: pointer; }
+.pf-settings button.pf-fold-name:hover { background: none; color: var(--blue); }
+.pf-settings .pf-fold-body { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); background: var(--sub); }
+.pf-settings .pf-fold-body .pf-set-row { padding-inline: 32px 16px; }
+.pf-settings .pf-fold, .pf-settings .pf-add-line { scroll-margin-block: 20px; }
+.pf-settings .pf-add-line { padding: 8px 16px; }
+.pf-settings .pf-add-line > .pf-inline-add { margin: 0; }
+.pf-settings .pf-add-line .pf-inline-add-button { padding: 0; }
+.pf-settings .pf-add-line .pf-inline-group { display: flex; flex-wrap: wrap; align-items: center; padding: 0; }
+.pf-settings .pf-add-line .pf-inline-control { flex: 1 1 130px; }
+.pf-settings .pf-add-line .pf-inline-error { flex-basis: 100%; }
+.pf-settings .pf-add-line :is(.pf-inline-add-button > svg, .pf-inline-revert, .pf-inline-group-foot:not(:has(.pf-inline-error, .pf-inline-spin))) { display: none; }
+/* A title that only repeats its tab's: read out, not shown. */
+.pf-settings:not([data-phone]) .pf-set-untitled > .pf-set-group-head { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
