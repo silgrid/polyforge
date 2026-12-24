@@ -1,11 +1,12 @@
 // carries: packages/ui/src/settings/config-editors.tsx, packages/ui/src/workspace/workspace-editor.tsx
 import { test, expect } from '@playwright/test';
+import { resolve } from 'node:path';
 import { buildSync } from 'esbuild';
 
 test('inline settings use the displayed revision and clear secret drafts on success', async ({ page }) => {
   const bundle = buildSync({
     write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
-    stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
+    stdin: { loader: 'tsx', resolveDir: resolve('test'), contents: `
       import { createRoot } from 'react-dom/client';
       import { HostEditor, HubEditor } from '../../../packages/ui/src/settings/config-editors.tsx';
       import { WorkspaceEditor } from '../../../packages/ui/src/workspace/workspace-editor.tsx';

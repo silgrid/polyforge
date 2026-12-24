@@ -1,15 +1,16 @@
 // carries: packages/ui/src/kit/settings/layout.tsx, apps/desktop/src/renderer/settings-view.css
 import { expect, test } from '@playwright/test';
 import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { buildSync } from 'esbuild';
 
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
-const style = read('../src/renderer/style.css');
-const settingsStyle = read('../src/renderer/settings-view.css');
+const read = (path: string) => readFileSync(resolve(path), 'utf8');
+const style = read('src/renderer/style.css');
+const settingsStyle = read('src/renderer/settings-view.css');
 
 const bundle = (code: string) => buildSync({
   write: false, bundle: true, jsx: 'automatic', loader: { '.css': 'empty' },
-  stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
+  stdin: { loader: 'tsx', resolveDir: resolve('test'), contents: `
     import { createRoot } from 'react-dom/client';
     import { useState } from 'react';
     import { Advanced, HelpTip, PageBody, SettingBlock, SettingRow, SettingsCard, SettingsSection } from '../../../packages/ui/src/kit/settings/layout.tsx';
