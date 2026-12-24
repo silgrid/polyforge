@@ -13,7 +13,7 @@ import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { RawJSON } from '@polyforge/execution';
 import type { EngineTransport } from '@polyforge/contract/host';
-import { stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
+import { callBoundMs, maxCallMs, stepDaemonIDEnv, stepMarkerEnv } from '../../kernel/stepctx.ts';
 import { finish, finishRead, memoryHits, out, renderMemories } from '../../render/index.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { recallTypeFilter } from '@polyforge/memory';
@@ -32,7 +32,7 @@ async function call(cli: CliContext, verb: string, args: unknown): Promise<RawJS
 export const step: Verb = {
   usage:
     'pf step handoff --status <done|fail|ask> --body @file\n' +
-    '       pf step run [--label L] [--unit ID] [--repo R] [--expect pass|fail] [--heavy] -- <command>\n' +
+    '       pf step run [--label L] [--unit ID] [--repo R] [--expect pass|fail] [--heavy] [--exclusive] -- <command>\n' +
     '       pf step plan [--tier fast|light|full] [--repo R] [--check-carries]\n' +
     '       pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>\n' +
     '       pf step memory show <id> [--max-bytes N]\n' +
@@ -85,21 +85,7 @@ export const step: Verb = {
 };
 
 const envMaxWaitMs = 10 * 60_000;
-/** The call bounds of a step's shell (claude's Bash maximum, the station's tool window), both in ms. */
-const callBoundEnvs = ['BASH_MAX_TIMEOUT_MS', 'PF_TOOL_WINDOW_MS'] as const;
-
-/** The tightest call bound the step's environment declares (0 = none). */
-function callBoundMs(env: Readonly<Record<string, string | undefined>>): number {
-  let bound = 0;
-  for (const name of callBoundEnvs) {
-    const n = Number((env[name] ?? '').trim());
-    if (Number.isInteger(n) && n > 0 && (bound === 0 || n < bound)) bound = n;
-  }
-  return bound;
-}
-
 const EnvBusyRetryMs = 10_000;
-const envMaxCallMs = 60 * 60_000;
 
 function deployAnswer(source: string) {
   const data = replyFields(source);
@@ -121,7 +107,7 @@ async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
   const bound = callBoundMs(cli.env);
   const maxWait = bound > 0 ? Math.min(envMaxWaitMs, Math.floor(bound / 2)) : envMaxWaitMs;
   for (;;) {
-    const left = bound > 0 ? bound - (Date.now() - started) : envMaxCallMs;
+    const left = bound > 0 ? bound - (Date.now() - started) : maxCallMs;
     const engine = await cli.engine(Math.max(left, 1000));
     const raw = await stationClient(engine)(routes.postStepCall, { body: { verb: 'env.deploy', args: { env } } });
     const a = deployAnswer(byteText(raw));

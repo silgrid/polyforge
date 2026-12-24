@@ -754,6 +754,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       runs: guard.list().map(run => localRunFacts(run, guard.ledger(run.wi), {
         claimed: claims.sessionID(run.wi) !== undefined,
         projectMapped: mapped.includes(run.lane.project),
+        gated: slots.gate.snapshot().waiting.some(row => row.wi === run.wi && !row.exclusive),
         butler: projects.rowFor(run.lane.project, run.wi)?.view(),
         ...(finishFailures.has(run.wi) ? { finishReason: finishFailures.get(run.wi)! } : {}),
       })),

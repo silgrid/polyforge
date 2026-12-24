@@ -164,11 +164,11 @@ function packageFor(id: Harness): Package | undefined {
     case 'pi': return piPackage;
     case 'antigravity': return undefined;
     case 'claude':
-      // The workstation runtime is Linux/glibc. Use the native package directly so
+      // The workstation runtime is Linux/glibc or an Apple silicon Mac. Use the native package directly so
       // the wrapper's postinstall script is unnecessary; it declares no command, so
       // the service links ~/.local/bin/claude itself.
-      if (process.platform === 'linux' && (process.arch === 'x64' || process.arch === 'arm64')) {
-        return { name: `@anthropic-ai/claude-code-linux-${process.arch}`, binary: 'claude' };
+      if (['linux-x64', 'linux-arm64', 'darwin-arm64'].includes(`${process.platform}-${process.arch}`)) {
+        return { name: `@anthropic-ai/claude-code-${process.platform}-${process.arch}`, binary: 'claude' };
       }
       return undefined;
     default: {
@@ -184,8 +184,8 @@ function linkTarget(pkg: Package): string {
   return join('..', 'lib', 'node_modules', pkg.name, pkg.binary);
 }
 
-function foreignInstall(id: string): string {
-  return `~/.local/bin/${id} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
+function foreignInstall(id: string, path = `~/.local/bin/${id}`): string {
+  return `${path} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
 }
 
 type HarnessExecutable = (id: Harness) => string | undefined;
@@ -537,13 +537,13 @@ function omitEmpty(status: cli.HarnessStatus): cli.HarnessStatus {
 
 /**
  * `state`: where the chosen npm registry is kept (harness-registry.json); without one the choice lives in memory.
- * `env`: where PATH's node and npm are looked up (the station's).
+ * `env`: where PATH's node and npm are looked up (the station's). `homebrew`: where Homebrew links commands.
  */
 export function createHarnesses({ workspace, state }: { workspace: string; state?: string },
   install: Installer = installWithNpm, request: typeof fetch = fetch, home = homedir(),
-  { probeTimeout = probeTimeoutMs, env = process.env, registeredWorkspaces, agyInstaller }: {
+  { probeTimeout = probeTimeoutMs, env = process.env, registeredWorkspaces, agyInstaller, homebrew = homebrewBin }: {
     probeTimeout?: number; env?: NodeJS.ProcessEnv; registeredWorkspaces?: () => readonly string[];
-    agyInstaller?: AgyInstaller } = {}) {
+    agyInstaller?: AgyInstaller; homebrew?: string } = {}) {
   const prefix = join(home, '.local');
   const jobs = new Map<Harness, { pending: Promise<void>; previousVersion?: string; startedAt: number }>();
   type AgyJob = { pending: Promise<void>; previousVersion?: string; startedAt: number };
@@ -583,9 +583,14 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     const override = overrideOf(id);
     if (override) return overrideExecutable(override);
     if (id === antigravityId) return agyExecutable();
-    const bin = executableFile(command(id));
+    const bin = executableFile(command(id)) ?? homebrewClaude(id);
     return bin && separate() && !conflictOf(bin) ? bin : undefined;
   };
+  /** On a Mac, the Claude Code Homebrew or its npm installed, when nothing is at ~/.local/bin/claude. */
+  function homebrewClaude(id: Harness): string | undefined {
+    if (process.platform !== 'darwin' || id !== 'claude' || lstatSync(command(id), { throwIfNoEntry: false })) return undefined;
+    return executableFile(join(homebrew, id));
+  }
 
   /** Changes whenever the executable is replaced, even in place: an update keeps the path but not the inode. */
   function revision(id: Harness): string | undefined {
@@ -708,6 +713,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   function unmanaged(id: Harness) {
     if (overrideOf(id)) return `This harness is set by ${overrideEnv[id]}; manage it outside the workstation.`;
     if (foreign(id)) return foreignInstall(id);
+    if (homebrewClaude(id)) return foreignInstall(id, join(homebrew, id));
   }
 
   // Antigravity: id antigravity, command agy, managed under ~/.local/share/pf-antigravity.

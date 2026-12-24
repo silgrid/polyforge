@@ -70,7 +70,7 @@ test.describe('Harness and AIHub settings pages at 390 wide', () => {
       ] },
     } }));
     await page.route('**/api/settings/harness-instructions', route => route.fulfill({ json: {
-      claude: { file: '~/.claude/CLAUDE.md', exists: true, content: '# 规则\n- 用中文回答\n', version: 'c1' },
+      claude: { file: '~/.claude/AGENTS.md', exists: true, content: '# 规则\n- 用中文回答\n', version: 'c1' },
       pi: { file: '~/.pi/agent/AGENTS.md', exists: false, content: '', version: 'missing' },
     } }));
     await page.route('**/api/settings/connections', route => route.fulfill({ json: { connections: [{

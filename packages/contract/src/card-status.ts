@@ -43,6 +43,8 @@ export type LocalRunFacts = {
   /** The host parked the run after its butler twice made no progress. */
   stuck?: boolean;
   parkWhy?: string; unmappedReason?: string; failWhy?: string; reworkWhy?: string; finishReason?: string; step?: string;
+  /** A test command of its step waits for the host's exclusive one. */
+  gated?: boolean;
   /** The ticket butler's process state on this host, with why it is down. */
   butler?: { state: string; reason?: string };
 };
@@ -98,7 +100,7 @@ export function deriveCardStatus(facts: CardStatusFacts): CardState | undefined 
     if (run.status === 'active' && (run.butler?.state === 'starting' || run.butler?.state === 'restarting')) {
       return { status: 'butler_starting', group: 'running' };
     }
-    if (run.status === 'active') return { status: 'running', group: 'running' };
+    if (run.status === 'active') return { status: 'running', group: 'running', ...(run.gated ? { reason: '等全套门禁跑完' } : {}) };
   }
   if (facts.manualState === 'executing') return { status: 'running', group: 'running' };
   if (facts.manualState === 'paused') return { status: 'paused', group: 'running' };

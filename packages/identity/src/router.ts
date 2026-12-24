@@ -135,7 +135,7 @@ function handlerHeaders(h: Readonly<Record<string, string>> | undefined): Readon
 function normalize(res: EngineResponse): EngineResponse {
   const headers: Record<string, string> = {};
   for (const [k, v] of Object.entries(res.headers ?? {})) headers[k.toLowerCase()] = v;
-  return { status: res.status, headers, body: res.body ?? EMPTY };
+  return { ...res, headers, body: res.body ?? EMPTY };
 }
 
 /** work, or the signal's reason as soon as it aborts. */

@@ -144,6 +144,66 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
   await assert.rejects(lstat(join(home, '.local', 'lib')), { code: 'ENOENT' });
 });
 
+test('an Apple silicon Mac installs the native darwin package of Claude Code', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-mac-'));
+  const restore = restoreEnv(['PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_CLAUDE;
+  const [workspace, home] = [join(root, 'workspace'), join(root, 'home')];
+  await mkdir(workspace);
+  const name = '@anthropic-ai/claude-code-darwin-arm64';
+  const specs: string[] = [];
+  t.mock.property(process, 'platform', 'darwin');
+  const { arch } = process;
+  const setArch = (value: string) => Object.defineProperty(process, 'arch', { value, configurable: true });
+  t.after(() => setArch(arch));
+  setArch('arm64');
+  const harnesses = createHarnesses({ workspace }, async ({ spec }, prefix) => {
+    specs.push(spec);
+    const bin = join(prefix, 'lib', 'node_modules', name, 'claude');
+    await mkdir(dirname(bin), { recursive: true });
+    await writeFile(bin, '#!/bin/sh\necho "2.1.358 (Claude Code)"\n', { mode: 0o700 });
+  }, fakeRegistry(() => ({ latest: '2.1.358', versions: ['2.1.358'] })), home, { homebrew: join(root, 'homebrew') });
+  t.after(() => harnesses.close());
+  const settled = new Promise<void>(resolve => harnesses.onSettled(resolve));
+  await harnesses.initialize('claude', () => {});
+  if (harnesses.busy) await settled;
+  assert.deepEqual((await harnesses.snapshot()).harnesses[1], { id: 'claude', state: 'ready', version: '2.1.358' });
+  assert.deepEqual(specs, [`${name}@2.1.358`]);
+  assert.equal(await readlink(join(home, '.local/bin/claude')), `../lib/node_modules/${name}/claude`);
+  // An Intel Mac is not supported.
+  setArch('x64');
+  await rm(join(home, '.local'), { recursive: true });
+  await harnesses.initialize('claude', () => {});
+  assert.deepEqual((await harnesses.snapshot()).harnesses[1], { id: 'claude', state: 'failed', error: '此平台不支持安装 Claude Code。' });
+});
+
+test('a Mac runs the Claude Code Homebrew holds when ~/.local/bin has none, and leaves its updates to Homebrew', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-homebrew-'));
+  const restore = restoreEnv(['PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_CLAUDE;
+  const [workspace, home, homebrew] = [join(root, 'workspace'), join(root, 'home'), join(root, 'homebrew')];
+  for (const dir of [workspace, homebrew, join(home, '.local/bin')]) await mkdir(dir, { recursive: true });
+  const report = (path: string, version: string) => writeFile(path, `#!/bin/sh\necho "${version} (Claude Code)"\n`, { mode: 0o700 });
+  await report(join(homebrew, 'claude'), '2.1.350');
+  const create = () => {
+    const harnesses = createHarnesses({ workspace }, async () => assert.fail('nothing is installed over Homebrew'), noLookup, home, { homebrew });
+    t.after(() => harnesses.close());
+    return harnesses;
+  };
+  assert.equal(create().executable('claude'), undefined, 'Linux does not look there');
+  t.mock.property(process, 'platform', 'darwin');
+  const harnesses = create();
+  assert.equal(harnesses.executable('claude'), join(homebrew, 'claude'));
+  await harnesses.update('claude', () => {});
+  assert.deepEqual((await harnesses.snapshot()).harnesses[1], { id: 'claude', state: 'ready', version: '2.1.350', updateStatus: 'failed',
+    error: `${join(homebrew, 'claude')} 不是主机安装的，请按原方式更新，或移走后由主机安装。` });
+  // The one in ~/.local/bin comes first.
+  await report(join(home, '.local/bin/claude'), '2.1.358');
+  assert.equal(harnesses.executable('claude'), join(home, '.local/bin/claude'));
+});
+
 test('the first install takes the newest supported release from npm, never a pinned one; an older release is reported as too old', async t => {
   const root = await mkdtemp(join(tmpdir(), 'station-harness-newest-'));
   const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);

@@ -392,7 +392,8 @@ before acknowledging the source.
 ## Execution model
 
 1. **Assemble.** The station shares one event bus, session service, mailbox
-   and pool of job, task and heavy-command slots. It builds a guard and run
+   and pool of job, task and heavy-command slots, with the gate that lets
+   one exclusive command run without the others. It builds a guard and run
    tools per hub, restores that hub's runs, then starts one program per project.
    A project name alone does not identify a connection.
 2. **Submit.** `pf submit` writes the submission to `capsules/.submitted/<wi>`

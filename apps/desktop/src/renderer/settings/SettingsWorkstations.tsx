@@ -166,8 +166,8 @@ function HttpWarning() {
 
 /**
  * Another saved host (the host menu's 「管理…」): its name, address and key in place, its network, 「打开主机」 at its title,
- * and 「从这台 Mac 移除」, asked first; after its removal 此主机 shows again. This Mac's own host not installed or not
- * started has 「安装」 or 「启动」 there instead, which goes on in the launcher.
+ * and 「从这台 Mac 移除」, asked first; after its removal 此主机 shows again. This Mac's own host not installed, half
+ * installed or not started has 「安装」, 「重新安装」 or 「启动」 there instead, which goes on in the launcher.
  */
 function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: ClientHosts; askKey: boolean }) {
   const [error, setError] = useState('');
@@ -211,7 +211,7 @@ function HostDetail({ row, hosts, askKey }: { row: ClientWorkstation; hosts: Cli
   const idle = row.localPhase === 'running' ? undefined : row.localPhase;
   return <ObjectPage title={row.name} badge={idle ? { label: localHost.phase[idle] } : { label: copy.status[row.status], tone: statusTones[row.status] }}
     actions={idle ? <Button kind="primary" busy={opening.isBusy('local')} disabled={!hosts.bridge.localAction || Boolean(hosts.opening)}
-        onClick={() => void runLocal(idle === 'absent' ? 'install' : 'start')}>{localHost.action[idle]}</Button>
+        onClick={() => void runLocal(idle === 'stopped' ? 'start' : 'install')}>{localHost.action[idle]}</Button>
       : <Button kind="primary" icon={<Icon name="arrow" />} busy={opening.isBusy('open')} disabled={Boolean(hosts.opening) || removing.busy} onClick={() => void open()}>
         {hosts.opening?.id === row.id ? menu.opening(row.name) : copy.open}</Button>}>
     <ActionFeedback action={opening} at="open" />

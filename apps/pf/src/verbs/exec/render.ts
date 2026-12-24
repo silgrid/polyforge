@@ -24,6 +24,7 @@ export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
   w.write(head);
   renderReloadStatus(w, s.reload ?? null);
   renderTasksSummary(w, s.tasks ?? null);
+  renderTestGate(w, s.test_gate ?? null);
   w.write(`workspaces: ${sortStrings(s.workspaces ?? []).join(', ')}\n\n`);
   const jobs = s.jobs ?? [];
   const has = <T>(v: T | null | undefined): v is T => v !== null && v !== undefined;
@@ -60,6 +61,16 @@ function renderReloadStatus(w: Writer, r: cli.ReloadStatus | null): void {
   if (r.overridden && r.overridden.length > 0) parts.push('overridden by flag: ' + r.overridden.join(', '));
   if (parts.length === 0) return;
   w.write(`reload: ${parts.join('; ')}\n`);
+}
+
+/** The test commands on this host, those that run first; nothing when there are none. */
+function renderTestGate(w: Writer, gate: cli.TestGate | null): void {
+  if (gate === null) return;
+  const row = (state: string) => (r: cli.TestGateRow) =>
+    [state, r.exclusive ? 'exclusive' : 'shared', r.who, mmssAgo(Math.trunc((Date.now() - Date.parse(r.since)) / 1000)), r.command];
+  w.write('\n');
+  printTable(w, ['TESTS', 'MODE', 'WHO', 'FOR', 'COMMAND'], [...(gate.held ?? []).map(row('running')), ...(gate.waiting ?? []).map(row('waiting'))]);
+  w.write('\n');
 }
 
 /** render.go verifyQueueFace: "queued #2: <reason>"; "-" when none waits. */

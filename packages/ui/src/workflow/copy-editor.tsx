@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { errorText, HttpError, type LaneClient, type LaneCopyView, type LaneFiles, type LaneHeader, type LaneRead } from '@polyforge/contract';
-import { formatLane, parseHeader, splitLane } from '@polyforge/workflow/model';
+import { formatLane, parseCopyHeader, parseHeader, splitLane } from '@polyforge/workflow/model';
 import { Button, Dialog, ErrorDetail, Field, SafeSessionMarkdown } from '../kit/components/index.ts';
 import { LaneGraph } from './graph.tsx';
 import { briefFiles, diffContent, laneBodyText, pendingSave, runningConflict, type ContentDiff } from './model.ts';
@@ -9,7 +9,7 @@ import { briefFiles, diffContent, laneBodyText, pendingSave, runningConflict, ty
 const SAVE_DELAY_MS = 500;
 
 function headerOf(md: string): LaneHeader | null {
-  try { return parseHeader(md); } catch { return null; }
+  try { return parseCopyHeader(md); } catch { return null; }
 }
 function replaceBody(md: string, body: string) {
   const old = splitLane(md).body;
@@ -38,6 +38,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
   const [discardOpen, setDiscardOpen] = useState(false);
   const [discardError, setDiscardError] = useState(''); const [discardPending, setDiscardPending] = useState(false);
   const [discardBusy, setDiscardBusy] = useState(false);
+  const saveNote = useId();
   const alive = useRef(true);
   const copyRef = useRef<LaneCopyView | undefined>(undefined);
   const filesRef = useRef<LaneFiles>({});
@@ -163,11 +164,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
         return;
       }
       const local = filesRef.current;
-      const header = headerOf(local['LANE.md'] ?? '');
-      if (!header) {
-        const reason = copyRef.current?.errors.join('；') || 'LANE.md 头部解析失败';
-        throw new Error(`无法保存：${reason}`);
-      }
+      let header: LaneHeader;
+      try { header = parseHeader(local['LANE.md'] ?? ''); } catch (caught) { throw new Error(`无法保存：${errorText(caught)}`); }
       let before: ContentDiff | undefined;
       const formal = copyRef.current?.lastSavedName;
       if (formal) { const read = await client.read(formal); before = { name: read.header.lane, summary: read.header.summary, header: read.header, body: laneBodyText(read.files['LANE.md'] ?? ''), files: briefFiles(read.files) }; }
@@ -221,6 +219,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
   const invalidHeader = copy.header === null && !headerDraft.current;
   const laneMd = files['LANE.md'] ?? '';
   const liveHeader = headerOf(laneMd), header = liveHeader ?? headerDraft.current ?? copy.header;
+  const steps = header?.steps ?? [], noSteps = !invalidHeader && !steps.length;
   const paths = Object.keys(files).sort((a, b) => a === 'LANE.md' ? -1 : b === 'LANE.md' ? 1 : a.localeCompare(b));
   const locked = busy || saving || discardBusy || Boolean(conflict);
   const onFileInput = (path: string) => (event: ChangeEvent<HTMLTextAreaElement | HTMLInputElement>) => edit(path, event.target.value);
@@ -233,7 +232,8 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       </span>
       <span className="wf-muted">副本 {copy.id}</span>
       <div className="wf-copy-actions">
-        <Button kind="primary" disabled={locked} busy={saving} onClick={() => void openSave()}>保存</Button>
+        {noSteps && <span id={saveNote} className="wf-muted">至少要有一个步骤</span>}
+        <Button kind="primary" disabled={locked || noSteps} aria-describedby={noSteps ? saveNote : undefined} busy={saving} onClick={() => void openSave()}>保存</Button>
         <Button kind="danger" disabled={locked} onClick={() => { setDiscardError(''); setDiscardPending(false); setDiscardOpen(true); }}>放弃改动</Button>
       </div>
     </div>
@@ -262,7 +262,7 @@ export function WorkflowCopyEditor({ client, copyId, busy, onDirty, onRunning, o
       </section>
       <section className="wf-copy-graph" aria-label="步骤图编辑">
         <h2>步骤图</h2>
-        <LaneGraph steps={(liveHeader ?? copy.header ?? { steps: [] }).steps}/>
+        {noSteps ? <p className="wf-empty">还没有步骤，在左边告诉 AI 你想要什么流程</p> : <LaneGraph steps={steps}/>}
       </section>
     </>}
 

@@ -12,6 +12,7 @@ import { allowAll, compileClaudeSession, sameAccess } from '../access/index.ts';
 import type { ClaudePermissionRules } from '../access/index.ts';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
+import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { withUserBin } from '@polyforge/kernel';
 import { sessionRules } from './session-rules.ts';
@@ -471,6 +472,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     endRequests(new Error('Claude process closed'));
     rejectReceipts(failure ?? new Error('Claude closed before acknowledging the steer'));
     for (const approval of approvals.values()) drop(approval);
+    noteStepProcesses(input.dispatch?.env, child.pid);
     frames.closeInput();
     // Give Claude a chance to flush its transcript before terminating its process group.
     stopTimer = setTimeout(() => {

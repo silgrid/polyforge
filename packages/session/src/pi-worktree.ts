@@ -5,7 +5,7 @@ import { matchWorkspace } from '@polyforge/contract';
 import { PfError, failure } from '@polyforge/kernel';
 import { refused } from './errors.ts';
 import { piWorkDir, readPiRecord } from './pi-background.ts';
-import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
+import { isPathSegment, polyforgeDataRoot, stillRuns } from './pi-extensions/common.ts';
 import {
   WorktreeRefused, plausibleWorktree, readWorktreeRecord, removeWorktree, worktreeChanges,
 } from './pi-extensions/subagents/worktree.ts';
@@ -45,8 +45,9 @@ async function load(sessionId: string, agentId: string, roots: Roots) {
   const root = worktree ? workspaceOf(roots, worktree.repo) : undefined;
   if (!worktree || !root || !plausibleWorktree(worktree, root)) throw failure(404, '这个子 Agent 没有隔离的 worktree。');
   const pid = data.childPid;
+  // undefined: its process could not be read, so it may still be writing there.
   const running = data.status === 'running' && typeof pid === 'number' && Number.isSafeInteger(pid) && pid > 1 &&
-    typeof data.childStart === 'number' && procStartTime(pid) === data.childStart;
+    stillRuns(pid, data.childStart);
   const info: WorktreeInfo = { repo: worktree.repo, path: worktree.path, branch: worktree.branch, base: worktree.base, cwd: worktree.cwd };
   return { info, running };
 }
@@ -62,18 +63,20 @@ async function view(agentId: string, info: WorktreeInfo, running: boolean): Prom
 /** GET …/background/<agentId>/worktree: where the agent's worktree is and what it holds now. */
 export async function piSubagentWorktree(sessionId: string, agentId: string, roots: Roots): Promise<PiWorktreeView> {
   const { info, running } = await load(sessionId, agentId, roots);
-  return view(agentId, info, running);
+  return view(agentId, info, running !== false);
 }
 
 /**
  * POST …/background/<agentId>/worktree `{action: 'remove'}`: removes the kept worktree of an ended agent, uncommitted
  * changes included, and its branch when the branch holds no commit past its base (a branch with commits stays, so
- * nothing committed is lost). A worktree already gone answers its state. Refused (409) while the agent runs.
+ * nothing committed is lost). A worktree already gone answers its state. Refused (409) while the agent runs or when
+ * nothing tells whether it does.
  */
 export async function removePiSubagentWorktree(sessionId: string, agentId: string, roots: Roots):
   Promise<PiWorktreeView & { branchDeleted: boolean; branchCommits: number }> {
   const { info, running } = await load(sessionId, agentId, roots);
   if (running) throw refused(409, '子 Agent 还在运行，结束后才能移除它的 worktree。');
+  if (running === undefined) throw refused(409, '读不出子 Agent 的进程状态，没有移除它的 worktree，请稍后再试。');
   let outcome: { branchDeleted: boolean; branchCommits: number };
   try {
     outcome = await removeWorktree(info);
@@ -104,7 +107,7 @@ export async function piSessionWorktrees(sessionId: string, roots: Roots): Promi
       if (error instanceof PfError && error.httpStatus === 404) continue;
       throw error;
     }
-    const shown = await view(agentId, found.info, found.running);
+    const shown = await view(agentId, found.info, found.running !== false);
     if (shown.state !== 'removed') views.push(shown);
   }
   return views;

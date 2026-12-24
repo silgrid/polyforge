@@ -52,10 +52,19 @@ export function relativeFile(name: string) {
 }
 
 export function parseHeader(md: string, name?: string): LaneHeader {
+  return readHeader(md, name, false);
+}
+
+/** An edit copy's header: checked as `parseHeader` does, but the summary and the steps may still be empty, as a new copy starts. */
+export function parseCopyHeader(md: string, name?: string): LaneHeader {
+  return readHeader(md, name, true);
+}
+
+function readHeader(md: string, name: string | undefined, copy: boolean): LaneHeader {
   const h: LaneHeader = parse(splitLane(md).yaml);
   check(h?.format === LANE_FORMAT, `需要 format: ${LANE_FORMAT}`);
   check(laneName(h.lane) === (name ?? h.lane), `lane 应为 ${name}`);
-  check(text(h.summary), 'summary');
+  check(text(h.summary) || (copy && h.summary === ''), 'summary');
   if ('max_rework' in h) check(Number.isInteger(h.max_rework) && h.max_rework! >= 0, 'max_rework');
   if ('exclusive' in h) check(typeof h.exclusive === 'boolean', 'exclusive');
   if ('branch' in h) check(text(h.branch), 'branch');
@@ -63,7 +72,7 @@ export function parseHeader(md: string, name?: string): LaneHeader {
   if ('params' in h) check(record(h.params) && Object.values(h.params).every(v => typeof v === 'string'), 'params');
   if ('fits' in h) check(text(h.fits?.conf_paths), 'fits.conf_paths');
   if ('done' in h) check(Array.isArray(h.done) && h.done.every(owe), 'done');
-  check(Array.isArray(h.steps) && h.steps.length, 'steps');
+  check(Array.isArray(h.steps) && (copy || h.steps.length), 'steps');
   const ids = new Set<string>();
   for (const s of h.steps) {
     check(text(s?.id) && /^[a-z][a-z0-9-]*$/.test(s.id) && !ids.has(s.id), `steps.id ${s?.id}`);
@@ -89,8 +98,8 @@ export function parseHeader(md: string, name?: string): LaneHeader {
   return h;
 }
 
-export function validateHeader(md: string, files: Iterable<string>, name?: string) {
-  const header = parseHeader(md, name);
+export function validateHeader(md: string, files: Iterable<string>, name?: string, read = parseHeader) {
+  const header = read(md, name);
   const paths = new Set(files);
   for (const step of header.steps) {
     if (step.brief) check(paths.has(step.brief), `${step.id}.brief 缺少 ${step.brief}`);

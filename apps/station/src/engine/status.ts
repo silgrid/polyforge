@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { socket } from '@polyforge/contract';
 import { bindSocket, answerError, answerJSON, ERROR_CODES, cli, marshal, type Route, type RouteHandler } from '@polyforge/contract/host';
 import { version, contractRange } from '@polyforge/host';
@@ -54,6 +55,8 @@ export async function statusSnapshot(h: HostView, c: HubEngine, withHarnesses: b
     execution_disabled: c.executionDisabled(),
     contract: contractRange,
   };
+  const gate = h.slots.gate.snapshot();
+  if (gate.held.length || gate.waiting.length) s.test_gate = gate;
   if (withHarnesses && harnesses !== null) s.harnesses = await harnesses(harnessCell(c));
   return s;
 }
@@ -142,9 +145,24 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
   };
 }
 
+/** `pf ops exclusive`: answered once the command has the host's test gate, which it keeps while its connection is open. */
+function exclusiveRoute(h: HostView): RouteHandler {
+  return async req => {
+    let command: unknown;
+    try { command = JSON.parse(Buffer.from(req.body).toString()).command; } catch { /* refused below */ }
+    if (typeof command !== 'string' || !command) return answerError(ERROR_CODES.ErrDaemonBadInput, 'Expected command');
+    const { gate } = h.slots, key = `session/${randomUUID()}`;
+    await gate.acquire(key, { who: 'pf ops exclusive', command: command.slice(0, 200), exclusive: true }, req.signal);
+    req.signal.addEventListener('abort', () => gate.release(key), { once: true });
+    if (req.signal.aborted) gate.release(key);
+    return { ...answerJSON(200, '{"granted":true}'), hold: true };
+  };
+}
+
 /** The engine's own rows, all at the Host layer. */
 export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
   bindSocket<HostView>(socket.getStatus, 'host', statusRoute),
   bindSocket<HostView>(socket.postOpsPause, 'host', hostPauseRoute(true)),
   bindSocket<HostView>(socket.postOpsResume, 'host', hostPauseRoute(false)),
+  bindSocket<HostView>(socket.postOpsExclusive, 'host', exclusiveRoute),
 ]);

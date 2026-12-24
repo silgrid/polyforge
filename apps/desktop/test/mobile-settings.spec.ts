@@ -298,7 +298,7 @@ test.describe('in the page, a phone browser', () => {
     const reads: string[] = [];
     await page.route('**/api/settings/harness-instructions', route => {
       reads.push(route.request().method());
-      const side = { file: '~/.claude/CLAUDE.md', exists: true, content: 'synthetic rules', version: 'v1' };
+      const side = { file: '~/.claude/AGENTS.md', exists: true, content: 'synthetic rules', version: 'v1' };
       return route.fulfill({ json: { claude: side, pi: { ...side, file: '~/.pi/agent/AGENTS.md' } } });
     });
     await signIn(page);

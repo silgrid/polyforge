@@ -283,3 +283,27 @@ test('a leftover micro_path key is only diagnosed as ignored and does not force 
   assert.ok(out.diagnostics.includes('conf ignores unknown key micro_path'), JSON.stringify(out.diagnostics));
   assert.ok(!out.commands.some(c => c.argv[2] === 'echo all'), JSON.stringify(out.commands));
 });
+
+test('an exclusive= declaration marks the named command and no other', async t => {
+  const w = world(t, header);
+  save(w.remote, '.polyforge/verify-scope.conf', `stack=none
+fast_gate=echo fast
+full_command=echo gate
+exclusive=full-1
+`);
+  commit(w.remote);
+  const run = await w.start();
+  const out = await plan(run.lane.repos, w.dir, { tier: 'full' });
+  assert.deepEqual(out.diagnostics.filter(line => /exclusive/.test(line)), []);
+  assert.deepEqual(out.commands.map(c => [c.name, c.exclusive]), [['fast-1', undefined], ['full-1', true]]);
+});
+
+test('this repository runs its whole gate alone', async t => {
+  const w = world(t, header);
+  save(w.remote, '.polyforge/verify-scope.conf', readFileSync(resolve(import.meta.dirname, '../../../../.polyforge/verify-scope.conf'), 'utf8'));
+  save(w.remote, 'go.mod', 'module example.invalid/r\n');
+  commit(w.remote);
+  const run = await w.start();
+  const out = await plan(run.lane.repos, w.dir, { tier: 'full' }, false);
+  assert.deepEqual(out.commands.filter(c => c.exclusive).map(c => c.argv), [['sh', '-c', 'bash tools/gate/run.sh']]);
+});

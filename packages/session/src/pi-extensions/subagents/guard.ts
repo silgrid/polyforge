@@ -122,7 +122,7 @@ export interface GuardExit {
 export interface GuardedChild {
   /** The guard's pid, which is also the process group id. */
   pid: number;
-  /** The guard's start time, null where /proc is unavailable. */
+  /** The guard's start time, null when it cannot be read. */
   start: number | null;
   ready: Promise<void>;
   done: Promise<GuardExit>;

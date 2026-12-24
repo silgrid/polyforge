@@ -78,7 +78,23 @@ answers `{"paused":false}` and reopens admission; it does not resume a
 paused work item. Both calls are idempotent. Step and task tokens get
 `DAEMON-403`. Do not combine `--host` with a work item or `--profile`.
 
-## `pf ops` — recovery and environments
+## `pf ops` — host status, exclusive commands, recovery and environments
+
+`pf ops status` prints this host's status as `pf watch --host` does. While
+test commands run or wait for their turn, it lists each one: running or
+waiting, exclusive or shared, whose it is, for how long, and the command
+(`test_gate: {held, waiting}` under `--json`).
+
+`pf ops exclusive -- <command> [args]...` runs a whole gate alone, from a
+session or a terminal. It waits, without a limit, for the test commands
+already running (`pf step run`), then starts the command here with this
+terminal and exits with its code; test commands that come later wait until
+it ends. The station holds the turn for as long as `pf` stays connected:
+it ends with the command, or at once if `pf` is killed. An interrupt or
+`SIGTERM` reaches the command, and `pf` leaves after it. A station restart
+forgets the turn, and the command runs on unprotected. Only the owner's `pf`
+reaches it (`POST /ops/exclusive`, [routes](uds-routes.md)); a step uses
+`pf step run --exclusive`.
 
 `pf ops end-session <wi> --reason <text>` ends a stuck holder's session.
 Use it only with authorization and after checking the holder. It is not a
@@ -140,7 +156,8 @@ What each group covers:
   `pf answer`, `pf pause` and `pf resume` for an existing run. `pf wrap`
   is the human close operation. `pf override` changes one ticket. `pf run`
   directs execution; `pf step` is the step agent's interface. `pf task`
-  handles one-shot tasks. `pf ops` covers environments and forced recovery.
+  handles one-shot tasks. `pf ops` covers host status, exclusive commands,
+  environments and forced recovery.
 - **Workflows:** `pf workflows` lists this host's lanes, inspects and
   validates them (read-only; never calls the registry). Use the Workflows page
   to create, clone or edit a workflow copy and to delete a custom lane;
@@ -1325,7 +1342,7 @@ text output is unchanged — `context` is a `--json` field. It is not
 
 ```
 pf step plan [--tier fast|light|full] [--repo R] [--check-carries]
-pf step run [--label L] [--unit ID] [--repo R] [--expect pass|fail] [--heavy] -- <command> [args]...
+pf step run [--label L] [--unit ID] [--repo R] [--expect pass|fail] [--heavy] [--exclusive] -- <command> [args]...
 pf step handoff --status <done|fail|ask> --body @file
 pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 pf step memory show <id>
@@ -1353,8 +1370,14 @@ commands. It probes the capabilities a selected `release_check` declares by
 running their check commands in the repository checkout; a check whose
 capabilities are missing is listed in `deferred` instead of `commands`. Pass
 one executable and its arguments after `--` to `pf step run`. The step runs it
-locally, in the named repository if `--repo` is set. Use `--heavy` to wait
-for a host slot. Output goes to `artifacts/runs/<id>.log`; the evidence
+locally, in the named repository if `--repo` is set. Every
+command waits while the host runs a whole gate alone, or while one that
+came before it waits to; otherwise commands run side by side. `--exclusive`
+is that whole gate: it starts once the commands running have ended, and
+later ones wait for it. `--heavy` waits for a heavy slot besides. The wait
+is part of the call: after half of what the step's shell allows
+(`BASH_MAX_TIMEOUT_MS`, `PF_TOOL_WINDOW_MS`) the command has not run,
+`pf` says what it waits for and exits 75; run the same line again. Output goes to `artifacts/runs/<id>.log`; the evidence
 row records the arguments, working directory, repository heads, exit code,
 timestamps and log digest. `--expect fail` records the expectation without
 changing the command's exit code.

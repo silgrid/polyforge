@@ -10,6 +10,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 ```
 
 - `run.sh` 在能建挂载和网络命名空间（`unshare -n -m true`）时直接执行 `gate.sh`；不能时用 `docker inspect "$(hostname)"` 取当前容器的镜像和全部挂载，开一个临时容器跑（`--rm --init`、SYS_ADMIN/NET_ADMIN/apparmor、`--shm-size 1g`、antigravity 目录 tmpfs、node 链接、去掉镜像里的 polyforge、UTC/C.UTF-8、原样传 `HOME`、固定成 `$HOME/.local/bin` 加系统路径的 `PATH`），参数和退出码原样传递。`docker inspect` 取不到就非 0 退出并写明缺什么。
+- 门禁独占机器：集成步骤按计划的 `exclusive` 用 `pf step run --exclusive` 跑；会话里手动跑（含发版提交上的 `--release`）用 `pf ops exclusive -- <命令>`。它等正在跑的票测试收尾，期间后来的测试排队，跑完自动放行；`pf ops status` 看谁在跑、谁在等。
 - 有红项时，用 `tools/gate/run.sh --groups <组>` 单独重跑那个组来判断偶发；调用时把超时设到 25 分钟以上（门禁约 11 分钟，步骤里的 Bash 默认 10 分钟）。
 
 - 在要验证的提交的**干净 checkout** 里跑（HEAD 就是被验证的提交；有改动或未跟踪文件就拒绝）。跑的是这个提交自己的 `tools/gate/`。
@@ -62,7 +63,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 ## 发版与批次
 
-1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：`tools/gate/gate.sh --release`。
+1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里：`pf ops exclusive -- tools/gate/gate.sh --release`。
 2. 全 0 后推送 F（main）。
 3. `tools/gate/post.sh F`。
 4. 直接发版：`tools/release/dev-release.sh …`。preflight 要求 F 有有效的签名结果（`gate_result_check`），verify 按项复用 G8；不等 CI。演练只提示不拒绝。
