@@ -1,4 +1,4 @@
-// carries: packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/users-client.ts, apps/desktop/src/renderer/settings/nav.tsx
+// carries: packages/ui/src/hub/SettingsUsers.tsx, packages/ui/src/hub/users-client.ts, packages/ui/src/kit/settings/unsaved.ts, apps/desktop/src/renderer/settings/nav.tsx
 // 设置 › AIHub › 用户 (owner W:859): listed only while the host's key is an AIHub admin's; the admin lists the AIHub's users,
 // adds one and issues a user an AIHub key, shown this once. The fixture answers /api/settings/users as the host does
 // (test/fixture.mjs usersRoute) from the same users and Cells as 项目.
@@ -301,4 +301,70 @@ test('a changed key reads the AIHub\'s projects again, and the form put away giv
   await settingsTab(page, '项目').click();
   await expect(settingsPage(page)).toContainText('polyforge');
   await expect(settingsPage(page).getByText('AIHub 不接受此连接的密钥。')).toHaveCount(0);
+});
+
+test('a key that could not be issued while another page shows is told of with the reason', async ({ page }) => {
+  await signIn(page, [writer, admin]);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '用户');
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/settings/users', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    await route.fulfill({ status: 403, json: { error: '只有管理员能发密钥。' } });
+  });
+  await userRow(page, '赵六').getByRole('button', { name: '发密钥', exact: true }).click();
+  await pickSettings(page, '界面', '终端');
+  answer();
+  await expect(page.getByRole('alert').filter({ hasText: '给赵六（AIHub team）发密钥出错：只有管理员能发密钥。' })).toBeVisible();
+  // Nothing is left to save: 设置 closes unasked.
+  await page.keyboard.press('Escape');
+  await expect(settings(page)).toHaveCount(0);
+});
+
+test('closing over a new key and unsaved text asks about both; another page asks about the text alone, and keeps the key', async ({ page }) => {
+  await signIn(page, [writer, { ...admin, projects: [{ name: 'polyforge', members: [['usr_root', 'maintainer']], repos: [] }] }]);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '用户');
+  await userRow(page, '赵六').getByRole('button', { name: '发密钥', exact: true }).click();
+  await expect(userRow(page, '赵六').getByRole('button', { name: '我已保存', exact: true })).toBeVisible();
+  await (await projectEntry(page, 'polyforge', 'team')).click();
+  await settingsTab(page, '记忆').click();
+  await settingsPage(page).getByRole('textbox', { name: '记下来', exact: true }).fill('bug');
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  const both = page.getByRole('dialog', { name: '新密钥和修改还没保存', exact: true });
+  await expect(both).toContainText('赵六（AIHub team）的新密钥关掉就看不到了。');
+  await expect(both).toContainText('记忆里没保存的字会丢。');
+  await both.getByRole('button', { name: '回去保存', exact: true }).click();
+  await aihubRow(page, 'team').click();
+  const text = page.getByRole('dialog', { name: '修改还没保存', exact: true });
+  await expect(text).not.toContainText('新密钥');
+  await text.getByRole('button', { name: '离开', exact: true }).click();
+  await settingsTab(page, '用户').click();
+  await expect(userRow(page, '赵六').getByRole('group', { name: '赵六 的新密钥', exact: true })).toBeVisible();
+});
+
+test('a changed address reads the AIHub\'s projects again', async ({ page }) => {
+  await signIn(page, [writer, { ...admin, projects: [{ name: 'polyforge', members: [['usr_root', 'maintainer']], repos: [] }] }], { canWriteCells: true });
+  let unreachable = true;
+  await page.route('**/api/settings/projects', async route => {
+    if (!unreachable || route.request().method() !== 'GET') return route.fallback();
+    await route.fulfill({ json: { cells: [{ profile: 'team', state: 'serving', canCreate: false,
+      issue: { reason: 'unavailable', error: '连不上这个 AIHub。' } }] } });
+  });
+  await page.route('**/api/settings/config', route => { unreachable = false; return route.fulfill({ json: { kind: 'cell-server', id: 'team', status: 'switched' } }); });
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '连接');
+  await aihubRow(page, 'team').click();
+  await settingsTab(page, '项目').click();
+  await expect(settingsPage(page).getByText('连不上这个 AIHub。')).toBeVisible();
+  await settingsTab(page, '连接').click();
+  const address = settingsPage(page).getByRole('textbox', { name: '地址', exact: true });
+  await address.fill('https://moved.example.test');
+  await address.press('Enter');
+  await expect(settingsPage(page).getByText('已切换到新地址。')).toBeVisible();
+  await settingsTab(page, '项目').click();
+  await expect(settingsPage(page)).toContainText('polyforge');
+  await expect(settingsPage(page).getByText('连不上这个 AIHub。')).toHaveCount(0);
 });

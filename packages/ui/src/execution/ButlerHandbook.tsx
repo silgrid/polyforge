@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { dateMinute } from '@polyforge/ui/kit/browser';
 import { readHandbook, restoreHandbook, saveHandbook, type Handbook, type HandbookPart } from './butler-client.ts';
-import { Button, SettingBlock } from '@polyforge/ui/kit/components';
+import { Button, SettingBlock, useUnsavedText } from '@polyforge/ui/kit/components';
 import { Under } from '../kit/settings/rows.tsx';
 
 type Part = HandbookPart;
@@ -31,6 +31,7 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
   const value = read?.value;
   const text = drafts[part] ?? value?.[part].text ?? '';
   const unsaved = (item: Part) => value !== undefined && drafts[item] !== undefined && drafts[item] !== value[item].text;
+  useUnsavedText(parts.filter(unsaved).map(item => labels[item]).join('、'));
   function restore() {
     if (isProjectBook(part)) return;
     void act(() => restoreHandbook(cell, project, part), '已恢复出厂版本');
@@ -56,7 +57,6 @@ export function ButlerHandbook({ cell, project }: { cell: string; project: strin
     </div>
     {!read ? <p role="status">正在读取手册…</p> : read.error !== undefined ? <p className="pf-settings-error" role="alert">无法读取手册：{read.error}</p>
       : <textarea className="butler-handbook-text" aria-label={labels[part]} value={text} rows={12}
-        onKeyDown={event => { if (event.key === 'Escape' && parts.some(unsaved)) event.preventDefault(); }}
         onChange={event => { const next = event.target.value; setDrafts(current => ({ ...current, [part]: next })); setState({}); }} />}
     <div className="butler-handbook-foot">
       {state.error ? <p className="pf-settings-error" role="alert">{state.error}</p> : <p className="pf-settings-muted" role="status">{state.busy ? '正在保存…' : state.note ?? facts}</p>}

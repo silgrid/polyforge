@@ -154,9 +154,14 @@ export function HubProjects({ props, projects, profile, connected, navigate, onS
   if (!cell && list.loading) return <ReadState loading what="项目" />;
   if (!cell) return <Empty>{list.data.unavailable ?? '此 AIHub 暂无项目信息。'}</Empty>;
   async function create({ name, description }: { name: string; description: string }) {
-    await writeProject({ action: 'create', profile, name, ...(description ? { description } : {}) });
+    const shown = () => form.current?.checkVisibility();
+    try { await writeProject({ action: 'create', profile, name, ...(description ? { description } : {}) }); }
+    catch (failure) {
+      if (!shown()) toast(`新建项目 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
+      throw failure;
+    }
     await loadList(true);
-    if (form.current?.checkVisibility()) onSelect(name);
+    if (shown()) onSelect(name);
     else toast(`已新建项目 ${name}。`);
   }
   const used = cell.projects?.filter(row => placeOf(props.workspaces, profile, row.name)) ?? [];

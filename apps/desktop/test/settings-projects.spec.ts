@@ -1,7 +1,7 @@
-// carries: packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/kit/settings/ui.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx, apps/desktop/test/fixture.mjs, apps/desktop/src/renderer/workflow-install.tsx, packages/ui/src/workflow/**
+// carries: packages/ui/src/hub/SettingsProjects.tsx, packages/ui/src/hub/ProjectSettings.tsx, packages/ui/src/hub/projects-client.ts, packages/ui/src/hub/settings-projects.css, packages/ui/src/hub/SettingsPolyforge.tsx, packages/ui/src/kit/settings/types.ts, packages/ui/src/kit/settings/ui.tsx, packages/ui/src/kit/settings/unsaved.ts, packages/ui/src/execution/ButlerHandbook.tsx, apps/desktop/src/renderer/pages/SettingsPageView.tsx, apps/desktop/test/fixture.mjs, apps/desktop/src/renderer/workflow-install.tsx, packages/ui/src/workflow/**
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { aihubRows, goToSettings, openSettingsGroup, projectEntry, settingsNav, settingsPage, settingsTab } from './settings-nav.ts';
+import { aihubRows, goToSettings, openSettingsGroup, pickSettings, projectEntry, settingsNav, settingsPage, settingsTab } from './settings-nav.ts';
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 /** An AIHub's 项目 tab: its projects, its state, 「＋ 新建项目」. */
@@ -1753,29 +1753,77 @@ test('a project made while another page shows is told of, not gone to', async ({
   await expect(await projectEntry(page, 'fresh')).toBeVisible();
 });
 
-test('unsaved text of 记忆 and 手册 stays while put away, and Esc in it does not close 设置', async ({ page }) => {
+for (const [away, leave] of [
+  ['another tab', (page: Page) => settingsTab(page, '高级').click()],
+  ['another page', (page: Page) => pickSettings(page, '界面', '终端')],
+] as const) test(`a project that could not be made while ${away} shows is told of with the reason`, async ({ page }) => {
+  await openProjects(page, undefined, { workspaces: spaces });
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/settings/projects', async route => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    await held;
+    await route.fulfill({ status: 409, json: { error: '这个项目名已被占用。' } });
+  });
+  await group(page).getByRole('button', { name: '新建项目', exact: true }).click();
+  await group(page).getByLabel('项目名', { exact: true }).fill('fresh');
+  await page.keyboard.press('Enter');
+  await leave(page);
+  answer();
+  await expect(page.getByRole('alert').filter({ hasText: '新建项目 fresh 出错：这个项目名已被占用。' })).toBeVisible();
+});
+
+test('unsaved text of 记忆 and 手册 stays while put away; ×, Esc and another project ask before it is lost', async ({ page }) => {
   await openProjects(page, undefined, { workspaces: boundWork, butler: true });
   await pickProject(page, 'polyforge');
   await settingsTab(page, '记忆').click();
   const record = detail(page).getByRole('textbox', { name: '记下来', exact: true });
+  const ask = page.getByRole('dialog', { name: '修改还没保存', exact: true });
+  // Typed back to what is saved, nothing would be lost.
+  await record.fill('x');
+  await record.fill('');
+  await pickProject(page, 'workbench');
+  await expect(detail(page).getByRole('heading', { name: 'workbench', level: 2 })).toBeVisible();
+  await pickProject(page, 'polyforge');
   await record.fill('experience.a\nfact.b');
+  // The project shown, picked again, loses nothing.
+  await pickProject(page, 'polyforge');
+  await expect(ask).toHaveCount(0);
   await settingsTab(page, '概况').click();
   const butler = section(page, '票管家'), book = butler.getByRole('textbox', { name: '项目手册', exact: true });
   await butler.getByRole('button', { name: '修改', exact: true }).click();
   await book.fill('新写的一大段');
   await butler.getByRole('button', { name: '收起', exact: true }).click();
   await expect(book).toBeHidden();
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(ask).toContainText('记忆、项目手册里没保存的字会丢。');
+  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/settings-unsaved-close.png` });
+  await ask.getByRole('button', { name: '回去保存', exact: true }).click();
   await butler.getByRole('button', { name: '修改', exact: true }).click();
   await expect(book).toHaveValue('新写的一大段');
-  await book.press('Escape');
-  await expect(book).toHaveValue('新写的一大段');
+  // Esc again and again: a browser closes a dialog at last without asking the page.
+  for (let round = 0; round < 3; round++) {
+    await book.press('Escape');
+    await expect(ask).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(ask).toHaveCount(0);
+    await expect(book).toHaveValue('新写的一大段');
+  }
   await settingsTab(page, '记忆').click();
   await expect(record).toHaveValue('experience.a\nfact.b');
-  for (let press = 0; press < 3; press++) await record.press('Escape');
+  await pickProject(page, 'workbench');
+  await expect(ask).toContainText('记忆、项目手册里没保存的字会丢。');
+  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/settings-unsaved-project.png` });
+  await ask.getByRole('button', { name: '回去保存', exact: true }).click();
   await expect(record).toHaveValue('experience.a\nfact.b');
   await detail(page).getByRole('button', { name: '保存', exact: true }).click();
   await expect(detail(page).getByRole('status').filter({ hasText: '已保存' })).toBeVisible();
-  await record.press('Escape');
+  // Saved, only the handbook is asked about; let go, it is gone.
+  await pickProject(page, 'workbench');
+  await expect(ask).toContainText(/(?<!、)项目手册里没保存的字会丢。/);
+  await ask.getByRole('button', { name: '离开', exact: true }).click();
+  await expect(detail(page).getByRole('heading', { name: 'workbench', level: 2 })).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(settings(page)).toHaveCount(0);
 });
 

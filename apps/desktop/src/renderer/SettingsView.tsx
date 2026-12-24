@@ -7,7 +7,7 @@ import './lazy-styles.ts?of=./settings/nav.tsx';
 import type { SettingsNavPage } from './settings/nav.tsx';
 import { settingsPath } from '@polyforge/ui/kit/components';
 import type { SettingsPage, SettingsPlace, SettingsTarget, SettingsViewProps } from '@polyforge/ui/settings';
-import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageNotices, PageScope, ReadState, TabMemory } from '@polyforge/ui/kit/components';
+import { Button, DetailFrameProvider, FrameActions, FrameTitle, Icon, PageNotices, PageScope, ReadState, TabMemory, UnsavedProvider, useUnsavedStore } from '@polyforge/ui/kit/components';
 import type { DetailFrame } from '@polyforge/ui/kit/components';
 import { ConfirmDialog, EmptyState } from '@polyforge/ui/kit/components';
 import { useResolvedTheme } from '@polyforge/ui/kit/theme';
@@ -102,9 +102,14 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   const groups = visibleNav(props, phone);
   // Read once here: the desktop menu and the pages share the same project list.
   const projects = nav.useProjectList(Boolean(props.workstation?.connected) && !phone);
-  const newKeys = nav.useNewKeys();
-  const [leaving, setLeaving] = useState(false);
-  const close = () => { if (newKeys.unsaved.length) setLeaving(true); else onClose(); };
+  const unsaved = useUnsavedStore();
+  const [leaving, setLeaving] = useState<{ label: string; keys: readonly string[]; texts: readonly string[]; go: () => void }>();
+  /** `go`, asked first when it loses new keys or text. */
+  function leave(label: string, keys: readonly string[], go: () => void) {
+    if (keys.length || unsaved.texts.length) setLeaving({ label, keys, texts: unsaved.texts, go });
+    else go();
+  }
+  const close = () => leave('关闭设置', unsaved.keys, onClose);
   // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
   // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
@@ -221,6 +226,9 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     pick(page, target);
     navigated.current = true;
   }
+  /** `show`, asked first when the page it leaves has unsaved text; the object shown, picked again, keeps its page. */
+  const asking = (show: typeof pick) => (to: SettingsPage, place: SettingsTarget = {}) =>
+    to === page && place.cell === target.cell && place.project === target.project ? show(to, place) : leave('离开', [], () => show(to, place));
 
   /**
    * A phone's object back to its page's list, a page back to the list of pages; on that list (and on a desktop) closes
@@ -278,7 +286,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
           <DetailFrameProvider value={active ? level : keptLevel}>
             <PageScope value={(active ? row : item).scope}>
               {item.render({ props, page: active ? row.id : item.id, active,
-                target: mountOf(row) === mount ? target : {}, navigate, projects, select })}
+                target: mountOf(row) === mount ? target : {}, navigate: asking(navigate), projects, select: asking(select) })}
             </PageScope>
           </DetailFrameProvider>
         </FrameActions>
@@ -293,7 +301,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
     onCancel={event => { if (event.target !== event.currentTarget || !event.cancelable) return; event.preventDefault(); back(); }}
     onClose={event => {
       if (event.target !== event.currentTarget || closing.current) return;
-      if (newKeys.unsaved.length) event.currentTarget.showModal();
+      if (unsaved.keys.length || unsaved.texts.length) event.currentTarget.showModal();
       close();
     }}>
     {phone ? <header className="pf-settings-head">
@@ -318,7 +326,7 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
               <span className="pf-settings-nav-go"><Icon name="chevron" /></span>
             </button>;
           })}
-        </NavGroup>) : menu && <nav.DesktopMenu menu={menu} page={page} target={target} pick={pick} />}
+        </NavGroup>) : menu && <nav.DesktopMenu menu={menu} page={page} target={target} pick={asking(pick)} />}
       </nav>
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
         <PageNotices notices={[
@@ -333,11 +341,14 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
             <EmptyState className="pf-settings-desktop-only">{desktopOnlyText}</EmptyState>
           </section>
           {kept.map(pageSection)}
-        </> : <TabMemory value={tabMemory}><nav.NewKeysProvider value={newKeys}>{mounted.map(pageSection)}</nav.NewKeysProvider></TabMemory>}
+        </> : <TabMemory value={tabMemory}><UnsavedProvider value={unsaved}>{mounted.map(pageSection)}</UnsavedProvider></TabMemory>}
       </div>
     </div>
-    {leaving && <ConfirmDialog danger title="新密钥还没保存" confirmLabel="关闭设置" cancelLabel="回去保存" onConfirm={onClose} onCancel={() => setLeaving(false)}
-      message={<p>{newKeys.unsaved.join('、')}的新密钥关掉就看不到了。</p>} />}
+    {leaving && <ConfirmDialog danger title={`${[leaving.keys.length && '新密钥', leaving.texts.length && '修改'].filter(Boolean).join('和')}还没保存`}
+      confirmLabel={leaving.label} cancelLabel="回去保存" onCancel={() => setLeaving(undefined)}
+      onConfirm={() => { setLeaving(undefined); leaving.go(); }}
+      message={<>{leaving.keys.length > 0 && <p>{leaving.keys.join('、')}的新密钥关掉就看不到了。</p>}
+        {leaving.texts.length > 0 && <p>{leaving.texts.join('、')}里没保存的字会丢。</p>}</>} />}
   </dialog>;
 }
 

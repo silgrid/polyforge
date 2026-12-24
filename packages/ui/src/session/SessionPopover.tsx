@@ -19,6 +19,8 @@ export type SessionPopoverProps = {
   place?: (box: HTMLElement) => void;
   /** As wide as the row the trigger stands in, at the row's edges, instead of as its content up to maxWidth. */
   wide?: boolean;
+  /** A selector of what it must not cover, over the trigger in the pane: it ends above that. */
+  above?: string;
   /** A selector of the panel its rows open over it: a press or the focus there leaves it open, elsewhere closes it. */
   under?: string;
   /** Rendered only while open; close closes it, focusToggle puts focus back on the trigger. */
@@ -39,7 +41,7 @@ export function clipToPanes(box: HTMLElement) {
 
 /** A trigger and its top-layer popover over the button, bounded by the session pane and the screen. */
 export function SessionPopover({ label, buttonClassName, buttonContent, popoverClassName = 'session-popover',
-  maxWidth = 420, maxHeight = 360, place: placeCustom, wide, under, children, onGone }: SessionPopoverProps) {
+  maxWidth = 420, maxHeight = 360, place: placeCustom, wide, above, under, children, onGone }: SessionPopoverProps) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
@@ -57,17 +59,19 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
     const anchor = toggle.current;
     if (!open || !box || !anchor) return;
     const pane = anchor.closest('.session-view');
+    const kept = () => above ? pane?.querySelector(above) : undefined;
     // In the top layer, out of the dock's scrolling: over the button, as wide as the pane allows, inside the screen.
     const place = () => {
       if (placeCustom) { placeCustom(box); return; }
       const bounds = pane?.getBoundingClientRect() ?? { left: 0, top: 0, right: window.innerWidth, bottom: window.innerHeight };
       const button = anchor.getBoundingClientRect();
       const row = wide && anchor.parentElement!.getBoundingClientRect();
+      const { top } = kept()?.getBoundingClientRect() ?? button;
       const left = Math.max(0, bounds.left) + 8;
       const right = Math.min(window.innerWidth, bounds.right) - 8;
       box.style.maxWidth = row ? 'none' : `${Math.max(0, Math.min(maxWidth, right - left))}px`;
-      box.style.bottom = `${window.innerHeight - button.top + 6}px`;
-      box.style.maxHeight = `${Math.max(0, Math.min(maxHeight, button.top - Math.max(0, bounds.top) - 12))}px`;
+      box.style.bottom = `${window.innerHeight - top + 6}px`;
+      box.style.maxHeight = `${Math.max(0, Math.min(maxHeight, top - Math.max(0, bounds.top) - 12))}px`;
       if (row) box.style.width = `${row.width}px`;
       box.style.left = `${row ? row.left : Math.max(left, Math.min(button.right - box.offsetWidth, right - box.offsetWidth))}px`;
       if (row) clipToPanes(box);
@@ -77,6 +81,8 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
     const resize = new ResizeObserver(place);
     if (pane) resize.observe(pane);
     resize.observe(anchor);
+    const over = kept();
+    if (over) resize.observe(over); // Gone, the box comes back down.
     resize.observe(box);
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
@@ -86,7 +92,7 @@ export function SessionPopover({ label, buttonClassName, buttonContent, popoverC
       window.removeEventListener('resize', place);
       if (box.matches(':popover-open')) box.hidePopover();
     };
-  }, [open, maxWidth, maxHeight, placeCustom, wide]);
+  }, [open, maxWidth, maxHeight, placeCustom, wide, above]);
   useEffect(() => {
     if (!open || !under) return;
     const leave = ({ target }: Event) => {

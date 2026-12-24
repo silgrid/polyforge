@@ -63,7 +63,8 @@ type BackgroundProps = {
 
 /**
  * 「后台 N」 beside the state, only while sub-agents or tasks run: it opens their list over the row, as wide as the message
- * box. A press outside, Esc or a card shown in the transcript closes it; a row's detail opens over it and leaves it open.
+ * box, or above the card of a question on screen. A press outside, Esc or a card shown in the transcript closes it; a
+ * row's detail opens over it and leaves it open.
  */
 export function SessionBackground(props: BackgroundProps) {
   return props.items.length > 0 ? <BackgroundButton {...props} /> : null;
@@ -72,7 +73,7 @@ export function SessionBackground(props: BackgroundProps) {
 function BackgroundButton({ items, onGone, ...list }: BackgroundProps) {
   return <SessionPopover label={`后台：${items.length} 个子 Agent 或任务在运行`} buttonClassName="session-background"
     buttonContent={<>后台 {items.length}</>} popoverClassName="session-running-popover session-popover" onGone={onGone}
-    wide under=".session-running-detail">
+    wide above=".session-notices:has(> .session-dialog)" under=".session-running-detail">
     {api => <RunningItems items={items} {...list} {...api} />}
   </SessionPopover>;
 }
