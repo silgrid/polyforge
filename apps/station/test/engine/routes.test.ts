@@ -581,7 +581,7 @@ async function toldOnce(t: Parameters<typeof recordingHub>[0], prompts: string[]
 /** A ticket that ran here, stopped with its claim released and is open to be claimed again. The butlers' wake window is cut to nothing. */
 async function released(t: Parameters<typeof recordingHub>[0]) {
   const real = globalThis.setTimeout;
-  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number, ...rest: []) => real(run, ms === 20_000 ? 0 : ms, ...rest)) as typeof setTimeout);
+  t.mock.method(globalThis, 'setTimeout', ((run: () => void, ms?: number, ...rest: []) => real(run, ms === 1_000 ? 0 : ms, ...rest)) as typeof setTimeout);
   const hub = await ticketHub(t, ['wi_stop']);
   const first = await ticketWorld(t, hub);
   const prompts = butlerPrompts(t, first.w), { c } = first;

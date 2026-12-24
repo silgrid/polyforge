@@ -431,7 +431,7 @@ for (const echoUser of [false, true]) {
       { echoUser, reply: text => text.includes('请简要记录本轮交接') ? 'SUMMARY_578' : 'OLD_REPLY_578' });
     assert.equal(prompts.length, 0);
     wake();
-    t.mock.timers.tick(20_000);
+    t.mock.timers.tick(1_000);
     await t.waitFor(() => { assert.equal(prompts.length, 2); assert.equal(row.view().generation, 2); }, { timeout: 10_000 });
     assert.match(prompts[0], /"kind":"step.stalled","wi":"wi_t"/);
     for (const manual of manuals) assert.equal(prompts[0]!.split(manual).length - 1, 1, manual);
@@ -550,7 +550,7 @@ test(`a direct session private mail handover pauses ordinary admission while a s
   assert.equal(row.view().sessionId, oldId);
   assert.equal(row.view().generation, 1);
   wake();
-  t.mock.timers.tick(20_000);
+  t.mock.timers.tick(1_000);
   await setImmediate();
   assert.equal(prompts.length, 2);
   summary.resolve();
@@ -599,7 +599,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(held, 1);
   wake();
-  t.mock.timers.tick(20_000);
+  t.mock.timers.tick(1_000);
   await setImmediate();
   assert.equal(prompts.length, 2);
   summary.resolve();
@@ -609,7 +609,7 @@ test('a failed generation switch retains the handover and puts it before the nex
   assert.equal(prompts.length, 2);
   t.mock.timers.tick(5_000);
   await t.waitFor(() => assert.equal(row.view().state, 'running'));
-  t.mock.timers.tick(20_000);
+  t.mock.timers.tick(10_000);
   await t.waitFor(() => assert.equal(prompts.length, 3));
   const batch = prompts[2]!;
   assert.match(batch, /"kind":"step.stalled"/);
@@ -743,7 +743,7 @@ test('the minute check wakes an idle ticket butler, but not one with background 
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   await guard.apply('wi_t', { kind: 'step.ended', session: 'step-session' });
   await setImmediate();
-  t.mock.timers.tick(20_000);
+  t.mock.timers.tick(1_000);
   await t.waitFor(() => assert.equal(prompts.length, 1));
   const host = station.sessions.hosts.get(row.view().sessionId!)!;
   await t.waitFor(() => assert.equal(host.held, false));
@@ -882,7 +882,7 @@ test('a ticket row marks removal during its running turn, archives on round end,
   await setImmediate();
   const reopened = projects.rowFor('demo', 'wi_g')!;
   assert.ok(reopened.view().generation > parked.view().generation);
-  t.mock.timers.tick(20_000);
+  t.mock.timers.tick(1_000);
   await setImmediate();
   await t.waitFor(() => assert.equal(
     prompts.some(prompt => prompt.includes('"kind":"run.recovered","wi":"wi_g"')), true));
@@ -918,7 +918,7 @@ test('a parked ticket releases its process at round end and resumes the same ses
   assert.equal(projects.rowFor('demo', 'wi_q'), row);
   await guard.apply('wi_q', { kind: 'run.resumed' });
   await setImmediate();
-  t.mock.timers.tick(20_000);
+  t.mock.timers.tick(1_000);
   await setImmediate();
   await t.waitFor(() => assert.equal(prompts.length, 2));
   assert.equal(row.view().sessionId, id);

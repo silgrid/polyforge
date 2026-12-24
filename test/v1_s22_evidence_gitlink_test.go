@@ -19,15 +19,9 @@ func TestLocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 	d := newSessionDaemon(t, inst)
 	t.Cleanup(func() { killOrphans(wi) })
 	dir := submitSessionPlan(t, d, wi)
-	// Two project wake windows would exceed the hold deadline. Use the
-	// public decision and step tools once the real fix's hand-off lands.
+	// The ticket butler advances from the fix hand-off to review; wait for
+	// review's hold instead of racing it with manual decisions.
 	deadline := time.Now().Add(30 * time.Second)
-	waitUntil(t, time.Until(deadline), "fix handoff", func() bool {
-		r := recoveryRunAt(dir)
-		return r.Step == "fix" && r.Awaiting == "butler" && r.Seq == 3
-	})
-	d.pf(t, "run", "decide", wi, "--next", "review", "--expect", "fix@1", "--why", "fix handed off")
-	d.pf(t, "agent", "start", "--role", "step", wi, "review")
 	waitHeld(t, hold, time.Until(deadline))
 	if got := strings.TrimSpace(gitRun(t, dir, "-C", "poison", "rev-parse", "--show-prefix")); got != "" {
 		t.Fatalf("not a nested repo: %s", got)

@@ -2,7 +2,6 @@ package test
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,8 +9,8 @@ import (
 	"time"
 )
 
-// A failed review can be sent back immediately through run decide. Do not
-// wait another project wake window before advancing the held fix.
+// A failed review is sent back through run decide, and the next held fix
+// starts for every round while the hub is unavailable.
 func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 	inst := newV1Install(t)
 	const outageRounds = 4
@@ -36,8 +35,19 @@ func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 		deadline := time.Now().Add(bound)
 		releaseHold(t, holds[round])
 		waitUntil(t, time.Until(deadline), "failed review handoff", func() bool {
-			r := recoveryRunAt(dir)
-			return r.Step == "review" && r.Round == 4*round+3 && r.Awaiting == "butler"
+			data, err := os.ReadFile(filepath.Join(dir, "handoffs.jsonl"))
+			if err != nil {
+				return false
+			}
+			rows := strings.Split(strings.TrimSpace(string(data)), "\n")
+			if len(rows) != 2*(round+1) {
+				return false
+			}
+			var h struct {
+				Step, Status string
+				Round        int
+			}
+			return json.Unmarshal([]byte(rows[len(rows)-1]), &h) == nil && h.Step == "review" && h.Status == "fail" && h.Round == 4*round+3
 		})
 		data, err := os.ReadFile(filepath.Join(dir, "handoffs.jsonl"))
 		rows := strings.Split(strings.TrimSpace(string(data)), "\n")
@@ -48,8 +58,7 @@ func TestPushOutageKeepsDriverAndCatchesUp(t *testing.T) {
 		if err != nil || len(rows) != 2*(round+1) || json.Unmarshal([]byte(rows[len(rows)-1]), &h) != nil || h.Step != "review" || h.Status != "fail" || h.Round != 4*round+3 {
 			t.Fatalf("missing failed review for round %d: %+v (%v)", round, h, err)
 		}
-		d.pf(t, "run", "decide", wi, "--rework", "fix", "--expect", fmt.Sprintf("review@%d", 4*round+3), "--why", "review failed")
-		d.pf(t, "agent", "start", "--role", "step", wi, "fix")
+		// The ticket butler sends the failed review back and starts fix.
 		round++
 		if round < len(holds) {
 			waitHeld(t, holds[round], time.Until(deadline))
