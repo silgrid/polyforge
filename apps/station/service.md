@@ -53,7 +53,11 @@ dispatch (local CLI user, active interactive session marker, bound Step
 session or bound butler row/generation) before touching the directory or
 mailbox; task tokens, stale markers and cross-project selectors are refused.
 Pages list local agents and the human inbox, send or reply by unique agent
-address and show delivery state; they never need an AIHub login or a selected
+address and show delivery state. A row of `GET /api/local-agents` has, beside the
+directory's fields, `name` (the session's name in `GET /api/sessions`; a step or
+ticket butler goes by its member name) and `mailed` (the owner and the session
+have written to each other, in either direction); `state` is `running` only while a
+turn runs now. They never need an AIHub login or a selected
 project, and a paired device receives 403 on every local route while keeping
 the human team-message routes. The panel hides the local tab on a device so
 it makes no local requests on mount, tab switch or reconnect. `faces/host.ts`
@@ -332,7 +336,7 @@ A lane's analysis (`apps/station/src/faces/lane-analysis.ts`) is routed to the p
 - Any other refusal before the claim drops the submission; a failure after the claim (the clone, say) keeps it with the claim. Both show `start_failed` (「没跑起来」) with the reason and a retry (`POST /api/polyforge/prep`, action `submit`): a ticket this host already claimed goes back to `/run/start` with the same claim, any other is submitted again. A failed ticket is not retried by itself.
 - The submission goes when the run opens, the claim is refused, the ticket is canceled, or a reread finds it no longer `ready`.
 
-A ticket ready for 30 minutes leaves one system notice in the owner's local messages. Filing rules are checked on the same 60 s tick, on the user's primary machine only.
+A ticket that is submitted, or ready with `butler.auto_run`, and has not started 30 minutes after the program first saw it so leaves one system notice in the owner's local messages: id `ready-wait:<Cell>:<wi>:<time>`, with `ref.wi`, `slug` and `reason` beside the text. Every read of the ready queue takes back the notices of the project's tickets that wait no more (started, ended, canceled, neither submitted nor on `auto_run`) and all but the newest of each; a read that failed or was refused takes back nothing. A ticket whose notice is still there is not reminded again, over a restart too. Lining the programs up takes back the notices of projects this host runs no program for. Filing rules are checked on the same 60 s tick, on the user's primary machine only.
 
 **Ticket butlers.** Rows follow the guard's synchronous onChange hook (`#commit`/`#replay` after `#runs.set`, and `discard` as removed) and `reconcile` sweeps the ledger as a fallback. `ticketOpen(run)` (`active`, or `needs_owner` without being returned to draft) is the one condition for a row, so any open or continued ticket ends with 0 or 1 ticket butler. Unmapping, disabling a workspace or disabling execution removes and archives that project's rows, and restoring the mapping rebuilds them from the ledger. A butler session is a host session of kind `butler` (`meta.json` `butler: {cell, project, wi, generation, book?}`), left out of the session list like a workflow session; it runs with `PF_ACTOR=butler`, `PF_PROFILE=<Cell>`, `PF_BUTLER_PROJECT` and `PF_BUTLER_WI`. An older butler session directory without `wi` is left out and the start names it. A row first takes over the owner's words kept for a ticket this host has claimed (`mailbox.handOver`), then starts only its event driver, and attaches when first woken; attach runs no model turn, so the engine start never waits for a model. The model chain is `butler.ticket.models` → `host.default_models` → Pi; a change of it applies to rows made later and to a restart by hand, an open conversation keeps its model. With no runnable candidate no session starts and the row says `no-model`. A runtime that exits is started again on the same generation after 5 s, 10 s, …; the fifth failure in a row leaves the row `stopped` until it is restarted by hand. A ticket whose butler is `stopped` or `no-model` has the card status `butler_down` (「票管家没起来」) with the reason; `starting` and `restarting` give `butler_starting` (「票管家启动中」).
 

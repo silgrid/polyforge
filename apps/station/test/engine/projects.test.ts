@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -31,13 +31,20 @@ async function setup(t: TestContext, models: string[], ready = false, butler: { 
     reply?: (text: string) => string | undefined; failWrite?: (text: string, count: number) => boolean;
     handbook?: () => { text: string } | undefined;
     /** false: no ticket is open; else wi_t runs a step, so its butler is up without a turn. */
-    ticket?: false }) {
+    ticket?: false;
+    /** The owner's box, ready queue and submissions this host starts with. */
+    ownerBox?: string; queue?: () => unknown[]; submitted?: string[] }) {
   const root = mkdtempSync(join(tmpdir(), 'projects-'));
   const cwd = join(root, 'workspace');
   mkdirSync(cwd);
   mkdirSync(join(root, '_butler'));
   writeFileSync(join(root, '_butler', 'common.md'), '通用手册');
   writeFileSync(join(root, '_butler', 'ticket.md'), '票管家手册');
+  const ownerBox = join(root, 'mailbox', encodeURIComponent('user:owner@localhost') + '.jsonl');
+  if (extra?.ownerBox) {
+    mkdirSync(join(root, 'mailbox'));
+    copyFileSync(extra.ownerBox, ownerBox);
+  }
   const prompts: string[] = [], children: ChildProcess[] = [], turns: string[] = [];
   const mapping = { cwd, broken: false, record: 'first', disabled: false };
   const bin = join(root, 'catalog.cjs');
@@ -101,7 +108,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     cfg: { machineID: 'here', socketPath: join(root, 's') },
     hub: { searchMemories: async () => Buffer.from(JSON.stringify({ items: extra?.handbook && !extra.handbook() ? [] : [{ id: 'mem_b' }] })),
       getMemoryContent: async () => Buffer.from(extra?.handbook?.()?.text ?? '票管家专属手册'),
-      readyItems: async () => ready ? [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
+      readyItems: async () => extra?.queue ? extra.queue() : ready ? [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
       claim: { heldBy: '', capabilities: [] } }] : [] },
     capabilities: { facts: () => ({ declared: new Set(), have: null }) }, executionDisabled: () => false,
     plan: () => ({ projects: () => ['demo'], workspaceFor: () => mapping.cwd }) } as unknown as HubEngine;
@@ -116,6 +123,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   const starts = ticketStarts({ root, log: line => logs.push(line), waitingForSlot: () => false, stopping: () => false, admission() {}, changed() {},
     claims: { sessionID: () => undefined, projectOf: () => undefined, pending: () => [] },
     open: async wi => { opened.push(wi); await guard.open(wi, lane, {}); }, opened: wi => guard.list().some(run => run.wi === wi), ticket: async () => ({ status: 'ready' }) });
+  for (const wi of extra?.submitted ?? []) starts.submit(wi, { project: 'demo', slug: '', at: new Date().toISOString() });
   const parked: string[] = [];
   const projects = projectDrivers(c, station, guard, tokens, root,
     workflow({ factory: root, custom: join(root, 'custom-workflows') }).handbook, settings,
@@ -141,7 +149,7 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
   await row?.attach().catch(() => {});
   /** A workflow event the ticket's butler is woken for. */
   const wake = () => station.bus.publish('run/local/wi_t', 'step.stalled', { wi: 'wi_t', step: 'work' });
-  return { row, program: projects.rows.get('demo')!, starts, opened, parked, wake, projects, station, guard, children, prompts, cwd, root, client: c.hub, logs, mapping, settings, turns, tokens };
+  return { row, program: projects.rows.get('demo')!, starts, opened, parked, wake, projects, station, guard, children, prompts, cwd, root, client: c.hub, logs, mapping, settings, turns, tokens, ownerBox };
 }
 
 for (const repair of [true, false]) {
@@ -169,6 +177,44 @@ for (const repair of [true, false]) {
     assert.deepEqual(opened, ['ticket']);
   });
 }
+
+const oldOwnerBox = join(import.meta.dirname, '../../../../packages/messaging/test/testdata/owner-box-before-retract.jsonl');
+
+/** The reminders `/api/local-messages` answers. */
+const reminders = async ({ station }: { station: ReturnType<typeof stationServices> }) =>
+  (await station.mailbox.local({ kind: 'user' }).inbox()).filter(m => m.id.startsWith('ready-wait:'));
+const held = (n: number) => ({ item: { id: `wi_${n}`, slug: `demo#${n}`, project: 'demo', bundle_name: 'lane', priority: 'normal' },
+  claim: { heldBy: 'held', capabilities: [] } });
+
+test('of 13 reminders an older version left, the newest of each ticket still asked for stays; those of a project this host lost go', async t => {
+  const start = (extra: object = {}) => setup(t, [], false, { auto_run: false },
+    { ticket: false, ownerBox: oldOwnerBox, queue: () => [1, 2, 9].map(held), submitted: ['wi_1', 'wi_9'], ...extra });
+  const left = async (x: Awaited<ReturnType<typeof start>>) => (await reminders(x)).map(m => m.id.replace(/:2026.*T/, ' '));
+  const x = await start();
+  assert.deepEqual(await left(x), ['local:wi_1 08:00:00.000Z', 'local:wi_9 08:10:00.000Z', 'other:wi_30 08:12:00.000Z'].map(id => `ready-wait:${id}`));
+  assert.deepEqual((await x.station.mailbox.local({ kind: 'user' }).inbox()).slice(-2).map(m => m.id), ['letter-1', 'failure:sent-1']);
+  const unread = await start({ beforeSettings() { throw new PfError('DAEMON-414', 'offline'); } });
+  assert.equal((await left(unread)).length, 12, 'settings nobody could read take back only what no project here answers for');
+});
+
+test('a reminder names the ticket and the reason apart, is not sent again after a restart, and goes once the ticket runs', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 24) });
+  const options = { ticket: false as const, queue: () => [held(7)], submitted: ['wi_7'] };
+  const first = await setup(t, [], false, { auto_run: false }, options);
+  t.mock.timers.tick(31 * 60_000);
+  await first.program.driver.refresh();
+  const [notice, ...more] = await reminders(first);
+  assert.equal(more.length, 0);
+  assert.deepEqual([notice!.ref, notice!.slug, notice!.reason, notice!.read], [{ wi: 'wi_7' }, 'demo#7', '还轮不到这张票，等占着的票放开后才能开跑（held）', false]);
+  assert.equal(notice!.text, `demo#7 就绪超过 30 分钟还没开跑：${notice!.reason}`);
+  const second = await setup(t, [], false, { auto_run: false }, { ...options, ownerBox: first.ownerBox });
+  t.mock.timers.tick(31 * 60_000);
+  await second.program.driver.refresh();
+  assert.deepEqual(await reminders(second), [notice]);
+  await second.guard.open('wi_7', lane, {});
+  await second.program.driver.refresh();
+  assert.deepEqual(await reminders(second), []);
+});
 
 test('a ticket whose row goes while the words left for it are handed over starts no butler', async t => {
   const { projects, station, guard } = await setup(t, ['pi:local/small'], false, { auto_run: false }, { ticket: false });

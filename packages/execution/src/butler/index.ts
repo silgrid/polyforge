@@ -27,6 +27,10 @@ export interface ProgramOptions {
   taking(wi: string): boolean;
   /** Tells the owner, once per wait, why a ready ticket has not started for half an hour. */
   remind(item: Row['item'], reason: string): void;
+  /** Whether the owner still has a reminder of this ticket. */
+  reminded(wi: string): boolean;
+  /** Takes back the project's reminders of every ticket but these, and all but the newest of each. */
+  keep(wis: ReadonlySet<string>): void;
   filing?: {
     primary(): Promise<string | undefined>;
     count(argv: string[]): Promise<string>;
@@ -119,7 +123,7 @@ function wakeQueue(options: QueueOptions) {
 
 /**
  * One project's program: reads the ready queue, starts what was submitted (and, with auto_run, whatever is claimable),
- * files the scheduled tickets and reminds the owner once of a ticket that waits too long.
+ * files the scheduled tickets and reminds the owner once of a ticket somebody asked for that waits too long.
  */
 export function projectProgram(options: ProgramOptions) {
   const { hub, project, machine, guard, bus, starts, onError } = options;
@@ -159,8 +163,6 @@ export function projectProgram(options: ProgramOptions) {
       const wi = item.id;
       if (item.project !== project || !item.bundle_name || open.has(wi)) continue;
       present.add(wi);
-      const wait = waiting.get(wi) ?? { since: Date.now(), reminded: false };
-      waiting.set(wi, wait);
       const judgement = claimJudgement({ ...caps, heldBy: claim.heldBy, required: claim.capabilities });
       const why = claim.heldBy ? refusalWords(claimHeld(claim.heldBy))! : judgement.reason;
       const submitted = starts.submission(wi) !== undefined, taken = !submitted && options.taking(wi);
@@ -170,17 +172,22 @@ export function projectProgram(options: ProgramOptions) {
         if (submitted || (autoRun && !taken)) starts.launch({ wi, project, ...(item.slug && { slug: item.slug }) });
       } else if (submitted) starts.wait(wi, why);
       if (!submitted && !autoRun) starts.leave(wi);
+      const failure = starts.failure(wi);
+      // The half hour counts from the first read that finds the ticket asked for; a failed start has dropped its submission.
+      if (!submitted && !autoRun && failure === undefined) { waiting.delete(wi); continue; }
+      const wait = waiting.get(wi) ?? { since: Date.now(), reminded: options.reminded(wi) };
+      waiting.set(wi, wait);
       if (!wait.reminded && Date.now() - wait.since >= 30 * 60_000) {
         wait.reminded = true;
-        const failure = starts.failure(wi);
         const reason = failure ? `没跑起来：${failure}` : !judgement.claim ? why : taken ? '正在被会话领取，等结果'
-          : submitted || autoRun ? starts.reason(wi) ?? '还在等空位' : '没有提交，项目也没开自动开跑';
+          : starts.reason(wi) ?? '还在等空位';
         bus.publish(wiTopic, 'wi.held', { wi, reason });
         options.remind(item, reason);
       }
     }
     for (const wi of starts.claimedOf(project)) starts.launch({ wi, project });
     for (const wi of waiting.keys()) if (!present.has(wi)) waiting.delete(wi);
+    options.keep(new Set(waiting.keys()));
     ready = next;
     for (const wi of starts.kept(project)) if (!present.has(wi) && !open.has(wi)) await starts.settle(wi);
   }

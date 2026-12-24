@@ -5,9 +5,10 @@ import { localAddress, type LocalAddress, type Message, type MessageState, type 
 type AckRow = { ack: string };
 type StatusRow = { status: string; state: MessageState; at?: string; reason?: string };
 type NoticeRow = { failureNotice: string };
-type Row = Message | AckRow | StatusRow | NoticeRow;
+type RetractRow = { retract: string };
+type Row = Message | AckRow | StatusRow | NoticeRow | RetractRow;
 type StatusRecord = { state: MessageState; at?: string; reason?: string };
-type Cached = { messages: Map<string, Message>; states: Map<string, StatusRecord>; notices: Set<string> };
+type Cached = { messages: Map<string, Message>; states: Map<string, StatusRecord>; notices: Set<string>; retracted: Set<string> };
 
 export function mailboxStore(state: string) {
   const dir = join(state, 'mailbox');
@@ -21,6 +22,7 @@ export function mailboxStore(state: string) {
     const messages = new Map<string, Message>();
     const states = new Map<string, StatusRecord>();
     const notices = new Set<string>();
+    const retracted = new Set<string>();
     const file = path(address);
     let data: Buffer;
     try { data = readFileSync(file); }
@@ -39,6 +41,8 @@ export function mailboxStore(state: string) {
         if (message) message.read = true;
       } else if ('failureNotice' in row) {
         notices.add(row.failureNotice);
+      } else if ('retract' in row) {
+        retracted.add(row.retract);
       } else if ('to' in row && 'from' in row && 'text' in row) {
         messages.set(row.id, row);
         if (row.status !== undefined && !states.has(row.id)) states.set(row.id, { state: row.status, at: row.at });
@@ -50,7 +54,7 @@ export function mailboxStore(state: string) {
         if (message) message.status = statusRow.state;
       }
     }
-    const loaded = { messages, states, notices };
+    const loaded = { messages, states, notices, retracted };
     boxes.set(address, loaded);
     return loaded;
   }
@@ -146,6 +150,23 @@ export function mailboxStore(state: string) {
       msg.read = true;
       return true;
     },
+    /** Takes a message back: the box lists it no more, and a cursor that names it still finds its place. */
+    retract(address: LocalAddress, id: string) {
+      const current = box(address);
+      if (!current.messages.has(id) || current.retracted.has(id)) return;
+      append(address, { retract: id });
+      current.retracted.add(id);
+    },
+    /** The senders of what an address got and the boxes it wrote to. */
+    correspondents(address: LocalAddress) {
+      const out = new Set<string>([...box(address).messages.values()].map(message => message.from));
+      for (const file of readdirSync(dir)) {
+        if (!file.endsWith('.jsonl')) continue;
+        const other = decodeURIComponent(file.slice(0, -6));
+        if (localAddress(other) && [...box(other).messages.values()].some(message => message.from === address)) out.add(other);
+      }
+      return out;
+    },
     pending() {
       const out: { address: LocalAddress; id: string }[] = [];
       for (const file of readdirSync(dir)) {
@@ -175,9 +196,10 @@ export function mailboxStore(state: string) {
       return out;
     },
     inbox(address: LocalAddress, { since, unread }: Query = {}) {
-      const rows = [...box(address).messages.values()];
+      const { messages, retracted } = box(address);
+      const rows = [...messages.values()];
       const start = since ? rows.findIndex(m => m.id === since) + 1 : 0;
-      return structuredClone(rows.slice(start).filter(m => !unread || !m.read));
+      return structuredClone(rows.slice(start).filter(m => !retracted.has(m.id) && (!unread || !m.read)));
     },
   };
 }

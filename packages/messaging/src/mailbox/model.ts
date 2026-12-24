@@ -36,6 +36,9 @@ export type Message = Content & {
   step?: string;
   generation?: number;
   notice?: boolean;
+  /** Of a reminder that a ticket has not started: how the ticket is called, and why it waits. */
+  slug?: string;
+  reason?: string;
 };
 export type Query = { since?: string; unread?: boolean };
 

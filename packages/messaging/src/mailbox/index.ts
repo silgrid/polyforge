@@ -889,7 +889,13 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     for (const question of await questions(scope, wi)) mark('owner', question.id);
   }
 
-  return { for: bind, resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
+  /** The system notices in the owner's local box whose id starts with `prefix`, oldest first. */
+  const notices = (prefix: string) => store.inbox(OwnerLocalAddress).filter(m => m.notice && m.id.startsWith(prefix));
+  const retract = (id: string) => store.retract(OwnerLocalAddress, id);
+  /** The local boxes the owner has exchanged ordinary mail with, in either direction. */
+  const mailed = () => store.correspondents(OwnerLocalAddress);
+
+  return { for: bind, notices, retract, mailed, resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)),
     poll: (scope: Project) => remote.poll(scope, async msg => { await receive(msg); }) };
