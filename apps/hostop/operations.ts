@@ -159,7 +159,7 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     }],
     ['host-files', async () => { if (kind === 'install') await p.installFiles(); }],
     ['pause', async () => {
-      const alreadyStopped = !from || (kind === 'install' && !await p.isActive());
+      const alreadyStopped = !from || (kind !== 'rollback' && !await p.isActive());
       for (;;) {
         const state = run.read();
         const idle = alreadyStopped || (state.requestsClosed && state.request !== 'cancel') || await p.pause();

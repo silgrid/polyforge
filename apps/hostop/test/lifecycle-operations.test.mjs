@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { linuxPlatform, versionName } from '../linux.ts';
 import { runLifecycle } from '../operations.ts';
+import { claimHostOp, readHostOp } from '../state.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
 const lost = new Error('interrupted');
@@ -97,6 +98,47 @@ test('a first install that fails verification tears down what it started; a reru
   f.platform.authReady = async () => true;
   assert.equal(await f.exec(), 'committed');
   assert.equal(f.calls.filter(x => x === 'init').length, 1);
+});
+
+test('a new install takes over the record a failed one left stuck, finishes and keeps the data', async t => {
+  const hostDir = mkdtempSync(join(tmpdir(), 'hostop-takeover-'));
+  t.after(() => rmSync(hostDir, { recursive: true, force: true }));
+  const f = fixture('install', A, B);
+  const install = id => {
+    const claimed = claimHostOp(hostDir, { id, kind: 'install', cmd: [], client: 'mac-app', from: A, to: B });
+    assert.equal(claimed.status, 'started');
+    return runLifecycle(claimed.run, f.platform, { verifyMs: 6_000 });
+  };
+  // The store already has the new schema: only an install that keeps it finds it again.
+  f.disk.schema = 'new';
+  f.platform.authReady = async () => false;
+  assert.equal(await install('op_first'), 'failed');
+  const stuck = readHostOp(hostDir);
+  assert.equal(stuck.phase, 'stuck');
+  // The process that ran it is gone.
+  writeFileSync(join(hostDir, 'host-op.json'), JSON.stringify({ ...stuck, bootId: 'another-boot' }));
+  assert.equal(claimHostOp(hostDir, { id: 'op_upgrade', kind: 'upgrade', cmd: [], client: 'mac-app', from: A, to: B }).status, 'blocked');
+  f.platform.authReady = async () => f.disk.active;
+  f.platform.pause = async () => assert.fail('a stopped host is not paused');
+  assert.equal(await install('op_second'), 'committed');
+  assert.equal(readHostOp(hostDir), null);
+  assert.equal(f.disk.version, B);
+  assert.equal(f.disk.active, true);
+  assert.equal(f.disk.schema, 'new');
+  assert.equal(f.calls.includes('init'), false);
+});
+
+test('an upgrade of a host that is not running skips the pause and finishes; its cancel changes nothing', async () => {
+  const f = fixture();
+  f.disk.active = false;
+  f.platform.pause = async () => assert.fail('a stopped host is not paused');
+  assert.equal(await f.exec(), 'committed');
+  assert.equal(f.disk.version, B);
+  const c = fixture();
+  c.disk.active = false;
+  c.state.request = 'cancel';
+  assert.equal(await c.exec(), 'rolled-back');
+  assert.deepEqual(c.calls, []);
 });
 
 test('a readiness timeout carries the station engine refusal the station log reported', async () => {
