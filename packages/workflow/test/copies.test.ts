@@ -94,7 +94,7 @@ test('new copy writes raw files and metadata last; copy writes are single-file a
   assert.match(copy.id, /^wf_[0-9a-f]{16}$/);
   assert.equal(copy.kind, 'new');
   assert.equal(copy.name, 'fresh');
-  assert.equal(copy.header, null);
+  assert.deepEqual(copy.header, { format: 1, lane: 'fresh', summary: 'brand new', steps: [] });
   const metaPath = join(local, `_drafts/${copy.id}.json`);
   const meta = JSON.parse(await readFile(metaPath, 'utf8'));
   assert.deepEqual(Object.keys(meta).sort(), ['baseHash', 'createdAt', 'kind']);
@@ -102,13 +102,35 @@ test('new copy writes raw files and metadata last; copy writes are single-file a
   assert.equal((await lanes.listCopies())[0]?.id, copy.id);
   const raw = await lanes.readCopy(copy.id);
   assert.equal(raw.files['LANE.md'], copy.files['LANE.md']);
-  assert.equal(raw.errors.length > 0, true);
+  assert.deepEqual(raw.errors, []);
   const edited = await lanes.writeCopy(copy.id, { ifHash: copy.hash, path: 'LANE.md', content: 'not yaml' });
   assert.equal(edited.files['LANE.md'], 'not yaml');
   assert.equal(edited.errors.length > 0, true);
   await assert.rejects(lanes.writeCopy(copy.id, { ifHash: copy.hash, path: 'steps/a.md', content: 'late' }), isCode('lane-conflict'));
   assert.equal(existsSync(join(local, `_drafts/${copy.id}/steps/a.md`)), false);
   await assert.rejects(lanes.writeCopy(copy.id, { path: '../escape', content: 'x' }), isCode('lane-invalid'));
+});
+
+test('a copy without steps or summary yet reads without errors, saving it is refused, and a broken header still reports its error', async t => {
+  const { lanes } = await setup(t);
+  const copy = await lanes.openCopy({ kind: 'new', name: 'blank' });
+  assert.deepEqual(copy.header, { format: 1, lane: 'blank', summary: '', steps: [] });
+  assert.deepEqual(copy.errors, []);
+  assert.deepEqual((await lanes.listCopies())[0]?.errors ?? [], []);
+  await assert.rejects(lanes.saveCopy(copy.id), isCode('lane-invalid'));
+  const head = (yaml: string) => `---\n${yaml}\n---\n`;
+  await lanes.writeCopy(copy.id, { path: 'LANE.md', content: head('format: 1\nlane: blank\nsummary: ready\nsteps: []') });
+  await assert.rejects(lanes.saveCopy(copy.id), (err: unknown) => err instanceof LaneError && err.code === 'lane-invalid' && /steps/.test(err.message));
+  for (const broken of [head('format: 1\nlane: blank\nsummary: s\nsteps: later'), head('format: 1\nlane: blank\nsummary: s'),
+    head('format: 1\nsummary: s\nsteps: []'), head('format: 1\nlane: blank\nsteps: []'), 'only a body\n']) {
+    const view = await lanes.writeCopy(copy.id, { path: 'LANE.md', content: broken });
+    assert.equal(view.header, null, broken);
+    assert.equal(view.errors.length, 1, broken);
+  }
+  // A step whose brief is missing is still named, whatever else the draft has yet to fill in.
+  const missing = await lanes.writeCopy(copy.id, { path: 'LANE.md',
+    content: head("format: 1\nlane: blank\nsummary: ''\nsteps:\n  - id: work\n    run: session\n    brief: steps/work.md") });
+  assert.match(missing.errors.join(), /缺少 steps\/work\.md/);
 });
 
 test('save publishes a version, unchanged content adds none, and version labels use UTC day sequence', async t => {

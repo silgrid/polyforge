@@ -6,7 +6,7 @@ import type { LaneCopyKind, LaneFiles, LaneHeader } from '@polyforge/contract';
 import { errorText, writeAsync } from '@polyforge/kernel';
 import { LaneError } from './errors.ts';
 import { parse } from 'yaml';
-import { authoringErrors, laneName, parseHeader, relativeFile, splitLane } from '../model/header.ts';
+import { authoringErrors, laneName, parseCopyHeader, relativeFile, splitLane } from '../model/header.ts';
 import { isRecord, readTreeFiles, validateLaneFiles } from './installed.ts';
 
 /** `_drafts/<wf_id>.json`; written last and authoritative for whether an edit copy exists. */
@@ -131,9 +131,9 @@ export function parseCopyFiles(files: LaneFiles): { header: LaneHeader | null; n
   if (typeof md !== 'string') {
     errors.push('LANE.md is missing');
   } else {
-    try { header = parseHeader(md); } catch (err) { errors.push(errorText(err)); raw = rawHeaderFields(md); }
+    try { header = parseCopyHeader(md); } catch (err) { errors.push(errorText(err)); raw = rawHeaderFields(md); }
     if (header) {
-      try { validateLaneFiles(header.lane, files); } catch (err) {
+      try { validateLaneFiles(header.lane, files, parseCopyHeader); } catch (err) {
         const text = errorText(err);
         if (!errors.includes(text)) errors.push(text);
       }
