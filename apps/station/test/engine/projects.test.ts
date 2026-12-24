@@ -99,7 +99,9 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     async stop() {}, pendingwrites: { async enqueue() {} } });
   const c = { profile: 'local', live: { getDefaultModels: () => [...models] },
     cfg: { machineID: 'here', socketPath: join(root, 's') },
-    hub: { readyItems: async () => ready ? [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
+    hub: { searchMemories: async () => Buffer.from(JSON.stringify({ items: extra?.handbook && !extra.handbook() ? [] : [{ id: 'mem_b' }] })),
+      getMemoryContent: async () => Buffer.from(extra?.handbook?.()?.text ?? '票管家专属手册'),
+      readyItems: async () => ready ? [{ item: { id: 'ticket', project: 'demo', bundle_name: 'lane', priority: 'normal' },
       claim: { heldBy: '', capabilities: [] } }] : [] },
     capabilities: { facts: () => ({ declared: new Set(), have: null }) }, executionDisabled: () => false,
     plan: () => ({ projects: () => ['demo'], workspaceFor: () => mapping.cwd }) } as unknown as HubEngine;
@@ -120,7 +122,6 @@ require('node:readline').createInterface({ input: process.stdin }).on('line', li
     { starts, park: async (run, why) => { parked.push(`${run.wi} ${why}`); } });
   guard.onChange(event => projects.syncTicket(event));
   station.hubs.set('local', { root, guard, projects, machine: 'here', projectOf: () => 'demo' } as never);
-  station.handbook = { read: async () => extra?.handbook ? extra.handbook() : { text: '票管家专属手册' } } as unknown as typeof station.handbook;
   t.after(async () => {
     await projects.stop();
     await guard.close();
@@ -897,7 +898,7 @@ test('a failed reclaim keeps no ticket butler and a discarded ticket reopens wit
 });
 
 test('a handbook change keeps the session, runs no model turn at attach, and sends the new handbook once with the next input', async t => {
-  const { row, station, prompts, root } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  const { row, station, prompts, root, client } = await setup(t, ['pi:local/small'], false, { auto_run: false });
   t.mock.method(station.sessions, 'contextUsage', () => undefined);
   const id = row.view().sessionId!;
   const book = () => station.sessions.store.sessions.get(id)?.butler?.book;
@@ -934,19 +935,44 @@ test('a handbook change keeps the session, runs no model turn at attach, and sen
   assert.doesNotMatch(prompts[2]!, /手册已更新/);
   // A failed read of the project handbook is no change.
   const newBook = book();
-  const read = t.mock.method(station.handbook!, 'read', async () => { throw new Error('AIHub timeout'); });
+  const read = t.mock.method(client as unknown as { searchMemories(): Promise<Buffer> }, 'searchMemories', async () => { throw new Error('AIHub timeout'); });
   await row.restart();
   await admit('unread');
   assert.doesNotMatch(prompts[3]!, /手册已更新/);
+  assert.match(prompts[3]!, /票管家手册 新版/);
   assert.equal(book(), newBook);
+  // Every next input reads again: a failure adds nothing to it, an answer sends the handbooks once.
+  await admit('still unread');
+  assert.equal(prompts[4], 'still unread');
   read.mock.restore();
+  await admit('read again');
+  for (const manual of ['通用手册', '票管家手册 新版', '票管家专属手册']) assert.equal(prompts[5]!.split(manual).length - 1, 1, manual);
+  assert.match(prompts[5]!, /read again$/);
+  await admit('told');
+  assert.equal(prompts[6], 'told');
   // A session stored without a hash resumes and is told once.
   delete station.sessions.store.sessions.get(id)!.butler!.book;
   await row.restart();
   await admit('no hash');
   assert.equal(row.view().sessionId, id);
-  assert.match(prompts[4]!, /^手册已更新/);
+  assert.match(prompts[7]!, /^手册已更新/);
   assert.equal(book(), newBook);
+});
+
+test('a new ticket butler that could not read the project handbook gets it with a later input, named as the one that counts', async t => {
+  const { row, station, prompts, client } = await setup(t, ['pi:local/small'], false, { auto_run: false });
+  t.mock.method(station.sessions, 'contextUsage', () => undefined);
+  const id = row.view().sessionId!;
+  const read = t.mock.method(client as unknown as { searchMemories(): Promise<Buffer> }, 'searchMemories', async () => { throw new Error('AIHub timeout'); });
+  const turn = (text: string) => station.sessions.turn({ kind: 'user' }, { id, text, source: 'agent' });
+  await turn('first');
+  assert.match(prompts[0]!, /^票管家手册\n\n通用手册\n\n## 地址簿/);
+  assert.equal(station.sessions.store.sessions.get(id)?.butler?.book, undefined);
+  read.mock.restore();
+  await turn('second');
+  assert.match(prompts[1]!, /^手册已更新：以下面这份为准，前文里的旧手册作废。/);
+  assert.match(prompts[1]!, /票管家专属手册/);
+  assert.match(station.sessions.store.sessions.get(id)?.butler?.book ?? '', /^[0-9a-f]{64}$/);
 });
 
 test('a failed write keeps the handbook change announced for the next input', async t => {
