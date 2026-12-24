@@ -8,6 +8,7 @@ import { PageBody, SettingBlock, SettingRow, SettingsCard, SettingsSection } fro
 import { AddRow, FoldRow, RemoveButton, RowForm } from '../kit/settings/rows.tsx';
 import { Empty, failureDetail, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
 import type { PageTab } from '../kit/settings/ui.tsx';
+import { useUnsavedText } from '../kit/settings/unsaved.ts';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
 import { hostJson } from '../kit/host-login.ts';
 import { readProjectSettings, writeProjectSettings } from './projects-client.ts';
@@ -460,13 +461,14 @@ function MemoryTab({ state, canManage }: { state: ProjectSettingsState; canManag
   const settings = state.record?.settings ?? {};
   const [draft, setDraft] = useState<{ record?: string; skip?: string }>({});
   const action = useSettingsAction();
-  const text = (key: 'record' | 'skip') => draft[key] ?? (settings.memory_policy?.[key] ?? []).join('\n');
+  const stored = (key: 'record' | 'skip') => (settings.memory_policy?.[key] ?? []).join('\n');
   const lines = (value: string) => [...new Set(value.split('\n').map(row => row.trim()).filter(Boolean))];
-  const unsaved = memoryLists.some(([key]) => draft[key] !== undefined);
+  const unsaved = memoryLists.some(([key]) => draft[key] !== undefined && draft[key] !== stored(key));
+  useUnsavedText(unsaved ? '记忆' : '');
   return <>
     {memoryLists.map(([key, label]) => <SettingsSection key={key} title={label}><SettingBlock>
       <textarea className="pf-inline-input pf-inline-mono pf-project-memory" aria-label={label} rows={6} placeholder={canManage ? '每行一个记忆类型' : '未设置'}
-        readOnly={!canManage || action.pending} value={text(key)} onKeyDown={event => { if (unsaved && event.key === 'Escape') event.preventDefault(); }}
+        readOnly={!canManage || action.pending} value={draft[key] ?? stored(key)}
         onChange={event => { const { value } = event.target; setDraft(previous => ({ ...previous, [key]: value })); }} />
     </SettingBlock></SettingsSection>)}
     {canManage && <div className="pf-settings-actions">

@@ -1,6 +1,6 @@
 import { Fragment, useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
-import { hubNamePattern } from '@polyforge/contract';
+import { errorText, hubNamePattern } from '@polyforge/contract';
 import type { WorkspaceIndex } from '@polyforge/contract';
 import { FailureReason, toast, useClosed } from '@polyforge/ui/kit/components';
 import { GroupField, GroupSecret, HostTimeoutRows, InlineField, InlineSecret, useInlineGroup } from '@polyforge/ui/kit/components';
@@ -162,7 +162,7 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
     </TabPanel>
     <TabPanel id="connection" key={`connection:${profile}`}>
       <HubConnection props={props} cell={cell} builtin={builtin} readOnly={readOnly} connected={connected} opened={target.focus === 'key'}
-        onRotated={() => void projects.loadList()} />
+        onReached={() => void projects.loadList()} />
     </TabPanel>
     {/* An AIHub is asked for its users, and its machines, only while they show. */}
     <TabPanel id="users">{tab === 'users' && <SettingsUsers props={props} profile={profile} revision={revision} />}</TabPanel>
@@ -181,20 +181,21 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
 }
 
 /** 连接: the address, the key, whose key it is, and how many work items the AIHub runs here at once. */
-function HubConnection({ props, cell, builtin, readOnly, connected, opened, onRotated }: {
+function HubConnection({ props, cell, builtin, readOnly, connected, opened, onReached }: {
   props: SettingsViewProps; cell: SettingsCell; builtin: boolean; readOnly?: string; connected: boolean;
   /** 设置 was opened at the key. */
   opened: boolean;
-  onRotated: () => void;
+  /** Its key or its address changed. */
+  onReached: () => void;
 }) {
   const access = props.usersAccess;
   const identity = access?.data?.cells.find(item => item.profile === cell.id);
   const usable = connected && cell.state !== 'invalid';
   return <SettingsCard>
     {builtin ? <SettingRow label="地址"><span className="pf-set-value">{builtinAddress}</span></SettingRow>
-      : usable && cell.id !== 'default' && cell.state !== 'removed' ? <MoveServer cell={cell} run={props.onSetCellServer} />
+      : usable && cell.id !== 'default' && cell.state !== 'removed' ? <MoveServer cell={cell} run={props.onSetCellServer} onMoved={onReached} />
       : <SettingRow label="地址"><code className="pf-set-mono">{cell.server ?? '未提供'}</code></SettingRow>}
-    {!builtin && usable && <ChangeKey cell={cell} run={props.onRotateCellKey} opened={opened} onRotated={onRotated} />}
+    {!builtin && usable && <ChangeKey cell={cell} run={props.onRotateCellKey} opened={opened} onRotated={onReached} />}
     <SettingRow label="身份" error={identity?.issue?.error ?? (access?.data ? undefined : access?.error)}>
       <span className="pf-set-value">{identity?.me?.displayName ?? (access?.loading ? '正在读取…' : '未知')}</span></SettingRow>
     <HubLimit cell={cell} onSave={readOnly ? undefined : props.onSetCellLimit} />
@@ -307,13 +308,18 @@ function CellAdd({ onAdd, onRefresh, onAdded, onCancel }: {
   onAdded: (id: string) => void;
   onCancel: () => void;
 }) {
+  const closed = useClosed();
   const [failed, setFailed] = useState(false);
   return <RowForm label="添加 AIHub" submit="连接" values={blankCell} onClose={() => { setFailed(false); onCancel(); }}
     onSave={async ({ id, server, apiKey }) => {
       if (!onAdd) throw new Error('当前连接不支持添加 AIHub。');
       setFailed(false);
       try { await onAdd({ id, server, apiKey }); }
-      catch (failure) { setFailed(true); throw failure; }
+      catch (failure) {
+        setFailed(true);
+        if (closed.current) toast(`添加 AIHub ${id} 出错：${errorText(failure)}`, { tone: 'error' });
+        throw failure;
+      }
       onAdded(id);
     }}>
     <CellAddFields />
@@ -443,7 +449,7 @@ const moveText: Record<SettingsServerStatus, string> = {
 };
 
 /** A changed address must still identify the same AIHub and user. */
-function MoveServer({ cell, run }: { cell: SettingsCell; run: SettingsViewProps['onSetCellServer'] }) {
+function MoveServer({ cell, run, onMoved }: { cell: SettingsCell; run: SettingsViewProps['onSetCellServer']; onMoved: () => void }) {
   const [moved, setMoved] = useState<SettingsServerStatus>();
   const [detail, setDetail] = useState('');
   return <>
@@ -455,6 +461,7 @@ function MoveServer({ cell, run }: { cell: SettingsCell; run: SettingsViewProps[
           setDetail('');
           try { setMoved((await run({ id: cell.id, server })).status); }
           catch (failure) { setDetail(failureDetail(failure)); throw failure; }
+          onMoved();
         })} />
     </SettingRow>
     {moved && <SettingBlock><p className="pf-settings-muted" role="status">{moveText[moved]}</p></SettingBlock>}

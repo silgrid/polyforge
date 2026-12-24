@@ -451,6 +451,34 @@ test('a question that comes while a detail lies over the list closes the list: i
   await runningList(page);
 });
 
+for (const [width, height] of [[1280, 800], [390, 800]] as const) test(`the list opened while a question is on screen ends above its card, both usable, ${width} wide`, async ({ page, request }) => {
+  await page.setViewportSize({ width, height });
+  await openRunning(page);
+  for (const task of jobs(12)) await seed(request, task, { log: 'ok\n' });
+  const dialog = { id: 'ask-1', method: 'confirm', title: '要删除旧构建目录吗？', message: '会删 3 个目录' };
+  expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);
+  const question = page.locator('.session-dialog');
+  await expect(question).toBeVisible();
+  const list = await runningList(page);
+  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/running-list-over-question-${width}.png` });
+  const [above, card] = [await box(runningPopover(page)), await box(question)];
+  expect(above.y + above.height).toBeLessThanOrEqual(card.y);
+  expect(above.y).toBeGreaterThanOrEqual(0);
+  // A row opens its detail, the list stays; the card's button answers.
+  await list.getByRole('button').first().click();
+  await expect(taskDrawer(page)).toBeVisible();
+  await expect(list).toBeVisible();
+  await page.keyboard.press('Escape');
+  await question.getByRole('button', { name: '确认', exact: true }).click();
+  await expect(question).toHaveCount(0);
+  // With no card the list is over its button again.
+  await runningList(page);
+  await expect.poll(async () => {
+    const [popover, button] = [await box(runningPopover(page)), await box(runningButton(page))];
+    return Math.round(button.y - popover.y - popover.height);
+  }).toBe(6);
+});
+
 test('in panes scrolled sideways the list and its detail move with their pane and end where the panes end', async ({ page, request }) => {
   await page.setViewportSize({ width: 1300, height: 800 });
   await openRunning(page);

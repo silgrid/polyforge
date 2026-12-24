@@ -1,13 +1,14 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import { copyText } from '../kit/clipboard.ts';
-import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../kit/ui/index.ts';
+import { ConfirmActionDialog, ErrorDetail, toast, useClosed, useConfirmAction } from '../kit/ui/index.ts';
 import { GroupField, GroupSelect, useInlineGroup } from '../kit/settings/inline.tsx';
 import { AddRow, FoldRow, Under } from '../kit/settings/rows.tsx';
 import { createUser, displayNameProblem, emailProblem, issueKey, listKeys, readUsers, revokeKey } from './users-client.ts';
 import type { AihubUser, IssuedKey, UserKind, UserRole, UsersCell } from '@polyforge/contract';
 import type { SettingsViewProps } from '../kit/settings/types.ts';
 import { Button, Empty, failureDetail, ReadState, useSettingsAction } from '../kit/settings/ui.tsx';
+import { useUnsaved } from '../kit/settings/unsaved.ts';
 import { ScrollList, SettingBlock, SettingRow, SettingsCard } from '../kit/settings/layout.tsx';
 import './settings-aihub.css';
 import { useList } from './HubManagement.tsx';
@@ -29,17 +30,6 @@ export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?
 export function SettingsUsers({ props, profile, revision }: { props: SettingsViewProps; profile: string; revision: number }) {
   const cell = adminCells(props).find(item => item.profile === profile);
   return cell && <UserList key={cell.profile} cell={cell} revision={revision} />;
-}
-
-/** Keys issued here and not yet 「我已保存」, by AIHub and user; without `issued`, the answer is on its way. */
-type NewKeys = Readonly<Record<string, { whose: string; issued?: IssuedKey } | undefined>>;
-const NewKeysContext = createContext<{ keys: NewKeys; keep: (id: string, key?: NewKeys[string]) => void }>({ keys: {}, keep: () => {} });
-export const NewKeysProvider = NewKeysContext.Provider;
-/** 设置 holds the new keys, so that no page shown in between loses one, and asks before it closes over one. */
-export function useNewKeys() {
-  const [keys, set] = useState<NewKeys>({});
-  const [keep] = useState(() => (id: string, key?: NewKeys[string]) => set(previous => ({ ...previous, [id]: key })));
-  return { keys, keep, unsaved: Object.values(keys).flatMap(key => key?.whose ?? []) };
 }
 
 type Read = { loading: boolean; users?: AihubUser[]; error?: string; detail?: string };
@@ -111,14 +101,19 @@ function UserRow({ cell, user, me, shared, open, onToggle, onKeys }: {
   onKeys: () => void;
 }) {
   const action = useSettingsAction();
-  const { keys, keep } = useContext(NewKeysContext);
+  const closed = useClosed();
+  const { items, keep } = useUnsaved();
   const id = `${cell.profile}/${user.id}`;
-  const key = keys[id];
+  const key = items[id]?.key;
   async function issue() {
-    const whose = `${user.displayName}（${cellName(cell)}）`;
-    keep(id, { whose });
-    try { keep(id, { whose, issued: await issueKey(cell.profile, user.id) }); }
-    catch (failure) { keep(id); throw failure; }
+    const what = `${user.displayName}（${cellName(cell)}）`;
+    keep(id, { what, key: {} });
+    try { keep(id, { what, key: { issued: await issueKey(cell.profile, user.id) } }); }
+    catch (failure) {
+      keep(id);
+      if (closed.current) toast(`给${what}发密钥出错：${errorText(failure)}`, { tone: 'error' });
+      throw failure;
+    }
     onKeys();
   }
   const facts = [shared && user.id, user.kind === 'machine' && kindText.machine, roleText[user.role], `${user.keys} 个密钥`].filter(Boolean).join(' · ');

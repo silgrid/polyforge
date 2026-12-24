@@ -278,6 +278,22 @@ test('an AIHub added while another page shows is told of, not gone to', async ({
   await expect(aihubRows(page)).toHaveText(['default', 'team', 'team-dev']);
 });
 
+test('an AIHub that could not be added while another page shows is told of with the reason', async ({ page }) => {
+  let answer = () => {};
+  const held = new Promise<void>(resolve => { answer = resolve; });
+  await page.route('**/api/settings/config', async route => {
+    await held;
+    await route.fulfill({ status: 422, json: { error: 'refused' } });
+  });
+  await open(page);
+  await addHub(page);
+  await pickSettings(page, '界面', '终端');
+  answer();
+  await expect(page.getByRole('alert').filter({ hasText: '添加 AIHub team-dev 出错：主机拒绝了此配置，请检查 AIHub ID、地址和密钥。' })).toBeVisible();
+  if (process.env.RUN_PANE_SHOTS) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/settings-add-failed.png` });
+  await expect(settingsPage(page).getByRole('heading', { name: '终端', level: 2 })).toBeVisible();
+});
+
 test('a menu row\'s title is its whole name, and an unregistered mapping names its button once', async ({ page }) => {
   const long = '一个名字特别特别长的工作空间用来看会不会撑破左边的菜单';
   await open(page, { ...data, workspaces: { ...data.workspaces, list: [{ path: '/fixture/long', name: long, bindings: [] }, ...data.workspaces.list] } });
