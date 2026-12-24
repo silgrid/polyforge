@@ -1,99 +1,63 @@
-// datalock.ts — the station's data-dir lock (Go daemon.go acquireDataDirLock + cellcfg/hostlock.go, M5): one engine
-// per Host data dir, so one owner per work item — taken BEFORE the socket probe, because the probe alone races (two
-// engines can both see a dead socket and both bind it). It is Go's own lock: an exclusive non-blocking flock on
-// <data-dir>/daemon.lock (created 0600), the pid stamped inside, so a Go `pf daemon` and a TS station exclude
-// each other on one data dir in both directions (plan-test §3 G7; T1 G4).
+// datalock.ts — the station's data-dir lock: one engine per Host data dir, so one owner per work item — taken BEFORE
+// the socket probe, because the probe alone races (two engines can both see a dead socket and both bind it). An
+// exclusive non-blocking flock on <data-dir>/daemon.lock (created 0600), the pid stamped inside.
 //
-// Node has no flock: util-linux flock(1) takes it (`flock -n <lock> …`, part of the base image) and a holder child
-// keeps it for the station's lifetime, blocked reading a pipe from the station. The station exiting or a kill -9
-// closes the pipe, the child exits and the kernel drops the lock — crash equals shutdown, nothing to take over.
+// Node has no flock: a command takes it on the descriptor this process opened (lockCommand), and that descriptor keeps
+// it. No child inherits the descriptor, so the station exiting or a kill -9 drops the lock — crash equals shutdown,
+// nothing to take over.
 
-import { spawn, type ChildProcess } from 'node:child_process';
-import { open, readFile, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { closeSync, openSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { lockCommand, lockHeldExit } from '@polyforge/host';
 
-/** Go cellcfg.HostLockFile: the lock file under the Host data dir. */
+/** The lock file under the Host data dir. */
 export const HostLockFile = 'daemon.lock';
 
-/** flock(1)'s exit status when the lock is held (its -E): any value no command of the holder exits with. */
-const heldExit = 75;
-
-/** How long a refused start keeps retrying: a kill -9'd station's holder child exits within moments. */
+/** How long a refused start keeps retrying: the station it follows may still be exiting. */
 const retryForMs = 1_000;
 
-/** A held data-dir lock; release() ends its holder (idempotent). */
+/** A held data-dir lock; release() drops it (idempotent). */
 export interface DataDirLock {
   readonly path: string;
-  release(): Promise<void>;
+  release(): void;
 }
 
-/** One attempt: the holder child holding the lock, 'held' when another process has it, or the failure. */
-function tryHold(path: string, env: Readonly<Record<string, string | undefined>>): Promise<ChildProcess | 'held'> {
-  return new Promise((resolve, reject) => {
-    // the holder: once flock(1) holds the lock it runs `sh`, which says so and then blocks reading the station's
-    // pipe; the pipe's end (the station exits, or is killed) ends it and the lock with it
-    const child = spawn('flock', ['-n', '-E', String(heldExit), path, 'sh', '-c', 'echo held; exec cat >/dev/null'], {
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: { PATH: env['PATH'] ?? '/usr/bin:/bin' },
-    });
-    let out = '';
-    let err = '';
-    let settled = false;
-    child.stdout!.on('data', (b: Buffer) => {
-      out += b.toString();
-      if (!settled && out.includes('held\n')) {
-        settled = true;
-        resolve(child);
-      }
-    });
-    child.stderr!.on('data', (b: Buffer) => (err += b.toString()));
-    child.on('error', (e) => {
-      if (settled) return;
-      settled = true;
-      reject(new Error(`the data-dir lock ${path}: flock(1) did not start: ${e.message}`));
-    });
-    child.on('exit', (code) => {
-      if (settled) return;
-      settled = true;
-      if (code === heldExit) resolve('held');
-      else reject(new Error(`the data-dir lock ${path}: flock(1) exited ${code}: ${err.trim()}`));
-    });
-  });
+/** Whether the lock was free, now held by the open `fd`. */
+function tryLock(path: string, fd: number): boolean {
+  const [file, args] = lockCommand(undefined, false);
+  const result = spawnSync(file, args, { stdio: ['ignore', 'ignore', 'pipe', fd] });
+  if (result.error) throw new Error(`the data-dir lock ${path}: ${result.error.message}`);
+  if (result.status !== 0 && result.status !== lockHeldExit) {
+    throw new Error(`the data-dir lock ${path}: ${file} exited ${result.status}: ${result.stderr.toString().trim()}`);
+  }
+  return result.status === 0;
 }
 
 /**
- * Takes the data-dir lock of dataDir (Go acquireDataDirLock), or rejects with Go's refusal naming the holder's pid
- * (`daemon: another daemon (pid N), or a running \`pf migrate cell-layout\`, holds the data-dir lock <path>`).
+ * Takes the data-dir lock of dataDir, or rejects naming the holder's pid.
  */
-export async function acquireDataDirLock(dataDir: string, env: Readonly<Record<string, string | undefined>>): Promise<DataDirLock> {
+export async function acquireDataDirLock(dataDir: string): Promise<DataDirLock> {
   const path = join(dataDir, HostLockFile);
-  // Go HoldHostLock: O_CREATE|O_RDWR, 0600 (flock(1) would create it 0666 & umask)
-  await (await open(path, 'a', 0o600)).close();
-  let holder: ChildProcess | 'held' = 'held';
-  for (const until = Date.now() + retryForMs; ; ) {
-    holder = await tryHold(path, env);
-    if (holder !== 'held' || Date.now() >= until) break;
-    await new Promise((r) => setTimeout(r, 100));
+  let fd: number | undefined = openSync(path, 'a', 0o600);
+  function release() {
+    if (fd !== undefined) closeSync(fd);
+    fd = undefined;
   }
-  if (holder === 'held') {
-    const pid = (await readFile(path, 'latin1').catch(() => '')).trim();
-    throw new Error(`daemon: another daemon${pid !== '' ? ` (pid ${pid})` : ''}, or a running \`pf migrate cell-layout\`, holds the data-dir lock ${path}`);
+  try {
+    for (const until = Date.now() + retryForMs; !tryLock(path, fd); ) {
+      if (Date.now() >= until) {
+        const pid = (await readFile(path, 'latin1').catch(() => '')).trim();
+        throw new Error(`daemon: another daemon${pid !== '' ? ` (pid ${pid})` : ''} holds the data-dir lock ${path}`);
+      }
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    // The pid stamp names the holder to a refused engine; the lock itself is the guard.
+    await writeFile(path, `${process.pid}\n`);
+  } catch (error) {
+    release();
+    throw error;
   }
-  const child = holder;
-  // the pid stamp (diagnostics, Go's: a refused engine names the holder by it; the lock itself is the guard)
-  await writeFile(path, `${process.pid}\n`);
-  const exited = new Promise<void>((r) => child.once('exit', () => r()));
-  let released: Promise<void> | null = null;
-  return {
-    path,
-    release() {
-      released ??= (async () => {
-        child.stdin!.end();
-        const t = setTimeout(() => child.kill('SIGKILL'), 5_000);
-        await exited;
-        clearTimeout(t);
-      })();
-      return released;
-    },
-  };
+  return { path, release };
 }

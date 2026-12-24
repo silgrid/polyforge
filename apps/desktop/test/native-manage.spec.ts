@@ -53,6 +53,7 @@ export function pageStub({ manage, checkNotFound = false }: { manage: Record<str
       targets: async () => ({ 'r-native': { host: '203.0.113.10', port: 22022, user: 'root' } }),
       connect: async (input: { trust?: string }) => {
         calls.push(input);
+        if (connectMode === 'refused') return { ok: false, code: 'auth-failed', message: '服务器没有接受这把公钥。' };
         if (connectMode === 'unknown' && input.trust === undefined) {
           return { ok: false, code: 'host-unknown', hostKey, message: '首次连接这台服务器，请先核对指纹。' };
         }
@@ -86,8 +87,8 @@ export function pageStub({ manage, checkNotFound = false }: { manage: Record<str
   } });
 }
 
-/** The connected manage window of host box: signed in, its row's ⋯ clicked, the SSH half already passed. */
-async function openManagedWindow(page: Page, manage: Record<string, unknown>, user?: string) {
+/** The manage window of host box: signed in, its row's 「管理」 clicked, which logs in to the saved target by itself. */
+async function openManagedWindow(page: Page, manage: Record<string, unknown>) {
   await page.addInitScript(pageStub, { manage });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
@@ -96,9 +97,6 @@ async function openManagedWindow(page: Page, manage: Record<string, unknown>, us
   await page.getByRole('button', { name: '管理 box…' }).click();
   const dialog = page.getByRole('dialog', { name: '管理 box' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
-  if (user) await dialog.getByLabel('SSH 账户').fill(user);
-  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
   await expect(dialog.getByRole('region', { name: '概览' })).toBeVisible();
   return dialog;
 }
@@ -176,14 +174,17 @@ test('the host menu\'s one 添加远程主机 opens both ways as tabs; Esc close
   await expect(page.locator('.shell-station-menu > summary')).toBeFocused();
 });
 
-test('the manage login uses the shared SSH panel: password auth, host-key verification and immediate busy', async ({ page }) => {
+test('a saved host whose app key is refused shows the login with the reason: password auth, host-key verification and immediate busy', async ({ page }) => {
   await page.addInitScript(pageStub, { manage: installedManage });
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.goto('/');
+  await page.evaluate(() => (window as unknown as { setConnectMode(value: string): void }).setConnectMode('refused'));
   await page.locator('.shell-station-menu > summary').click();
   await page.getByRole('button', { name: '管理 box…' }).click();
   const dialog = page.getByRole('dialog', { name: '管理 box' });
+  await expect(dialog.getByText('服务器没有接受这把公钥。')).toBeVisible();
+  await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
   await page.evaluate(() => (window as unknown as { setConnectMode(value: string): void }).setConnectMode('unknown'));
   await dialog.getByRole('radio', { name: '密码' }).click();
   await dialog.getByLabel(/密码/).fill('fixture-ssh-secret');
@@ -199,6 +200,7 @@ test('the manage login uses the shared SSH panel: password auth, host-key verifi
   const connects = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as { attempt?: string; trust?: string; auth?: { method: string; password?: string } }[])
     .filter(input => typeof input.attempt === 'string'));
   expect(connects.map(input => [input.trust, input.auth?.method, input.auth?.password])).toEqual([
+    [undefined, 'key', undefined],
     [undefined, 'password', 'fixture-ssh-secret'],
     ['SHA256:fixture-host', 'password', 'fixture-ssh-secret'],
   ]);
@@ -333,7 +335,6 @@ test('the overview reads the running state from the session status and 刷新 up
   await page.locator('.shell-station-menu > summary').click();
   await page.getByRole('button', { name: '管理 box…' }).click();
   const dialog = page.getByRole('dialog', { name: '管理 box' });
-  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
   const overview = dialog.getByRole('region', { name: '概览' });
   await expect(overview).toContainText('离线');
   await expect(overview).not.toContainText('运行中');
@@ -393,16 +394,9 @@ test('the launcher\'s 管理（SSH） opens the manage window prefilled and hand
     } });
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
-  // The row's own button overlays the whole li (its ::after makes the row clickable), so the mouse never reaches
-  // 管理（SSH）; the keyboard does (a baseline finding for the main session, not this lane's file).
-  const manageEntry = page.getByRole('button', { name: '管理（SSH）' });
-  await manageEntry.focus();
-  await manageEntry.press('Enter');
+  await page.getByRole('button', { name: '管理（SSH）' }).click();
   const dialog = page.getByRole('dialog', { name: '管理 box' });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByLabel('SSH 地址')).toHaveValue('203.0.113.10');
-  await expect(dialog.getByLabel('SSH 端口')).toHaveValue('22');
-  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
   await expect.poll(() => page.evaluate(() => Reflect.get(window, 'setupCalls'))).toContainEqual(
     { action: 'status' });
   const connects = await page.evaluate(() => (Reflect.get(window, 'setupCalls') as { attempt?: string }[])
@@ -500,12 +494,9 @@ test('the manage window the launcher opens can upgrade and uninstall through the
     } });
   });
   await page.goto(`${launcher.origin}/src/launcher/index.html`);
-  const manageEntry = page.getByRole('button', { name: '管理（SSH）' });
-  await manageEntry.focus();
-  await manageEntry.press('Enter');
+  await page.getByRole('button', { name: '管理（SSH）' }).click();
   const dialog = page.getByRole('dialog', { name: '管理 box' });
   await expect(dialog).toBeVisible();
-  await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
   await expect(dialog.getByRole('region', { name: '概览' })).toBeVisible();
   // 版本: the upgrade crosses the launcher bridge and finishes.
   await dialog.getByRole('button', { name: '版本', exact: true }).click();

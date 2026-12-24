@@ -69,18 +69,26 @@ export function isHostOpOwnerAlive(owner: HostOpOwner): boolean {
   return owner.bootId === bootId() && owner.pidStart === livePidStart(owner.pid);
 }
 
-/** The command that takes an exclusive flock on the descriptor it inherits as 3; macOS has no flock(1), its perl does. */
-export function lockCommand(mac: boolean): [file: string, args: string[]] {
+/** The exit status of a `lockCommand` that does not wait, when another process holds the lock. */
+export const lockHeldExit = 75;
+
+/**
+ * The command that takes an exclusive flock on the descriptor it inherits as 3, which keeps the lock until it is closed;
+ * macOS has no flock(1), its perl does. `wait` false: a held lock is not waited for (`lockHeldExit`).
+ */
+export function lockCommand(mac = darwin, wait = true): [file: string, args: string[]] {
+  if (!mac) return ['/usr/bin/flock', [...wait ? [] : ['-n', '-E', String(lockHeldExit)], '-x', '3']];
   // Two statements: a `my` variable is not visible until the statement that declares it has ended.
-  return mac ? ['/usr/bin/perl', ['-Mstrict', '-MFcntl=:flock', '-e', 'open(my $h, ">>&=", 3) or die "$!\\n"; flock($h, LOCK_EX) or die "$!\\n"']] :
-    ['/usr/bin/flock', ['-x', '3']];
+  const take = wait ? 'flock($h, LOCK_EX) or die "$!\\n"' :
+    `flock($h, LOCK_EX | LOCK_NB) or do { exit ${lockHeldExit} if $!{EWOULDBLOCK}; die "$!\\n" }`;
+  return ['/usr/bin/perl', ['-Mstrict', '-MErrno', '-MFcntl=:flock', '-e', `open(my $h, ">>&=", 3) or die "$!\\n"; ${take}`]];
 }
 
 export function withHostOpLock<T>(path: string, turn: () => T): T {
   const fd = openSync(path, 'a', 0o600);
   try {
     // The lock belongs to the inherited open-file description; this fd holds it after the command exits.
-    const [file, args] = lockCommand(darwin);
+    const [file, args] = lockCommand();
     const result = spawnSync(file, args, { stdio: ['ignore', 'ignore', 'pipe', fd] });
     if (result.error) throw result.error;
     if (result.status !== 0) throw new Error(`Cannot lock host operation state: ${result.stderr.toString().trim()}`);
