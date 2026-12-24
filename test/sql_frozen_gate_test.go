@@ -117,6 +117,8 @@ func TestGateSQLFrozenScriptRefusesShippedEditsAndAllowsRetired(t *testing.T) {
 		t.Fatalf("a comment-only edit of a tag-shipped dir must be refused, got %v\n%s", err, out)
 	}
 
+	git("checkout", "v0.3.0", "--", "deploy/sql/v0.3.0")
+	git("checkout", recorded, "--", "deploy/sql/v0.3.1")
 	edit("deploy/sql/v2.4.0/upgrade.sql", "SELECT 2; -- comment\n")
 	edit("deploy/sql/v2.20.8/upgrade.sql", "SELECT 3; -- comment\n")
 	if out, err := run(); err != nil {
