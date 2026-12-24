@@ -25,6 +25,8 @@ export interface HostPlatform {
   snapshot(version: string, name: string): Promise<void>;
   schema(version: string): Promise<'current' | 'pending' | 'newer'>;
   migrate(version: string): Promise<void>;
+  /** Ensure the built-in AIHub's existing owner is an admin, without creating a user or issuing a key. */
+  ensureAdmin(version: string): Promise<void>;
   restore(version: string, name: string, purpose: RestorePurpose): Promise<void>;
   finishInterruptedRestore(version: string, name: string): Promise<void>;
   pageReady(): Promise<boolean>;
@@ -199,18 +201,23 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
       // Replay a half-finished manual restore before inspecting the store it was swapping.
       if (kind === 'rollback' && rollbackSnapshot && run.read().touched) await hub(() => p.finishInterruptedRestore(to, rollbackSnapshot));
       const schema = await hub(() => p.schema(to));
-      if (schema === 'current') return;
-      // An install that took over a stuck operation restores the snapshot that operation took.
-      const fallback = kind === 'rollback' ? rollbackSnapshot : kind === 'install' && initial.snapshot !== snapName ? initial.snapshot : undefined;
-      if (schema === 'newer' && fallback) {
+      if (schema !== 'current') {
+        // An install that took over a stuck operation restores the snapshot that operation took.
+        const fallback = kind === 'rollback' ? rollbackSnapshot : kind === 'install' && initial.snapshot !== snapName ? initial.snapshot : undefined;
+        if (schema === 'newer' && fallback) {
+          run.update({ touched: true });
+          await hub(() => p.restore(to, fallback, 'manual'));
+          if (await hub(() => p.schema(to)) !== 'current') throw new OpError('aihub-restored-schema-invalid');
+        } else if (schema === 'pending') {
+          run.update({ touched: true });
+          await hub(() => p.migrate(to));
+          if (await hub(() => p.schema(to)) !== 'current') throw new OpError('aihub-migrate-incomplete');
+        } else throw new OpError(schema === 'newer' ? 'aihub-schema-newer' : 'aihub-schema-pending');
+      }
+      if (kind !== 'rollback') {
         run.update({ touched: true });
-        await hub(() => p.restore(to, fallback, 'manual'));
-        if (await hub(() => p.schema(to)) !== 'current') throw new OpError('aihub-restored-schema-invalid');
-      } else if (schema === 'pending') {
-        run.update({ touched: true });
-        await hub(() => p.migrate(to));
-        if (await hub(() => p.schema(to)) !== 'current') throw new OpError('aihub-migrate-incomplete');
-      } else throw new OpError(schema === 'newer' ? 'aihub-schema-newer' : 'aihub-schema-pending');
+        await hub(() => p.ensureAdmin(to));
+      }
     }],
     ['start', start],
     ['verify', () => verify(to)],

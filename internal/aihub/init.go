@@ -130,6 +130,40 @@ func InitLocal(opts InitOptions) (*core.WorkstationInitResult, error) {
 	return res, nil
 }
 
+// ensureAdminLocal applies the role-only form: it opens an existing store
+// only when the database file is present, applies the schema gate, and sets
+// the role of the user found by email. A missing database or user changes
+// nothing and writes no store.
+func ensureAdminLocal(opts InitOptions) (bool, error) {
+	if err := refuseStepEnv("aihub init"); err != nil {
+		return false, err
+	}
+	if _, err := os.Stat(filepath.Join(opts.DataDir, dbFile)); err != nil {
+		if os.IsNotExist(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	release, err := lockDataDir(opts.DataDir)
+	if err != nil {
+		return false, err
+	}
+	defer release()
+	if err := schemaGate(opts.DataDir); err != nil {
+		return false, fmt.Errorf("aihub init: %w", err)
+	}
+	db, err := core.Open(opts.DataDir)
+	if err != nil {
+		return false, fmt.Errorf("aihub init: open core: %w", err)
+	}
+	defer db.Close()
+	found, err := core.NewAdminManager(db).EnsureRole(opts.Email, opts.Role)
+	if err != nil {
+		return false, fmt.Errorf("aihub init: %w", err)
+	}
+	return found, nil
+}
+
 // initFlags carries `pf aihub init`'s flags.
 type initFlags struct {
 	dataDir, keyOut                                    *string
@@ -146,7 +180,7 @@ var initUserIDRe = regexp.MustCompile(`^usr_[A-Za-z0-9]{1,64}$`)
 func defineInitFlags(fset *flag.FlagSet) *initFlags {
 	return &initFlags{
 		dataDir:     fset.String("data-dir", "/var/lib/polyforge/aihub", "AIHub data directory"),
-		keyOut:      fset.String("key-out", "", "the 0600 file the issued key's plaintext lands in (required; the key is never printed)"),
+		keyOut:      fset.String("key-out", "", "the 0600 file the issued key's plaintext lands in (required unless --role admin ensures a role; the key is never printed)"),
 		email:       fset.String("email", InitUserEmail, "the user's email: the identity a re-run finds again"),
 		displayName: fset.String("display-name", InitUserDisplayName, "a created user's display name"),
 		role:        fset.String("role", InitUserRole, "a created user's role: admin or writer"),
@@ -174,8 +208,21 @@ func initMain(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if *fl.keyOut == "" {
-		fmt.Fprintln(stderr, "pf aihub init: --key-out is required — the issued key's plaintext goes to a 0600 file, never to stdout")
-		return 2
+		if *fl.role != "admin" || *fl.userID != "" {
+			fmt.Fprintln(stderr, "pf aihub init: --key-out is required for an identity init; without it only --role admin (and no --user-id) ensures an existing user's role")
+			return 2
+		}
+		found, err := ensureAdminLocal(InitOptions{DataDir: *fl.dataDir, Email: *fl.email, Role: *fl.role})
+		if err != nil {
+			fmt.Fprintf(stderr, "pf aihub init: %v\n", err)
+			return 1
+		}
+		if found {
+			fmt.Fprintf(stdout, "aihub init: ensured role %s for %s\n", *fl.role, *fl.email)
+		} else {
+			fmt.Fprintf(stdout, "aihub init: no user %s; nothing changed\n", *fl.email)
+		}
+		return 0
 	}
 	// the key's directory exists before anything commits: a key issued
 	// into a missing directory would be lost (the re-run reissues, but

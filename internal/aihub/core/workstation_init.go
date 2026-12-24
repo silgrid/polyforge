@@ -77,6 +77,33 @@ type WorkstationInitResult struct {
 	PlainKey string
 }
 
+// EnsureRole sets an existing user's role found by email. A user absent
+// by that email changes nothing (found=false, err=nil). It never creates
+// users, projects, memberships or keys and issues/revokes no key.
+func (m *AdminManager) EnsureRole(email, role string) (bool, error) {
+	if strings.TrimSpace(email) == "" {
+		return false, Fail(api.ErrCoreBadInput, "", "email required")
+	}
+	if role != "admin" && role != "writer" {
+		return false, Fail(api.ErrCoreBadInput, "", "role must be admin or writer, got %q", role)
+	}
+	var id, current string
+	err := m.db.QueryRow(`SELECT id, role FROM users WHERE email=?1`, email).Scan(&id, &current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if current == role {
+		return true, nil
+	}
+	if _, err := m.db.Exec(`UPDATE users SET role=?1 WHERE id=?2`, role, id); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
 // WorkstationInit runs the combined identity transaction:
 // the daily user (found by its fixed email, created as a human of the
 // requested role when absent), the local project when one is named

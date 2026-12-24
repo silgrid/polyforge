@@ -1,58 +1,15 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import type { AihubAdmin, AihubState, DefaultHubIdentity } from '@polyforge/contract';
+import type { AihubState, DefaultHubIdentity } from '@polyforge/contract';
 import type { ConfigFile } from '@polyforge/settings';
-import { record } from './service/accounts.ts';
-import { line } from '@polyforge/kernel';
-import { userIdPattern } from './projects.ts';
 
 // The host's built-in AIHub as the station sees it: [hub.default] (a native hostop writes the loopback server it
-// chose, http://127.0.0.1:<port>) and <state>/aihub/state.json, the record the host's AIHub operations write with its
-// identity; this station only reads that file. Starting, stopping, restoring and clearing the built-in AIHub are host
-// operations outside the station.
-//
-// The default Cell's identity (defaultHubIdentity) is shared by settings-service.ts, projects.ts and workspaces.ts:
-// `builtin` the built-in AIHub (state.json records its identity and the default Cell still names the built-in address),
-// `placeholder` pf's unset default (no identity, no key, localhost:8420: nothing listens there), `foreign` a default
-// Cell the owner pointed at another AIHub by hand (shown as before).
+// chose, http://127.0.0.1:<port>). The default Cell's identity (defaultHubIdentity) is shared by settings-service.ts,
+// projects.ts and workspaces.ts: `builtin` when the default Cell names the built-in address and has a key,
+// `placeholder` when it names the built-in address and has no key, `foreign` when it names another address.
 
-/** <state>/aihub/state.json as this station reads it: the built-in AIHub's switch and identity record. */
-type BuiltinRecord = { enabled: boolean; identity?: AihubAdmin & { createdAt?: string } };
 /** The default Cell as projects.ts and workspaces.ts see it: its identity and, for the built-in AIHub, its state. */
 export type DefaultHub = { identity?: DefaultHubIdentity; state: AihubState | 'unknown' | 'unsupported' };
 
-const maxRecordBytes = 64 * 1024;
 const cacheMs = 1_000;
-
-function adminOf(value: unknown): AihubAdmin | undefined {
-  const doc = record(value);
-  const userId = doc?.userId;
-  const displayName = line(doc?.displayName, 128);
-  if (typeof userId !== 'string' || !userIdPattern.test(userId) || !displayName) return;
-  const login = line(doc?.login, 64);
-  return { userId, displayName, ...(login ? { login } : {}) };
-}
-
-/** <state>/aihub/state.json, read only; undefined when absent or unreadable. */
-export function readBuiltinRecord(state: string | undefined): BuiltinRecord | undefined {
-  if (!state) return;
-  let raw: Buffer;
-  try {
-    raw = readFileSync(join(state, 'aihub', 'state.json'));
-  } catch {
-    return;
-  }
-  if (raw.length > maxRecordBytes) return;
-  try {
-    const doc = record(JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(raw)));
-    if (!doc) return;
-    const admin = adminOf(doc.identity);
-    const createdAt = line(record(doc.identity)?.createdAt, 64);
-    return { enabled: doc.enabled === true, ...(admin ? { identity: { ...admin, ...(createdAt ? { createdAt } : {}) } } : {}) };
-  } catch {
-    return;
-  }
-}
 
 /** Whether a Cell server is the built-in AIHub's address: a loopback host name on the port the host's launcher named
  * (PF_STATION_AIHUB_PORT, 8420 when unset). A native host's hostop writes `http://127.0.0.1:<port>`; pf's unset default
@@ -78,29 +35,28 @@ export function defaultHubFacts(file: ConfigFile, registryServer?: string): { ap
 }
 
 /**
- * The default Cell's identity: `builtin` when state.json records the built-in AIHub's identity and the Cell still names
- * the built-in address; `placeholder` when nothing is recorded, the Cell file sets no key and names the built-in
- * address (or nothing); `foreign` otherwise. Undefined when there is no evidence either way (no record and pf did
- * not report the key).
+ * The default Cell's identity from its address and whether it has a key: `builtin` for the built-in address with a
+ * key, `placeholder` for the built-in address without one, `foreign` for another address, and undefined when the
+ * key is unknown and the address is local.
  */
-export function defaultHubIdentity(record: BuiltinRecord | undefined, { apiKey, server }: { apiKey?: boolean; server?: string }):
+export function defaultHubIdentity({ apiKey, server }: { apiKey?: boolean; server?: string }):
   DefaultHubIdentity | undefined {
   const local = server === undefined || isBuiltinServer(server);
-  if (record?.identity) return local ? 'builtin' : 'foreign';
-  if (!local || apiKey === true) return 'foreign';
+  if (!local) return 'foreign';
+  if (apiKey === true) return 'builtin';
   return apiKey === false ? 'placeholder' : undefined;
 }
 
 /**
- * The default Cell for the project and workspace routes: its identity from state.json and pf, shared for a second. The
- * station runs no built-in AIHub of its own, so its state is never known here (`unsupported`).
+ * The default Cell for the project and workspace routes: its identity from pf, shared for a second. The station runs
+ * no built-in AIHub of its own, so its state is never known here (`unsupported`).
  */
-export function createHostAihub({ state, file }: { state: string; file: ConfigFile }) {
+export function createHostAihub({ file }: { file: ConfigFile }) {
   let identityRead: { at: number; value: Promise<DefaultHubIdentity | undefined> } | undefined;
 
   function identity(): Promise<DefaultHubIdentity | undefined> {
     if (identityRead && performance.now() - identityRead.at < cacheMs) return identityRead.value;
-    const value = Promise.resolve(defaultHubIdentity(readBuiltinRecord(state), defaultHubFacts(file)));
+    const value = Promise.resolve(defaultHubIdentity(defaultHubFacts(file)));
     identityRead = { at: performance.now(), value };
     return value;
   }

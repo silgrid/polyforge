@@ -55,7 +55,7 @@ export function desktopMenu(props: SettingsViewProps, nav: readonly SettingsNavG
   const builtin = props.cells?.some(cell => cell.id === 'default' && cell.identity === 'builtin');
   const builtinState = props.workspaces?.cells.find(cell => cell.profile === 'default')?.builtin;
   const hubs = [
-    ...builtin ? [hub(builtinRowId, 'default', builtinName, Boolean(builtinState && builtinState !== 'running'))] : [],
+    ...builtin ? [hub(builtinRowId, 'default', builtinName, ['starting', 'stopped', 'failed', 'disabled'].includes(builtinState ?? ''))] : [],
     ...(props.cells ?? []).filter(cell => !(cell.id === 'default' && cell.identity) && cell.identity !== 'placeholder')
       .map(cell => hub(cell.id, cell.id, cell.name ?? cell.id, Boolean(cell.state && cell.state !== 'serving'))),
   ];

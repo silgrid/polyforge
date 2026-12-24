@@ -26,12 +26,13 @@ export const projectLabel = (cells: readonly NamedCell[] | undefined, profile: s
 export const cellLabel = (cells: readonly NamedCell[] | undefined, profile: string) =>
   builtinCell(cells, profile) ? builtinName : profile;
 
-const builtinStateText: Record<BuiltinState, string> = {
-  running: '运行中', starting: '启动中', stopped: '已停止', failed: '故障', disabled: '未启用', unknown: '状态未知',
+const builtinStateText: Record<Exclude<BuiltinState, 'unknown'>, string> = {
+  running: '运行中', starting: '启动中', stopped: '已停止', failed: '故障', disabled: '未启用',
 };
 const builtinStateTone: Partial<Record<BuiltinState, BadgeTone>> = { running: 'blue', starting: 'amber', failed: 'red' };
 
 /** The badge of the built-in AIHub, from the workspace index's cached state; none while it is unknown. */
 export function builtinBadge(state: BuiltinState | undefined): { text: string; tone?: BadgeTone } | undefined {
-  return state ? { text: builtinStateText[state], tone: builtinStateTone[state] } : undefined;
+  if (!state || state === 'unknown') return undefined;
+  return { text: builtinStateText[state], tone: builtinStateTone[state] };
 }

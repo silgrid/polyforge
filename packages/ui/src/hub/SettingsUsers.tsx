@@ -24,7 +24,7 @@ const kindOptions = (['human', 'machine'] as const).map(value => ({ value, label
 const roleOptions = (['writer', 'admin'] as const).map(value => ({ value, label: roleText[value] }));
 
 /** The AIHubs whose key is an admin's: the ones this page manages. */
-export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?.cells.filter(cell => cell.me?.admin) ?? [];
+export const adminCells = (props: SettingsViewProps) => props.usersAccess?.data?.cells.filter(cell => cell.me?.admin && !cell.builtin && !(props.cells?.some(item => item.id === cell.profile && item.identity === 'builtin'))) ?? [];
 
 /** The 用户 tab of an AIHub whose key is an admin's; `revision` counts the page's 「刷新」. */
 export function SettingsUsers({ props, profile, revision }: { props: SettingsViewProps; profile: string; revision: number }) {

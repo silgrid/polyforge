@@ -148,7 +148,7 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
     {hub.empty ? <AihubEmpty connected={connected} addBlocked={hub.reason} onAdd={() => select('cells', { section: 'add' })} />
       : hub.reason && <p className="pf-settings-muted" role="note">{hub.reason}</p>}
   </ObjectPage>;
-  const badge = builtin ? builtinBadgeOf(props.workspaces?.cells.find(item => item.profile === 'default')?.builtin) : hubState(cell);
+  const badge = builtin ? builtinBadgeOf(props.workspaces?.cells.find(item => item.profile === 'default')?.builtin) ?? hubState(cell) : hubState(cell);
   const readOnly = writable ? undefined : readOnlyReason(connected, cell);
   const at = { cell: builtin ? builtinRowId : cell.id };
   const troubles = builtin ? [] : [cell.executionDisabled && `工单不会跑：${cell.executionDisabledReason ? executionReasons[cell.executionDisabledReason] : '已禁用'}。`,
@@ -169,7 +169,7 @@ function HubPage({ props, target, navigate, projects, select, revision, onRefres
     <TabPanel id="advanced" key={`advanced:${profile}`}>
       {!builtin && versionSection?.({ server: cell.server, admin })}
       <SettingsCard>
-        {connected && tab === 'advanced' && <PrimaryMachine key={revision} profile={profile} />}
+        {connected && !builtin && tab === 'advanced' && <PrimaryMachine key={revision} profile={profile} />}
         <SettingRow label="机器 ID"><code className="pf-set-mono">{cell.machineId ?? '未知'}</code></SettingRow>
         {cell.configPath && <SettingRow label="配置文件"><code className="pf-settings-path pf-set-mono">{cell.configPath}</code></SettingRow>}
         {hubSection?.({ profile, writable })}
@@ -268,7 +268,7 @@ function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<
       </div>
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
         {builtin ? <>
-          <PageHead object title={builtinName} badge={builtinBadgeOf(builtinState)} />
+          <PageHead object title={builtinName} badge={builtinBadgeOf(builtinState) ?? (cell && hubState(cell))} />
           <BuiltinDetails projects={count('default')} />
           {config}
         </> : cell && <Fragment key={cell.id}>
@@ -277,13 +277,13 @@ function PhoneCells({ props, target, versionSection, butler, hubSection }: Omit<
             rotate={connected && cell.state !== 'invalid' ? { run: props.onRotateCellKey } : undefined} />
           {versionSection?.({ server: cell.server, admin })}
           {config}
-          {butler?.()}
-          <CellMappings cell={cell} index={props.workspaces} />
           {connected && cell.id !== 'default' && cell.state !== 'removed' && <SettingsSection title="危险操作">
             <RemoveCell cell={cell} run={props.onRemoveCell} onRemoved={() => { select(undefined); level.close(); }} /></SettingsSection>}
         </Fragment>}
+        {cell && butler?.()}
+        {cell && <CellMappings cell={cell} index={props.workspaces} />}
         {profile && hubSection?.({ profile, writable })}
-        {connected && profile && <HubManagement key={`machines:${profile}`} profile={profile} />}
+        {connected && profile && !builtin && <HubManagement key={`machines:${profile}`} profile={profile} />}
       </section>
     </div>
   </PageBody>;

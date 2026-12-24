@@ -128,7 +128,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   // A workspace's deregistration is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
   // The default Cell's identity the project and workspace routes share (host-aihub.ts).
-  const aihub = createHostAihub({ state, file });
+  const aihub = createHostAihub({ file });
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
     builtin: aihub.defaultHub, activity: {
     // The running-session holds live in the session service (P17); the open terminals it counts from the shell.
@@ -214,7 +214,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   // station moves the links to its own copy.
   const home = homedir();
   const sessionSkills = config.skill ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
-  const settings = createSettingsService({ pf, cwd: workspace, state,
+  const settings = createSettingsService({ pf, cwd: workspace,
     selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd),
     catalogAgy: cwd => adapters.antigravity.catalog?.(cwd), piConnectionNames,
     engineIssue: config.engineDown, onCellsChanged: () => workspaces.invalidate() });

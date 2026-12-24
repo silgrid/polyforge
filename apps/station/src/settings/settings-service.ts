@@ -10,7 +10,7 @@ import { readRegistry, registryTimeoutMs } from '@polyforge/hub/host';
 import { capacityFrom, configFile, conflict, defaultConfigPath, hostWrites, save, text, valueOrUndefined } from '@polyforge/settings';
 import { readPi } from '@polyforge/settings/service';
 import { versionJSON } from '@polyforge/host';
-import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '@polyforge/hub/host';
+import { defaultHubFacts, defaultHubIdentity } from '@polyforge/hub/host';
 import { PfError } from '@polyforge/kernel';
 import { piCatalog } from '@polyforge/session';
 import { workspaces } from '@polyforge/workspace';
@@ -81,10 +81,10 @@ async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
 }
 
 /** Only the authenticated workstation operator can read these management projections. */
-export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalogAgy, piConnectionNames, state, engineIssue, onCellsChanged }: {
+export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalogAgy, piConnectionNames, engineIssue, onCellsChanged }: {
   pf: Pf; cwd: string; selectPi: () => string | undefined;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined;
-  catalogAgy?: (cwd: string) => Promise<Catalog | null> | undefined; state?: string;
+  catalogAgy?: (cwd: string) => Promise<Catalog | null> | undefined;
   piConnectionNames?: () => ReadonlyMap<string, string>;
   engineIssue?: () => string | undefined;
   onCellsChanged?: () => void;
@@ -103,7 +103,7 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
   // The moved business (placement P7): the host writes live in the settings package, the Cell lifecycle in the hub
   // package. Each takes this process's pf: a profile's configuration reload and the engine POSTs (reload.ts).
   const writes = hostWrites(file, (profile: string) => reload(pf, cwd, profile));
-  const cellWrites = cellSettings({ file, state: state ?? '', connections, registry: listCells,
+  const cellWrites = cellSettings({ file, connections, registry: listCells,
     post: (target: string, body: Record<string, string>, signal?: AbortSignal, secret?: string) => post(pf, cwd, '', target, body, signal, secret),
     reload: (profile: string) => reload(pf, cwd, profile),
     engineDown: () => pf.engineDown(), retry: pf.retry, configPath: path, disabledReason: executionDisabledReason });
@@ -132,9 +132,8 @@ export function createSettingsService({ pf, cwd, selectPi, catalogClaude, catalo
     const doc = cellRead instanceof PfRefusal ? undefined : cellRead;
     const config = snapshots();
     const host = config?.host.value;
-    const builtin = readBuiltinRecord(state);
     const cells = cellsFrom(doc, executionDisabledReason)?.map(cell => {
-      const identity = cell.id === 'default' && config ? defaultHubIdentity(builtin, defaultHubFacts(file, cell.server)) : undefined;
+      const identity = cell.id === 'default' && config ? defaultHubIdentity(defaultHubFacts(file, cell.server)) : undefined;
       return { ...cell, ...(identity && identity !== 'foreign' ? { identity } : {}) };
     });
     const tiers = host && [{ id: 'default', name: 'default', candidates: host.default_models ?? [], builtin: true }];

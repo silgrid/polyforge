@@ -13,7 +13,7 @@ import { hubNamePattern, type HubState } from '@polyforge/contract';
 import { conflict, invalid, normalizeServer, save, text, valueOrUndefined } from '@polyforge/settings';
 import type { ConfigFile } from '@polyforge/settings';
 import { GoRawJSON, PfError } from '@polyforge/kernel';
-import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '../host-aihub.ts';
+import { defaultHubFacts, defaultHubIdentity } from '../host-aihub.ts';
 import { count, hubRows, serverUrl } from '../cells.ts';
 import { hubs } from './hub-settings.ts';
 
@@ -105,9 +105,8 @@ export async function cellsAddIssue(doc: Data | undefined, configPath: string): 
  * station's in-process pf POST (`secret` rides its refusals' redaction). `reload`: the profile's configuration
  * reload. `engineDown`/`retry`: the engine's state and its kick.
  */
-export function cellSettings({ file, state, connections, registry, post, reload, engineDown, retry, configPath, disabledReason }: {
+export function cellSettings({ file, connections, registry, post, reload, engineDown, retry, configPath, disabledReason }: {
   file: ConfigFile;
-  state: string;
   connections: ReturnType<typeof hubs>;
   registry: () => Promise<Data | undefined>;
   post: (path: string, body: Record<string, string>, signal?: AbortSignal, secret?: string) => Promise<Data | undefined>;
@@ -187,7 +186,7 @@ export function cellSettings({ file, state, connections, registry, post, reload,
       }
       if (Object.keys(input).length !== 3) invalid();
       const current = readConnection(id);
-      if (id === 'default' && defaultHubIdentity(readBuiltinRecord(state), defaultHubFacts(file)) === 'builtin') invalid('内置 AIHub 的密钥由主机管理，不能更换。');
+      if (id === 'default' && defaultHubIdentity(defaultHubFacts(file)) === 'builtin') invalid('内置 AIHub 的密钥由主机管理，不能更换。');
       if (!current.value) conflict();
       const checked = await post(`/profiles/${id}/verify-key`, { api_key: apiKey }, signal);
       verify();
