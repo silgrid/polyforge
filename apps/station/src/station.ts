@@ -12,7 +12,7 @@ import { createGitHub, createHostHealth, startResourceSampler, watchHostMemory, 
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
-import { accountProviders, createHarnessAccounts, maxSignInRequestBytes, createAntigravityAdapter } from '@polyforge/session/service';
+import { accountProviders, createHarnessAccounts, createHarnessQuota, maxSignInRequestBytes, createAntigravityAdapter } from '@polyforge/session/service';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
@@ -154,7 +154,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const removedSession = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
   const fileReadOnly = (cwd: string) => workspaces.deletedAt(cwd) ? removedSession : undefined;
   const darwinPty = config.native ? join(dirname(config.pf), 'pf-pty') : undefined;
-  const harnessAccounts = createHarnessAccounts(accountProviders(executable, darwinPty), token => auth.active(token));
+  const accountsOf = accountProviders(executable, darwinPty);
+  const harnessAccounts = createHarnessAccounts(accountsOf, token => auth.active(token));
+  const harnessQuota = createHarnessQuota(accountsOf, harnessAccounts, join(state, 'harness-quota.json'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and harness sign-ins end at once.
   const devices = createDevices({ state, password: config.password, auth, primary: config.origin,
@@ -291,6 +293,16 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const body = await readJson(call.req, maxSignInRequestBytes);
     authorizeRequest(call.token);
     return json(call.res, 200, catalogsChanged(await harnessAccounts.act(harness, call.token, body)));
+  }
+  async function quotaAction(call: PageCall) {
+    const harness = accountHarness(call);
+    const body = await readJson(call.req, maxSignInRequestBytes);
+    // A new interval is a write like any other; a query, which can take half a minute, holds off no maintenance.
+    if (body.action === undefined) call.admitWrite();
+    authorizeRequest(call.token);
+    const quota = await harnessQuota.act(harness, body);
+    authorizeRequest(call.token);
+    return json(call.res, 200, quota);
   }
   services.disabled = path => workspaces.disabledAt(path);
   services.handbook = butlerPf(pf).handbook;
@@ -564,6 +576,8 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     'GET /api/settings/accounts/{harness}': accountList,
     'GET /api/settings/accounts/{harness}/sign-in': signInStatus,
     'POST /api/settings/accounts/{harness}/sign-in': signInAction,
+    'GET /api/settings/accounts/{harness}/quota': call => json(call.res, 200, harnessQuota.read(accountHarness(call))),
+    'POST /api/settings/accounts/{harness}/quota': quotaAction,
     'GET /api/web-auth': webAuth,
     'POST /api/web-auth': webAuth,
     'DELETE /api/web-auth': webAuth,
@@ -1021,7 +1035,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     };
     if (!api || operation.allow.includes('none') || handler === maintenancePage) return run();
     try {
-      if (method !== 'GET' && method !== 'HEAD' && handler !== agent &&
+      if (method !== 'GET' && method !== 'HEAD' && handler !== agent && handler !== quotaAction &&
           !(handler === streamAction && !path.endsWith('/shell'))) admitWrite();
       await run();
     } finally {
@@ -1073,6 +1087,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     closing = true;
     const harnessesClosed = harnesses.close();
     const accountsClosed = harnessAccounts.close();
+    const quotaClosed = harnessQuota.close();
     const githubClosed = github.close();
     const healthClosed = health.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
@@ -1088,7 +1103,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       listener.close(() => resolve());
       listener.closeAllConnections();
     })));
-    await Promise.allSettled([harnessesClosed, accountsClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, settled]);
+    await Promise.allSettled([harnessesClosed, accountsClosed, quotaClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, settled]);
   }
 
   void services.reconcile();

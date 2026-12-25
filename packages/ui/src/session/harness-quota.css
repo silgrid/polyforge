@@ -1,0 +1,41 @@
+/* A harness account's quota (HarnessQuota.tsx), in the settings' own rows and bars. Its widths follow the account's, not
+   the window's: a desktop's narrow page and a phone read alike. */
+.pf-settings-account { container-type: inline-size; }
+.pf-settings-account[data-quota] { padding-bottom: 0; font-variant-numeric: tabular-nums; }
+.pf-settings .pf-quota-stale, .pf-quota-meter[data-warn] > .pf-quota-figure { color: var(--amber); }
+/* One column of labels for all the windows, as wide as the longest up to two fifths of the line, where it wraps. */
+.pf-quota-meters { display: grid; grid-template-columns: fit-content(40%) minmax(24px, 1fr) max-content max-content; gap: 0 10px; }
+.pf-quota-meter { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 26px; }
+.pf-quota-meter > :first-child { min-width: 3em; overflow-wrap: anywhere; word-break: keep-all; }
+.pf-quota-meter[data-warn] > .pf-settings-download-bar::after { background: var(--amber); }
+.pf-quota-figure { font-weight: 500; text-align: end; }
+.pf-quota-meter > small { text-align: end; }
+/* An amount has no column to share: it follows its name, its parts at the end or on the next line. */
+.pf-quota-meter[data-type='balance'] { display: flex; flex-wrap: wrap; gap: 0 10px; }
+.pf-quota-meter[data-type='balance'] > small { margin-inline-start: auto; }
+.pf-settings .pf-quota-interval { border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); margin-top: 6px; }
+.pf-settings .pf-quota-interval > .pf-set-row-label > label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; }
+.pf-settings .pf-quota-interval .pf-quota-note { flex-basis: 100%; }
+/* The choices keep to one line; a long note wraps instead. */
+.pf-settings .pf-quota-interval > .pf-set-row-control { flex: none; }
+.pf-quota-interval .pf-inline-segments { flex-wrap: nowrap; white-space: nowrap; }
+/* A narrow account: its age under its name and the new login an icon; a label over its bar, the figures at the end of the
+   label's line; the interval's choices, on a phone's width under the row's label. */
+@container (max-width: 480px) {
+  .pf-settings-account[data-quota] > .pf-settings-harness-line > .pf-settings-grow { flex-basis: 170px; }
+  .pf-settings-account[data-quota] .pf-settings-harness-connection-name > small { flex-basis: 100%; }
+  .pf-quota-login > span { display: none; }
+  .pf-settings .pf-quota-login:not(:hover) { border-color: transparent; background: transparent; }
+  .pf-settings[data-phone] .pf-settings-account[data-quota] > .pf-settings-harness-line .desktop-button { min-width: 44px; }
+  .pf-quota-meters { grid-template-columns: minmax(0, 1fr) max-content max-content; }
+  .pf-quota-meter { row-gap: 3px; padding-block: 4px; }
+  .pf-quota-meter > .pf-settings-download-bar { grid-row: 2; grid-column: 1 / -1; }
+  .pf-settings .pf-quota-interval .pf-inline-segments label { padding-inline: 7px; }
+}
+@container (max-width: 390px) {
+  .pf-settings .pf-quota-interval { flex-wrap: wrap; gap: 4px; padding-block: 8px; }
+  .pf-settings .pf-quota-interval > :is(.pf-set-row-label, .pf-set-row-control) { flex: 1 1 100%; max-width: none; }
+  .pf-settings .pf-quota-interval > .pf-set-row-control > fieldset { flex: 1; }
+  .pf-settings .pf-quota-interval .pf-inline-control { display: flex; }
+  .pf-settings .pf-quota-interval .pf-inline-segments { flex: 1; }
+}

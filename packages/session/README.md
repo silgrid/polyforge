@@ -69,6 +69,13 @@ a process; `command-sign-in.ts` serves the ones that do. A new harness is a
 provider, its row in `providers.ts` and `account` in the contract's
 `harnessFacts`.
 
+Their quota (`src/harness/quota/`, entered through `createHarnessQuota` alone) is
+a provider's optional `quota`: how one account's meters are read, the default
+interval and a note. `index.ts` holds the rules every harness shares: one query
+at a time for each harness, 30 seconds for an account, the next one an interval
+after the last, the last result kept over a restart and dropped with its login.
+`command.ts` serves the ones that ask a command.
+
 Pi steps load the same Agent extension with built-in types only. Supply `PF_STEP`
 with the step environment and a private `PI_CODING_AGENT_DIR` when configured.
 The step compiler supplies the write roots and command policy. Interactive profiles

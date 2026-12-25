@@ -1,4 +1,4 @@
-// carries: packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/account-client.ts, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/model-controls.tsx
+// carries: packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/account-client.ts, apps/desktop/src/renderer/settings/nav.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/model-controls.tsx
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -166,7 +166,13 @@ test('Antigravity 退出登录: owner logout refreshes account and catalog with 
     antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
   let loggedIn = true;
   let accountReads = 0;
+  let modelReads = 0;
   const posts: unknown[] = [];
+  // The page's own read of the host's settings, which carries each harness's models.
+  await page.route('**/api/settings', route => {
+    if (route.request().method() === 'GET') modelReads++;
+    return route.fallback();
+  });
   await page.route('**/api/settings/accounts/antigravity', route => {
     accountReads++;
     return route.fulfill({ json: accounts(loggedIn) });
@@ -182,10 +188,37 @@ test('Antigravity 退出登录: owner logout refreshes account and catalog with 
   await harnessButton(page, 'Antigravity').click();
   const login = detail(page).getByRole('region', { name: 'Antigravity 登录', exact: true });
   await expect(login.getByRole('status').first()).toHaveText('已登录');
+  await expect(pageRefresh(page)).not.toHaveAttribute('aria-busy', 'true');
+  const before = modelReads;
+  expect(before).toBeGreaterThan(0);
   await login.getByRole('button', { name: '退出登录', exact: true }).click();
   await expect.poll(() => posts).toEqual([{ action: 'sign-out' }]);
   await expect(login.getByRole('status').first()).toHaveText('未登录');
   await expect.poll(() => accountReads).toBeGreaterThanOrEqual(2);
+  await expect.poll(() => modelReads, 'the models are read again').toBeGreaterThan(before);
+});
+
+test('closing 设置 cancels the sign-in under way', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
+    pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } } } })).ok()).toBe(true);
+  const running = { id: 'login-1', state: 'running', message: '请打开链接完成授权。', link: 'https://claude.ai/oauth/authorize?state=fixture', input: true };
+  const posts: unknown[] = [];
+  await page.route('**/api/settings/accounts/claude', route => route.fulfill({ json: accounts(false) }));
+  await page.route('**/api/settings/accounts/claude/sign-in?*', route => route.fulfill({ json: running }));
+  await page.route('**/api/settings/accounts/claude/sign-in', route => {
+    posts.push(route.request().postDataJSON());
+    return route.fulfill({ json: running });
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, 'Harness');
+  await harnessButton(page, 'Claude Code').click();
+  const login = detail(page).getByRole('region', { name: 'Claude Code 登录', exact: true });
+  await login.getByRole('button', { name: '开始登录', exact: true }).click();
+  await expect(login.getByLabel('一次性授权输入', { exact: true })).toBeVisible();
+  expect(posts).toEqual([{ action: 'start' }]);
+  await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect.poll(() => posts).toEqual([{ action: 'start' }, { action: 'cancel', id: 'login-1' }]);
 });
 
 test('a failed settings snapshot keeps the connection snapshot\'s Antigravity availability and leaves Pi/Claude usable', async ({ page }) => {

@@ -60,14 +60,19 @@ export function commandSignIn(report: SignInReport, { name, child, official, enc
   };
 }
 
-/** One bounded run of a status or sign-out command: its exit code (a name when it did not start) and its stdout. */
-export function runCommand(binary: string, args: string[], { env, timeout, signal }: {
-  env: NodeJS.ProcessEnv; timeout: number; signal: AbortSignal;
+/** One bounded run of a status, sign-out or quota command: its exit code (a name when it did not start) and its stdout. */
+export function runCommand(binary: string, args: string[], { env, cwd, timeout, maxBuffer = maxOutputBytes, signal }: {
+  env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; maxBuffer?: number; signal: AbortSignal;
 }): { kill(): void; result: Promise<{ code: unknown; stdout: string }> } {
   let child!: ChildProcess;
-  const kill = () => { child.kill('SIGKILL'); };
+  const kill = () => {
+    child.kill('SIGKILL');
+    // A process it started can hold the pipes open, and the run ends only with them.
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
   const result = new Promise<{ code: unknown; stdout: string }>(resolve => {
-    child = execFile(binary, args, { env, timeout, maxBuffer: maxOutputBytes, killSignal: 'SIGKILL' }, (error, stdout) => {
+    child = execFile(binary, args, { env, cwd, timeout, maxBuffer, killSignal: 'SIGKILL' }, (error, stdout) => {
       signal.removeEventListener('abort', kill);
       resolve({ code: error ? error.code : 0, stdout });
     });

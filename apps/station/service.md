@@ -565,6 +565,27 @@ and `claude auth login` in a terminal of its own (`script`, on a Mac `pf-pty`); 
 exit status of `agy login --status` (0 signed in, 1 signed out), and runs `agy login --no-browser` and
 `agy logout`; the CLIs write their own files under the shared HOME.
 
+What those accounts have used (`packages/session/src/harness/quota/`) is
+`GET /api/settings/accounts/{harness}/quota`: `{supported, interval, nextAt?, note?, accounts: {<id>:
+{status: 'ok' | 'unavailable' | 'failed', checkedAt, dataAt?, meters}}}`, a meter a time window
+(`{type: 'window', id, label, usedPercent?, resetsAt?}`) or a balance (`{type: 'balance', label, total,
+unit?, parts?}`, amounts in decimal strings). It answers what is kept and runs nothing; what a harness
+does not say is absent, never 0. `POST` on the same path takes `{action: 'refresh'}`, which queries the
+signed-in accounts one after the other — the same query while one runs, the last result within 60 s of
+it — or `{interval: 0 | 30 | 60}`, the minutes between the host's own queries. It is refused with 400
+for a harness that says nothing of a quota, and to a paired device like the account routes. The host's
+own queries go on with no page open: the next one is due the interval after the last query, manual ones
+and failed ones included, or after the interval was chosen, and not in the first minute after the start.
+A query ends after 30 s for each account and with the station, holds off no maintenance, and is not
+retried: a failed one keeps the last figures with their time (`dataAt`), one without figures
+(`unavailable`) drops them. A finished sign-in, a sign-out or an account found signed out drops an
+account's result, and what a query under way still brings back for it. The interval and each account's
+last result are `<state>/harness-quota.json` (0600), without anything else a command printed. Claude
+Code (off by default, with a `note` why) runs `claude -p /usage` in an empty directory and reads the
+`usage_report` of its answer; an account signed in with an API key runs nothing, and an answer without
+a report — a gateway, a `setup-token` one — is `unavailable`. Antigravity (every hour by default) runs
+`agy usage --json`. Neither sends a prompt to a model or reads a credential file.
+
 Every managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
 `AGY_CLI_DISABLE_AUTO_UPDATE=1` as explicit additions — interactive sessions including the butler,
 steps, tasks, login/status/logout, version probes and the model catalog — without adding them to

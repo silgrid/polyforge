@@ -163,6 +163,9 @@ the service, the routes and the page ask what a harness can do (`account` in
 command's output, a pasted code goes only to its stdin, credential files are not
 read, and answers and logs carry neither. Antigravity's account is the host
 owner's alone: a paired device is refused and its page sends no request for it.
+Beside it `packages/session/src/harness/quota/` keeps what each account has
+used, by the same rule: a provider says how its quota is read, the schedule
+queries it with no page open and keeps the last result in the host's state.
 Every managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
 `AGY_CLI_DISABLE_AUTO_UPDATE=1` as explicit additions (interactive sessions
 including the butler, steps, tasks, login/status/logout, version probes and the

@@ -1274,6 +1274,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         const settingsRoute = /^\/api\/projects\/([^/]+)\/([^/]+)\/settings$/.exec(pathname);
         if (settingsRoute) return projectsHub.settingsRoute(request, response, method,
           decodeURIComponent(settingsRoute[1]), decodeURIComponent(settingsRoute[2]), input);
+        // A signed-in account's quota, never queried; a spec that shows one routes its own.
+        if (/^\/api\/settings\/accounts\/\w+\/quota$/.test(pathname)) return json(response, { supported: true, interval: 0, accounts: {} });
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);
         }

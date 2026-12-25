@@ -50,6 +50,12 @@ const password = 'conn-fixture-secret';
 const root = await mkdtemp(join(tmpdir(), 'pf-conn-host-'));
 const workspace = join(root, 'workspace');
 await mkdir(workspace);
+// The host reads its account's settings and runs its harnesses by itself: here it has a home of its own and no harness,
+// whatever the account that runs the tests is signed in to.
+process.env.HOME = join(root, 'home');
+await mkdir(process.env.HOME);
+for (const name of ['CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR']) delete process.env[name];
+for (const name of ['PF_STATION_PI', 'PF_STATION_CLAUDE', 'PF_STATION_AGY']) process.env[name] = '/nonexistent/harness';
 // The lab (test/mobile-net) runs without Playwright and builds its own; CONN_NOMINIFY=1: readable stacks.
 const web = process.env.CLIENT_WEB_BUILD ? await webBuild() : join(root, 'web');
 if (!process.env.CLIENT_WEB_BUILD) {
