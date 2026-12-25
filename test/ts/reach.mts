@@ -104,8 +104,7 @@ hub = "default"
             const box = service.for({ kind: 'user' }, scope);
             body.id = (await box.send('owner', address, { text: 'ack fixture' })).id;
           }
-          if (row.path.includes('/msg/local/reply') || row.path.includes('/local-messages/reply') ||
-              row.path.includes('/msg/local/status') || row.path.includes('/local-messages/status')) {
+          if (row.path.includes('/msg/local/reply') || row.path.includes('/msg/local/status')) {
             const actor = kind === 'host' ? { kind: 'user' as const }
               : { kind: kind === 'step' ? 'step' as const : 'butler' as const, address: 'session:fixture' as const };
             const sent = await service.local(actor).send({ to: 'user:owner@localhost', text: 'local fixture' });

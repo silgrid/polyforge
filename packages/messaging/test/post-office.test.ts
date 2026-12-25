@@ -7,7 +7,7 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AihubError } from '@polyforge/hub';
 import { createMailbox, deliveryText, type LocalAddress, type Message } from '@polyforge/messaging';
-import { createPostOffice } from '@polyforge/messaging/station';
+import { createAgentIndex, createPostOffice } from '@polyforge/messaging/station';
 import { FakeAihub } from './fake-aihub.ts';
 
 const id = (n: number) => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`;
@@ -645,4 +645,91 @@ test('the rounds that ended before the upgrade count as done; steps, questions a
   assert.equal(one.mailbox.rounds().length, 1);
   await one.mailbox.local(butler).send({ to: 'user:owner@localhost', text: '要人看' });
   assert.deepEqual(one.mailbox.rounds().map(round => [round.from.wi, round.state])[0], ['wi_1', 'pending']);
+});
+
+/** The page's list on one host; a ticket's slug is its id's number. */
+const indexOf = ({ mailbox, office, sessions }: Host) => createAgentIndex({ mailbox, office, ticket: wi => wi.replace('wi_', 'demo#'),
+  session: id => { const row = sessions.get(id); return row && { ...(row.title && { name: row.title }) }; } });
+const all = { pending: 50, away: 50, local: 50, done: 50 };
+
+test('the agent index puts each round in one group, says who wrote whom, and counts what it does not show', async t => {
+  const { hub, one, two, turn } = pair(t);
+  one.tickets.set('wi_1', 'open');
+  await turn();
+  const mine = indexOf(one), theirs = indexOf(two);
+  const waits = await one.mailbox.local(agent(A)).send({ to: 'user:owner@localhost', text: '要人看一下\n第二行' });
+  const asked = await one.mailbox.local(agent(A)).send({ to: `agent:${BUTLER}@localhost`, text: '票怎么样了' });
+  await one.mailbox.local(agent(A)).send({ to: `agent:${C}@localhost`, text: '看下日志' });
+  const named = await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '能跑通吗' });
+  const person = await one.office.send(agent(C), { to: 'user:usr_2@aihub', text: '换新密钥' });
+  await turn();
+  const view = await mine.list(all, true);
+  const lines = (group: keyof typeof all, from = view) => from.groups[group]!.rows.map(row => [row.title, row.state, row.from.name, row.to.name ?? row.to.workItem ?? row.to.person, row.profile]);
+  assert.deepEqual(lines('pending'), [['要人看一下', 'pending', '排查 401', undefined, undefined]]);
+  assert.deepEqual(lines('local'), [['看下日志', 'waiting', '排查 401', '另一个', undefined], ['票怎么样了', 'waiting', '排查 401', 'demo#1', undefined]]);
+  assert.deepEqual(lines('away'), [['换新密钥', 'waiting', '另一个', '名字-usr_2', 'red'], ['能跑通吗', 'waiting', '排查 401', '乙的会话', 'red']]);
+  assert.deepEqual(view.groups.local!.rows[0]!.from, { mine: true, agent: 'session', name: '排查 401', session: A });
+  assert.deepEqual(view.groups.away!.rows[1]!.to, { mine: false, person: '名字-usr_2', agent: 'session', name: '乙的会话' });
+
+  // The other person sees who has not been answered, and what waits for them.
+  const other = await theirs.list(all, true);
+  assert.deepEqual(lines('pending', other), [['换新密钥', 'pending', '另一个', undefined, 'red']]);
+  assert.deepEqual([other.groups.pending!.rows[0]!.from.person, other.groups.pending!.rows[0]!.to, other.groups.pending!.rows[0]!.lastId], ['名字-usr_1', { mine: true }, person.id]);
+  assert.deepEqual(lines('away', other).map(row => row[1]), ['working']);
+
+  // Done and back, here and at the AIHub; as many rows as asked for, the counts whole.
+  const [here, there] = [view.groups.local!.rows[1]!, view.groups.away!.rows[1]!];
+  await mine.done(here.id, true);
+  await mine.done(there.id, true, there.profile);
+  assert.deepEqual([here.id, there.lastId], [asked.id, named.id]);
+  const after = await mine.list({ pending: 0, away: 1, local: 0, done: 1 }, true);
+  assert.deepEqual(Object.values(after.groups).map(group => [group.total, group.rows.length]), [[1, 0], [1, 1], [1, 0], [2, 1]]);
+  assert.equal(after.groups.done!.rows[0]!.title, '能跑通吗');
+  await mine.done(there.id, false, there.profile);
+  assert.equal((await mine.list(all, true)).groups.away!.total, 2);
+
+  // A paired device gets nothing that is on this host alone.
+  const device = await mine.list(all, false);
+  assert.deepEqual([device.groups.local, device.groups.pending!.total, device.groups.done!.total, device.notices], [undefined, 0, 0, []]);
+  assert.equal(waits.state, 'delivered');
+  hub.offline = true;
+  assert.deepEqual((await mine.list(all, true)).missing, [{ profile: 'red', reason: 'connect ECONNREFUSED' }]);
+});
+
+test('a round whose reading session is gone comes back to its owner under that name, with every letter of it', async t => {
+  const { one, two, turn } = pair(t);
+  await turn();
+  const first = await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '连接超时' });
+  await turn();
+  await two.office.reply(agent(B), first.id, { text: '在看' });
+  await turn();
+  two.sessions.delete(B);
+  await turn();
+  await one.office.reply(agent(A), first.id, { text: '要不要调大' });
+  await turn();
+  const index = indexOf(two), { groups } = await index.list(all, true), round = groups.pending!.rows[0]!;
+  assert.deepEqual([round.title, round.gone, round.from.name, round.to], ['连接超时', '乙的会话', '排查 401', { mine: true }]);
+  assert.deepEqual((await index.letters(round.id, 'red')).map(({ text, from }) => [text, from.mine, from.name]),
+    [['连接超时', false, '排查 401'], ['在看', true, '乙的会话'], ['要不要调大', false, '排查 401']]);
+  // The same on one host.
+  const kept = await two.mailbox.local(agent(X)).send({ to: 'user:owner@localhost', text: '本机的' });
+  const here = (await index.list(all, true)).groups.pending!.rows.find(row => row.id === kept.id)!;
+  assert.deepEqual([here.gone, await index.letters(kept.id)], [undefined, [{ id: kept.id, at: here.lastAt, text: '本机的',
+    from: { mine: true, agent: 'session', name: '乙的第二个', session: X } }]]);
+  await assert.rejects(index.letters('nothing'), refused('CORE-404', /找不到/));
+});
+
+test('the owner\'s rounds are read past one page of the AIHub, and an AIHub too old says so', async t => {
+  const { hub, one, turn } = pair(t);
+  await turn();
+  const { client } = hub.line('m-one');
+  for (let n = 0; n < 230; n++) await client.sendAgentLetter({ id: `msg_${n}`, from_agent: `agent:${A}`, to_agent: `agent:${B}`, text: `第 ${n} 件` });
+  const rows = (await indexOf(one).list({ pending: 0, away: 220, local: 0, done: 0 }, true)).groups.away!;
+  assert.deepEqual([rows.total, rows.rows.length, rows.rows[0]!.title, new Set(rows.rows.map(row => row.id)).size], [230, 220, '第 229 件', 220]);
+  const long = rows.rows[0]!;
+  for (let n = 0; n < 205; n++) await client.sendAgentLetter({ id: `more_${n}`, from_agent: `agent:${A}`, reply_to: long.lastId, text: `${n}` });
+  assert.equal((await indexOf(one).letters(long.id, 'red')).length, 206);
+  one.office.detach('red');
+  one.office.attach('red', hub.line('m-one', () => 1));
+  assert.match((await indexOf(one).list(all, true)).missing[0]!.reason, /版本太旧/);
 });

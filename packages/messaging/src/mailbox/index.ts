@@ -938,8 +938,6 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
   /** The system notices in the owner's local box whose id starts with `prefix`, oldest first. */
   const notices = (prefix: string) => store.inbox(OwnerLocalAddress).filter(m => m.notice && m.id.startsWith(prefix));
   const retract = (id: string) => store.retract(OwnerLocalAddress, id);
-  /** The local boxes the owner has exchanged ordinary mail with, in either direction. */
-  const mailed = () => store.correspondents(OwnerLocalAddress);
 
   /**
    * Keeps a letter that came over AIHub, under the receiving session's own project; its delivery goes on by itself. False:
@@ -963,7 +961,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
   /** Whether this host has, or once had, the session or ticket member behind an address. */
   const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
-  return { for: bind, notices, retract, mailed, accept, tell, letter, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
+  return { for: bind, notices, retract, accept, tell, letter, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
     status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)) };

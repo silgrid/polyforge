@@ -141,6 +141,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     const words = (readLetter(firstMessage ?? '')?.text ?? firstMessage ?? '').replace(/\s+/gu, ' ').trim();
     return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
   }
+  /** A session, and whether it takes no more letters. */
+  function sessionNamed(id: string): { name?: string; gone?: true } | undefined {
+    const session = service.store.sessions.get(id);
+    if (!session) return undefined;
+    const { name, auto } = calledBy(session), called = name ?? auto;
+    return { ...(called && { name: called }), ...((session.archived || session.kind === 'workflow') && { gone: true }) };
+  }
   const service = sessions({ ...options, limits: sessionLimits,
     onChange() { options.onChange?.(); office.sessionsChanged(); }, stayRound: options.stayRound ?? stayRound,
     takeNextForDispatch: options.takeNextForDispatch ?? takeNextForDispatch,
@@ -313,12 +320,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
     members: { fixedStep: session => firstOf(connection => connection.memberMailbox?.fixedStep?.(session)), resolve: memberFor },
-    agent(id) {
-      const session = service.store.sessions.get(id);
-      if (!session) return undefined;
-      const { name, auto } = calledBy(session), called = name ?? auto;
-      return { ...(called && { name: called }), ...((session.archived || session.kind === 'workflow') && { gone: true }) };
-    },
+    agent: sessionNamed,
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketOpen: ticketIsOpen,
     ticketClaimed: (scope, wi) => hubs.get(scope.hub)?.claims.sessionID(wi) !== undefined,
@@ -593,7 +595,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await mailbox.recover().catch(error => log(errorText(error)));
   }
   return { recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, hub, hubs, sources, reconcile, log,
+    bus, sessions: service, slots, mailbox, directory, office, sessionNamed, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {

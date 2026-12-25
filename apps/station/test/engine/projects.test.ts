@@ -180,7 +180,7 @@ for (const repair of [true, false]) {
 
 const oldOwnerBox = join(import.meta.dirname, '../../../../packages/messaging/test/testdata/owner-box-before-retract.jsonl');
 
-/** The reminders `/api/local-messages` answers. */
+/** The reminders the panel's 「Agent」 shows. */
 const reminders = async ({ station }: { station: ReturnType<typeof stationServices> }) =>
   (await station.mailbox.local({ kind: 'user' }).inbox()).filter(m => m.id.startsWith('ready-wait:'));
 const held = (n: number) => ({ item: { id: `wi_${n}`, slug: `demo#${n}`, project: 'demo', bundle_name: 'lane', priority: 'normal' },

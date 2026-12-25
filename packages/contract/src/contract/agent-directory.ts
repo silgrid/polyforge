@@ -5,7 +5,7 @@ import type { AgentEntry } from './gen/api.ts';
  * butler. `session` is the session behind a session's or a butler's address; `title` is there once a person named it.
  */
 export type LocalAgent = {
-  address: string; role: 'session' | 'step' | 'butler'; session?: string; name: string; title?: string; mailed: boolean;
+  address: string; role: 'session' | 'step' | 'butler'; session?: string; name: string; title?: string;
   /** The ticket of a step or a butler, as `<project>#<seq>`. */
   workItem?: string;
   projects: string[];

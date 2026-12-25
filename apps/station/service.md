@@ -46,27 +46,32 @@ concrete session before the old logical box; remote agent addresses are refused.
 The Host-face local operations (`src/local.ts`, `src/faces/local.ts`) mount
 `GET /agent/self|list|show` and `POST /msg/local/send|reply|done` with
 `GET /msg/local/inbox|status` through `bindSocket(..., 'host', ...)`, plus the
-host-user-only pages `GET|POST /api/local-messages`, `POST /api/local-messages/reply`,
-`GET /api/local-messages/status`, `GET /api/local-agents`,
+host-user-only pages `GET /api/local-agents`,
 `GET /api/local-agents/show` and `GET /api/aihub-agents`. Every call resolves one actor from the verified
 dispatch (local CLI user, active interactive session marker, bound Step
 session or bound butler row/generation) before touching the directory or
 mailbox; task tokens, stale markers and cross-project selectors are refused.
-Pages list local agents and the human inbox, send or reply by unique agent
-address and show delivery state. A row of `GET /api/local-agents` has, beside the
+A row of `GET /api/local-agents` has, beside the
 directory's fields, `name` (the session's name in `GET /api/sessions`; a step or
-ticket butler goes by its member name), `mailed` (the owner and the session
-have written to each other, in either direction), `session`, `workItem`,
+ticket butler goes by its member name), `session`, `workItem`,
 `projects` and `lastMessageAt`; `state` is `running` only while a turn runs now.
 Without a filter it lists sessions; the tickets' butlers come with `?role=butler`.
 `GET /api/aihub-agents?session=&q=&after=` answers eight agents of other machines
 at a time, from the directory of the AIHub that session's workspace is bound to,
 with `me` (the AIHub user this host acts for) and, while several AIHubs are
-connected, `profile`; why it cannot be read is the refusal's text. The other
-routes never need an AIHub login or a selected project, and a paired device
-receives 403 on every one of them while keeping the human team-message routes.
-The panel hides the local tab on a device, and the composer's 「@」 menu its
-sessions, so neither makes such a request there. `faces/host.ts`
+connected, `profile`; why it cannot be read is the refusal's text. The local
+directory needs no AIHub login or selected project, and a paired device
+receives 403 on these pages; the composer's 「@」 menu makes no such request there.
+
+The panel's 「Agent」 reads `GET /api/agent-rounds?pending=&away=&local=&done=`:
+of each group the latest rounds, as many as asked for (0: only the count), from
+this host's mailboxes and the owner's rounds at every AIHub but the built-in one
+(`packages/messaging/src/agent-index.ts`), with the system reminders and the
+AIHubs that gave none (`missing`). `GET /api/agent-rounds/{id}` is a round's
+letters and `POST /api/agent-rounds/{id}/done` with `{"done": true|false}` marks
+it, both with `?profile=` for one at an AIHub. A paired device reads the AIHubs'
+rounds only: no `local` group, no reminders, and 403 on a round of this host.
+Steps and tasks reach none of the three. `faces/host.ts`
 passes direct `reply_to` through the team-message send path without forcing an
 empty value.
 

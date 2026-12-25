@@ -45,15 +45,12 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
     for (const [operation, action] of [
       [socket.agentSelf, 'self'], [socket.agentList, 'list'], [socket.agentShow, 'show'],
       [socket.msgLocalSend, 'send'], [socket.msgLocalReply, 'reply'], [socket.msgLocalInbox, 'inbox'], [socket.msgLocalStatus, 'status'],
-      [pageLocal.agents, 'agents'], [pageLocal.show, 'show'], [pageLocal.inbox, 'inbox'],
-      [pageLocal.send, 'send'], [pageLocal.reply, 'reply'], [pageLocal.status, 'status'],
+      [pageLocal.agents, 'agents'], [pageLocal.show, 'show'],
     ] as const) {
       bind(operation, async (p, body, query) => {
         const result = action === 'agents'
           ? { self: await localAction(local, context(p), 'self'), agents: localList(local, context(p), localFilter(query)) }
-          : action === 'inbox' && operation.face === 'http'
-            ? { messages: await localAction(local, context(p), 'inbox', { query }) }
-            : localAction(local, context(p), action, { body, query });
+          : localAction(local, context(p), action, { body, query });
         return result;
       });
     }

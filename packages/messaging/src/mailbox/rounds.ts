@@ -92,7 +92,8 @@ export function localRounds(ports: RoundPorts) {
     list: () => [...collect().values()].map(view).sort((a, b) => a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0),
     find(id: string) {
       const rows = lettersOf(id);
-      return rows && { box: rows[0]!.address, round: view(rows), messages: rows.map(row => structuredClone(row.message)) };
+      return rows && { box: rows[0]!.address, round: view(rows), messages: rows.map(({ address, message }) =>
+        ({ ...structuredClone(message), status: ports.state(address, message.id) ?? message.status })) };
     },
     /** Who acts now for the side that a letter's writer wrote to. */
     peer(id: string): RoundParty | undefined {
