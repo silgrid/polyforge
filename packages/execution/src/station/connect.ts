@@ -397,7 +397,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     sessionHarness: id => sessions.store.sessions.get(id)?.harness,
     canReclaim: async wi => !claims.sessionID(wi) && (await client.getWorkItem(wi)).status === 'ready',
     async claim(wi, signal) {
-      const claim = await claims.claim(wi, signal).catch(error => {
+      const before = claims.projectOf(wi);
+      const claim = await claims.claim(wi, signal).catch(async error => {
+        // A claim kept from an earlier try that AIHub refuses now is forgotten: without a run here, the letters it took have no reader.
+        if (before !== undefined && claims.projectOf(wi) === undefined && !guard.list().some(run => run.wi === wi)) await lost(wi, before);
         const submission = starts.submission(wi);
         const refusal = asPfError(error);
         if (submission && refusal?.code === 'CORE-409' && refusalReason(error) !== 'CLAIM_HELD') rejected(wi, submission.project, refusal, submission.at);

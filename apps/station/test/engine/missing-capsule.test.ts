@@ -25,7 +25,7 @@ async function fixture(t: TestContext) {
   for (const wi of tickets) execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', join(remote, `${wi}.git`)]);
   const pins = new Map<string, unknown>();
   const ended: string[] = [];
-  const aihub = { claimed: undefined as undefined | (() => Promise<void>), stale: false };
+  const aihub = { claimed: undefined as undefined | (() => Promise<void>), stale: false, held: false };
   const hub = await recordingHub(t, async ({ uri, body }) => {
     const json = (data: unknown) => ({ status: 200, body: JSON.stringify(data) });
     const id = tickets.find(wi => uri.includes(wi));
@@ -33,6 +33,7 @@ async function fixture(t: TestContext) {
     const seq = tickets.indexOf(id) + 1;
     const item = () => ({ id, seq, slug: `demo#${seq}`, status: 'ready', project: 'demo', bundle_name: 'sample', goal: 'test', lane_pin: pins.get(id) });
     if (uri.endsWith('/claim')) {
+      if (aihub.held) return { status: 409, body: JSON.stringify({ code: 'CORE-409', detail: 'held by another host', extra: { reason: 'CLAIM_HELD' } }) };
       pins.set(id, JSON.parse(body.toString()).lane_pin);
       await aihub.claimed?.();
       return json({ claim: { repos: [] }, work_item: item() });
@@ -190,7 +191,7 @@ test('a directory an earlier engine left for the same ticket is untouched by a s
   assert.deepEqual(scene(), before);
 });
 
-for (const how of ['parked', 'held elsewhere', 'given up before the crash'] as const) {
+for (const how of ['parked', 'held elsewhere', 'given up before the crash', 'refused when claimed again'] as const) {
   test(`a claim let go before its run opened here (${how}) tells the owner of the letters its butler never got`, async t => {
     const { index, ended, start, aihub, remote } = await fixture(t), wi = 'wi_first';
     const initial = await start();
@@ -203,17 +204,19 @@ for (const how of ['parked', 'held elsewhere', 'given up before the crash'] as c
     try { await assert.rejects(initial.services.hub('default').tools.call(user, '/run/start', { wi })); } finally { await initial.close(); }
     assert.ok(existsSync(join(index, '.claims', wi)));
     aihub.stale = how === 'held elsewhere';
+    aihub.held = how === 'refused when claimed again';
     if (how === 'given up before the crash') {
       const events = join(dirname(index), 'events');
       mkdirSync(events, { recursive: true });
       writeFileSync(join(events, `${wi}.release.json`), JSON.stringify({ at: new Date().toISOString(), kind: 'session_released', work_item: wi, seq: 1 }));
       rmSync(join(index, wi));
-    } else rmSync(join(index, wi, 'lane/LANE.md'));
+    } else if (!aihub.held) rmSync(join(index, wi, 'lane/LANE.md'));
     const restarted = await start();
     try {
-      assert.equal(ended.length, how === 'given up before the crash' ? 0 : 1);
-      assert.ok(!existsSync(join(index, '.claims', wi)));
+      await t.waitFor(() => assert.ok(!existsSync(join(index, '.claims', wi))), { timeout: 20_000 });
+      assert.equal(ended.length, how === 'parked' || aihub.stale ? 1 : 0);
       const { mailbox } = restarted.services;
+      await t.waitFor(() => assert.equal(mailbox.notices('failure:').length, 1), { timeout: 20_000 });
       assert.deepEqual((await mailbox.local({ kind: 'user' }).inbox()).map(row => [row.id, row.notice, row.workItem]), [['failure:msg_early', true, wi]]);
       assert.deepEqual(mailbox.pending(['butler:default/demo']), []);
     } finally { await restarted.close(); }
