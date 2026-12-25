@@ -60,6 +60,9 @@ const (
 	laneFollowups     replayLane = "followups"      // POST /work-items/{id}/followups
 	laneRunSummary    replayLane = "run-summary"    // PUT /work-items/{id}/run-summary
 	laneAnalysisFacts replayLane = "analysis-facts" // PUT /work-items/{id}/analysis-facts
+	laneAgents        replayLane = "agents"         // PUT /machines/agents
+	laneMail          replayLane = "mail"           // POST /agent-messages, an agent's /agent-conversations/{id}/done
+	laneReceipts      replayLane = "receipts"       // POST /machines/messages/received
 	// The lease base's two lanes: a waiter's poll
 	// and the holder's renew/release are separate buckets, and both are
 	// scoped by work item (replayBucketScoped), so one ticket's poll

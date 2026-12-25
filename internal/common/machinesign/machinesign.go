@@ -61,13 +61,13 @@ const Window = 300
 // as strong as a per-machine one.
 //
 // Derivation (per lane): a daemon
-// beats ≤11 times per TTL and each signed inbox loop (the query loop, and
-// on an interactive daemon the message loop) idles at one 25 s poll —
-// ≤24 per TTL per loop — so a correctly behaving daemon cannot reach the
+// beats ≤11 times per TTL and its one signed inbox loop idles at one 25 s
+// poll — ≤24 per TTL — so a correctly behaving daemon cannot reach the
 // heartbeat lane's quota and no other party can add an entry to it. The
-// answer and inbox lanes grow by one entry per relayed query; aihub
-// bounds relayed queries at enqueue so they stay under the quota too
-// (server/machineinbox.go relayBudget). Only a machine sustaining over
+// answer and inbox lanes grow by one entry per relayed query, the inbox
+// lane also by the polls answered for letters; aihub bounds both so the
+// lanes stay under the quota too (server/machineinbox.go). Only a machine
+// sustaining over
 // ~0.85 signed requests/second on one route class (512 live entries in a
 // 600 s TTL) for a full TTL is refused (CORE-429) on that class only, and
 // it recovers by itself: only its own oldest entries expire (≤600 s) and

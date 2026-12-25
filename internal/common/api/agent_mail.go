@@ -77,10 +77,12 @@ type AgentsList struct {
 // round — to ToAgent, or to ToUser when no session is known yet — or, with
 // ReplyTo, continues the one that letter is in. Between two people it is
 // written for the side FromAgent's owner is; when both sides are one person,
-// for the letter's own side if FromAgent wrote that letter, else for the
-// opposite one. FromAgent acts for that side from then on: the first time it
-// does, every letter to the side up to ReplyTo counts as delivered, as the
-// session was handed them to answer, and the later ones are sent to it.
+// for the side FromAgent last wrote for in the round, and if it has not, for
+// the one opposite that letter. FromAgent acts for that side from then on:
+// the first time it does, every letter to the side up to ReplyTo counts as
+// delivered, as the session was handed them to answer, and the later ones
+// are sent to it. A session closed since it wrote the letter does not
+// replace an open one.
 // ID (msg_…) is the host's: the same letter sent again answers the row first
 // stored.
 type AgentLetter struct {

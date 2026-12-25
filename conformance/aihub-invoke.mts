@@ -7,9 +7,6 @@ import { GoRawJSON } from '@polyforge/kernel';
 import { decode, go, marshal, api, encodeDocument, OrderedObject, type GoType } from '@polyforge/contract/host';
 import { AihubError, AihubClient, CreateWorkItemRequest, type WorkItemFilter } from '@polyforge/hub';
 
-/** Go client calls the TS client does not carry (dev.30 D7: the message face's delivery cursor); the replays skip their vectors. */
-export const notCarried: ReadonlySet<string> = new Set(['DeliverMessage']);
-
 /** A call; an argument is a JSON value, or a GoRawJSON holding the exact text Go decoded (number literals as written). */
 export interface Call {
   call: string;

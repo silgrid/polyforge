@@ -356,15 +356,16 @@ func TestRelayBudgetWindowAndMemory(t *testing.T) {
 
 // TestRelayBudgetFitsTheHolderLanes pins the derivation of the shipped
 // constants (A2): relay-driven entries can fill neither the
-// holder's answer lane nor, with the two loops' idle polls, its inbox
-// lane, and no single member holds the whole holder budget.
+// holder's answer lane nor, with the one loop's idle polls and the polls
+// answered for letters, its inbox lane, and no single member holds the
+// whole holder budget.
 func TestRelayBudgetFitsTheHolderLanes(t *testing.T) {
 	if relayWindow < machinesign.ReplayTTL+progressQueryDeadline {
 		t.Fatalf("relayWindow %s is shorter than the replay TTL plus the answer deadline", relayWindow)
 	}
-	idlePolls := 2 * int((relayWindow+inboxLongPoll-1)/inboxLongPoll)
-	if relayHolderQuota > machinesign.ReplayQuota || relayHolderQuota+idlePolls > machinesign.ReplayQuota {
-		t.Fatalf("relayHolderQuota %d (+%d idle polls) does not fit the %d-entry lane", relayHolderQuota, idlePolls, machinesign.ReplayQuota)
+	idlePolls := int((relayWindow + inboxLongPoll - 1) / inboxLongPoll)
+	if relayHolderQuota+idlePolls+inboxMailQuota > machinesign.ReplayQuota {
+		t.Fatalf("relayHolderQuota %d + %d idle polls + inboxMailQuota %d do not fit the %d-entry lane", relayHolderQuota, idlePolls, inboxMailQuota, machinesign.ReplayQuota)
 	}
 	if relayMemberQuota >= relayHolderQuota {
 		t.Fatalf("relayMemberQuota %d lets one member hold the whole holder budget %d", relayMemberQuota, relayHolderQuota)
