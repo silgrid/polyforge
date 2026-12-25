@@ -513,6 +513,37 @@ test('when the reading session is gone the letter waits for the owner and names 
   assert.deepEqual([archived.to, (await one.owner()).at(-1)!.was?.name], ['user:owner@localhost', '归档的']);
 });
 
+test('an archived session leaves its owner the question it had not answered and the answer it never got, not the one it did', async t => {
+  const one = host(t, { sessions: { [A]: { title: '发起的' }, [B]: { title: '对面的' } } });
+  const state = (letter: { id: string }) => one.mailbox.round(letter.id)!.round.state;
+  const archive = (session: string, archived: boolean) => { one.sessions.get(session)!.archived = archived; };
+  const ask = (text: string) => one.mailbox.local(agent(A)).send({ to: `agent:${B}@localhost`, text });
+  const asked = await ask('还没回'), got = await ask('回了，收到了'), lost = await ask('回了，没收到');
+  await one.office.reply(agent(B), got.id, { text: '好' });
+  one.clock.busy = true;
+  assert.equal((await one.office.reply(agent(B), lost.id, { text: '也好' })).state, 'pending');
+  const states = () => [asked, got, lost].map(state);
+  assert.deepEqual(states(), ['waiting', 'answered', 'answered']);
+  archive(A, true);
+  assert.deepEqual(states(), ['waiting', 'answered', 'pending']);
+  // Both sides are the owner's: either one's makes it theirs.
+  archive(B, true);
+  assert.deepEqual(states(), ['pending', 'answered', 'pending']);
+  archive(A, false);
+  archive(B, false);
+  assert.deepEqual(states(), ['waiting', 'answered', 'answered']);
+  one.clock.busy = false;
+  await one.mailbox.recover();
+  assert.deepEqual(one.texts(A), ['好', '也好']);
+  archive(A, true);
+  assert.deepEqual(states(), ['waiting', 'answered', 'answered']);
+  // One written after it was archived is with the owner and stays there when the session is back.
+  await one.office.reply(agent(B), got.id, { text: '补一句' });
+  assert.equal(state(got), 'pending');
+  archive(A, false);
+  assert.equal(state(got), 'pending');
+});
+
 test("a finished step's address is no deleted session: a letter to it is refused, not left for the owner", async t => {
   const one = host(t, { sessions: { [A]: {} } });
   one.tickets.set('wi_1', 'open');

@@ -482,7 +482,8 @@ func (m *AdminManager) ExpireMail(now time.Time) (int64, error) {
 
 // roundsSQL is the rounds the user ?1 is a side of, each with its last
 // letter and the state ?1 sees it in: the first of api's Round states that
-// holds, in the order they stand here.
+// holds, in the order they stand here. An answer the starting side's agent
+// got before it was gone waits for nobody; a question does until answered.
 var roundsSQL = `WITH sides AS (
 		SELECT c.id, c.created_at, c.done_at, c.from_agent, c.to_agent,
 			` + roundPersonSQL("c.from_agent", "c.created_by") + ` AS from_person, ` + roundPersonSQL("c.to_agent", "c.to_user") + ` AS to_person,
@@ -491,7 +492,7 @@ var roundsSQL = `WITH sides AS (
 	), rounds AS (
 		SELECT s.*, l.id AS last_id, l.seq AS last_seq, l.created_at AS last_at, CASE
 			WHEN s.done_at IS NOT NULL THEN '` + api.RoundDone + `'
-			WHEN (l.from_start=0 AND s.from_person=?1 AND s.from_gone) OR (l.from_start=1 AND s.to_person=?1 AND s.to_gone) THEN '` + api.RoundPending + `'
+			WHEN (l.from_start=0 AND l.delivered_at IS NULL AND s.from_person=?1 AND s.from_gone) OR (l.from_start=1 AND s.to_person=?1 AND s.to_gone) THEN '` + api.RoundPending + `'
 			WHEN l.undelivered_at IS NOT NULL THEN '` + api.RoundUndelivered + `'
 			WHEN l.from_start=0 THEN '` + api.RoundAnswered + `'
 			WHEN s.from_person=?1 THEN '` + api.RoundWaiting + `'

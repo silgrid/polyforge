@@ -174,7 +174,8 @@ by `replyTo` up to the first one, whose first line is the title. Steps' letters,
 questions, notices and letters that came over AIHub are in none. A writer goes on for the
 side it last wrote for in the round; one new to it speaks for the side opposite the letter
 it answers, which is AIHub's rule too. The state is the first that holds: `done`,
-`pending` (the reader is the owner's box or gone), `undelivered`, `answered` (the side
+`pending` (the reader is the owner's box or gone, unless the last letter is an answer
+the session that asked got before it was gone), `undelivered`, `answered` (the side
 that did not start it wrote last), `waiting`.
 
 `local.done(id, done?)` marks a round, by the owner or by the agent acting for the side

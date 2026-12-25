@@ -144,7 +144,7 @@ type MailReceipts struct {
 // Round states, as the caller sees one (AgentConversation.State).
 const (
 	RoundDone        = "done"        // marked done, no letter since
-	RoundPending     = "pending"     // the caller's side has a letter and no agent for it
+	RoundPending     = "pending"     // the caller's side has no agent and a question to answer, or an answer it never got
 	RoundUndelivered = "undelivered" // the last letter was given up
 	RoundAnswered    = "answered"    // the side that did not start it wrote last
 	RoundWaiting     = "waiting"     // the starter wrote last, seen by the starter
