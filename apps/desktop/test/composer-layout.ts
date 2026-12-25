@@ -11,8 +11,8 @@ const model = { id: 'glm-5.3', provider: 'fixture' };
 const catalog = { models: [{ ...model, name: 'glm-5.3', efforts: ['low', 'medium', 'high'] },
   { id: 'kimi-k2', provider: 'fixture', name: 'kimi-k2' }] };
 /** The idle message box's placeholder: pi-web's words on the desktop, their short form on a phone (owner 2026-12-05). */
-export const idlePlaceholder = '消息…输入 / 使用命令，输入 @ 查找文件';
-export const phoneIdlePlaceholder = '消息… / 命令，@ 文件';
+export const idlePlaceholder = '消息…输入 / 使用命令，输入 @ 查找会话或文件';
+export const phoneIdlePlaceholder = '消息… / 命令，@ 会话或文件';
 export const text = (role: 'user' | 'assistant', value: string, extra: Record<string, unknown> = {}) =>
   ({ role, content: [{ type: 'text', text: value }], ...extra });
 

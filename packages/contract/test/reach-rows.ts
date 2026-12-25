@@ -97,7 +97,7 @@ const http = [
   ...rows('http', host, [
     'POST /api/devices/pairing',
     'GET|POST /api/settings/harness-instructions',
-    'GET /api/local-agents', 'GET /api/local-agents/show',
+    'GET /api/local-agents', 'GET /api/local-agents/show', 'GET /api/aihub-agents',
     'GET|POST /api/local-messages', 'POST /api/local-messages/reply', 'GET /api/local-messages/status',
   ]),
   ...rows('http', host, ['POST /api/settings/harness-env'], 'reveal'),

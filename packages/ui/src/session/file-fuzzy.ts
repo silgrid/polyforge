@@ -57,10 +57,8 @@ function score(entry: FileEntry, query: string): number {
   return value && entry.isDir ? value + 10 : value;
 }
 
-export const fileMatchLimit = 20;
-
-/** The best `limit` entries for what follows the @; the index's own order for an empty query. */
-export function filterFileEntries(entries: readonly FileEntry[], query: string, limit = fileMatchLimit): FileEntry[] {
+/** The entries that match what follows the @, the best (`limit`) first; the index's own order for an empty query. */
+export function filterFileEntries(entries: readonly FileEntry[], query: string, limit?: number): FileEntry[] {
   const lower = query.toLowerCase();
   if (!lower) return entries.slice(0, limit);
   return entries.map(entry => ({ entry, score: score(entry, lower) })).filter(item => item.score > 0)

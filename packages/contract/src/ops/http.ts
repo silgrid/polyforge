@@ -60,6 +60,7 @@ export const pageAgent = {
 };
 export const pageLocal = {
   agents: op('http', 'GET /api/local-agents', user),
+  aihubAgents: op('http', 'GET /api/aihub-agents', user),
   show: op('http', 'GET /api/local-agents/show', user),
   inbox: op('http', 'GET /api/local-messages', user),
   send: op('http', 'POST /api/local-messages', user),
@@ -176,6 +177,7 @@ export const httpOps = [
   op('http', 'GET /api/memory', login),
   op('http', 'GET /api/memory/{id}', login),
   pageLocal.agents,
+  pageLocal.aihubAgents,
   pageLocal.show,
   pageLocal.inbox,
   pageLocal.send,

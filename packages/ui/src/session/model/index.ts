@@ -17,3 +17,4 @@ export * from '../tool-runs.ts';
 export * from '../send-queue.ts';
 export * from '../subagent-worktree.ts';
 export * from '../ticket-input.ts';
+export * from '../session-mentions.ts';
