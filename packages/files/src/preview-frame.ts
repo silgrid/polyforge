@@ -102,19 +102,13 @@ addEventListener('DOMContentLoaded', () => {
   };
   // What the last clicked picture does when it cannot be read here or shown by the host page: its link opens after all.
   let follow = () => {};
-  let following = false;
   const zoom = async event => {
-    if (following || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const picture = pictureOf(event);
     if (!picture) return;
     const { image, src, link } = picture;
     if (link) event.preventDefault();
-    const open = follow = () => {
-      if (!link) return;
-      following = true;
-      link.click();
-      following = false;
-    };
+    const open = follow = () => link?.click();
     // Line breaks in a base64 address reach it as escapes.
     if (src.startsWith('data:')) return tell({ kind: 'image', src: src.replace(/%(?:0[9AD]|20)|\\s/gi, ''), name: image.alt });
     try {
@@ -128,10 +122,10 @@ addEventListener('DOMContentLoaded', () => {
       open();
     }
   };
-  // A dev server's page keeps its clicks to itself.
+  // A dev server's page keeps its clicks to itself, and so does a report its tab moves on to: the host page zooms neither.
   const listen = () => {
     try {
-      if (!frame.contentWindow.location.pathname.startsWith('/files/')) return;
+      if (!base.startsWith('/files/') || !frame.contentWindow.location.pathname.startsWith('/files/')) return;
       frame.contentDocument.addEventListener('click', zoom);
       // Not mouseover: a picture that appears under a resting pointer has had its own before the load.
       frame.contentDocument.addEventListener('mousemove', point);
