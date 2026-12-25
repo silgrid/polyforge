@@ -215,6 +215,18 @@ test('the page links show on a phone though folded on a computer, where they sta
   }
 });
 
+// Turned sideways the app is wider than the phone layout and its sidebar stands beside the page, in a computer's sizes.
+test('紧凑列表 chosen on a computer leaves the phone app\'s sidebar as it is, turned sideways too @phone-390-only', async ({ page, request }) => {
+  await page.setViewportSize({ width: 844, height: 390 });
+  expect((await request.post('/__fixture/reset', { data: { clientState: { compact: true } } })).ok()).toBe(true);
+  await signIn(page);
+  const height = async (locator: Locator) => Math.round((await locator.boundingBox())!.height);
+  await expect(rail(page)).toBeVisible();
+  expect(await height(rail(page).getByRole('button', { name: '工作空间', exact: true }))).toBe(28);
+  expect(await height(rail(page).locator('.shell-workspace .shell-directory-toggle').first())).toBe(36);
+  expect(await height(rail(page).locator('.shell-session-row').first())).toBe(44);
+});
+
 test('the Android shell walks through work items: list, detail, and back', async ({ page }, info) => {
   await signIn(page);
   await navButton(page).click();
