@@ -643,7 +643,9 @@ async function zoomsAndCloses(page: Page, base: string) {
 }
 
 test('a click on a static page picture zooms it, one kept in a file or in the page itself', async ({ page, request }) => {
-  const frame = await openPictures(page, request, `<img src="shot.png" alt="登录页" width="300"><img src="${pictureData}" alt="内嵌图" width="300">`);
+  // In lines of 76, as `base64` writes them.
+  const wrapped = pictureData.replace(/,.*/, data => data.replace(/.{76}/g, '$&\n'));
+  const frame = await openPictures(page, request, `<img src="shot.png" alt="登录页" width="300"><img src="${wrapped}" alt="内嵌图" width="300"><div style="height:4000px"></div>`);
   const kept = frame.getByRole('img', { name: '登录页' });
   await kept.hover();
   await expect(kept).toHaveCSS('cursor', 'zoom-in');
@@ -654,6 +656,10 @@ test('a click on a static page picture zooms it, one kept in a file or in the pa
   await zoomed(page).getByRole('button', { name: '下载', exact: true }).click();
   expect((await started).suggestedFilename()).toBe('shot.png');
   await zoomsAndCloses(page, reportBase);
+  // The keys are the shown page's again.
+  await expect.poll(() => frame.locator('html').evaluate(html => html.ownerDocument.hasFocus()), slow).toBe(true);
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => frame.locator('html').evaluate(html => html.scrollTop), slow).toBeGreaterThan(100);
   await frame.getByRole('img', { name: '内嵌图' }).click();
   await zoomsAndCloses(page, reportBase);
   // The tab is where it was, its page not loaded again.
@@ -680,11 +686,47 @@ test('a picture the pointer rested on before the page had loaded shows the zoom\
   await expect(image).toHaveCSS('cursor', 'zoom-in', slow);
 });
 
-test('a click the page keeps does not zoom: a link\'s or a button\'s picture, one the page handles, ⌘/Ctrl-click, an SVG', async ({ page, request }) => {
+test('a picture that links to itself zooms at the first click; ⌘/Ctrl-click, and one that cannot be shown, open the link', async ({ page, request }) => {
+  const frame = await openPictures(page, request, `<a href="./shot.png"><img src="shot.png" alt="本页打开" width="200"></a>
+<a href="shot.png" target="_blank"><img src="shot.png" alt="新页打开" width="200"></a>
+<a href="drawing.svg"><img src="drawing.svg" alt="矢量图" width="200"></a>`);
+  const popups: string[] = [];
+  page.context().on('page', opened => popups.push(opened.url()));
+  const address = tabOf(page, reportBase).getByLabel('网页地址');
+  for (const name of ['本页打开', '新页打开']) {
+    const image = frame.getByRole('img', { name });
+    await image.hover();
+    await expect(image).toHaveCSS('cursor', 'zoom-in');
+    await image.click();
+    await zoomsAndCloses(page, reportBase);
+  }
+  expect(popups).toEqual([]);
+  await expect(address).toHaveValue('/files/work/report/');
+  const opens = async (how: Parameters<ReturnType<Page['locator']>['click']>[0]) => {
+    const [popup] = await Promise.all([page.context().waitForEvent('page'), frame.getByRole('img', { name: '新页打开' }).click(how)]);
+    await popup.waitForURL(`${preview}/files/work/report/shot.png`);
+    await popup.close();
+    await expect(zoomed(page)).toHaveCount(0);
+  };
+  await opens({ modifiers: ['ControlOrMeta'] });
+  // The host page shows no SVG, and the file read at the click is gone: each opens as its link would.
+  await frame.getByRole('img', { name: '矢量图' }).click();
+  await expect(address).toHaveValue('/files/work/report/drawing.svg', slow);
+  await tabOf(page, reportBase).getByRole('button', { name: '后退' }).click();
+  await expect(address).toHaveValue('/files/work/report/', slow);
+  await expect(frame.getByRole('img', { name: '新页打开' })).toHaveJSProperty('complete', true, slow);
+  await loaded(frame);
+  rmSync(join(workspace, 'www/report/shot.png'));
+  await opens({});
+  await frame.getByRole('img', { name: '本页打开' }).click();
+  await expect(tabOf(page, reportBase).getByRole('heading', { name: '找不到这个文件' })).toBeVisible(slow);
+});
+
+test('a click the page keeps does not zoom: a picture that links elsewhere or sits in a button, one the page handles, ⌘/Ctrl-click, an SVG', async ({ page, request }) => {
   const frame = await openPictures(page, request, `<img src="shot.png" alt="普通图" width="200">
 <button onclick="document.title = '按钮收到'"><img src="shot.png" alt="按钮里的图" width="200"></button>
 <img src="shot.png" alt="页面处理的图" width="200" onclick="event.preventDefault(); document.title = '页面收到'">
-<img src="drawing.svg" alt="矢量图" width="200"><a href="b.html"><img src="shot.png" alt="链接里的图" width="200"></a>`);
+<img src="drawing.svg" alt="矢量图" width="200"><a href="b.html"><img src="shot.png" alt="链接到别处的图" width="200"></a>`);
   await frame.getByRole('img', { name: '矢量图' }).click();
   for (const modifier of ['Meta', 'Control', 'Shift', 'Alt'] as const) await frame.getByRole('img', { name: '普通图' }).click({ modifiers: [modifier] });
   await settle(page);
@@ -700,7 +742,7 @@ test('a click the page keeps does not zoom: a link\'s or a button\'s picture, on
   await expect(zoomed(page)).toBeVisible(slow);
   await page.keyboard.press('Escape');
   await expect(zoomed(page)).toHaveCount(0);
-  await frame.getByRole('img', { name: '链接里的图' }).click();
+  await frame.getByRole('img', { name: '链接到别处的图' }).click();
   await expect(frame.getByRole('heading')).toHaveText('报告第二页', slow);
   await settle(page);
   await expect(zoomed(page)).toHaveCount(0);

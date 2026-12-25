@@ -166,7 +166,9 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
         if (target?.base !== base) return;
         reported.current = target.path;
         dispatch({ type: 'web-page', id: tab.id, path: target.path, title: text(data.title, name) });
-      } else if (data.kind === 'image' && active && !port && typeof data.src === 'string' && dataImage(data.src)) {
+      } else if (data.kind === 'image' && active && !port && typeof data.src === 'string') {
+        // Not one the zoom shows (an SVG): a picture that links to itself opens its link then.
+        if (!dataImage(data.src)) return frame.current.contentWindow?.postMessage({ pf: 'web-tab', command: 'follow' }, origin);
         const image = { src: data.src, name: text(data.name, '') };
         // A double click sends the picture twice.
         setPicture(open => open ?? image);

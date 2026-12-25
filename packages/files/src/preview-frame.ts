@@ -37,7 +37,8 @@ export function frame(pathname: string, home: URL) {
 //   {pf:'web-tab', kind:'away'}                           the shown page left for another origin
 //   {pf:'web-tab', kind:'invalid'}                        `to` names no page this frame shows
 //   {pf:'web-tab', kind:'image', src, name}               a clicked picture of a static page, as a data URL, and its name
-// and the commands it takes: {pf:'web-tab', command:'back'|'forward'|'reload'} and {pf:'web-tab', command:'go', path}.
+// and the commands it takes: {pf:'web-tab', command:'back'|'forward'|'reload'}, {pf:'web-tab', command:'go', path} and
+// {pf:'web-tab', command:'follow'}, the host page's answer to a picture it does not show.
 // `baseOf` keeps in step with the tab's own reading of an address (packages/ui/src/kit/preview-link.ts previewTarget).
 const frameScript = `'use strict';
 addEventListener('DOMContentLoaded', () => {
@@ -85,31 +86,46 @@ addEventListener('DOMContentLoaded', () => {
       tell(message);
     }
   };
-  // The picture under the pointer that a click zooms: none in a link or a control, none of another origin (unreadable).
+  // The picture under the pointer that a click zooms: none in a control or a link, none of another origin (unreadable).
+  // A link to the picture itself is no link here: the zoom shows what it would open.
   const pictureOf = event => {
     const image = event.target;
-    if (image.localName !== 'img' || image.closest('a[href],button,label,summary')) return;
+    if (image.localName !== 'img' || image.closest('button,label,summary')) return;
     const src = image.currentSrc || image.src;
-    return src.startsWith('data:') || src.startsWith(location.origin + '/') ? { image, src } : undefined;
+    const link = image.closest('a[href]');
+    if (link && link.href !== src) return;
+    return src.startsWith('data:') || src.startsWith(location.origin + '/') ? { image, src, link } : undefined;
   };
   const point = event => {
     const picture = pictureOf(event);
-    if (picture && getComputedStyle(picture.image).cursor === 'auto') picture.image.style.cursor = 'zoom-in';
+    if (picture && getComputedStyle(picture.image).cursor === (picture.link ? 'pointer' : 'auto')) picture.image.style.cursor = 'zoom-in';
   };
+  // What the last clicked picture does when it cannot be read here or shown by the host page: its link opens after all.
+  let follow = () => {};
+  let following = false;
   const zoom = async event => {
-    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (following || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const picture = pictureOf(event);
     if (!picture) return;
-    const { image, src } = picture;
-    if (src.startsWith('data:')) return tell({ kind: 'image', src, name: image.alt });
+    const { image, src, link } = picture;
+    if (link) event.preventDefault();
+    const open = follow = () => {
+      if (!link) return;
+      following = true;
+      link.click();
+      following = false;
+    };
+    // Line breaks in a base64 address reach it as escapes.
+    if (src.startsWith('data:')) return tell({ kind: 'image', src: src.replace(/%(?:0[9AD]|20)|\\s/gi, ''), name: image.alt });
     try {
       const bytes = await (await fetch(src)).blob();
-      if (!bytes.type.startsWith('image/')) return;
+      if (!bytes.type.startsWith('image/')) return open();
+      const name = decodeURIComponent(new URL(src).pathname.split('/').pop());
       const reader = new FileReader();
-      reader.onload = () => tell({ kind: 'image', src: reader.result, name: decodeURIComponent(new URL(src).pathname.split('/').pop()) });
+      reader.onload = () => tell({ kind: 'image', src: reader.result, name });
       reader.readAsDataURL(bytes);
     } catch {
-      // Unreadable: the click does nothing.
+      open();
     }
   };
   // A dev server's page keeps its clicks to itself.
@@ -135,6 +151,7 @@ addEventListener('DOMContentLoaded', () => {
       if (!target || baseOf(target) !== base) return;
       next = target.pathname + target.search + target.hash;
     }
+    if (command === 'follow') return follow();
     try {
       if (command === 'back') frame.contentWindow.history.back();
       else if (command === 'forward') frame.contentWindow.history.forward();
@@ -145,6 +162,8 @@ addEventListener('DOMContentLoaded', () => {
       if (command === 'reload' || next) frame.src = next || path;
     }
   });
+  // The host page gives the focus back to this page: the keys are the shown page's. Within the event itself the move is lost.
+  addEventListener('focus', () => setTimeout(() => frame.contentWindow.focus()));
   frame.src = path;
   document.body.append(frame);
   tell({ kind: 'ready' });
