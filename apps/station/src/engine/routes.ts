@@ -211,12 +211,17 @@ export const executionRoutes = [
     if (park === 'paused' && body.wake !== park) throw new PfError('DAEMON-409', 'The paused session has not been released for resume');
     return c.answer(run, body.answer_text, body.answered_by);
   }),
-  jobTicket(socket.postJobsCancel, route, async ({ c }, wi) => {
+  jobTicket(socket.postJobsCancel, route, async ({ c, services }, wi) => {
     if (c.guard.list().some(run => run.wi === wi)) await c.tools.cancel(wi);
     else {
       await c.client.cancelWorkItem(wi);
-      c.claims.forget(wi);
-      c.starts.cancel(wi);
+      const project = c.claims.projectOf(wi);
+      // The letters it took while it was being set up have no butler to wait for.
+      try { if (project !== undefined) await services.mailbox.expireTicket({ hub: c.hub, project }, wi); }
+      finally {
+        c.claims.forget(wi);
+        c.starts.cancel(wi);
+      }
     }
     return c.client.getWorkItem(wi);
   }),
