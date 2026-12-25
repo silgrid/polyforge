@@ -31,6 +31,8 @@
 .agent-round-parties > span:first-child { min-width: 0; overflow-wrap: anywhere; }
 .agent-mark { padding-inline: 5px; border: 1px solid var(--line); border-radius: 5px; font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); }
 .team-messages-bubble p.agent-undelivered { color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* No buttons under a letter: its text ends as far from the edge as it starts. */
+.agent-columns .team-messages-bubble { padding-bottom: 9px; }
 .agent-taking { flex: none; padding: 8px 12px max(12px, var(--pf-safe-bottom)); border-top: 1px solid var(--line); }
 .agent-taking > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: 8px; background: var(--blue-bg); }
 .agent-taking p { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }

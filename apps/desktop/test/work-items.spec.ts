@@ -2975,12 +2975,12 @@ test('工单正文按 Markdown 显示：真实工单的标题、表格、SVG 图
   // The ```svg fence is a picture, sanitised as a session's.
   await expect(body.locator('.session-diagram .svg-picture-host svg text').first()).toContainText('review 打回 build');
   // The start shows, about a screen's worth; the rest after 展开全文.
-  const clamped = await box(page, '.work-body-text');
+  const clamped = await box(page, '.work-body .folded-markdown-text');
   expect(clamped.height).toBeLessThanOrEqual(520);
   await expect(body.getByText('正文最后一段。')).not.toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('client-work-body-294-1440x980.png') });
   await body.getByRole('button', { name: '展开全文' }).click();
-  expect((await box(page, '.work-body-text')).height).toBeGreaterThan(clamped.height * 2);
+  expect((await box(page, '.work-body .folded-markdown-text')).height).toBeGreaterThan(clamped.height * 2);
   await expect(body.locator('.session-code').filter({ hasText: 'pf watch' })).toContainText('pf watch polyforge#286 --once');
   await body.getByText('正文最后一段。').scrollIntoViewIfNeeded();
   await expect(body.getByText('正文最后一段。')).toBeInViewport();

@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown';
 import type { Components, Options } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { Element, ElementContent } from 'hast';
+import { remarkAsWritten } from './as-written.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { FileLinkButton, FileLinkIcon, useFileLinkOpen } from './FileLinks.tsx';
 import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl } from './file-link.ts';
@@ -22,6 +23,8 @@ import './session-markdown.css';
 const MAX_MARKDOWN_CHARS = 100_000;
 // A preview path in a reply's text is a link too (preview-link.ts).
 const remarkPlugins = [remarkGfm, remarkPreviewLinks];
+// 「3~5 天，7~9 天」 strikes nothing out.
+const writtenPlugins: NonNullable<Options['remarkPlugins']> = [[remarkGfm, { singleTilde: false }], remarkAsWritten];
 
 const webLink = (url: string) => /^https?:\/\//i.test(url);
 
@@ -49,9 +52,9 @@ const nodeText = (node: ElementContent): string => node.type === 'text' ? node.v
 
 /**
  * Where a text's work-item references (work-ref.ts) open on the work page: given there (a bare `#N` naming `project`'s)
- * and around the sessions (only `project#N`). Elsewhere they stay text.
+ * and around the sessions (only `project#N`); the chat gives a pattern of its own (`named`). Elsewhere they stay text.
  */
-export const WorkRefs = createContext<{ project?: string; open: (ref: string) => void } | undefined>(undefined);
+export const WorkRefs = createContext<{ project?: string; named?: RegExp; open: (ref: string) => void } | undefined>(undefined);
 
 /** A reference the work-ref plugin marked: a link-styled button that opens the work item on the work page. */
 function WorkRef({ reference, children }: { reference: string; children?: ReactNode }) {
@@ -64,6 +67,8 @@ function WorkRef({ reference, children }: { reference: string; children?: ReactN
 const ImageSession = createContext<string | undefined>(undefined);
 /** Inside a link the image is the link's: no zoom button within it (pi-web MarkdownBody's insideLink). */
 const InsideLink = createContext(false);
+/** Off where another host's words stand: a preview address in them would open this host's port. */
+const Previews = createContext(true);
 
 /**
  * A reply's `![alt](src)`: a data image, or a picture in the session's directory read through its file route, shown
@@ -90,8 +95,9 @@ function MarkdownImage({ src, alt }: { src?: string; alt?: string }) {
  */
 function MarkdownLink({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) {
   const open = useFileLinkOpen();
+  const previews = useContext(Previews);
   const inner = <InsideLink.Provider value>{children}</InsideLink.Provider>;
-  if (href && previewHref(href)) return <PreviewLink href={href} title={title}>{inner}</PreviewLink>;
+  if (previews && href && previewHref(href)) return <PreviewLink href={href} title={title}>{inner}</PreviewLink>;
   if (href && webLink(href)) {
     const link = <a href={href} title={title} target="_blank" rel="noopener noreferrer">{inner}</a>;
     const file = open ? fileLinkFromWebUrl(href) : undefined;
@@ -126,8 +132,9 @@ function PreviewLink({ href, title, children }: { href: string; title?: string; 
 function InlineCode({ children }: { children?: ReactNode }) {
   const open = useFileLinkOpen();
   const insideLink = useContext(InsideLink);
+  const previews = useContext(Previews);
   const code = <code>{children}</code>;
-  if (!insideLink && typeof children === 'string' && previewHref(children)) return <PreviewLink href={children}>{code}</PreviewLink>;
+  if (previews && !insideLink && typeof children === 'string' && previewHref(children)) return <PreviewLink href={children}>{code}</PreviewLink>;
   const target = open && !insideLink && typeof children === 'string' ? fileLinkFromCode(children) : undefined;
   return target && open ? <FileLinkButton target={target} open={open}>{code}</FileLinkButton> : code;
 }
@@ -208,24 +215,29 @@ class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, 
   }
 }
 
-export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, streaming = false, sessionId }: {
+export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, streaming = false, asWritten = false, sessionId }: {
   text: string; streaming?: boolean;
+  /** A chat's text or a letter's (as-written.ts), its preview addresses no links. */
+  asWritten?: boolean;
   /** A session's message: its relative image paths name pictures in the session's working directory. */
   sessionId?: string;
 }) {
   const refs = useContext(WorkRefs);
   const on = refs !== undefined;
-  const project = refs?.project;
-  const plugins = useMemo<Options['remarkPlugins']>(() => on ? [...remarkPlugins, [remarkWorkRefs, { project }]] : remarkPlugins, [on, project]);
+  const { project, named } = refs ?? {};
+  const plugins = useMemo<Options['remarkPlugins']>(() => {
+    const own = asWritten ? writtenPlugins : remarkPlugins;
+    return on ? [...own, [remarkWorkRefs, { project, named }]] : own;
+  }, [on, project, named, asWritten]);
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
   // Parse the full accumulated source so tables, fences and references can span deltas.
   // No rehype-raw: ReactMarkdown emits any raw HTML as escaped text.
   return <MarkdownBoundary key={streaming ? null : text} text={text}>
-    <ImageSession.Provider value={sessionId}>
+    <ImageSession.Provider value={sessionId}><Previews.Provider value={!asWritten}>
       <div className="session-markdown">
         <ReactMarkdown components={streaming ? streamingComponents : settledComponents} remarkPlugins={plugins}
           urlTransform={urlTransform}>{text}</ReactMarkdown>
       </div>
-    </ImageSession.Provider>
+    </Previews.Provider></ImageSession.Provider>
   </MarkdownBoundary>;
 });

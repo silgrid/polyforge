@@ -1,18 +1,23 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { agentRoundGroups, errorText } from '@polyforge/contract';
 import type { AgentIndex, AgentNotice, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
 import { useReadAgain } from '../kit/after-outage.ts';
+import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
 import { connectionLost, hostJson } from '../kit/host-login.ts';
 import { useBackLayer } from '../kit/mobile-shell.ts';
 import { ListEnd } from '../kit/PagedList.tsx';
+import { plainTitle } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
+import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
 import { Button, toast, useClosed } from '../kit/ui/index.ts';
 import { endDraft } from './message-drafts.ts';
 import { asksOwner, openable, partyName, roundParties, roundStates, shortName, type TakenRound } from './agent-round.ts';
 import { withLastRounds } from './last-rounds.ts';
 import { ListRow, timeLabel, WorkItemLink } from './parts.tsx';
+import { useStreamEnd } from './stream-end.ts';
 import { roundKey, useTakenRounds } from './taken-rounds.ts';
+import { useWorkRefs } from './work-refs.ts';
 import './agent-rounds.css';
 
 const endpoint = '/api/agent-rounds';
@@ -224,7 +229,8 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
   const reminding = chosen === reminders && cards.length > 0;
   const read = useLetters(open ? round : undefined);
   const { letters } = read ?? {};
-  useLayoutEffect(() => { if (stream.current) stream.current.scrollTop = stream.current.scrollHeight; }, [letters]);
+  useStreamEnd(stream, letters && `${read!.key} ${letters.at(-1)?.id}`);
+  const refs = useWorkRefs(onOpenWorkItem);
 
   // The reminders are on screen: acknowledge them. One that fails stays unread and is tried again with the next read.
   const unseen = open && reminding ? notices.filter(notice => !notice.read).map(notice => notice.id).join('\n') : '';
@@ -273,8 +279,8 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
 
   const rows = (group: AgentRoundGroup) => data!.groups[group]!.rows.map(row => <button key={roundKey(row)} type="button"
     className="shell-button team-messages-row" aria-pressed={round !== undefined && roundKey(row) === roundKey(round)}
-    title={row.title} onClick={() => choose(row)}>
-    <strong>{row.title}</strong><time dateTime={row.lastAt} title={row.lastAt}>{timeLabel(row.lastAt, true)}</time>
+    title={plainTitle(row.title)} onClick={() => choose(row)}>
+    <strong>{plainTitle(row.title)}</strong><time dateTime={row.lastAt} title={row.lastAt}>{timeLabel(row.lastAt, true)}</time>
     <span className="agent-round-line"><small>{roundParties(row)}</small><RoundState state={row.state} taken={rounds.taken.by(row)} /></span></button>);
   const end = (group: AgentRoundGroup) => {
     const { total, rows: { length } } = data!.groups[group]!;
@@ -300,7 +306,7 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
           <div className="team-messages-thread-head">{backButton}<h3>系统提醒</h3></div>
           <div className="team-messages-stream"><ReminderCards cards={cards} onOpenWorkItem={onOpenWorkItem} /></div>
         </> : !round ? <p className="team-messages-placeholder">从右侧选一件事</p> : <>
-          <div className="team-messages-thread-head">{backButton}<h3 title={round.title}>{round.title}</h3>
+          <div className="team-messages-thread-head">{backButton}<h3 title={plainTitle(round.title)}>{plainTitle(round.title)}</h3>
             {round.state !== 'pending' && <span className="agent-round-actions">
               {target?.session ? <Button size="small" onClick={() => onOpenSession(target.session!)}>打开会话</Button>
                 : target?.wi && onOpenWorkItem && <Button size="small" onClick={() => onOpenWorkItem(target.wi!)}>打开工单</Button>}
@@ -310,12 +316,12 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
           </div>
           <div className="agent-round-parties"><span>{roundParties(round)}</span><RoundState state={round.state} taken={taken} /></div>
           <div ref={stream} className="team-messages-stream">
-            {letters && <ol aria-label="来往">{letters.map(letter => <li key={letter.id} className="team-messages-bubble" data-mine={!letter.from.agent && letter.from.mine}>
+            {letters && <WorkRefs.Provider value={refs}><ol aria-label="来往">{letters.map(letter => <li key={letter.id} className="team-messages-bubble" data-mine={!letter.from.agent && letter.from.mine}>
               <div className="team-messages-meta"><strong>{partyName(letter.from, true)}</strong>{letter.from.agent && <span className="agent-mark">AI</span>}
                 {letter.at !== undefined && <time dateTime={letter.at} title={letter.at}>{timeLabel(letter.at)}</time>}</div>
-              <p>{letter.text}</p>
+              <FoldedMarkdown text={letter.text} asWritten />
               {letter.undelivered && <p className="agent-undelivered">{round.profile ? '这封信 7 天没有送到，不再送了。' : '这封信没有送到。'}</p>}
-            </li>)}</ol>}
+            </li>)}</ol></WorkRefs.Provider>}
             {read?.error ? <p className="team-messages-note" role="alert">{read.error}</p>
               : !letters && <p className="team-messages-note" role="status">正在读取…</p>}
           </div>

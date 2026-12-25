@@ -1,40 +1,18 @@
-import { useLayoutEffect, useRef, useState } from 'react';
 import type { NoteKind, WorkComment, WorkNote } from '@polyforge/contract';
 import { dateMinute } from '../kit/format.ts';
+import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
+import { plainLines } from '../kit/plain-lines.ts';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { ListNote, type ListNoteProps } from '../kit/ReadFailure.tsx';
 
 export const Note = (props: Omit<ListNoteProps, 'className'>) => <ListNote className="work-note" {...props} />;
 
-/**
- * A work item's body as Markdown, under the sessions' rules (SafeSessionMarkdown). A long one shows its start, about a
- * screen's worth (a phone less, so its steps stay in the first screen), and 展开全文 shows the rest.
- */
-export function WorkBody({ content }: { content: string }) {
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const element = box.current;
-    if (!element || open) return;
-    const measure = () => setLong(element.scrollHeight > element.clientHeight + 1);
-    measure();
-    // The clamped box keeps its height while its text grows (a diagram drawn later): watch the text too.
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    if (element.firstElementChild) observer.observe(element.firstElementChild);
-    return () => observer.disconnect();
-  }, [open, content]);
-  return <div className="work-body" data-clamped={(!open && long) || undefined}>
-    <div ref={box} className="work-body-text" data-open={open || undefined}><SafeSessionMarkdown text={content} /></div>
-    {(long || open) && <button type="button" className="shell-button work-link work-body-toggle" aria-expanded={open}
-      onClick={() => setOpen(value => !value)}>{open ? '收起正文' : '展开全文'}</button>}
-  </div>;
-}
+/** A work item's body: a long one shows about a screen's worth (a phone less, so its steps stay in the first screen). */
+export const WorkBody = ({ content }: { content: string }) => <FoldedMarkdown className="work-body" text={content} />;
 
 /** The start of a comment a reply answers, as one plain line. */
 function excerpt(body: string) {
-  const first = body.split('\n').map(text => text.replace(/^[#>*\-+\s|`]+|[*_`|]+/g, '').trim()).find(Boolean) ?? '';
+  const first = plainLines(body)[0] ?? '';
   return first.length > 80 ? `${first.slice(0, 79)}…` : first;
 }
 

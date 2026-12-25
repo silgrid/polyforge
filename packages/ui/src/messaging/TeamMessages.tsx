@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent, ReactNode } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
 import { isCount, randomUuid } from '@polyforge/contract';
@@ -8,9 +8,12 @@ import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, Scope } from '../kit/ScopePicker.tsx';
 import { useClientState } from '../kit/client-state.ts';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
+import { plainLines } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from '../kit/ui/index.ts';
 import { connectionLost, HostError, hostJson, outcomeUnknown } from '../kit/host-login.ts';
+import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
+import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
 import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
 import '../kit/settings/inline.css';
 import './team-messages.css';
@@ -22,6 +25,8 @@ import { DraftStrip } from './DraftStrip.tsx';
 import { ContactChoice, GroupMembers } from './GroupMembers.tsx';
 import { endDraft, useMessageDrafts, waits, type ChatAsk, type MessageDrafts } from './message-drafts.ts';
 import { ListRow, RefreshButton, timeLabel, Unread, unreadText, WorkItemLink, type PanelIcon } from './parts.tsx';
+import { useStreamEnd } from './stream-end.ts';
+import { useWorkRefs } from './work-refs.ts';
 import { at, groupAt, groupMemberLimit, groupsEndpoint, request, type Contact, type Conversation, type Params, type Preview } from './team-request.ts';
 
 const endpoint = '/api/team-messages';
@@ -107,14 +112,15 @@ const threadKey = (id: string) => `thread:${id}`;
 const withEntry = <T,>(entries: Map<string, T>, key: string, value: T) => new Map(entries).set(key, value);
 const mergeMessages = (history: Message[], sent: Message[]) => [...new Map([...history, ...sent].map(message => [message.id, message])).values()];
 const newer = (a: Preview | undefined, b: Preview | undefined) => !a || (b && Date.parse(b.createdAt) > Date.parse(a.createdAt)) ? b : a;
+/** What a contact's row shows of a message: its start, as the row is cut at its end. */
+const summary = (text: string) => plainLines(text.slice(0, 200)).join(' ') || text;
 /** The start of a message being answered, on one line. */
 const excerpt = (text: string) => Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 80).join('');
 const goneText = (name: string) => `群「${name}」已被删除或你已不在群内，已从列表移除。`;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-/** Work item references in a message body: a `wi_…` ID, or a slug of a project this Cell maps. */
-function workItemPattern(projects: Project[]) {
-  const slugs = projects.map(project => escapeRegExp(project.name)).join('|');
+/** Work item references in a message body: a `wi_…` ID, or a slug of a project this Cell maps (`slugs`, as a pattern). */
+function workItemPattern(slugs: string) {
   return new RegExp(`(?<![\\w#/-])(?:wi_[A-Za-z0-9]{1,64}${slugs ? `|(?:${slugs})#\\d+` : ''})(?![\\w-])`, 'g');
 }
 
@@ -456,10 +462,11 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
 
   useEffect(() => () => sendRequest.current?.abort(), []);
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
-  useLayoutEffect(() => {
-    // Whoever picks messages reads up in the chat.
-    if (stream.current && !picked) stream.current.scrollTop = stream.current.scrollHeight;
-  }, [id, history, sent]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Whoever picks messages reads up in the chat.
+  useStreamEnd(stream, open && id !== undefined ? messages.at(-1)?.id : undefined, picked !== undefined);
+  const slugs = projects.map(project => escapeRegExp(project.name)).join('|');
+  const named = useMemo(() => workItemPattern(slugs), [slugs]);
+  const refs = useWorkRefs(onOpenWorkItem, named);
   useLayoutEffect(() => {
     const target = focusAfterSelection.current;
     if (!target || !open) return;
@@ -661,7 +668,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
       const pending = row.id === undefined ? [] : confirmed.get(row.id) ?? [];
       const last = pending.at(-1) ?? newer(history.at(-1), row.last);
       return <ListRow key={row.key} name={row.name} at={last?.createdAt} unread={row.unread} pressed={row.key === key} onSelect={() => select(row)}
-        sub={last ? `${last.mine ? '你：' : ''}${last.text}`
+        sub={last ? `${last.mine ? '你：' : ''}${summary(last.text)}`
           : row.kind === 'group' ? `${row.conversation?.members?.length ?? 0} 人` : row.id ? '查看会话' : '尚未开始会话'}
         ref={element => {
           if (element) contactButtons.current.set(row.key, element);
@@ -685,17 +692,6 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
       })}
       {listing?.projectsUnavailable && <p className="team-messages-note" role="status">{listing.projectsUnavailable}</p>}
     </section>;
-  }
-
-  function messageBody(text: string): ReactNode {
-    if (!onOpenWorkItem) return text;
-    const parts: ReactNode[] = [];
-    let at = 0;
-    for (const match of text.matchAll(workItemPattern(projects))) {
-      parts.push(text.slice(at, match.index), <WorkItemLink key={match.index} id={match[0]} open={onOpenWorkItem} inline />);
-      at = match.index + match[0].length;
-    }
-    return parts.length ? [...parts, text.slice(at)] : text;
   }
 
   const direct = rows.filter(row => row.kind === 'direct');
@@ -753,26 +749,26 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
               confirmLabel={removing.phase === 'sending' ? '正在删群…' : removing.phase === 'failed' ? '重试删群' : '确认删群'}
               onConfirm={() => void removeGroup(active)} onCancel={() => setRemoval(undefined)} />}
             <div ref={stream} className="team-messages-stream">
-              {messages.length > 0 && <ol aria-label="会话消息">{messages.map(message =>
+              {messages.length > 0 && <WorkRefs.Provider value={refs}><ol aria-label="会话消息">{messages.map(message =>
                 <li key={message.id} className="team-messages-bubble" data-mine={message.mine} data-picked={picked?.has(message.id) || undefined}>
                   <div className="team-messages-meta"><strong>{senderName(message, active)}</strong>
                     {message.aiDrafted && <span className="agent-mark">AI 生成</span>}
                     <time dateTime={message.createdAt} title={message.createdAt}>{timeLabel(message.createdAt)}</time></div>
                   {answered(message, active)}
-                  <p>{messageBody(message.text)}</p>
+                  <FoldedMarkdown text={message.text} asWritten />
                   <div className="team-messages-actions">{message.aboutWi && (onOpenWorkItem
                     ? <WorkItemLink id={message.aboutWi} open={onOpenWorkItem} />
                     : <span className="team-messages-ref">{message.aboutWi}</span>)}
                     {picked ? <label className="team-messages-pick"><input type="checkbox" checked={picked.has(message.id)}
                       onChange={event => pick(message.id, event.target.checked)} />选这条</label> : <>
-                      <button className="shell-button team-messages-link" type="button" onClick={() => {
+                      <button className="shell-button team-messages-link team-messages-action" type="button" onClick={() => {
                         setReplying(message);
                         box.current?.focus({ preventScroll: true });
                       }}>引用</button>
-                      {onAsk && <button className="shell-button team-messages-link" type="button" onClick={event => askAI(event.currentTarget, new Set([message.id]), active)}>@AI</button>}
+                      {onAsk && <button className="shell-button team-messages-link team-messages-action" type="button" onClick={event => askAI(event.currentTarget, new Set([message.id]), active)}>@AI</button>}
                     </>}
                   </div>
-                </li>)}</ol>}
+                </li>)}</ol></WorkRefs.Provider>}
               {detail?.error ? <p className="team-messages-note" role="alert">{detail.error}</p>
                 : id && !detail && !history ? <p className="team-messages-note" role="status">正在读取会话…</p>
                 : !messages.length ? <p className="team-messages-note">暂无消息</p> : null}
