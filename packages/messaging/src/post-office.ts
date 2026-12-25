@@ -17,7 +17,7 @@ const settleMs = 300;
 
 /** What one AIHub connection lends the post office. */
 export type HubLine = {
-  client: Pick<AihubClient, 'reportAgents' | 'listAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone'>;
+  client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone'>;
   /** The machine_face_version of the last heartbeat answer; null before the first one. */
   version(): number | null;
   /** The AIHub user this host works for. */
@@ -50,7 +50,14 @@ type Line = HubLine & {
   retryMs: number; retry?: NodeJS.Timeout; stopped: boolean;
 };
 const tooOld = () => new PfError('CORE-409', 'AIHub 版本太旧，要先升级，才能给别的主机写信。');
-const refusal = (error: unknown) => asPfError(error)?.detail || errorText(error);
+/** AIHub's refusal of a letter in its sender's words, its code and reason kept. */
+function refusalOf(error: unknown, { to, replyTo }: Outgoing): PfError {
+  const refused = asPfError(error) ?? new PfError('', errorText(error));
+  const words = refused.code === 'CORE-404' && !replyTo ? `没有找到收信人 ${to}。`
+    : refused.extra && (JSON.parse(refused.extra.text) as { reason?: string }).reason === 'TICKET_NOT_RUNNING' ? `票没在跑，${to} 收不了信。`
+    : refused.detail;
+  return new PfError(refused.code, words, refused.extra, { cause: error });
+}
 /** Whether AIHub may still take it when asked again: it did not answer, failed, or asked to wait. */
 function passing(error: unknown): boolean {
   if (error instanceof AihubTransportError || error instanceof AihubDecodeError) return true;
@@ -65,7 +72,7 @@ function passing(error: unknown): boolean {
 export function createPostOffice({ state, mailbox, log, agents, butler, now = Date.now, answerMs = 10_000 }: PostOfficePorts) {
   const lines = new Map<string, Line>();
   /** The letters whose sender waits for the answer: it gets a refusal as its own, nobody needs to tell it later. */
-  const awaited = new Map<string, (error: unknown) => void>();
+  const awaited = new Map<string, (error: PfError) => void>();
   let changing: NodeJS.Timeout | undefined;
 
   const carries = (line: Line) => !line.builtin && (line.version() ?? 0) >= AgentMailVersion;
@@ -95,12 +102,13 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     const reader = wi ? butler(line.profile, wi) : box;
     if (reader && reader !== 'ended') mailbox.tell(reader, { ...notice, ...(wi && { workItem: wi }) });
   }
-  function refuse(line: Line, { id, box, from, to }: Outgoing, error: unknown) {
+  function refuse(line: Line, letter: Outgoing, error: unknown) {
+    const { id, box, from, to } = letter, refused = refusalOf(error, letter), reason = refused.detail;
     const caller = awaited.get(id);
     // Told first: a crash in between says it again under the same id.
-    if (!caller) tellWriter(line, from, box, { id: `refused:${id}`, from: to, text: `你写给 ${to} 的信（${id}）没有发出去：${refusal(error)}` });
-    line.box.failed(id, refusal(error));
-    caller?.(error);
+    if (!caller) tellWriter(line, from, box, { id: `refused:${id}`, from: to, text: `你写给 ${to} 的信（${id}）没有发出去：${reason}` });
+    line.box.failed(id, reason);
+    caller?.(refused);
   }
   async function sendWaiting(line: Line) {
     clearTimeout(line.retry);
@@ -177,7 +185,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     if (!known.length) throw tooOld();
     return known;
   }
-  /** Whether an AIHub has the reader; undefined when it cannot say (a session that is not public is listed to nobody). */
+  /** Whether an AIHub has the reader; undefined when it does not say: it did not answer, or a session is asked for, which only a letter finds out. */
   async function finds(line: Line, writer: Writer, to: ParsedAddress): Promise<boolean | undefined> {
     try {
       if (to.kind === 'user') {
@@ -186,8 +194,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         for (const project of projects) if ((await line.client.projectContacts(project))?.some(contact => contact.id === to.id)) return true;
         return false;
       }
-      if (to.kind === 'butler') return Boolean((await line.client.getWorkItem(to.id)).id);
-      return (await line.client.listAgents()).agents?.some(row => row.address === `agent:${to.id}`) || undefined;
+      return to.kind === 'butler' ? Boolean((await line.client.getWorkItem(to.id)).id) : undefined;
     } catch (error) { return passing(error) ? undefined : false; }
   }
   async function pick(writer: Writer, to: ParsedAddress, named: string | undefined): Promise<Line> {
@@ -195,7 +202,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     if (able.length === 1) return able[0]!;
     const found = await Promise.all(able.map(async line => ({ line, has: await finds(line, writer, to) })));
     const has = found.filter(row => row.has), open = found.filter(row => row.has !== false);
-    if (has.length === 1 && (to.kind === 'agent' || open.length === 1)) return has[0]!.line;
+    if (has.length === 1 && open.length === 1) return has[0]!.line;
     if (!open.length) throw new PfError('CORE-404', `没有找到收信人 ${to.canonical}。`);
     throw new PfError('CORE-409', `有几个 AIHub 可能有 ${to.canonical}，用 --profile 写明是哪一个：${open.map(row => row.line.profile).join('、')}。`);
   }
@@ -260,7 +267,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   function giveBack(line: Line, { id, from_agent, to_agent }: api.AgentMail) {
     const own = line.box.get(id)?.letter, to = own?.to ?? (`${to_agent}@aihub` as HubAddress);
     tellWriter(line, from_agent, own?.box ?? `session:${from_agent.slice('agent:'.length)}`, { id: `undelivered:${id}`, from: to,
-      text: `你写给 ${to} 的信（${id}）7 天没有送到：对方的主机一直不在线。` });
+      text: `你写给 ${to} 的信（${id}）7 天没有送到，不再送了。` });
   }
 
   return {

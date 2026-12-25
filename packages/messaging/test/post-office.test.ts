@@ -154,7 +154,7 @@ test('a waiting letter outlives a restart of the host', async t => {
 test('a letter AIHub refuses is not sent again, and its sender reads why', async t => {
   const { hub, one, turn } = pair(t);
   await turn();
-  await assert.rejects(one.office.send(agent(A), { to: `agent:${id(9)}@aihub`, text: '没有这个人' }), refused('CORE-404', /no such agent/));
+  await assert.rejects(one.office.send(agent(A), { to: `agent:${id(9)}@aihub`, text: '没有这个人' }), refused('CORE-404', /没有找到收信人 agent:9faf/));
   await turn();
   assert.equal(hub.posts.length, 1);
   assert.equal(one.got.length, 0, 'the refusal was its own answer: nothing more tells it');
@@ -165,8 +165,8 @@ test('a letter AIHub refuses is not sent again, and its sender reads why', async
   await turn();
   await turn();
   assert.deepEqual(one.got.map(row => [row.session, row.message.id, row.message.source]), [[A, `refused:${late.id}`, 'system']]);
-  assert.match(one.texts(A)[0]!, /没有发出去：no project in common/);
-  assert.deepEqual([one.office.status(agent(A), late.id)?.state, one.office.status(agent(A), late.id)?.reason], ['failed', 'no project in common']);
+  assert.match(one.texts(A)[0]!, /没有发出去：you and usr_9 share no project/);
+  assert.deepEqual([one.office.status(agent(A), late.id)?.state, one.office.status(agent(A), late.id)?.reason], ['failed', 'you and usr_9 share no project']);
 });
 
 test('a sender over its limit waits as long as AIHub asks, in order, while others go on', async t => {
@@ -276,6 +276,7 @@ test('with several AIHubs that may have the reader the letter names one; an answ
     hub.projects.set('demo', ['usr_1', 'usr_2']);
   }
   blue.machines.set('m-three', 'usr_3');
+  blue.tickets.set('wi_7', { project: 'demo', machine: 'm-three' });
   blue.projects.set('demo', ['usr_1', 'usr_2', 'usr_3']);
   const one = host(t, { sessions: { [A]: { projects: ['red', 'blue'] } } });
   const two = host(t, { sessions: { [B]: { projects: ['red', 'blue'] } } });
@@ -285,13 +286,17 @@ test('with several AIHubs that may have the reader the letter names one; an answ
     await poll(two, hub, 'm-two', profile);
   }
   await assert.rejects(one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' }), refused('CORE-409', /--profile .*red、blue/));
+  // The directory lists no teammate's private session: only the sender can say which AIHub an agent's address is of.
+  await assert.rejects(one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '在吗' }), refused('CORE-409', /--profile .*red、blue/));
   await one.office.send(agent(A), { to: 'user:usr_3@aihub', text: '只有蓝的有' });
-  assert.deepEqual([red.posts.length, blue.posts.length], [0, 1]);
+  await one.office.send(agent(A), { to: 'butler:wi_7@aihub', text: '这张票也只有蓝的有' });
+  await assert.rejects(one.office.send(agent(A), { to: 'user:usr_4@aihub', text: '都没有' }), { code: 'CORE-404' });
+  assert.deepEqual([red.posts.length, blue.posts.length], [0, 2]);
   const sent = await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '走蓝的', profile: 'blue' });
   await poll(two, blue, 'm-two', 'blue');
   await two.office.reply(agent(B), sent.id, { text: '收到' });
   await one.office.reply(agent(A), sent.id, { text: '再补一句' });
-  assert.deepEqual([red.posts.length, blue.posts.map(letter => letter.reply_to)], [0, [undefined, undefined, sent.id, sent.id]]);
+  assert.deepEqual([red.posts.length, blue.posts.map(letter => letter.reply_to)], [0, [undefined, undefined, undefined, sent.id, sent.id]]);
 });
 
 test('a letter that cannot be taken in holds up nothing behind it: a closed session is reported, a full disk stops until it is not', async t => {
@@ -303,6 +308,9 @@ test('a letter that cannot be taken in holds up nothing behind it: a closed sess
   await poll(two, hub, 'm-two');
   assert.deepEqual(hub.receipts, [{ id: lost.id, agent: `agent:${X}`, outcome: 'agent_gone' }, { id: kept.id, agent: `agent:${B}`, outcome: 'stored' }]);
   assert.deepEqual(two.texts(B), ['给还在的']);
+  // A letter to a session AIHub knows as closed is taken there, for its owner to give out.
+  assert.equal((await one.office.send(agent(A), { to: `agent:${X}@aihub`, text: '还是给它' })).state, 'sent');
+  assert.deepEqual(hub.inbox('m-two').messages, []);
 
   two.sessions.set(id(8), {});
   await two.office.sync('red');
