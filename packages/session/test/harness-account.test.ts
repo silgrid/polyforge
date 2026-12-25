@@ -122,13 +122,13 @@ test('what every harness shares names none of them', async () => {
   }
 });
 
-/** A Claude Code whose login prints `lines` and waits for its end. */
-async function claudeLogin(t: TestContext, lines: string[]) {
+/** A Claude Code whose login prints `lines`, then a second later `late`, and waits for its end. */
+async function claudeLogin(t: TestContext, lines: string[], late = '') {
   const root = await mkdtemp(join(tmpdir(), 'pf-claude-link-'));
   later(t, () => rm(root, { recursive: true, force: true }));
   const claude = join(root, 'claude'), output = join(root, 'output');
   await writeFile(output, lines.map(line => `${line}\n`).join(''));
-  await writeFile(claude, `#!/bin/sh\n[ "$*" = 'auth login' ] || exit 9\ncat '${output}'\nexec sleep 30\n`, { mode: 0o700 });
+  await writeFile(claude, `#!/bin/sh\n[ "$*" = 'auth login' ] || exit 9\ncat '${output}'\nsleep 1\necho '${late}'\nexec sleep 30\n`, { mode: 0o700 });
   const accounts = createHarnessAccounts(accountProviders(() => claude), () => true);
   later(t, () => accounts.close());
   const { id } = await accounts.act('claude', 'owner', { action: 'start' }) as SignInStatus;
@@ -148,6 +148,14 @@ test('Claude Code\'s short sign-in link is official too, on Anthropic\'s own pag
     short.replace('claude.ai/', 'claude.ai.example.test/'), short.replace('/oauth/', '/other/'), `${short}&next=elsewhere`, `${short}%2F`,
     short.replace('?z-', '?'), `\x1b]8;;${short}\x07${short}\x1b]8;;\x07`, 'Paste code here if prompted > ']);
   assert.equal((await status(({ link }) => link !== undefined)).link, short);
+});
+
+test('a link not known before the official one does not end the login later', T, async t => {
+  const status = await claudeLogin(t, ['Help: https://docs.example.test/login'], short);
+  await status(({ link }) => link !== undefined);
+  await delay(5500);
+  const { state, link: shown } = await status(() => true);
+  assert.deepEqual([state, shown], ['running', short]);
 });
 
 test('a sign-in link of a shape not known ends the login and says where to sign in instead', T, async t => {

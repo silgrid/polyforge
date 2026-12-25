@@ -775,8 +775,11 @@ test('Claude gateway writes the native env pair and preserves unrelated settings
   await writeFile(fx.versions, '2.1.326 (Claude Code)');
   const shadow = join(fx.cwd, '.claude');
   await mkdir(shadow);
-  await writeFile(join(shadow, 'settings.local.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'unmanaged' } }));
-  await assert.rejects(service.write(gateway), status(409));
+  for (const file of ['settings.json', 'settings.local.json']) {
+    await writeFile(join(shadow, file), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'unmanaged' } }));
+    await assert.rejects(service.write(gateway), status(409), file);
+    await rm(join(shadow, file));
+  }
   await rm(shadow, { recursive: true });
   const local = { ...bypass, env: { ...bypass.env, ANTHROPIC_AUTH_TOKEN: 'unmanaged' } };
   await writeFile(fx.settings, JSON.stringify(local));
