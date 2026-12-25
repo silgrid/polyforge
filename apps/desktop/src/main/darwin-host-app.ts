@@ -16,7 +16,7 @@ import {
 } from './darwin-host.ts';
 import {
   currentRelease, darwinOp, darwinReaddress, localHostOffer, prepareDarwinRelease,
-  preparedRelease, readDarwinOp, startDarwinOp, type DarwinArtifact, type OpChild, type OpLaunch,
+  preparedRelease, readDarwinOp, rolledBackLast, startDarwinOp, type DarwinArtifact, type OpChild, type OpLaunch,
 } from './darwin-host-release.ts';
 import { parseHostOpState } from './hostop-transport.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
@@ -429,7 +429,10 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
       void (async () => {
         const answer = await deps.confirmUninstall();
         const version = await currentRelease(paths);
-        if (answer && version) await operate('uninstall', version, answer.deleteData);
+        if (!answer || !version) return;
+        // An update may have begun while the question was open.
+        if (operating || preparing) return deps.notify('本机主机操作进行中，请等它完成后再卸载。');
+        await operate('uninstall', version, answer.deleteData);
       })();
     },
     quit() {
@@ -445,7 +448,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     if (action === 'check') {
       const offer = await refreshOffer();
       render();
-      return { ok: true, prepared: offer && updatable() ? { version: offer.version, source: { type: 'channel', channel: deps.channelName() } } : null };
+      return { ok: true, prepared: offer && updatable() && !await rolledBackLast(paths, offer) ? { version: offer.version, source: { type: 'channel', channel: deps.channelName() } } : null };
     }
     if (action === 'poll') {
       const progress = update ?? null;

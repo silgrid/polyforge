@@ -1166,6 +1166,16 @@ test('local host update card: nothing to offer without a newer version, and a re
   const none = updatingHost(t, { channel: async () => undefined });
   await none.host.boot();
   assert.deepEqual(await none.host.update('check'), { ok: true, prepared: null });
+  // Not installed, or an install that did not finish: the launcher and the menu install it.
+  const absent = updatingHost(t);
+  rmSync(absent.paths.current);
+  await absent.host.boot();
+  assert.deepEqual(await absent.host.update('check'), { ok: true, prepared: null });
+  const stuck = updatingHost(t);
+  writeFileSync(stuck.paths.hostOp, interruptedOp({ kind: 'install', from: undefined, to: A, phase: 'stuck' }));
+  await stuck.host.boot();
+  assert.equal(stuck.host.unfinished, true);
+  assert.deepEqual(await stuck.host.update('check'), { ok: true, prepared: null });
   // A development client over a non-development host: the menu reinstalls it, the card says nothing of it.
   const dev = '0.3.0-dev.20261215.1';
   const f = updatingHost(t, { clientVersion: '0.3.0-dev.20261215.2', channelName: () => 'dev',
@@ -1178,6 +1188,46 @@ test('local host update card: nothing to offer without a newer version, and a re
   const refused = await f.host.update('start');
   assert.equal(refused.ok, false);
   assert.equal(f.told(), 0);
+});
+
+test('local host update card: a version the last update rolled back is not offered again, the menu keeps it', async t => {
+  const sha256 = sha('b');
+  let version = B;
+  const f = updatingHost(t, { channel: async () => ({ version, sha256, source: { type: 'channel', url: 'https://dl.example/x.tar' } }) });
+  mkdirSync(join(f.paths.hostDir, 'ops'), { recursive: true });
+  const last = (ev: string, patch: object = {}) => {
+    writeFileSync(join(f.paths.hostDir, 'host-op.last.json'), interruptedOp({ source: { type: 'channel', sha256 }, ...patch }));
+    writeFileSync(join(f.paths.hostDir, 'ops', 'op_1.jsonl'), `${JSON.stringify({ t: 'now', attempt: 1, step: 'undo-start', ev })}\n`);
+  };
+  const offered = async () => { const reply = await f.host.update('check'); return reply.ok ? reply.prepared?.version : reply; };
+  await f.host.boot();
+  last('rolled-back');
+  assert.equal(await offered(), undefined);
+  assert.equal(labels(f.menus.at(-1)!).includes(`更新本机主机到 ${B}`), true);
+  // Only that very package: another end, another build of the version or a newer one is offered.
+  last('failed');
+  assert.equal(await offered(), B);
+  last('rolled-back', { source: { type: 'channel', sha256: sha('c') } });
+  assert.equal(await offered(), B);
+  last('rolled-back');
+  version = '0.3.0-rc.7';
+  assert.equal(await offered(), version);
+});
+
+test('an uninstall confirmed after an update began does not run, and says why', async t => {
+  const answer = Promise.withResolvers<{ deleteData: boolean }>();
+  const notes: string[] = [];
+  const f = updatingHost(t, { confirmUninstall: () => answer.promise, notify: text => { notes.push(text); } });
+  await f.host.boot();
+  f.host.actions.uninstall();
+  await f.host.update('start');
+  answer.resolve({ deleteData: true });
+  await f.until(() => assert.deepEqual(notes, ['本机主机操作进行中，请等它完成后再卸载。']));
+  assert.equal(f.launched.length, 0);
+  // The update goes on to its own end.
+  await f.push(0, f.half * 2);
+  await f.until(() => assert.equal(f.launched.length, 1));
+  assert.equal(f.launched[0][2], 'upgrade');
 });
 
 test('local host update card: another operation under way refuses the start with its reason', async t => {
