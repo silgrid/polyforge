@@ -331,6 +331,15 @@ selected project; paired devices retain human team messages but the local
 control routes are host-user-only and the client makes no local requests for
 them.
 
+A reply a session drafts for a chat (「@AI」) is a record of its host
+(`packages/messaging/src/drafts.ts`, `message-drafts.jsonl` in the state
+directory). The question enters the session as its owner's own message, the
+draft's ID being the request ID; `pf msg draft` takes the text from that
+session alone; each change is an event on the `drafts` topic. The page puts the
+text into the chat's message box, and a send that names the draft goes to AIHub
+with `ai_drafted`. Drafts are listed among the agents' rounds of this host and
+are not reachable from a paired device.
+
 For human replies to Agent-sent summaries, `packages/messaging/src/direct-replies.ts`
 keeps a per-connection identity domain index of `(owner, conversation,
 original message) -> recipient, original agent address, original sequence`.

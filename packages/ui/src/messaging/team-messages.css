@@ -120,7 +120,7 @@
 .team-messages-members li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .team-messages-members li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-members small, .team-messages-hint { color: var(--muted); }
-.team-messages-members li > button { margin-inline-start: auto; color: var(--red); }
+.team-messages-members li > button { margin-inline-start: auto; }
 .team-messages-hint { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-removal-error { margin-top: 8px; }
 .team-messages-status { min-height: 32px; align-content: center; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }

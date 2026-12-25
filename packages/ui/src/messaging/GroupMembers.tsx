@@ -73,7 +73,7 @@ export function GroupMembers({ params, group, owner, contacts, onChanged, onRelo
       <h3>{name} · {members.length} 人</h3>
       <ul>{members.map(user => <li key={user}><span>{called(user)}</span>
         {user === group.createdBy && <small>创建人</small>}
-        {creator && user !== owner && <button type="button" className="shell-button team-messages-link" disabled={busy} aria-label={`移出 ${called(user)}`}
+        {creator && user !== owner && <button type="button" className="shell-button team-messages-link team-messages-danger" disabled={busy} aria-label={`移出 ${called(user)}`}
           onClick={() => setParting({ user, name: called(user) })}>移出</button>}</li>)}</ul>
     </section>
     {creator && <ContactChoice contacts={others} chosen={chosen} onChange={setChosen} disabled={busy} empty="联系人都在群里了"

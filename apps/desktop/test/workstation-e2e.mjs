@@ -1221,10 +1221,13 @@ async function run() {
     // The page knows its owner from the Cell's AIHub (whoami): this Cell's file names no user_id.
     assert.ok(hubs.requests.includes('messages-e2e GET /api/v1/me'));
     await check(page.getByRole('button', { name: '团队消息', exact: true })).not.toHaveAccessibleDescription(/未读/);
-    await team.getByRole('button', { name: '引用到会话草稿', exact: true }).click();
-    await check(composer).toHaveValue(/测试同事[\s\S]*请确认主机升级安排。/);
+    // 「@AI」 offers this host's sessions; closing the window hands nothing over.
+    await team.getByRole('button', { name: '@AI', exact: true }).click();
+    const chooser = page.getByRole('dialog', { name: '@ 哪个会话？', exact: true });
+    await check(chooser.getByText('带上 1 条消息', { exact: true })).toBeVisible();
+    await chooser.getByRole('button', { name: '关闭', exact: true }).click();
     await team.getByRole('textbox', { name: '给 测试同事 的消息', exact: true }).fill('升级安排已核对。');
-    const teamReply = await postResponse(page, '/api/team-messages', null, () => team.getByRole('button', { name: '回复', exact: true }).click());
+    const teamReply = await postResponse(page, '/api/team-messages', null, () => team.getByRole('button', { name: '发送', exact: true }).click());
     assert.equal(teamReply.status(), 200);
     const teamRequest = teamReply.request();
     const teamKey = (await teamRequest.allHeaders())['idempotency-key'];
@@ -1239,8 +1242,7 @@ async function run() {
     await check(teamHistory.getByText('升级安排已核对。', { exact: true })).toBeVisible();
     assert.deepEqual(hubs.sent.map(message => message.text), ['升级安排已核对。']);
     await team.getByRole('button', { name: '关闭团队消息栏', exact: true }).click();
-    await composer.fill('');
-    console.log('PASS browser reads and quotes team messages and sends exactly one explicit reply to the Cell\'s AIHub');
+    console.log('PASS browser reads team messages, offers a session for one and sends exactly one explicit reply to the Cell\'s AIHub');
 
     await send(page, claudeId, 'browser-steer');
     const steerButton = mainPane(page).getByRole('button', { name: '引导', exact: true });

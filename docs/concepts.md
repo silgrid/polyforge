@@ -396,6 +396,13 @@ deletes it, history and all. Each member has its own read cursor, only members r
 and write a group (an admin also reads a direct conversation it is not
 in, never such a group), and a message addresses a human user or a
 conversation the sender belongs to (never a WI, machine or broadcast).
+A person may have one of their own sessions draft a reply (「@AI」 under a
+message): the messages chosen go into that session as if typed there, what it
+writes (`pf msg draft`) waits in the chat's message box, and only the person
+sends it. A message that began as a draft is marked 「AI 生成」 for everyone in
+the conversation, edited or not. A draft is kept on its host and ends when it
+is sent, when its owner stops it or does not want it, or when the same chat is
+handed over again.
 Message content is secret-scanned before storing. `pf watch <wi> --once`
 resolves a WI held
 by another fresh machine through a signed, relayed progress query and shows
