@@ -126,7 +126,7 @@ export type WaitingLine =
   | { kind: 'ask'; key: string; row: ButlerRow; item: ButlerPending };
 export type CardGroups = {
   waiting: WaitingLine[]; running: CardRow[]; queue: CardRow[];
-  /** How many of `queue` wait for the owner: to be confirmed, or not started. With `waiting` it is the top bar's red count. */
+  /** How many of `queue` wait for the owner: to be checked, to be confirmed, or not started. With `waiting` it is the top bar's red count. */
   queueAsks: number;
 };
 
@@ -152,6 +152,6 @@ export function groupRunCards(rows: readonly CardRow[] | undefined, butlers: rea
     waiting,
     running: (rows ?? []).filter(row => row.group === 'running'),
     queue,
-    queueAsks: queue.filter(row => row.status === 'awaiting_analysis' || row.status === 'start_failed').length,
+    queueAsks: queue.filter(row => ['awaiting_check', 'awaiting_analysis', 'start_failed'].includes(row.status)).length,
   };
 }

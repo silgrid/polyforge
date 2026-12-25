@@ -173,6 +173,10 @@ export function createButler(options, sessions) {
       const row = state.analyses.find(item => item.id === input?.wi);
       let card = state.cards.find(item => item.wi === input?.wi && item.group === 'queue');
       if (!row && !card) return send(response, { ok: false, outcome: 'refused', stage: 'before_ready', error: '工单不在等你确认。' }, 409);
+      if (input.action === 'close') {
+        state.cards = state.cards.filter(item => item !== card);
+        return send(response, { ok: true, action: 'close' });
+      }
       if (row) row.status = 'ready';
       if (state.prepRefusal) return send(response, { ok: false, outcome: 'refused', stage: 'after_ready', error: state.prepRefusal }, 409);
       if (!card) state.cards.push(card = analysisCard(row));

@@ -3,7 +3,7 @@ import { queueSections, startable, type CardRow, type CardsTruncated } from '@po
 import { Button, toast } from '@polyforge/ui/kit/components';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import type { CardsRead, OpenTicketChat } from './cards.ts';
-import { submitCard } from './PrepReady.tsx';
+import { closeCard, submitCard } from './PrepReady.tsx';
 import { cardRef, cardTitle } from './RunCards.tsx';
 import './queue-tab.css';
 
@@ -22,7 +22,8 @@ function lineNotes({ reason, waiting, waitingFor = [] }: CardRow, error = ''): s
 
 /**
  * 「队列」: the tickets that have not started, section by section in the host's order. A draft is talked through, a
- * reviewed ticket confirmed, a ready or failed one submitted, all from its card; the rest of the card opens the ticket.
+ * reviewed ticket confirmed, a ready or failed one submitted, a finished one closed once it is checked, all from its
+ * card; the rest of the card opens the ticket.
  */
 export function QueueTab({ open, rows, truncated, shows, filtered, labels, expanded, reload, onOpen, onChat }: {
   open: boolean; rows: readonly CardRow[]; truncated: readonly CardsTruncated[];
@@ -37,7 +38,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
   const [sent, setSent] = useState<Record<string, Sent | undefined>>({});
   const busy = useRef(new Set<string>());
   const accepted = useRef<string>(undefined);
-  // The button pressed went with the submit: the focus stays on its card.
+  // The button pressed went with the write: the focus stays on its card.
   useEffect(() => {
     const key = accepted.current;
     accepted.current = undefined;
@@ -47,13 +48,13 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
   // A refusal is about the ticket as it was: it goes with the ticket's next move, and when the panel closes.
   useEffect(() => setSent(current => Object.fromEntries(Object.entries(current).filter(([key, value]) => !value?.error
     || (open && (!value.status || value.status === rows.find(row => row.key === key)?.status))))), [open, rows]);
-  async function submit(row: CardRow) {
+  async function decide(row: CardRow, write: typeof submitCard) {
     const { key } = row, tell = (value?: Sent) => setSent(current => ({ ...current, [key]: value }));
     if (busy.current.has(key)) return;
     busy.current.add(key);
     tell({ busy: true });
-    const error = await submitCard(row);
-    // An accepted one stays busy until the read that shows it in the line.
+    const error = await write(row);
+    // An accepted one stays busy until the read that shows what became of it.
     if (!error) { await reload(); accepted.current = key; }
     busy.current.delete(key);
     tell(error ? { error } : undefined);
@@ -67,13 +68,13 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
   function card(row: CardRow, index: number) {
     const { key, wi, slug, status, brief, noWorkflow } = row;
     const ref = cardRef(row), title = cardTitle(row), state = sent[key];
-    const confirm = status === 'awaiting_analysis', draft = status === 'draft', queued = status === 'queued';
+    const confirm = status === 'awaiting_analysis', draft = status === 'draft', queued = status === 'queued', check = status === 'awaiting_check';
     const talk = onChat && wi && slug && (draft || confirm) && <Button size="small" aria-label={`${draft ? '开聊' : '再聊聊'} ${ref}`}
       onClick={() => onChat({ wi, slug, profile: row.profile, project: row.project, workspace: row.workspace })}>{draft ? '开聊' : '再聊聊'}</Button>;
-    const [label, doing] = confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
+    const [label, doing] = check ? ['核对通过，关票', '正在关票…'] : confirm ? ['确认并开跑', '正在提交…'] : status === 'ready' ? ['开跑', '正在提交…'] : ['重试', '正在重试…'];
     // Focus stays on the button while it runs: it is not disabled.
-    const run = (confirm ? !noWorkflow : status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
-      aria-disabled={state?.busy} onClick={() => void submit(row)}>{state?.busy ? doing : label}</Button>;
+    const run = (confirm ? !noWorkflow : check || status === 'start_failed' || startable(status, row.reason)) && <Button kind={confirm || check ? 'primary' : 'secondary'} size="small" aria-label={`${label} ${ref}`}
+      aria-disabled={state?.busy} onClick={() => void decide(row, check ? closeCard : submitCard)}>{state?.busy ? doing : label}</Button>;
     const priority = priorities[row.priority as keyof typeof priorities];
     const error = queued ? undefined : state?.error;
     return <li key={key} className="queue-card" data-status={status}>
@@ -81,7 +82,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
         <div className="queue-card-ref">
           {draft && <span className="queue-card-no" aria-hidden="true">{index + 1}</span>}
           <b title={ref}>{ref}</b>
-          {!draft && !confirm && labels.workStatus({ value: status })}
+          {!draft && !confirm && !check && labels.workStatus({ value: status })}
           {confirm && row.verdict && <span className="queue-tag" data-tone={tones[row.verdict]}>{verdicts[row.verdict]}</span>}
           {priority && <span className="queue-tag" data-tone={row.priority === 'low' ? undefined : 'high'}>优先级 {priority}</span>}
           {row.butlerMade && <span className="queue-tag">自动建</span>}

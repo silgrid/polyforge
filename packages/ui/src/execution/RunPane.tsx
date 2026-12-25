@@ -257,7 +257,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
       tabs={[{ id: 'run', label: '运行态', badge: <><span className="side-tab-count">{all.length}</span>
         {asks(groups.waiting.length, `${groups.waiting.length} 件卡住了，等你`)}</> },
       { id: 'queue', label: '队列', badge: <><span className="side-tab-count">{groups.queue.length}</span>
-        {asks(groups.queueAsks, `${groups.queueAsks} 张等你确认或没跑起来`)}</> }]}
+        {asks(groups.queueAsks, `${groups.queueAsks} 张等你核对、等你确认或没跑起来`)}</> }]}
       closeIcon={closeIcon} collapseLabel="关闭运行态" onCollapse={onClose}
       actions={<button type="button" className="shell-button shell-icon-button jobs-refresh" aria-label="刷新运行态" title="刷新运行态"
         disabled={!connectionKey} onClick={() => void reread()}>

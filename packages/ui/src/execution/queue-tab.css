@@ -13,7 +13,7 @@
 .queue-card:is([data-status='queued'], [data-status='ready']):hover { background: color-mix(in srgb, var(--hover) 50%, color-mix(in srgb, var(--amber-bg) 60%, var(--surface))); }
 .queue-card[data-status='start_failed'] { border-color: var(--red); background: var(--red-bg); }
 .queue-card[data-status='start_failed']:hover { background: color-mix(in srgb, var(--hover) 50%, var(--red-bg)); }
-.queue-card[data-status='awaiting_analysis'], .queue-card:has(> [aria-expanded='true']) { border-color: var(--blue); }
+.queue-card:is([data-status='awaiting_check'], [data-status='awaiting_analysis']), .queue-card:has(> [aria-expanded='true']) { border-color: var(--blue); }
 .queue-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .queue-card-head b { overflow: hidden; font: var(--pf-ui-medium, 500) calc(12.5px * var(--pf-ui-scale, 1)) / 1.5 var(--pf-font-mono); text-overflow: ellipsis; white-space: nowrap; }
 .queue-card-ref { display: contents; }
@@ -32,7 +32,7 @@
 .queue-card-open::after { position: absolute; inset: 0; border-radius: 10px; content: ''; }
 .queue-card-open:focus-visible { outline: none; }
 .queue-card-open:focus-visible::after { outline: 2px solid var(--blue); outline-offset: 1px; }
-.queue-card[data-status='awaiting_analysis'] > .queue-card-open { font-weight: var(--pf-ui-bold, 700); }
+.queue-card:is([data-status='awaiting_check'], [data-status='awaiting_analysis']) > .queue-card-open { font-weight: var(--pf-ui-bold, 700); }
 .queue-card .desktop-button { position: relative; z-index: 1; }
 .queue-card .desktop-button[aria-disabled] { cursor: default; opacity: .6; }
 .queue-card p { margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }

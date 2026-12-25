@@ -21,7 +21,8 @@ function prepRefusal(error: Error): string {
   return '主机拒绝了这次操作，什么都没有改。';
 }
 
-type Failure = { error: string; detail?: string; stage?: SubmitStage };
+/** `unclosed`: a refused close, its reason in `error`. */
+type Failure = { error: string; detail?: string; stage?: SubmitStage; unclosed?: true };
 
 /** A failed confirmation as the page shows it: refused (nothing written) or unknown (it may have been written). */
 function prepFailure(error: unknown): Failure {
@@ -36,6 +37,12 @@ function submitFailure(error: unknown): Failure {
   return writeRefused(error) ? prepFailure(error) : { error: `没有收到结果，可能已经开跑：${errorText(error).replace(/。$/, '')}。可以再点一次，不会重复开跑。` };
 }
 
+/** A failed close: refused in the host's own words, which say all there is to say, or without a readable answer. */
+function closeFailure(error: unknown): Failure {
+  return writeRefused(error) ? { error: `没有关票：${error.message}`, unclosed: true }
+    : { error: `没有收到结果，可能已经关掉：${errorText(error).replace(/。$/, '')}。可以再点一次。` };
+}
+
 /** The host's two fixed reasons for a wait; any other shows as it comes. */
 const queuedWords: Record<string, string> = { 'starting on this host': '正在开跑', 'waiting for a free execution slot': '等空位' };
 
@@ -43,6 +50,17 @@ const queuedWords: Record<string, string> = { 'starting on this host': '正在�
 async function sendSubmit(target: PrepTarget, name: string, approve?: boolean) {
   const { state, queuedReason } = await prepRequest(target, 'submit', approve) as SubmitReply;
   toast(state === 'claimed' ? `${name} 已开跑` : `${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
+}
+
+/** Closes a ticket its owner checked and says so in a toast. */
+async function sendClose(target: PrepTarget, name: string) {
+  await prepRequest(target, 'close');
+  toast(`${name} 已关票`);
+}
+
+/** The close of a card in the 队列 tab; answers why the ticket is not closed, or nothing. */
+export async function closeCard({ wi, slug, profile, workspace }: CardRow): Promise<string | undefined> {
+  try { await sendClose({ wi: wi!, profile, workspace }, slug ?? wi!); } catch (error) { return closeFailure(error).error; }
 }
 
 /** The submit of a card in the 队列 tab; answers why the ticket does not run, or nothing. */
@@ -113,10 +131,11 @@ function predecessorComment(item: WorkRow): string | undefined {
 }
 
 /**
- * What a ticket on its way to running asks of a person: a draft to be talked through, a reviewed ticket to be
+ * What a ticket that does not run asks of a person: a draft to be talked through, a reviewed ticket to be
  * confirmed (one click confirms and submits, a maintainer's approval included), a ready one that nothing holds to be
- * run, one whose start failed to be retried; a ready or queued one that waits says what for. One component through them all, so a refusal
- * stays readable when the ticket turned ready under it. `chat`: the page's 「在会话里聊」. onDecided follows every
+ * run, one whose start failed to be retried; a ready or queued one that waits says what for, and one that is done and
+ * only waits for its owner's check is closed from here. One component through them all, so a refusal stays readable
+ * when the ticket turned ready under it. `chat`: the page's 「在会话里聊」. onDecided follows every
  * answer, so the page reads the ticket again.
  */
 export function PrepDecision({ item, workspace, chat, onDecided }: {
@@ -132,27 +151,28 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   const display = item.displayStatus ?? item.status, reason = item.displayReason;
   // A draft and a ticket to be confirmed ask for that first, whatever became of an earlier start.
   const asks = item.status === 'draft' || item.status === 'needs_owner';
-  const failed = !asks && display === 'start_failed', queued = !asks && display === 'queued';
+  const failed = !asks && display === 'start_failed', queued = !asks && display === 'queued', check = !asks && display === 'awaiting_check';
   // The start failed anew since the answer: that is the later word.
   const failure = failed && state.answered && state.answered.displayReason !== reason ? {}
     : state.stage && reread && !failed ? { ...state, error: refusedAs(item.status, state.stage) ?? state.error } : state;
   const box = useFocusBack(Boolean(state.error), item);
-  const hidden = !asks && !failed && !startable(display, reason);
+  const hidden = !asks && !failed && !check && !startable(display, reason);
   // Hidden with a card all the same: in the line or running, by someone else's submit.
   const going = display !== 'ready' && cardStatuses.some(({ value }) => value === display);
   useEffect(() => {
     if (!hidden || !state.error) return;
-    if (state.stage && !going) toast(`${name} 没有开跑：${state.detail}`, { tone: 'error' });
+    if ((state.stage || state.unclosed) && !going) toast(`${name} ${state.unclosed ? state.error : `没有开跑：${state.detail}`}`, { tone: 'error' });
     setState({});
   }, [hidden, going, state, name]);
-  async function submit() {
+  async function decide() {
     setState({ sending: true });
     try {
-      await sendSubmit({ wi: item.id, profile: item.profile, workspace }, name, item.approval);
+      const target = { wi: item.id, profile: item.profile, workspace };
+      await (check ? sendClose(target, name) : sendSubmit(target, name, item.approval));
       setState({ accepted: true, answered: shown.current });
       if (!closed.current) onDecided();
     } catch (error) {
-      const failure = submitFailure(error);
+      const failure = check ? closeFailure(error) : submitFailure(error);
       // The page moved to another ticket meanwhile: the reason has no other place to show.
       if (closed.current) return toast(`${name}：${failure.error}${failure.detail ? `（${failure.detail}）` : ''}`, { tone: 'error' });
       setState({ ...failure, answered: shown.current });
@@ -160,8 +180,8 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
     }
   }
   const accepted = state.accepted && !reread;
-  const run = (label: string) => <Button kind="primary" size="small" className="work-prep-run" disabled={Boolean(state.sending) || accepted} onClick={() => void submit()}>
-    {state.sending ? '正在提交…' : accepted ? '已提交' : label}</Button>;
+  const run = (label: string) => <Button kind="primary" size="small" className="work-prep-run" disabled={Boolean(state.sending) || accepted} onClick={() => void decide()}>
+    {state.sending ? check ? '正在关票…' : '正在提交…' : accepted ? check ? '已关票' : '已提交' : label}</Button>;
   const { review } = item;
 
   if (!asks && display === 'ready' && reason) return <div className="work-callout work-prep-decision" role="group" aria-label="还不能开跑">
@@ -171,6 +191,10 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   if (failed) return <div className="work-callout work-prep-decision" role="group" aria-label="没跑起来">
     {reason && !failure.detail && <p>{reason}</p>}
     <div ref={box} className="work-prep-actions">{run('重试')}<PrepFailure state={failure} /></div>
+  </div>;
+  if (check) return <div className="work-callout work-prep-decision" role="group" aria-label="等你核对">
+    <p>{reason}</p>
+    <div ref={box} className="work-prep-actions">{run('核对通过，关票')}<PrepFailure state={failure} /></div>
   </div>;
   if (item.status === 'draft') return <div className="work-callout work-prep-decision" role="group" aria-label="还没聊清楚">
     <strong>还没聊清楚</strong>

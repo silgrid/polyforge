@@ -243,6 +243,7 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 44�
   await expect(card).toContainText('正在开跑');
   expect(await writes(page)).toEqual([{ prep: { wi: 'wi_ask', profile: 'default', workspace: '/fixture/work', action: 'submit', approve: true } }]);
   const choice = page.getByRole('dialog', { name: '选择会话开聊' });
+  await expect(queueCard(page, 'polyforge#654').locator('.desktop-button')).toHaveText(['核对通过，关票']);
   await queueCard(page, 'sandbox#91').getByRole('button', { name: '再聊聊 sandbox#91' }).tap();
   await expect(choice).toBeVisible();
   await page.keyboard.press('Escape');
