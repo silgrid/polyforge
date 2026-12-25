@@ -1,5 +1,5 @@
-/** How a round stands for the owner of this host. */
-export type AgentRoundState = 'pending' | 'waiting' | 'working' | 'answered' | 'undelivered' | 'done';
+/** How a round stands for the owner of this host; the last three are a draft's alone, `drafted` one whose text waits to be sent. */
+export type AgentRoundState = 'pending' | 'waiting' | 'working' | 'answered' | 'undelivered' | 'done' | 'drafted' | 'unwritten' | 'sent';
 
 /**
  * Who stands on one side of a round, or wrote one of its letters: `mine` is this host's owner, else `person`. `agent`
@@ -7,6 +7,8 @@ export type AgentRoundState = 'pending' | 'waiting' | 'working' | 'answered' | '
  */
 export type AgentParty = {
   mine: boolean; person?: string;
+  /** Of a draft: the chat its messages came from, the other person or the group. */
+  chat?: string;
   agent?: 'session' | 'butler';
   /** A session's name, absent when it has none its reader may see. */
   name?: string;
@@ -21,12 +23,14 @@ export type AgentParty = {
 /**
  * One matter agents wrote each other about. `id` is its AIHub conversation, or with no `profile` the first letter of one
  * this host keeps. A `pending` one goes from who wrote last to its owner: `gone` is the session it was for, '' unnamed.
+ * `draft`: the reply a session was asked to write for a chat, which its owner sends (message-draft.ts).
  */
 export type AgentRound = {
-  id: string; profile?: string; title: string; from: AgentParty; to: AgentParty; state: AgentRoundState;
+  id: string; profile?: string; draft?: true; title: string; from: AgentParty; to: AgentParty; state: AgentRoundState;
   gone?: string; lastId: string; lastAt: string;
 };
-export type AgentRoundLetter = { id: string; at: string; text: string; from: AgentParty; undelivered?: true };
+/** `at`: when it was written; a draft's messages do not say. */
+export type AgentRoundLetter = { id: string; at?: string; text: string; from: AgentParty; undelivered?: true };
 
 export const agentRoundGroups = ['pending', 'away', 'local', 'done'] as const;
 export type AgentRoundGroup = typeof agentRoundGroups[number];

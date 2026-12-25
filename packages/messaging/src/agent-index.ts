@@ -1,13 +1,15 @@
 import type { AgentIndex, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter, AgentRoundState } from '@polyforge/contract';
 import { OwnerLocalAddress } from '@polyforge/contract';
-import type { api } from '@polyforge/contract/host';
+import type { api, DraftState, MessageDraft } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
+import type { Drafts } from './drafts.ts';
 import type { createMailbox, LocalAddress, LocalRound, RoundParty } from './mailbox/index.ts';
 import type { PostOffice, RoundFilter } from './post-office.ts';
 
 export type AgentIndexPorts = {
   mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'notices' | 'ticketOf'>;
   office: Pick<PostOffice, 'roundsThere' | 'roundThere' | 'markThere'>;
+  drafts: Pick<Drafts, 'list' | 'messages'>;
   /** A session whose history is on this host, and what it is called. */
   session(id: string): { name?: string } | undefined;
   /** A ticket this host works on, as `<project>#<seq>`. */
@@ -18,12 +20,13 @@ export type RoundsWanted = Record<AgentRoundGroup, number>;
 type Waiting = Pick<AgentRound, 'from' | 'to' | 'gone'>;
 
 const you: AgentParty = { mine: true };
+const draftStates: Record<DraftState, AgentRoundState> = { working: 'working', written: 'drafted', unwritten: 'unwritten', sent: 'sent', done: 'done' };
 
 /**
- * What the owner's agents dealt with: the rounds of this host's mailboxes and those at the AIHubs, in one list. `own`
- * false leaves out what is only on this host.
+ * What the owner's agents dealt with: the rounds of this host's mailboxes, the replies its sessions draft and the rounds at
+ * the AIHubs, in one list. `own` false leaves out what is only on this host.
  */
-export function createAgentIndex({ mailbox, office, session, ticket }: AgentIndexPorts) {
+export function createAgentIndex({ mailbox, office, drafts, session, ticket }: AgentIndexPorts) {
   /** Of a round nobody took yet: from the other side to the owner, naming the session that was to read. */
   function waiting(from: AgentParty, to: AgentParty, fromGone: boolean, toGone: boolean): Waiting {
     // The side the letter waits on has no agent, or one that is gone.
@@ -47,6 +50,10 @@ export function createAgentIndex({ mailbox, office, session, ticket }: AgentInde
     const from = partyHere(sides.from), to = partyHere(sides.to);
     return { id, title, state, lastId, lastAt, from, to, ...(state === 'pending' && waiting(from, to, !!sides.from.gone, !!sides.to.gone)) };
   }
+
+  const drafting = ({ session: id, sessionName }: MessageDraft) => partyHere({ address: `session:${id}`, name: sessionName });
+  const draftHere = (draft: MessageDraft): AgentRound => ({ id: draft.id, draft: true, title: draft.first, state: draftStates[draft.state],
+    lastId: draft.changedAt, lastAt: draft.changedAt, from: { mine: true, chat: draft.name }, to: drafting(draft) });
 
   // ---- the rounds at the AIHubs --------------------------------------------------
 
@@ -73,15 +80,17 @@ export function createAgentIndex({ mailbox, office, session, ticket }: AgentInde
   return {
     async list(wanted: RoundsWanted, own: boolean): Promise<AgentIndex> {
       const there = await office.roundsThere({ pending: wanted.pending, open: wanted.away, done: wanted.done });
-      const here = own ? mailbox.rounds() : [];
-      const group = (state: RoundFilter, count: number, hubs = there, box = here) => {
+      const here = own ? mailbox.rounds() : [], written = own ? drafts.list() : [];
+      const group = (state: RoundFilter, count: number, hubs = there, box = here, asked = written) => {
         const local = box.filter(row => state === 'open' ? row.state !== 'pending' && row.state !== 'done' : row.state === state);
-        return { total: hubs.reduce((sum, at) => sum + at.total[state], local.length),
+        const drafted = asked.filter(draft => state !== 'pending' && (draft.state === 'sent' || draft.state === 'done') === (state === 'done'));
+        return { total: hubs.reduce((sum, at) => sum + at.total[state], local.length + drafted.length),
           // Every source comes latest first: no more than `count` of one can show.
-          rows: latest([...hubs.flatMap(at => at.rows[state].map(row => roundThere(at, row))), ...local.slice(0, count).map(roundHere)], count) };
+          rows: latest([...hubs.flatMap(at => at.rows[state].map(row => roundThere(at, row))), ...local.slice(0, count).map(roundHere),
+            ...drafted.slice(0, count).map(draftHere)], count) };
       };
       return {
-        groups: { pending: group('pending', wanted.pending), away: group('open', wanted.away, there, []),
+        groups: { pending: group('pending', wanted.pending), away: group('open', wanted.away, there, [], []),
           ...(own && { local: group('open', wanted.local, []) }), done: group('done', wanted.done) },
         notices: !own ? [] : mailbox.notices('').map(({ id, at, text, read, ref, workItem, slug, reason, from }) => {
           const wi = ref?.wi ?? workItem, called = nameOf(from);
@@ -96,6 +105,11 @@ export function createAgentIndex({ mailbox, office, session, ticket }: AgentInde
         const { letters, ...seat } = await office.roundThere(profile, id);
         return letters.map(row => ({ id: row.id, at: row.created_at, text: row.text, ...(row.undelivered_at && { undelivered: true as const }),
           from: partyThere({ profile, ...seat }, { user_id: row.sender_id, user_name: row.sender_name ?? '', agent: row.from_agent, agent_name: row.from_agent_name }) }));
+      }
+      const draft = drafts.list().find(row => row.id === id);
+      if (draft) {
+        return [...drafts.messages(id)!.map(({ id, from, text }) => ({ id, text, from: from === '我' ? you : { mine: false, person: from } })),
+          ...(draft.text === undefined ? [] : [{ id, text: draft.text, from: drafting(draft) }])];
       }
       const found = mailbox.round(id);
       if (!found) throw new PfError('CORE-404', '找不到这件事。');
