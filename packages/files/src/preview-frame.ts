@@ -5,7 +5,8 @@ import { failure } from '@polyforge/kernel';
 // It holds the shown page in a frame of its own origin, so it can read what the host page, of another origin, cannot —
 // the shown page's address, its title, the host's own error page (its pf-preview-error marker) — and tells the host page
 // by postMessage; it moves the shown page back, forward, to a reload or to another path of the same port, or of the
-// same static folder or file, when the host page asks. The shown page shares its origin and may write the same messages: the host page takes them as what to show, never as a command (WebTab.tsx checks the path).
+// same static folder or file, when the host page asks. A click on a static page's picture sends the host page that
+// picture to zoom. The shown page shares its origin and may write the same messages: the host page takes them as what to show, never as a command (WebTab.tsx checks the path).
 //
 // Only the host origin it belongs to may frame it (frame-ancestors) or command it (the message's origin and source).
 // Step agents: no, as every path of a preview origin: it answers only behind the host login (station.ts).
@@ -19,7 +20,7 @@ export function frame(pathname: string, home: URL) {
     type = 'text/html; charset=utf-8';
     body = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="pf-frame-home" content="${home.origin}">
 <title>网页</title><script src="/frame/frame.js"></script></head><body></body></html>\n`;
-    headers['content-security-policy'] = `default-src 'none'; script-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${home.origin}`;
+    headers['content-security-policy'] = `default-src 'none'; script-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors ${home.origin}`;
   } else if (pathname === '/frame/frame.js') {
     type = 'text/javascript; charset=utf-8';
     body = frameScript;
@@ -35,7 +36,9 @@ export function frame(pathname: string, home: URL) {
 //   {pf:'web-tab', kind:'closed', status, title, detail}  the host's own error page instead of the page
 //   {pf:'web-tab', kind:'away'}                           the shown page left for another origin
 //   {pf:'web-tab', kind:'invalid'}                        `to` names no page this frame shows
-// and the commands it takes: {pf:'web-tab', command:'back'|'forward'|'reload'} and {pf:'web-tab', command:'go', path}.
+//   {pf:'web-tab', kind:'image', src, name}               a clicked picture of a static page, as a data URL, and its name
+// and the commands it takes: {pf:'web-tab', command:'back'|'forward'|'reload'}, {pf:'web-tab', command:'go', path} and
+// {pf:'web-tab', command:'follow'}, the host page's answer to a picture it does not show.
 // `baseOf` keeps in step with the tab's own reading of an address (packages/ui/src/kit/preview-link.ts previewTarget).
 const frameScript = `'use strict';
 addEventListener('DOMContentLoaded', () => {
@@ -83,7 +86,54 @@ addEventListener('DOMContentLoaded', () => {
       tell(message);
     }
   };
-  frame.addEventListener('load', () => { last = ''; report(); });
+  // The picture under the pointer that a click zooms: none in a control or a link, none of another origin (unreadable).
+  // A link to the picture itself is no link here: the zoom shows what it would open.
+  const pictureOf = event => {
+    const image = event.target;
+    if (image.localName !== 'img' || image.closest('button,label,summary')) return;
+    const src = image.currentSrc || image.src;
+    const link = image.closest('a[href]');
+    if (link && link.href !== src) return;
+    return src.startsWith('data:') || src.startsWith(location.origin + '/') ? { image, src, link } : undefined;
+  };
+  const point = event => {
+    const picture = pictureOf(event);
+    if (picture && getComputedStyle(picture.image).cursor === (picture.link ? 'pointer' : 'auto')) picture.image.style.cursor = 'zoom-in';
+  };
+  // What the last clicked picture does when it cannot be read here or shown by the host page: its link opens after all.
+  let follow = () => {};
+  const zoom = async event => {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const picture = pictureOf(event);
+    if (!picture) return;
+    const { image, src, link } = picture;
+    if (link) event.preventDefault();
+    const open = follow = () => link?.click();
+    // Line breaks in a base64 address reach it as escapes.
+    if (src.startsWith('data:')) return tell({ kind: 'image', src: src.replace(/%(?:0[9AD]|20)|\\s/gi, ''), name: image.alt });
+    try {
+      const bytes = await (await fetch(src)).blob();
+      if (!bytes.type.startsWith('image/')) return open();
+      const name = decodeURIComponent(new URL(src).pathname.split('/').pop());
+      const reader = new FileReader();
+      reader.onload = () => tell({ kind: 'image', src: reader.result, name });
+      reader.readAsDataURL(bytes);
+    } catch {
+      open();
+    }
+  };
+  // A dev server's page keeps its clicks to itself, and so does a report its tab moves on to: the host page zooms neither.
+  const listen = () => {
+    try {
+      if (!base.startsWith('/files/') || !frame.contentWindow.location.pathname.startsWith('/files/')) return;
+      frame.contentDocument.addEventListener('click', zoom);
+      // Not mouseover: a picture that appears under a resting pointer has had its own before the load.
+      frame.contentDocument.addEventListener('mousemove', point);
+    } catch {
+      // Another origin's page.
+    }
+  };
+  frame.addEventListener('load', () => { last = ''; report(); listen(); });
   // A single-page app moves without a load event.
   setInterval(report, 1000);
   addEventListener('message', event => {
@@ -95,6 +145,7 @@ addEventListener('DOMContentLoaded', () => {
       if (!target || baseOf(target) !== base) return;
       next = target.pathname + target.search + target.hash;
     }
+    if (command === 'follow') return follow();
     try {
       if (command === 'back') frame.contentWindow.history.back();
       else if (command === 'forward') frame.contentWindow.history.forward();
@@ -105,6 +156,8 @@ addEventListener('DOMContentLoaded', () => {
       if (command === 'reload' || next) frame.src = next || path;
     }
   });
+  // The host page gives the focus back to this page: the keys are the shown page's. Within the event itself the move is lost.
+  addEventListener('focus', () => setTimeout(() => frame.contentWindow.focus()));
   frame.src = path;
   document.body.append(frame);
   tell({ kind: 'ready' });

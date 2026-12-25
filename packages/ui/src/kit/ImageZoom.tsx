@@ -67,7 +67,7 @@ function Icon({ path }: { path: string }) {
  * painted again at the scale, so it stays sharp).
  */
 function ZoomDialog({ shown, label, trigger, onClose }: {
-  shown: Shown; label: string; trigger: RefObject<HTMLButtonElement | null>; onClose: () => void;
+  shown: Shown; label: string; trigger: RefObject<HTMLElement | null>; onClose: () => void;
 }) {
   const image = 'image' in shown ? shown.image : undefined;
   const picture = 'picture' in shown ? shown.picture : undefined;
@@ -311,9 +311,18 @@ function Zoom({ shown, label, className, children }: { shown: Shown; label: stri
   </>;
 }
 
+const imageLabel = (image: ZoomImage) => image.alt?.trim() || image.name?.trim() || '';
+
 /** An image a click zooms: `children` is the image as the page shows it. */
 export function ImageZoom({ children, className, ...image }: ZoomImage & { children: ReactNode; className?: string }) {
-  return <Zoom shown={{ image }} label={image.alt?.trim() || image.name?.trim() || ''} className={className}>{children}</Zoom>;
+  return <Zoom shown={{ image }} label={imageLabel(image)} className={className}>{children}</Zoom>;
+}
+
+/** An image's zoom, open from the start, for a click this page does not see; the focus goes back to `trigger`. */
+export function OpenImageZoom({ image, trigger, onClose }: {
+  image: ZoomImage; trigger: RefObject<HTMLElement | null>; onClose: () => void;
+}) {
+  return createPortal(<ZoomDialog shown={{ image }} label={imageLabel(image)} trigger={trigger} onClose={onClose} />, document.body);
 }
 
 /** A vector picture a click zooms (MarkdownDiagram.tsx's PictureView): `children` is the picture as the page shows it. */
