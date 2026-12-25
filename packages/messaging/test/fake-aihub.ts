@@ -119,7 +119,7 @@ export class FakeAihub {
         ...(machine && { machine_id: machine, machine_name: machine.replace(/^m-/, '') }), ...(agent && !this.#machineOf(agent) && { closed: true }) };
     };
     const reader = last.from_start ? round.to : round.from;
-    const state = round.done === rows.length ? 'done' : reader.user === user && !this.#machineOf(reader.agent) ? 'pending'
+    const state = round.done === rows.length ? 'done' : reader.user === user && !this.#machineOf(reader.agent) && (last.from_start || !last.delivered_at) ? 'pending'
       : last.undelivered ? 'undelivered' : !last.from_start ? 'answered' : round.from.user === user ? 'waiting' : 'working';
     return [{ id: round.id, title: rows[0]!.text.split('\n', 1)[0]!, from: party(round.from), to: party(round.to), state, created_at: rows[0]!.created_at,
       last_id: last.id, last_seq: last.seq, last_at: last.created_at }];

@@ -3,7 +3,7 @@ import { OwnerLocalAddress } from '@polyforge/contract';
 import type { api } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import type { createMailbox, LocalAddress, LocalRound, RoundParty } from './mailbox/index.ts';
-import type { PostOffice, RoundFilter } from './post-office.ts';
+import type { PostOffice, RoundFilter, RoundThere } from './post-office.ts';
 
 export type AgentIndexPorts = {
   mailbox: Pick<ReturnType<typeof createMailbox>, 'rounds' | 'round' | 'local' | 'notices' | 'ticketOf'>;
@@ -25,9 +25,7 @@ const you: AgentParty = { mine: true };
  */
 export function createAgentIndex({ mailbox, office, session, ticket }: AgentIndexPorts) {
   /** Of a round nobody took yet: from the other side to the owner, naming the session that was to read. */
-  function waiting(from: AgentParty, to: AgentParty, fromGone: boolean, toGone: boolean): Waiting {
-    // The side the letter waits on has no agent, or one that is gone.
-    const [reader, gone, writer] = !to.agent || toGone ? [to, toGone, from] : [from, fromGone, to];
+  function waiting(writer: AgentParty, reader: AgentParty, gone = false): Waiting {
     return { from: writer, to: you, ...(gone && { gone: reader.name ?? '' }) };
   }
   const butler = (wi: string | undefined, slug?: string): Pick<AgentParty, 'agent' | 'wi' | 'workItem'> => {
@@ -43,9 +41,10 @@ export function createAgentIndex({ mailbox, office, session, ticket }: AgentInde
     const id = address.slice('session:'.length), known = session(id), called = known?.name ?? name;
     return { mine: true, agent: 'session', ...(called && { name: called }), ...(known && { session: id }) };
   }
-  function roundHere({ id, title, state, lastId, lastAt, ...sides }: LocalRound): AgentRound {
+  function roundHere({ id, title, state, lastId, lastAt, writer, ...sides }: LocalRound): AgentRound {
     const from = partyHere(sides.from), to = partyHere(sides.to);
-    return { id, title, state, lastId, lastAt, from, to, ...(state === 'pending' && waiting(from, to, !!sides.from.gone, !!sides.to.gone)) };
+    return { id, title, state, lastId, lastAt, from, to,
+      ...(state === 'pending' && (writer === 'from' ? waiting(from, to, sides.to.gone) : waiting(to, from, sides.from.gone))) };
   }
 
   // ---- the rounds at the AIHubs --------------------------------------------------
@@ -60,10 +59,12 @@ export function createAgentIndex({ mailbox, office, session, ticket }: AgentInde
     return { ...who, agent: 'session', ...(called && { name: called }), ...(known && { session: id }),
       ...(mine && machine_id && machine_id !== at.machine && { host: machine_name ?? machine_id }) };
   }
-  function roundThere(at: Seat, row: api.AgentConversation): AgentRound {
+  function roundThere(at: Seat, row: RoundThere): AgentRound {
     const from = partyThere(at, row.from), to = partyThere(at, row.to), state = row.state as AgentRoundState;
+    // It waits for the owner's own side; with both the owner's, for the one without an agent.
+    const last = row.writer ?? ((from.mine !== to.mine ? to.mine : !to.agent || row.to.closed) ? 'from' : 'to');
     return { id: row.id, profile: at.profile, title: row.title, state, lastId: row.last_id, lastAt: row.last_at, from, to,
-      ...(state === 'pending' && waiting(from, to, !!row.from.closed, !!row.to.closed)) };
+      ...(state === 'pending' && (last === 'from' ? waiting(from, to, row.to.closed) : waiting(to, from, row.from.closed))) };
   }
 
   const latest = (rows: AgentRound[], count: number) =>

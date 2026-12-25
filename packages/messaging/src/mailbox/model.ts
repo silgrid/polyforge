@@ -117,9 +117,9 @@ export interface LocalMailbox {
 export type RoundState = 'done' | 'pending' | 'undelivered' | 'answered' | 'waiting';
 /** One side of a round: the session or ticket butler acting for it, or `user:owner@localhost` while no session does. */
 export type RoundParty = { address: LocalAddress; name?: string; wi?: string; gone?: true };
-/** One matter this host's agents wrote each other, or their owner, about: `id` is its first letter's, `from` started it. */
+/** One matter this host's agents wrote each other, or their owner, about: `id` is its first letter's, `from` started it, `writer` wrote last. */
 export type LocalRound = {
-  id: string; title: string; from: RoundParty; to: RoundParty; state: RoundState; at: string; lastId: string; lastAt: string;
+  id: string; title: string; from: RoundParty; to: RoundParty; state: RoundState; at: string; lastId: string; lastAt: string; writer: 'from' | 'to';
 };
 
 export function butlerAddress({ hub, project }: Project): `butler:${string}/${string}` {

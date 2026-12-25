@@ -53,8 +53,10 @@ export type AgentsThere = { profile: string; user: string; agents: api.AgentEntr
 /** One AIHub's part of the owner's rounds: as many of each state as asked for, and how many there are; or why it has none to give. */
 export type RoundsThere = {
   profile: string; machine: string; user: string; missing?: string;
-  rows: Record<RoundFilter, api.AgentConversation[]>; total: Record<RoundFilter, number>;
+  rows: Record<RoundFilter, RoundThere[]>; total: Record<RoundFilter, number>;
 };
+/** `writer`: the side that wrote last, asked for where the two sides alone do not tell which of them waits. */
+export type RoundThere = api.AgentConversation & { writer?: 'from' | 'to' };
 /** The states AIHub pages through each on its own: `open` is every one but the other two. */
 export type RoundFilter = 'pending' | 'open' | 'done';
 /** How long the page's list waits for an AIHub before it shows the rest without it. */
@@ -268,6 +270,13 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     try { return await ask(); }
     catch (error) { return { missing: asPfError(error)?.detail ?? errorText(error) }; }
   }
+  /** A waiting round between two agents of one person, both gone: only its last letter tells which one it waits for. */
+  async function withWriter(line: Line, row: api.AgentConversation): Promise<RoundThere> {
+    const gone = ({ agent, closed }: api.AgentParty) => !agent || closed;
+    if (row.state !== 'pending' || row.from.user_id !== row.to.user_id || !gone(row.from) || !gone(row.to)) return row;
+    const { from_start: start } = decodeStruct(api.Message, await line.client.getMessage(row.last_id));
+    return { ...row, writer: start ? 'from' : 'to' };
+  }
   async function roundsOf(line: Line, state: RoundFilter, count: number) {
     const rows: api.AgentConversation[] = [];
     for (let before = 0; ;) {
@@ -275,7 +284,9 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         ...(before && { before: String(before) }) });
       rows.push(...page.conversations ?? []);
       before = page.next_before ?? 0;
-      if (!before || rows.length >= count) return { rows: rows.slice(0, count), total: { pending: page.pending, open: page.open, done: page.done } };
+      if (before && rows.length < count) continue;
+      return { rows: await Promise.all(rows.slice(0, count).map(row => withWriter(line, row))),
+        total: { pending: page.pending, open: page.open, done: page.done } };
     }
   }
   async function lettersOf(line: Line, conversation: string): Promise<api.Message[]> {
