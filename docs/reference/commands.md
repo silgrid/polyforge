@@ -1093,9 +1093,11 @@ AIHub. Each row is work item, role, address, member, name, workspace, state, own
 one's own), host (「本机」 for this one) and the time of the last activity, `-` where there is
 none: AIHub tells no workspace or state, so `--workspace` and `--state` leave its agents out, and
 `--all` adds archived sessions of this host only. Only the first page (50) of each AIHub is read;
-a last line says when there are more, and why an AIHub's agents are missing (it is too old, it did
-not answer). `--json` is `{"agents":[…],"more":[<profile>],"missing":[{"profile","reason"}]}`, the
-last two only when there is something to say; a row has `address`, `role`, `member`, `title`,
+a last line says when there are more, and why an AIHub's agents are missing (it is too old, it cannot
+be reached, it did not answer in ten seconds). When several AIHubs were asked, a last column names the
+one a row is from (`-` for this host's). `--json` is
+`{"agents":[…],"aihubs":[<profile>],"more":[<profile>],"missing":[{"profile","reason"}]}`: `aihubs` only
+when several were asked, each row's being `scope.cell`, and the last two only when there is something to say; a row has `address`, `role`, `member`, `title`,
 `workspace`, `harness`, `model`, `state`, `scope`, `own`, `owner`, `host`, `projects` and
 `lastActiveAt`, without `owner` and `host` for this host's.
 `--member <name>` looks in the
@@ -1103,7 +1105,8 @@ caller's own ticket when a step or a ticket butler asks, and among every member
 otherwise; `--wi`, `--project` and `--workspace` narrow it. When none of this host fits, a
 session's `pf msg send --member` goes on at AIHub: a session by its whole name there, a running
 ticket's butler as `butler` with `--wi` (id or `<project>#<seq>`); not with `--workspace`, which
-AIHub does not know. `pf msg send` refuses
+AIHub does not know. Found nowhere it is `CORE-404`, which says that a session its owner has not made
+public is not found by name. `pf msg send` refuses
 `--wi` and `--workspace` without `--member`: the ticket a letter is about is
 `--about-wi`. A name several
 members share returns the candidates instead of choosing one. When two AIHubs

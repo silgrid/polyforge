@@ -1,7 +1,9 @@
 import { OwnerLocalAddress } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
 import { formalOwner, type LocalAddress, type LocalRound, type Message, type MessageState, type RoundParty, type RoundState } from './model.ts';
 
 const titleChars = 80;
+export const notStarter = (cause?: unknown) => new PfError('AUTH-403', '只有发起这件事的会话能标「办完了」。', undefined, { cause });
 
 /** What the rounds read of the mailbox around the stored letters. */
 export type RoundPorts = {

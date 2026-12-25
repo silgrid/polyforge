@@ -316,9 +316,9 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
   finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
 }
 
-type DirectoryRow = { address: string; role: string; member?: string; title?: string; workspace: string; state: string; scope: { wi?: string } };
+type DirectoryRow = { address: string; role: string; member?: string; title?: string; workspace: string; state: string; scope: { cell?: string; wi?: string } };
 type ListedRow = Omit<DirectoryRow, 'workspace' | 'state'> & { workspace?: string; state?: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string };
-type Listing = { agents: ListedRow[]; more?: string[]; missing?: { profile: string; reason: string }[] };
+type Listing = { agents: ListedRow[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
 const agentVerb: Verb = {
   usage: 'pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
@@ -354,13 +354,14 @@ const agentVerb: Verb = {
         for (const key of keys) if (flags[key].value !== '') query.set(key, flags[key].value);
         if (all.value) query.set('all', 'true');
         const raw = await (await localClient(cli))(socket.agentList, { query });
-        finishRead(cli, raw, JSON.parse, ({ agents, more, missing }: Listing) => {
+        finishRead(cli, raw, JSON.parse, ({ agents, aihubs, more, missing }: Listing) => {
           for (const row of agents) {
             cli.stdout.write([row.scope.wi, row.role, row.address, row.member, row.title && msgText(row.title), row.workspace, row.state,
-              row.own ? '我' : msgText(row.owner), row.host ? msgText(row.host) : '本机', row.lastActiveAt].map(value => value || '-').join('  ') + '\n');
+              row.own ? '我' : msgText(row.owner), row.host ? msgText(row.host) : '本机', row.lastActiveAt,
+              ...aihubs ? [row.host && row.scope.cell] : []].map(value => value || '-').join('  ') + '\n');
           }
           for (const profile of more ?? []) cli.stdout.write(`AIHub「${profile}」上还有更多没列出：用 --name、--project 或 --wi 缩小范围。\n`);
-          for (const { profile, reason } of missing ?? []) cli.stdout.write(`AIHub「${profile}」上的没有列出：${reason}。\n`);
+          for (const { reason } of missing ?? []) cli.stdout.write(`别的主机上的没有列全：${reason}。\n`);
         });
         return;
       }

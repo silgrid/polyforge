@@ -7,7 +7,7 @@ import type {
   MailDispatch, MailSource, Mailbox, MailPrincipal, Message, MessageState, Project,
 } from './model.ts';
 import { mailboxStore } from './store.ts';
-import { localRounds } from './rounds.ts';
+import { localRounds, notStarter } from './rounds.ts';
 
 export * from './model.ts';
 
@@ -775,7 +775,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     if (!found) throw new PfError('CORE-404', 'Message not found.');
     const { box, round } = found, starter = round.from.address;
     const same = starter === actor.address || (round.from.wi !== undefined && round.from.wi === butlerTicketOf(actor.address));
-    if (actor.source !== 'user' && !same) throw new PfError('AUTH-403', '只有发起这件事的会话能标「办完了」。');
+    if (actor.source !== 'user' && !same) throw notStarter();
     store.setDone(box, round.id, done ? round.lastId : null);
     bus.publish(`mailbox/${box}`, 'msg.done', { id: round.id, done });
   }

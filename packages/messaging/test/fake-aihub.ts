@@ -173,7 +173,7 @@ export class FakeAihub {
           this.#reach();
           const round = this.letters.find(row => row.conversation_id === id)?.conversation;
           if (!round) throw new AihubError('CORE-404', 'conversation not found');
-          if (agent && round.from.agent !== agent) throw new AihubError('AUTH-403', 'only the agent that started it');
+          if (agent && round.from.agent !== agent) throw new AihubError('AUTH-403', `only the agent acting for the side that started conversation ${id} marks it, not ${agent}`);
           round.done = done ? this.letters.length : undefined;
         },
       },
