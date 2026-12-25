@@ -8,6 +8,7 @@ export const NATIVE_REMOTE_IPC = {
   update: 'client-native-remote:update',
   check: 'client-native-remote:check',
   checkProgress: 'client-native-remote:check-progress',
+  updateChanged: 'client-native-remote:update-changed',
 } as const;
 /** 两种模式下检查项的固定顺序（含条件项；account/root 二者只出现其一，位置相同）。 */
 export const NATIVE_CHECK_ORDER: Readonly<Record<NativeCheckMode, readonly string[]>> = {
@@ -49,5 +50,7 @@ export type NativeRemoteBridge = {
   check(hostId: WorkstationId, input: HostCheckAction): Promise<SshResult<{ status?: HostStatus; start?: HostStartResult }>>;
   /** The update card of this page's own host: prepare and read what waits, start it, follow it. */
   update(action: 'check' | 'start' | 'poll'): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>>;
+  /** This Mac's own host began or moved an update, wherever it was started: read update('poll') now. An older app has none. */
+  onUpdateChange?(listener: () => void): () => void;
   onCheckProgress(listener: (event: NativeRemoteProgress) => void): () => void;
 };

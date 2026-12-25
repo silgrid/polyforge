@@ -34,3 +34,14 @@ test('both host-page native bridges forward check progress and unsubscribe clean
   ipc.emit('client-native-remote:check-progress', {}, event);
   assert.deepEqual([remote, native], [[event], [event]]);
 });
+
+test('a host page hears that its own host\'s update moved until it unsubscribes', () => {
+  const { ipc } = fakeIpc();
+  let heard = 0;
+  const stop = hostPageBridge('darwin', ipc).nativeRemote?.onUpdateChange?.(() => { heard++; });
+  ipc.emit('client-native-remote:update-changed', {});
+  assert.equal(heard, 1);
+  stop?.();
+  ipc.emit('client-native-remote:update-changed', {});
+  assert.equal(heard, 1);
+});

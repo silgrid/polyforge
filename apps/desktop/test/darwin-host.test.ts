@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs, { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { createServer } from 'node:net';
@@ -238,7 +240,7 @@ function app(t: TestContext, terminal: 'committed' | 'rolled-back', answers: boo
     blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); },
     openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    channelName: () => 'rc', channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
     start: async () => ({ quit: async () => true }),
     wait: async () => {},
     launch(argv) {
@@ -286,7 +288,7 @@ test('op() shows the launcher\'s local operation from its start to its failed en
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); },
     openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    channelName: () => 'rc', channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
     start: async () => ({ quit: async () => true }),
     // Each poll waits on a gate the test opens, so the operation moves only when the test lets it.
     wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
@@ -337,7 +339,7 @@ test('an operation that cannot even start leaves the row\'s view failed', async 
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); },
     openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    channelName: () => 'rc', channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
     start: async () => ({ quit: async () => true }),
     launch() { throw new Error('无法启动本机主机操作。'); },
   });
@@ -366,7 +368,7 @@ test('an operation that keeps getting interrupted stops resuming and ends the ro
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); },
     openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    channelName: () => 'rc', channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
     start: async () => ({ quit: async () => true }),
     wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
     launch(argv) {
@@ -414,7 +416,7 @@ test('the install\'s download shows in the row\'s view, and a package that fails
       },
     }), { status: 200, headers: { 'content-length': '200' } }),
     openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    channelName: () => 'rc', channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
     start: async () => ({ quit: async () => true }),
     launch() { throw new Error('no operation expected'); },
   });
@@ -506,7 +508,7 @@ function nodeApp(t: TestContext, cli: TailscaleCli, launched: (readonly string[]
     paths, platform: 'darwin', login,
     tray: { setMenu() {}, setToolTip() {} }, notify() {}, confirm: async () => false, confirmUninstall: async () => undefined,
     open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
-    fetch: async () => { throw new Error('no download expected'); }, channel: async () => undefined,
+    fetch: async () => { throw new Error('no download expected'); }, channelName: () => 'rc', channel: async () => undefined,
     openExternal: url => opened.push(url), tailscaleCli: cli,
     start: async () => ({ quit: async () => true }), wait: async () => {},
     ...(ipc && { ipc: { handle: (channel: string) => ipc.push(channel) } }),
@@ -610,7 +612,7 @@ function loneHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
     tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: text => { notes.push(text); notified(text); }, confirm: async () => false,
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    channelName: () => 'rc', channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
     start: async () => ({ quit: async () => true }), wait: async () => {},
     launch() { throw new Error('no operation expected'); },
     ...over,
@@ -780,7 +782,7 @@ test('a hostop that exits long after its launch, leaving no record, still ends t
     tray: { setMenu() {}, setToolTip() {} }, notify: text => notified(text), confirm: async () => false,
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    channelName: () => 'rc', channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
     start: async () => ({ quit: async () => true }),
     wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
     launch: () => handle,
@@ -870,7 +872,7 @@ test('resuming a dead local operation follows the same poll loop to its end and 
     tray: { setMenu() {}, setToolTip() {} }, notify: text => notes.push(text), confirm: async () => false,
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => undefined,
+    channelName: () => 'rc', channel: async () => undefined,
     start: async () => { starts += 1; return { quit: async () => true }; },
     wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
     launch(argv) {
@@ -914,7 +916,7 @@ test('resume refuses a stuck record and an absent record without starting anythi
     tray: { setMenu() {}, setToolTip() {} }, notify() {}, confirm: async () => false,
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => undefined, start: async () => ({ quit: async () => true }), wait: async () => {},
+    channelName: () => 'rc', channel: async () => undefined, start: async () => ({ quit: async () => true }), wait: async () => {},
     launch() { launched += 1; return undefined; },
   });
   t.after(() => host.quit());
@@ -950,7 +952,7 @@ function stuckHost(t: TestContext, { offer, ends, record = {}, installed = true 
     tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify: () => done.resolve(), confirm: async () => true,
     confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); }, openExternal: () => {},
-    channel: async () => offer ? { version: offer, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } } : undefined,
+    channelName: () => 'rc', channel: async () => offer ? { version: offer, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } } : undefined,
     start: async () => ({ quit: async () => true }), wait,
     launch(argv) {
       launched.push(argv);
@@ -1063,4 +1065,211 @@ test('a stuck record stops neither the app update nor the quit; a running operat
     supervise: opts => { active = opts.hostOpActive; return { quit: async () => true }; } });
   writeFileSync(paths.hostOp, interruptedOp({ phase: 'stuck' }));
   assert.equal(active!(), false);
+});
+
+/** An installed host at A with B on the channel as a real package: its download, polls and steps move only when the test says. */
+function updatingHost(t: TestContext, over: Partial<DarwinAppDeps> = {}) {
+  const paths = home(t);
+  release(paths, A, 'a');
+  symlinkSync(`releases/${A}`, paths.current);
+  const unpacked = mkdtempSync(join(tmpdir(), 'darwin-host-package-'));
+  t.after(() => rmSync(unpacked, { recursive: true, force: true }));
+  writeFileSync(join(unpacked, '.release.json'), JSON.stringify({ version: B, platform: 'darwin/arm64' }));
+  const tar = execFileSync('tar', ['-cf', '-', '-C', unpacked, '.release.json']);
+  let body!: ReadableStreamDefaultController<Uint8Array>;
+  const gates: (() => void)[] = [];
+  const launched: (readonly string[])[] = [];
+  const menus: MenuItemConstructorOptions[][] = [];
+  let told = 0;
+  const login = { settings: { openAtLogin: false }, getLoginItemSettings() { return this.settings; }, setLoginItemSettings(s: { openAtLogin: boolean }) { this.settings = s; } };
+  const event = (step: string, ev: string, code?: string) =>
+    writeFileSync(join(paths.hostDir, 'ops', `${launched.at(-1)![4]}.jsonl`), `${JSON.stringify({ t: 'now', attempt: 1, step, ev, code })}\n`);
+  const host = darwinLocalHost({
+    paths, platform: 'darwin', login,
+    tray: { setMenu: items => menus.push(items), setToolTip() {} }, notify() {}, confirm: async () => false,
+    confirmUninstall: async () => undefined, open() {}, quitApp() {}, blocker: { start: () => 1, stop() {} },
+    fetch: async () => new Response(new ReadableStream({ start(controller) { body = controller; } }), { headers: { 'content-length': String(tar.length) } }),
+    openExternal: () => {},
+    channelName: () => 'rc', channel: async () => ({ version: B, sha256: createHash('sha256').update(tar).digest('hex'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
+    updateChanged: () => { told++; },
+    start: async () => ({ quit: async () => true }),
+    wait: () => new Promise<void>(resolve => { gates.push(resolve); }),
+    launch(argv) { launched.push(argv); mkdirSync(join(paths.hostDir, 'ops'), { recursive: true }); event('host-files', 'step'); },
+    ...over,
+  });
+  t.after(() => host.quit());
+  const until = (check: () => void | Promise<void>) => t.waitFor(check, { timeout: 20_000 });
+  return { paths, host, menus, launched, event, until, told: () => told, half: tar.length / 2,
+    async push(from: number, to: number) {
+      await until(() => assert.ok(body));
+      body.enqueue(tar.subarray(from, to));
+      if (to === tar.length) body.close();
+    },
+    async nextPoll() { await until(() => assert.ok(gates.length)); gates.shift()!(); },
+    async progress() { const reply = await host.update('poll'); assert.equal(reply.ok, true); return reply.ok ? reply.progress ?? null : null; },
+    head: () => labels(menus.at(-1)!)[0] };
+}
+
+test('local host update card: the channel\'s newer version, then one id through the download, the steps and the end', async t => {
+  const f = updatingHost(t);
+  await f.host.boot();
+  assert.deepEqual(await f.host.update('check'), { ok: true, prepared: { version: B, source: { type: 'channel', channel: 'rc' } } });
+  assert.equal(await f.progress(), null);
+  assert.deepEqual(await f.host.update('start'), { ok: true });
+  const id = (await f.progress())!.op!.id;
+  assert.ok(id);
+  await f.push(0, f.half);
+  await f.until(async () => assert.deepEqual(await f.progress(),
+    { status: 'running', local: true, op: { id, kind: 'upgrade' }, events: [], download: { received: f.half, total: f.half * 2 } }));
+  // The launcher's row keeps calling the download an install.
+  assert.equal(f.host.op()?.kind, 'install');
+  // A second click joins the update under way.
+  assert.deepEqual(await f.host.update('start'), { ok: true });
+  await f.push(f.half, f.half * 2);
+  await f.nextPoll();
+  await f.until(async () => assert.deepEqual(await f.progress(),
+    { status: 'running', local: true, op: { id, kind: 'upgrade' }, events: [{ step: 'host-files', ev: 'step' }] }));
+  assert.equal(f.launched.length, 1);
+  f.event('commit', 'committed');
+  rmSync(f.paths.current);
+  symlinkSync(`releases/${B}`, f.paths.current);
+  await f.nextPoll();
+  await f.until(() => assert.equal(f.head(), '本机主机运行中'));
+  f.host.clearOp();
+  assert.equal(f.host.op(), undefined);
+  assert.deepEqual(await f.progress(), { status: 'committed', local: true, op: { id, kind: 'upgrade' }, events: [{ step: 'host-files', ev: 'step' }] });
+  // Read once: a page that loads after its refresh finds nothing left to follow.
+  assert.equal(await f.progress(), null);
+  assert.deepEqual(await f.host.update('check'), { ok: true, prepared: null });
+});
+
+test('local host update card: a rolled back or failed update ends with its result, the failure in words', async t => {
+  for (const [ev, code, reason] of [['rolled-back', undefined, undefined],
+    ['failed', 'hostop-readiness-timeout', '更新失败：主机启动后迟迟没有就绪']] as const) {
+    const f = updatingHost(t);
+    release(f.paths, B, 'b');
+    await f.host.boot();
+    await f.host.update('start');
+    await f.until(() => assert.equal(f.launched.length, 1));
+    // The record an unfinished operation leaves behind turns the launcher's view into an interrupted one.
+    if (ev === 'failed') writeFileSync(f.paths.hostOp, interruptedOp({ id: f.launched[0][4], phase: 'stuck' }));
+    f.event('verify', ev, code);
+    const told = f.told();
+    await f.nextPoll();
+    await f.until(() => assert.ok(f.told() > told));
+    const end = await f.progress();
+    assert.deepEqual([end?.status, end?.reason], [ev, reason]);
+  }
+});
+
+test('local host update card: nothing to offer without a newer version, and a reinstall stays in the menu', async t => {
+  const none = updatingHost(t, { channel: async () => undefined });
+  await none.host.boot();
+  assert.deepEqual(await none.host.update('check'), { ok: true, prepared: null });
+  // Not installed, or an install that did not finish: the launcher and the menu install it.
+  const absent = updatingHost(t);
+  rmSync(absent.paths.current);
+  await absent.host.boot();
+  assert.deepEqual(await absent.host.update('check'), { ok: true, prepared: null });
+  const stuck = updatingHost(t);
+  writeFileSync(stuck.paths.hostOp, interruptedOp({ kind: 'install', from: undefined, to: A, phase: 'stuck' }));
+  await stuck.host.boot();
+  assert.equal(stuck.host.unfinished, true);
+  assert.deepEqual(await stuck.host.update('check'), { ok: true, prepared: null });
+  // A development client over a non-development host: the menu reinstalls it, the card says nothing of it.
+  const dev = '0.3.0-dev.20261215.1';
+  const f = updatingHost(t, { clientVersion: '0.3.0-dev.20261215.2', channelName: () => 'dev',
+    channel: async () => ({ version: dev, sha256: sha('d'), source: { type: 'channel', url: 'https://dl.example/dev.tar' } }) });
+  await f.host.boot();
+  assert.deepEqual(await f.host.update('check'), { ok: true, prepared: null });
+  assert.equal(labels(f.menus.at(-1)!).includes(`重新安装本机主机到 ${dev}`), true);
+  f.host.actions.install();
+  assert.equal(await f.progress(), null);
+  const refused = await f.host.update('start');
+  assert.equal(refused.ok, false);
+  assert.equal(f.told(), 0);
+});
+
+test('local host update card: a version the last update rolled back is not offered again, the menu keeps it', async t => {
+  const sha256 = sha('b');
+  let version = B;
+  const f = updatingHost(t, { channel: async () => ({ version, sha256, source: { type: 'channel', url: 'https://dl.example/x.tar' } }) });
+  mkdirSync(join(f.paths.hostDir, 'ops'), { recursive: true });
+  const last = (ev: string, patch: object = {}) => {
+    writeFileSync(join(f.paths.hostDir, 'host-op.last.json'), interruptedOp({ source: { type: 'channel', sha256 }, ...patch }));
+    writeFileSync(join(f.paths.hostDir, 'ops', 'op_1.jsonl'), `${JSON.stringify({ t: 'now', attempt: 1, step: 'undo-start', ev })}\n`);
+  };
+  const offered = async () => { const reply = await f.host.update('check'); return reply.ok ? reply.prepared?.version : reply; };
+  await f.host.boot();
+  last('rolled-back');
+  assert.equal(await offered(), undefined);
+  assert.equal(labels(f.menus.at(-1)!).includes(`更新本机主机到 ${B}`), true);
+  assert.equal((await f.host.updateOffer())?.version, B);
+  // Only that very package: another end, another build of the version or a newer one is offered.
+  last('failed');
+  assert.equal(await offered(), B);
+  last('rolled-back', { source: { type: 'channel', sha256: sha('c') } });
+  assert.equal(await offered(), B);
+  last('rolled-back');
+  version = '0.3.0-rc.7';
+  assert.equal(await offered(), version);
+});
+
+test('an uninstall confirmed after an update began does not run, and says why', async t => {
+  const answer = Promise.withResolvers<{ deleteData: boolean }>();
+  const notes: string[] = [];
+  const f = updatingHost(t, { confirmUninstall: () => answer.promise, notify: text => { notes.push(text); } });
+  await f.host.boot();
+  f.host.actions.uninstall();
+  await f.host.update('start');
+  answer.resolve({ deleteData: true });
+  await f.until(() => assert.deepEqual(notes, ['本机主机操作进行中，请等它完成后再卸载。']));
+  assert.equal(f.launched.length, 0);
+  // The update goes on to its own end.
+  await f.push(0, f.half * 2);
+  await f.until(() => assert.equal(f.launched.length, 1));
+  assert.equal(f.launched[0][2], 'upgrade');
+});
+
+test('local host update card: another operation under way refuses the start with its reason', async t => {
+  const f = updatingHost(t);
+  release(f.paths, B, 'b');
+  writeFileSync(join(f.paths.hostDir, 'previous.json'), JSON.stringify({ version: B, current: A, snapshot: 's' }));
+  await f.host.boot();
+  f.host.actions.rollback();
+  assert.deepEqual(await f.host.update('start'), { ok: false, code: 'busy', message: '本机主机正在回到上一版本，请等它完成后再更新。' });
+  assert.equal(await f.progress(), null);
+});
+
+test('the menu shows the download of an update started there, takes no second click, and the host page is told', async t => {
+  const f = updatingHost(t);
+  await f.host.boot();
+  writeFileSync(join(f.paths.hostDir, 'previous.json'), JSON.stringify({ version: A, current: A }));
+  await f.host.update('check');
+  const click = (label: string) => (f.menus.at(-1)!.find(item => item.label === label)!.click as () => void)();
+  assert.equal(labels(f.menus.at(-1)!).includes(`回到上一版本 ${A}`), true);
+  click(`更新本机主机到 ${B}`);
+  assert.equal(f.told(), 1);
+  assert.equal((await f.progress())?.status, 'running');
+  assert.deepEqual(labels(f.menus.at(-1)!), ['正在下载更新…', '打开 Polyforge', '-', '暂停接活', '开机自启', '-', '退出（停止本机主机）']);
+  await f.push(0, f.half);
+  await f.until(() => assert.equal(f.head(), '正在下载更新… 50%'));
+  assert.ok(f.told() > 1);
+  await f.push(f.half, f.half * 2);
+  await f.until(() => assert.equal(f.head(), '主机操作进行中'));
+  f.event('verify', 'rolled-back');
+  await f.nextPoll();
+  // The end gives the menu its items back.
+  await f.until(() => assert.equal(labels(f.menus.at(-1)!).includes(`更新本机主机到 ${B}`), true));
+  assert.equal(f.head(), '本机主机运行中');
+});
+
+test('the menu follows the version the card\'s check reads', async t => {
+  let offered = false;
+  const f = updatingHost(t, { channel: async () => offered ? { version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } } : undefined });
+  await f.host.boot();
+  assert.equal(labels(f.menus.at(-1)!).includes(`更新本机主机到 ${B}`), false);
+  offered = true;
+  await f.host.update('check');
+  assert.equal(labels(f.menus.at(-1)!).includes(`更新本机主机到 ${B}`), true);
 });

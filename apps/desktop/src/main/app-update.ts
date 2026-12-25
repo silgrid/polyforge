@@ -25,6 +25,8 @@ export type AppUpdateHost = {
   openExternal(url: string): void;
   /** Runs `script` (installScript) in Terminal. */
   runInstall(script: string): Promise<void>;
+  /** The version this Mac's own host could be updated to, undefined for none: the host updates apart from the app. */
+  hostOffer(): Promise<string | undefined>;
   /** The check started or ended (index.ts relabels the menu item). */
   changed(): void;
 };
@@ -85,7 +87,9 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
       try {
         const { payload, channel: from } = await newestApp(host.fetch, selected());
         if (!newerRelease(payload.version, release)) {
-          host.notice(`已是最新版本（${release}）`);
+          const hostVersion = await host.hostOffer().catch(() => undefined);
+          host.notice(`Mac 应用已是最新版本（${release}）。${hostVersion === undefined ? '' :
+            `\n本机主机还可以更新到 ${hostVersion}：在它的页面左下角，或菜单栏图标里点更新。`}`);
           return { status: 'latest', current: release };
         }
         offer = { version: payload.version, current: release, home: from.home, command: installCommand(appDir, from) };
