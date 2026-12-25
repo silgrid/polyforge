@@ -20,10 +20,10 @@ const dividerWidth = 17;
  * columns the session stands above the editor.
  */
 export function WorkflowEditor({ copyId, title, harness, ensureSession, renderSession,
-  sessionShare = .5, onSessionShare, client, onSaved, onDiscarded, onBack }: {
+  sessionShare = .4, onSessionShare, client, onSaved, onDiscarded, onBack }: {
   copyId: string; title?: string; harness: Harness;
   ensureSession?: EnsureWorkflowSession; renderSession?: RenderWorkflowSession; client?: LaneClient;
-  /** The session column's share of the two columns. */
+  /** The session column's share of the two columns: 4 to 6 until the divider is dragged. */
   sessionShare?: number; onSessionShare?: (share: number) => void;
   onSaved?: (read: LaneRead) => void; onDiscarded?: () => void; onBack?: () => void;
 }) {
