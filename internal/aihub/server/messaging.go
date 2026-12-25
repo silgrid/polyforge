@@ -41,7 +41,6 @@ func (s *Server) hSendMessage(w http.ResponseWriter, r *http.Request, idn *ident
 	if err != nil {
 		return err
 	}
-	s.pending.signal()
 	return reply(w, http.StatusOK, msg)
 }
 
