@@ -1001,16 +1001,21 @@ async function connectDemo(page: Page) {
   await openDemoEditor(page);
 }
 
-for (const width of [1440, 2200]) test(`the editor fills a ${width} window: conversation left, editor right, each scrolling on its own`, async ({ page }) => {
+for (const width of [1440, 3440]) test(`the editor in a ${width} window: conversation left, editor right at 4 to 6, 1800 wide at most, each scrolling on its own`, async ({ page }) => {
   await page.setViewportSize({ width, height: 900 });
   await connectDemo(page);
   await editor(page).getByRole('textbox', { name: '工作流正文 Markdown' }).fill(Array.from({ length: 80 }, (_, row) => `- 第 ${row + 1} 行`).join('\n'));
   await expect(editor(page).getByRole('listitem').filter({ hasText: '第 80 行' })).toBeAttached(wait);
   const at = await columns(page);
   expect(at.session.right).toBeLessThanOrEqual(at.main.left);
-  expect(Math.abs(at.session.width - at.main.width)).toBeLessThanOrEqual(20);
-  expect(at.session.left - at.page.left).toBeLessThanOrEqual(24);
-  expect(at.page.right - at.main.right).toBeLessThanOrEqual(24);
+  expect(at.session.width / (at.session.width + at.main.width)).toBeCloseTo(.4, 2);
+  const margins = [at.session.left - at.page.left, at.page.right - at.main.right] as const;
+  const surface = await page.locator('.wf-content-editor').evaluate(el => el.getBoundingClientRect().width);
+  if (width === 1440) for (const margin of margins) expect(margin).toBeLessThanOrEqual(24);
+  else {
+    expect(surface).toBe(1800);
+    expect(Math.abs(margins[0] - margins[1])).toBeLessThanOrEqual(2);
+  }
   expect(at.pageOverflowX).toBe(0); expect(at.pageOverflowY).toBe(0);
   const main = editor(page).getByRole('article', { name: '编辑内容' });
   await expect.poll(() => main.evaluate(el => { el.scrollTop = el.scrollHeight; return el.scrollTop; }), wait).toBeGreaterThan(0);
@@ -1028,9 +1033,9 @@ test('dragging the divider resizes both columns down to 360 each, and a reload k
     await page.mouse.move(x, y); await page.mouse.down(); await page.mouse.move(x + by, y, { steps: 4 }); await page.mouse.up();
   };
   const before = await columns(page);
-  await drag(-150);
-  await expect.poll(async () => Math.round((await columns(page)).session.width - before.session.width), wait).toBe(-150);
-  expect(Math.round((await columns(page)).main.width - before.main.width)).toBe(150);
+  await drag(150);
+  await expect.poll(async () => Math.round((await columns(page)).session.width - before.session.width), wait).toBe(150);
+  expect(Math.round((await columns(page)).main.width - before.main.width)).toBe(-150);
   await drag(-2000);
   await expect.poll(async () => (await columns(page)).session.width, wait).toBe(360);
   await drag(2000);
