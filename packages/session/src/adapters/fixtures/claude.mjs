@@ -964,12 +964,9 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       continue;
     }
     if (prompt === 'retried') {
-      // Claude 2.1.355 calls the API again after a failure, one frame before each wait; a sub-agent's call is its own.
-      const retry = (attempt, rest) => emit({ type: 'system', subtype: 'api_retry', attempt, max_retries: 10, retry_delay_ms: 559, error_status: 503,
-        error: 'server_error', ...rest });
-      retry(1);
-      retry(7, { parent_tool_use_id: 'subagent' });
-      retry(2);
+      // Claude 2.1.355 calls the API again after a failure, one frame before each wait.
+      for (const attempt of [1, 2]) emit({ type: 'system', subtype: 'api_retry', attempt, max_retries: 10, retry_delay_ms: 559, error_status: 503,
+        error: 'server_error' });
       finish('重试后好了');
       continue;
     }

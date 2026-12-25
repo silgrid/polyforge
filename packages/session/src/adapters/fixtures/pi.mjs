@@ -191,9 +191,9 @@ for await (const line of lines(process.stdin)) {
       if (command.message.startsWith('model error ')) {
         // Failed provider calls as Pi 1.11.0's RPC reports them: each try an empty reply with its error, and before each of
         // `retries` an auto_retry_start whose wait a stop can end. After the last retry Pi gives up, or, by `end`: 'recover'
-        // answers, 'wait' waits for one more retry until a stop, 'answering' writes a reply until a stop. `text`: what the
+        // answers (its next call then fails with `later`), 'wait' waits for one more retry until a stop, 'answering' writes a reply until a stop. `text`: what the
         // failing reply had written.
-        const { error, retries = 0, end, text } = JSON.parse(command.message.slice('model error '.length));
+        const { error, retries = 0, end, text, later } = JSON.parse(command.message.slice('model error '.length));
         const reply = { role: 'assistant', provider: model.provider, model: model.id, timestamp: Date.now() };
         const failed = { ...reply, content: text ? [{ type: 'text', text }] : [], stopReason: 'error', errorMessage: error };
         const said = (message, start = message) => { send({ type: 'message_start', message: start }); send({ type: 'message_end', message }); };
@@ -210,6 +210,7 @@ for await (const line of lines(process.stdin)) {
         if (end === 'recover') {
           said({ ...reply, content: [{ type: 'text', text: '好了' }], stopReason: 'stop' }, { ...reply, content: [] });
           send({ type: 'auto_retry_end', success: true, attempt: retries });
+          if (later) said({ ...failed, errorMessage: later });
           send({ type: 'agent_end', willRetry: false });
           settle(false);
         } else if (end === 'wait') {

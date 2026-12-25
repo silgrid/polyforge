@@ -2,6 +2,7 @@
 import { test } from '@playwright/test';
 import { errorRow, expect, expectErrorRow, failTurn, raw, reason, retry, send, working } from './session-turn-error.ts';
 import { emit, fold, open, order, routeHistory, wakeLine } from './session-quiet.ts';
+import { runningButton } from './running-popover.ts';
 
 // A turn whose model failed ends in a row that says why and stays: under what the turn wrote, outside its fold, no wake,
 // the runtime's error one click behind it, the same after a reload. While a failed call is made again the at-work line
@@ -15,6 +16,8 @@ test('the retries count on the at-work line; the turn ends in its error row, whi
   await open(page, /^Pi 历史/);
   await failTurn(page, request, async () => { await page.screenshot({ path: info.outputPath('retrying.png') }); });
   await expectErrorRow(page, info, 'live');
+  // A turn that failed while it was watched keeps its process open.
+  await expect(fold(page).last()).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(async () => (await order(page)).slice(-2)).toEqual(['say:', 'notice']);
   await page.reload();
   await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
@@ -42,6 +45,20 @@ for (const [name, id] of [['Pi', 'seed-pi'], ['Claude', 'seed-claude']] as const
     await expect(errorRow(page)).toHaveCount(0);
   });
 }
+
+test('progress of a background sub-agent leaves the retry on the at-work line', async ({ page, request }) => {
+  await open(page, /^Pi 历史/);
+  await send(page, '再试一次');
+  await emit(request, 'seed-pi', wrote);
+  await retry(request, 'seed-pi', 1);
+  await expect(working(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');
+  await emit(request, 'seed-pi', { type: 'subagent_update', toolCallId: 'agent-1', toolName: 'Agent',
+    agent: { status: 'running', toolCount: 1, tools: [], background: true } });
+  // The next event on the same stream shows: the progress before it has been read.
+  await emit(request, 'seed-pi', { type: 'background_task', taskId: 'agent-1', kind: 'agent', label: '检查代码', status: 'running' });
+  await expect(runningButton(page)).toBeVisible();
+  await expect(working(page)).toHaveText('服务出错，正在重试（第 1 次，共 3 次）');
+});
 
 test('a turn that background work woke shows its error beside the wake\'s line, which still names what woke it', async ({ page }) => {
   const notice = (text: string, source: string) => ({ role: 'notice', source, content: [{ type: 'text', text }] });

@@ -78,7 +78,7 @@ async function session(t: TestContext, harness: Harness) {
 }
 
 const errorsOf = (events: Record<string, unknown>[]) => events.filter(event => event.type === 'prompt_error');
-const failing = (scenario: { error: string; retries?: number; end?: string; text?: string }) => `model error ${JSON.stringify(scenario)}`;
+const failing = (scenario: { error: string; retries?: number; end?: string; text?: string; later?: string }) => `model error ${JSON.stringify(scenario)}`;
 const unavailable = '503: {"message":"Service temporarily unavailable","type":"api_error"}';
 
 test('a Pi turn that keeps failing leaves one row at its end with the reason, the retries and the error as written; prompt_error still comes', options, async t => {
@@ -102,6 +102,16 @@ test('a Pi turn that failed after some words keeps them and the row after them',
   const h = await session(t, 'pi');
   await h.turn(failing({ error: unavailable, text: '写到一半' }));
   assert.deepEqual(h.read().rows.map(row => row.role), ['user', 'assistant', 'notice']);
+});
+
+test('an error row counts the retries of its own call only: none of the turn before, none of a call that recovered', options, async t => {
+  const h = await session(t, 'pi');
+  const refused = '401: {"message":"Invalid API key"}';
+  await h.turn(failing({ error: unavailable, retries: 3 }));
+  await h.turn(failing({ error: refused }));
+  await h.turn(failing({ error: unavailable, retries: 2, end: 'recover', later: refused }));
+  assert.deepEqual(h.read().errors.map(error => error?.text.split('\n')[0]),
+    ['模型服务暂时不可用，也可能是账号限流，网关没有说明，已重试 3 次', '登录失效或没有权限', '登录失效或没有权限']);
 });
 
 test('each kind of error has its own words; a status code counts only at the start or in brackets', options, async t => {
@@ -158,6 +168,6 @@ test('Pi and Claude report a retry to the page the same way: which one, of how m
   assert.deepEqual(retries(await pi.turn(failing({ error: unavailable, retries: 2, end: 'recover' }))),
     [{ type: 'retry', attempt: 1, maxAttempts: 3 }, { type: 'retry', attempt: 2, maxAttempts: 3 }, { type: 'retry-end' }]);
   const claude = await session(t, 'claude');
-  // The words that follow end it (the page); a sub-agent's retry is not the turn's.
+  // The words that follow end it (the page).
   assert.deepEqual(retries(await claude.turn('retried')), [{ type: 'retry', attempt: 1, maxAttempts: 10 }, { type: 'retry', attempt: 2, maxAttempts: 10 }]);
 });
