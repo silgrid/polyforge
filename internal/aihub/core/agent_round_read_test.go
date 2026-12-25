@@ -183,6 +183,9 @@ func TestAgentRoundStaysOutOfTheChat(t *testing.T) {
 		if err := w.Admin.DeleteGroup(who, "conv_r"); !IsCode(err, api.ErrAuthForbidden) {
 			t.Fatalf("deleting a round as a group: %v, want AUTH-403", err)
 		}
+		if err := w.Admin.RemoveGroupMember(who, "conv_r", w.bob); !IsCode(err, api.ErrAuthForbidden) {
+			t.Fatalf("removing a person from a round: %v, want AUTH-403", err)
+		}
 	}
 	sent, err := w.Admin.Send(w.alice, api.SendMessage{To: w.bob, Text: "hi"})
 	if err != nil {
@@ -195,6 +198,43 @@ func TestAgentRoundStaysOutOfTheChat(t *testing.T) {
 	w.exec(t, `UPDATE messages SET ai_drafted=1 WHERE id=?1`, sent.ID)
 	if page, err := w.Admin.Page(w.bob, sent.ConversationID, false, 0, 0, 10); err != nil || len(page.Messages) != 1 || !page.Messages[0].AIDrafted {
 		t.Fatalf("a drafted message's mark: %+v %v", page, err)
+	}
+}
+
+// A person whose agents write letters finds only its chats in the list,
+// neither their number nor their unread count moved by the letters.
+func TestChatListLeavesOutAgents(t *testing.T) {
+	w := newRoundWorld(t)
+	direct, err := w.Admin.Send(w.alice, api.SendMessage{To: w.bob, Text: "hi"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := w.Admin.CreateGroup(w.alice, api.CreateGroup{Name: "team", Members: []string{w.bob}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.exec(t, `INSERT INTO messages(id, conversation_id, sender_id, text, created_at, from_agent, from_start)
+		VALUES ('msg_3','conv_r',?1,'one more','t4','agent:sa',1)`, w.alice)
+	list, err := w.Admin.ListConversations(w.bob, false)
+	if err != nil || len(list) != 2 {
+		t.Fatalf("bob's list: %+v %v", list, err)
+	}
+	for _, c := range list {
+		switch c.ID {
+		case direct.ConversationID:
+			if c.Kind != api.ConversationKindDirect || c.LastSeq != direct.Seq || c.Unread != 1 {
+				t.Fatalf("the direct row: %+v", c)
+			}
+		case group.ID:
+			if c.Kind != api.ConversationKindGroup || c.LastSeq != 0 || c.Unread != 0 {
+				t.Fatalf("the group row: %+v", c)
+			}
+		default:
+			t.Fatalf("a list with letters in it: %+v", c)
+		}
+	}
+	if list, err := w.Admin.ListConversations(w.UserID, true); err != nil || len(list) != 1 || list[0].LastSeq != direct.Seq {
+		t.Fatalf("the admin's list: %+v %v, want the direct conversation alone", list, err)
 	}
 }
 

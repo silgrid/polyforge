@@ -87,42 +87,6 @@ func TestGroupCreateRefusalsWriteNothing(t *testing.T) {
 	}
 }
 
-func TestAgentGroupRequiresTheProjectsOnlyHuman(t *testing.T) {
-	env := newEnv(t)
-	users := groupUsers(t, env, "solo", "other")
-	project, err := env.Admin.CreateProject(CreateProjectRequest{Name: "solo"}, users[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	machine, err := env.Admin.CreateUser("host", "host@example.com", "writer", "machine")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := env.Admin.AddMember(project.ID, machine.ID, "writer"); err != nil {
-		t.Fatal(err)
-	}
-	refuse := func(caller, name string) {
-		t.Helper()
-		if _, err := env.Admin.CreateGroup(caller, api.CreateGroup{Name: name}); !IsCode(err, api.ErrCoreBadInput) {
-			t.Fatalf("%s: got %v, want CORE-400", name, err)
-		}
-	}
-	refuse(users[0], "agents:missing")
-	refuse(users[1], "agents:solo")
-	refuse(users[0], "agents:")
-	group, err := env.Admin.CreateGroup(users[0], api.CreateGroup{Name: "agents:solo"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(group.Members) != 1 || group.Members[0] != users[0] {
-		t.Fatalf("wrong members: %v", group.Members)
-	}
-	if err := env.Admin.AddMember(project.ID, users[1], "writer"); err != nil {
-		t.Fatal(err)
-	}
-	refuse(users[0], "agents:solo")
-}
-
 func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	env := newEnv(t)
 	u := groupUsers(t, env, "gm-alice", "gm-bob", "gm-carol", "gm-dave")
@@ -215,8 +179,8 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 }
 
 // TestGroupAddByCreatorAndLeave: only the creator adds; a newcomer starts
-// at the group's newest message (no unread backlog) yet reads the whole
-// history; leaving deletes the leaver's
+// after the group's newest message, with no unread backlog and none of the
+// history before it (TestChatNewMember); leaving deletes the leaver's
 // member row and ends its reads and writes while the others keep the
 // group; a creator who left adds and deletes no more.
 func TestGroupAddByCreatorAndLeave(t *testing.T) {
@@ -227,8 +191,7 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	first, err := env.Admin.Send(bob, api.SendMessage{ConversationID: g.ID, Text: "before dave"})
-	if err != nil {
+	if _, err := env.Admin.Send(bob, api.SendMessage{ConversationID: g.ID, Text: "before dave"}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -258,12 +221,12 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	if err != nil || len(added.Members) != 4 || added.MemberNames[dave] != "gl-dave" {
 		t.Fatalf("creator add: %+v %v", added, err)
 	}
-	// The newcomer starts at the newest message: no unread backlog, but the
-	// whole history reads.
-	if row, err := env.Admin.Conversation(dave, g.ID, false); err != nil || row.Unread != 0 || row.LastSeq != first.Seq {
+	// The newcomer starts after the newest message: no unread backlog and
+	// no history.
+	if row, err := env.Admin.Conversation(dave, g.ID, false); err != nil || row.Unread != 0 || row.LastSeq != 0 {
 		t.Fatalf("newcomer row: %+v %v", row, err)
 	}
-	if page, err := env.Admin.Page(dave, g.ID, false, 0, 0, 10); err != nil || len(page.Messages) != 1 || page.Messages[0].ID != first.ID {
+	if page, err := env.Admin.Page(dave, g.ID, false, 0, 0, 10); err != nil || len(page.Messages) != 0 {
 		t.Fatalf("newcomer history: %+v %v", page, err)
 	}
 	if _, err := env.Admin.Send(alice, api.SendMessage{ConversationID: g.ID, Text: "welcome"}); err != nil {
@@ -321,6 +284,110 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	if _, err := env.Admin.Send(dave, api.SendMessage{ConversationID: g.ID, Text: "after the creator left"}); err != nil {
 		t.Fatalf("a remaining member sends: %v", err)
 	}
+}
+
+// TestChatNewMember: a member sees a group from its joining on, on every
+// read face and in the row's last_seq and unread count, whether an admin or
+// not; one who left and is added back joins anew.
+func TestChatNewMember(t *testing.T) {
+	env := newEnv(t)
+	u := groupUsers(t, env, "cn-alice", "cn-bob", "cn-carol")
+	alice, bob, carol := u[0], u[1], u[2]
+	g, err := env.Admin.CreateGroup(alice, api.CreateGroup{Name: "history", Members: []string{bob}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	send := func(req api.SendMessage) *api.Message {
+		t.Helper()
+		req.ConversationID = g.ID
+		m, err := env.Admin.Send(bob, req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	add := func(users ...string) {
+		t.Helper()
+		if _, err := env.Admin.AddGroupMembers(alice, g.ID, api.AddMembers{Members: users}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := func(who string, after, before int64, limit int) string {
+		t.Helper()
+		p, err := env.Admin.Page(who, g.ID, who == env.UserID, after, before, limit)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var texts []string
+		for _, m := range p.Messages {
+			texts = append(texts, m.Text)
+		}
+		return strings.Join(texts, " ")
+	}
+	// sees checks the row, the list and the pages both ways against the
+	// messages who may see, oldest first.
+	sees := func(when, who string, unread int, want ...*api.Message) {
+		t.Helper()
+		var texts []string
+		var last int64
+		for _, m := range want {
+			texts, last = append(texts, m.Text), m.Seq
+		}
+		row, err := env.Admin.Conversation(who, g.ID, who == env.UserID)
+		if err != nil || row.LastSeq != last || row.Unread != unread {
+			t.Fatalf("%s: row %+v %v, want last_seq %d and %d unread", when, row, err, last, unread)
+		}
+		list, err := env.Admin.ListConversations(who, who == env.UserID)
+		if err != nil || len(list) != 1 || list[0].LastSeq != last || list[0].Unread != unread {
+			t.Fatalf("%s: list %+v %v, want last_seq %d and %d unread", when, list, err, last, unread)
+		}
+		all := strings.Join(texts, " ")
+		if up, down := page(who, 0, 0, 10), page(who, 0, 1000, 10); up != all || down != all {
+			t.Fatalf("%s: forwards %q, backwards %q, want %q", when, up, down, all)
+		}
+	}
+	first, second := send(api.SendMessage{Text: "m1"}), send(api.SendMessage{Text: "m2"})
+	add(carol, env.UserID)
+	for name, who := range map[string]string{"a newcomer": carol, "an admin newcomer": env.UserID} {
+		sees(name, who, 0)
+		for _, m := range []*api.Message{first, second} {
+			if _, err := env.Admin.Get(who, m.ID, who == env.UserID); !IsCode(err, api.ErrCoreNotFound) {
+				t.Fatalf("%s reads an earlier message: %v, want CORE-404", name, err)
+			}
+		}
+	}
+
+	third := send(api.SendMessage{Text: "m3", ReplyTo: first.ID})
+	sees("after a new message", carol, 1, third)
+	sees("the member from the start", alice, 3, first, second, third)
+	if m, err := env.Admin.Get(carol, third.ID, false); err != nil || m.Text != "m3" {
+		t.Fatalf("a newcomer reads a later message: %+v %v", m, err)
+	}
+	// The bound comes before the page's size and its cursors.
+	if a, b, c := page(carol, 0, 0, 1), page(carol, first.Seq, 0, 1), page(carol, 0, third.Seq, 10); a != "m3" || b != "m3" || c != "" {
+		t.Fatalf("a newcomer's short pages: %q %q %q, want m3, m3 and nothing", a, b, c)
+	}
+	// Unread counts no message the member cannot see, wherever its read
+	// cursor stands.
+	if _, err := env.DB.Exec(`UPDATE conversation_members SET read_seq=0 WHERE user_id=?1`, carol); err != nil {
+		t.Fatal(err)
+	}
+	sees("with the read cursor at the start", carol, 1, third)
+	if err := env.Admin.Acknowledge(carol, api.AckMessage{ConversationID: g.ID, Seq: third.Seq}); err != nil {
+		t.Fatal(err)
+	}
+	sees("after reading", carol, 0, third)
+
+	if err := env.Admin.LeaveGroup(carol, g.ID); err != nil {
+		t.Fatal(err)
+	}
+	send(api.SendMessage{Text: "m4"})
+	add(carol)
+	sees("added back", carol, 0)
+	if _, err := env.Admin.Get(carol, third.ID, false); !IsCode(err, api.ErrCoreNotFound) {
+		t.Fatalf("a member added back reads its earlier stay: %v, want CORE-404", err)
+	}
+	sees("a message after the return", carol, 1, send(api.SendMessage{Text: "m5"}))
 }
 
 // TestGroupAdminReadsOnlyItsOwnGroups: an admin reads and writes a group

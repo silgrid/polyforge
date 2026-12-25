@@ -4,7 +4,7 @@ package server
 // All routes are Bearer-authenticated; read access is conversation member
 // (a global admin also reads a direct conversation it is not in, never
 // such a group), write access (send, ack, leave) member only, and adding
-// to or deleting a group its creator only.
+// members to a group, removing them or deleting it its creator only.
 // The strict decoders refuse unknown fields, so a message's only addresses
 // are a human user (`to`) and a conversation the sender belongs to
 // (`conversation_id`) — no WI/machine/broadcast/bulk address exists.
@@ -120,6 +120,15 @@ func (s *Server) hAddGroupMembers(w http.ResponseWriter, r *http.Request, idn *i
 		return err
 	}
 	return reply(w, http.StatusOK, conv)
+}
+
+// hRemoveGroupMember takes the path's user out of a group (its creator
+// only).
+func (s *Server) hRemoveGroupMember(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if err := s.Admin.RemoveGroupMember(idn.UserID, r.PathValue("id"), r.PathValue("user")); err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // hLeaveGroup removes the caller from a group; the caller's Bearer
