@@ -59,6 +59,8 @@ type Props = {
   scope?: DataScope;
   /** The shell's workspace signal; see useScope. */
   workspaceRevision?: number;
+  /** How a session of this host is called; undefined for one archived or deleted. */
+  sessionName: (id: string) => string | undefined;
   /** Opens a session of this host. */
   onOpenSession: (id: string) => void;
   /** 「选会话处理」: a session is picked for a round nobody took. */
@@ -211,7 +213,7 @@ export function TeamMessages({ scope, workspaceRevision, onOpenSession, onTakeRo
   const [tab, setTab] = useState<'team' | 'agent'>('team');
   const [teamUnread, setTeamUnread] = useState(0);
   const drafts = useMessageDrafts(!blocked && props.onAsk !== undefined);
-  const agents = useAgentRounds(!blocked, open && tab === 'agent', drafts.drafts[0]?.changedAt);
+  const agents = useAgentRounds(!blocked, open && tab === 'agent', props.sessionName, drafts.drafts[0]?.changedAt);
   useEffect(() => { if (!ready) setTeamUnread(0); }, [ready]);
   const unread = blocked ? 0 : teamUnread + agents.unread;
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);

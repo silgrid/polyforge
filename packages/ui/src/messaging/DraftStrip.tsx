@@ -10,7 +10,7 @@ function words({ state, sessionName, reason }: MessageDraft, place: DraftPlace):
   const who = `会话「${sessionName}」`;
   if (state === 'working') return `${who}正在处理`;
   if (state === 'unwritten') return `${who}没写出来${reason ? `：${reason}` : ''}`;
-  return place === 'box' ? `${who}写的，可以改；发出后会标「AI 生成」` : place === 'waiting' ? `${who}写好了，没有动你已经写的内容` : `${who}写好了`;
+  return place === 'box' ? `${who}写的，可以改；发出后会标「AI 生成」` : place === 'waiting' ? `${who}写好了，没动你写的字` : `${who}写好了`;
 }
 
 /** Over the message box: how the reply a session drafts for this chat stands, and what the owner does about it. */

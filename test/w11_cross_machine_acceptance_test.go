@@ -613,11 +613,11 @@ func TestMessagingConversationAndHistory(t *testing.T) {
 		t.Fatalf("page limit=1 not honored: %v", limited)
 	}
 
-	// Bounded text: over 4 KiB is refused.
+	// Bounded text: over 16 KiB is refused.
 	var ignored map[string]any
-	err := u1.Do("POST", "/api/v1/messages", map[string]any{"to": uid2, "text": strings.Repeat("x", 4097)}, &ignored)
+	err := u1.Do("POST", "/api/v1/messages", map[string]any{"to": uid2, "text": strings.Repeat("x", 16385)}, &ignored)
 	if got := w11ErrCode(err); got != "CORE-413" {
-		t.Fatalf("over-4KiB text code = %q, want CORE-413 (%v)", got, err)
+		t.Fatalf("over-16KiB text code = %q, want CORE-413 (%v)", got, err)
 	}
 }
 

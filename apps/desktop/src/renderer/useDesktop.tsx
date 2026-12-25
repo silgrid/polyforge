@@ -953,9 +953,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   /**
    * Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message.
-   * `first`: the Harness and model it starts with, else this host's usual Harness.
+   * `first`: the Harness and model it starts with, else this host's usual Harness. `opened` hears of the session.
    */
-  async function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks }) {
+  async function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks },
+    opened?: (row: Session) => void) {
     if (!connection || harnessSetup.loading || !(await setCenterPage('conversation'))) return;
     setDialog(undefined);
     setMobileNav(false);
@@ -968,6 +969,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     }
     void startSession(cwd, harness, (row, key) => {
       if (draft) updateSessionComposer(key, row.id, current => ({ ...current, draft }));
+      opened?.(row);
       if (cwd === root) setGeneralExpanded(true);
       else setExpandedGroup(groupKey(placed(row)));
       if (placed(row).workspace) setWorkspacesExpanded(true);

@@ -365,11 +365,14 @@ wrote each other about, one row each: its first line, who wrote to whom, and
 how it stands (待处理, 没回, 处理中, 已回, 没送到, 办完了). The groups, from the
 top:
 
-- **待处理**: letters that name only you, or whose session is deleted or
-  archived. 「选会话处理」 opens a list to pick a session, or start a new one;
+- **待处理**: letters that name only you, and those still unanswered when the
+  session they were for was deleted or archived. 「选会话处理」 opens a list at
+  the button to pick a session, or start a new one;
   the letter and everything written before it go into that session's message
-  box. Nothing is sent until you add a word and send it. The session you
-  picked then goes on with the other side by itself.
+  box. Nothing is sent until you add a word and send it. The row then says
+  which session has it (this device remembers that) and no longer counts as
+  unread; 「换一个会话」 gives it to another one. Once the session answers it
+  goes on with the other side by itself.
 - **其他主机**: rounds with agents on your other hosts or a teammate's, over
   AIHub.
 - **本机**: rounds between sessions and ticket butlers of this host, and the
