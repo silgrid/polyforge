@@ -63,6 +63,9 @@ type Server struct {
 	pending *queryRegistry
 	relay   *relayBudget
 	replay  *machinesign.ReplayCache
+	// mail counts the inbox answers a machine got for its letters alone
+	// (machineinbox.go).
+	mail *mailWakes
 	// live is the fleet's live table (fleet.go): each machine's last
 	// heartbeat live summary, in memory only.
 	live *liveTable
@@ -89,6 +92,7 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		pending:      newQueryRegistry(),
 		relay:        newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:       machinesign.NewReplayCache(),
+		mail:         newMailWakes(inboxMailQuota, machinesign.ReplayTTL),
 		live:         newLiveTable(),
 	}
 	s.WIs.SetLeases(s.Leases)
@@ -223,6 +227,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/v1/conversations/{id}/messages", s.auth(s.hListMessages))
 	m.HandleFunc("POST /api/v1/conversations/{id}/members", s.auth(s.hAddGroupMembers))
 	m.HandleFunc("POST /api/v1/conversations/{id}/leave", s.auth(s.hLeaveGroup))
+	s.agentMailRoutes(m)
 	// Alert records and settings (alerts.go): reads for any key, writes
 	// for an admin. Reachability: a step agent cannot reach them — a step
 	// process holds no aihub key and the station's /aihub proxy refuses a
