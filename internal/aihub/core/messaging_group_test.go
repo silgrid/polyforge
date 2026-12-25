@@ -390,6 +390,31 @@ func TestChatNewMember(t *testing.T) {
 	sees("a message after the return", carol, 1, send(api.SendMessage{Text: "m5"}))
 }
 
+// A member removed after the access check and before the read has no join to
+// read from: the read answers nothing, not the whole history.
+func TestGroupReadWithoutAMemberRowIsEmpty(t *testing.T) {
+	env := newEnv(t)
+	u := groupUsers(t, env, "gr-alice", "gr-bob", "gr-carol")
+	alice, bob, carol := u[0], u[1], u[2]
+	g, err := env.Admin.CreateGroup(alice, api.CreateGroup{Name: "gone", Members: []string{bob}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.Admin.Send(alice, api.SendMessage{ConversationID: g.ID, Text: "m1"}); err != nil {
+		t.Fatal(err)
+	}
+	for who, want := range map[string]int{bob: 1, carol: 0} {
+		var n int
+		if err := env.DB.QueryRow(`SELECT COUNT(*) FROM (`+messageSQL+` WHERE msg.conversation_id=?2 AND msg.seq>`+joinedAtSQL("?2")+`)`,
+			who, g.ID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if n != want {
+			t.Fatalf("a read by %s answers %d message(s), want %d", who, n, want)
+		}
+	}
+}
+
 // TestGroupAdminReadsOnlyItsOwnGroups: an admin reads and writes a group
 // only as one of its members — every read face refuses it otherwise and
 // its list leaves such a group out — while a direct conversation it is not
