@@ -21,7 +21,8 @@ test('one line of Markdown reads without its marks', () => {
 
 test('what only looks like a mark stays: names, products, work items, code', () => {
   for (const text of ['a_b 和 snake_case_name 都改', '__init__.py 要改', '3 * 4 * 5，2*3，2**3', '*.ts 和 *.tsx', '#286 先做，polyforge#692 后做',
-    '-5 度', 'C# 与 F#', 'a | b', '1. 先看日志']) assert.equal(first(text), text);
+    '-5 度', 'C# 与 F#', 'a | b', '1. 先看日志', '工期 3~5 天，测试 7~9 天', '[注意]: 明天上线',
+    '[设计稿]: https://example.com/a_b', '[^2]: 没有人引用的注', '3. 先不做']) assert.equal(first(text), text);
   assert.equal(first('`a**b**c_d_` 和 `*`'), 'a**b**c_d_ 和 *');
 });
 

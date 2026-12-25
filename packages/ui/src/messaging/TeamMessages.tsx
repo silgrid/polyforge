@@ -26,6 +26,7 @@ import { ContactChoice, GroupMembers } from './GroupMembers.tsx';
 import { endDraft, useMessageDrafts, waits, type ChatAsk, type MessageDrafts } from './message-drafts.ts';
 import { ListRow, RefreshButton, timeLabel, Unread, unreadText, WorkItemLink, type PanelIcon } from './parts.tsx';
 import { useStreamEnd } from './stream-end.ts';
+import { useWorkRefs } from './work-refs.ts';
 import { at, groupAt, groupMemberLimit, groupsEndpoint, request, type Contact, type Conversation, type Params, type Preview } from './team-request.ts';
 
 const endpoint = '/api/team-messages';
@@ -465,7 +466,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   useStreamEnd(stream, open && id !== undefined ? messages.at(-1)?.id : undefined, picked !== undefined);
   const slugs = projects.map(project => escapeRegExp(project.name)).join('|');
   const named = useMemo(() => workItemPattern(slugs), [slugs]);
-  const refs = useMemo(() => onOpenWorkItem && { named, open: onOpenWorkItem }, [named, onOpenWorkItem]);
+  const refs = useWorkRefs(onOpenWorkItem, named);
   useLayoutEffect(() => {
     const target = focusAfterSelection.current;
     if (!target || !open) return;
@@ -754,7 +755,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                     {message.aiDrafted && <span className="agent-mark">AI 生成</span>}
                     <time dateTime={message.createdAt} title={message.createdAt}>{timeLabel(message.createdAt)}</time></div>
                   {answered(message, active)}
-                  <FoldedMarkdown text={message.text} lineBreaks />
+                  <FoldedMarkdown text={message.text} asWritten />
                   <div className="team-messages-actions">{message.aboutWi && (onOpenWorkItem
                     ? <WorkItemLink id={message.aboutWi} open={onOpenWorkItem} />
                     : <span className="team-messages-ref">{message.aboutWi}</span>)}

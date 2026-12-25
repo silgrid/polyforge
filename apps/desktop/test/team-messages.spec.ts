@@ -1,4 +1,4 @@
-// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/stream-end.ts, packages/ui/src/kit/FoldedMarkdown.tsx, packages/ui/src/kit/line-breaks.ts, packages/ui/src/kit/plain-lines.ts, packages/ui/src/kit/work-ref.ts, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
+// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/stream-end.ts, packages/ui/src/kit/FoldedMarkdown.tsx, packages/ui/src/kit/as-written.ts, packages/ui/src/messaging/work-refs.ts, packages/ui/src/kit/plain-lines.ts, packages/ui/src/kit/work-ref.ts, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -2478,6 +2478,85 @@ for (const kind of ['chat', 'letter'] as const) {
   });
 }
 
+/** Opens a chat, or a round of letters, of these texts; its bubbles. */
+async function openTexts(page: Page, kind: 'chat' | 'letter', texts: string[]) {
+  threads.set(zhouId, texts.map((text, n) => message(`text-${n}`, text, `09:${10 + n}`)));
+  rounds = [round('msg-texts', named('Pi 历史', 'seed-pi'), butler640, 'answered', texts.map((text, n) => [butler640, text, at(`09:${10 + n}`)]))];
+  if (await panel(page).isHidden()) await toggle(page).click();
+  if (kind === 'chat') await openRow(page, '周遥');
+  else {
+    await agentTab(page).click();
+    await roundRows(page, '本机').first().click();
+  }
+  const items = panel(page).locator('.team-messages-bubble:visible');
+  await expect(items).toHaveCount(texts.length);
+  return items;
+}
+
+for (const kind of ['chat', 'letter'] as const) {
+  test(`Markdown: a ${kind} loses no word its writer meant as plain text`, async ({ page }) => {
+    await signIn(page);
+    const items = (await openTexts(page, kind, ['工期大概 3~5 天，测试 7~9 天，~~不加人~~', '[设计稿]: https://example.com/a', '[注意]: 明天上线\n[负责人]: 陈嘉',
+      '[^2]: 没有人引用的注', '见说明[^1] 和 [文档][d]\n\n[^1]: 说明在这里\n\n[d]: https://example.com/d', '1. 可以\n3. 先不做\n   1. 里面的\n   5. 里面又一条\n4. 再说'])).locator('.session-markdown');
+    expect(await lines(items.nth(0))).toEqual(['工期大概 3~5 天，测试 7~9 天，不加人']);
+    await expect(items.nth(0).locator('del')).toHaveText('不加人');
+    expect(await lines(items.nth(1))).toEqual(['[设计稿]: https://example.com/a']);
+    expect(await lines(items.nth(2))).toEqual(['[注意]: 明天上线', '[负责人]: 陈嘉']);
+    expect(await lines(items.nth(3))).toEqual(['[^2]: 没有人引用的注']);
+    // What is referred to still works.
+    await expect(items.nth(4).getByRole('link', { name: '文档', exact: true })).toHaveAttribute('href', 'https://example.com/d');
+    await expect(items.nth(4).getByText('说明在这里')).toHaveCount(1);
+    expect(await items.nth(5).locator('li').evaluateAll(nodes => nodes.map(node => (node as HTMLLIElement).value))).toEqual([1, 3, 1, 5, 4]);
+  });
+
+  test(`Markdown: a path under this host's ports or files in a ${kind} is no link, for its writer's host may be another`, async ({ page }) => {
+    await signIn(page);
+    const items = await openTexts(page, kind, ['看 /preview/5173/ 和 `/files/work/report/`，或 [这里](/preview/5173/a)、http://localhost:5173/preview/5173/，不是 https://example.com/b']);
+    await expect(items).toContainText('/preview/5173/ 和 /files/work/report/，或 这里、http://localhost:5173/preview/5173/，');
+    await expect(items.getByRole('link')).toHaveText(['https://example.com/b']);
+  });
+
+  test(`Markdown: typing in a session parses no ${kind} again, its panel open or put away`, async ({ page }) => {
+    // Work items are looked for in each text once a parse, with matchAll.
+    await page.addInitScript(() => {
+      const { matchAll } = String.prototype;
+      Object.assign(window, { parses: 0 });
+      String.prototype.matchAll = function (this: string, pattern: RegExp) {
+        if (String(this).includes('数一数')) (window as unknown as { parses: number }).parses += 1;
+        return matchAll.call(this, pattern);
+      };
+    });
+    const parses = () => page.evaluate(() => (window as unknown as { parses: number }).parses);
+    await page.reload();
+    await signIn(page);
+    await rail(page).getByRole('button', { name: /^Pi 历史/ }).click();
+    const box = composer(page, 'seed-pi');
+    await expect(box).toBeVisible();
+    await openTexts(page, kind, ['数一数 polyforge#692', '数一数第二条']);
+    await box.pressSequentially('先');
+    const before = await parses();
+    expect(before).toBeGreaterThan(0);
+    await box.pressSequentially('写十个字看看');
+    await expect(box).toHaveValue('先写十个字看看');
+    expect(await parses()).toBe(before);
+    await toggle(page).click();
+    await expect(panel(page)).toBeHidden();
+    await box.pressSequentially('再写几个');
+    await expect(box).toHaveValue('先写十个字看看再写几个');
+    expect(await parses()).toBe(before);
+  });
+}
+
+test('Markdown: a long message folded from its end has its start in sight', async ({ page }) => {
+  await signIn(page);
+  const items = await openTexts(page, 'chat', ['先说一句', answer, ...Array.from({ length: 12 }, (_, n) => `后面第 ${n + 1} 条`)]), long = items.nth(1);
+  await more(long).click();
+  await less(long).scrollIntoViewIfNeeded();
+  await expect(long.getByText('结论：可以合入')).not.toBeInViewport();
+  await less(long).click();
+  await expect(long.getByText('结论：可以合入')).toBeInViewport({ ratio: 1 });
+});
+
 test('Markdown: a read that brings nothing new leaves the reader in place; a new message goes to the end', async ({ page }) => {
   await page.clock.install();
   await page.reload();
@@ -2567,7 +2646,14 @@ for (const width of [360, 412]) test.describe(`Markdown at ${width}`, () => {
       expect((await frame.boundingBox())!.x + (await frame.boundingBox())!.width).toBeLessThanOrEqual(width);
       expect((await less(last).boundingBox())!.height).toBeGreaterThanOrEqual(40);
     };
-    for (const button of await thread(page).getByRole('button', { name: /^(引用|@AI)$/ }).all()) await expect(button).toHaveCSS('opacity', '1');
+    await expect(bubble(page, '好，我来补。')).toBeVisible();
+    const buttons = await thread(page).getByRole('button', { name: /^(引用|@AI)$/ }).all();
+    expect(buttons).toHaveLength(10);
+    for (const button of buttons) await expect(button).toHaveCSS('opacity', '1');
+    // The keyboard takes its part of the screen: the latest message is still in sight.
+    await page.setViewportSize({ width, height: 500 });
+    await expect.poll(() => fromEnd(page), { timeout: 20_000 }).toBeLessThanOrEqual(1);
+    await page.setViewportSize({ width, height: 844 });
     await check();
     await agentTab(page).click();
     await roundRows(page, '本机').first().click();

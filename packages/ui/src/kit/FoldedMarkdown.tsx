@@ -6,7 +6,7 @@ import './folded-markdown.css';
  * Text as Markdown, under the sessions' rules (SafeSessionMarkdown). A long one shows its start, as high as the page
  * around it says (`--folded-height`), and 展开全文 shows the rest.
  */
-export function FoldedMarkdown({ text, className = '', lineBreaks }: { text: string; className?: string; lineBreaks?: boolean }) {
+export function FoldedMarkdown({ text, className = '', asWritten }: { text: string; className?: string; asWritten?: boolean }) {
   const [open, setOpen] = useState(false);
   const [long, setLong] = useState(false);
   const root = useRef<HTMLDivElement>(null), box = useRef<HTMLDivElement>(null);
@@ -26,7 +26,7 @@ export function FoldedMarkdown({ text, className = '', lineBreaks }: { text: str
     return () => observer.disconnect();
   }, [open, text]);
   return <div ref={root} className={`folded-markdown ${className}`} data-clamped={(!open && long) || undefined}>
-    <div ref={box} className="folded-markdown-text" data-open={open || undefined}><SafeSessionMarkdown text={text} lineBreaks={lineBreaks} /></div>
+    <div ref={box} className="folded-markdown-text" data-open={open || undefined}><SafeSessionMarkdown text={text} asWritten={asWritten} /></div>
     {(long || open) && <button type="button" className="shell-button folded-markdown-toggle" aria-expanded={open}
       onClick={() => { folding.current = open; setOpen(!open); }}>{open ? '收起正文' : '展开全文'}</button>}
   </div>;

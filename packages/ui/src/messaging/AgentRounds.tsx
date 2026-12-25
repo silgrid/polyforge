@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { agentRoundGroups, errorText } from '@polyforge/contract';
 import type { AgentIndex, AgentNotice, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
@@ -17,6 +17,7 @@ import { withLastRounds } from './last-rounds.ts';
 import { ListRow, timeLabel, WorkItemLink } from './parts.tsx';
 import { useStreamEnd } from './stream-end.ts';
 import { roundKey, useTakenRounds } from './taken-rounds.ts';
+import { useWorkRefs } from './work-refs.ts';
 import './agent-rounds.css';
 
 const endpoint = '/api/agent-rounds';
@@ -229,7 +230,7 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
   const read = useLetters(open ? round : undefined);
   const { letters } = read ?? {};
   useStreamEnd(stream, letters && `${read!.key} ${letters.at(-1)?.id}`);
-  const refs = useMemo(() => onOpenWorkItem && { open: onOpenWorkItem }, [onOpenWorkItem]);
+  const refs = useWorkRefs(onOpenWorkItem);
 
   // The reminders are on screen: acknowledge them. One that fails stays unread and is tried again with the next read.
   const unseen = open && reminding ? notices.filter(notice => !notice.read).map(notice => notice.id).join('\n') : '';
@@ -318,7 +319,7 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
             {letters && <WorkRefs.Provider value={refs}><ol aria-label="来往">{letters.map(letter => <li key={letter.id} className="team-messages-bubble" data-mine={!letter.from.agent && letter.from.mine}>
               <div className="team-messages-meta"><strong>{partyName(letter.from, true)}</strong>{letter.from.agent && <span className="agent-mark">AI</span>}
                 {letter.at !== undefined && <time dateTime={letter.at} title={letter.at}>{timeLabel(letter.at)}</time>}</div>
-              <FoldedMarkdown text={letter.text} lineBreaks />
+              <FoldedMarkdown text={letter.text} asWritten />
               {letter.undelivered && <p className="agent-undelivered">{round.profile ? '这封信 7 天没有送到，不再送了。' : '这封信没有送到。'}</p>}
             </li>)}</ol></WorkRefs.Provider>}
             {read?.error ? <p className="team-messages-note" role="alert">{read.error}</p>
