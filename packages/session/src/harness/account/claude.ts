@@ -9,6 +9,7 @@ import { commandSignIn, notStarted, runCommand } from './command-sign-in.ts';
 import { notFound, unavailable, type AccountProvider, type SignInReport } from './sign-in.ts';
 
 const name = 'Claude Code';
+const terminal = 'claude auth login';
 const credentials: Readonly<Record<string, AccountCredential | undefined>> = {
   none: undefined, oauth_token: 'api-key', 'claude.ai': 'login', api_key: 'api-key', api_key_helper: 'api-key', third_party: 'other',
 };
@@ -27,12 +28,15 @@ const manualCallbacks = new Set([
   'https://console.anthropic.com/oauth/code/callback',
 ]);
 
+/** The short form of the same page (2.1.355): one opaque word that stands for the parameters. */
+const shortSearch = /^\?z-[A-Za-z0-9_-]{20,200}$/;
+
 /** The official manual authorization URL, and no other. */
 function official(url: URL): boolean {
   const { searchParams } = url;
   const code = searchParams.get('code');
-  return authorizeEndpoints.has(`${url.origin}${url.pathname}`) &&
-    [...searchParams.keys()].every(key => authorizeParams.has(key) && searchParams.getAll(key).length === 1) &&
+  if (!authorizeEndpoints.has(`${url.origin}${url.pathname}`)) return false;
+  return shortSearch.test(url.search) || [...searchParams.keys()].every(key => authorizeParams.has(key) && searchParams.getAll(key).length === 1) &&
     (code === null || code === 'true') && searchParams.get('response_type') === 'code' && Boolean(searchParams.get('state')) &&
     manualCallbacks.has(searchParams.get('redirect_uri') ?? '');
 }
@@ -86,7 +90,7 @@ export function claudeProvider(select: () => string | undefined, darwinPty?: str
       const child = spawn(darwinPty, ['400', '50', binary, 'auth', 'login'], {
         env: { ...env, BROWSER: '/usr/bin/false', TERM: 'dumb' }, stdio: ['pipe', 'pipe', 'ignore'],
       });
-      return commandSignIn(report, { name, child, official, force: 'SIGTERM', stop: () => child.stdin.destroy(),
+      return commandSignIn(report, { name, child, official, force: 'SIGTERM', terminal, stop: () => child.stdin.destroy(),
         encode: line => `${JSON.stringify({ type: 'input', data: Buffer.from(line).toString('base64') })}\n` });
     }
     // script invokes /bin/sh with a constant program. The optional service binary override is one quoted argument and
@@ -97,15 +101,15 @@ export function claudeProvider(select: () => string | undefined, darwinPty?: str
       env: { ...env, SHELL: '/bin/sh', PF_CLAUDE_LOGIN_BIN: binary, BROWSER: '/bin/false', TERM: 'dumb' },
       stdio: ['pipe', 'pipe', 'ignore', 'pipe'],
     });
-    let terminal: number | undefined;
+    let login: number | undefined;
     let stopping = false;
     const killTerminal = () => {
-      if (!child.pid || !terminal) return;
+      if (!child.pid || !login) return;
       try {
         // Kill the direct PTY child so script can reap it. Older script versions
         // can leave a zombie when signalled if the container has no init reaper.
         const children = readFileSync(`/proc/${child.pid}/task/${child.pid}/children`, 'utf8');
-        if (children.trim().split(/\s+/).includes(String(terminal))) process.kill(terminal, 'SIGKILL');
+        if (children.trim().split(/\s+/).includes(String(login))) process.kill(login, 'SIGKILL');
       } catch { /* The child may have exited before the signal. */ }
     };
     const pidPipe = child.stdio[3];
@@ -116,11 +120,11 @@ export function claudeProvider(select: () => string | undefined, darwinPty?: str
       if (pidLine.length > 16 || pidLine.includes('\n')) {
         pidPipe.destroy();
         const match = /^([1-9][0-9]{0,9})\n$/.exec(pidLine);
-        if (match) terminal = Number(match[1]);
+        if (match) login = Number(match[1]);
         if (stopping) killTerminal();
       }
     });
-    return commandSignIn(report, { name, child, official, force: 'SIGTERM', stop: () => { stopping = true; killTerminal(); } });
+    return commandSignIn(report, { name, child, official, force: 'SIGTERM', terminal, stop: () => { stopping = true; killTerminal(); } });
   }
 
   return {

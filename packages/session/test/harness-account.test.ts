@@ -6,6 +6,8 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { AccountEntry, HarnessAccounts, SignInStatus } from '@polyforge/contract';
 import { candidateHarnesses, harnessFacts } from '@polyforge/contract';
 import { accountProviders, createHarnessAccounts, type AccountProvider, type SignInReport } from '../src/harness/account/index.ts';
@@ -118,6 +120,40 @@ test('what every harness shares names none of them', async () => {
   for (const file of ['index.ts', 'sign-in.ts', 'command-sign-in.ts']) {
     assert.doesNotMatch(await readFile(new URL(`../src/harness/account/${file}`, import.meta.url), 'utf8'), named, file);
   }
+});
+
+/** A Claude Code whose login prints `lines` and waits for its end. */
+async function claudeLogin(t: TestContext, lines: string[]) {
+  const root = await mkdtemp(join(tmpdir(), 'pf-claude-link-'));
+  later(t, () => rm(root, { recursive: true, force: true }));
+  const claude = join(root, 'claude'), output = join(root, 'output');
+  await writeFile(output, lines.map(line => `${line}\n`).join(''));
+  await writeFile(claude, `#!/bin/sh\n[ "$*" = 'auth login' ] || exit 9\ncat '${output}'\nexec sleep 30\n`, { mode: 0o700 });
+  const accounts = createHarnessAccounts(accountProviders(() => claude), () => true);
+  later(t, () => accounts.close());
+  const { id } = await accounts.act('claude', 'owner', { action: 'start' }) as SignInStatus;
+  return async (settled: (status: SignInStatus) => boolean) => {
+    for (const end = Date.now() + 20_000; ;) {
+      const status = accounts.signIn('claude', 'owner', id);
+      if (settled(status)) return status;
+      assert.ok(Date.now() < end, JSON.stringify(status));
+      await delay(20);
+    }
+  };
+}
+const short = `https://claude.ai/oauth/authorize?z-${'aB3_-'.repeat(8)}xyz`;
+
+test('Claude Code\'s short sign-in link is official too, on Anthropic\'s own page alone and in that shape alone', T, async t => {
+  const status = await claudeLogin(t, ['Opening browser to sign in…',
+    short.replace('claude.ai/', 'claude.ai.example.test/'), short.replace('/oauth/', '/other/'), `${short}&next=elsewhere`, `${short}%2F`,
+    short.replace('?z-', '?'), `\x1b]8;;${short}\x07${short}\x1b]8;;\x07`, 'Paste code here if prompted > ']);
+  assert.equal((await status(({ link }) => link !== undefined)).link, short);
+});
+
+test('a sign-in link of a shape not known ends the login and says where to sign in instead', T, async t => {
+  const status = await claudeLogin(t, ['If the browser didn\'t open, visit:', 'https://claude.ai/oauth/authorize/v9/fixture-secret']);
+  const { state, message, link: shown } = await status(({ state }) => state !== 'running');
+  assert.deepEqual([state, message, shown], ['failed', '不认识 Claude Code 给出的登录链接。请在主机的终端里运行 claude auth login 登录。', undefined]);
 });
 
 test('Claude Code\'s own word for its login becomes the credential, and stays the account\'s detail', T, async t => {

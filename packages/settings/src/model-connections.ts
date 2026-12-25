@@ -544,7 +544,8 @@ export function createModelConnections({ state, cwd, localFixtureOrigin, ready, 
       : process.platform === 'win32' ? 'C:\\ProgramData\\ClaudeCode\\managed-settings.json' : '/etc/claude-code/managed-settings.json';
     const shadowing = [managedPath, join(cwd, '.claude', 'settings.json'), join(cwd, '.claude', 'settings.local.json')];
     if (claudeAuthKeys.some(key => !!process.env[key]) || authConflict(file.value, existing ? [tokenName, baseUrlName] : []) ||
-        shadowing.some(path => authConflict(readNative(path).value))) {
+        // A host whose folder is the user's home has Claude Code's own file among them.
+        shadowing.map(path => readNative(path)).some(({ target, value }) => target !== file.target && authConflict(value))) {
       throw conflict('Claude 已在环境或原生配置中设置认证，请在原处管理。');
     }
   }
