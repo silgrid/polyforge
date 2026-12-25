@@ -17,13 +17,14 @@ function host(t: TestContext, { state, version = 2 }: { state?: string; version?
   const dir = state ?? mkdtempSync(join(tmpdir(), 'drafts-'));
   if (!state) t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sessions = new Map([['S', '发布说明'], ['T', '另一个']]);
+  let refuseStop: (() => Promise<void>) | undefined;
   const asked: Asked[] = [], changes: string[] = [], logged: string[] = [];
   const drafts = createDrafts({ state: dir, log: line => logged.push(line), session: id => sessions.get(id),
     ask(session, input) {
       const { promise: ended, resolve, reject } = Promise.withResolvers<void>();
       const row: Asked = { session, ...input, end: error => error ? reject(error) : resolve(), stops: 0 };
       asked.push(row);
-      return { ended, async stop() { row.stops++; reject(new Error('aborted')); } };
+      return { ended, async stop() { row.stops++; await refuseStop?.(); reject(new Error('aborted')); } };
     },
     changed: ({ id, state: now }) => changes.push(`${id} ${now}`) });
   const sent: Record<string, unknown>[] = [];
@@ -47,7 +48,7 @@ function host(t: TestContext, { state, version = 2 }: { state?: string; version?
     messages: [{ id: 'msg_in', from: '张三', text: '周五能发吗？\n给个准信' }], session: 'S', ...change });
   const rowOf = (id: string) => drafts.list().find(row => row.id === id)!;
   const stateOf = (id: string) => rowOf(id).state;
-  return { dir, rowOf, drafts, sessions, asked, changes, logged, sent, send, start, stateOf };
+  return { onStop: (run?: () => Promise<void>) => { refuseStop = run; }, dir, rowOf, drafts, sessions, asked, changes, logged, sent, send, start, stateOf };
 }
 
 test('the chosen session is asked under the draft\'s own number, with the messages, the wish and what not to do', async t => {
@@ -252,6 +253,50 @@ test('stopping a draft its session works on ends it and stops the session', asyn
   assert.deepEqual(logged, []);
   assert.throws(() => drafts.write('S', { id, text: '晚了' }), { code: 'CORE-409', detail: '这次起草已经停止，不用再写。' });
   await assert.rejects(drafts.done('draft_none'), { code: 'CORE-404' });
+});
+
+test('a stop that fails leaves the draft worked on, to be stopped again', async t => {
+  const { drafts, start, asked, stateOf, changes, onStop } = host(t);
+  const { id } = start(), failure = new Error('the runtime did not confirm');
+  onStop(async () => { throw failure; });
+  await assert.rejects(drafts.done(id), failure);
+  assert.equal(stateOf(id), 'working');
+  onStop();
+  assert.equal((await drafts.done(id)).state, 'done');
+  await turn();
+  assert.equal(asked[0]!.stops, 2);
+  assert.deepEqual(changes, [`${id} working`, `${id} done`]);
+});
+
+test('two stops at once ask the session once, and both hear that it failed', async t => {
+  const { drafts, start, asked, stateOf, onStop } = host(t);
+  const { id } = start(), gate = Promise.withResolvers<void>();
+  onStop(() => gate.promise);
+  const both = Promise.allSettled([drafts.done(id), drafts.done(id)]);
+  gate.reject(new Error('the runtime did not confirm'));
+  assert.deepEqual((await both).map(row => row.status), ['rejected', 'rejected']);
+  assert.deepEqual([asked[0]!.stops, stateOf(id)], [1, 'working']);
+});
+
+test('a stop that fails over a reply that ended meanwhile ends the draft', async t => {
+  const { drafts, start, asked, stateOf, onStop } = host(t);
+  const { id } = start();
+  onStop(async () => { asked[0]!.end(); await turn(); throw new Error('the runtime did not confirm'); });
+  assert.equal((await drafts.done(id)).state, 'done');
+  assert.equal(stateOf(id), 'done');
+});
+
+test('a text goes out marked though the chat was handed over again since, and only while it was not sent', async t => {
+  const { drafts, start, send, sent, stateOf } = host(t);
+  const first = start();
+  drafts.write('S', { id: first.id, text: '好的' });
+  const second = start();
+  await send({ to: 'peer', text: '好的', draft: first.id });
+  assert.deepEqual([stateOf(first.id), stateOf(second.id)], ['sent', 'working']);
+  await send({ to: 'peer', text: '好的', draft: first.id });
+  await send({ to: 'peer', text: '我写的', draft: second.id });
+  assert.deepEqual(sent.map(row => row.ai_drafted), [true, undefined, undefined]);
+  assert.equal(stateOf(second.id), 'working');
 });
 
 test('a draft that is written, or was not, is put away without stopping its session', async t => {

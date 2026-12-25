@@ -63,6 +63,8 @@ export function createDrafts({ state, log, session: nameOf, ask, changed }: Draf
   const file = join(state, 'message-drafts.jsonl');
   /** The questions a session has not answered yet, by draft; a host that restarted waits for none. */
   const asked = new Map<string, { stop(): Promise<void> }>();
+  /** The drafts being stopped: the end of such a reply is no failure to write. */
+  const stopping = new Map<string, Promise<void>>();
   let read: Map<string, Kept> | undefined;
   // Read at first use, never at the start of the host, and again after a write that failed: reading drops its half line.
   function rows(): Map<string, Kept> {
@@ -103,6 +105,7 @@ export function createDrafts({ state, log, session: nameOf, ask, changed }: Draf
     try { await ended; } catch (error) { failed = error; }
     try {
       const { state: now, entered } = get(id);
+      if (stopping.has(id)) return void asked.delete(id);
       if (failed && now === 'working') log(`draft ${id}: ${errorText(failed)}`);
       if (now === 'working') change(id, { state: 'unwritten', ...(failed !== undefined && !entered && { reason: `没能把问题交给会话：${errorText(failed)}` }) });
     } catch (error) { log(`draft ${id}: ${errorText(error)}`); }
@@ -137,16 +140,20 @@ export function createDrafts({ state, log, session: nameOf, ask, changed }: Draf
       if (!messageText(text)) throw new PfError('CORE-400', '草稿是空的，或者超过一条聊天消息的长度。');
       return change(draft.id, { state: 'written', text });
     },
-    /** The owner needs it no more; the reply that still works on it stops. */
+    /** The owner needs it no more; the reply that still works on it stops first, and one that does not stop leaves the draft as it is. */
     async done(id: string): Promise<MessageDraft> {
+      if (get(id).state === 'working') {
+        const stop = stopping.get(id) ?? asked.get(id)!.stop();
+        stopping.set(id, stop);
+        // A reply that ended all the same needs no other try.
+        try { await stop; } catch (error) { if (asked.has(id)) throw error; }
+        finally { stopping.delete(id); }
+      }
       const draft = get(id);
-      if (!waits(draft)) return view(draft);
-      const ended = change(id, { state: 'done' });
-      if (draft.state === 'working') await asked.get(id)?.stop();
-      return ended;
+      return waits(draft) ? change(id, { state: 'done' }) : view(draft);
     },
-    /** The chat a draft is for, and how it stands. */
-    find: (id: string): Pick<MessageDraft, 'profile' | 'conversation' | 'state'> | undefined => rows().get(id),
+    /** The chat a draft is for, its text and how it stands. */
+    find: (id: string): Pick<MessageDraft, 'profile' | 'conversation' | 'state' | 'text'> | undefined => rows().get(id),
     /** The draft went out. */
     sent(id: string): void {
       // The message is out: a disk that is full must not report it as not sent.

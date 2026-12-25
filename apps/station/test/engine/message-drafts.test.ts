@@ -14,7 +14,7 @@ const timeout = 30_000;
 async function station(t: TestContext) {
   const state = await mkdtemp(join(tmpdir(), 'station-drafts-'));
   const prompts: string[] = [], aborts: string[] = [], settle = new Map<string, () => void>();
-  let refuse: Error | undefined;
+  let refuse: Error | undefined, abortFailure: Error | undefined;
   const adapter: Adapter = { available: async () => true, async start({ id, onEvent, onExit }) {
     settle.set(id, () => onEvent({ type: 'agent_settled' }));
     if (refuse) throw refuse;
@@ -26,6 +26,7 @@ async function station(t: TestContext) {
       },
       async deliver() { assert.fail('a draft is never put into a running reply'); }, async abort() {
         aborts.push(id);
+        if (abortFailure) throw abortFailure;
         onEvent({ type: 'agent_settled' });
       }, close() { onExit(); },
     };
@@ -46,7 +47,7 @@ async function station(t: TestContext) {
   };
   const stateOf = (id: string) => drafts.list().find(row => row.id === id)!.state;
   return { state, sessions, drafts, prompts, aborts, told, create, start, until, stateOf, end: (id: string) => settle.get(id)!(),
-    failStarts: (error: Error) => { refuse = error; } };
+    failStarts: (error: Error) => { refuse = error; }, failAborts: (error?: Error) => { abortFailure = error; } };
 }
 
 test('the question enters a session that is not running as its owner\'s message under the draft\'s number; the end of that reply is seen', { timeout }, async t => {
@@ -108,6 +109,21 @@ test('stopping a draft stops the reply that works on it, and the session goes on
   assert.throws(() => drafts.write(id, { id: draft.id, text: '晚了' }), { code: 'CORE-409' });
   end(id);
   await until(() => stateOf(next.id) === 'unwritten', 'the next reply ended');
+});
+
+test('a session that does not stop keeps its draft worked on, and the next try stops it', { timeout }, async t => {
+  const { sessions, drafts, prompts, aborts, told, create, start, until, stateOf, failAborts } = await station(t);
+  const id = await create(), draft = start(id);
+  await until(() => prompts.length === 1, 'the question reaches the session');
+  await delay(20);
+  failAborts(new Error('no answer'));
+  await assert.rejects(drafts.done(draft.id), { code: 'HTTP-502' });
+  assert.deepEqual([stateOf(draft.id), sessions.hosts.get(id)!.status().running], ['working', true]);
+  failAborts();
+  await drafts.done(draft.id);
+  assert.deepEqual([stateOf(draft.id), sessions.hosts.get(id)!.status().running, aborts.length], ['done', false, 2]);
+  await delay(20);
+  assert.deepEqual(told, ['working', 'done']);
 });
 
 test('stopping a draft that waits its turn, or one whose reply is over, leaves what the session does alone', { timeout }, async t => {

@@ -606,7 +606,8 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
         // the receipt answers this request's retries too: no request's end takes its calls out of the queue
         const id = raw.draft as string | undefined, draft = id === undefined ? undefined : drafts.find(id);
         if (id !== undefined && draft?.profile !== profile) throw new PfError('HTTP-400', draftElsewhere);
-        const written = draft?.state === 'written', marks = (version(profile) ?? AgentMailVersion) >= AgentMailVersion;
+        // A text the session wrote is an AI's also once the chat was handed over again.
+        const written = draft?.text !== undefined && draft.state !== 'sent', marks = (version(profile) ?? AgentMailVersion) >= AgentMailVersion;
         const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, draft?.conversation, written && marks, verify).then(sent => {
           if (written) drafts.sent(id!);
           return sent;

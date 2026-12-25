@@ -267,8 +267,8 @@ chats in `message-drafts.jsonl`: one line when a chat is handed over, a short on
 `start` stores the draft and has the station write the question into the session as its owner's
 message, the draft id being its request id; a busy session takes it once its reply ends.
 `write` is `pf msg draft`. A draft ends when it was sent, when its owner stops it or puts it
-away (`done`, which also stops the reply that works on it) or when the same chat is handed over
+away (`done`, which first stops the reply that works on it and leaves the draft when it does not stop) or when the same chat is handed over
 again; the owner's other messages change nothing. `working` becomes `unwritten` when that reply
 ends, the session is gone or the host restarted, each without a text; `reason` then says why the
 question never reached the session. `createTeam` asks `find` which chat a draft is for, refuses
-it in another, marks a written one `ai_drafted` and tells `sent` once it is out.
+it in another, marks one with a text that was not sent yet `ai_drafted` and tells `sent` once it is out.
