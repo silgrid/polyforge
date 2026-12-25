@@ -1,0 +1,49 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AgentConversation.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "created_at": {
+      "type": "string"
+    },
+    "done_at": {
+      "type": "string"
+    },
+    "from": {
+      "$ref": "AgentParty.schema.json"
+    },
+    "id": {
+      "type": "string"
+    },
+    "last_at": {
+      "type": "string"
+    },
+    "last_id": {
+      "type": "string"
+    },
+    "last_seq": {
+      "type": "integer"
+    },
+    "state": {
+      "type": "string"
+    },
+    "title": {
+      "type": "string"
+    },
+    "to": {
+      "$ref": "AgentParty.schema.json"
+    }
+  },
+  "required": [
+    "created_at",
+    "from",
+    "id",
+    "last_at",
+    "last_id",
+    "last_seq",
+    "state",
+    "title",
+    "to"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AgentConversation",
+  "type": "object"
+}

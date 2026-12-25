@@ -1,0 +1,20 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/MailReceipts.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "receipts": {
+      "items": {
+        "$ref": "MailReceipt.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "receipts"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.MailReceipts",
+  "type": "object"
+}

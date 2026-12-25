@@ -1,0 +1,43 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AgentRow.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "auto_name": {
+      "type": "string"
+    },
+    "harness": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "last_active_at": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "projects": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "public": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "id",
+    "last_active_at",
+    "projects"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AgentRow",
+  "type": "object"
+}

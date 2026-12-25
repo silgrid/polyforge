@@ -81,27 +81,43 @@ CREATE TABLE IF NOT EXISTS machines (
   capability    TEXT
 );
 
+-- Three kinds of conversation, each with the columns of its own (the
+-- CHECKs): two people's direct chat, a named group, and one round of
+-- letters between two agents. deploy/sql/v0.3.0 and v0.3.18 rebuild an
+-- existing database's table into this shape (Open runs no migrations).
 CREATE TABLE IF NOT EXISTS conversations (
   id         TEXT PRIMARY KEY,
-  kind       TEXT NOT NULL DEFAULT 'direct' CHECK (kind IN ('direct','group')),
+  kind       TEXT NOT NULL DEFAULT 'direct' CHECK (kind IN ('direct','group','agent')),
   -- direct: the sorted user-id pair, one direct conversation per pair,
-  -- forever. NULL on a group (UNIQUE admits many NULLs).
+  -- forever. NULL on the other kinds (UNIQUE admits many NULLs).
   direct_key TEXT UNIQUE,
-  -- group: its name and its creator, the one member who adds members
-  -- and deletes it.
-  -- NULL on a direct conversation. deploy/sql/v0.3.0/ rebuilds an
-  -- existing database's table into this shape (Open runs no migrations).
   name       TEXT,
+  -- group: the creator, the one member who adds members and deletes it.
+  -- agent: the person whose agent started the round.
   created_by TEXT REFERENCES users(id),
   created_at TEXT NOT NULL,
+  -- agent: the round's other three parties. An address is agent:<session
+  -- id> or butler:<work item id>, without @aihub; NULL while no session of
+  -- that side has taken the round. A deleted session's address stays:
+  -- whether a side can still be reached is judged when it is read.
+  from_agent TEXT,
+  to_user    TEXT REFERENCES users(id),
+  to_agent   TEXT,
+  -- agent: when the round was marked done; a new letter clears it.
+  done_at    TEXT,
   CHECK ((kind = 'direct' AND direct_key IS NOT NULL AND name IS NULL AND created_by IS NULL)
-      OR (kind = 'group' AND direct_key IS NULL AND name IS NOT NULL AND created_by IS NOT NULL))
+      OR (kind = 'group' AND direct_key IS NULL AND name IS NOT NULL AND created_by IS NOT NULL)
+      OR (kind = 'agent' AND direct_key IS NULL AND name IS NULL AND created_by IS NOT NULL AND to_user IS NOT NULL)),
+  CHECK (kind = 'agent' OR (from_agent IS NULL AND to_user IS NULL AND to_agent IS NULL AND done_at IS NULL))
 );
 
--- One row per member: a direct pair's two rows come with its first
--- message; a group's rows come at its creation and as its creator adds
--- members, a member's leaving deletes its row, and deleting the group
--- deletes them all.
+-- One row per member of a direct or group conversation (an agent round has
+-- none, so no chat list, unread count or older host sees it): a direct
+-- pair's two rows come with its first message; a group's rows come at its
+-- creation and as its creator adds members, a member's leaving deletes its
+-- row, and deleting the group deletes them all. delivered_seq is the
+-- group's newest message at the member's joining: what it may see starts
+-- after it.
 CREATE TABLE IF NOT EXISTS conversation_members (
   conversation_id TEXT NOT NULL REFERENCES conversations(id),
   user_id         TEXT NOT NULL REFERENCES users(id),
@@ -119,9 +135,38 @@ CREATE TABLE IF NOT EXISTS messages (
   text            TEXT NOT NULL,
   about_wi        TEXT,
   reply_to        TEXT REFERENCES messages(id),
-  created_at      TEXT NOT NULL
+  created_at      TEXT NOT NULL,
+  -- a letter's own columns, unset on a person's message: the sending
+  -- agent's address, whether the side that started the round wrote it, when
+  -- the receiving host stored it, when it was given up as undelivered, and
+  -- when the sending host was told so
+  from_agent      TEXT,
+  from_start      INTEGER NOT NULL DEFAULT 0 CHECK (from_start IN (0,1)),
+  delivered_at    TEXT,
+  undelivered_at  TEXT,
+  bounced_at      TEXT,
+  -- a person's message an AI drafted
+  ai_drafted      INTEGER NOT NULL DEFAULT 0 CHECK (ai_drafted IN (0,1))
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv_seq ON messages(conversation_id, seq);
+
+-- The agent directory: one row per session a host registered, by its
+-- session id. auto_name, the head of the first message, stands in for a
+-- name nobody gave; public=0 keeps the row out of a teammate's directory.
+-- closed_at: the session is archived or deleted. A ticket's butler has no
+-- row, the work item says where it runs.
+CREATE TABLE IF NOT EXISTS agents (
+  id             TEXT PRIMARY KEY,
+  machine_id     TEXT NOT NULL REFERENCES machines(id),
+  project_ids    TEXT NOT NULL DEFAULT '[]',
+  name           TEXT NOT NULL DEFAULT '',
+  auto_name      TEXT NOT NULL DEFAULT '',
+  public         INTEGER NOT NULL DEFAULT 0 CHECK (public IN (0,1)),
+  harness        TEXT NOT NULL DEFAULT '',
+  model          TEXT NOT NULL DEFAULT '',
+  last_active_at TEXT NOT NULL,
+  closed_at      TEXT
+);
 
 CREATE TABLE IF NOT EXISTS projects (
   id          TEXT PRIMARY KEY,
@@ -571,6 +616,16 @@ CREATE INDEX IF NOT EXISTS idx_run_summaries_lane ON run_summaries(lane_name, se
 CREATE INDEX IF NOT EXISTS idx_run_summaries_wi ON run_summaries(work_item_id, capsule_id);
 `
 
+// mailIndexes are the indexes on columns deploy/sql/v0.3.18 adds: an older
+// store opens without them, and that window creates them.
+const mailIndexes = `
+CREATE INDEX IF NOT EXISTS idx_conversations_created_by ON conversations(created_by);
+CREATE INDEX IF NOT EXISTS idx_conversations_to_user ON conversations(to_user);
+-- the letters a host has still to take, or to hear back about
+CREATE INDEX IF NOT EXISTS idx_messages_mail_pending ON messages(seq)
+  WHERE from_agent IS NOT NULL AND delivered_at IS NULL AND bounced_at IS NULL;
+`
+
 // Open opens (creating if needed) the Core database at
 // <data_dir>/aihub.db and installs the schema.
 func Open(dataDir string) (*DB, error) {
@@ -587,6 +642,15 @@ func Open(dataDir string) (*DB, error) {
 	// serves concurrent external readers on the same file.
 	sqlDB.SetMaxOpenConns(1)
 	if _, err := sqlDB.Exec(DDL); err != nil {
+		sqlDB.Close()
+		return nil, fmt.Errorf("core: schema: %w", err)
+	}
+	var mail bool
+	err = sqlDB.QueryRow(`SELECT COUNT(*) > 0 FROM pragma_table_info('conversations') WHERE name='to_agent'`).Scan(&mail)
+	if err == nil && mail {
+		_, err = sqlDB.Exec(mailIndexes)
+	}
+	if err != nil {
 		sqlDB.Close()
 		return nil, fmt.Errorf("core: schema: %w", err)
 	}

@@ -84,6 +84,423 @@
         }
       ]
     },
+    "api/AgentConversation.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentConversation",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "title",
+          "go": "Title",
+          "type": "string"
+        },
+        {
+          "name": "from",
+          "go": "From",
+          "type": "api.AgentParty"
+        },
+        {
+          "name": "to",
+          "go": "To",
+          "type": "api.AgentParty"
+        },
+        {
+          "name": "state",
+          "go": "State",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "go": "CreatedAt",
+          "type": "string"
+        },
+        {
+          "name": "done_at",
+          "go": "DoneAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "last_id",
+          "go": "LastID",
+          "type": "string"
+        },
+        {
+          "name": "last_seq",
+          "go": "LastSeq",
+          "type": "int64"
+        },
+        {
+          "name": "last_at",
+          "go": "LastAt",
+          "type": "string"
+        }
+      ]
+    },
+    "api/AgentConversationsList.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentConversationsList",
+      "fields": [
+        {
+          "name": "conversations",
+          "go": "Conversations",
+          "type": "[]api.AgentConversation"
+        },
+        {
+          "name": "next_before",
+          "go": "NextBefore",
+          "type": "int64",
+          "omitempty": true
+        },
+        {
+          "name": "pending",
+          "go": "Pending",
+          "type": "int"
+        },
+        {
+          "name": "open",
+          "go": "Open",
+          "type": "int"
+        },
+        {
+          "name": "done",
+          "go": "Done",
+          "type": "int"
+        }
+      ]
+    },
+    "api/AgentDone.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentDone",
+      "fields": [
+        {
+          "name": "agent",
+          "go": "Agent",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/AgentEntry.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentEntry",
+      "fields": [
+        {
+          "name": "address",
+          "go": "Address",
+          "type": "string"
+        },
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "work_item",
+          "go": "WorkItem",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "public",
+          "go": "Public",
+          "type": "bool",
+          "omitempty": true
+        },
+        {
+          "name": "projects",
+          "go": "Projects",
+          "type": "[]string"
+        },
+        {
+          "name": "user_id",
+          "go": "UserID",
+          "type": "string"
+        },
+        {
+          "name": "user_name",
+          "go": "UserName",
+          "type": "string"
+        },
+        {
+          "name": "machine_id",
+          "go": "MachineID",
+          "type": "string"
+        },
+        {
+          "name": "machine_name",
+          "go": "MachineName",
+          "type": "string"
+        },
+        {
+          "name": "harness",
+          "go": "Harness",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "model",
+          "go": "Model",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "last_active_at",
+          "go": "LastActiveAt",
+          "type": "string"
+        },
+        {
+          "name": "closed_at",
+          "go": "ClosedAt",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/AgentLetter.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentLetter",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "from_agent",
+          "go": "FromAgent",
+          "type": "string"
+        },
+        {
+          "name": "to_agent",
+          "go": "ToAgent",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "to_user",
+          "go": "ToUser",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "reply_to",
+          "go": "ReplyTo",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "text",
+          "go": "Text",
+          "type": "string"
+        }
+      ]
+    },
+    "api/AgentMail.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentMail",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "seq",
+          "go": "Seq",
+          "type": "int64"
+        },
+        {
+          "name": "conversation_id",
+          "go": "ConversationID",
+          "type": "string"
+        },
+        {
+          "name": "to_agent",
+          "go": "ToAgent",
+          "type": "string"
+        },
+        {
+          "name": "from_agent",
+          "go": "FromAgent",
+          "type": "string"
+        },
+        {
+          "name": "from_agent_name",
+          "go": "FromAgentName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "sender_id",
+          "go": "SenderID",
+          "type": "string"
+        },
+        {
+          "name": "sender_name",
+          "go": "SenderName",
+          "type": "string"
+        },
+        {
+          "name": "from_machine_name",
+          "go": "FromMachineName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "reply_to",
+          "go": "ReplyTo",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "text",
+          "go": "Text",
+          "type": "string"
+        },
+        {
+          "name": "created_at",
+          "go": "CreatedAt",
+          "type": "string"
+        },
+        {
+          "name": "undelivered_at",
+          "go": "UndeliveredAt",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/AgentParty.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentParty",
+      "fields": [
+        {
+          "name": "user_id",
+          "go": "UserID",
+          "type": "string"
+        },
+        {
+          "name": "user_name",
+          "go": "UserName",
+          "type": "string"
+        },
+        {
+          "name": "agent",
+          "go": "Agent",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "agent_name",
+          "go": "AgentName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "machine_id",
+          "go": "MachineID",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "machine_name",
+          "go": "MachineName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "closed",
+          "go": "Closed",
+          "type": "bool",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/AgentRow.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentRow",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "projects",
+          "go": "Projects",
+          "type": "[]string"
+        },
+        {
+          "name": "name",
+          "go": "Name",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "auto_name",
+          "go": "AutoName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "public",
+          "go": "Public",
+          "type": "bool",
+          "omitempty": true
+        },
+        {
+          "name": "harness",
+          "go": "Harness",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "model",
+          "go": "Model",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "last_active_at",
+          "go": "LastActiveAt",
+          "type": "string"
+        }
+      ]
+    },
+    "api/AgentsList.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentsList",
+      "fields": [
+        {
+          "name": "agents",
+          "go": "Agents",
+          "type": "[]api.AgentEntry"
+        },
+        {
+          "name": "next_cursor",
+          "go": "NextCursor",
+          "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/AgentsReport.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentsReport",
+      "fields": [
+        {
+          "name": "agents",
+          "go": "Agents",
+          "type": "[]api.AgentRow"
+        }
+      ]
+    },
+    "api/AgentsReported.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.AgentsReported",
+      "fields": [
+        {
+          "name": "refused",
+          "go": "Refused",
+          "type": "[]string"
+        }
+      ]
+    },
     "api/Alert.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.Alert",
       "fields": [
@@ -1464,7 +1881,13 @@
         {
           "name": "messages",
           "go": "Messages",
-          "type": "[]api.Message"
+          "type": "[]api.AgentMail"
+        },
+        {
+          "name": "undelivered",
+          "go": "Undelivered",
+          "type": "[]api.AgentMail",
+          "omitempty": true
         }
       ]
     },
@@ -1710,6 +2133,36 @@
         }
       ]
     },
+    "api/MailReceipt.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MailReceipt",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "outcome",
+          "go": "Outcome",
+          "type": "string"
+        },
+        {
+          "name": "agent",
+          "go": "Agent",
+          "type": "string"
+        }
+      ]
+    },
+    "api/MailReceipts.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MailReceipts",
+      "fields": [
+        {
+          "name": "receipts",
+          "go": "Receipts",
+          "type": "[]api.MailReceipt"
+        }
+      ]
+    },
     "api/Me.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.Me",
       "fields": [
@@ -1847,6 +2300,48 @@
           "name": "created_at",
           "go": "CreatedAt",
           "type": "string"
+        },
+        {
+          "name": "ai_drafted",
+          "go": "AIDrafted",
+          "type": "bool",
+          "omitempty": true
+        },
+        {
+          "name": "from_agent",
+          "go": "FromAgent",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "from_agent_name",
+          "go": "FromAgentName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "sender_name",
+          "go": "SenderName",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "from_start",
+          "go": "FromStart",
+          "type": "bool",
+          "omitempty": true
+        },
+        {
+          "name": "delivered_at",
+          "go": "DeliveredAt",
+          "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "undelivered_at",
+          "go": "UndeliveredAt",
+          "type": "string",
+          "omitempty": true
         }
       ]
     },
@@ -2560,6 +3055,12 @@
           "name": "reply_to",
           "go": "ReplyTo",
           "type": "string",
+          "omitempty": true
+        },
+        {
+          "name": "ai_drafted",
+          "go": "AIDrafted",
+          "type": "bool",
           "omitempty": true
         }
       ]

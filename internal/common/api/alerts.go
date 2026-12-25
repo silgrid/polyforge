@@ -14,10 +14,12 @@ const (
 	AlertKindRateLimit   = "rate_limit"
 )
 
-// Alert bounds (bytes, UTF-8): over them is CORE-400.
+// Alert bounds (bytes, UTF-8): over them is CORE-400, a team message over
+// its own CORE-413.
 const (
 	AlertSubjectMaxBytes = 200
 	AlertDetailMaxBytes  = 1024
+	AlertMessageMaxBytes = 4096
 )
 
 // Alert settings: the defaults AIHub answers before an admin wrote any,

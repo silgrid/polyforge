@@ -436,7 +436,7 @@ Registry `internal/common/api/errors.go`; HTTP status = numeric suffix. `core.Fa
 | `CORE-404` | WI/project/user missing, or hidden by the read gate |
 | `CORE-409` | State conflict: `ALREADY_HELD NOT_CLAIMABLE DEPENDENCY_BLOCKED RACE_LOST NOT_ATTACHABLE NOT_HELD NOT_PARKED SESSION_HELD STATUS_CHANGED ILLEGAL_TRANSITION DEPENDENCY_CYCLE INVENTORY_REPO_GONE OPEN_ON_BUNDLE CHILD_RUNNING LAST_MAINTAINER`; without a reason: project already exists, state changed concurrently |
 | `CORE-410` | `TERMINAL_STATE`; also the cross-machine holder is deregistered / the WI has no holder machine |
-| `CORE-413` | message text over 4096 bytes / artifact over 4 MiB |
+| `CORE-413` | message text over 16384 bytes, an alert's team message over 4096 / artifact over 4 MiB |
 | `CORE-422` | secret-shaped message content (nothing stored) |
 | `CORE-429` | message anti-flood cap (60 per sender per rolling 60 s); machine replay quota: a machine filled one lane's anti-replay bucket (512 live signatures per machine id per lane, 600 s TTL); relay budget: a holder received 448, or one member sent it 320, relayed queries in the last 605 s |
 | `CORE-501` | holder lacks the requested capability (`progress.query`, `artifact.read`) |

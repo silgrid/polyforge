@@ -4,18 +4,22 @@ package api
 // one direct conversation per user pair, named group conversations,
 // append-only history (a direct conversation is permanent, a group lives
 // until its creator deletes it), per-member read cursors, and the
-// send/ack/group/analyze/prompt bodies.
+// send/ack/group/analyze/prompt bodies. Agent mail, which shares the
+// message row, is agent_mail.go.
 
-// Message text bound (bytes, UTF-8) — over it is CORE-413.
-const MessageTextMaxBytes = 4096
+// Message text bound (bytes, UTF-8), a person's message and an agent's
+// letter alike — over it is CORE-413.
+const MessageTextMaxBytes = 16384
 
 // Conversation kinds: a direct conversation is the one 1:1 history of a
 // user pair, created by the pair's first message; a group is a named
 // conversation its creator creates, adds members to and alone deletes,
-// and any member may leave.
+// and any member may leave; an agent conversation is one round of letters
+// between two agents, which no chat face lists.
 const (
 	ConversationKindDirect = "direct"
 	ConversationKindGroup  = "group"
+	ConversationKindAgent  = "agent"
 )
 
 // Group bounds: a group name is one line of at most GroupNameMaxBytes
@@ -44,7 +48,13 @@ type Conversation struct {
 	Unread      int               `json:"unread,omitempty"`
 }
 
-// Message is one append-only message row.
+// Message is one append-only message row. AIDrafted marks a person's
+// message an AI drafted. The fields after it are an agent's letter's own,
+// absent on a person's message: the sending agent's address and the name
+// this reader may see ("" when it has none to show: name its owner), its
+// owner's name (SenderID is the owner), whether the side that started the
+// round wrote it, and when the receiving host stored it or it was given up
+// as undelivered.
 type Message struct {
 	ID             string `json:"id"`
 	Seq            int64  `json:"seq"`
@@ -54,18 +64,27 @@ type Message struct {
 	AboutWI        string `json:"about_wi,omitempty"`
 	ReplyTo        string `json:"reply_to,omitempty"`
 	CreatedAt      string `json:"created_at"`
+	AIDrafted      bool   `json:"ai_drafted,omitempty"`
+	FromAgent      string `json:"from_agent,omitempty"`
+	FromAgentName  string `json:"from_agent_name,omitempty"`
+	SenderName     string `json:"sender_name,omitempty"`
+	FromStart      bool   `json:"from_start,omitempty"`
+	DeliveredAt    string `json:"delivered_at,omitempty"`
+	UndeliveredAt  string `json:"undelivered_at,omitempty"`
 }
 
 // SendMessage is the POST /api/v1/messages body. It names exactly one
 // address: `to`, a human user id (the pair's direct conversation), or
 // `conversation_id`, a conversation the sender is a member of (a group's
 // one address). There is deliberately no WI/machine/broadcast address.
+// AIDrafted says an AI drafted the text the person sends.
 type SendMessage struct {
 	To             string `json:"to,omitempty"`
 	ConversationID string `json:"conversation_id,omitempty"`
 	Text           string `json:"text"`
 	AboutWI        string `json:"about_wi,omitempty"`
 	ReplyTo        string `json:"reply_to,omitempty"`
+	AIDrafted      bool   `json:"ai_drafted,omitempty"`
 }
 
 // CreateGroup is the POST /api/v1/conversations body: the group's name

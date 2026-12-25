@@ -1,0 +1,58 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AgentMail.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "conversation_id": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "from_agent": {
+      "type": "string"
+    },
+    "from_agent_name": {
+      "type": "string"
+    },
+    "from_machine_name": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "reply_to": {
+      "type": "string"
+    },
+    "sender_id": {
+      "type": "string"
+    },
+    "sender_name": {
+      "type": "string"
+    },
+    "seq": {
+      "type": "integer"
+    },
+    "text": {
+      "type": "string"
+    },
+    "to_agent": {
+      "type": "string"
+    },
+    "undelivered_at": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "conversation_id",
+    "created_at",
+    "from_agent",
+    "id",
+    "sender_id",
+    "sender_name",
+    "seq",
+    "text",
+    "to_agent"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AgentMail",
+  "type": "object"
+}

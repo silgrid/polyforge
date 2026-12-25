@@ -1,0 +1,35 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AgentConversationsList.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "conversations": {
+      "items": {
+        "$ref": "AgentConversation.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "done": {
+      "type": "integer"
+    },
+    "next_before": {
+      "type": "integer"
+    },
+    "open": {
+      "type": "integer"
+    },
+    "pending": {
+      "type": "integer"
+    }
+  },
+  "required": [
+    "conversations",
+    "done",
+    "open",
+    "pending"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AgentConversationsList",
+  "type": "object"
+}

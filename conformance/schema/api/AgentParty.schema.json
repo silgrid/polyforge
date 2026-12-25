@@ -1,0 +1,33 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AgentParty.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "agent": {
+      "type": "string"
+    },
+    "agent_name": {
+      "type": "string"
+    },
+    "closed": {
+      "type": "boolean"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "machine_name": {
+      "type": "string"
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "user_name": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "user_id",
+    "user_name"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AgentParty",
+  "type": "object"
+}

@@ -93,10 +93,8 @@ func TestMessagingFloodIsARollingWindow(t *testing.T) {
 	}
 }
 
-// TestMessagingVisibilityAndPerMessageCursor: a non-member is refused,
-// an admin reads, and the delivery cursor advances per message (so a killed
-// daemon replays at most the one message it had not delivered).
-func TestMessagingVisibilityAndPerMessageCursor(t *testing.T) {
+// TestMessagingVisibility: a non-member is refused and an admin reads.
+func TestMessagingVisibility(t *testing.T) {
 	env := newEnv(t)
 	u2, err := env.Admin.CreateUser("vis-u2", "vis2@example.com", "writer", "human")
 	if err != nil {
@@ -110,8 +108,7 @@ func TestMessagingVisibilityAndPerMessageCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "second"})
-	if err != nil {
+	if _, err := env.Admin.Send(env.UserID, api.SendMessage{To: u2.ID, Text: "second"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.Admin.Page(outsider.ID, first.ConversationID, false, 0, 0, 10); !IsCode(err, api.ErrAuthForbidden) {
@@ -119,30 +116,6 @@ func TestMessagingVisibilityAndPerMessageCursor(t *testing.T) {
 	}
 	if page, err := env.Admin.Page(env.UserID, first.ConversationID, true, 0, 0, 10); err != nil || len(page.Messages) != 2 {
 		t.Fatalf("admin read: %+v %v", page, err)
-	}
-	pending, err := env.Admin.PendingDelivery(u2.ID, 10)
-	if err != nil || len(pending) != 2 {
-		t.Fatalf("pending before delivery: %d %v", len(pending), err)
-	}
-	if err := env.Admin.MarkDelivered(u2.ID, api.AckMessage{ConversationID: first.ConversationID, Seq: first.Seq}); err != nil {
-		t.Fatal(err)
-	}
-	pending, err = env.Admin.PendingDelivery(u2.ID, 10)
-	if err != nil || len(pending) != 1 || pending[0].ID != second.ID {
-		t.Fatalf("per-message delivery must leave exactly the undelivered one: %+v %v", pending, err)
-	}
-	// Delivery is idempotent and never moves backwards.
-	if err := env.Admin.MarkDelivered(u2.ID, api.AckMessage{ConversationID: first.ConversationID, Seq: first.Seq}); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.Admin.MarkDelivered(u2.ID, api.AckMessage{ConversationID: first.ConversationID, Seq: second.Seq}); err != nil {
-		t.Fatal(err)
-	}
-	if err := env.Admin.MarkDelivered(u2.ID, api.AckMessage{ConversationID: first.ConversationID, Seq: first.Seq}); err != nil {
-		t.Fatal(err)
-	}
-	if pending, _ := env.Admin.PendingDelivery(u2.ID, 10); len(pending) != 0 {
-		t.Fatalf("delivery cursor moved backwards: %+v", pending)
 	}
 }
 
@@ -185,10 +158,10 @@ func TestMessagingBackwardPagingReturnsThePageJustBelowTheCursor(t *testing.T) {
 	}
 }
 
-// TestMessagingSplitCursorsAndUnread: delivery and read advance independently,
-// own messages are never unread, delivered-but-unacknowledged stays unread,
-// and the feed replays nothing at or below the delivery cursor.
-func TestMessagingSplitCursorsAndUnread(t *testing.T) {
+// TestMessagingUnreadFollowsTheReadCursor: own messages are never unread, a
+// peer's stays unread until the reader acknowledges it, and the read cursor
+// only moves forward.
+func TestMessagingUnreadFollowsTheReadCursor(t *testing.T) {
 	env := newEnv(t)
 	u2, err := env.Admin.CreateUser("split-u2", "split2@example.com", "writer", "human")
 	if err != nil {
@@ -202,8 +175,7 @@ func TestMessagingSplitCursorsAndUnread(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	peerB, err := env.Admin.Send(u2.ID, api.SendMessage{To: env.UserID, Text: "peer-b"})
-	if err != nil {
+	if _, err := env.Admin.Send(u2.ID, api.SendMessage{To: env.UserID, Text: "peer-b"}); err != nil {
 		t.Fatal(err)
 	}
 	conv := own.ConversationID
@@ -227,24 +199,6 @@ func TestMessagingSplitCursorsAndUnread(t *testing.T) {
 	if got := unreadOf(u2.ID); got != 1 {
 		t.Fatalf("peer unread = %d, want 1 (only the caller's own message)", got)
 	}
-	// Machine delivery advances only the delivery cursor.
-	if err := env.Admin.MarkDelivered(env.UserID, api.AckMessage{ConversationID: conv, Seq: peerB.Seq}); err != nil {
-		t.Fatal(err)
-	}
-	var delivered, read int64
-	if err := env.DB.QueryRow(`SELECT delivered_seq, read_seq FROM conversation_members
-		WHERE conversation_id=?1 AND user_id=?2`, conv, env.UserID).Scan(&delivered, &read); err != nil {
-		t.Fatal(err)
-	}
-	if delivered != peerB.Seq || read != 0 {
-		t.Fatalf("cursors = delivered %d / read %d, want %d / 0", delivered, read, peerB.Seq)
-	}
-	if got := unreadOf(env.UserID); got != 2 {
-		t.Fatalf("delivery cleared unread: %d", got)
-	}
-	if pending, err := env.Admin.PendingDelivery(env.UserID, 10); err != nil || len(pending) != 0 {
-		t.Fatalf("delivery is not replay-safe: %+v %v", pending, err)
-	}
 	// Acknowledging an older sequence leaves the newer one unread; a
 	// repeated/backward ack is a successful no-op.
 	if err := env.Admin.Acknowledge(env.UserID, api.AckMessage{ConversationID: conv, Seq: peerA.Seq}); err != nil {
@@ -261,9 +215,6 @@ func TestMessagingSplitCursorsAndUnread(t *testing.T) {
 	}
 	if got := unreadOf(env.UserID); got != 1 {
 		t.Fatalf("backward ack moved the read cursor: unread %d", got)
-	}
-	if pending, err := env.Admin.PendingDelivery(env.UserID, 10); err != nil || len(pending) != 0 {
-		t.Fatalf("acknowledgment changed the delivery feed: %+v %v", pending, err)
 	}
 }
 
