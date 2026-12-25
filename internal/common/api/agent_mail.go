@@ -75,9 +75,14 @@ type AgentsList struct {
 
 // AgentLetter is the signed POST /api/v1/agent-messages body. It opens a
 // round — to ToAgent, or to ToUser when no session is known yet — or, with
-// ReplyTo, continues the one that letter is in, for the letter's own side
-// when FromAgent wrote it, for the opposite side otherwise. ID (msg_…) is
-// the host's: the same letter sent again answers the row first stored.
+// ReplyTo, continues the one that letter is in. Between two people it is
+// written for the side FromAgent's owner is; when both sides are one person,
+// for the letter's own side if FromAgent wrote that letter, else for the
+// opposite one. FromAgent acts for that side from then on: the first time it
+// does, every letter to the side up to ReplyTo counts as delivered, as the
+// session was handed them to answer, and the later ones are sent to it.
+// ID (msg_…) is the host's: the same letter sent again answers the row first
+// stored.
 type AgentLetter struct {
 	ID        string `json:"id"`
 	FromAgent string `json:"from_agent"`
@@ -116,12 +121,17 @@ const (
 	MailSenderTold = "sender_told"
 )
 
-// MailReceipt is one letter's report. Agent is set with MailAgentGone: the
-// address whose session is gone.
+// MailReceipt is one letter's report. Agent is always set: the ToAgent the
+// letter came with for MailStored and MailAgentGone, its FromAgent for
+// MailSenderTold. A MailStored naming an agent that has stopped acting for
+// its side delivers nothing: the letter goes to the one that does now.
+// MailAgentGone names a session only; a butler: address is refused
+// (CORE-400), as a host stores every butler's letter and AIHub itself knows
+// whether the ticket runs.
 type MailReceipt struct {
 	ID      string `json:"id"`
 	Outcome string `json:"outcome"`
-	Agent   string `json:"agent,omitempty"`
+	Agent   string `json:"agent"`
 }
 
 // MailReceipts is the signed POST /api/v1/machines/messages/received body.
@@ -170,11 +180,18 @@ type AgentConversation struct {
 }
 
 // AgentConversationsList answers GET /api/v1/agent-conversations, the
-// newest last letter first. NextBefore, when set, is the ?before= (a
-// LastSeq) of the next page.
+// newest last letter first. ?state= is pending (RoundPending), done
+// (RoundDone) or open, every other state; without it all three are listed.
+// Pending and open rounds are two filters because each pages on its own.
+// NextBefore, when set, is the ?before= (a LastSeq) of the next page.
+// Pending, Open and Done count all of the caller's rounds of each, whatever
+// the page or the filter.
 type AgentConversationsList struct {
 	Conversations []AgentConversation `json:"conversations"`
 	NextBefore    int64               `json:"next_before,omitempty"`
+	Pending       int                 `json:"pending"`
+	Open          int                 `json:"open"`
+	Done          int                 `json:"done"`
 }
 
 // AgentDone is the POST and DELETE

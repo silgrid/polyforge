@@ -11,12 +11,24 @@
         "null"
       ]
     },
+    "done": {
+      "type": "integer"
+    },
     "next_before": {
+      "type": "integer"
+    },
+    "open": {
+      "type": "integer"
+    },
+    "pending": {
       "type": "integer"
     }
   },
   "required": [
-    "conversations"
+    "conversations",
+    "done",
+    "open",
+    "pending"
   ],
   "title": "github.com/silgrid/polyforge/internal/common/api.AgentConversationsList",
   "type": "object"

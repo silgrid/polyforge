@@ -153,6 +153,21 @@
           "go": "NextBefore",
           "type": "int64",
           "omitempty": true
+        },
+        {
+          "name": "pending",
+          "go": "Pending",
+          "type": "int"
+        },
+        {
+          "name": "open",
+          "go": "Open",
+          "type": "int"
+        },
+        {
+          "name": "done",
+          "go": "Done",
+          "type": "int"
         }
       ]
     },
@@ -2134,8 +2149,7 @@
         {
           "name": "agent",
           "go": "Agent",
-          "type": "string",
-          "omitempty": true
+          "type": "string"
         }
       ]
     },

@@ -88,10 +88,16 @@ export const AgentConversation: GoType<AgentConversation> = go.struct("api.Agent
 export interface AgentConversationsList {
   conversations: AgentConversation[] | null; // Conversations []api.AgentConversation
   next_before?: number; // NextBefore int64
+  pending: number; // Pending int
+  open: number; // Open int
+  done: number; // Done int
 }
 export const AgentConversationsList: GoType<AgentConversationsList> = go.struct("api.AgentConversationsList", () => [
   go.field("conversations", go.slice(AgentConversation)),
   go.field("next_before", go.int, 'omitempty'),
+  go.field("pending", go.int),
+  go.field("open", go.int),
+  go.field("done", go.int),
 ]);
 
 /** api.AgentDone (conformance/schema/api/AgentDone.schema.json) */
@@ -1050,12 +1056,12 @@ export const MachinesList: GoType<MachinesList> = go.struct("api.MachinesList", 
 export interface MailReceipt {
   id: string; // ID string
   outcome: string; // Outcome string
-  agent?: string; // Agent string
+  agent: string; // Agent string
 }
 export const MailReceipt: GoType<MailReceipt> = go.struct("api.MailReceipt", () => [
   go.field("id", go.string),
   go.field("outcome", go.string),
-  go.field("agent", go.string, 'omitempty'),
+  go.field("agent", go.string),
 ]);
 
 /** api.MailReceipts (conformance/schema/api/MailReceipts.schema.json) */
