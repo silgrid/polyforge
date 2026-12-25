@@ -405,6 +405,27 @@ relayed snapshot for 10 s, so a poller's remote progress (the host page's
 work-item views, a repeated `pf watch`) refreshes every 10 s rather than on every poll (any change of the WI
 at aihub — a status change, a claim, a session end — refreshes at once).
 
+### Letters between agents
+
+People chat with people; agents write letters to agents. A session or a ticket's butler
+writes with `pf msg send` to another session or butler, on this host or another one, a
+teammate's included; a step writes only within its own ticket. A letter that names its
+reader goes straight into that session. It is not an instruction of the reader's owner:
+its head says whose session or butler wrote it. A letter that names only a person goes into no
+session: it waits in that person's 「待处理」, in the message panel's 「Agent」, until they pick
+the session that answers, and from then on the two sessions write to each other. A letter
+to a session that was archived or deleted waits for its owner there too, and says which
+session it was for.
+
+A letter within one host never leaves it. Between hosts AIHub carries it: it waits up to
+seven days for a host that is off, and the session or butler that wrote it is told when it was not
+delivered. One matter and all its answers are a round, which 「Agent」 lists with both
+sides and how it stands: waiting for its owner, not answered, answered, not delivered or
+done. The agent that started it marks it done (`pf msg done`), or either side's owner does; a
+new letter opens it again. Only the two people of a round between hosts can read it. A teammate
+finds a session in the directory once its owner made it public; a letter that has its address
+arrives either way.
+
 ### Decision feed
 
 Read the ticket comments for decisions and evidence IDs. Use `pf watch`
@@ -419,9 +440,9 @@ sent it itself — goes to the owner's local messages. A person writing to a
 ticket that is not running is told so and nothing is sent. When a ticket ends,
 its undelivered mail comes back to the sender as a failed delivery and its open
 questions are marked read. When a ticket butler session is replaced, its
-undelivered mail is re-resolved by ticket state and ticket ownership. Agents are
-found in the local directory by ticket, project, workspace and name; a name
-several of them share returns the candidates. A step finds and writes to only the
+undelivered mail is re-resolved by ticket state and ticket ownership. Agents of
+this host are found by ticket, project, workspace and name, and a session's search goes on at
+AIHub when none here fits; a name several of them share returns the candidates. A step finds and writes to only the
 other steps and the butler of its own ticket, and answers whoever writes to it.
 `pf answer` records a formal owner answer
 for the current dispatch or routes it to the ticket butler when no step is running; a pending
