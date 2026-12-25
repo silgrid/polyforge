@@ -48,13 +48,16 @@ const msgVerb: Verb = {
         const workspace = f.string('workspace', '', 'with --member: only members in this workspace');
         const conv = f.string('conversation', '', 'conversation id you are a member of (a group\'s address)');
         const text = f.string('text', '', 'message text (<=4096 bytes)');
-        const about = f.string('about-wi', '', 'work item the message is about; with --to butler, the running ticket whose butler gets it (never another route)');
+        const about = f.string('about-wi', '', 'work item the message is about; with --to butler, the running ticket whose butler gets it (a step\'s letter always goes to its own ticket\'s butler)');
         const replyTo = f.string('reply-to', '', 'optional message id in the same conversation');
         const title = f.string('title', '', 'question for the owner');
         const project = f.string('project', '', 'mailbox project; with --member: only members of this project');
         const options = new StringList();
         f.var(options, 'option', 'answer label');
         const left = parseCommandArgs(f, rest);
+        if (member.value.trim() === '' && (wi.value !== '' || workspace.value !== '')) {
+          throw new Error('msg send: --wi、--workspace 只和 --member 一起用；要说明是哪张票用 --about-wi');
+        }
         const parsedTarget = to.value !== '' || member.value !== '' ? parseSendTarget({ to: to.value, member: member.value }) : undefined;
         if (parsedTarget && !parsedTarget.ok) throw new Error(`msg send: ${parsedTarget.message}`);
         if (member.value !== '' && conv.value !== '') throw new Error('msg send: --member and --conversation are exclusive');

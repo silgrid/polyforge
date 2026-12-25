@@ -47,7 +47,8 @@ and the butler of its own ticket only (`--to butler` is always its own ticket's,
 whatever `--about-wi` names), and answers any letter it got with `pf msg reply`.
 A ticket butler addresses agents of its project. `--member <name>` finds an agent
 by name: in their own ticket for a step or a ticket butler, among every agent for a
-session or a person, narrowed by `--wi`, `--project` and `--workspace`. When
+session or a person, narrowed by `--wi`, `--project` and `--workspace` (`--wi` and
+`--workspace` go only with `--member`; the ticket a letter is about is `--about-wi`). When
 several share the name the command lists them: pick one, never guess.
 `pf agent list --cell <name>` separates projects of one name in two AIHubs.
 `pf msg reply/status` plus `pf msg inbox --agent` stay
@@ -81,8 +82,8 @@ letters already queued may wake them immediately) — pause or park the ticket t
 keep it stopped. A step agent cannot call it. Mail to `butler` that names a
 running ticket goes to its ticket butler and waits while that one is not up yet;
 a ticket butler reads and acknowledges only its own ticket's mail. What else a
-session or step sends there (no ticket named, the ticket not running, or a
-ticket butler writing itself) goes to the owner's local messages. A person's
+session sends there (no ticket named, or the ticket not running) and a ticket
+butler's letter to itself go to the owner's local messages. A person's
 letter that names no running ticket is not sent: the refusal says to talk about it in a
 session (「这张票没在跑，请用「开聊」」). A letter to an ended ticket butler's fixed address is answered
 「票已结束」. A replaced ticket butler session's undelivered mail is re-resolved by

@@ -1018,9 +1018,9 @@ Address a fixed member (`agent:<uuid>@localhost` or a unique short prefix),
 a concrete session (`session:<id>`), the butler of a ticket (`butler` or
 `butler:<project>` with `--about-wi <wi>`; a step's own ticket is implied) or
 `owner`; `pf agent list` shows each ticket member's fixed address. Mail to `butler` that names a running ticket goes to that ticket's butler and
-waits there while it is not up yet. Anything else a session or a step sends to
-that address — no ticket named, the ticket not running, or a ticket butler
-writing itself — goes to the owner's local messages. A person's letter that names
+waits there while it is not up yet. Anything else a session sends to
+that address — no ticket named, or the ticket not running — and a ticket butler's
+letter to itself go to the owner's local messages. A person's letter that names
 no running ticket is not sent: the refusal says to talk about it in a session
 (「这张票没在跑，请用「开聊」」). A step sends
 from its fixed member address to the other steps and the butler of its own ticket
@@ -1087,7 +1087,9 @@ shows one resolved member; `--to` and `--member` are mutually exclusive.
 sessions, and a step the steps and the butler of its own ticket; each row starts
 with the work item, or `-` when there is none. `--member <name>` looks in the
 caller's own ticket when a step or a ticket butler asks, and among every member
-otherwise; `--wi`, `--project` and `--workspace` narrow it. A name several
+otherwise; `--wi`, `--project` and `--workspace` narrow it. `pf msg send` refuses
+`--wi` and `--workspace` without `--member`: the ticket a letter is about is
+`--about-wi`. A name several
 members share returns the candidates instead of choosing one. When two AIHubs
 have a project of the same name, the `--cell <name>` filter of `pf agent list`
 tells their members apart. Local humans
@@ -1193,7 +1195,7 @@ each `--json` contact carries `cell` — a user id is one Hub's, so the
 same id under two Cells is two people; every other `msg` verb names no
 project and needs `--profile` there.
 Send/list/members/group/ack/show/contacts are data-plane verbs and are refused inside a
-workflow step, except the local `msg send` to a visible project agent, `msg reply`,
+workflow step, except the local `msg send` to the steps and the butler of its own ticket, `msg reply`,
 `msg status`, `msg inbox --agent` and `pf agent self|list|show`; `analyze` is an execution-plane daemon POST and is refused
 there too. The daemon advances the operator's separate delivery cursor as it
 delivers (group messages included); delivery never clears unread, and none

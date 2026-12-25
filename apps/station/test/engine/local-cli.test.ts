@@ -205,6 +205,17 @@ test('the channel flag is refused', { timeout: 20_000 }, async t => {
   }
 });
 
+test('what narrows a member is refused without one, and nothing is sent', { timeout: 20_000 }, async t => {
+  const { root, services, pf, a } = await localCli(t);
+  const to = `agent:${a.id}@localhost`;
+  for (const args of [['--to', to, '--wi', 'wi_2'], ['--to', to, '--workspace', root], ['--to', 'butler', '--wi', 'wi_2'], ['--to', 'alice', '--wi', 'wi_2'], ['--wi', 'wi_2']]) {
+    const refused = await pf(['msg', 'send', ...args, '--text', 'stray']);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /msg send: --wi、--workspace 只和 --member 一起用；要说明是哪张票用 --about-wi/);
+  }
+  assert.equal(await serviceInbox(services, a.id, 'stray'), undefined);
+});
+
 test('a member is found by its ticket', { timeout: 20_000 }, async t => {
   const { pf, json, stepSession, targetSession } = await localCli(t);
   const both = await pf(['agent', 'show', '--member', 'work']);
@@ -222,8 +233,10 @@ test('a member is found by its ticket', { timeout: 20_000 }, async t => {
     assert.match((await pf(['agent', 'list', '--wi', wi, '--role', 'step'])).stdout, new RegExp(`^${wi}  step  ${address}  work  `));
   }
   assert.match((await pf(['agent', 'list', '--name', 'Worker'])).stdout, /^-  session  agent:/);
-  const elsewhere = await pf(['msg', 'send', '--member', 'work', '--project', 'other', '--text', 'x']);
-  assert.match(elsewhere.stderr, /CORE-404/);
+  for (const [flag, value] of [['--project', 'other'], ['--workspace', '/elsewhere']] as const) {
+    assert.match((await pf(['msg', 'send', '--member', 'Worker', flag, value, '--text', 'x'])).stderr, /CORE-404/);
+    assert.match((await pf(['agent', 'show', '--member', 'Worker', flag, value])).stderr, /agent show: unavailable \(not-found\)/);
+  }
 });
 
 async function serviceInbox(services: ReturnType<typeof stationServices>, id: string, text: string) {

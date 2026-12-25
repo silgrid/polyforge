@@ -8,7 +8,7 @@ import { createDirectory, createMailbox, type DirectoryExecution, type LocalAddr
 const id = (n: number) => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`;
 const at = (n: number) => `agent:${id(n)}@localhost` as const;
 const box = (n: number) => `session:${id(n)}` as LocalAddress;
-const review1 = 0, review2 = 1, build1 = 2, butler1 = 3, butler2 = 4, helper = 5, stepSession = 6, laterSession = 7, lone = 8;
+const review1 = 0, review2 = 1, build1 = 2, butler1 = 3, butler2 = 4, helper = 5, stepSession = 6, laterSession = 7, lone = 8, audit2 = 9;
 const ws = '/srv/work/a';
 const user = { kind: 'user' } as const;
 const session = { kind: 'session', id: id(helper) } as const;
@@ -96,7 +96,7 @@ test('a step reaches only its own ticket, and still answers whoever writes to it
   };
   const mailbox = createMailbox({ state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => ({ hub: 'alpha', project: 'demo' }),
     async deliver() {}, admitMail: () => ({ outcome: 'accepted' }), members,
-    butlerTicket: value => value === id(lone) ? 'wi_2' : undefined, resolveButler: () => box(lone) });
+    butlerTicket: value => value === id(lone) ? 'wi_2' : undefined, resolveButler: (_scope, wi) => wi === 'wi_2' ? box(lone) : box(butler1) });
   const mine = mailbox.local({ kind: 'step', address: at(review1) });
   for (const [sender, back] of [
     [{ kind: 'agent', address: at(helper) }, box(helper)],
@@ -106,16 +106,23 @@ test('a step reaches only its own ticket, and still answers whoever writes to it
     const letter = await mailbox.local(sender).send({ to: at(review1), text: 'question', scope: { hub: 'alpha', project: 'demo' } });
     assert.equal((await mine.reply(letter.id, { text: 'answer' })).to, back);
   }
+  // This way in, every ticket's butler signs with the address they all share.
+  const shared = await mailbox.for({ kind: 'butler', wi: 'wi_2' }, { hub: 'alpha', project: 'demo' })
+    .send('butler:alpha/demo', box(stepSession), { text: 'question', ref: { wi: 'wi_2' } });
+  assert.equal((await mine.reply(shared.id, { text: 'answer' })).to, box(lone), 'the answer goes to the butler that asked, not to its own');
 });
 
-test('the Cell tells two projects of one name apart', () => {
+test('the Cell tells two projects of one name apart, even with one ticket id in both', () => {
   const dir = createDirectory({
     mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }, { cell: 'beta', workspace: '/srv/work/b', projects: ['demo'] }],
     executions: [
       { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', members: { agents: { review: id(review1) } } },
-      { cell: 'beta', project: 'demo', wi: 'wi_2', status: 'active', members: { agents: { review: id(review2) } } },
+      { cell: 'beta', project: 'demo', wi: 'wi_1', status: 'active', members: { agents: { review: id(review2) } } },
     ],
   });
+  assert.deepEqual(addresses(dir.list(step)), [at(review1)]);
+  assert.equal(found(dir.resolve(step, { member: 'review' })), at(review1));
+  assert.equal(found(dir.resolve(step, at(review2))), 'not-found');
   assert.deepEqual(addresses(dir.list(user, { project: 'demo', name: 'review' })), [at(review1), at(review2)]);
   assert.deepEqual(addresses(dir.list(user, { project: 'demo', name: 'review', cell: 'beta' })), [at(review2)]);
 });
@@ -127,10 +134,10 @@ test('members sort by ticket, role and name after the sessions, and a session wi
     { id: id(stepSession), harness: 'pi', cwd: ws, workspace: ws, title: 'Ada' },
   ];
   const dir = createDirectory({ sessions, mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }], executions: [
-    { cell: 'alpha', project: 'demo', wi: 'wi_2', status: 'active', members: { agents: { review: id(review2) } } },
+    { cell: 'alpha', project: 'demo', wi: 'wi_2', status: 'active', members: { agents: { review: id(review2), audit: id(audit2) } } },
     { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', members: { agents: { review: id(review1), build: id(build1) } } },
   ] });
   assert.deepEqual(addresses(dir.list(user, { project: 'demo' })),
-    [at(helper), at(lone), at(stepSession), at(build1), at(review1), at(review2)]);
+    [at(helper), at(lone), at(stepSession), at(build1), at(review1), at(audit2), at(review2)]);
   for (const name of ['', ' ']) assert.equal(dir.resolve(user, { kind: 'member', member: name }).kind, 'unavailable');
 });
