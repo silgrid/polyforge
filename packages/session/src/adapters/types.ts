@@ -151,7 +151,7 @@ export const compactionNotice = () => ({
 /** Why a turn's model failed, in the owner's words; the first that fits. Words alone tell where a status code is missing. */
 function turnErrorReason(error: string): string {
   // Only where a provider writes its status: any other number of three digits is something else.
-  const status = Number(/^\s*(\d{3}):/.exec(error)?.[1] ?? /\((\d{3})\)/.exec(error)?.[1]);
+  const status = Number(/^\s*(\d{3})(?::|\s*\{)/.exec(error)?.[1] ?? /\((\d{3})\)/.exec(error)?.[1]);
   if (status === 402 || /insufficient[_ ](?:quota|balance|funds|credit)|credit balance is too low|(?:额度|余额)(?:不足|已?用完|已?用尽|已?耗尽)/i.test(error)) return '账号额度或余额不足';
   if (status === 429 || /rate.?limit|too many requests|限流/i.test(error)) return '模型限流了';
   if ([502, 503, 504].includes(status)) return '模型服务暂时不可用，也可能是账号限流，网关没有说明';

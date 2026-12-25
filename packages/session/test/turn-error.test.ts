@@ -109,6 +109,7 @@ test('each kind of error has its own words; a status code counts only at the sta
   const cases: [string, string][] = [
     ['429: {"message":"Upstream rate limit exceeded, please retry later","type":"rate_limit_error"}', '模型限流了'],
     ['OpenAI API error (429): {"message":"slow down"}', '模型限流了'],
+    ['503 {"message":"no upstream"}', '模型服务暂时不可用，也可能是账号限流，网关没有说明'],
     ['Rate limit reached for this account', '模型限流了'],
     ['429: {"message":"You exceeded your current quota","code":"insufficient_quota"}', '账号额度或余额不足'],
     ['402: {"message":"Payment required"}', '账号额度或余额不足'],
