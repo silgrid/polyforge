@@ -69,7 +69,9 @@ test('a run returned to its draft is a draft, a finished old run makes no card, 
   assert.equal(state(history(started(), ended(), parked('replan')), { claimed: false }, { aiStatus: 'draft' })?.status, 'draft');
   assert.equal(state(history(started(), ended(), { kind: 'decision', action: 'done', why: '完成' }), { claimed: false }), undefined);
   assert.deepEqual([deriveCardStatus({ manualState: 'paused' }), deriveCardStatus({ submitted: { waiting: false } }),
+    deriveCardStatus({ aiStatus: 'ready', ready: { workflow: false, waitsOnOwner: true, auto: false, read: true, blockers: [] } }),
     deriveCardStatus({ aiStatus: 'needs_owner' }), deriveCardStatus({ aiStatus: 'parked' })],
   [{ status: 'paused', group: 'running' }, { status: 'queued', group: 'queue' },
+    { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关票' },
     { status: 'awaiting_analysis', group: 'queue' }, { status: 'parked', group: 'waiting' }]);
 });

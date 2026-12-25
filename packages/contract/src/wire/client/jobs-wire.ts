@@ -117,9 +117,12 @@ export type TicketReview = { verdict: ReviewVerdict; text: string };
 /**
  * `POST /api/polyforge/prep {wi, profile, workspace?, action, approve?}`: submit confirms a ticket and submits it in
  * one call (again: a retry, from ready too); confirm is a version ticket's release confirmation, or a confirmation
- * that does not submit. approve is sent only for a ticket that needs a maintainer's approval (`WorkRow.approval`).
+ * that does not submit; close closes a ticket in `awaiting_check` as done. approve is sent only for a ticket that needs
+ * a maintainer's approval (`WorkRow.approval`).
  */
-export type PrepAction = 'confirm' | 'submit';
+export type PrepAction = 'confirm' | 'submit' | 'close';
+/** The answer of a close; a refused one is `{ok: false, outcome: 'refused', error, code?}`, the ticket unchanged. */
+export type CloseReply = { ok: true; action: 'close' };
 /** The answer of an accepted submit: taken at once, or queued with the reason it waits. */
 export type SubmitReply = { ok: true; action: 'submit'; state: 'claimed' | 'queued'; queuedReason?: string };
 /**

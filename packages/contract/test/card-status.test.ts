@@ -70,6 +70,25 @@ test('「开跑」 is offered on a ready ticket alone that nothing blocks where 
   assert.deepEqual(deriveCardStatus(submitted), { status: 'start_failed', group: 'queue', reason: 'clone failed', retry: 'submit' });
   assert.deepEqual([true, false].map(waiting => deriveWorkItemState({ submitted: { waiting } })), [{ status: 'queued', reason: '等空位' }, { status: 'queued', reason: '正在开跑' }]);
 });
+test('「等你核对」 is a ready ticket without a workflow that waits on its owner; without any one of the three it is not', () => {
+  const words = '已经做完，等你核对；核对通过后关票';
+  for (const isReady of [true, false]) for (const workflow of [true, false]) for (const waitsOnOwner of [true, false]) {
+    const facts: CardStatusFacts = isReady ? ready({ workflow, waitsOnOwner }) : { aiStatus: 'needs_owner' };
+    const checked = isReady && !workflow && waitsOnOwner;
+    for (const state of [deriveCardStatus(facts)!, deriveWorkItemState(facts)]) {
+      assert.equal(state.status === 'awaiting_check', checked, JSON.stringify(facts));
+      if (checked) assert.equal(state.reason, words);
+      if (checked) assert.equal(startable(state.status, state.reason), false);
+    }
+  }
+  // Nothing about its queue comes before it, and one with a workflow keeps its own rule.
+  for (const over of [{ auto: true }, { closed: '项目设置不合法' }, { read: false }, { blockers: [{ slug: 'p#9', status: 'failed' }] }]) {
+    assert.deepEqual(deriveCardStatus(ready({ workflow: false, waitsOnOwner: true, ...over })), { status: 'awaiting_check', group: 'queue', reason: words });
+    assert.deepEqual(deriveCardStatus(ready({ waitsOnOwner: true, ...over })), deriveCardStatus(ready(over)));
+  }
+  assert.deepEqual(cardStatuses.find(({ value }) => value === 'awaiting_check'), { value: 'awaiting_check', label: '等你核对', group: 'queue' });
+  assert.deepEqual(displayStatusReads.awaiting_check, ['ready']);
+});
 test('what a ticket waits for names its predecessors, apart from the ones that ended without being done', () => {
   assert.equal(waitingWords([]), undefined);
   assert.equal(waitingWords([{ slug: 'p#1', status: 'failed' }, { slug: 'p#2', status: 'ready' }, { slug: 'p#3', status: 'canceled' }, { slug: 'p#4', status: 'parked' }]),
