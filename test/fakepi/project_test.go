@@ -206,3 +206,30 @@ func TestRefusedDoneNamesTheOwingStep(t *testing.T) {
 		}
 	}
 }
+
+func TestAnswerAfterAnOwnerPauseKeepsTheStepSession(t *testing.T) {
+	dir := t.TempDir()
+	started := `{"change":{"kind":"step.started","step":"fix","session":"s1"}}` + "\n"
+	resumed := `{"change":{"kind":"run.resumed"}}` + "\n"
+	paused := started + `{"change":{"kind":"step.ended","step":"fix","session":"s1","cause":"stopped"}}` + "\n" +
+		`{"change":{"kind":"decision","action":"park","why":"owner 暂停"}}` + "\n" + resumed
+	asked := started + `{"change":{"kind":"step.handed_off","step":"fix","session":"s1"}}` + "\n" +
+		`{"change":{"kind":"decision","action":"park","why":"which one?"}}` + "\n" + resumed
+	fresh, same := []string{"--context", "continue"}, []string{"--context", "continue", "--resume"}
+	for _, tc := range []struct {
+		name, ledger string
+		newClaim     bool
+		want         []string
+	}{{"after a pause", paused, false, same}, {"after a pause, on another host", paused, true, fresh}, {"after a question", asked, false, fresh}} {
+		if err := os.WriteFile(filepath.Join(dir, "ledger.jsonl"), []byte(tc.ledger), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h, err := readDispatches(dir, "fix")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := h.answerFlags("continue", tc.newClaim); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

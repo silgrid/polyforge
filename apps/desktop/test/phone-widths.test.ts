@@ -7,16 +7,19 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 
 // The list is Playwright's actual project selection, not an approximation of testMatch or test titles.
-test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 360 and 412', { timeout: 30_000 }, t => {
+test('state-only mobile tests run at 390; viewport-dependent ones at both ends, 360 and 412', { timeout: 60_000 }, t => {
   const root = join(import.meta.dirname, '..');
   // Into a file, not a pipe: Playwright ends with process.exit, which drops what a slow pipe reader has not taken yet
   // (a busy host lost the list's tail), while Node writes a file synchronously.
   const dir = mkdtempSync(join(tmpdir(), 'phone-widths-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // Playwright's compiled-file cache is shared by every run of a checkout and written in place: a run that reads a file
+  // another has just emptied loads a spec without tests and says nothing. The list compiles into a cache of its own, so
+  // neither it nor a browser run beside it loses a file.
   const out = openSync(join(dir, 'list.txt'), 'w');
   try {
     execFileSync(process.execPath, [join(root, '..', '..', 'node_modules', 'playwright', 'cli.js'), 'test', '--list'],
-      { cwd: root, stdio: ['ignore', out, 'inherit'], env: { ...process.env, CLIENT_BROWSER_WORKERS: '2' } });
+      { cwd: root, stdio: ['ignore', out, 'inherit'], env: { ...process.env, CLIENT_BROWSER_WORKERS: '2', PWTEST_CACHE_DIR: join(dir, 'cache') } });
   } finally {
     closeSync(out);
   }

@@ -282,7 +282,7 @@ func (e projectWake) replanReason(dir string, data []byte) (string, error) {
 // batch has already moved past the reply — its step mid-flight, or its
 // current round already handed off — is left to that wake: the reply never
 // re-dispatches a second time.
-func (e projectWake) answer(d *driveEnv) error {
+func (e projectWake) answer(d *driveEnv, dir string, newClaim bool) error {
 	if e.Data.From != "owner" || e.Data.Text == "" {
 		return nil
 	}
@@ -301,8 +301,22 @@ func (e projectWake) answer(d *driveEnv) error {
 	if err := e.recordDecision(); err != nil {
 		return err
 	}
-	_, err = e.start(r.Step, "--context", e.Data.Text)
+	history, err := readDispatches(dir, r.Step)
+	if err != nil {
+		return err
+	}
+	_, err = e.start(r.Step, history.answerFlags(e.Data.Text, newClaim)...)
 	return err
+}
+
+// answerFlags dispatches the parked step with the owner's words. After the owner's own pause the step goes on in its
+// session, as it does when the resume wakes the butler before the words arrive.
+func (h dispatchHistory) answerFlags(text string, newClaim bool) []string {
+	flags := []string{"--context", text}
+	if h.ownerResume && !newClaim {
+		flags = append(flags, "--resume")
+	}
+	return flags
 }
 
 // recordDecision writes the owner's words back to the ticket as the handbook has it: one line at the end of the
@@ -440,7 +454,7 @@ func (e projectWake) finish(d *driveEnv, dir, why string, decide func(string, ..
 
 func (e projectWake) play(d *driveEnv, dir string, newClaim bool) error {
 	if e.Kind == "owner.answer" {
-		return e.answer(d)
+		return e.answer(d, dir, newClaim)
 	}
 	script, path := loadPlan(e.WI)
 	if script == nil {
