@@ -20,8 +20,8 @@ const origin = 'http://127.0.0.1:30143';
 const password = 'synthetic fixture';
 const harnessPath = '/api/harnesses';
 const maintenance = '/api/workstation/maintenance';
-const account = '/api/settings/claude-account';
-const login = '/api/settings/claude-login';
+const account = '/api/settings/accounts/claude';
+const login = '/api/settings/accounts/claude/sign-in';
 const piPackage = '@earendil-works/pi-coding-agent';
 const claudePackage = `@anthropic-ai/claude-code-linux-${process.arch}`;
 // The first install takes whatever npm offers as the newest supported release, as an update does.
@@ -314,9 +314,9 @@ if (args.includes('--version')) {
   assert.ok((await app.ok('/api/settings')).harnessCatalogs.pi.length > 0);
 
   const startClaude = await app.ok(login, { action: 'start' });
-  assert.deepEqual(await app.ok(account), { available: true, loggedIn: false, authMethod: 'none' });
+  assert.deepEqual(await app.ok(account), { accounts: [{ id: 'default', state: 'signed-out', detail: 'none' }] });
   const loginPoll = `${login}?id=${startClaude.id}`;
-  await app.waitFor(loginPoll, row => row.output.includes('https://claude.com/cai/oauth/authorize'));
+  await app.waitFor(loginPoll, row => row.link?.startsWith('https://claude.com/cai/oauth/authorize?'));
   await app.ok(login, { action: 'input', id: startClaude.id, input: 'fixture-code#fixture-state' });
   await app.waitFor(loginPoll, row => row.state === 'done');
 

@@ -1,4 +1,4 @@
-// carries: packages/session/src/agy-account.ts apps/station/src/station.ts
+// carries: packages/session/src/harness/account/*.ts apps/station/src/station.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -12,6 +12,10 @@ import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 
 const link = 'https://antigravity.google/oauth/authorize?response_type=code&client_id=fixture&redirect_uri=https%3A%2F%2Fantigravity.google%2Fcallback&state=fixture-state&code_challenge=fixture';
+
+const account = '/api/settings/accounts/antigravity';
+const signIn = `${account}/sign-in`;
+const signedOut = { accounts: [{ id: 'default', state: 'signed-out' }] };
 
 async function serve(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-agy-account-'));
@@ -37,7 +41,9 @@ async function serve(t: TestContext) {
   });
   const config = readConfig({ PF_STATION_PASSWORD: 'fixture password', PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace });
-  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected launch'); } };
+  const catalog = { reads: 0 };
+  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected launch'); },
+    catalog: async () => { catalog.reads++; return { models: [] }; } };
   const station = createStation(config, { pi: adapter, claude: adapter });
   t.after(() => station.close());
   station.server.listen(0, '127.0.0.1');
@@ -55,7 +61,7 @@ async function serve(t: TestContext) {
   };
   const calls = async () => (await readFile(log, 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
   const waitFor = async <T>(read: () => Promise<T>, until: (value: T) => boolean): Promise<T> => {
-    for (let at = 0; at < 200; at++) {
+    for (const deadline = Date.now() + 20_000; Date.now() < deadline;) {
       const value = await read();
       if (until(value)) return value;
       await delay(10);
@@ -67,43 +73,86 @@ async function serve(t: TestContext) {
   const pairing = await api('POST', '/api/devices/pairing', {}, owner.cookie);
   const claimed = await api('POST', '/api/devices/claim', { ticket: String(pairing.body.url).split('#v1.')[1], name: 'fixture', platform: 'android' });
   assert.equal(claimed.status, 200);
-  return { api, calls, waitFor, owner: owner.cookie, device: claimed.cookie, origin };
+  return { api, calls, waitFor, owner: owner.cookie, device: claimed.cookie, origin, workspace, catalog };
 }
 
-test('agy account routes are owner-only: device rejected, login input and logout complete, no secrets leak', { timeout: 20_000 }, async t => {
+test('agy account routes are owner-only: device rejected, login input and logout complete, no secrets leak', { timeout: 60_000 }, async t => {
   const app = await serve(t);
-  assert.equal((await app.api('GET', '/api/settings/agy-account')).status, 401);
-  assert.equal((await app.api('GET', '/api/settings/agy-login')).status, 401);
-  assert.equal((await app.api('POST', '/api/settings/agy-login', { action: 'start' })).status, 401);
+  assert.equal((await app.api('GET', account)).status, 401);
+  assert.equal((await app.api('GET', signIn)).status, 401);
+  assert.equal((await app.api('POST', signIn, { action: 'start' })).status, 401);
   for (const [method, path, body] of [
-    ['GET', '/api/settings/agy-account', undefined], ['GET', '/api/settings/agy-login?id=missing', undefined],
-    ['POST', '/api/settings/agy-login', { action: 'start' }], ['POST', '/api/settings/agy-login', { action: 'logout' }],
+    ['GET', account, undefined], ['GET', `${signIn}?id=missing`, undefined],
+    ['POST', signIn, { action: 'start' }], ['POST', signIn, { action: 'sign-out' }],
     ['POST', '/api/harnesses', { harness: 'antigravity' }], ['POST', '/api/harnesses', { harness: 'antigravity', action: 'update' }],
   ] as const) {
     assert.equal((await app.api(method, path, body, app.device)).status, 403, `${method} ${path} device`);
   }
+  assert.deepEqual(await app.calls(), [], 'the host ran nothing for the phone');
   assert.equal((await app.api('GET', '/api/harnesses', undefined, app.device)).status, 200);
-  const before = await app.api('GET', '/api/settings/agy-account', undefined, app.owner);
+  const before = await app.api('GET', account, undefined, app.owner);
   assert.equal(before.status, 200);
-  assert.deepEqual(before.body, { available: true, loggedIn: false });
-  const started = await app.api('POST', '/api/settings/agy-login', { action: 'start' }, app.owner);
+  assert.deepEqual(before.body, signedOut);
+  const started = await app.api('POST', signIn, { action: 'start' }, app.owner);
   assert.equal(started.status, 200);
   const id = String(started.body.id);
-  const prompted = await app.waitFor(() => app.api('GET', `/api/settings/agy-login?id=${id}`, undefined, app.owner), reply => reply.raw.includes(link));
-  assert.equal(prompted.body.output, `请打开 Antigravity 官方链接，把授权码粘贴到这里。\n${link}\n`);
+  const prompted = await app.waitFor(() => app.api('GET', `${signIn}?id=${id}`, undefined, app.owner), reply => reply.raw.includes(link));
+  assert.deepEqual(prompted.body, { id, state: 'running', message: '请打开 Antigravity 官方链接，把授权码粘贴到这里。', link, input: true });
   assert.doesNotMatch(prompted.raw, /fixture-secret|evil\.test|access_token/);
   assert.equal((await app.api('POST', '/api/workstation/maintenance', { action: 'enter' }, app.owner)).status, 409);
-  assert.equal((await app.api('POST', '/api/settings/agy-login', { action: 'input', id, input: 'fixture-code' }, app.owner)).status, 200);
-  const done = await app.waitFor(() => app.api('GET', `/api/settings/agy-login?id=${id}`, undefined, app.owner), reply => reply.body.state === 'done');
-  assert.deepEqual(done.body, { id, state: 'done', output: 'Antigravity 登录完成。' });
+  assert.equal((await app.api('POST', signIn, { action: 'input', id, input: 'fixture-code' }, app.owner)).status, 200);
+  const done = await app.waitFor(() => app.api('GET', `${signIn}?id=${id}`, undefined, app.owner), reply => reply.body.state === 'done');
+  assert.deepEqual(done.body, { id, state: 'done', message: 'Antigravity 登录完成。' });
   const loginCalls = await app.calls();
   assert.ok(loginCalls.some(call => call.opcode === 'login' && call.force === '1' && call.update === '1'));
   for (const call of loginCalls) {
     assert.equal(call.force, '1'); assert.equal(call.update, '1');
     assert.equal(call.password, false); assert.equal(call.web, false); assert.equal(call.claude, false);
   }
-  const out = await app.api('POST', '/api/settings/agy-login', { action: 'logout' }, app.owner);
+  const out = await app.api('POST', signIn, { action: 'sign-out' }, app.owner);
   assert.equal(out.status, 200);
-  assert.deepEqual(out.body, { available: true, loggedIn: false });
-  assert.equal((await app.api('GET', `/api/settings/agy-login?id=${id}`, undefined, app.owner)).status, 404);
+  assert.deepEqual(out.body, signedOut);
+  assert.equal((await app.api('GET', `${signIn}?id=${id}`, undefined, app.owner)).status, 404);
+});
+
+test('a harness without an account, an unknown one and the routes per harness are not there; Claude Code\'s is a phone\'s too', { timeout: 60_000 }, async t => {
+  const app = await serve(t);
+  for (const who of [app.owner, app.device]) {
+    for (const harness of ['pi', 'codex', 'Claude', 'toString', 'claude%2Fsign-in']) {
+      assert.equal((await app.api('GET', `/api/settings/accounts/${harness}`, undefined, who)).status, 404, harness);
+      assert.equal((await app.api('GET', `/api/settings/accounts/${harness}/sign-in?id=missing`, undefined, who)).status, 404, harness);
+      assert.equal((await app.api('POST', `/api/settings/accounts/${harness}/sign-in`, { action: 'start' }, who)).status, 404, harness);
+    }
+    const claude = '/api/settings/accounts/claude';
+    assert.deepEqual((await app.api('GET', claude, undefined, who)).body,
+      { accounts: [{ id: 'default', state: 'unavailable', reason: '主机未找到可用的 Claude Code。' }] });
+    assert.equal((await app.api('GET', `${claude}/sign-in?id=missing`, undefined, who)).status, 404);
+    assert.equal((await app.api('POST', `${claude}/sign-in`, { action: 'sign-out' }, who)).status, 400);
+  }
+  for (const [method, path] of ['claude', 'agy'].flatMap(name =>
+    [['GET', `${name}-account`], ['GET', `${name}-login`], ['POST', `${name}-login`]] as const)) {
+    assert.equal((await app.api(method, `/api/settings/${path}`, method === 'POST' ? { action: 'start' } : undefined, app.owner)).status, 404, path);
+  }
+});
+
+test('each session reads its model catalog again once a sign-in is done and after a sign-out', { timeout: 60_000 }, async t => {
+  const app = await serve(t);
+  const created = await app.api('POST', '/api/agent/new', { type: 'ensure_session', harness: 'pi', cwd: app.workspace }, app.owner);
+  assert.equal(created.status, 200);
+  /** How often the catalog was read by the time the session has answered with its models. */
+  const reads = async () => {
+    const reply = await app.api('POST', `/api/agent/${created.body.sessionId}`, { type: 'get_harness_options', catalog: true }, app.owner);
+    assert.equal(reply.status, 200);
+    return app.catalog.reads;
+  };
+  const { body: { id } } = await app.api('POST', signIn, { action: 'start' }, app.owner);
+  const poll = () => app.api('GET', `${signIn}?id=${id}`, undefined, app.owner);
+  await app.waitFor(poll, reply => reply.body.input === true);
+  assert.equal((await app.api('POST', signIn, { action: 'input', id, input: 'fixture-code' }, app.owner)).status, 200);
+  const before = await reads();
+  assert.equal(await reads(), before, 'the catalog is kept in between');
+  await app.waitFor(poll, reply => reply.body.state === 'done');
+  assert.equal(await reads(), before + 1);
+  assert.equal((await app.api('POST', signIn, { action: 'sign-out' }, app.owner)).status, 200);
+  assert.equal(await reads(), before + 2);
 });

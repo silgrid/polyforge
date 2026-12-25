@@ -3,7 +3,7 @@
 // message, a path, a configuration value, an address, a login token or a stream id. Both sides build it field by
 // field (the host from its readers, the page in parseDebugSnapshot), so a field an object gains later never rides along.
 
-export const debugSnapshotVersion = 2;
+export const debugSnapshotVersion = 3;
 /** The session rows a snapshot lists at most; the others are only counted (`omitted`). */
 export const debugSessionRowsMax = 50;
 
@@ -42,9 +42,9 @@ export type SessionHold = typeof sessionHolds[number];
 
 /**
  * What holds the whole host off maintenance besides its sessions: write requests admitted and not answered yet, and each
- * Settings job (a Harness install, a terminal, a Claude or GitHub login).
+ * Settings job (a Harness install, a terminal, a sign-in to a harness account or GitHub).
  */
-export const hostHolds = ['writes', 'harnesses', 'terminals', 'claudeAccount', 'agyAccount', 'github'] as const;
+export const hostHolds = ['writes', 'harnesses', 'terminals', 'accounts', 'github'] as const;
 export type HostHold = typeof hostHolds[number];
 
 /** One item of a maintenance refusal's `busy` list (409 `{ error, busy }`), in this order: the host's, then the sessions'. */
@@ -82,7 +82,7 @@ export type DebugHolds = {
 } & Record<Exclude<HostHold, 'writes'>, boolean>;
 
 export type DebugSnapshot = {
-  version: 2;
+  version: 3;
   /** The host's clock (epoch ms): the page only takes differences of it, never compares it with its own. */
   now: number;
   service: { startedAt: number; maintenance: boolean };

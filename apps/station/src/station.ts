@@ -6,13 +6,13 @@ import { homedir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
-import { matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
+import { harnessFacts, isCandidateHarness, matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
 import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
 import { createGitHub, createHostHealth, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
-import { AgyAccount, ClaudeAccount, maxAgyLoginRequestBytes, maxClaudeLoginRequestBytes, createAntigravityAdapter } from '@polyforge/session/service';
+import { accountProviders, createHarnessAccounts, maxSignInRequestBytes, createAntigravityAdapter } from '@polyforge/session/service';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes,
@@ -154,10 +154,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const removedSession = '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。';
   const fileReadOnly = (cwd: string) => workspaces.deletedAt(cwd) ? removedSession : undefined;
   const darwinPty = config.native ? join(dirname(config.pf), 'pf-pty') : undefined;
-  const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'), darwinPty);
-  const agyAccount = new AgyAccount(token => auth.active(token), undefined, () => executable('antigravity'));
+  const harnessAccounts = createHarnessAccounts(accountProviders(executable, darwinPty), token => auth.active(token));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
-  // removed device's streams, terminals and Claude logins end at once.
+  // removed device's streams, terminals and harness sign-ins end at once.
   const devices = createDevices({ state, password: config.password, auth, primary: config.origin,
     ...(config.native?.tls && { ownCertPem: () => readFileSync(config.native!.tls!.cert, 'utf8') }), revoked: () => { revokeInactive(); } });
   // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
@@ -262,35 +261,37 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     host: session => readHost(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
   function revokeInactive(eventsToo = true) {
-    claudeAccount.revokeInactive();
-    agyAccount.revokeInactive();
+    harnessAccounts.revokeInactive();
     workspaceShell.revokeInactive();
     if (eventsToo) events.revokeInactive();
   }
-  function accountLogin(account: ClaudeAccount | AgyAccount, maxBytes: number) {
-    async function status(call: PageCall) {
-      const { res, token } = call;
-      if (call.operation.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      const status = await account.status();
-      authorizeRequest(token);
-      return json(res, 200, status);
+  /**
+   * The harness an account route names, settled before the request's body is read, a command runs or a sign-in is looked
+   * up: an account only the owner may touch gives a paired phone nothing, not even whether there is such a sign-in.
+   */
+  function accountHarness({ params: { harness }, principal }: PageCall): Harness {
+    const account = isCandidateHarness(harness) && harnessFacts[harness].account;
+    if (!account) throw new HttpError(404, '此 Harness 没有账户。');
+    if (account.ownerOnly && principal.kind === 'device') {
+      throw new HttpError(403, `配对设备不能查看或操作 ${harnessFacts[harness].displayName} 账户。`);
     }
-    async function login(call: PageCall) {
-      const { req, res, url, token } = call;
-      const method = call.operation.method;
-      if (method === 'GET') {
-        const login = account.get(token, url.searchParams.get('id'));
-        return json(res, 200, login.state === 'done' ? catalogsChanged(login) : login);
-      }
-      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      const body = await readJson(req, maxBytes);
-      authorizeRequest(token);
-      return json(res, 200, catalogsChanged(await account.action(token, body)));
-    }
-    return { status, login };
+    return harness;
   }
-  const { status: account, login } = accountLogin(claudeAccount, maxClaudeLoginRequestBytes);
-  const { status: agyAccountStatus, login: agyLogin } = accountLogin(agyAccount, maxAgyLoginRequestBytes);
+  async function accountList(call: PageCall) {
+    const list = await harnessAccounts.list(accountHarness(call));
+    authorizeRequest(call.token);
+    return json(call.res, 200, list);
+  }
+  function signInStatus(call: PageCall) {
+    const signIn = harnessAccounts.signIn(accountHarness(call), call.token, call.url.searchParams.get('id'));
+    return json(call.res, 200, signIn.state === 'done' ? catalogsChanged(signIn) : signIn);
+  }
+  async function signInAction(call: PageCall) {
+    const harness = accountHarness(call);
+    const body = await readJson(call.req, maxSignInRequestBytes);
+    authorizeRequest(call.token);
+    return json(call.res, 200, catalogsChanged(await harnessAccounts.act(harness, call.token, body)));
+  }
   services.disabled = path => workspaces.disabledAt(path);
   services.handbook = butlerPf(pf).handbook;
   // Mapping, model and Harness changes all arrive as writes: each one lets the butlers line up with them again.
@@ -341,8 +342,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     for (const write of writes) if (!oldest || write.since < oldest.since) oldest = write;
     return {
       writes: { count: writes.size, oldest: oldest && { ...oldest } },
-      harnesses: harnesses.busy, terminals: workspaceShell.busy, claudeAccount: claudeAccount.busy, agyAccount: agyAccount.busy,
-      github: github.busy,
+      harnesses: harnesses.busy, terminals: workspaceShell.busy, accounts: harnessAccounts.busy, github: github.busy,
     };
   }
 
@@ -561,12 +561,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     'PATCH /api/client-state': statePage,
     'GET /api/workstation/terminals': terminals,
     'DELETE /api/workstation/terminals': terminals,
-    'GET /api/settings/claude-account': account,
-    'GET /api/settings/claude-login': login,
-    'POST /api/settings/claude-login': login,
-    'GET /api/settings/agy-account': agyAccountStatus,
-    'GET /api/settings/agy-login': agyLogin,
-    'POST /api/settings/agy-login': agyLogin,
+    'GET /api/settings/accounts/{harness}': accountList,
+    'GET /api/settings/accounts/{harness}/sign-in': signInStatus,
+    'POST /api/settings/accounts/{harness}/sign-in': signInAction,
     'GET /api/web-auth': webAuth,
     'POST /api/web-auth': webAuth,
     'DELETE /api/web-auth': webAuth,
@@ -1075,8 +1072,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     if (closing) return;
     closing = true;
     const harnessesClosed = harnesses.close();
-    const accountClosed = claudeAccount.close();
-    const agyAccountClosed = agyAccount.close();
+    const accountsClosed = harnessAccounts.close();
     const githubClosed = github.close();
     const healthClosed = health.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
@@ -1092,7 +1088,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       listener.close(() => resolve());
       listener.closeAllConnections();
     })));
-    await Promise.allSettled([harnessesClosed, accountClosed, agyAccountClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, settled]);
+    await Promise.allSettled([harnessesClosed, accountsClosed, githubClosed, healthClosed, shellClosed, ...closingHosts, ...forks, settled]);
   }
 
   void services.reconcile();
