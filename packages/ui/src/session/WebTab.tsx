@@ -5,7 +5,8 @@
 // Mac app's bridges are on it) nor the host's API with the owner's login. The frame page tells this page by
 // postMessage what it cannot read across origins — the shown page's path and title, the host's own error page — and
 // moves it back, forward, to a reload or to another path of the tab's base (preview-link.ts previewTarget) when this
-// page asks; its messages are shown, never obeyed, and a path is taken only under the tab's own base. A toolbar goes
+// page asks; its messages are shown, never obeyed, and a path is taken only under the tab's own base. A click on a
+// static page's picture sends that picture as a data URL, and it opens in the zoom of a session's images. A toolbar goes
 // back, forward, reloads, shows and takes an address under the same base and opens the page in a window of its own.
 // A static page loads at once, and the host's error page for it says the host's words and waits for 重试. For a port the
 // tab first asks the host's port list; a port not on it is asked of the host itself, whose own page becomes this page's
@@ -17,6 +18,9 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Dispatch, FormEvent } from 'react';
 import { hostJson } from '../kit/host-login.ts';
+import { dataImage } from '../kit/image-zoom.ts';
+import { OpenImageZoom } from '../kit/ImageZoom.tsx';
+import type { ZoomImage } from '../kit/ImageZoom.tsx';
 import { usePhone } from '../kit/mobile-shell.ts';
 import { PreviewOriginContext } from '../kit/web-tab-context.ts';
 import type { PaneAction, WebTab } from './pane-layout.ts';
@@ -82,6 +86,7 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
   // fresh loads of the same address (重试, the address opened again).
   const [source, setSource] = useState(() => ({ path: tab.path, load: 0 }));
   const [ready, setReady] = useState(false);
+  const [picture, setPicture] = useState<ZoomImage>();
   // What the owner typed; else the address bar shows the page's address for reading, and is copied and taken as it is.
   const [draft, setDraft] = useState<string>();
   const shownAddress = readableAddress(address);
@@ -161,11 +166,15 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
         if (target?.base !== base) return;
         reported.current = target.path;
         dispatch({ type: 'web-page', id: tab.id, path: target.path, title: text(data.title, name) });
+      } else if (data.kind === 'image' && active && !port && typeof data.src === 'string' && dataImage(data.src)) {
+        const image = { src: data.src, name: text(data.name, '') };
+        // A double click sends the picture twice.
+        setPicture(open => open ?? image);
       }
     };
     window.addEventListener('message', hear);
     return () => window.removeEventListener('message', hear);
-  }, [state.kind, origin, base, name, dispatch, tab.id]);
+  }, [state.kind, origin, base, port, name, active, dispatch, tab.id]);
 
   // The frame page reports at once; without a word the preview port does not reach the host.
   useEffect(() => {
@@ -231,5 +240,6 @@ function DesktopWebTab({ tab, active, dispatch, origin }: { tab: WebTab; active:
       </EmptyState>
       : state.kind === 'checking' ? <p className="web-tab-checking muted" role="status">正在连接端口 {port}…</p>
       : <iframe ref={frame} key={source.load} className="web-tab-frame" src={frameSource} title={`${name} 的网页`} sandbox={sandbox} />}
+    {picture && <OpenImageZoom image={picture} trigger={frame} onClose={() => setPicture(undefined)} />}
   </div>;
 }
