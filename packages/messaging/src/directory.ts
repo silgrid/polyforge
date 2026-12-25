@@ -312,7 +312,12 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
       const parsed = parseAddress(normalized.address);
       if (!parsed) return { kind: 'unavailable', reason: 'invalid-address' };
       if (parsed.kind === 'user') return { kind: 'unavailable', reason: 'not-an-agent' };
-      if (parsed.remote) return { kind: 'unavailable', reason: 'remote-unsupported' };
+      if (parsed.domain === 'aihub') {
+        // Whoever is here is reached here, whichever way the address is written.
+        const here = uniqueByAddress(rows.filter(row => parsed.kind === 'agent' ? row.address === canonicalAgentAddress(parsed.id)
+          : row.role === 'butler' && row.scope.wi === parsed.id));
+        return here.kind === 'unavailable' ? { kind: 'unavailable', reason: 'not-on-this-host' } : here;
+      }
       if (!parsed.short) {
         return uniqueByAddress(rows.filter(row => row.address === parsed.canonical));
       }

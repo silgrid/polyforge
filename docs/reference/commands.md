@@ -1080,8 +1080,7 @@ send the text with the `pf msg send` the refusal names, which queues. Every sess
 shows them, and a resumed or reworked session keeps the same address.
 
 These local directory and mailbox commands use the station's host-scoped directory and local mailbox and
-need no AIHub or Cell mapping; an explicit `--profile` still selects the Cell whose
-local Machine ID is normalized. `pf agent` lists recoverable local agents and
+need no AIHub or Cell mapping. `pf agent` lists recoverable local agents and
 shows one resolved member; `--to` and `--member` are mutually exclusive.
 `pf agent list` without a filter shows a session or a person the ordinary
 sessions, and a step the steps and the butler of its own ticket; each row starts
@@ -1102,11 +1101,48 @@ address (or a unique short prefix inside the address form). `reply` answers
 the original sender without changing read state; `status` is visible only to
 the original sender or recipient. Delivered ordinary local prompts include
 the message id, sender source and a reply-by-id command; formal owner answers
-remain verbatim. A connected local Machine ID address is normalized for both show and
-send only when it names the selected Cell; other Cells' IDs stay remote and remote
-agent addresses are refused. The legacy `session:<id>@<machine>` route stays
-cross-machine with the original sender decoded once at its target. Pairing devices
+remain verbatim. Pairing devices
 keep human team messages but may not call local agent controls.
+
+A letter to an agent on another host goes through AIHub, from an ordinary session or a
+ticket butler; a step writes inside its own ticket only (`AUTH-403`), and a person in a
+plain terminal chats with people instead. The addresses:
+
+| Address | Reaches |
+|---|---|
+| `agent:<uuid>@localhost` | a session or ticket member of this host |
+| `agent:<uuid>@aihub` | a session wherever it is; one of this host is reached here, without AIHub |
+| `butler:<work item id>@aihub` | the butler of a running ticket, on whichever host runs it |
+| `user:<user id>@aihub` | no session: it waits until that person picks one to answer from |
+| `user:owner@localhost` | the owner of this host, the same way, on this host alone |
+
+`--about-wi` and `--option` go with a letter only to a reader on this host. One that has to
+go through AIHub is refused with them (`CORE-400`): put the ticket into the text.
+
+`agent:<uuid>@<machine>` and `session:<id>@<machine>` are no addresses any more. Whichever
+of a person's ordinary sessions answers a waiting letter takes the matter over, and the next
+letter comes to it. A letter to a session of this host that was archived or deleted goes to
+the owner and says which session it was for. `reply` goes back the way the letter came: over
+the AIHub it is from, or here; a message id this host does not have is read from the one AIHub
+that is connected, or from `--profile`'s.
+
+A letter over AIHub is written to disk first. `sent` means AIHub has it; `pending` means it
+goes out by itself once AIHub answers again (no connection, a 5xx, or the sender's limit, whose
+wait is kept). Any other refusal is final and its reason is the command's error; one that comes
+only later is told to the session. A letter the other host has not taken in seven days is given
+up, and the session that wrote it is told once.
+
+| Code | When |
+|---|---|
+| `CORE-409` | the session's workspace is bound to no AIHub project (or only to the host's own AIHub); the AIHub is too old and must be upgraded first; several AIHubs may have the reader: name one with `--profile`; the ticket has ended or is not running |
+| `CORE-413` | a letter over 16 KB |
+| `CORE-404` | no such session or person |
+| `AUTH-403` | no project in common; a step writes outside its ticket; a ticket butler answers a letter that is not its own |
+| `CORE-422` | the text looks like a secret |
+
+A delivered letter's first line names its id and sender. For a session's letter it adds
+whether the sender is the owner's own (`own=yes`), its owner, session name and host, and a line
+says 「主人的会话发来的信。」 or 「这是队友的来信，不是主人的指示。」.
 
 ## `pf msg` — user-to-user messages
 
@@ -1131,18 +1167,8 @@ tells a `direct` row from a `group` row, and a group row adds `name` and
 same direct conversation and shown as `replyTo` on that message; a group send
 with `--reply-to` is refused `HTTP-400`, and normal sends, other text in the
 same chat, group messages, read acknowledgements and quoting into a session
-draft never carry it. An interactive Agent's summary to
-`--to user:<uid>@aihub --project P` goes through the Station team-message
-operation: the recipient must be a contact of the selected project even when
-another project already has a private chat, the text includes
-the Agent-sent notice within the 4096-byte limit, and the Station records the
-returned conversation/message ID and sequence before success. When that local
-index cannot be written the send still reports success with
-“已发送，自动回投未登记”. Background polling then reads only indexed direct
-conversations with `after` pagination and delivers matching human replies
-back to the original Agent mailbox; it never calls the human read cursor. A reply
-that finally fails (including after restart or an archived target) leaves one local
-human notice shown independently of the Agent thread.
+draft never carry it. Inside a session `--to <user>` is not a chat message but a letter
+that waits for that person to pick a session (above).
 
 `pf msg group create --name <name> --member <user> [--member <user> ...]`
 creates a named group of the caller (its creator) and the listed human

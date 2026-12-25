@@ -42,6 +42,8 @@ export type Session = {
   title?: string;
   /** 归档: listed apart until restored; the page keeps it read only. */
   archived?: boolean;
+  /** 公开给队友: teammates find it in AIHub's agent directory; without it only its owner does. */
+  public?: boolean;
   /** The latest message time (`lastMessageAt`) the owner has seen, epoch ms: a later message is unread. */
   seenAt?: number;
   kind?: 'butler' | 'workflow';
@@ -211,6 +213,8 @@ const referencedImages = (rows: readonly Entry[]) => new Set(rows
 
 export class SessionStore {
   readonly sessions = new Map<string, Session>();
+  /** Called after a session was added, changed or removed. */
+  onChange?: () => void;
   private readonly root: string;
   private readonly prepared = new Set<string>();
   /** The bytes each session's kept images take, read from its directory at its first image (imagesUsed). */
@@ -273,9 +277,10 @@ export class SessionStore {
         if (stats) value.usageStats = stats;
         else delete value.usageStats;
       }
-      // So are the sidebar's name, archive mark and last-seen time.
+      // So are the sidebar's name, archive mark, public mark and last-seen time.
       if (value.title !== undefined && !validTitle(value.title)) delete value.title;
       if (value.archived !== undefined && value.archived !== true) delete value.archived;
+      if (value.public !== undefined && value.public !== true) delete value.public;
       if (value.seenAt !== undefined && !(Number.isSafeInteger(value.seenAt) && (value.seenAt as number) > 0)) delete value.seenAt;
       this.sessions.set(entry.name, value as Session);
     }
@@ -321,6 +326,7 @@ export class SessionStore {
         writeFileSync(join(staging, 'meta.json'), JSON.stringify(session), { mode: 0o600, flag: 'wx' });
         renameSync(staging, join(this.root, session.id));
         this.sessions.set(session.id, session);
+        this.onChange?.();
         return session;
       },
     };
@@ -333,7 +339,7 @@ export class SessionStore {
   }
 
   update(session: Session, patch: Partial<Pick<Session, 'inFlight' | 'firstMessage' | 'requested' | 'access' | 'contextUsage' |
-    'usageStats' | 'title' | 'archived' | 'seenAt' | 'butler'>>): void {
+    'usageStats' | 'title' | 'archived' | 'public' | 'seenAt' | 'butler'>>): void {
     const next = { ...session, ...patch };
     if ('access' in patch) {
       next.access = next.kind === 'workflow' ? workflowAccess(patch.access?.autonomy ?? 'full') : keptAccess(patch.access);
@@ -345,6 +351,7 @@ export class SessionStore {
     writeFileSync(tmp, JSON.stringify(next), { mode: 0o600, flag: 'wx' });
     renameSync(tmp, join(dir, 'meta.json'));
     Object.assign(session, next);
+    this.onChange?.();
   }
 
   /** A session nobody used: no message was sent to it and its history projection holds no row. */
@@ -361,6 +368,7 @@ export class SessionStore {
     const trash = mkdtempSync(join(this.root, '.removed-'));
     renameSync(join(this.root, id), join(trash, id));
     this.sessions.delete(id);
+    this.onChange?.();
     this.prepared.delete(id);
     this.imageUse.delete(id);
     this.messageCounts.forget(this.historyFile(id));

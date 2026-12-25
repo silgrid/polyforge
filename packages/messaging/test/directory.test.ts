@@ -51,7 +51,7 @@ test('same-name sessions and member selectors return candidates instead of guess
   assert.equal(dir.resolve(user, { member: '同名' }).kind, 'unavailable');
   assert.equal(dir.resolve(user, `agent:${idA}@localhost`).kind, 'unique');
   assert.equal(dir.resolve(user, { to: `agent:${idA}@localhost`, member: '同名' }).kind, 'unavailable');
-  assert.equal((dir.resolve(user, `agent:${idC}@m-abc123def456`) as { reason?: string }).reason, 'remote-unsupported');
+  assert.equal((dir.resolve(user, `agent:${idC}@m-abc123def456`) as { reason?: string }).reason, 'invalid-address');
 });
 
 test('two Cells with the same project keep project filters and tickets apart', () => {

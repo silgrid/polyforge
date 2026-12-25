@@ -141,16 +141,16 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.match(both.stderr, /--to and --member cannot be used together/);
   const byMember = await json(['msg', 'send', '--member', 'Worker', '--workspace', root, '--text', 'by member']);
   assert.equal((byMember as { to: string }).to, `session:${a.id}`);
-  const profiled = await json(['--profile', 'other', 'agent', 'show', '--to', `agent:${a.id}@m-other`]) as unknown as
+  // An address at AIHub names the same session: whoever is on this host is reached here, whatever connection is named.
+  const atHub = await json(['--profile', 'other', 'agent', 'show', '--to', `agent:${a.id}@aihub`]) as unknown as
     { kind: string; member?: { address: string } };
-  assert.equal(profiled.kind, 'unique');
-  assert.equal(profiled.member?.address, `agent:${a.id}@localhost`);
-  const profiledSend = await json(['--profile', 'other', 'msg', 'send', '--to', `agent:${a.id}@m-other`, '--text', 'via other']) as unknown as
+  assert.deepEqual([atHub.kind, atHub.member?.address], ['unique', `agent:${a.id}@localhost`]);
+  const profiledSend = await json(['--profile', 'other', 'msg', 'send', '--to', `agent:${a.id}@aihub`, '--text', 'via other'], { PF_STATION_SESSION: b.id }) as unknown as
     { to: string };
   assert.equal(profiledSend.to, `session:${a.id}`);
-  const wrongCell = await pf(['--json', '--profile', 'default', 'agent', 'show', '--to', `agent:${a.id}@m-other`]);
-  assert.equal(wrongCell.code, 0);
-  assert.equal((JSON.parse(wrongCell.stdout) as { reason?: string }).reason, 'remote-unsupported');
+  const oldForm = await pf(['--json', 'agent', 'show', '--to', `agent:${a.id}@m-other`]);
+  assert.equal(oldForm.code, 0);
+  assert.equal((JSON.parse(oldForm.stdout) as { reason?: string }).reason, 'invalid-address');
 
   const stepSelf = await json(['agent', 'self'], stepEnv) as unknown as { kind: string; role: string; address: string };
   assert.deepEqual([stepSelf.kind, stepSelf.role, stepSelf.address], ['step', 'step', `agent:${stepSession.id}@localhost`]);

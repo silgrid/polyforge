@@ -103,7 +103,7 @@ export interface HubPorts {
   liveSlots(): Promise<api.MachineLiveSlots>;
   /** the capability ids this host's checks found (the live summary's) */
   liveCapabilities(): string[];
-  /** Go applyHeartbeat's `go d.queryLoop(d.runCtx)`: the machine face became available (E6 starts E3's queryLoop) */
+  /** Go applyHeartbeat's `go d.queryLoop(d.runCtx)`: the machine face became available (the connection starts its inboxLoop) */
   startQueries(): void;
   /** the daemon log (Go fmt.Fprintf(os.Stderr, …)); one line, no newline */
   log(line: string): void;

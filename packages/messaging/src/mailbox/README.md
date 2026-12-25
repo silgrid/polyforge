@@ -1,9 +1,10 @@
 # Agent mailboxes
 
-`@polyforge/messaging` exports `createMailbox({state, bus, projectOf, network,
+`@polyforge/messaging` exports `createMailbox({state, bus, projectOf, agent,
 deliver, admitMail, echoed, validateReply, notifyFailure, available, dispatchOf,
 resolveButler, butlerTicket, ticketOpen, ticketClaimed, ticketSlug, formal, formalRoute, recordFormal,
-formalState, formalUndelivered, machines, members})`. `members` is the ticket
+formalState, formalUndelivered, members})`. `agent(session)` names an ordinary
+session and says whether it is archived; undefined is one this host does not have. `members` is the ticket
 member-file port: `fixedStep(session)` maps a public Step session to its fixed
 `agent:<UUID>@localhost` mailbox (`session:<UUID>` internally), and `resolve(address)`
 maps a fixed Step or ticket-butler address to its current or woken session, or the
@@ -41,8 +42,7 @@ the text again. A formal owner answer goes to `recordFormal` /
 `formalUndelivered` (execution's consumed per-ticket record) before the message
 turns failed, so a write failure stays pending for retry, instead of an ordinary
 sender notice. `formalRoute` keeps a non-active Step answer out of direct session
-delivery and records do not leave a second unread butler copy. `machines(cell?)` normalizes only the selected Cell's local Machine ID while
-legacy session@machine addresses keep the cross-machine transport.
+delivery and records do not leave a second unread butler copy.
 
 Ticket members have fixed addresses from the moment the run opens: a session Step's
 mailbox is stored under its fixed `agent:<UUID>@localhost` address (as `session:<UUID>`),
@@ -79,9 +79,7 @@ ticket it names:
 | any other from a session or a butler | `user:owner@localhost` |
 | any other from the owner | refused: `这张票没在跑，请用「开聊」`, or `没写是哪张票，请在会话里问` when it names none |
 
-A letter from another machine takes the same route where it arrives, except that the
-owner's goes to that machine's `user:owner@localhost` instead of being refused; a replay finds it where it first
-went. The owner's formal words (`owner`) never take this route. A step (`{kind:'step', session:id}`) sends from its fixed member
+The owner's formal words (`owner`) never take this route. A step (`{kind:'step', session:id}`) sends from its fixed member
 address to its own ticket's steps and butler (whatever ticket the letter is about), and reads only its own mailbox. A fixed ticket-butler
 address routes to the current session (or logical box) and keeps the generation
 migration path; a ticket butler sending from its fixed address still reads its
@@ -115,8 +113,8 @@ with, in either direction.
 `@polyforge/contract` exports the address grammar: `agent:<UUID>@localhost`
 (local agents, with a unique short prefix accepted at entry),
 `user:owner@localhost` (the local human ordinary inbox, distinct from the
-formal `owner` decision box), `user:<uid>@aihub` and remote
-`agent:<UUID>@<MachineID>`. Dispatch tokens and claim credentials are refused
+formal `owner` decision box), and at AIHub `agent:<UUID>@aihub`,
+`butler:<work item id>@aihub` and `user:<uid>@aihub`. Dispatch tokens and claim credentials are refused
 as addresses, and `--to` / `--member` parsing accepts exactly one target.
 `@polyforge/messaging` builds a directory from the station's sessions, Guard
 executions and bound butlers. `list(actor, filter)` returns `Member` rows with
@@ -129,7 +127,8 @@ bound generation keyed by Cell, project and ticket (`wi`). `resolve(actor, selec
 ticket of the step or ticket butler that asks and among every visible member otherwise, narrowed by
 `wi`, `project` and `workspace`; it returns a unique member,
 all candidates when ambiguous, or an unavailable reason, including
-`remote-unsupported` for remote machine addresses. Resolve once at entry;
+`not-on-this-host` for an address at AIHub that is nobody's here; an `@aihub` address of
+somebody here resolves to them. Resolve once at entry;
 sending later uses the concrete member address.
 
 ## Local mail state and replies
@@ -158,9 +157,31 @@ creates a fresh id for each ordinary reply unless the same input id is retried; 
 to a ticket butler's replaced session goes to that ticket's present butler;
 formal owner questions keep their one-reply `ack` path, and a consumed card
 refuses a different reply. Only the original sender or recipient may query
-status. Cross-machine business delivery and replay stay on the project group and
-enter the same receive path; new remote agent addresses are refused before any
-group write or replay.
+status. An address at AIHub is no mailbox here: the post office (below) takes it.
+
+A letter from an agent to an ordinary session that is archived or deleted goes to
+`user:owner@localhost` with `was: {address, name}`, whether it is sent, answered or was
+still waiting when the session went. Any of the owner's ordinary sessions may answer a
+letter in that box, or one whose reader is gone; the other side's next letter then goes
+to it, a follow-up to its own earlier letter included.
+
+## Rounds
+
+`service.rounds()` lists the matters this host's ordinary sessions, ticket butlers and
+owner wrote each other about, the last letter first; `service.round(id)` is one with all
+its letters, by any of its letters' ids. A round is not stored: its letters are joined
+by `replyTo` up to the first one, whose first line is the title. Steps' letters, formal
+questions, notices and letters that came over AIHub are in none. A writer goes on for the
+side it last wrote for in the round; one new to it speaks for the side opposite the letter
+it answers, which is AIHub's rule too. The state is the first that holds: `done`,
+`pending` (the reader is the owner's box or gone), `undelivered`, `answered` (the side
+that did not start it wrote last), `waiting`.
+
+`local.done(id, done?)` marks a round, by the owner or by the agent acting for the side
+that started it, with a `{"done": <first letter>, "last": <last letter>}` row in the box
+of the first letter; it holds while that letter is the last one, and `last: null` takes
+it back. `mailbox/rounds-since` keeps when this host began to keep rounds: one whose last
+letter is older counts as done unless a row says otherwise.
 
 `migrateSession(scope, sessionId, wi)` moves the unread pending mail of a ticket's
 replaced butler session to its present butler, or to the logical box while none is up.
@@ -175,10 +196,9 @@ acknowledged and marked delivered, and a rerun neither duplicates nor re-deliver
 `formalState` skips a consumed or already-pending
 answer by its original id without notify or forwarding to a new Step round. Lookups
 prefer the concrete session copy and recovery includes read-but-pending inputs; a
-final failure from an AIHub user sends one durable notice to the local human box.
+final failure of a letter from another host leaves one durable notice in the local human box.
 Ordinary Step-to-Step mail is not round-bound, so replies stay valid after a new
-session or round while formal owner answers keep their dispatch validation;
-explicit cross-machine scopes are kept rather than replaced by another Cell.
+session or round while formal owner answers keep their dispatch validation.
 
 ## Station lookups
 
@@ -197,27 +217,39 @@ owner input in scope.
 
 `service.message(scope, id)` also finds acknowledged messages after restart.
 `service.ownerMessage(hub, id, project?)` returns the guard's `{from:'owner', wi}`
-only for an owner's words with a ticket reference, including remote replies.
+only for an owner's words with a ticket reference.
 These are internal station methods, not step operations.
 
-## Project conversations
+## The post office
 
-For cross-machine delivery supply `network({hub, project})` returning the local
-`machine`, that project's registered `machines` and the hub's `client` (or return
-`undefined` for no network). Resolve remote sessions with `projectOf(id, machine)`.
-Send to `<address>@<machine>`. A reply retains its return machine. The receiving
-box is local, e.g. `owner`; its message carries `from: 'butler:red/demo@east'`.
+`createPostOffice({state, mailbox, log, agents, butler})` (`post-office.ts`, exported by
+`@polyforge/messaging/station`) carries letters to and from other hosts through AIHub.
+`attach(profile, line)` adds one AIHub connection and `detach(profile)` takes it away.
+Only an AIHub whose heartbeat answers `machine_face_version` 2 or more carries letters;
+the version is read every time, so an upgraded one serves without a restart, and the
+host's own AIHub never does.
 
-Call `await service.poll(scope)` on the station's polling tick. It makes no AIHub
-calls without another registered machine in the same hub/project. Sends reuse the
-`agents:<project>` group or create it with project contacts. If the caller is the
-project's only human, AIHub permits this group to start with just that caller, so
-another station can reply without inviting an unrelated user. Ordinary groups still
-require another human. The 4096-byte limit applies to the entire JSON
-body. A poll reads forward without moving any human read cursor. After restart it
-can reread history: local message ids suppress repeated arrivals. A failed poll can
-be retried on the next tick. These are ordinary group messages, visible to members;
-`to` selects delivery, not group visibility.
+- **Registration.** `agents(profile)` is every ordinary session the connection's projects
+  cover, undefined until the sessions are read: nothing is reported, and no letter asked
+  for, before that. `sessionsChanged()` reports a change a moment later; activity alone is
+  reported at most every ten minutes; a letter waits for its writer's registration.
+- **Out.** `send(actor, {to, text, profile?})` hands an `@aihub` address of somebody here to
+  the mailbox and writes any other letter to `post-office/<profile>.jsonl` under the id it
+  keeps for good, then sends it. No answer, a 5xx, a 429 and a registration that failed leave
+  it there for the next try; a sender over its limit is left alone until AIHub's time is up,
+  whatever else wakes the office. An AIHub that does not know the sending session is told of
+  this host's sessions once more and asked again. Any other refusal ends it, thrown to a
+  caller still waiting and told to the session otherwise. What a letter is about, its options
+  and its step stay on this host: `ref.wi` or `options` for a reader elsewhere is `CORE-400`. `reply(actor, id, …)` answers over the AIHub the letter came or went over;
+  `status` and `done` follow the same way.
+- **In.** The connection's one long poll asks for `faces(profile)` and hands the answer to
+  `receive(profile, inbox)`: each letter is stored under the reading session's own project,
+  once per id, before it is reported `stored`; one for the butler of a ticket that is claimed
+  here and still being set up waits in its project's butler box, and the butler takes it over; one for a session that is not registered is
+  reported `agent_gone`; one AIHub gave up is told to its writer and reported `sender_told`.
+  A letter that cannot be written down throws after the earlier ones are reported, and the
+  poll asks again. `sync(profile)` runs after each answer: what changed is registered, what
+  waits is sent.
 
 The station's Host-scoped local operations expose the same mailbox through the
 directory (`agent:<uuid>@localhost`, unique short lookup and explicit
@@ -226,10 +258,3 @@ speaks as `user:owner@localhost`, an interactive Agent must match its active
 Station session, and Step/butler callers keep their verified bound dispatch
 and project scope. Only the original sender or recipient may read status, and
 replies keep their original message link without marking it read.
-
-`direct-replies.ts` stores the source Station's outbound summary index under
-`<state>/direct-replies.json` and polls only indexed direct conversations with
-the existing `listMessages` `after` paging. Each reply that matches the peer,
-conversation and original message is written once to the original Agent's
-concrete local mailbox; the cursor advances only after that local write and the
-reply-ID dedupe record, while human read state stays untouched.

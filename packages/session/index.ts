@@ -130,6 +130,8 @@ export type SessionOptions = {
   initialOptions?(harness: Harness): SessionInitialOptions | undefined;
   /** Whether a harness can start now; unavailable ones refuse the create. */
   available?(harness: Harness): Promise<boolean>;
+  /** A session was added, changed or removed. */
+  onChange?(): void;
   /** A session's streams end (the station's event streams). */
   onEnd?(id: string): void;
   /** A fork in flight, for whoever awaits outstanding work at close. */
@@ -209,6 +211,7 @@ const wakeGraceMs = 2_000;
 
 export function sessions(options: SessionOptions) {
   const store = new SessionStore(options.state);
+  store.onChange = () => options.onChange?.();
   const harnessRegistry = createHarnessRegistry(options.adapters, options.stepAdapters, options.facts);
   const harnessFact = (harness: Harness) => options.facts?.[harness] ?? harnessFacts[harness];
   const live = new Map<string, SessionHost>();
@@ -856,7 +859,7 @@ export function sessions(options: SessionOptions) {
       return {
         id: session.id, cwd: session.cwd, harness: session.harness, createdAt: session.createdAt, modified: store.modified(session),
         name: session.title ?? session.firstMessage ?? '新会话', archived: session.archived === true,
-        lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
+        ...(session.public && { public: true }), lastMessageAt, messageCount: store.messageCount(session), seenAt: session.seenAt ?? seenSince.get(session.id), interrupted: status?.interrupted ?? session.inFlight,
         // Grouping follows the registry only: a registered workspace, the root itself (general), or neither; outside
         // them, a deleted workspace's name marks read-only history.
         workspace: registry ? registry.of(session.cwd) ?? null : null, general: session.cwd === root,
@@ -998,12 +1001,12 @@ export function sessions(options: SessionOptions) {
   }
 
   /** PATCH /api/sessions/<id>, with exactly one of: `{name}` renames it, `{archived}` archives or restores it (an
-   * archive refused while it runs), `{seenAt}` records the latest message time the owner has seen (it only moves
+   * archive refused while it runs), `{public}` lists it in the teammates' agent directory or not, `{seenAt}` records the latest message time the owner has seen (it only moves
    * forward and never past now). */
   function patch(_principal: Principal, input: Record<string, unknown> & Ref) {
     const keys = Object.keys(input).filter(key => key !== 'id');
-    if (keys.length !== 1 || !['name', 'archived', 'seenAt'].includes(keys[0]!)) {
-      throw refused(400, '请只修改会话名称、归档状态或已读位置中的一项。', { ok: false, outcome: 'refused' });
+    if (keys.length !== 1 || !['name', 'archived', 'public', 'seenAt'].includes(keys[0]!)) {
+      throw refused(400, '请只修改会话名称、归档状态、是否公开或已读位置中的一项。', { ok: false, outcome: 'refused' });
     }
     const item = store.sessions.get(input.id);
     if (!item) throw refused(404, 'Session not found.', { ok: false, outcome: 'refused' });
@@ -1021,6 +1024,10 @@ export function sessions(options: SessionOptions) {
         throw refused(409, '工作流已删除，归档会话不能恢复。', { ok: false, outcome: 'refused' });
       }
       if (input.archived !== (item.archived === true)) store.update(item, { archived: input.archived || undefined });
+    } else if (key === 'public') {
+      if (typeof input.public !== 'boolean') throw refused(400, '公开状态无效。', { ok: false, outcome: 'refused' });
+      if (input.public && (item.kind || item.dispatch)) throw refused(409, '只有普通会话能公开给队友。', { ok: false, outcome: 'refused' });
+      if (input.public !== (item.public === true)) store.update(item, { public: input.public || undefined });
     } else {
       const at = input.seenAt;
       if (typeof at !== 'number' || !Number.isSafeInteger(at) || at <= 0) throw refused(400, '已读位置无效。', { ok: false, outcome: 'refused' });
@@ -1028,7 +1035,7 @@ export function sessions(options: SessionOptions) {
       if (seenAt > (item.seenAt ?? 0)) store.update(item, { seenAt });
     }
     return { ok: true, sessionId: item.id, name: item.title ?? item.firstMessage ?? '新会话', archived: item.archived === true,
-      ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
+      ...(item.public && { public: true }), ...(item.seenAt !== undefined && { seenAt: item.seenAt }) };
   }
 
   /** POST /api/sessions/<id>/delete: deletes a session for good — its `sessions/<uuid>/` directory (metadata, history

@@ -2814,7 +2814,7 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.equal((await api.list()).sessions.find(item => item.id === used.id)?.title, '发布检查');
   await refused(await patch(used.id, { name: 'x'.repeat(201) }), 400, '会话名称须为一行文字，最多 200 个字符。');
   await refused(await patch(used.id, { name: '第一行\n第二行' }), 400, '会话名称须为一行文字，最多 200 个字符。');
-  await refused(await patch(used.id, { name: 'a', archived: true }), 400, '请只修改会话名称、归档状态或已读位置中的一项。');
+  await refused(await patch(used.id, { name: 'a', archived: true }), 400, '请只修改会话名称、归档状态、是否公开或已读位置中的一项。');
   await refused(await patch(used.id, { name: 'a' }, '?force=1'), 400, '会话设置不接受查询参数。');
   await refused(await patch('missing', { name: 'a' }), 404, 'Session not found.');
   await assert.rejects(api.updateSession(used.id, { archived: 'yes' as unknown as boolean }),
@@ -2830,6 +2830,12 @@ test('the sidebar renames, archives and restores a session, records what was see
   const seen = (await rows()).get(used.id)!.seenAt;
   assert.ok(seen >= before && seen <= Date.now(), `seenAt ${seen} is not clamped to now`);
   await refused(await patch(used.id, { seenAt: -1 }), 400, '已读位置无效。');
+
+  // 公开给队友 is off until the owner turns it on.
+  assert.equal((await rows()).get(used.id)!.public, undefined);
+  await refused(await patch(used.id, { public: 'yes' }), 400, '公开状态无效。');
+  assert.equal((await jsonOf(await patch(used.id, { public: true }))).public, true);
+  assert.equal((await rows()).get(used.id)!.public, true);
 
   // 归档 and restore; a running session is not archived, but renamed, and deleted after it is stopped (pi-web's delete).
   await api.updateSession(used.id, { archived: true });
@@ -2860,6 +2866,7 @@ test('the sidebar renames, archives and restores a session, records what was see
   await restarted.api.authenticate(authorization);
   const again = await rows(restarted.raw);
   assert.deepEqual([again.get(used.id)!.name, again.get(used.id)!.archived, again.get(used.id)!.seenAt], ['发布检查', true, seen]);
+  assert.equal(again.get(used.id)!.public, true);
   await restarted.api.updateSession(used.id, { archived: false });
   assert.equal((await rows(restarted.raw)).get(used.id)!.archived, false);
   await restarted.api.updateSession(used.id, { name: '' });

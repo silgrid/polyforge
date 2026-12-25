@@ -7,7 +7,7 @@ import { LaneRequestError, laneAnswer, laneErrorCode, laneErrorStatus, parseLane
 import { authorize } from '@polyforge/identity';
 import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
-import { butlerAddress, createDirectory, localAddress, type Address, type Content, type LocalAddress,
+import { butlerAddress, createDirectory, localAddress, type Content, type LocalAddress,
   type MailPrincipal, type Project, type createMailbox } from '@polyforge/messaging';
 import { localAction, scenarioLocalContext } from '../local.ts';
 import { pollEvents } from '../events.ts';
@@ -87,7 +87,7 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
         return { id: sent.id };
       }
       const content = body as Content;
-      return calls.send(address, body.to as Address, p.wi && !content.ref?.wi ? { ...content, ref: { ...content.ref, wi: p.wi } } : content);
+      return calls.send(address, body.to as LocalAddress, p.wi && !content.ref?.wi ? { ...content, ref: { ...content.ref, wi: p.wi } } : content);
     });
     bind(op('socket', 'GET /msg/inbox', ['user', 'butler']), (p, _, query) => inbox(p, query));
     function ack(p: Caller, { id, reply }: Data) {

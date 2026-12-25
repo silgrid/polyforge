@@ -6,10 +6,11 @@ import { candidatePicks, canonicalAgentAddress, harnessFacts, parseAddress, pars
 import { type api, type cli } from '@polyforge/contract/host';
 import { topics, type Bus } from '@polyforge/events';
 import { pendingwrites } from '@polyforge/hub';
-import { drainRefusal, type HubEngine, type HostServices } from '@polyforge/hub/host';
+import { drainRefusal, isBuiltinServer, type HubEngine, type HostServices } from '@polyforge/hub/host';
+import type { PostOffice } from '@polyforge/messaging/station';
 import { type TokenRegistry } from '@polyforge/identity';
 import { asPfError, errorText, GoRawJSON, PfError } from '@polyforge/kernel';
-import type { createMailbox, DirectReplies, DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
+import type { createMailbox, DirectoryContribution, DirectoryExecution, DirectoryMemberFile, LocalAddress, MemberMailboxPort } from '@polyforge/messaging';
 import { configFile, importedProjectSettings, pendingProjectImportFiles, pendingProjectSettings, resolvePendingImport, UnmappedError, type PendingProjectSettings } from '@polyforge/settings';
 import { ExecRunner, TaskStore, claudeConfigDir, reapOrphans, stepAgentDir, syncStepAgentDir, type Harness, type Sessions, type TaskSlots } from '@polyforge/session/service';
 import { customWorkflowsDir, laneRegistry, workflow } from '@polyforge/workflow';
@@ -19,7 +20,7 @@ import { AnalysisFace, Guard, capsuleDir, contentFactsOf, gitops, newTaskManager
   returnedToDraft, runTools, type Members, type Run, type Slots, type Snapshot } from '../index.ts';
 import { laneClaims } from './laneclaim.ts';
 import { completeRun, wrapsUp } from './completion.ts';
-import { queryLoop } from './watch.ts';
+import { inboxLoop } from './watch.ts';
 import { revalidation } from './revalidate.ts';
 import { InvalidSettings, projectDrivers } from './projects.ts';
 import { openParkDoor } from '../verbs/answer.ts';
@@ -59,41 +60,14 @@ export interface StationWiring {
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
   /** The harness's reported model catalog, when its adapter can probe one (null: unavailable right now). */
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
-  directReplies?: DirectReplies;
+  office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   threshold(): number;
 }
 
 export { ownerPaused } from './card-facts.ts';
-export interface MailState {
-  machines: api.MachineStatus[];
-  nonAdmin: boolean;
-}
-export interface MailDeps {
-  listMachines(): Promise<{ machines?: api.MachineStatus[] | null }>;
-  projects(): string[];
-  poll(project: string): Promise<unknown>;
-  log(line: string): void;
-}
-/** One mail poll; a non-admin connection is remembered until reconnect so listMachines is not retried. */
-export async function pollMail(state: MailState, deps: MailDeps): Promise<void> {
-  if (!state.nonAdmin) {
-    try {
-      state.machines = (await deps.listMachines()).machines ?? [];
-    } catch (error) {
-      if (asPfError(error)?.code === 'AUTH-403') {
-        state.nonAdmin = true;
-        state.machines = [];
-        deps.log('此连接不是 AIHub 管理员，跨机器消息不可用');
-      } else {
-        deps.log(errorText(error));
-      }
-    }
-  }
-  for (const project of deps.projects()) await deps.poll(project);
-}
 function fixedIdOf(value: string): string | undefined {
   const parsed = parseAddress(value);
-  if (parsed?.kind === 'agent' && !parsed.remote && !parsed.short) return parsed.id;
+  if (parsed?.kind === 'agent' && parsed.domain === 'localhost' && !parsed.short) return parsed.id;
   if (value.startsWith('session:')) {
     const id = value.slice('session:'.length);
     try { canonicalAgentAddress(id); return id; } catch { return undefined; }
@@ -243,7 +217,6 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   const controller = new AbortController();
   const paused = () => slots.snapshot().paused ? new PfError('DAEMON-409', 'Host is paused') : null;
   let headers: LaneHeader[] = [];
-  const mailState: MailState = { machines: [], nonAdmin: false };
   slots.setHubMax(hub, cfg.hubMaxConcurrentJobs);
   // Push and close failures live in memory: after a restart the next retry failure records them again.
   const finishFailures = new Map<string, string>();
@@ -545,20 +518,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       log(`workflow list: ${errorText(error)}`);
     }
   }
-  let poll: NodeJS.Timeout | undefined;
   let validation: NodeJS.Timeout | undefined;
   let alignmentTimer: NodeJS.Timeout | undefined;
   let alignmentPending = false;
   let verifying: Promise<number> | undefined;
   let queries: Promise<void> | undefined;
-  async function mail() {
-    await pollMail(mailState, {
-      listMachines: () => client.listMachines(),
-      projects: () => c.plan().projects(),
-      poll: project => mailbox.poll({ hub, project }),
-      log,
-    });
-  }
   async function recover() {
     const tickets: string[] = [];
     if (existsSync(root)) for (const wi of readdirSync(root)) {
@@ -696,11 +660,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (controller.signal.aborted) return;
     // A letter to a butler waits for its session and handbook; the engine's start does not.
     void station.mailbox.recover().catch(error => log(errorText(error)));
-    station.directReplies?.attach(hub, client);
-    if (!poll) {
-      const run = () => void mail().catch(error => log(errorText(error)));
-      run();
-      poll = setInterval(run, 60_000);
+    station.office?.attach(hub, { client, version: () => c.core.face.version, user: () => c.core.hb.operator, builtin: isBuiltinServer(cfg.server) });
+    void station.office?.sync(hub).catch(error => log(errorText(error)));
+    if (!validation) {
       validation = setInterval(() => void verify().catch(error => log(errorText(error))), 30_000);
       alignmentTimer = setInterval(() => {
         if (alignmentPending) return;
@@ -712,10 +674,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
   }
   async function stop() {
     controller.abort();
-    clearInterval(poll);
     clearInterval(validation);
     clearInterval(alignmentTimer);
-    await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error))), station.directReplies?.detach(hub)]);
+    station.office?.detach(hub);
+    await Promise.all([projects.stop(), verifying?.catch(error => log(errorText(error)))]);
     await Promise.all([analysis.close(), guard.close(), queries]);
   }
   function activityRows() {
@@ -825,12 +787,9 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       return { silenceWindowMs, toolWindowMs, modelErrorGraceMs, stepTimeoutMs: 0,
         stallWindowMs: Number(c.live.getStallWindow()) / 1e6 || undefined };
     },
-    network() {
-      const ids = mailState.machines.map(m => m.id);
-      return { machine, machines: ids, client };
-    },
-    projectOf(id: string, remote?: string) {
-      if (remote) return mailState.machines.some(m => m.id === remote) && c.plan().projects().length === 1 ? c.plan().projects()[0] : undefined;
+    /** The projects a session's workspace is bound to here. */
+    projectsAt: (cwd: string) => c.plan().projectsOf(c.plan().matchWorkspace(cwd)) ?? [],
+    projectOf(id: string) {
       const session = sessions.store.sessions.get(id);
       if (session?.butler?.cell === hub) return session.butler.project;
       for (const run of guard.list()) {
@@ -848,7 +807,11 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       for (const { driver } of projects.rows.values()) for (const wi of driver.claimable()) if (starts.submission(wi)) ids.add(wi);
       return ids.size;
     },
-    startQueries() { queries ??= queryLoop(client, machine, root, guard, controller.signal, log); },
+    startQueries() {
+      const { office } = station;
+      queries ??= inboxLoop(client, machine, root, guard, controller.signal, log, office && {
+        faces: () => office.faces(hub), starting: () => office.starting(hub), receive: inbox => office.receive(hub, inbox), sync: () => office.sync(hub) });
+    },
   };
 }
 

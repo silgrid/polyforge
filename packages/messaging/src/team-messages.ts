@@ -36,7 +36,6 @@ const conversationMissing = '未找到当前账号的团队会话。';
 const groupGone = '此群聊已删除或你已不在群内。';
 const createUnknown = '无法确认群聊是否已创建，请刷新核对。';
 const deleteUnknown = '无法确认群聊是否已删除，请刷新核对。';
-export const AgentInviteNotice = '（本消息由本机 Agent 代发；直接回复此条将回到原 Agent）';
 
 type Contact = { id: string; name: string };
 type Preview = { text: string; createdAt: string; mine: boolean };
@@ -78,9 +77,6 @@ function createdAt(value: unknown): value is string {
   return Number.isFinite(date.valueOf()) && date.toISOString().slice(0, 19) === value.slice(0, 19);
 }
 
-export type TeamSendRemember = {
-  owner: string; conversationId: string; messageId: string; seq: number; recipient: string; agent: string; replyTo?: string;
-};
 export type TeamHub = {
   who(target: Target): Promise<{ owner?: string }>;
   contacts(target: Target): Promise<unknown>;
@@ -91,7 +87,6 @@ export type TeamHub = {
   send(target: Target, input: { to: string; conversation_id: string; text: string; reply_to?: string }): Promise<unknown>;
   create(target: Target, input: { name: string; members: string[] }): Promise<unknown>;
   remove(target: Target, conversation: string): Promise<unknown>;
-  remember?(entry: TeamSendRemember): Promise<void> | void;
 };
 
 function declined(result: unknown): result is PfRefusal {
@@ -403,7 +398,7 @@ function createTeamCell(hub: TeamHub) {
       return { unread: seq >= conversation.lastSeq ? 0 : conversation.unread };
     },
 
-    async send(target: Target, input: SendInput, verify: Verify, agent?: string) {
+    async send(target: Target, input: SendInput, verify: Verify) {
       const key = 'to' in input ? input.to : input.conversation;
       const { text } = input;
       if (sends.has(key)) throw new PfError('HTTP-409', '此收件人已有发送请求正在处理。');
@@ -422,7 +417,7 @@ function createTeamCell(hub: TeamHub) {
           verify();
           existing = conversations?.find(c => c.kind === 'direct' && c.peer === input.to);
           const isContact = contacts?.some(contact => contact.id === input.to) === true;
-          if ((!existing || agent) && !isContact) {
+          if (!existing && !isContact) {
             if (!contacts || !conversations) throw new PfError('HTTP-503', '无法核实收件人。');
             throw new PfError('HTTP-403', '只能向联系人或已有私聊的对方发送消息。');
           }
@@ -457,20 +452,13 @@ function createTeamCell(hub: TeamHub) {
           const message = projectMessage(raw, id, owner, sender => sender === owner, 'to' in input);
           if (message?.mine && message.text === text) {
             if ('to' in input && input.replyTo && !message.replyTo) message.replyTo = input.replyTo;
-            let warning: string | undefined;
-            if ('to' in input && agent && hub.remember) {
-              try {
-                await hub.remember({ owner, conversationId: id, messageId: message.id, seq: message.seq, recipient: input.to, agent,
-                  ...(message.replyTo && { replyTo: message.replyTo }) });
-              } catch { warning = '已发送，自动回投未登记'; }
-            }
             if (message.seq > (previews.get(id)?.seq ?? 0)) previews.set(id, preview(message));
             const sent = withoutSeq(message);
             if (existing?.kind === 'group') {
               sent.sender = owner;
               sent.senderName = existing.memberNames[owner] ?? owner;
             }
-            return { message: sent, conversationId: id, ...(warning && { warning }) };
+            return { message: sent, conversationId: id };
           }
         }
         // A timeout, a refusal or an unusable receipt cannot undo the upstream write.
@@ -513,7 +501,7 @@ function createTeamCell(hub: TeamHub) {
 }
 
 type TeamInput = { profile: string; verify: Verify; resolve(): Promise<Omit<Target, 'signal'>> };
-export type TeamSendRequest = TeamInput & Write & { key?: string; session: string; agent?: string };
+export type TeamSendRequest = TeamInput & Write & { key?: string; session: string };
 type WithId = { id: string };
 type Write = { body: Data };
 type Cell = ReturnType<typeof createTeamCell>;
@@ -542,7 +530,7 @@ export function createTeam(connect: (profile: string) => TeamHub) {
     };
   }
 
-  const send = operation<TeamSendRequest>(({ body: raw, key, profile, session, verify, agent }) => {
+  const send = operation<TeamSendRequest>(({ body: raw, key, profile, session, verify }) => {
     if (!key || !requestId.test(key)) throw new PfError('HTTP-400', '团队消息需要有效的请求 ID。');
     const input = validSend(raw);
     return (cell, target) => {
@@ -555,7 +543,7 @@ export function createTeam(connect: (profile: string) => TeamHub) {
       if (!request) {
         if (requests.size >= messageRetryLimit) throw new PfError('HTTP-429', '发送请求过多，请稍后再试。');
         // the receipt answers this request's retries too: no request's end takes its calls out of the queue
-        const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, verify, agent);
+        const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, verify);
         const pending = { fingerprint, receipt, expiresAt: Infinity };
         const expire = () => { pending.expiresAt = Date.now() + messageRetryWindowMs; };
         void receipt.then(expire, expire);

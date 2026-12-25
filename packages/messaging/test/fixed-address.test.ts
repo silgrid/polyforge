@@ -301,14 +301,13 @@ test('a step writes to its own ticket butler whatever ticket the letter is about
   }
 });
 
-test('bind send keeps step and butler project boundaries and butler machine lookup', async t => {
+test('bind send keeps step and butler project boundaries', async t => {
   const f = fixture(t, { projectOf: () => ({ hub: 'red', project: 'other' }) });
   const butler = f.service.for({ kind: 'butler' }, scope);
   await assert.rejects(butler.send('butler:red/demo', `session:${fixedB}`, { text: 'x' }), { code: 'AUTH-403' });
   const step = f.service.for({ kind: 'step', session: sesA }, scope);
   await assert.rejects(step.send(`session:${sesA}`, `session:${fixedB}`, { text: 'x' }), { code: 'AUTH-403' });
-  const g = fixture(t, { projectOf: (_id, machine) => machine === 'mac2' ? scope : undefined });
-  await assert.rejects(g.service.for({ kind: 'butler' }, scope).send('butler:red/demo', 'session:zzz@mac2', { text: 'x' }), { code: 'CORE-404' });
+  await assert.rejects(butler.send('butler:red/demo', 'session:zzz@mac2' as never, { text: 'x' }), { code: 'AUTH-403' });
 });
 
 test('ticket end fails what its members and its butler never got, and reads the questions nobody answered', async t => {
@@ -416,7 +415,7 @@ test('ingest converts a concrete step session recipient to its fixed mailbox', a
   const f = fixture(t);
   f.admit = () => ({ outcome: 'accepted' });
   const outcome = await f.service.ingest({
-    id: 'incoming-fixed', from: 'user:peer@aihub', to: `session:${sesA}` as const, text: 'incoming',
+    id: 'incoming-fixed', from: `agent:${sesC}@aihub`, to: `session:${sesA}` as const, text: 'incoming',
     hub: scope.hub, project: scope.project, scope, at: new Date().toISOString(),
     read: false, status: 'pending', source: 'user',
   });

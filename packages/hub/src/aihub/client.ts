@@ -48,6 +48,8 @@ const MAX_REDIRECTS = 10;
 
 /** A typed refusal: the server's api.Error envelope, or the status-synthesized HTTP-<status>. */
 export class AihubError extends PfError {
+  /** How long the server asked to wait before the next try (its Retry-After, whole seconds). */
+  retryAfterMs?: number;
   constructor(code: string, detail: string, extra?: GoRawJSON) {
     super(code, detail, extra);
     this.name = 'AihubError';
@@ -249,7 +251,7 @@ function typedError(status: number, data: Buffer): AihubError {
 
 /** AIHub's refusal when a signed request names a machine absent from its store (for example a restored snapshot):
  * machineface.go verifyMachine's `machine %s is not registered`, which this text must keep in step with. */
-function machineNotRegistered(detail: string): boolean {
+export function machineNotRegistered(detail: string): boolean {
   return /^machine \S+ is not registered$/.test(detail);
 }
 
@@ -410,8 +412,10 @@ export class AihubClient {
     if (error.code === 'AUTH-401' && machineNotRegistered(error.detail)) this.onMachineNotRegistered?.();
   }
 
-  #fail(status: number, data: Buffer): AihubError {
-    const error = typedError(status, data);
+  #fail({ status, body, headers }: Answer): AihubError {
+    const error = typedError(status, body);
+    const wait = Number(hget(headers, 'retry-after'));
+    if (wait > 0) error.retryAfterMs = wait * 1000;
     this.#noteMissingMachine(error);
     return error;
   }
@@ -549,7 +553,7 @@ export class AihubClient {
       hset(h, 'Content-Type', 'application/json');
     }
     const ans = await this.#roundTrip(method, path, raw, h, opts?.signal);
-    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans.status, ans.body);
+    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans);
     return ans.body;
   }
 
@@ -595,7 +599,7 @@ export class AihubClient {
   /** The machine face's signed request: the credential plus the four X-PF-* headers. */
   async #signed(method: string, path: string, body: unknown): Promise<Buffer> {
     const ans = await this.#signedAnswer(method, path, body);
-    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans.status, ans.body);
+    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans);
     return ans.body;
   }
 
@@ -712,7 +716,7 @@ export class AihubClient {
       hset(h, 'Content-Type', 'application/json');
       ans = await this.#roundTrip('POST', '/api/v1/work-items', Buffer.from(marshal(CreateWorkItemRequest, req)), h);
     }
-    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans.status, ans.body);
+    if (ans.status < 200 || ans.status >= 300) throw this.#fail(ans);
     const workItem = decodeAs(api.WorkItem, ans.body);
     const echo = hget(ans.headers, 'x-pf-idempotency');
     if (echo !== 'created' && echo !== 'replayed') {
@@ -936,6 +940,35 @@ export class AihubClient {
     let path = '/api/v1/machines/inbox?faces=' + queryPart(faces);
     if (waitMs > 0) path += '&wait=' + waitDuration(waitMs);
     return this.#signedTyped(api.MachineInbox, 'GET', path);
+  }
+
+  /** Registers every open session of this machine; the answer names those another person's machine holds. */
+  reportAgents(req: api.AgentsReport): Promise<api.AgentsReported> {
+    return this.#signedTyped(api.AgentsReported, 'PUT', '/api/v1/machines/agents', new GoTypedBody(api.AgentsReport, req));
+  }
+  /** One page of the agent directory, most recently active first. */
+  listAgents(params: Record<string, string> = {}): Promise<api.AgentsList> {
+    const enc = query(new URLSearchParams(params));
+    return this.#typed(api.AgentsList, 'GET', '/api/v1/agents' + (enc ? '?' + enc : ''));
+  }
+  /** Sends one agent's letter; the same id sent again answers the letter first stored. */
+  sendAgentLetter(req: api.AgentLetter): Promise<api.Message> {
+    return this.#signedTyped(api.Message, 'POST', '/api/v1/agent-messages', new GoTypedBody(api.AgentLetter, req));
+  }
+  /** Reports what became of each letter of this machine's inbox. */
+  async reportMail(receipts: api.MailReceipt[]): Promise<void> {
+    await this.#signed('POST', '/api/v1/machines/messages/received', new GoTypedBody(api.MailReceipts, { receipts }));
+  }
+  /** One page of the caller's rounds of agent letters. */
+  agentConversations(params: Record<string, string> = {}): Promise<api.AgentConversationsList> {
+    const enc = query(new URLSearchParams(params));
+    return this.#typed(api.AgentConversationsList, 'GET', '/api/v1/agent-conversations' + (enc ? '?' + enc : ''));
+  }
+  /** Marks a round done or takes that back: as the person, or — signed — as the agent acting for the side that started it. */
+  async setRoundDone(convID: string, done: boolean, agent?: string): Promise<void> {
+    const path = '/api/v1/agent-conversations/' + p(convID) + '/done', method = done ? 'POST' : 'DELETE';
+    const body = new GoTypedBody(api.AgentDone, { ...(agent && { agent }) });
+    await (agent ? this.#signed(method, path, body) : this.#call(method, path, body));
   }
 
   /** Answers one pending query from the holder inbox. */

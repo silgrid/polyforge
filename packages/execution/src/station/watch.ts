@@ -162,10 +162,21 @@ export async function readArtifact(root: string, guard: Guard, wi: string, path:
   return { work_item: run.wi, slug: '', status: run.status, path, content: await readFile(target) };
 }
 
-export async function queryLoop(client: AihubClient, machine: string, root: string, guard: Guard, signal: AbortSignal, log: (message: string) => void) {
+/** The letters' half of the machine inbox: what to ask for in this round, what came, and what follows an answer. */
+export type InboxMail = {
+  faces(): string;
+  /** Whether it is still coming up: until then a round is short, for the next one may ask for letters too. */
+  starting(): boolean;
+  receive(inbox: api.MachineInbox): Promise<void>;
+  sync(): Promise<void>;
+};
+
+/** The one long poll of a connection: AIHub's queries, answered first, and the letters to this host's sessions. */
+export async function inboxLoop(client: Pick<AihubClient, 'inbox' | 'answerQuery'>, machine: string, root: string, guard: Guard, signal: AbortSignal,
+  log: (message: string) => void, mail?: InboxMail) {
   while (!signal.aborted) {
     try {
-      const inbox = await client.inbox('queries', 25000);
+      const inbox = await client.inbox(mail?.faces() ?? 'queries', mail?.starting() ? 1000 : 25000);
       for (const q of inbox.queries ?? []) {
         if (signal.aborted) return;
         const body: api.QueryAnswerBody = { holder_machine: machine };
@@ -175,6 +186,9 @@ export async function queryLoop(client: AihubClient, machine: string, root: stri
         } catch (error) { body.error = { code: 'CORE-404', detail: errorText(error) }; }
         await client.answerQuery(q.id, body);
       }
+      if (signal.aborted) return;
+      await mail?.receive(inbox);
+      void mail?.sync().catch(error => log(errorText(error)));
     } catch (error) {
       log(errorText(error));
       await sleep(1000, undefined, { signal }).catch(() => {});

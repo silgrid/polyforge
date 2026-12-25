@@ -2,11 +2,11 @@ import type { projectDrivers } from '@polyforge/execution';
 import type { AihubClient } from '@polyforge/hub';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, ownerAnswers, recordOwnerAnswer, ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
-import { createDirectory, createDirectReplies, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailDispatch, type MailNetwork, type MemberMailboxPort, type Message, type Project } from '@polyforge/messaging';
-import type { TeamSendRequest } from '@polyforge/messaging/station';
-import { sessions, useRefusal, type Harness, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
-import type { HarnessUse } from '@polyforge/contract';
+import { Slots, ownerAnswers, recordOwnerAnswer, returnedToDraft, ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
+import { butlerAddress, createDirectory, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailDispatch, type MemberMailboxPort, type Message, type Project } from '@polyforge/messaging';
+import { createPostOffice } from '@polyforge/messaging/station';
+import { sessions, useRefusal, type Harness, type Session, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
+import { readLetter, type HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
 import { errorText, PfError } from '@polyforge/kernel';
 import { bindEventSources } from './events.ts';
@@ -27,15 +27,16 @@ export interface Connected {
   guard: Guard;
   turnLimits(): TurnLimits;
   projects: ReturnType<typeof projectDrivers>;
-  claims: { sessionID(wi: string): string | undefined };
+  claims: { sessionID(wi: string): string | undefined; projectOf?(wi: string): string | undefined };
   tools: ReturnType<typeof runTools>;
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   cardFacts?(): Promise<import('@polyforge/contract').LocalCardFacts>;
   retryClaimed?(wi: string): unknown;
   parkOf?(run: Run): 'parked' | 'paused' | undefined;
   answerWaiting?(wi: string, text: string): Promise<{ id: string } | undefined>;
-  network(project: string): MailNetwork | undefined;
-  projectOf(session: string, machine?: string): string | undefined;
+  projectOf(session: string): string | undefined;
+  /** The projects a session's workspace is bound to on this connection. */
+  projectsAt?(cwd: string): string[];
   directory(): DirectoryContribution;
   memberMailbox?: MemberMailboxPort;
   /** Makes the ticket's capsule when this host has none. */
@@ -124,9 +125,9 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (!connected) throw new PfError('DAEMON-404', `No serving connection for ${profile}`);
     return connected;
   }
-  function projectOf(id: string, machine?: string): Project | undefined {
+  function projectOf(id: string): Project | undefined {
     for (const [hub, connection] of hubs) {
-      const project = connection.projectOf(id, machine);
+      const project = connection.projectOf(id);
       if (project) return { hub, project };
     }
   }
@@ -135,7 +136,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     if (options.workspaces?.disabledAt(cwd)) return 'disabled';
     return 'active';
   };
-  const service = sessions({ ...options, limits: sessionLimits, stayRound: options.stayRound ?? stayRound,
+  /** What a session goes by to others: the owner's name for it, else the head of its first message. */
+  function calledBy({ title, firstMessage }: Session): { name?: string; auto?: string } {
+    const words = (readLetter(firstMessage ?? '')?.text ?? firstMessage ?? '').replace(/\s+/gu, ' ').trim();
+    return { ...(title && { name: title }), ...(words && { auto: Array.from(words).slice(0, 40).join('') }) };
+  }
+  const service = sessions({ ...options, limits: sessionLimits,
+    onChange() { options.onChange?.(); office.sessionsChanged(); }, stayRound: options.stayRound ?? stayRound,
     takeNextForDispatch: options.takeNextForDispatch ?? takeNextForDispatch,
     publish(topic, kind, data) {
       bus.publish(topic, kind, data);
@@ -306,7 +313,12 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
   }
   const mailbox = createMailbox({ state: options.state, bus, projectOf,
     members: { fixedStep: session => firstOf(connection => connection.memberMailbox?.fixedStep?.(session)), resolve: memberFor },
-    network: scope => hubs.get(scope.hub)?.network(scope.project),
+    agent(id) {
+      const session = service.store.sessions.get(id);
+      if (!session) return undefined;
+      const { name, auto } = calledBy(session), called = name ?? auto;
+      return { ...(called && { name: called }), ...((session.archived || session.kind === 'workflow') && { gone: true }) };
+    },
     available: input => service.onAvailable(input.id, input.source, input.retry, false, input.steer === true),
     ticketOpen: ticketIsOpen,
     ticketClaimed: (scope, wi) => hubs.get(scope.hub)?.claims.sessionID(wi) !== undefined,
@@ -332,10 +344,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         if (current?.id === id && row?.view().sessionId === id) return { session: id, generation: session.butler.generation };
       }
       return undefined;
-    },
-    machines: cell => {
-      const connection = hubs.get(cell ?? 'default') ?? (cell ? undefined : hubs.size === 1 ? [...hubs.values()][0] : undefined);
-      return connection ? [connection.machine] : [];
     },
     formalRoute({ run }) {
       const session = run.session ? service.store.sessions.get(run.session) : undefined;
@@ -525,21 +533,31 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       if (!session && !viewOf(id)) throw new PfError('CORE-404', 'Reply target instance not found.');
       if (session?.kind === 'workflow') throw new PfError('CORE-404', 'Reply target instance not found.');
     } });
-  const directReplies = createDirectReplies({ state: options.state, log,
-    async deliver(record) {
-      const id = sessionIDOf(record.agent);
-      if (!id) return 'failed';
-      const scope = projectOf(id);
-      const message: Message = { id: `reply:${record.profile}:${record.owner}:${record.replyId}`, from: `user:${record.recipient}@aihub`,
-        to: `session:${id}`, text: record.text, at: record.at, read: false, status: 'pending', source: 'user', replyTo: record.originalId,
-        ...(scope && { hub: scope.hub, project: scope.project, scope }) };
-      const outcome = await mailbox.ingest(message);
-      return outcome === 'delivered' ? 'delivered' : outcome === 'resume' ? 'pending' : 'failed';
+  const office = createPostOffice({ state: options.state, mailbox, log,
+    agents(profile) {
+      const connection = hubs.get(profile);
+      if (!connection?.projectsAt) return undefined;
+      return [...service.store.sessions.values()].flatMap(session => {
+        if (session.kind || session.dispatch || session.archived || workspaceState(session.cwd) !== 'active') return [];
+        const projects = connection.projectsAt!(session.cwd);
+        if (!projects.length) return [];
+        const { name, auto } = calledBy(session), model = session.requested?.model;
+        return [{ id: session.id, projects, ...(name && { name }), ...(auto && { auto_name: auto }), ...(session.public && { public: true }),
+          harness: session.harness, ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
+          last_active_at: new Date(service.store.lastMessageAt(session)).toISOString() }];
+      });
     },
-    async failed(record) {
-      await mailbox.ingest({ id: `failure:reply:${record.profile}:${record.owner}:${record.replyId}`, from: `session:${sessionIDOf(record.agent)}`,
-        to: 'user:owner@localhost', text: `自动回投失败：${record.agent} 不可用`, at: record.at,
-        read: false, status: 'delivered', source: 'system', notice: true });
+    butler(profile, wi) {
+      const connection = hubs.get(profile), run = connection && runOf(connection, wi);
+      if (!connection) return undefined;
+      // A ticket this host let go of may run on another one: AIHub knows.
+      if (connection.claims?.sessionID(wi) === undefined) return run?.status === 'done' ? 'ended' : undefined;
+      if (!run || returnedToDraft(run)) {
+        const project = connection.claims.projectOf?.(wi);
+        return project === undefined ? undefined : butlerAddress({ hub: profile, project });
+      }
+      const { butler } = connection.guard.members(wi);
+      return run.status === 'done' || run.status === 'fail' ? 'ended' : butler ? `session:${butler}` : undefined;
     } });
   const directory = createDirectory(() => {
     const sessionRows = [...service.store.sessions.values()].map(session => {
@@ -574,7 +592,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await mailbox.recover().catch(error => log(errorText(error)));
   }
   return { recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, directReplies, hub, hubs, sources, reconcile, log,
+    bus, sessions: service, slots, mailbox, directory, office, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {
@@ -588,7 +606,6 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       await mailbox.ingest(message);
       return { id };
     },
-    teamSend: undefined as undefined | ((input: TeamSendRequest) => Promise<unknown>),
     disabled: (_cwd: string) => false, workspaceState, threshold: () => 600_000,
     available: async (harness: Harness, use: HarnessUse = 'butler') => {
       if (useRefusal(harness, use, options.facts)) return false;

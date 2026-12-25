@@ -415,7 +415,7 @@ test('formalUndelivered throwing leaves the formal answer pending for a later fa
   assert.equal(rows(f.state, `session:${idA}`).filter(row => row.state === 'failed').length, 1);
 });
 
-test('replies keep the original dispatch, local Machine IDs deliver locally and remote agents stay refused', async t => {
+test('replies keep the original dispatch, and an address at AIHub is no mailbox here', async t => {
   const dispatch = { step: 'review', round: 1, session: idA };
   const f = fixture(t, { dispatchOf: id => id === idA ? dispatch : undefined });
   const from = await f.service.local(user).send({ to: agentA, text: 'one' });
@@ -424,31 +424,29 @@ test('replies keep the original dispatch, local Machine IDs deliver locally and 
   await assert.rejects(f.service.local(user).reply(from.id, { text: 'old' }), { code: 'CORE-409' });
   assert.equal((await f.service.local(stepA).inbox()).some(m => m.id === from.id), true);
   assert.equal((await f.service.local(stepA).status(second.id)).state, 'pending');
-  const local = fixture(t, { machines: () => ['m-local'] });
-  const sent = await local.service.local(user).send({ to: `session:${idB}@m-local`, text: 'on machine' });
-  assert.equal(sent.to, `session:${idB}`);
-  assert.equal((await local.service.local(stepA).inbox()).length, 0);
-  await assert.rejects(local.service.local(user).send({ to: `agent:${idB}@m-remote`, text: 'no' }), { code: 'CORE-409' });
+  for (const [to, code] of [[`agent:${idB}@aihub`, 'CORE-409'], ['user:usr_1@aihub', 'CORE-409'], ['butler:wi_1@aihub', 'CORE-409'],
+    [`agent:${idB}@m-remote`, 'CORE-400'], [`session:${idB}@m-local`, 'CORE-400']] as const) {
+    await assert.rejects(f.service.local(user).send({ to, text: 'no' }), { code });
+  }
 });
 
 
 
-test('an AIHub user sender gets one durable local human notice on final failure and restart recovery', async t => {
+test('a letter from another host that finally fails leaves the owner one durable notice, across a restart', async t => {
   const state = mkdtempSync(join(tmpdir(), 'mail-aihub-notice-'));
   t.after(() => rmSync(state, { recursive: true, force: true }));
   const bus = { publish() {}, snapshotOf() {} };
   const first = createMailbox({ state, bus, projectOf: () => scope, async deliver() {},
     admitMail: () => ({ outcome: 'deferred', reason: 'offline', wait: false }) });
-  const outcome = await first.ingest({ id: 'reply:peer', from: 'user:peer@aihub', to: `session:${idA}`, text: 'hello',
-    hub: scope.hub, project: scope.project, scope, at: new Date().toISOString(), read: false, status: 'pending', source: 'user' });
-  assert.equal(outcome, 'resume');
+  assert.equal(first.accept({ id: 'msg_peer', from: `agent:${idB}@aihub`, to: `session:${idA}`, text: 'hello', at: new Date().toISOString(),
+    source: 'agent', aihub: 'red' }), true);
   const after = createMailbox({ state, bus, projectOf: () => scope, async deliver() {},
-    admitMail: () => ({ outcome: 'failed', reason: 'session-archived' }) });
+    admitMail: () => ({ outcome: 'failed', reason: 'refused by policy' }) });
   await after.recover();
   const notices = (await after.local(user).inbox()).filter(row => row.notice === true);
   assert.equal(notices.length, 1);
-  assert.equal(notices[0]?.id, 'failure:reply:peer');
-  assert.match(notices[0]?.text ?? '', /自动回投失败/);
+  assert.equal(notices[0]?.id, 'failure:msg_peer');
+  assert.match(notices[0]?.text ?? '', /没能送进会话/);
   await after.recover();
   assert.equal((await after.local(user).inbox()).filter(row => row.notice === true).length, 1);
   const restarted = createMailbox({ state, bus, projectOf: () => scope, async deliver() {}, admitMail: () => ({ outcome: 'deferred' }) });

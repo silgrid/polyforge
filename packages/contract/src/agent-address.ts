@@ -1,25 +1,28 @@
 // Agent and user addresses shared by the station, the CLI and the page. Pure data: no Node or browser globals.
 
-export const LocalMachine = 'localhost';
+/** The domain of this host's own mailboxes; anything reached through AIHub is `@aihub`. */
+export const LocalDomain = 'localhost';
 export const HubDomain = 'aihub';
 export const OwnerLocalAddress = 'user:owner@localhost' as const;
-export const DefaultMachineIDPattern = /^m-[a-z0-9]{12}$/u;
 
 export type OwnerLocalAddress = typeof OwnerLocalAddress;
 export type AgentLocalAddress = `agent:${string}@localhost`;
-export type AgentMachineAddress = `agent:${string}@${string}`;
+export type AgentHubAddress = `agent:${string}@aihub`;
+/** The butler of a ticket, by the ticket's id: AIHub knows which host it runs on. */
+export type ButlerHubAddress = `butler:${string}@aihub`;
 export type UserHubAddress = `user:${string}@aihub`;
 
 export type ParsedAddress =
-  | { kind: 'agent'; id: string; machine: 'localhost'; canonical: AgentLocalAddress; short: boolean; remote: false }
-  | { kind: 'agent'; id: string; machine: string; canonical: AgentMachineAddress; short: boolean; remote: true }
+  | { kind: 'agent'; id: string; domain: 'localhost'; canonical: AgentLocalAddress; short: boolean }
+  | { kind: 'agent'; id: string; domain: 'aihub'; canonical: AgentHubAddress; short: false }
+  | { kind: 'butler'; id: string; domain: 'aihub'; canonical: ButlerHubAddress }
   | { kind: 'user'; id: string; domain: 'aihub'; canonical: UserHubAddress }
   | { kind: 'user'; id: 'owner'; domain: 'localhost'; canonical: OwnerLocalAddress };
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const shortId = /^[0-9a-f]{4,32}$/u;
 const userId = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/u;
-const machineId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/u;
+const workItemId = /^wi_[A-Za-z0-9]{1,64}$/u;
 
 /** Values shaped like dispatch tokens or claim credentials are never addresses. */
 export function looksLikeCredential(value: string): boolean {
@@ -30,7 +33,7 @@ export function looksLikeCredential(value: string): boolean {
   return /^[0-9a-f]{64}$/iu.test(value);
 }
 
-/** Parse a full address, a local agent short prefix or the reserved local owner box; undefined refuses it. */
+/** Parse a full address, a local agent's short prefix or the reserved local owner box; undefined refuses it. */
 export function parseAddress(value: unknown): ParsedAddress | undefined {
   if (typeof value !== 'string' || value === '' || value.trim() !== value) return undefined;
   if (looksLikeCredential(value)) return undefined;
@@ -43,19 +46,21 @@ export function parseAddress(value: unknown): ParsedAddress | undefined {
     if (!id || looksLikeCredential(id)) return undefined;
     const full = uuid.test(id);
     if (!full && !shortId.test(id)) return undefined;
-    if (domain === LocalMachine) {
-      return { kind: 'agent', id, machine: LocalMachine, canonical: `agent:${id}@localhost`, short: !full, remote: false };
-    }
-    if (!machineId.test(domain) || looksLikeCredential(domain)) return undefined;
-    if (!full) return undefined;
-    return { kind: 'agent', id, machine: domain, canonical: `agent:${id}@${domain}`, short: false, remote: true };
+    if (domain === LocalDomain) return { kind: 'agent', id, domain, canonical: `agent:${id}@localhost`, short: !full };
+    if (domain !== HubDomain || !full) return undefined;
+    return { kind: 'agent', id, domain, canonical: `agent:${id}@aihub`, short: false };
+  }
+  if (local.startsWith('butler:')) {
+    const id = local.slice('butler:'.length);
+    if (domain !== HubDomain || !workItemId.test(id)) return undefined;
+    return { kind: 'butler', id, domain, canonical: `butler:${id}@aihub` };
   }
   if (local.startsWith('user:')) {
     const id = local.slice('user:'.length);
     if (!id || looksLikeCredential(id)) return undefined;
-    if (domain === LocalMachine) {
+    if (domain === LocalDomain) {
       if (id !== 'owner') return undefined;
-      return { kind: 'user', id: 'owner', domain: LocalMachine, canonical: OwnerLocalAddress };
+      return { kind: 'user', id: 'owner', domain: LocalDomain, canonical: OwnerLocalAddress };
     }
     if (domain !== HubDomain) return undefined;
     if (id === 'owner' || !userId.test(id)) return undefined;
@@ -64,28 +69,23 @@ export function parseAddress(value: unknown): ParsedAddress | undefined {
   return undefined;
 }
 
-/** Parse only an agent address (local full/short or a remote machine address). */
+/** Parse only an agent address (local full/short, or one reached through AIHub). */
 export function parseAgentAddress(value: unknown): Extract<ParsedAddress, { kind: 'agent' }> | undefined {
   const parsed = parseAddress(value);
   return parsed?.kind === 'agent' ? parsed : undefined;
 }
 
-export function canonicalAgentAddress(id: string): AgentLocalAddress;
-export function canonicalAgentAddress(id: string, machine: 'localhost'): AgentLocalAddress;
-export function canonicalAgentAddress(id: string, machine: string): AgentLocalAddress | AgentMachineAddress;
-export function canonicalAgentAddress(id: string, machine: string = LocalMachine): AgentLocalAddress | AgentMachineAddress {
+export function canonicalAgentAddress(id: string): AgentLocalAddress {
   if (!uuid.test(id) || looksLikeCredential(id)) throw new TypeError('Invalid agent UUID.');
-  if (machine === LocalMachine) return `agent:${id}@localhost`;
-  if (!machineId.test(machine) || looksLikeCredential(machine)) throw new TypeError('Invalid machine id.');
-  return `agent:${id}@${machine}`;
+  return `agent:${id}@localhost`;
 }
 
 export function isLocalAgentAddress(value: unknown): value is AgentLocalAddress {
   const parsed = parseAgentAddress(value);
-  return parsed !== undefined && !parsed.short && !parsed.remote;
+  return parsed?.domain === LocalDomain && !parsed.short;
 }
 
-export function isAgentAddress(value: unknown): value is AgentLocalAddress | AgentMachineAddress {
+export function isAgentAddress(value: unknown): value is AgentLocalAddress | AgentHubAddress {
   return parseAgentAddress(value) !== undefined;
 }
 

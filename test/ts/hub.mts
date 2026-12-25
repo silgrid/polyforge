@@ -22,7 +22,7 @@ export interface HubReply {
 }
 
 /** A missing reply holds the connection open for timeout and rotation tests. */
-export async function recordingHub(t: TestContext, reply: (r: HubSeen) => HubReply | undefined | Promise<HubReply>) {
+export async function recordingHub(t: TestContext, reply: (r: HubSeen) => HubReply | undefined | Promise<HubReply | undefined>) {
   const seen: HubSeen[] = [];
   const srv = createServer(async (req, res) => {
     const chunks: Buffer[] = [];
