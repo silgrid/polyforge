@@ -102,7 +102,7 @@
 .pane-workspace[data-resizing='rows'] * { cursor: row-resize; user-select: none; }
 
 /* A session picked at a button (SessionPickPopover.tsx): what goes along, the sessions scrolling by themselves, a new one. */
-.session-pick { position: fixed; inset: auto; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 8px; overflow: hidden; outline: 0;
+.session-pick { position: fixed; inset: auto; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 8px; overflow: auto; overscroll-behavior: contain; outline: 0;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--desktop-menu-shadow); font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .session-pick:popover-open { display: flex; flex-direction: column; }
 .session-pick > * { flex: none; }
@@ -111,6 +111,7 @@
 .session-pick > input { width: calc(100% - 16px); min-height: 32px; margin: 0 8px 6px; }
 .session-pick h3 { margin: 4px 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
 .session-pick > .session-pick-rows { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.session-pick > .session-pick-rows[data-many] { min-height: 96px; }
 .session-pick-rows > button { display: block; width: 100%; padding: 7px 8px; border-radius: 8px; text-align: start; }
 .session-pick-rows > button > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-pick-rows strong { font-weight: 400; }

@@ -7,6 +7,8 @@ import type { MenuWorkspace } from './PanePicker.tsx';
 /** So many sessions are found by looking; more get a search. */
 const searchedFrom = 9;
 const edge = 8, gap = 6;
+/** On a screen where seven tenths are less than this the popover takes all there is, and scrolls as a whole. */
+const lowScreen = 320;
 
 /**
  * Picks a session for some messages, or a new one, at the button pressed: a top-layer popover as SessionPopover's, which
@@ -45,7 +47,7 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
       // What a phone's keyboard leaves of the screen.
       const seen = window.visualViewport;
       const top = (seen?.offsetTop ?? 0) + edge, bottom = (seen?.offsetTop ?? 0) + (seen?.height ?? innerHeight) - edge;
-      box.style.maxHeight = `${Math.min(innerHeight * .7, bottom - top)}px`;
+      box.style.maxHeight = `${Math.min(Math.max(innerHeight * .7, lowScreen), bottom - top)}px`;
       const button = anchor.getBoundingClientRect(), { width, height } = box.getBoundingClientRect();
       above ??= button.bottom + gap + height > bottom && button.top - gap - height >= top;
       const wanted = above ? button.top - gap - height : button.bottom + gap;
@@ -109,7 +111,7 @@ export function SessionPickPopover({ anchor, title, count, more, rows, empty, de
       <input aria-label="想怎么处理" placeholder="想怎么处理（可以不填）" value={wish} onChange={event => setWish(event.target.value)} />
       <h3>{title}</h3>
       {rows.length >= searchedFrom && <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={term} onChange={event => setTerm(event.target.value)} />}
-      <div className="session-pick-rows">
+      <div className="session-pick-rows" data-many={live.length > 2 || undefined}>
         {live.map(row => choice(row.id, readableTitle(row.title), describe(row), () => onOpen(row, wish), row.title))}
         {!live.length && <p>{rows.length ? '没有匹配的会话' : empty}</p>}
       </div>

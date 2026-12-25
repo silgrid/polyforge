@@ -512,11 +512,11 @@ test('the contacts width and the open panel are kept across a reload, and the li
   const divider = panel(page).getByRole('separator', { name: '调整联系人列表宽度', exact: true });
   await expect(divider).toHaveAttribute('aria-valuenow', '104');
   await divider.press('Home');
-  await expect(divider).toHaveAttribute('aria-valuenow', '80');
+  await expect(divider).toHaveAttribute('aria-valuenow', '88');
   await divider.press('ArrowLeft');
   await divider.press('ArrowLeft');
-  await expect(divider).toHaveAttribute('aria-valuenow', '112');
-  await expect.poll(async () => (await (await page.request.get(`${origin}/api/client-state`)).json()).state.contactsWidth).toBe(112);
+  await expect(divider).toHaveAttribute('aria-valuenow', '120');
+  await expect.poll(async () => (await (await page.request.get(`${origin}/api/client-state`)).json()).state.contactsWidth).toBe(120);
   await panel(page).getByRole('button', { name: '收起联系人', exact: true }).click();
   await expect(row(page, '周遥')).toBeHidden();
   await expect(reply(page, '周遥')).toBeInViewport();
@@ -528,7 +528,7 @@ test('the contacts width and the open panel are kept across a reload, and the li
   await page.reload();
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
   await openRow(page, '周遥');
-  await expect(divider).toHaveAttribute('aria-valuenow', '112');
+  await expect(divider).toHaveAttribute('aria-valuenow', '120');
 });
 
 test('late history and send results stay with their conversation and connection', async ({ page }) => {
@@ -1547,6 +1547,36 @@ test('ask AI: a cleared reply brought back by undo is the session\'s again', asy
   expect(posts()).toEqual([{ to: 'target-zhou', text: `${written}我改过`, draft: 'draft_1' }]);
 });
 
+test('ask AI: a text written anew after deleting the reply letter by letter is the owner\'s own, however it begins', async ({ page }) => {
+  await openChat(page);
+  const box = reply(page, '周遥'), letterByLetter = async (text: string) => { for (const _ of Array.from(text)) await box.press('Backspace'); };
+  await askAI(page);
+  await writes(page, '好的，周五给你');
+  await expect(box).toHaveValue('好的，周五给你');
+  await box.press('End');
+  await letterByLetter('好的，周五给你');
+  await box.pressSequentially('好');
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写好了，没动你写的字');
+  await box.pressSequentially('吧明天我自己说');
+  await sendButton(page).click();
+  await expect(bubble(page, '好吧明天')).toHaveCount(1);
+  // Undo within one's own words brings back nothing of the session's; undone far enough, its text is back.
+  await box.press('End');
+  await box.pressSequentially('好');
+  await box.press('ControlOrMeta+z');
+  await expect(progress(page)).not.toContainText('写的，可以改');
+  await box.fill('');
+  await strip(page).getByRole('button', { name: '换成它写的', exact: true }).click();
+  await box.press('End');
+  await box.pressSequentially('，下午');
+  await letterByLetter('好的，周五给你，下午');
+  await expect(box).toHaveValue('');
+  for (let n = 0; n < 12 && await box.inputValue() !== '好的，周五给你，下午'; n++) await box.press('ControlOrMeta+z');
+  await expect(box).toHaveValue('好的，周五给你，下午');
+  await expect(progress(page)).toContainText('写的，可以改');
+  expect(posts()).toEqual([{ to: 'target-zhou', text: '好吧明天我自己说' }]);
+});
+
 test('ask AI: why a session did not stop goes with the state it was about', async ({ page }) => {
   await openChat(page);
   await askAI(page);
@@ -1803,6 +1833,30 @@ for (const width of [390, 360]) test.describe(`ask AI at ${width}`, () => {
   });
 });
 
+for (const [width, height] of [[667, 220], [360, 380]] as const) test.describe(`${width}×${height}`, () => {
+  test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+  test(`ask AI: on a screen this low the sessions and 新建会话 are all in reach (${width}×${height})`, async ({ page }) => {
+    const sessions = Array.from({ length: 20 }, (_, n) => ({ id: `many-${n}`, name: `第 ${n} 个会话`, cwd: home }));
+    expect((await page.request.post(`${origin}/__fixture/reset`, { data: { sessions } })).ok()).toBe(true);
+    await openChat(page);
+    await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
+    const box = (await picker(page).boundingBox())!, list = picker(page).locator('.session-pick-rows');
+    expect(box.y).toBeGreaterThanOrEqual(8);
+    expect(box.y + box.height).toBeLessThanOrEqual(height - 8 + .5);
+    expect((await list.boundingBox())!.height).toBeGreaterThanOrEqual(80);
+    // A finger scrolls the popover, then its list.
+    const last = list.getByRole('button').last(), start = picker(page).getByRole('button', { name: '新建会话', exact: true });
+    for (const target of [last, start]) {
+      await target.scrollIntoViewIfNeeded();
+      await expect(target).toBeInViewport({ ratio: .9 });
+      expect((await target.boundingBox())!.y).toBeGreaterThanOrEqual(box.y);
+      expect((await target.boundingBox())!.y).toBeLessThan(box.y + box.height);
+    }
+    await start.click();
+    await expect(progress(page)).toBeVisible();
+  });
+});
+
 for (const width of [390, 360]) test.describe(`contacts at ${width}`, () => {
   test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
   test(`on a phone the contacts take 104 px at first, with every name, count and button whole (${width})`, async ({ page }) => {
@@ -1815,6 +1869,14 @@ for (const width of [390, 360]) test.describe(`contacts at ${width}`, () => {
       .filter(item => item.checkVisibility() && item.scrollWidth > item.clientWidth + 1).map(item => item.textContent))).toEqual([]);
     await expect(contacts.getByRole('button', { name: '建群', exact: true })).toBeInViewport({ ratio: 1 });
     expect(await fitsScreen(page)).toEqual([]);
+    // Dragged as narrow as it goes, its words still stand on one line each.
+    await panel(page).getByRole('separator', { name: '调整联系人列表宽度', exact: true }).press('Home');
+    await expect.poll(async () => (await contacts.boundingBox())!.width).toBeLessThan(96);
+    expect(await contacts.evaluate(node => [...node.querySelectorAll('h3, .team-messages-list-head button')].map(item => {
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      return [item.textContent, new Set([...range.getClientRects()].map(line => Math.round(line.top))).size];
+    }))).toEqual([['联系人', 1], ['单聊', 1], ['项目', 1], ['群聊', 1], ['建群', 1]]);
     // The panel's two pages under Agent stay as they are.
     await agentTab(page).click();
     expect((await agentList(page).boundingBox())!.width).toBeGreaterThan(width - 4);

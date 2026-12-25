@@ -231,7 +231,7 @@ export function TeamMessages({ scope, workspaceRevision, onOpenSession, onTakeRo
   }, []);
   // A phone's width, as the styles have it; the panel changes its own with it, which renders this again.
   const phone = window.innerWidth <= 700;
-  const min = Math.min(phone ? 80 : 106, Math.floor(room * .4));
+  const min = Math.min(phone ? 88 : 106, Math.floor(room * .4));
   const max = Math.max(min, Math.min(360, Math.max(Math.floor(room * .4), room - 180)));
   const clampWidth = (width: number) => Math.max(min, Math.min(max, Math.round(width)));
   // Default share as the design (team-messages-preview.js teamMessagesContactsSizing: 36%, 106–210px); a phone's chat needs the room.
@@ -286,8 +286,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const [filled, setFilled] = useState(() => new Map<string, { id: string; text: string }>());
   const boxes = useRef(drafts);
   boxes.current = drafts;
-  /** What a box held when the owner cleared it, for an undo that brings it back. */
-  const cleared = useRef(new Map<string, { fill: { id: string; text: string }; was: string }>());
+  /** Each text a box held while it was a session's: an undo that brings one back brings its mark back. */
+  const held = useRef(new Map<string, { fill: { id: string; text: string }; texts: Set<string> }>());
   useUnsentDraft('团队消息', [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text));
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
   const [histories, setHistories] = useState(() => new Map<string, Message[]>());
@@ -471,6 +471,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   function putIn(key: string, { id, text = '' }: MessageDraft) {
     setDrafts(current => withEntry(current, key, text));
     setFilled(current => withEntry(current, key, { id, text }));
+    held.current.set(key, { fill: { id, text }, texts: new Set([text]) });
   }
   function forget(key: string) {
     setFilled(current => {
@@ -490,17 +491,16 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     } else if (ask?.state === 'written' && (fill && draft === fill.text ? fill.id !== ask.id || fill.text !== ask.text : !draft.trim() && !aside.has(ask.id))) putIn(key, ask);
   }, [key, ask, draft, fill, attempt?.phase, aside, replies]);
 
-  /** `typed`: what one input event put in, null of one that says nothing of it. */
-  function write(key: string, value: string, typed: string | null) {
+  function write(key: string, value: string, { data, inputType }: InputEvent) {
     setDrafts(current => withEntry(current, key, value));
     // Cleared, or all of it typed over: the words are the owner's own from here on.
-    if (fill && (!value.trim() || typed === value)) {
-      cleared.current.set(key, { fill, was: draft });
+    const before = held.current.get(key);
+    if (fill && (!value.trim() || data === value)) {
       leave(fill.id);
       forget(key);
-    }
-    const undone = fill ? undefined : cleared.current.get(key);
-    if (undone && (value === undone.was || value === undone.fill.text)) setFilled(current => withEntry(current, key, undone.fill));
+    } else if (fill) before?.texts.add(value);
+    // Only an undo or a redo: words of the owner's own may be alike.
+    else if (/^history(Un|Re)do$/.test(inputType) && before?.texts.has(value)) setFilled(current => withEntry(current, key, before.fill));
   }
   async function endAsk({ id }: MessageDraft) {
     const ended = await endDraft(id);
@@ -805,7 +805,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
               </div>}
               <textarea ref={composer} rows={2} aria-label={`给 ${active.name} 的消息`} placeholder="写一条消息…" value={draft}
                 aria-invalid={oversized || undefined}
-                onChange={event => write(active.key, event.target.value, (event.nativeEvent as InputEvent).data ?? null)} />
+                onChange={event => write(active.key, event.target.value, event.nativeEvent as InputEvent)} />
               {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes / 1024} KB，草稿已保留。</p>}
               <Button kind="primary" type="submit" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
                 : attempt?.phase === 'reviewed' ? '确认重新发送' : '发送'}</Button>
