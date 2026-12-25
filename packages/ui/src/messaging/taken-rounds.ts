@@ -18,6 +18,10 @@ function storeTaken(taken: Taken) {
   } catch { /* storage denied: this page only */ }
 }
 
+const replacing = new Set<(left: string, next: string) => void>();
+/** Session `next` stands in for `left`, with its draft: what was given to that one is given to it. */
+export function sessionReplaced(left: string, next: string) { for (const replace of replacing) replace(left, next); }
+
 /**
  * The waiting rounds the owner gave to a session that has not answered yet. `sessionName`: how a session is called that can
  * still answer. One is over with a new letter, once the round waits no more, or without its session.
@@ -25,6 +29,15 @@ function storeTaken(taken: Taken) {
 export function useTakenRounds(sessionName: (id: string) => string | undefined) {
   const [taken, setTaken] = useState(storedTaken);
   const keep = (next: Taken) => { setTaken(next); storeTaken(next); };
+  useEffect(() => {
+    const replace = (left: string, next: string) => {
+      if (Object.values(taken).some(({ session }) => session === left)) {
+        keep(Object.fromEntries(Object.entries(taken).map(([key, mark]) => [key, mark.session === left ? { ...mark, session: next } : mark])));
+      }
+    };
+    replacing.add(replace);
+    return () => void replacing.delete(replace);
+  }, [taken]); // eslint-disable-line react-hooks/exhaustive-deps
   return {
     any: Object.keys(taken).length > 0,
     take: ({ lastId, ...round }: Pick<AgentRound, 'id' | 'profile' | 'lastId'>, session: string) => keep({ ...taken, [roundKey(round)]: { lastId, session } }),
