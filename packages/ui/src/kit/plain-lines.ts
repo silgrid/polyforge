@@ -2,7 +2,7 @@
 
 /** A line that only draws something: a rule, or the row under a table's head. */
 const drawn = /^(?:([-*_])(?:\s*\1){2,}|\|?\s*:?-+:?\s*(?:\|\s*:?-*:?\s*)+)$/;
-/** What opens a quote, a heading, a list's item; a list's number stays, and `#286` is no heading. */
+/** What opens a quote, a heading, a list's item; a list's number stays, and a work item's `#N` is no heading. */
 const opening = /^(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?)*/;
 
 /** The marks a line's text stands in, taken off as Markdown pairs them: `a_b`, `2*3` and code keep theirs. */
