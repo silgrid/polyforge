@@ -66,6 +66,7 @@ const socket = [
     'GET /agent/self', 'GET /agent/list', 'GET /agent/show',
     'POST /msg/local/send', 'POST /msg/local/reply', 'GET /msg/local/inbox', 'GET /msg/local/status',
   ]),
+  ...rows('socket', ['host', 'butler'], ['POST /msg/local/done']),
   ...rows('socket', ['step'], ['POST /step/call']),
   ...rows('socket', ['task'], [
     'GET /task/memories/search',

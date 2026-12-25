@@ -149,7 +149,7 @@ test('the message route sends a session\'s letter to a person through the post o
   const connection = { hub: 'demo', root: state, projects: projects(new Map([['fixture', {}]])), projectOf: () => 'fixture', projectsAt: () => ['fixture'],
     guard: { list: () => [] } };
   station.hubs.set('demo', connection as never);
-  station.office.attach('demo', { version: () => 2, user: () => 'usr_me', builtin: false, client: {
+  station.office.attach('demo', { version: () => 2, machine: 'm-one', user: () => 'usr_me', builtin: false, client: {
     async reportAgents({ agents }: { agents: typeof registered[number] }) { registered.push(agents); return { refused: [] }; },
     async sendAgentLetter(letter: Record<string, unknown>) { sent.push(letter); return { ...letter, conversation_id: 'conv_1' }; },
   } as never });
@@ -378,7 +378,7 @@ test('the host registers its ordinary open sessions alone, and says of a ticket\
     claims: { sessionID: (wi: string) => claims.has(wi) ? 'held' : undefined, projectOf: (wi: string) => claims.get(wi) },
     guard: { list: () => [run('wi_run', 'active'), run('wi_let_go', 'needs_owner'), run('wi_again', 'needs_owner', null)], ledger: () => [], members: (wi: string) => ({ agents: {}, butler: `fixed-${wi}`, woken: {} }) } } as never);
   t.after(() => station.office.detach('demo'));
-  station.office.attach('demo', { version: () => 2, user: () => 'usr_me', builtin: false, client: {
+  station.office.attach('demo', { version: () => 2, machine: 'm-one', user: () => 'usr_me', builtin: false, client: {
     async reportAgents({ agents }: { agents: typeof reports[number] }) { reports.push(agents); return { refused: [] }; },
     async reportMail(rows: typeof receipts) { receipts.push(...rows); },
   } as never });

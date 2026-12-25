@@ -4,6 +4,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import type { api } from '@polyforge/contract/host';
+import { AihubError } from '@polyforge/hub';
 import type { Adapter } from '@polyforge/session/service';
 import { TokenRegistry, Router } from '@polyforge/identity';
 import { listenStation } from '../../src/faces/socket.ts';
@@ -45,14 +47,15 @@ async function localCli(t: TestContext) {
   const ticketRows = new Map([['wi_1', { view: () => ({ sessionId: ticketButlerSession.id }) }], ['wi_2', { view: () => ({ sessionId: butlerSession.id }) }]]);
   const membersOf = (wi: string) => ({ agents: { work: wi === 'wi_1' ? stepSession.id : targetSession.id }, butler: wi === 'wi_1' ? ticketButlerSession.id : butlerSession.id, woken: {} });
   services.hubs.set('default', {
-    machine: 'm-default',
+    hub: 'default', machine: 'm-default',
     guard: { list: () => runs,
       view: (id: string) => { const run = runs.find(row => row.session === id); return run ? { wi: run.wi, step: run.step, round: run.round, session: id } : undefined; },
       members: (wi: string) => membersOf(wi),
       ledger: () => [],
     },
     projects: { rows: fixtureRows, rowFor: (project: string, wi?: string) => wi === undefined ? fixtureRows.get(project) : ticketRows.get(wi) },
-    projectOf: () => undefined,
+    projectOf: () => undefined, projectsAt: () => ['fixture'],
+    claims: { sessionID: (wi: string) => runs.some(run => run.wi === wi) ? 'held' : undefined },
     directory: () => ({ cell: 'default', mappings: [{ cell: 'default', workspace: root, projects: ['fixture'] }], executions: [
       { cell: 'default', project: 'fixture', wi: 'wi_1', status: 'active', step: 'work', round: 1, session: stepSession.id,
         members: { agents: { work: stepSession.id }, butler: ticketButlerSession.id, woken: {} } },
@@ -67,8 +70,8 @@ async function localCli(t: TestContext) {
     projectOf: () => undefined, directory: () => ({ cell: 'other', mappings: [], executions: [], butlers: [] }) } as never);
   const tokens = new TokenRegistry();
   const router = new Router({ hubs: { resolve: () => ({ profile: 'default' }) } });
-  for (const row of executionRoutes.filter(row => row.scope === 'host' && (row.path.startsWith('/agent/') || row.path.startsWith('/msg/local/')))) {
-    router.registerRoute(row.method, row.path, row.scope, row.handler({ services, connection: () => { throw new Error('unexpected cell'); } } as never));
+  for (const row of executionRoutes.filter(row => row.scope === 'host' && (row.path.startsWith('/agent/') || row.path.startsWith('/msg/local/')) || row.path === '/msg/send')) {
+    router.registerRoute(row.method, row.path, row.scope, row.handler({ services, connection: () => services.hubs.get('default') } as never));
   }
   const socket = join(root, 'station.sock');
   const server = await listenStation({ socket, router, tokens });
@@ -98,11 +101,11 @@ async function localCli(t: TestContext) {
 test('real station host routes serve the local CLI directory and mailbox without Hub or config', { timeout: 20_000 }, async t => {
   const { root, services, tokens, router, pf, json, stepEnv, a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession } = await localCli(t);
   assert.deepEqual(await json(['agent', 'self']), { kind: 'user', role: 'user', address: 'user:owner@localhost' });
-  const listed = await json(['agent', 'list']) as unknown as { address: string; role: string }[];
+  const { agents: listed } = await json(['agent', 'list']) as unknown as { agents: { address: string; role: string }[] };
   assert.ok(listed.some(row => row.address === `agent:${a.id}@localhost`));
   assert.ok(listed.some(row => row.address === `agent:${b.id}@localhost`));
-  const butlers = await json(['agent', 'list', '--role', 'butler', '--project', 'fixture']) as unknown as
-    { address: string; role: string; scope: { wi?: string } }[];
+  const { agents: butlers } = await json(['agent', 'list', '--role', 'butler', '--project', 'fixture']) as unknown as
+    { agents: { address: string; role: string; scope: { wi?: string } }[] };
   assert.equal(butlers.filter(row => row.address === `agent:${butlerSession.id}@localhost` && row.scope.wi === 'wi_2').length, 1);
   const ticketButler = butlers.find(row => row.address === `agent:${ticketButlerSession.id}@localhost`);
   assert.equal(ticketButler?.role, 'butler');
@@ -154,7 +157,7 @@ test('real station host routes serve the local CLI directory and mailbox without
 
   const stepSelf = await json(['agent', 'self'], stepEnv) as unknown as { kind: string; role: string; address: string };
   assert.deepEqual([stepSelf.kind, stepSelf.role, stepSelf.address], ['step', 'step', `agent:${stepSession.id}@localhost`]);
-  const own = await json(['agent', 'list'], stepEnv) as unknown as { address: string }[];
+  const { agents: own } = await json(['agent', 'list'], stepEnv) as unknown as { agents: { address: string }[] };
   assert.deepEqual(own.map(row => row.address), [`agent:${ticketButlerSession.id}@localhost`, `agent:${stepSession.id}@localhost`]);
   const stepSend = await json(['msg', 'send', '--member', 'butler', '--text', 'step mail'], stepEnv);
   assert.equal((stepSend as { from: string }).from, `session:${stepSession.id}`);
@@ -237,6 +240,163 @@ test('a member is found by its ticket', { timeout: 20_000 }, async t => {
     assert.match((await pf(['msg', 'send', '--member', 'Worker', flag, value, '--text', 'x'])).stderr, /CORE-404/);
     assert.match((await pf(['agent', 'show', '--member', 'Worker', flag, value])).stderr, /agent show: unavailable \(not-found\)/);
   }
+});
+
+/** What one AIHub was asked for and sent, and the agents it knows: the caller's own `usr_me` and the teammate `usr_li`. */
+function aihub(t: TestContext, services: ReturnType<typeof stationServices>, profile = 'default', { version = 2, agents = [] as Partial<api.AgentEntry>[], more = false } = {}) {
+  const asked: Record<string, string>[] = [], letters: api.AgentLetter[] = [], marks: [string, boolean][] = [];
+  t.after(() => services.office.detach(profile));
+  services.office.attach(profile, { version: () => version, machine: 'm-here', user: () => 'usr_me', builtin: false, client: {
+    async reportAgents() { return { refused: [] }; },
+    async listAgents(params: Record<string, string> = {}) {
+      asked.push(params);
+      return { agents: agents.filter(row => (!params.q || row.name?.includes(params.q)) && (!params.wi || row.address === `butler:${params.wi}` || row.work_item === params.wi)),
+        ...(more && { next_cursor: 'later' }) };
+    },
+    async sendAgentLetter(letter: api.AgentLetter) { letters.push(letter); return { ...letter, conversation_id: 'conv_1' }; },
+    async getMessage(id: string) { return Buffer.from(JSON.stringify({ id, seq: 1, conversation_id: 'conv_chat', sender_id: 'usr_li', text: '在吗', created_at: '2026-12-25T00:00:00Z' })); },
+    async setRoundDone(conversation: string, done: boolean, agent?: string) {
+      if (agent !== letters.find(letter => !letter.reply_to)?.from_agent) throw new AihubError('AUTH-403', 'only the agent acting for the side that started it');
+      marks.push([conversation, done]);
+    },
+  } as never });
+  return { asked, letters, marks };
+}
+const remote = (n: number) => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`;
+const teammate = { address: `agent:${remote(1)}`, name: '改登录页', public: true, projects: ['fixture'], user_id: 'usr_li', user_name: '李四',
+  machine_id: 'm-lisi', machine_name: 'lisi', harness: 'claude', last_active_at: '2099-01-02T00:00:00Z' };
+const mine = { ...teammate, address: `agent:${remote(2)}`, name: '', user_id: 'usr_me', user_name: '张三', machine_id: 'm-home', machine_name: 'home',
+  harness: 'pi', last_active_at: '2000-01-01T00:00:00Z' };
+const ticket = { ...teammate, address: 'butler:wi_9', name: 'fixture#9', work_item: 'fixture#9', harness: '' };
+type Listing = { agents: { address: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string }[]; more?: string[]; missing?: { profile: string; reason: string }[] };
+
+test('a session does not speak in a chat', { timeout: 20_000 }, async t => {
+  const { services, tokens, pf, a, butlerSession } = await localCli(t);
+  const { letters } = aihub(t, services);
+  const butlerToken = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: 'wi_2', step: '', round: 0, spawnN: 2 });
+  const chat = ['msg', 'send', '--conversation', 'conv_chat', '--text', '在'];
+  for (const env of [{ PF_STATION_SESSION: a.id }, { PF_ACTOR: 'butler', PF_BUTLER_TOKEN: butlerToken }] as Record<string, string>[]) {
+    const refused = await pf(chat, env);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /AUTH-403: 聊天由人发/);
+  }
+  const reply = await pf(['msg', 'reply', 'msg_chat', '--text', '在'], { PF_STATION_SESSION: a.id });
+  assert.equal(reply.code, 1);
+  assert.match(reply.stderr, /聊天由人发/);
+  assert.deepEqual(letters, []);
+  // A person in a plain terminal is not a session: the chat's own way is taken, which this station does not serve.
+  assert.doesNotMatch((await pf(chat)).stderr, /聊天由人发/);
+});
+
+test('naming only a person writes to whichever session they pick, from a session and from a ticket butler', { timeout: 20_000 }, async t => {
+  const { services, tokens, pf, a, butlerSession } = await localCli(t);
+  const { letters } = aihub(t, services);
+  const butlerToken = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: 'wi_2', step: '', round: 0, spawnN: 2 });
+  for (const env of [{ PF_STATION_SESSION: a.id }, { PF_ACTOR: 'butler', PF_BUTLER_TOKEN: butlerToken }] as Record<string, string>[]) {
+    for (const to of ['usr_li', 'user:usr_li@aihub']) {
+      const sent = await pf(['--profile', 'default', 'msg', 'send', '--to', to, '--text', '登录页坏了'], env);
+      assert.equal(sent.code, 0, sent.stderr);
+      assert.match(sent.stdout, /^sent msg_\w+ to usr_li \(sent\)\n$/);
+    }
+  }
+  assert.deepEqual(letters.map(({ from_agent, to_user, to_agent }) => [from_agent, to_user, to_agent]),
+    [`agent:${a.id}`, `agent:${a.id}`, 'butler:wi_2', 'butler:wi_2'].map(from => [from, 'usr_li', undefined]));
+});
+
+test('only the starting agent marks it done', { timeout: 20_000 }, async t => {
+  const { services, pf, json, stepEnv, a, b } = await localCli(t);
+  const { marks } = aihub(t, services);
+  const as = (session: { id: string }) => ({ PF_STATION_SESSION: session.id });
+  const { id } = await json(['msg', 'send', '--to', `agent:${b.id}@localhost`, '--text', '查一下 401'], as(a)) as { id: string };
+  const answer = await json(['msg', 'reply', id, '--text', '查到了'], as(b)) as { id: string };
+  const state = () => services.mailbox.round(id)!.round.state;
+  for (const env of [as(b), {}, stepEnv]) assert.equal((await pf(['msg', 'done', id], env)).code, 1);
+  assert.match((await pf(['msg', 'done', id], as(b))).stderr, /AUTH-403: 只有发起这件事的会话能标/);
+  assert.match((await pf(['msg', 'done', id])).stderr, /AUTH-403: .*「Agent」/);
+  assert.match((await pf(['msg', 'done', id], stepEnv)).stderr, /refused inside a workflow step/);
+  assert.equal(state(), 'answered');
+  // Any letter of the round names it.
+  assert.deepEqual(await json(['msg', 'done', answer.id], as(a)), { id: answer.id, done: true });
+  assert.equal(state(), 'done');
+  assert.equal((await pf(['msg', 'done', id, '--undo'], as(a))).code, 0);
+  assert.equal(state(), 'answered');
+
+  const away = await json(['msg', 'send', '--to', `agent:${remote(1)}@aihub`, '--text', '你那边呢'], as(a)) as { id: string };
+  assert.match((await pf(['msg', 'done', away.id], as(b))).stderr, /AUTH-403/);
+  assert.deepEqual(marks, []);
+  await json(['msg', 'done', away.id], as(a));
+  await json(['msg', 'done', away.id, '--undo'], as(a));
+  assert.deepEqual(marks, [['conv_1', true], ['conv_1', false]]);
+});
+
+test('an AIHub too old is named as the reason, and what is on this host still works', { timeout: 20_000 }, async t => {
+  const { services, pf, json, a, b } = await localCli(t);
+  const { asked, letters } = aihub(t, services, 'default', { version: 1, agents: [teammate] });
+  const env = { PF_STATION_SESSION: b.id };
+  for (const args of [['send', '--to', `agent:${remote(1)}@aihub`, '--text', 'x'], ['send', '--member', '改登录页', '--text', 'x'], ['done', 'msg_elsewhere']]) {
+    const refused = await pf(['msg', ...args], env);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /CORE-409: .*AIHub 版本太旧，要先升级/);
+  }
+  const listed = await json(['agent', 'list'], env) as unknown as Listing;
+  assert.ok(listed.agents.some(row => row.address === `agent:${a.id}@localhost`));
+  assert.deepEqual(listed.missing, [{ profile: 'default', reason: 'AIHub 版本太旧，要先升级' }]);
+  assert.match((await pf(['agent', 'list'], env)).stdout, /AIHub「default」上的没有列出：AIHub 版本太旧，要先升级/);
+  assert.equal((await pf(['msg', 'send', '--member', 'Worker', '--text', '本机的'], env)).code, 0);
+  assert.deepEqual([asked, letters], [[], []]);
+});
+
+test('the agent list spans hosts for a session, and a step sees its own ticket only', { timeout: 20_000 }, async t => {
+  const { services, pf, json, stepEnv, a, b } = await localCli(t);
+  const { asked } = aihub(t, services, 'default', { agents: [mine, ticket, teammate], more: true });
+  const env = { PF_STATION_SESSION: a.id };
+  const { agents, more, missing } = await json(['agent', 'list'], env) as unknown as Listing;
+  // The most recently active first, whichever host has it; butlers are asked for, as on this host.
+  assert.deepEqual([agents[0]!.address, agents.at(-1)!.address], [`agent:${remote(1)}@aihub`, `agent:${remote(2)}@aihub`]);
+  assert.ok(agents.some(row => row.address === `agent:${b.id}@localhost` && row.own && row.host === undefined && row.lastActiveAt));
+  assert.deepEqual([agents[0], agents.at(-1)].map(row => [row!.own, row!.owner, row!.host]), [[false, '李四', 'lisi'], [true, '张三', 'home']]);
+  assert.equal(agents.some(row => row.address.startsWith('butler:')), false);
+  assert.deepEqual([more, missing], [['default'], undefined]);
+  assert.deepEqual(asked, [{ not_machine: 'm-here' }]);
+  const { stdout } = await pf(['agent', 'list'], env);
+  assert.match(stdout, new RegExp(`^-  session  agent:${remote(1)}@aihub  -  改登录页  -  -  李四  lisi  2099-01-02T00:00:00Z\n`));
+  assert.match(stdout, new RegExp(`agent:${b.id}@localhost  .*  我  本机  \\d{4}-`));
+  assert.match(stdout, new RegExp(`agent:${remote(2)}@aihub  .*  我  home  2000-`));
+  assert.match(stdout, /AIHub「default」上还有更多/);
+
+  const addresses = async (args: string[], who = env as Record<string, string>) => (await json(['agent', 'list', ...args], who) as unknown as Listing).agents.map(row => row.address);
+  assert.deepEqual(await addresses(['--wi', 'wi_9']), ['butler:wi_9@aihub']);
+  assert.deepEqual(await addresses(['--name', '改登录页']), [`agent:${remote(1)}@aihub`]);
+  assert.deepEqual(await addresses(['--harness', 'claude']), [`agent:${remote(1)}@aihub`]);
+  assert.deepEqual(await addresses(['--workspace', '/elsewhere']), []);
+  const before = asked.length;
+  assert.equal((await addresses([], stepEnv)).every(address => address.endsWith('@localhost')), true);
+  assert.equal(asked.length, before);
+});
+
+test('a member who is not on this host is looked for at AIHub', { timeout: 20_000 }, async t => {
+  const { services, pf, json, stepEnv, a } = await localCli(t);
+  const twin = { ...teammate, address: `agent:${remote(3)}`, name: '两个一样' };
+  const { letters, asked } = aihub(t, services, 'default', { agents: [teammate, ticket, twin, { ...twin, address: `agent:${remote(4)}` }] });
+  const env = { PF_STATION_SESSION: a.id };
+  const send = (args: string[], who: Record<string, string> = env) => pf(['msg', 'send', ...args, '--text', '在吗'], who);
+  assert.equal((await json(['msg', 'send', '--member', '改登录页', '--text', '在吗'], env) as { to: string }).to, `agent:${remote(1)}@aihub`);
+  assert.equal((await send(['--member', 'butler', '--wi', 'fixture#9'])).code, 0);
+  assert.deepEqual(letters.map(letter => letter.to_agent), [`agent:${remote(1)}`, 'butler:wi_9']);
+  assert.match((await send(['--member', '两个一样'])).stderr, new RegExp(`CORE-409: .*agent:${remote(3)}@aihub.*agent:${remote(4)}@aihub`));
+  // Only the whole name counts, though AIHub searches by part of it.
+  assert.match((await send(['--member', '改登录'])).stderr, /CORE-404/);
+  const before = asked.length;
+  assert.match((await send(['--member', '改登录页', '--workspace', '/elsewhere'])).stderr, /CORE-404/);
+  assert.match((await send(['--member', '改登录页'], {})).stderr, /CORE-404/);
+  assert.match((await send(['--member', '改登录页'], stepEnv)).stderr, /CORE-404/);
+  assert.equal(asked.length, before);
+  // Two AIHubs with the same session: the writer names one.
+  services.hubs.set('other', { ...services.hubs.get('default'), hub: 'other' } as never);
+  const other = aihub(t, services, 'other', { agents: [teammate] });
+  assert.match((await send(['--member', '改登录页'])).stderr, /CORE-409: .*--profile.*default.*other/);
+  assert.equal((await pf(['--profile', 'other', 'msg', 'send', '--member', '改登录页', '--text', '在吗'], env)).code, 0);
+  assert.deepEqual([letters.length, other.letters.length], [2, 1]);
 });
 
 async function serviceInbox(services: ReturnType<typeof stationServices>, id: string, text: string) {
