@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { letterText } from '@polyforge/contract';
+import { letterText, type LetterSender } from '@polyforge/contract';
 import { membersIn, readTicketInput, type TicketInput } from '@polyforge/ui/session/model';
 
 const review = '0faf1898-ea66-41bb-8a09-6fa48381bdee', butler = '1faf1898-ea66-41bb-8a09-6fa48381bdee';
@@ -65,6 +65,15 @@ test('a letter is from the member that wrote it', () => {
   assert.deepEqual(shown(read(letter('session:2faf1898-ea66-41bb-8a09-6fa48381bdee', 'agent'), 'm-1')), [['other', '别的会话', '补一条测试。']]);
   assert.deepEqual(shown(read(letter('user:bob@aihub'), 'm-1')), [['other', 'bob', '补一条测试。']]);
   assert.deepEqual(shown(read(`还没轮到你\n${letter(`session:${review}`, 'step')}`, 'm-1')), [['other', '审查 · 还没轮到这一步', '补一条测试。']]);
+});
+
+test('a letter that says who stands behind it is named by its session, a teammate\'s by its owner too', () => {
+  const who = (from: string, source: string, sender: LetterSender) => shown(read(letterText({ id: 'm-1', from, source, sender }, '看下'), 'm-1'))[0]!.slice(1);
+  const other = 'agent:2faf1898-ea66-41bb-8a09-6fa48381bdee@aihub';
+  assert.deepEqual(who(other, 'agent', { own: false, owner: '王五', name: '排查 401', host: 'lib2' }), ['王五的会话「排查 401」', '看下']);
+  assert.deepEqual(who(other, 'agent', { own: false, owner: '王五' }), ['王五的会话', '看下']);
+  assert.deepEqual(who(other, 'agent', { own: true, owner: '我', name: '排查 401' }), ['会话「排查 401」', '看下']);
+  assert.deepEqual(who('butler:wi_9@aihub', 'butler', { own: false, owner: '王五' }), ['王五的票管家', '看下']);
 });
 
 test('what the owner types, and a formal answer to a step, are the owner\'s', () => {

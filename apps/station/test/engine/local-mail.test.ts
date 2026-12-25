@@ -12,7 +12,6 @@ import { owner, stationServices } from '../../src/services.ts';
 import { localAction, localUserContext } from '../../src/local.ts';
 import { executionRoutes } from '../../src/engine/routes.ts';
 import { canonicalAgentAddress, socket } from '@polyforge/contract';
-import { AgentInviteNotice } from '@polyforge/messaging/station';
 import type { RouteRequest } from '@polyforge/contract/host';
 
 const projects = <T = unknown>(rows = new Map<string, T>()) => ({
@@ -132,67 +131,41 @@ test('ordinary mail to a busy interactive session stays pending and retries thro
 });
 
 
-test('station direct replies deliver to the exact agent mailbox and notify a missing target locally', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-direct-replies-'));
+test('the message route sends a session\'s letter to a person through the post office, never into the chat', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-person-letter-'));
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
   } };
   const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
   const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
   t.after(async () => {
-    await station.directReplies.detach('demo');
+    station.office.detach('demo');
     station.sessions.stop(owner, { id: session.id });
     await rm(state, { recursive: true, force: true });
   });
-  const agent = canonicalAgentAddress(session.id);
-  await station.directReplies.remember({ profile: 'demo', owner: 'me', conversationId: 'conv_1', messageId: 'msg_orig', recipient: 'peer', agent, seq: 1 });
-  const missing = 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@localhost';
-  await station.directReplies.remember({ profile: 'demo', owner: 'me', conversationId: 'conv_2', messageId: 'msg_orig2', recipient: 'peer', agent: missing, seq: 1 });
-  const stamp = new Date().toISOString();
-  const pages: Record<string, object[]> = {
-    conv_1: [{ id: 'msg_reply', seq: 2, sender_id: 'peer', text: 'human reply', created_at: stamp, reply_to: 'msg_orig' }],
-    conv_2: [{ id: 'msg_reply2', seq: 2, sender_id: 'peer', text: 'lost agent', created_at: stamp, reply_to: 'msg_orig2' }],
-  };
-  station.directReplies.attach('demo', { listMessages: async (conv, after) => Buffer.from(JSON.stringify({ messages: after === 1 ? pages[conv] ?? [] : [] })) });
-  await station.directReplies.poll('demo');
-  const delivered = (await station.mailbox.local({ kind: 'agent', address: agent }).inbox()).find(row => row.id === 'reply:demo:me:msg_reply');
-  assert.equal(delivered?.from, 'user:peer@aihub');
-  assert.equal(delivered?.source, 'user');
-  assert.equal(delivered?.replyTo, 'msg_orig');
-  const notices = (await station.mailbox.local({ kind: 'user' }).inbox()).filter(row => row.notice === true);
-  assert.equal(notices.filter(row => row.id === 'failure:reply:demo:me:msg_reply2' && row.text.includes('自动回投失败')).length, 1);
-  assert.equal(notices.filter(row => row.notice === true).length, 1);
-});
-
-test('the message route sends an interactive Agent summary through the Station team operation', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-team-invite-'));
-  const adapter: Adapter = { available: async () => true, async start() {
-    return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
-  } };
-  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
-  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
-  t.after(async () => {
-    station.sessions.stop(owner, { id: session.id });
-    await rm(state, { recursive: true, force: true });
-  });
-  let captured: Parameters<NonNullable<typeof station.teamSend>>[0] | undefined;
-  station.teamSend = async input => {
-    captured = input;
-    return { message: { id: 'msg_team' }, conversationId: 'conv_team', warning: '已发送，自动回投未登记' };
-  };
+  station.sessions.patch(owner, { id: session.id, name: '排查 401' });
+  station.sessions.patch(owner, { id: session.id, public: true });
+  const sent: Record<string, unknown>[] = [], registered: { id?: string; name?: string; public?: boolean; projects?: string[] | null }[][] = [];
+  const connection = { hub: 'demo', root: state, projects: projects(new Map([['fixture', {}]])), projectOf: () => 'fixture', projectsAt: () => ['fixture'],
+    guard: { list: () => [] } };
+  station.hubs.set('demo', connection as never);
+  station.office.attach('demo', { version: () => 2, user: () => 'usr_me', builtin: false, client: {
+    async reportAgents({ agents }: { agents: typeof registered[number] }) { registered.push(agents); return { refused: [] }; },
+    async sendAgentLetter(letter: Record<string, unknown>) { sent.push(letter); return { ...letter, conversation_id: 'conv_1' }; },
+  } as never });
   const route = executionRoutes.find(row => row.method === 'POST' && row.path === socket.msgSend.path)!;
-  const connection = { hub: 'demo', root: state, projects: projects(new Map([['fixture', {}]])), projectOf: () => undefined };
   const handle = route.handler({ services: station, connection: () => connection } as never);
   const res = await handle({ params: {}, rawQuery: '', identity: { kind: 'user', profile: 'demo' },
     headers: { 'x-pf-station-session': session.id }, body: Buffer.from(JSON.stringify({ to: 'peer', text: 'summary', project: 'fixture' })),
     hub: { profile: 'demo' }, signal: new AbortController().signal } as never);
   const body = JSON.parse(Buffer.from(res.body).toString());
-  assert.equal(body.id, 'msg_team');
-  assert.equal(body.warning, '已发送，自动回投未登记');
-  assert.equal(captured?.profile, 'demo');
-  assert.equal(captured?.agent, canonicalAgentAddress(session.id));
-  assert.equal(captured?.body.to, 'peer');
-  assert.equal(captured?.body.text, `summary\n\n${AgentInviteNotice}`);
+  await assert.rejects(handle({ params: {}, rawQuery: '', identity: { kind: 'user', profile: 'demo' }, headers: { 'x-pf-station-session': session.id },
+    body: Buffer.from(JSON.stringify({ to: 'peer', text: 'summary', ref: { wi: 'wi_7' } })), hub: { profile: 'demo' }, signal: new AbortController().signal } as never),
+  { code: 'CORE-400' });
+  assert.deepEqual([body.state, body.to], ['sent', 'user:peer@aihub']);
+  assert.deepEqual(sent, [{ id: body.id, from_agent: `agent:${session.id}`, to_user: 'peer', text: 'summary' }]);
+  assert.deepEqual(registered[0]!.map(({ id, name, public: listed, projects: bound }) => ({ id, name, listed, bound })),
+    [{ id: session.id, name: '排查 401', listed: true, bound: ['fixture'] }]);
 });
 
 
@@ -247,7 +220,7 @@ test('cancelling a slow start fails ordinary mail once without prompting and rec
   assert.equal(prompts, 0);
 });
 
-test('station local mail keeps a letter for a running ticket until its butler is up, targets an explicit local Machine and refuses an archived restart', async t => {
+test('station local mail keeps a letter for a running ticket until its butler is up and refuses an archived restart', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-recover-'));
   const prompts: string[] = [];
   const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
@@ -270,11 +243,9 @@ test('station local mail keeps a letter for a running ticket until its butler is
   const waiting = await user.send({ to: 'butler:local/missing', text: 'later', ref: { wi: 'wi_a' } });
   assert.deepEqual([waiting.to, waiting.state], ['butler:local/missing', 'pending']);
   station.hubs.set('local', { machine: 'm-local', guard: { list: () => [] } } as never);
-  const sent = await user.send({ to: `session:${session.id}@m-local`, text: 'local machine' });
+  const sent = await user.send({ to: `session:${session.id}`, text: 'to the session' });
   assert.equal((await user.status(sent.id)).state, 'delivered');
-  assert.equal(prompts.some(prompt => prompt.includes(sent.id) && prompt.includes('local machine')), true);
-  const pending = await user.send({ to: `agent:${session.id}@m-remote`, text: 'remote' }).catch(error => error);
-  assert.equal(pending.code, 'CORE-409');
+  assert.equal(prompts.some(prompt => prompt.includes(sent.id) && prompt.includes('to the session')), true);
   station.sessions.stop(owner, { id: session.id });
   await new Promise(resolve => setTimeout(resolve, 20));
   await station.sessions.patch(owner, { id: session.id, archived: true });
@@ -385,29 +356,84 @@ test('station records a parked formal answer for execution without prompting bef
   assert.deepEqual(prompts, []);
 });
 
-test('local show and send normalize the selected Cell machine only and keep other machine IDs remote', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-machine-scope-'));
+test('the host registers its ordinary open sessions alone, and says of a ticket\'s butler where its letters go', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-registers-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const adapter: Adapter = { available: async () => true, async start() { throw new Error('unexpected session'); } };
+  const off = join(state, 'off'), unbound = join(state, 'unbound');
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter },
+    workspaces: { of: () => undefined, protectedPath: () => false, disabledAt: cwd => cwd === off, deletedAt: () => undefined } });
+  const { store } = station.sessions;
+  const plain = store.create('pi', state), archived = store.create('pi', state);
+  store.update(plain, { firstMessage: `  查一下\n401  ${'长'.repeat(60)}` });
+  store.update(archived, { archived: true });
+  store.create('pi', off);
+  store.create('pi', unbound);
+  store.create('pi', state, undefined, { kind: 'butler', butler: { cell: 'demo', project: 'fixture', wi: 'wi_run', generation: 1 } });
+  store.stage('pi', state, undefined, undefined, 'step').publish();
+  const reports: { id: string; auto_name?: string }[][] = [], receipts: { id: string; outcome: string }[] = [];
+  const claims = new Map([['wi_run', 'fixture'], ['wi_new', 'fixture'], ['wi_again', 'fixture']]);
+  const run = (wi: string, status: string, awaiting: string | null = 'butler') => ({ wi, status, awaiting, lane: { project: 'fixture' } });
+  station.hubs.set('demo', { hub: 'demo', root: state, projectOf: () => undefined, projectsAt: (cwd: string) => cwd === unbound ? [] : ['fixture'], projects: projects(),
+    claims: { sessionID: (wi: string) => claims.has(wi) ? 'held' : undefined, projectOf: (wi: string) => claims.get(wi) },
+    guard: { list: () => [run('wi_run', 'active'), run('wi_let_go', 'needs_owner'), run('wi_again', 'needs_owner', null)], ledger: () => [], members: (wi: string) => ({ agents: {}, butler: `fixed-${wi}`, woken: {} }) } } as never);
+  t.after(() => station.office.detach('demo'));
+  station.office.attach('demo', { version: () => 2, user: () => 'usr_me', builtin: false, client: {
+    async reportAgents({ agents }: { agents: typeof reports[number] }) { reports.push(agents); return { refused: [] }; },
+    async reportMail(rows: typeof receipts) { receipts.push(...rows); },
+  } as never });
+  await station.office.sync('demo');
+  assert.deepEqual(reports.map(rows => rows.map(({ id, auto_name }) => [id, auto_name])), [[[plain.id, `查一下 401 ${'长'.repeat(32)}`]]]);
+
+  const wis = ['wi_run', 'wi_new', 'wi_again', 'wi_let_go'];
+  await station.office.receive('demo', { queries: [], messages: wis.map((wi, n) => ({ id: `msg_${wi}`, seq: n + 1, conversation_id: `conv_${n}`,
+    to_agent: `butler:${wi}`, from_agent: `agent:${plain.id}`, sender_id: 'usr_2', sender_name: '王五', text: wi, created_at: new Date().toISOString() })) });
+  assert.deepEqual(receipts.map(row => row.outcome), wis.map(() => 'stored'));
+  const kept = (wi: string) => { const letter = station.mailbox.letter(`msg_${wi}`)!; return [letter.to, letter.status, letter.workItem]; };
+  assert.deepEqual(kept('wi_run'), ['session:fixed-wi_run', 'pending', 'wi_run']);
+  // Claimed here, its run still to be opened or opened anew: the butler to come takes it from the box all butlers share.
+  for (const wi of ['wi_new', 'wi_again']) assert.deepEqual(kept(wi), ['butler:demo/fixture', 'pending', wi]);
+  // Let go: another host may run it, so its fixed address here is nobody's.
+  assert.equal(kept('wi_let_go')[0], 'user:owner@localhost');
+});
+
+test('an address at AIHub reaches a session of this host here; one that is not here needs a connection', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-here-'));
   const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
     return { async prompt(text) { onEvent({ type: 'agent_start' });
       onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } }); onEvent({ type: 'agent_settled' }); },
     async deliver() {}, async abort() {}, close() {} };
   } };
   const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
-  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
-  t.after(async () => { station.sessions.stop(owner, { id: session.id }); await rm(state, { recursive: true, force: true }); });
-  const svc = { directory: station.directory, mailbox: station.mailbox,
-    machines: (cell?: string) => cell === 'default' ? ['m-default'] : cell === 'other' ? ['m-other'] : [] };
-  const address = `agent:${session.id}@m-default`;
-  const shown = await localAction(svc, localUserContext('default'), 'show', { query: new URLSearchParams({ to: address }) });
-  assert.equal((shown as { kind: string; member?: { address: string } }).kind, 'unique');
-  assert.equal((shown as { member?: { address: string } }).member?.address, `agent:${session.id}@localhost`);
-  const sent = await localAction(svc, localUserContext('default'), 'send', { body: { to: address, text: 'machine one' } });
-  assert.equal((sent as { to: string }).to, `session:${session.id}`);
-  const foreign = await localAction(svc, localUserContext('default'), 'show', { query: new URLSearchParams({ to: `agent:${session.id}@m-other` }) });
-  assert.equal((foreign as { kind: string; reason?: string }).reason, 'remote-unsupported');
-  await assert.rejects(localAction(svc, localUserContext('default'), 'send', { body: { to: `agent:${session.id}@m-other`, text: 'no' } }), { code: 'CORE-409' });
-  const other = await localAction(svc, localUserContext('other'), 'show', { query: new URLSearchParams({ to: `agent:${session.id}@m-other` }) });
-  assert.equal((other as { kind: string }).kind, 'unique');
+  const start = () => station.sessions.start(owner, { cwd: state, harness: 'pi' });
+  const session = await start(), writer = await start(), gone = await start();
+  t.after(async () => {
+    for (const { id } of [session, writer]) station.sessions.stop(owner, { id });
+    await rm(state, { recursive: true, force: true });
+  });
+  const { directory, mailbox, office } = station, svc = { directory, mailbox, office };
+  const actor = { kind: 'agent' as const, address: `session:${writer.id}` as const };
+  const ctx = { kind: 'session' as const, session: writer.id, address: actor.address, actor, directoryActor: { kind: 'session' as const, id: writer.id } };
+  const show = async (to: string) => await localAction(svc, ctx, 'show', { query: new URLSearchParams({ to }) }) as { kind: string; reason?: string; member?: { address: string } };
+  const send = async (to: string, text: string, aboutWi?: string) => await localAction(svc, ctx, 'send', { body: { to, text, aboutWi } }) as { to: string; id: string };
+  assert.equal((await show(`agent:${session.id}@aihub`)).member?.address, `agent:${session.id}@localhost`);
+  assert.equal((await send(`agent:${session.id}@aihub`, 'here')).to, `session:${session.id}`);
+  // What the letter is about goes with it here; another host has no place for it, and is not asked to guess.
+  const about = async (to: string) => mailbox.letter((await send(to, 'about', 'wi_7')).id)?.ref;
+  assert.deepEqual([await about(`agent:${session.id}@localhost`), await about(`agent:${session.id}@aihub`)], [{ wi: 'wi_7' }, { wi: 'wi_7' }]);
+  const elsewhere = 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@aihub';
+  await assert.rejects(send(elsewhere, 'no', 'wi_7'), { code: 'CORE-400', message: /--about-wi/ });
+  assert.equal((await show(elsewhere)).reason, 'not-on-this-host');
+  await assert.rejects(send(elsewhere, 'no'), { code: 'CORE-409' });
+  await assert.rejects(send('agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@localhost', 'no'), { code: 'CORE-404' });
+  // An archived session is no address of the directory, and what is written to it waits for the owner under its name.
+  station.sessions.patch(owner, { id: gone.id, name: '旧会话' });
+  station.sessions.stop(owner, { id: gone.id });
+  await new Promise(resolve => setTimeout(resolve, 20));
+  station.sessions.patch(owner, { id: gone.id, archived: true });
+  assert.equal((await send(`agent:${gone.id}@localhost`, 'late')).to, 'user:owner@localhost');
+  const kept = (await mailbox.local({ kind: 'user' }).inbox()).at(-1)!;
+  assert.deepEqual([kept.text, kept.was], ['late', { address: `session:${gone.id}`, name: '旧会话' }]);
 });
 
 
@@ -434,39 +460,6 @@ test('pending mail for a butler session waits for the connection and project row
   for (let i = 0; i < 50 && (await user.status(sent.id)).state !== 'delivered'; i++) await new Promise(resolve => setTimeout(resolve, 10));
   assert.equal((await user.status(sent.id)).state, 'delivered');
   assert.equal(prompts.some(prompt => prompt.includes('wait for butler')), true);
-});
-
-
-test('a direct reply to an archived session leaves one local human notice visible across restart', async t => {
-  const state = await mkdtemp(join(tmpdir(), 'station-direct-archived-'));
-  const adapter: Adapter = { available: async () => true, async start() {
-    return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
-  } };
-  const opts = { state, workspace: state, adapters: { pi: adapter, claude: adapter } };
-  const station = stationServices(opts);
-  const session = await station.sessions.start(owner, { cwd: state, harness: 'pi' });
-  station.sessions.stop(owner, { id: session.id });
-  await new Promise(resolve => setTimeout(resolve, 20));
-  await station.sessions.patch(owner, { id: session.id, archived: true });
-  t.after(() => rm(state, { recursive: true, force: true }));
-  const agent = canonicalAgentAddress(session.id);
-  await station.directReplies.remember({ profile: 'demo', owner: 'me', conversationId: 'conv_a', messageId: 'orig_a',
-    recipient: 'peer', agent, seq: 1 });
-  const stamp = new Date().toISOString();
-  station.directReplies.attach('demo', { listMessages: async (_conv, after) => Buffer.from(JSON.stringify({
-    messages: after === 1 ? [{ id: 'reply_a', seq: 2, sender_id: 'peer', text: 'late reply', created_at: stamp, reply_to: 'orig_a' }] : [],
-  })) });
-  await station.directReplies.poll('demo');
-  await station.directReplies.detach('demo');
-  const notices = () => station.mailbox.local({ kind: 'user' }).inbox().then(rows =>
-    rows.filter(row => row.notice === true && row.id === 'failure:reply:demo:me:reply_a'));
-  assert.equal((await notices()).length, 1);
-  assert.match((await notices())[0]!.text, /自动回投失败/);
-  assert.equal((await notices())[0]!.from, `session:${session.id}`);
-  const reboot = stationServices(opts);
-  await reboot.reconcile();
-  const rebooted = await reboot.mailbox.local({ kind: 'user' }).inbox();
-  assert.equal(rebooted.filter(row => row.notice === true && row.id === 'failure:reply:demo:me:reply_a').length, 1);
 });
 
 

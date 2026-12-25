@@ -1,8 +1,8 @@
 // machineface.ts — the Cell's cross-machine face state. Go:
 // internal/polyforge/daemon/machineface.go. The heartbeat negotiates the role; the first heartbeat carrying
-// machine_face_version starts the query long-poll (E3 queryLoop, started by E6 through CellPorts.startQueries).
-// Not ported: requestDesiredRole/writeChosenRole (their one caller, POST /machine/role, is cut-list D3) and the message
-// long-poll (messaging.go, not ported): a persisted chosen role is still read at start.
+// machine_face_version starts the inbox long-poll (inboxLoop, started by E6 through CellPorts.startQueries).
+// Not ported: requestDesiredRole/writeChosenRole (their one caller, POST /machine/role, is cut-list D3): a persisted
+// chosen role is still read at start.
 
 import type { api } from '../../../contract/index.ts';
 import type { HubCore } from './core.ts';
@@ -17,7 +17,8 @@ export const LauncherPiWeb = 'pi-web';
 /** Go machineFaceState (the fields the ported half reads and writes). */
 export interface MachineFaceState {
   available: boolean;
-  version: number;
+  /** The machine_face_version of the last heartbeat answer, 0 when it named none; null before the first one. */
+  version: number | null;
   role: string;
   desiredRole: string;
   roleChosen: boolean;
@@ -39,7 +40,7 @@ export function roleFromLauncher(launcher: string): string {
 export function initialFace(chosenRole: string, launcher: string): MachineFaceState {
   const zero: MachineFaceState = {
     available: false,
-    version: 0,
+    version: null,
     role: '',
     desiredRole: '',
     roleChosen: false,
@@ -56,12 +57,14 @@ export function initialFace(chosenRole: string, launcher: string): MachineFaceSt
 }
 
 /** Go api.MachineFaceVersion. */
-export const MachineFaceVersion = 1;
+export const MachineFaceVersion = 2;
+/** The first machine_face_version whose AIHub keeps the agent directory and carries agents' letters. */
+export const AgentMailVersion = 2;
 
 /**
- * The capability card the heartbeat carries: the machine-face methods this station answers (Go api.FullCapability
- * less message.deliver — the message face is not ported, cut-list D7). AIHub checks progress.query and artifact.read
- * before it relays a query (internal/aihub/server/progress.go) and stores the card otherwise unread.
+ * The capability card the heartbeat carries: the machine-face methods this station answers (Go api.FullCapability).
+ * AIHub checks progress.query and artifact.read before it relays a query (internal/aihub/server/progress.go) and stores the
+ * card otherwise unread.
  */
 export function fullCapability(): api.CapabilityCard {
   return { methods: ['progress.query', 'artifact.read'], version: MachineFaceVersion };
@@ -80,6 +83,7 @@ export function applyHeartbeat(core: HubCore, res: api.MachineHeartbeatResult | 
   if (res === null) return;
   const face = core.face;
   const v = Number(res.machine_face_version ?? 0);
+  face.version = v;
   if (v === 0) {
     face.available = false;
     if (!face.unavailableLog) {
@@ -89,7 +93,6 @@ export function applyHeartbeat(core: HubCore, res: api.MachineHeartbeatResult | 
     return;
   }
   face.available = true;
-  face.version = v;
   if ((res.role ?? '') !== '') face.role = res.role!;
   const wasSuperseded = face.superseded;
   face.multiMachine = res.multi_machine ?? false;
@@ -98,7 +101,7 @@ export function applyHeartbeat(core: HubCore, res: api.MachineHeartbeatResult | 
   face.refused = res.interactive_refused ?? '';
   if (face.superseded && face.role !== MachineRoleRunner) face.role = MachineRoleRunner;
   if (face.superseded && !wasSuperseded) {
-    core.ports.log(`daemon: interactive role superseded by machine ${face.supersededBy}; query face and local execution continue, message face stops`);
+    core.ports.log(`daemon: interactive role superseded by machine ${face.supersededBy}; queries, agents' letters and local execution continue`);
   }
   if (!face.queryStarted) {
     face.queryStarted = true;

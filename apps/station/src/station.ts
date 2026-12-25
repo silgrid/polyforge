@@ -34,7 +34,6 @@ import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { emptyLocalCardFacts } from '@polyforge/contract';
-import { PfRefusal } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readBody, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
@@ -55,7 +54,7 @@ import { createLaneAnalysis } from './faces/lane-analysis.ts';
 
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { projectSettingsPages } from './faces/project-settings.ts';
-import { createStationTeam, host as hostPages, teamHub } from './faces/host.ts';
+import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
@@ -243,8 +242,6 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     onEnd: id => events.endSession(id),
     onFork: fork => { forks.add(fork); void fork.finally(() => forks.delete(fork)).catch(() => {}); },
   }, bus, runtime?.log, launch?.maxConcurrentJobs || undefined);
-  const stationTeam = createStationTeam(pf, entry => services.directReplies.remember(entry));
-  services.teamSend = input => stationTeam.send({ kind: 'user' }, input, new AbortController().signal);
   const { store, hosts, hostFor } = services.sessions;
   // A save or rename cut off by a kill is put right once, before the first page reads the workflows.
   const { lanes, handbook } = workflow({ factory, custom, sessions: laneSessionPort(services.sessions) });
@@ -513,18 +510,15 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
-    ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots, entry => services.directReplies.remember(entry)),
-    ...localPages({ directory: services.directory, mailbox: services.mailbox, sessions: services.sessions, machines: cell => {
-      const connection = services.hubs.get(cell ?? 'default') ?? (cell ? undefined : services.hubs.size === 1 ? [...services.hubs.values()][0] : undefined);
-      return connection ? [connection.machine] : [];
-    }, scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
+    ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots),
+    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, sessions: services.sessions,
+      scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
       ticketSlug(profile, wi) {
         const slug = services.hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
         return typeof slug === 'string' ? slug : undefined;
       },
       who: ({ profile, cwd, signal }) => teamHub(pf, profile).who({ cwd, projects: [], signal }),
-      searchAgents: ({ profile }) => Promise.resolve(new PfRefusal('agents list', { declined: true,
-        detail: `此版本的主机还不能查 AIHub「${profile}」的通讯录。` })) }),
+      searchAgents: searchAgents(pf) }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state, handbook),
     ...projectSettingsPages(services),

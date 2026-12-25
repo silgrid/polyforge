@@ -6,12 +6,16 @@ import { PfError } from '@polyforge/kernel';
 import {
   butlerAddress, localAddress,
   type Directory, type DirectoryActor, type LocalActor, type LocalAddress, type LocalMailbox, type LocalMessageStatus,
-  type LocalSendResult, type MailDispatch, type MailPrincipal, type Member, type MemberFilter, type MemberResolution,
+  type LocalSendInput as SendInput, type LocalSendResult, type MailDispatch, type MailPrincipal, type Member, type MemberFilter, type MemberResolution,
   type MemberRole, type Message, type Project, type Query, type createMailbox,
 } from '@polyforge/messaging';
+import type { PostOffice } from '@polyforge/messaging/station';
 import type { StationServices } from './services.ts';
 
-export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; machines?: (cell?: string) => readonly string[] };
+/** `office` carries letters to and from other hosts; an assembly without it has its own mailboxes only. */
+export type LocalServices = { directory: Directory; mailbox: ReturnType<typeof createMailbox>; office?: PostOffice };
+/** A letter's receipt: `to` is a mailbox here, or the address at AIHub it went to. */
+export type LetterResult = Omit<LocalSendResult, 'from' | 'to'> & { from: string; to: string };
 
 export type LocalActorContext = {
   kind: 'user' | 'session' | 'step' | 'butler';
@@ -25,6 +29,8 @@ export type LocalActorContext = {
   workItem?: string;
   step?: string;
   cell?: string;
+  /** The AIHub connection the caller named (`--profile`), where it named one. */
+  profile?: string;
   fixture?: boolean;
 };
 
@@ -155,7 +161,7 @@ export function stationLocalContext(services: StationServices, identity: Identit
   if (identity.kind !== 'user') throw new PfError('AUTH-403', 'Local operations do not serve this identity.');
   const marker = stationSessionID(services, headers);
   const cell = identity.profile || 'default';
-  return marker === undefined ? userContext(cell) : sessionContext(marker, cell);
+  return { ...marker === undefined ? userContext(cell) : sessionContext(marker, cell), ...(identity.profile && { profile: identity.profile }) };
 }
 
 function actorView(ctx: LocalActorContext): { address: string; session?: string } {
@@ -214,23 +220,11 @@ export function localList(svc: LocalServices, ctx: LocalActorContext, filter: Me
   return svc.directory.list(ctx.directoryActor, filter);
 }
 
-function machinesFor(svc: LocalServices, ctx: LocalActorContext): readonly string[] {
-  return svc.machines?.(ctx.cell ?? ctx.scope?.hub) ?? [];
-}
-
-function normalizeTarget(svc: LocalServices, ctx: LocalActorContext, value: string): string {
-  const target = parseAddress(value);
-  if (target?.kind === 'agent' && target.remote && machinesFor(svc, ctx).includes(target.machine)) {
-    return `agent:${target.id}@localhost`;
-  }
-  return value;
-}
-
 export function localShow(svc: LocalServices, ctx: LocalActorContext, input: SendTargetInput): MemberResolution {
   const parsed = parseSendTarget(input);
   if (!parsed.ok) return { kind: 'unavailable', reason: parsed.reason };
   return svc.directory.resolve(ctx.directoryActor, parsed.target.kind === 'to'
-    ? { kind: 'address', address: normalizeTarget(svc, ctx, parsed.target.address) }
+    ? { kind: 'address', address: parsed.target.address }
     : parsed.target);
 }
 
@@ -243,7 +237,6 @@ function resolutionError(resolution: MemberResolution): Member {
   switch (resolution.reason) {
     case 'invalid-address': throw new PfError('CORE-400', 'Invalid agent address.');
     case 'not-an-agent': throw new PfError('CORE-400', 'Expected an agent address.');
-    case 'remote-unsupported': throw new PfError('CORE-409', 'Remote agent addresses are not supported for local mail.');
     case 'missing-target': throw new PfError('CORE-400', 'One of --to or --member is required.');
     case 'exclusive-targets': throw new PfError('CORE-400', '--to and --member cannot be used together.');
     case 'not-found': throw new PfError('CORE-404', 'No local agent matches the selector.');
@@ -262,6 +255,15 @@ function butlerTarget(value: string, ctx: LocalActorContext): string {
   return value;
 }
 
+/** An agent's address in the directory; a session that is gone keeps its own, for another agent's letters to it go to the owner. */
+function reachable(svc: LocalServices, ctx: LocalActorContext, to: string): string {
+  const found = svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: to });
+  const parsed = parseAddress(to);
+  if (found.kind === 'unavailable' && (ctx.kind === 'session' || ctx.kind === 'butler') && parsed?.kind === 'agent' && !parsed.short &&
+      svc.mailbox.gone(`session:${parsed.id}`)) return parsed.canonical;
+  return resolutionError(found).address;
+}
+
 async function resolveTarget(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<string> {
   const parsed = parseSendTarget(input as SendTargetInput);
   if (!parsed.ok) throw new PfError('CORE-400', parsed.message);
@@ -269,23 +271,19 @@ async function resolveTarget(svc: LocalServices, ctx: LocalActorContext, input: 
     const resolution = svc.directory.resolve(ctx.directoryActor, parsed.target);
     return resolutionError(resolution).address;
   }
-  let to = parsed.target.address;
+  const to = parsed.target.address;
   svc.mailbox.refuseEnded(to);
   if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
-  if (to.startsWith('agent:')) {
-    to = normalizeTarget(svc, ctx, to);
-    return resolutionError(svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: to })).address;
-  }
+  if (to.startsWith('agent:')) return reachable(svc, ctx, to);
   if (to.startsWith('butler:')) return butlerTarget(to, ctx);
   if (to.startsWith('session:')) {
     if (!localAddress(to)) throw new PfError('CORE-400', 'Invalid mailbox address.');
     let canonical: string;
     try { canonical = canonicalAgentAddress(to.slice('session:'.length)); }
     catch { throw new PfError('CORE-400', 'Invalid agent address.'); }
-    return resolutionError(svc.directory.resolve(ctx.directoryActor, { kind: 'address', address: canonical })).address;
+    return reachable(svc, ctx, canonical);
   }
   const addr = parseAddress(to);
-  if (addr?.kind === 'user' && addr.domain === 'aihub') throw new PfError('CORE-409', 'AIHub user addresses are not local mailboxes.');
   if (addr?.kind === 'user') {
     if (ctx.kind === 'step' || ctx.kind === 'butler') throw new PfError('AUTH-403', 'Mailbox out of scope.');
     return OwnerLocalAddress;
@@ -298,33 +296,46 @@ function sendText(value: unknown): string {
   return value;
 }
 
-export async function localSend(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<LocalSendResult> {
-  const to = await resolveTarget(svc, ctx, input);
-  const text = sendText(input.text);
+type Carried = Pick<SendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
+/** Sends to an address at AIHub, or answers undefined for one that is not. `carried` goes with it to a reader on this host. */
+export async function sendAway(svc: LocalServices, ctx: Pick<LocalActorContext, 'actor' | 'kind' | 'scope' | 'profile'>, to: unknown, text: unknown,
+  carried: Carried): Promise<LetterResult | undefined> {
+  if (parseAddress(to)?.domain !== 'aihub') return undefined;
+  if (!svc.office) throw new PfError('CORE-409', 'This host has no AIHub connection.');
+  // A ticket butler belongs to one AIHub: its ticket's.
+  const profile = ctx.kind === 'butler' ? ctx.scope?.hub : ctx.profile;
+  return svc.office.send(ctx.actor, { ...carried, to: String(to), text: sendText(text), ...(profile && { profile }) });
+}
+
+export async function localSend(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<LetterResult> {
   const ref = typeof input.aboutWi === 'string' && input.aboutWi.trim() !== '' ? { wi: input.aboutWi.trim() } : undefined;
-  const box: LocalMailbox = svc.mailbox.local(ctx.actor);
-  return box.send({
-    to, text, ...(ref && { ref }),
+  const carried: Carried = {
+    ...(ref && { ref }),
     ...(typeof input.inputId === 'string' && input.inputId !== '' && { inputId: input.inputId }),
     ...(ctx.scope && (ctx.kind === 'step' || ctx.kind === 'butler') && { scope: ctx.scope }),
     ...(ctx.workItem && { workItem: ctx.workItem }), ...(ctx.step && { step: ctx.step }),
-    ...((ctx.cell ?? ctx.scope?.hub) && { cell: ctx.cell ?? ctx.scope?.hub }),
-  });
+  };
+  const away = input.member === undefined && await sendAway(svc, ctx, input.to, input.text, carried);
+  if (away) return away;
+  const to = await resolveTarget(svc, ctx, input);
+  const box: LocalMailbox = svc.mailbox.local(ctx.actor);
+  return box.send({ ...carried, to, text: sendText(input.text) });
 }
 
-export async function localReply(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; text?: unknown }): Promise<LocalSendResult> {
+export async function localReply(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; text?: unknown }): Promise<LetterResult> {
   if (typeof input.id !== 'string' || input.id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
   const text = sendText(input.text);
-  return svc.mailbox.local(ctx.actor).reply(input.id.trim(), { text });
+  const id = input.id.trim();
+  return svc.office ? svc.office.reply(ctx.actor, id, { text, ...(ctx.profile && { profile: ctx.profile }) }) : svc.mailbox.local(ctx.actor).reply(id, { text });
 }
 
 export async function localInbox(svc: LocalServices, ctx: LocalActorContext, query: Query): Promise<Message[]> {
   return svc.mailbox.local(ctx.actor).inbox(query);
 }
 
-export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id: unknown): Promise<LocalMessageStatus> {
+export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id: unknown): Promise<Omit<LocalMessageStatus, 'to'> & { to: string }> {
   if (typeof id !== 'string' || id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
-  return svc.mailbox.local(ctx.actor).status(id.trim());
+  return svc.office?.status(ctx.actor, id.trim()) ?? svc.mailbox.local(ctx.actor).status(id.trim());
 }
 
 export type LocalAction = 'self' | 'list' | 'show' | 'send' | 'reply' | 'inbox' | 'status';

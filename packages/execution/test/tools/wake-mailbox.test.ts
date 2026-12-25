@@ -47,7 +47,6 @@ function realMail(w: ReturnType<typeof world>, order: string[]) {
     state: join(w.root, 'mail-state'),
     bus: { publish() {}, snapshotOf() {}, subscribe() { return () => {}; } } as never,
     projectOf: () => ({ hub: 'test', project: 'p' }),
-    network: () => undefined as never,
     members,
     deliver: async () => undefined,
     admitMail: async ({ address, message }) => {

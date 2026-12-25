@@ -7,17 +7,16 @@ import { issue, preview } from '@polyforge/host';
 import { resolveHost } from '@polyforge/settings';
 import { createFeedback, createGitIdentity, debug, resources, type createGitHub, type createHostHealth,
   type DebugSources, type FeedbackOps, type startResourceSampler } from '@polyforge/host/station';
-import { createAlerts, createTeam, type TeamHub, type TeamSendRemember } from '@polyforge/messaging/station';
+import { createAlerts, createTeam, type TeamHub } from '@polyforge/messaging/station';
 import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '@polyforge/workspace';
 import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';
 import { heartbeatMs, maxBufferedBytes, maxStreams } from '../event-stream.ts';
 import { HttpError, pfHttpError, queryKeys, readJson, verifyRefusal, writeError } from '../http.ts';
+import type { LocalPagePorts } from './local.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
-export type TeamRemember = (entry: TeamSendRemember & { profile: string }) => Promise<void> | void;
-
-export function teamHub(pf: Pf, profile: string, remember?: (entry: TeamSendRemember) => Promise<void> | void): TeamHub {
+export function teamHub(pf: Pf, profile: string): TeamHub {
   function call({ cwd, signal }: Parameters<TeamHub['who']>[0], op: string, run: Parameters<Pf['hub']>[2], timeoutMs = 5000) {
     return settled(pf.hub(op, { cwd, profile }, run, { timeoutMs, signal }));
   }
@@ -37,16 +36,16 @@ export function teamHub(pf: Pf, profile: string, remember?: (entry: TeamSendReme
     send: (target, input) => call(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...input, about_wi: '' })), 8000),
     create: (target, input) => call(target, 'msg group create', async ctx => jsonOf(await msgGroupCreate(ctx, input)), 8000),
     remove: (target, conversation) => call(target, 'msg group delete', async ctx => jsonOf(await msgGroupDelete(ctx, { conversation })), 8000),
-    ...(remember && { remember }),
   };
 }
 
-export function createStationTeam(pf: Pf, remember?: TeamRemember) {
-  return createTeam(profile => teamHub(pf, profile, remember && (entry => remember({ ...entry, profile }))));
-}
+/** One page of an AIHub's agent directory; an AIHub without it is refused as `HTTP-404`. */
+export const searchAgents = (pf: Pf): LocalPagePorts['searchAgents'] => ({ profile, cwd, signal }, { q, after, limit, notMachine }) =>
+  settled(pf.hub('agents list', { cwd, profile }, ({ hub }) =>
+    hub.listAgents({ ...(q && { q }), ...(after && { after }), limit: String(limit), not_machine: notMachine }), { timeoutMs: 5000, signal }));
 
-export function teamPages(pf: Pf, scope: WorkspaceScope, remember?: TeamRemember): PageBindings {
-  const team = createStationTeam(pf, remember);
+export function teamPages(pf: Pf, scope: WorkspaceScope): PageBindings {
+  const team = createTeam(profile => teamHub(pf, profile));
   function input({ url: { searchParams: query }, verify }: PageCall) {
     queryKeys(query, ['profile', 'workspace']);
     const profile = query.get('profile');
@@ -159,11 +158,11 @@ export function githubPages(github: ReturnType<typeof createGitHub>): PageBindin
 
 export function host(pf: Pf, cwd: string, scope: WorkspaceScope, state: string, github: ReturnType<typeof createGitHub>,
   health: ReturnType<typeof createHostHealth>, sources: DebugSources, sampler: ReturnType<typeof startResourceSampler>,
-  roots?: { proc: string; cgroup: string }, remember?: TeamRemember): PageBindings {
+  roots?: { proc: string; cgroup: string }): PageBindings {
   const check = (call: PageCall) => noQuery(call, 'The health check route does not accept query parameters.');
   const limits = { max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes, maxTerminals: maxWorkspaceShells };
   return {
-    ...teamPages(pf, scope, remember), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
+    ...teamPages(pf, scope), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
     // the managed include files live in the host's own config directory, never the account's ~/.config/polyforge
     ...identityPages(createGitIdentity({ configDir: join(state, 'config') })), ...githubPages(github),
     'GET /api/workstation/debug': page(debug, ({ url, token }) => ({ query: url.searchParams, sources, token, limits })),
