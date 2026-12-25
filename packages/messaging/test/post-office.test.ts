@@ -713,9 +713,17 @@ test('a round whose reading session is gone comes back to its owner under that n
     [['连接超时', false, '排查 401'], ['在看', true, '乙的会话'], ['要不要调大', false, '排查 401']]);
   // The same on one host.
   const kept = await two.mailbox.local(agent(X)).send({ to: 'user:owner@localhost', text: '本机的' });
-  const here = (await index.list(all, true)).groups.pending!.rows.find(row => row.id === kept.id)!;
+  const both = (await index.list(all, true)).groups.pending!.rows, here = both[0]!;
+  assert.deepEqual(both.map(row => row.title), ['本机的', '连接超时'], 'the latest first, wherever it is kept');
   assert.deepEqual([here.gone, await index.letters(kept.id)], [undefined, [{ id: kept.id, at: here.lastAt, text: '本机的',
     from: { mine: true, agent: 'session', name: '乙的第二个', session: X } }]]);
+  // The side that started it may be the one that is gone.
+  one.sessions.delete(A);
+  await turn();
+  await two.office.reply(agent(X), round.lastId, { text: '调大' });
+  await turn();
+  const back = (await indexOf(one).list(all, true)).groups.pending!.rows[0]!;
+  assert.deepEqual([back.gone, back.from.name, back.to], ['排查 401', '乙的第二个', { mine: true }]);
   await assert.rejects(index.letters('nothing'), refused('CORE-404', /找不到/));
 });
 
