@@ -466,7 +466,6 @@ func vectors() []vector {
 		v("GetMessage", d, call("GetMessage", "msg_1"), ok(`{}`)),
 		v("Acknowledge keeps the body verbatim", d, call("Acknowledge", "conv_1", 7), ok(" {\"seq\": 7}\n")),
 		v("Acknowledge empty", d, call("Acknowledge", "conv_1", 7), canned{Status: 204}),
-		v("DeliverMessage", d, call("DeliverMessage", "conv_1", 7), canned{Status: 204}),
 		v("Forward", d, call("Forward", "POST", "/api/v1/work-items?x=1", []byte(`{"goal":"g"}`), "application/json; charset=utf-8"), jsonResp(201, ` {"id":"wi_1"} `)),
 		v("Forward GET empty body", d, call("Forward", "GET", "/api/v1/me", []byte{}, ""), ok(`{}`)),
 		v("Forward DELETE nil body", d, call("Forward", "DELETE", "/api/v1/x", nil, ""), canned{Status: 204}),

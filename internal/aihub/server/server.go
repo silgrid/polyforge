@@ -215,7 +215,6 @@ func (s *Server) routes() {
 	// no key and the daemon's proxy refuses agent callers).
 	m.HandleFunc("POST /api/v1/messages", s.auth(s.hSendMessage))
 	m.HandleFunc("POST /api/v1/messages/ack", s.auth(s.hAckMessage))
-	m.HandleFunc("POST /api/v1/messages/delivered", s.auth(s.hDeliveredMessage))
 	m.HandleFunc("GET /api/v1/messages/{id}", s.auth(s.hGetMessage))
 	m.HandleFunc("GET /api/v1/conversations", s.auth(s.hListConversations))
 	m.HandleFunc("POST /api/v1/conversations", s.auth(s.hCreateGroup))

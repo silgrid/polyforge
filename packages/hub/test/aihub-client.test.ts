@@ -22,7 +22,7 @@ import { httpHub } from '../../../test/ts/http-hub.mts';
 import { AihubClient, AihubError, AihubTransportError, LeaseJournal } from '../src/aihub/index.ts';
 import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { createPublicKey, verify as edVerify } from 'node:crypto';
-import { invoke, notCarried, type Call } from '../../../conformance/aihub-invoke.mts';
+import { invoke, type Call } from '../../../conformance/aihub-invoke.mts';
 import { pathBytes, query, queryPart, segment, target } from '../src/aihub/target.ts';
 
 const vectorText = readFileSync(join(import.meta.dirname, '../../../conformance/tables/aihubclient-vectors.json'), 'utf8');
@@ -194,7 +194,6 @@ test('aihub client: every Go vector — same requests on the wire, same results'
   assert.ok(file.vectors.length >= 150, `only ${file.vectors.length} vectors`);
   const bad: string[] = [];
   for (const [vi, v] of (file.vectors as { name: string; client: ClientCfg; calls: Call[]; responses: Canned[]; requests: Recorded[]; results: unknown[] }[]).entries()) {
-    if (v.calls.some((c) => notCarried.has(c.call))) continue;
     cap.queue = [...(v.responses ?? [])];
     cap.got = [];
     const c = client(v.client, cap.origin, v.requests);

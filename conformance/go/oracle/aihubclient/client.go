@@ -936,11 +936,6 @@ func (c *Client) Acknowledge(convID string, seq int64) (json.RawMessage, error) 
 	return c.send(context.Background(), "POST", "/api/v1/messages/ack", api.AckMessage{ConversationID: convID, Seq: seq})
 }
 
-// DeliverMessage advances the caller's machine delivery cursor only.
-func (c *Client) DeliverMessage(convID string, seq int64) error {
-	return c.Do("POST", "/api/v1/messages/delivered", api.AckMessage{ConversationID: convID, Seq: seq}, nil)
-}
-
 // SetAPIKey swaps the credential every later request carries (a running
 // Cell's same-identity key rotation, applied once the Cell is idle).
 func (c *Client) SetAPIKey(key string) {
