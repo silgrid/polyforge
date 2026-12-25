@@ -15,6 +15,12 @@ export const toQueue = (page: Page) => pane(page).getByRole('tab', { name: /^队
 export const toRunning = (page: Page) => pane(page).getByRole('tab', { name: /^运行态/ }).click();
 /** One of the 队列 tab's cards, whole. */
 export const queueCard = (page: Page, ref: string) => pane(page).getByRole('region', { name: '队列卡片' }).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${ref} `) }) });
+/** Where the parts of a 队列 card's first line and its title are painted, its buttons in order. */
+export const headOf = (card: Locator) => card.evaluate(node => {
+  const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };
+  const all = (selector: string) => [...node.querySelectorAll(selector)].map(box);
+  return { card: box(node), title: all('.queue-card-open')[0]!, number: all('b')[0]!, tags: all('.queue-tag'), acts: all('.desktop-button') };
+});
 export const cardOf = (page: Page, ref: string) => pane(page).getByRole('button', { name: new RegExp(`^${ref}`) });
 export const at = (minutes: number) => new Date(Date.UTC(2026, 11, 23, 10, minutes)).toISOString();
 
@@ -43,6 +49,7 @@ export const queueCards = () => [
   waits('wi_line', 'polyforge#611', 'queued', '编码成检查：集成时的标题要带票号', { reason: '前置票还没完成：polyforge#610', waitingFor: ['polyforge#610', 'polyforge#612'] }),
   waits('wi_take', 'sandbox#90', 'queued', '备份提醒改成每周一次', { waiting: 'taking' }),
   waits('wi_ready', 'polyforge#612', 'ready', '票收尾补漏：临时目录里的仓库副本不挡关票', { priority: 'urgent' }),
+  waits('wi_check', 'polyforge#654', 'awaiting_check', '本机安装报「主机操作器不能运行」：真 Mac 上装一次', { priority: 'high', reason: '已经做完，等你核对；核对通过后关票' }),
   waits('wi_ask', 'polyforge#633', 'awaiting_analysis', '清理跟进台账：6 条逐条了结，让整套单元测试在 pf-dev 上能全绿', { priority: 'high', butlerMade: true, approval: true, verdict: 'pass',
     brief: { what: '修好两处小问题，让整套单元测试在这台主机上能稳定全绿，再改掉三份过时说明。', why: '测试读到了主机自己装的工具和配置，所以总有几条红，真问题容易被盖住。',
       after: '六条各有结论；测试的红只剩另一张票负责的那条。' } }),

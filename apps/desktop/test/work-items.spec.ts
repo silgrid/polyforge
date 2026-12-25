@@ -10,7 +10,7 @@ import { viteHarness } from './vite-harness.ts';
 
 // The host's list rows (packages/workitem/src/work-items.ts): the AIHub's status.
 type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
-  currentStep?: string; readonly updatedAt?: string; displayStatus?: string; version?: string;
+  currentStep?: string; readonly updatedAt?: string; displayStatus?: string; displayReason?: string; version?: string;
   /** The AIHub summary row's child_count: a work item with children is an epic. */
   childCount?: number;
   /** The three plain-language lines a needs_owner row carries. */
@@ -32,6 +32,8 @@ const tasks = [
 ];
 const report = '已核对 Client App 与 AIHub 的边界，实施范围已整理回 #286 的分析。';
 const at = '2026-11-29T09:39:00Z';
+/** What the host says of a ticket that is done and waits for its owner's check. */
+const checkReason = '已经做完，等你核对；核对通过后关票';
 /** The plan review of a ticket that passed it, as `pf file review` writes it. */
 const passed = { verdict: 'pass', text: '结论：通过\n\n审查方式：子代理\n\n- 改动范围和验收对得上。' };
 const longBody = `# 实施范围\n${'逐项核对服务边界和验收范围。\n'.repeat(60)}\n工单正文末尾。`;
@@ -185,6 +187,7 @@ async function mock(page: Page, options: {
       { id: 'wi_302', slug: 'polyforge#302', project: 'polyforge', profile: 'public', status: 'paused', displayStatus: 'paused', goal: '手动暂停的票', bundle_name: 'develop' },
       { id: 'wi_303', slug: 'polyforge#303', project: 'polyforge', profile: 'public', status: 'running', displayStatus: 'wrapping', goal: '收尾中的票', bundle_name: 'develop' },
       { id: 'wi_304', slug: 'polyforge#304', project: 'polyforge', profile: 'public', status: 'wrapping', displayStatus: 'running', goal: '收尾中仍运行的票', bundle_name: 'develop' },
+      { id: 'wi_305', slug: 'polyforge#305', project: 'polyforge', profile: 'public', status: 'ready', displayStatus: 'awaiting_check', displayReason: checkReason, goal: '做完等核对的票' },
       { id: 'wi_306', slug: 'polyforge#306', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'awaiting_analysis', goal: '等你确认的票', bundle_name: 'develop' },
       { id: 'wi_307', slug: 'polyforge#307', project: 'polyforge', profile: 'public', status: 'needs_owner', displayStatus: 'awaiting_release', goal: '等确认发布的票', version: 'v3' },
       { id: 'wi_308', slug: 'polyforge#308', project: 'polyforge', profile: 'public', status: 'ready', displayStatus: 'queued', goal: '排队中的票', bundle_name: 'develop' },
@@ -262,6 +265,10 @@ async function mock(page: Page, options: {
       }
       if (input.wi === 'wi_293' && options.version === 'refused') {
         return send({ ok: false, outcome: 'refused', error: 'CORE-409: 发版门禁没有通过，什么都没有改', code: 'CORE-409' }, 409);
+      }
+      if (input.action === 'close') {
+        if (row) Object.assign(row, { status: 'done', displayStatus: 'done', displayReason: undefined });
+        return send({ ok: true, action: 'close' });
       }
       if (row) Object.assign(row, { status: 'ready' }, input.action === 'submit' ? { displayStatus: options.queuedReason ? 'queued' : 'running' } : {});
       return send(input.action === 'confirm' ? { ok: true, action: 'confirm' } : { ok: true, action: 'submit',
@@ -1861,7 +1868,7 @@ async function pickStatuses(page: Page, labels: string[]) {
   }
   await page.keyboard.press('Escape');
 }
-const statusNames = ['等你回答', '停票等你', '票管家没起来', '等你确认', '出错搁置', '运行中', '票管家启动中', '收尾中', '已暂停', '没跑起来',
+const statusNames = ['等你回答', '停票等你', '票管家没起来', '等你核对', '等你确认', '出错搁置', '运行中', '票管家启动中', '收尾中', '已暂停', '没跑起来',
   '排队中', '就绪', '等确认发布', '草稿', '已完成', '已取消', '失败'];
 /** Picks a preset of the status dropdown (全部, 进行中) and closes it with Esc. */
 async function pickPreset(page: Page, name: '全部' | '进行中') {
@@ -1933,7 +1940,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/, /#284/]);
   // Without 草稿: the other unfinished statuses in one list.
   await group.getByRole('checkbox', { name: '草稿', exact: true }).uncheck();
-  await expect(button).toHaveText('13 项');
+  await expect(button).toHaveText('14 项');
   await expect(list(page).getByRole('button')).toHaveText([/#286/, /#280/]);
   await pickStatuses(page, ['运行中']);
   await expect(button).toHaveText('运行中');
@@ -1962,7 +1969,7 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).toBeFocused();
   await page.keyboard.press('Space');
   await expect(group.getByRole('checkbox', { name: '等你回答', exact: true })).not.toBeChecked();
-  await expect(button).toHaveText('16 项');
+  await expect(button).toHaveText('17 项');
   await page.keyboard.press('Escape');
   await expect(button).toBeFocused();
   // A press outside closes it too.
@@ -1972,11 +1979,11 @@ test('状态下拉多选：默认全部状态，可组合，主机按所选状�
   await expect(group).toHaveCount(0);
   const statuses = pageReads(requests).map(line => new URL(line.slice(4), 'http://x').searchParams.get('status'));
   // One read per distinct list.
-  const rest = ['awaiting_answer', 'stuck', 'butler_down', 'awaiting_analysis', 'parked', 'running', 'butler_starting', 'wrapping', 'paused', 'start_failed', 'queued',
+  const rest = ['awaiting_answer', 'stuck', 'butler_down', 'awaiting_check', 'awaiting_analysis', 'parked', 'running', 'butler_starting', 'wrapping', 'paused', 'start_failed', 'queued',
     'ready', 'awaiting_release'];
   // The unticked ones leave from the front, 运行中 last.
-  expect(statuses).toEqual(['all', 'active', ...[0, 1, 2, 3, 4, 5].map(from => rest.slice(from).join(',')),
-    ...[7, 8, 9, 10, 11, 12].map(from => ['running', ...rest.slice(from)].join(',')), 'running', 'running,done', 'done', 'all',
+  expect(statuses).toEqual(['all', 'active', ...[0, 1, 2, 3, 4, 5, 6].map(from => rest.slice(from).join(',')),
+    ...[8, 9, 10, 11, 12, 13].map(from => ['running', ...rest.slice(from)].join(',')), 'running', 'running,done', 'done', 'all',
     [...rest.slice(1), 'draft', 'done', 'canceled', 'failed'].join(',')]);
 });
 
@@ -1985,12 +1992,12 @@ test('工单行和详情显示主机给的显示状态，状态筛选项是新�
   await page.goto(url);
   const expected = new Map([
     ['301', 'awaiting_answer'], ['302', 'paused'], ['303', 'wrapping'],
-    ['306', 'awaiting_analysis'], ['307', 'awaiting_release'], ['308', 'queued'], ['309', 'ready'],
+    ['305', 'awaiting_check'], ['306', 'awaiting_analysis'], ['307', 'awaiting_release'], ['308', 'queued'], ['309', 'ready'],
     ['310', 'parked'], ['311', 'draft'], ['312', 'done'], ['313', 'canceled'], ['314', 'failed'],
   ]);
   const labels = new Map([
     ['awaiting_answer', '等你回答'], ['paused', '已暂停'], ['wrapping', '收尾中'],
-    ['awaiting_analysis', '等你确认'], ['awaiting_release', '等确认发布'], ['queued', '排队中'], ['ready', '就绪'],
+    ['awaiting_check', '等你核对'], ['awaiting_analysis', '等你确认'], ['awaiting_release', '等确认发布'], ['queued', '排队中'], ['ready', '就绪'],
     ['parked', '出错搁置'], ['draft', '草稿'], ['done', '已完成'], ['canceled', '已取消'], ['failed', '失败'],
   ]);
   for (const [id, value] of expected) {
@@ -2015,6 +2022,59 @@ test('工单行和详情显示主机给的显示状态，状态筛选项是新�
   await pickStatuses(page, ['等你回答', '已暂停']);
   await expect(list(page).getByRole('button')).toHaveText([/#301/, /#302/]);
   expect(new URL(pageReads(requests).at(-1)!.slice(4), 'http://x').searchParams.get('status')).toBe('awaiting_answer,paused');
+});
+
+test('等你核对的票：按它筛选，详情写明已经做完；「核对通过，关票」关掉它', async ({ page }) => {
+  const { requests, preps } = await mock(page, { displayStatuses: true });
+  await page.goto(url);
+  await pickStatuses(page, ['等你核对']);
+  await expect(list(page).getByRole('button')).toHaveText([/#305/]);
+  expect(new URL(pageReads(requests).at(-1)!.slice(4), 'http://x').searchParams.get('status')).toBe('awaiting_check');
+  await list(page).getByRole('button', { name: /#305/ }).click();
+  const box = detail(page).getByRole('group', { name: '等你核对' });
+  await expect(box.locator('p')).toHaveText([checkReason]);
+  await expect(box.getByRole('button')).toHaveText(['核对通过，关票']);
+  await box.getByRole('button', { name: '核对通过，关票' }).click();
+  await expect(page.getByText('polyforge#305 已关票')).toBeVisible();
+  await expect(detail(page).locator('.work-status')).toHaveText('已完成');
+  await expect(box).toHaveCount(0);
+  expect(preps).toEqual([{ wi: 'wi_305', profile: 'public', workspace: home, action: 'close' }]);
+});
+
+test('等你核对的票关不掉：按钮下写明原因，可以再点；票已经变了就用提示说', async ({ page }) => {
+  const children = '这张票还有没结束的子票，子票都结束后才能关', moved = '这张票已经变了，不再等你核对，没有关；刷新后再看';
+  const { setRow } = await mock(page, { displayStatuses: true, prepRefusals: [{ error: children }, { error: moved }] });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#305/ }).click();
+  const box = detail(page).getByRole('group', { name: '等你核对' }), close = box.getByRole('button', { name: '核对通过，关票' });
+  await close.click();
+  await expect(box.getByRole('alert')).toHaveText(`没有关票：${children}`);
+  await expect(close).toBeFocused();
+  setRow('wi_305', { displayStatus: 'ready', displayReason: '没有工作流，不能开跑：要先在会话里审查一次' });
+  await close.click();
+  await expect(page.getByText(`polyforge#305 没有关票：${moved}`)).toBeVisible();
+  await expect(detail(page).getByRole('group', { name: '还不能开跑' })).toContainText('没有工作流');
+});
+
+test('等你核对的票关票：被拒而它已经在跑，提示写明没有关；没收到结果而它已经关掉，当作关成功', async ({ page }) => {
+  const error = '这张票带着工作流，由工作流收尾，不能在这里关';
+  const { setRow } = await mock(page, { displayStatuses: true, prepRefusals: [{ error }] });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#305/ }).click();
+  const box = detail(page).getByRole('group', { name: '等你核对' }), close = box.getByRole('button', { name: '核对通过，关票' });
+  setRow('wi_305', { status: 'running', displayStatus: 'running', displayReason: undefined });
+  await close.click();
+  await expect(page.getByText(`polyforge#305 没有关票：${error}`)).toBeVisible();
+  await expect(box).toHaveCount(0);
+  setRow('wi_305', { status: 'ready', displayStatus: 'awaiting_check', displayReason: checkReason });
+  await page.reload();
+  await list(page).getByRole('button', { name: /#305/ }).click();
+  await expect(close).toBeVisible();
+  setRow('wi_305', { status: 'done', displayStatus: 'done', displayReason: undefined });
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { ok: false, outcome: 'unknown', error: '主机没有回应。' } }));
+  await close.click();
+  await expect(page.getByText('polyforge#305 已关票')).toBeVisible();
+  await expect(box).toHaveCount(0);
 });
 
 test('手机 390 宽打开状态筛选菜单不溢出且菜单可滚动', async ({ page }, testInfo) => {

@@ -41,12 +41,13 @@ test('session and guard state feed both in-process notifications and socket rese
   const messages: Message[] = [];
   const stop = bus.subscribe(selection, { epoch: bus.epoch, seq: 0 }, event => messages.push(event));
   events.submitted('local', 'lib', 'w');
+  events.closed('local', 'lib', 'w');
   await slots.acquire('job', 'local/w');
   await guard.open('w', { project: 'lib', header: { lane: 'build', steps: [{ id: 'test', run: 'session' }] } }, {});
   events.progress('local', 'w', { step: 'test' });
   await service.deliver(principal, { id, text: 'test' });
   stop();
-  for (const kind of ['wi.submitted', 'slots.changed', 'run.opened', 'step.progress', 'session.row', 'step.ended']) {
+  for (const kind of ['wi.submitted', 'wi.closed', 'slots.changed', 'run.opened', 'step.progress', 'session.row', 'step.ended']) {
     assert.ok(messages.some(e => 'kind' in e && e.kind === kind), kind);
   }
   const [reset] = await pollEvents(bus, new URLSearchParams({ topics: selection.join(',') }));

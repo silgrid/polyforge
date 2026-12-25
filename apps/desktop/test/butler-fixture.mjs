@@ -76,7 +76,8 @@ export function butlerDefaults() {
 const user = text => ({ role: 'user', content: [{ type: 'text', text }] });
 const assistant = text => ({ role: 'assistant', content: [{ type: 'text', text }] });
 
-export function createButler(options, sessions) {
+/** `publish(topic, kind)`: tells the pages that watch the topic, as the station's event bus does. */
+export function createButler(options, sessions, publish) {
   const state = { ...butlerDefaults(), ...structuredClone(options ?? {}) };
   const usage = state.usage ?? {};
   sessions.set('step-review', { id:'step-review', kind:'step', harness:'pi', cwd:'/fixture/work',
@@ -173,6 +174,11 @@ export function createButler(options, sessions) {
       const row = state.analyses.find(item => item.id === input?.wi);
       let card = state.cards.find(item => item.wi === input?.wi && item.group === 'queue');
       if (!row && !card) return send(response, { ok: false, outcome: 'refused', stage: 'before_ready', error: '工单不在等你确认。' }, 409);
+      if (input.action === 'close') {
+        state.cards = state.cards.filter(item => item !== card);
+        publish(`wi/${input.profile}/${card.project}`, 'wi.closed');
+        return send(response, { ok: true, action: 'close' });
+      }
       if (row) row.status = 'ready';
       if (state.prepRefusal) return send(response, { ok: false, outcome: 'refused', stage: 'after_ready', error: state.prepRefusal }, 409);
       if (!card) state.cards.push(card = analysisCard(row));

@@ -492,7 +492,7 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
     // history at once, its live echo held until /__fixture/lag-flush.
     lagEcho = options.lagEcho ?? false;
     // 运行态's butlers and run details (test/butler-fixture.mjs); without the option the host has no butler rows.
-    butler = options.butler ? createButler(options.butler === true ? {} : options.butler, rows) : undefined;
+    butler = options.butler ? createButler(options.butler === true ? {} : options.butler, rows, publish) : undefined;
     jobMode = options.jobMode;
     job = jobMode && {
       wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'running',
@@ -523,6 +523,12 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
   }
   // Page event streams (GET /api/stream), like the workstation's event-stream.ts: id → { response, channels }, a
   // channel being { session } for a watch or { terminal } for a terminal. A session's events go to every channel watching it.
+  let published = 0;
+  const publish = (topic, kind) => {
+    for (const page of streams.values()) for (const [channel, { topics }] of page.channels) {
+      if (topics?.includes(topic)) event(page.response, { channel, event: { epoch: 'published', seq: ++published, topic, kind } });
+    }
+  };
   const watchers = id => [...streams.values()].flatMap(page => [...page.channels]
     .filter(([, channel]) => channel.session === id).map(([name]) => ({ page, name })));
   // The last /__fixture/pace run: whether its events all went out, and when each did.

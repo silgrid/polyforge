@@ -31,10 +31,10 @@ test('the groups keep waiting, running and queue rows apart, and count what of t
   const groups = groupRunCards([
     card('wi:default:wi_w', { wi: 'wi_w', group: 'waiting', status: 'parked' }),
     card('wi:default:wi_r', { wi: 'wi_r', group: 'running', status: 'running' }),
-    queue('start_failed'), queue('queued'), queue('ready'), queue('awaiting_analysis', { slug: 'alpha#7' }), queue('draft'),
+    queue('start_failed'), queue('queued'), queue('ready'), queue('awaiting_check'), queue('awaiting_analysis', { slug: 'alpha#7' }), queue('draft'),
   ], [butler([ask('q_confirm', 'alpha#7')])]);
   assert.deepEqual(groups.waiting.map(row => row.kind), ['card', 'ask']);
   assert.deepEqual(groups.running.map(row => row.key), ['wi:default:wi_r']);
-  assert.deepEqual(groups.queue.map(row => row.key), ['start_failed', 'queued', 'ready', 'awaiting_analysis', 'draft']);
-  assert.equal(groups.queueAsks, 2);
+  assert.deepEqual(groups.queue.map(row => row.key), ['start_failed', 'queued', 'ready', 'awaiting_check', 'awaiting_analysis', 'draft']);
+  assert.equal(groups.queueAsks, 3);
 });

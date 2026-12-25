@@ -19,8 +19,8 @@ import { noWorkspace, submitTicket, type LaneRequires } from './verbs/submit/ops
 type OpContext = Parameters<typeof fileCreate>[0];
 type CliContext = { requiresAcceptance: LaneRequires };
 type CreateInput = { project: string; goal: string; bundle?: string; content: string };
-/** `onReady`: a submit's ticket is ready, so a later refusal is the claim's. */
-type PrepInput = { wi: string; action: PrepAction; approve?: boolean; onReady?(): void };
+/** `onReady`: a submit's ticket is ready, so a later refusal is the claim's. `onClosed`: a close's ticket is done, by this close or before it. */
+type PrepInput = { wi: string; action: PrepAction; approve?: boolean; onReady?(): void; onClosed?(project: string): void };
 export interface WorkSource extends WorkReads {
   /** One Cell's local runs, manual claims, submitted tickets and questions. */
   localCards?(at: ReadAt): Promise<LocalCardFacts> | LocalCardFacts;
@@ -558,12 +558,12 @@ export async function createWork(ctx: OpContext, cli: CliContext, input: CreateI
 }
 
 /** A person's decision on a ticket: `submit` confirms and submits it; `confirm` readies it, or a version ticket's release. */
-export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action, approve, onReady }: PrepInput) {
+export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action, approve, onReady, onClosed }: PrepInput) {
   if (action === 'submit') {
     const { raw } = await submitTicket(ctx, { wi, approve, onReady, laneRequires: (...lane) => cli.requiresAcceptance(...lane) });
     return jsonOf(raw);
   }
-  if (action === 'close') return closeChecked(ctx, wi);
+  if (action === 'close') return onClosed?.(await closeChecked(ctx, wi));
   if (!releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan) return fileAnalysisConfirm(ctx, { ref: wi, approve });
   const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
   if (r.raw !== null) return r.raw;
@@ -576,23 +576,24 @@ export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action,
  * Closes a ticket that reads as `awaiting_check` as done; the AIHub decides who may. One without a workflow that is
  * done already answers as closed: the first close's answer may have been lost. The AIHub's close itself refuses a ticket
  * with a workflow, a session or open children and one that ended; it does not look at `waiting_on`, so a mark cleared
- * between the read and the close does not stop it.
+ * between the read and the close does not stop it. Answers the ticket's project.
  */
 async function closeChecked({ hub }: OpContext, wi: string) {
   const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
-  const { status, bundle_name, waiting_on } = await hub.getWorkItem(wi);
-  if (status === wistatus.StatusDone && !bundle_name) return;
+  const { project, status, bundle_name, waiting_on } = await hub.getWorkItem(wi);
+  if (status === wistatus.StatusDone && !bundle_name) return project;
   if (status !== wistatus.StatusReady || bundle_name || waiting_on !== 'owner') {
     throw worded(new PfError('CORE-409', 'the ticket does not wait for its owner\'s check'),
       bundle_name ? '这张票带着工作流，由工作流收尾，不能在这里关' : changed);
   }
-  try { return await hub.wrapWorkItem(wi, { note: '所有者核对通过' }); } catch (error) {
+  try { await hub.wrapWorkItem(wi, { note: '所有者核对通过' }); } catch (error) {
     const refusal = asPfError(error);
     if (refusal?.code === 'AUTH-403') throw worded(refusal, '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点');
     if (refusal?.code === 'CORE-410') throw worded(refusal, '这张票已经结束了，刷新后再看');
     if (refusal?.code !== 'CORE-409') throw error;
     throw worded(refusal, errorReason(refusal) === 'OPEN_CHILDREN' ? '这张票还有没结束的子票，子票都结束后才能关' : changed);
   }
+  return project;
 }
 
 /** A work item's name in a request path: its wi_ ID or its slug; undefined for anything else. */

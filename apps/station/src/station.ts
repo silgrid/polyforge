@@ -498,7 +498,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     'GET /api/version': ({ res }) => json(res, 200, config.native!.release),
     ...accounts(pf, workspace, aihub.defaultHub, workspaces, devices),
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
-      retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi) }),
+      retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots, entry => services.directReplies.remember(entry)),
     ...localPages({ directory: services.directory, mailbox: services.mailbox, sessions: services.sessions, machines: cell => {

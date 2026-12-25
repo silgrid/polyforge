@@ -35,10 +35,12 @@ export function memorySource(pf: Pf): MemorySource {
 }
 
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() => Promise<DefaultHub>) | undefined,
-  { now, localCards, retryClaimed, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number;
+  { now, localCards, retryClaimed, closed, ...limits }: { now?: () => number; jobsShareMs?: number; listTimeoutMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
     /** Opens the run of a ticket this host already claimed; undefined when it holds no such claim. */
-    retryClaimed?: (profile: string, wi: string) => unknown } = {}): PageBindings {
+    retryClaimed?: (profile: string, wi: string) => unknown;
+    /** Tells the pages that show it of a ticket closed after its check. */
+    closed?: (profile: string, project: string, wi: string) => unknown } = {}): PageBindings {
   const reopened = (profile: string, { wi, action }: { wi: string; action: PrepAction }) => action === 'submit' ? retryClaimed?.(profile, wi) : undefined;
   const call = <R>(op: string, { profile, cwd, timeoutMs, signal }: ReadAt, run: (ctx: WorkContext<AihubClient>, cli: CallContext) => Promise<R>) =>
     settled(pf.hub(op, { profile, cwd }, run, { timeoutMs, signal }));
@@ -80,7 +82,8 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
       await checkPlacementProject(cli, 'file create', input.project);
       return createWork(ctx, cli, input);
     }),
-    prep: (at, input) => call({ submit: 'submit', confirm: 'file analysis confirm', close: 'wrap' }[input.action], at, async (ctx, cli) => reopened(at.profile, input) ?? prepareWork(ctx, cli, input)),
+    prep: (at, input) => call({ submit: 'submit', confirm: 'file analysis confirm', close: 'wrap' }[input.action], at, async (ctx, cli) => reopened(at.profile, input) ?? prepareWork(ctx, cli,
+      { ...input, onClosed: project => { closed?.(at.profile, project, input.wi); } })),
   };
   const work = createWorkItemsService(source, scope, limits);
   const memory = page(createMemoryService(memorySource(pf), scope), ({ url, params, verify }) => ({ query: url.searchParams, id: params.id, verify }));

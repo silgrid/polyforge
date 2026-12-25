@@ -23,6 +23,9 @@ export function bindEventSources(bus: Bus, sources: {
     submitted(hub: string, project: string, wi: string) {
       return bus.publish(topics.wi(hub, project), 'wi.submitted', { hub, project, wi });
     },
+    closed(hub: string, project: string, wi: string) {
+      return bus.publish(topics.wi(hub, project), 'wi.closed', { hub, project, wi });
+    },
     progress(hub: string, wi: string, data: unknown) {
       return bus.publish(topics.run(hub, wi), 'step.progress', data);
     },
