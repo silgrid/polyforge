@@ -622,7 +622,7 @@ test('a withdrawn reminder leaves the box for good and keeps its place for a cur
 test('a delivered letter carries its id, sender and source in its first line; the owner\'s formal words go as written', () => {
   const letter = { id: 'm-1', to: `session:${idB}`, at: '2026-12-24T10:00:00.000Z', read: false, text: '补一条测试' } as const;
   assert.equal(deliveryText({ ...letter, from: `session:${idA}`, source: 'step' }),
-    `[local message id=m-1 from=session:${idA} source=step]\n补一条测试\n\nReply with id m-1 (pf msg reply m-1 --text <text>, or 回信 in the UI).`);
+    `[local message id=m-1 from=session:${idA} source=step]\n补一条测试\n\nReply with id m-1 (pf msg reply m-1 --text <text>).`);
   assert.deepEqual(readLetter(deliveryText({ ...letter, from: `session:${idA}`, source: 'step' })),
     { id: 'm-1', from: `session:${idA}`, source: 'step', text: '补一条测试' });
   assert.equal(deliveryText({ ...letter, from: 'owner', source: 'user' }), '补一条测试');

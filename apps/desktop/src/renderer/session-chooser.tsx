@@ -28,11 +28,11 @@ export function useChosenSession(state: Desktop, onClose: () => void) {
   };
   return {
     open(row: Session, words: string) { leave(); void state.openSession(row, layout.selected, words); },
-    create(path: string, words: string) {
+    create(path: string, words: string, opened?: (row: Session) => void) {
       leave();
       const chain = settings.tiers?.find(tier => tier.id === 'default')?.candidates ?? [];
       void state.newSession(layout.selected, path, words,
-        firstUsable(chain, id => Boolean(harnessOptions.find(option => option.id === id)?.blocked), settings.harnessCatalogs));
+        firstUsable(chain, id => Boolean(harnessOptions.find(option => option.id === id)?.blocked), settings.harnessCatalogs), opened);
     },
     canCreate: state.canCreate && !(settings.settingsLoading && !settings.tiers),
   };
@@ -84,11 +84,11 @@ function RoundTaking({ state, taken, onClose }: { state: Desktop; taken: TakenRo
   const paths = new Set(workspaces.map(row => row.path));
   const rows = state.pickable.filter(row => profile === undefined || paths.has(state.placed(row).workspace ?? ''));
   const words = takingWords(taken, wish);
-  return <SessionChooser state={state} title="用哪个会话处理？" rows={rows} onClose={onClose} onOpen={row => chosen.open(row, words)}
+  return <SessionChooser state={state} title="用哪个会话处理？" rows={rows} onClose={onClose} onOpen={row => { taken.onTaken(row.id); chosen.open(row, words); }}
     empty={unreadWorkspaces(state) ?? (workspaces.length || profile === undefined ? '还没有会话，可以新建一个。' : `没有工作空间绑定 AIHub「${profile}」的项目，回不了这封信。`)}
     describe={row => [state.groupLabel(state.placed(row)), harnessLabel(row.harness), row.lastMessageAt !== undefined && relativeTime(row.lastMessageAt, now)].filter(Boolean).join(' · ')}
     before={<CarriedMessages count={taken.letters.length} wish={wish} onWish={setWish} />}
     create={<NewSessionMenu icon={Icon} disabled={!chosen.canCreate} onAddWorkspace={() => { onClose(); state.openSettings('workspaces'); }}
       workspaces={state.workspaceIndex && workspaces.map(item => ({ path: item.path, name: item.name, projects: workspaceTags(item, state.workspaceIndex) }))}
-      onCreate={path => chosen.create(path, words)} />} />;
+      onCreate={path => chosen.create(path, words, row => taken.onTaken(row.id))} />} />;
 }

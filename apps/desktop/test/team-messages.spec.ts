@@ -78,6 +78,7 @@ let rounds: Round[];
 let notices: AgentNotice[];
 /** The page is a paired device's: the host leaves out what is on this host alone. */
 let pairedDevice: boolean;
+let missingHubs: AgentIndex['missing'];
 /** What the team inbox asked: the agents' rounds beside it belong to no Cell. */
 const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/agent-rounds'));
 /** A ticket that did not start, as the host writes the reminder; an old one has neither `slug` nor `reason`. */
@@ -123,7 +124,7 @@ function sampleRounds(): Round[] {
 function agentIndex(asked: URLSearchParams): AgentIndex {
   const groupOf = ({ state, profile }: Round): AgentRoundGroup => state === 'pending' || state === 'done' ? state : profile ? 'away' : 'local';
   const rows = rounds.filter(row => !pairedDevice || row.profile).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
-  return { missing: [], notices: pairedDevice ? [] : notices, groups: Object.fromEntries((['pending', 'away', ...pairedDevice ? [] : ['local'], 'done'] as const).map(group => {
+  return { missing: missingHubs, notices: pairedDevice ? [] : notices, groups: Object.fromEntries((['pending', 'away', ...pairedDevice ? [] : ['local'], 'done'] as const).map(group => {
     const own = rows.filter(row => groupOf(row) === group);
     return [group, { total: own.length, rows: own.slice(0, Number(asked.get(group))).map(({ letters: _letters, before: _before, ...row }) => row) }];
   })) };
@@ -311,6 +312,7 @@ test.beforeEach(async ({ page }) => {
   groupGates = [];
   rounds = [];
   pairedDevice = false;
+  missingHubs = [];
   notices = [{ id: 'failure:reply:demo:me:r1', text: 'Delivery failed for r1: session-not-found', at: at('09:49'), read: false, session: '同名实例' }];
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
   await page.goto(origin);
@@ -1278,6 +1280,140 @@ test('agent index: a deleted session is named, its letters go along to a new ses
   await chooser.getByRole('button', { name: '新建会话', exact: true }).click();
   await expect(messageBox(page)).toHaveValue(/> 环境排查 2：测试库的连接数够不够，要不要调大\n> 李四的会话「环境」：看过了，是连接数满了。现在上限 100，要不要调大？\n\n$/);
   await expect(messageBox(page)).toBeFocused();
+});
+
+/** Gives the open round to a session of this host. */
+async function giveTo(page: Page, name: RegExp, button = '选会话处理') {
+  await openRound(page).getByRole('button', { name: button, exact: true }).click();
+  await page.getByRole('dialog', { name: '用哪个会话处理？', exact: true }).getByRole('button', { name }).click();
+}
+const handed = '已交给会话「Pi 历史」，等它回信';
+
+test('agent index: a round given to a session says so and counts as unread no more, until the session answers', async ({ page }) => {
+  await openAgent(page);
+  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+  await roundRow(page, '联调脚本报 401').click();
+  await giveTo(page, /^Pi 历史/);
+  await expect(openRound(page).getByText(handed, { exact: true })).toBeVisible();
+  await expect(openRound(page).getByText('还没有会话接这件事', { exact: true })).toHaveCount(0);
+  const state = roundRow(page, '联调脚本报 401').locator('.agent-round-state');
+  await expect(state).toHaveText('已交给「Pi 历史」');
+  await expect(state).not.toHaveAttribute('data-asks');
+  // However long that is, the title above keeps its room.
+  const titleWidth = async (title: string) => (await roundRow(page, title).locator('strong').boundingBox())!.width;
+  expect(Math.abs(await titleWidth('联调脚本报 401') - await titleWidth('第 2 块要改数据库字段'))).toBeLessThanOrEqual(1);
+  // It stands in its group, the others still ask.
+  await expect(groupHead(page, '待处理')).toHaveText('待处理3');
+  await expect(roundRow(page, '第 2 块要改数据库字段').locator('.agent-round-state')).toHaveText('待处理');
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  // This device keeps it, and a closed panel counts the same.
+  await page.reload();
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await agentTab(page).click();
+  await roundRow(page, '联调脚本报 401').click();
+  await openRound(page).getByRole('button', { name: '打开会话', exact: true }).click();
+  await expect(composer(page, 'seed-pi')).toBeVisible();
+  await giveTo(page, /^Claude 历史/, '换一个会话');
+  await expect(openRound(page).getByText('已交给会话「Claude 历史」，等它回信', { exact: true })).toBeVisible();
+  // The session answered: the host's word rules.
+  Object.assign(rounds.find(row => row.id === 'conv_key')!, { state: 'answered', lastId: 'conv_key-2', to: named('Claude 历史', 'seed-claude') });
+  await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
+  await expect(openRound(page).locator('.agent-round-parties')).toHaveText('张三的「登录改造」 → Claude 历史已回');
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+});
+
+test('agent index: what a session was given asks again after a new letter, once taken back, and when the session is gone', async ({ page }) => {
+  await openAgent(page);
+  const refresh = () => panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
+  const asksAgain = async () => {
+    await expect(openRound(page).getByRole('button', { name: '选会话处理', exact: true })).toBeVisible();
+    await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+  };
+  await roundRow(page, '联调脚本报 401').click();
+  await giveTo(page, /^Pi 历史/);
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  const key = rounds.find(row => row.id === 'conv_key')!;
+  key.letters.push({ id: 'conv_key-2', from: key.from, text: '还在吗', at: at('10:00') });
+  Object.assign(key, { lastId: 'conv_key-2', lastAt: at('10:00') });
+  await refresh();
+  await asksAgain();
+
+  await giveTo(page, /^Pi 历史/);
+  await expect(openRound(page).getByText(handed, { exact: true })).toBeVisible();
+  await openRound(page).getByRole('button', { name: '办完了', exact: true }).click();
+  await openRound(page).getByRole('button', { name: '还没完', exact: true }).click();
+  await asksAgain();
+
+  await giveTo(page, /^Pi 历史/);
+  await expect(openRound(page).getByText(handed, { exact: true })).toBeVisible();
+  const summary = page.locator('summary[aria-label="Pi 历史 会话菜单"]');
+  await rail(page).locator('.shell-session-item').filter({ has: summary }).hover();
+  await summary.click();
+  await rail(page).getByRole('menuitem', { name: '归档', exact: true }).click();
+  await asksAgain();
+});
+
+test('agent index: a new session is given a round as an old one is; the count holds with 待处理 folded', async ({ page }) => {
+  await openAgent(page);
+  await roundRow(page, '测试库的连接数').click();
+  await giveTo(page, /^新建会话$/);
+  await expect(openRound(page).getByText('已交给会话「新会话」，等它回信', { exact: true })).toBeVisible();
+  await groupHead(page, '待处理').click();
+  await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+});
+
+test('agent index: the open round follows what happens to it while its groups are folded', async ({ page }) => {
+  await openAgent(page);
+  const refresh = () => panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
+  const parties = openRound(page).locator('.agent-round-parties');
+  // Seen once and folded again: what was read then is old by now.
+  await groupHead(page, '已归档').click();
+  await expect(roundRows(page, '已归档')).toHaveCount(1);
+  for (const name of ['已归档', '其他主机']) await groupHead(page, name).click();
+  await roundRow(page, '联调脚本报 401').click();
+  await expect(openRound(page).getByRole('listitem')).toHaveCount(1);
+  const key = rounds.find(row => row.id === 'conv_key')!, main = named('Pi 历史', 'seed-pi');
+  key.letters.push({ id: 'conv_key-2', from: main, text: '可以换。', at: at('10:00') });
+  Object.assign(key, { state: 'answered', to: main, lastId: 'conv_key-2', lastAt: at('10:00') });
+  await refresh();
+  await expect(parties).toHaveText('张三的「登录改造」 → Pi 历史已回');
+  await expect(openRound(page).getByRole('listitem')).toHaveCount(2);
+  await expect(openRound(page).getByRole('button', { name: '选会话处理', exact: true })).toHaveCount(0);
+  key.state = 'done';
+  await refresh();
+  await expect(parties).toHaveText('张三的「登录改造」 → Pi 历史办完了');
+  await expect(openRound(page).getByRole('button', { name: '还没完', exact: true })).toBeVisible();
+  // Marked here it says so too.
+  await roundRow(page, '先做第 1、3 块').click();
+  await openRound(page).getByRole('button', { name: '办完了', exact: true }).click();
+  await expect(parties).toHaveText('Pi 历史 → #640 的票管家办完了');
+  await refresh();
+  await expect(groupHead(page, '已归档')).toHaveText('已归档3');
+  await expect(parties).toHaveText('Pi 历史 → #640 的票管家办完了');
+});
+
+test('agent index: only sessions that can answer over the letter\'s AIHub are offered, and an AIHub left out is named', async ({ page }) => {
+  missingHubs = [{ profile: 'lab', reason: 'AIHub「lab」没有答复' }];
+  workspaceIndex.workspaces.push({ path: other, name: 'other', bindings: [{ profile: 'lab', projects: ['lab'] }] });
+  await page.route(url => url.pathname === '/api/sessions', async route => {
+    const answer = await (await route.fetch()).json();
+    await route.fulfill({ json: { ...answer, sessions: answer.sessions.map((row: { id: string }) => row.id === 'seed-claude' ? { ...row, cwd: other, workspace: other } : row) } });
+  });
+  await openAgent(page);
+  await expect(agentList(page).getByText('没有列全：AIHub「lab」没有答复', { exact: true })).toBeVisible();
+  const offered = async (title: string) => {
+    await roundRow(page, title).click();
+    await openRound(page).getByRole('button', { name: '选会话处理', exact: true }).click();
+    const chooser = page.getByRole('dialog', { name: '用哪个会话处理？', exact: true });
+    const names = await texts(chooser.locator('.pane-session-rows strong'));
+    await page.keyboard.press('Escape');
+    await expect(chooser).toHaveCount(0);
+    return names.sort();
+  };
+  expect(await offered('联调脚本报 401')).toEqual(['Pi 历史', '未知会话']);
+  // A letter of this host is answered from any of its sessions.
+  expect(await offered('第 2 块要改数据库字段')).toEqual(['Claude 历史', 'Pi 历史', '未知会话']);
 });
 
 test('agent index: 办完了 moves a round to 已归档, 还没完 takes it back', async ({ page }) => {

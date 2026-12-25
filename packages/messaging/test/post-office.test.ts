@@ -19,7 +19,7 @@ type Session = { title?: string; projects?: string[]; public?: boolean; archived
 type Host = ReturnType<typeof host>;
 
 /** One host: its sessions, mailboxes and post office; a session takes in every letter at once. */
-function host(t: TestContext, options: { sessions?: Record<string, Session>; state?: string; noMembers?: boolean } = {}) {
+function host(t: TestContext, options: { sessions?: Record<string, Session>; state?: string; noMembers?: boolean; answerMs?: number } = {}) {
   const state = options.state ?? mkdtempSync(join(tmpdir(), 'post-office-'));
   if (!options.state) t.after(() => rmSync(state, { recursive: true, force: true }));
   const sessions = new Map(Object.entries(options.sessions ?? {}));
@@ -51,7 +51,7 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
       return { outcome: 'accepted' };
     },
   });
-  const office = createPostOffice({ state, mailbox, log: line => logs.push(line), now: () => Date.now() + clock.ahead, answerMs: 2_000,
+  const office = createPostOffice({ state, mailbox, log: line => logs.push(line), now: () => Date.now() + clock.ahead, answerMs: options.answerMs ?? 2_000,
     agents: profile => clock.ready ? [...sessions].flatMap(([session, row]) => row.archived || !(row.projects ?? [profile]).includes(profile) ? []
       : [{ id: session, projects: ['demo'], ...(row.title && { name: row.title }), ...(row.public && { public: true }), last_active_at: row.at ?? '2026-12-25T00:00:00Z' }]) : undefined,
     butler: (_profile, wi) => { const at = tickets.get(wi); return at === 'open' ? fixed : at === 'claimed' ? 'butler:red/demo' : at; } });
@@ -747,4 +747,26 @@ test('the owner\'s rounds are read past one page of the AIHub, and an AIHub too 
   one.office.detach('red');
   one.office.attach('red', hub.line('m-one', () => 1));
   assert.match((await indexOf(one).list(all, true)).missing[0]!.reason, /版本太旧/);
+});
+
+test('the page waits three seconds for a silent AIHub and lists the rest; a command waits its ten', { timeout: 30_000 }, async t => {
+  const hub = new FakeAihub(), one = host(t, { sessions: { [A]: {}, [C]: {} }, answerMs: 10_000 });
+  hub.machines.set('m-one', 'usr_1');
+  const line = hub.line('m-one'), silent = () => new Promise<never>(() => {});
+  one.office.attach('red', { ...line, client: { ...line.client, agentConversations: silent, listAgents: silent } });
+  await one.mailbox.local(agent(A)).send({ to: `agent:${C}@localhost`, text: '本机的' });
+  let command = 'waits';
+  void one.office.agentsThere(user, {}).then(() => { command = 'answered'; });
+  const began = Date.now(), { groups, missing } = await indexOf(one).list(all, true), took = Date.now() - began;
+  assert.ok(took >= 2_900 && took < 8_000, `${took} ms`);
+  assert.deepEqual([groups.local!.rows.map(row => row.title), missing, command], [['本机的'], [{ profile: 'red', reason: 'AIHub「red」没有答复' }], 'waits']);
+});
+
+test("the host's own AIHub, which carries no letters, has no part in the index", async t => {
+  const hub = new FakeAihub(), one = host(t, { sessions: { [A]: {} } });
+  hub.machines.set('m-one', 'usr_1');
+  const line = hub.line('m-one', () => 2, true);
+  let asked = 0;
+  one.office.attach('red', { ...line, client: { ...line.client, agentConversations: params => { asked++; return line.client.agentConversations(params); } } });
+  assert.deepEqual([(await indexOf(one).list(all, true)).missing, asked], [[], 0]);
 });

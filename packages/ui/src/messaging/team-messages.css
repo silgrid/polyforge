@@ -89,7 +89,7 @@
 .team-messages-feedback { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 700px) {
   .team-messages :is(.team-messages-link, .desktop-button, .team-messages-project summary) { min-height: 40px; }
-  :is(.team-messages-reply textarea, .team-messages-search) { font-size: calc(16px * var(--pf-ui-scale, 1)); }
+  .team-messages-reply textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
 }
 .team-messages-list-head { display: flex; align-items: center; justify-content: space-between; padding-inline-end: 4px; }
 .team-messages-list-head .team-messages-link { min-height: 26px; padding: 2px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -104,8 +104,6 @@
 .team-messages-dialog li + li { border-top: 1px solid var(--line); }
 .team-messages-removal-error { margin-top: 8px; }
 .team-messages-quote-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.team-messages-status { min-height: 32px; align-content: center; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.team-messages-search { width: calc(100% - 16px); margin: 3px 8px 5px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 /* The reminders of one kind: its count and latest time, opened its tickets and reasons. */
 .team-messages-card { border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
 .team-messages-card + .team-messages-card { margin-top: 10px; }

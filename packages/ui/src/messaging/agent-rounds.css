@@ -18,7 +18,10 @@
 .agent-group[data-group='done'] .team-messages-row { opacity: .65; }
 .agent-group-more.shell-button { justify-content: center; width: 100%; min-height: 32px; }
 .agent-round-state { color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); white-space: nowrap; }
-.team-messages-row > .agent-round-state { grid-column: 2; justify-self: end; }
+/* The second line is one of its own: a long state takes nothing from the title above it. */
+.agent-round-line { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.agent-round-line > small { flex: 1; min-width: 0; overflow: hidden; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+:is(.agent-round-line, .agent-round-parties) > .agent-round-state { flex: none; max-width: 12em; overflow: hidden; text-overflow: ellipsis; }
 .agent-round-state[data-asks] { color: var(--amber); font-weight: 600; }
 .agent-columns .team-messages-row > time { justify-self: end; }
 .agent-columns .team-messages-thread-head { padding-inline: 12px; }

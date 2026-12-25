@@ -57,6 +57,8 @@ export type RoundsThere = {
 };
 /** The states AIHub pages through each on its own: `open` is every one but the other two. */
 export type RoundFilter = 'pending' | 'open' | 'done';
+/** How long the page's list waits for an AIHub before it shows the rest without it. */
+const pageAnswerMs = 3_000;
 /** The most rounds or letters AIHub answers at once. */
 const pageRows = 200;
 export type PostOffice = ReturnType<typeof createPostOffice>;
@@ -241,10 +243,10 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     } catch (error) { return passing(error) ? undefined : false; }
   }
   /** AIHub's answer to a command, in time; an AIHub that cannot be reached is said so in plain words, the particulars logged. */
-  async function answered<T>(line: Line, asked: Promise<T>): Promise<T> {
+  async function answered<T>(line: Line, asked: Promise<T>, waitMs = answerMs): Promise<T> {
     const late = new AbortController();
     try {
-      return await Promise.race([asked, sleep(answerMs, undefined, { signal: late.signal }).then(() => {
+      return await Promise.race([asked, sleep(waitMs, undefined, { signal: late.signal }).then(() => {
         throw new PfError('CORE-409', `AIHub「${line.profile}」没有答复`);
       })]);
     } catch (error) {
@@ -500,7 +502,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
           ...await partOf(line, async () => {
             // Any one state's answer counts them all.
             const pages = await answered(line, Promise.all((asked.length ? asked : ['pending'] as const).map(async state =>
-              ({ state, ...await roundsOf(line, state, wanted[state]) }))));
+              ({ state, ...await roundsOf(line, state, wanted[state]) }))), Math.min(pageAnswerMs, answerMs));
             return { total: pages[0]!.total, rows: { ...none, ...Object.fromEntries(pages.map(({ state, rows }) => [state, rows])) } };
           }) };
       }));

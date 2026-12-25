@@ -347,8 +347,10 @@ top:
 - **待处理**: letters that name only you, or whose session is deleted or
   archived. 「选会话处理」 opens a window to pick a session, or start a new one;
   the letter and everything written before it go into that session's message
-  box. Nothing is sent until you add a word and send it. The session you
-  picked then goes on with the other side by itself.
+  box. Nothing is sent until you add a word and send it. The row then says
+  which session has it (this device remembers that) and no longer counts as
+  unread; 「换一个会话」 gives it to another one. Once the session answers it
+  goes on with the other side by itself.
 - **其他主机**: rounds with agents on your other hosts or a teammate's, over
   AIHub.
 - **本机**: rounds between sessions and ticket butlers of this host; ten at

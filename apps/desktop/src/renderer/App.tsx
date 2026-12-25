@@ -47,6 +47,7 @@ import './app-shell.css';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
+import { readableTitle } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
 import { useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
@@ -401,6 +402,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
           quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem}
+          sessionName={id => { const row = all.find(item => item.id === id && !item.archived); return row && readableTitle(row.title); }}
           onTakeRound={roundTaking.take} onOpenSession={id => {
             const row = all.find(item => item.id === id);
             if (!row) return void toast('这个会话已经不在列表里。');
