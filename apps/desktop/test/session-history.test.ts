@@ -109,6 +109,7 @@ test('a wake longer than the tail keeps its notice and the answer before it, the
   assert.equal(keepWake(shown, heard, moved, false), moved);
   assert.equal(keepWake(shown, heard, whole, false), whole);
   assert.equal(keepWake({ ...shown, notices: [] }, heard, tail, false), tail);
+  assert.equal(keepWake({ ...shown, notices: shown.notices!.map(row => ({ ...row, source: 'error' })) }, heard, tail, false), tail);
   assert.equal(keepWake({ ...shown, entryIds: [...shown.entryIds, 'v'], messages: [...shown.messages, message('v')] }, heard, tail, false), tail);
 });
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { effectiveClaude, runtimeCapability, TurnRefused, WriteRefused } from '@polyforge/contract';
 import { PageTransport } from '@polyforge/ui/kit/requests';
-import { agentEvent, historyTool, message, randomUuid, sse } from '@polyforge/contract';
+import { agentEvent, historyNotice, historyTool, message, randomUuid, sse } from '@polyforge/contract';
 import { Workstation } from '@polyforge/ui/session/connection';
 import { call } from '@polyforge/ui/kit/browser';
 import type { Input, Transport } from '@polyforge/contract';
@@ -223,4 +223,14 @@ test('runtimeCapability never borrows Claude availability for an unknown harness
   assert.match(runtimeCapability('antigravity', 'unavailable', [{ id: 'antigravity', state: 'failed' }]) ?? '', /没有可用的 Antigravity/);
   assert.match(runtimeCapability('antigravity', 'unknown', [{ id: 'antigravity', state: 'missing' }]) ?? '', /没有可用的 Antigravity/);
   assert.equal(runtimeCapability('antigravity', 'available', [{ id: 'antigravity', state: 'ready', version: '1.6.1' }]), null);
+});
+
+test('a retry names which one it is, of how many; an error the history has a row of says so', { timeout: 5_000 }, () => {
+  assert.deepEqual(agentEvent({ type: 'auto_retry_start', attempt: 2, maxAttempts: 3, delayMs: 300, errorMessage: '503' }, 's'),
+    { type: 'retry', attempt: 2, maxAttempts: 3 });
+  assert.equal(agentEvent({ type: 'auto_retry_start', attempt: '2', maxAttempts: 3 }, 's'), undefined);
+  assert.deepEqual(agentEvent({ type: 'auto_retry_end', success: false, attempt: 3, finalError: '503' }, 's'), { type: 'retry-end' });
+  assert.deepEqual(agentEvent({ type: 'prompt_error', errorMessage: '503', recorded: true }, 's'), { type: 'notice', text: '503', recorded: true });
+  assert.deepEqual(agentEvent({ type: 'prompt_error', errorMessage: '503' }, 's'), { type: 'notice', text: '503' });
+  assert.equal(historyNotice({ role: 'notice', source: 'error', content: [{ type: 'text', text: '模型限流了' }] }, 'e')?.source, 'error');
 });

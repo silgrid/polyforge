@@ -705,6 +705,11 @@
   white-space: nowrap;
 }
 
+/* Why a turn failed is read whole, on a phone too. */
+.session-notice-row[data-source='error'] .session-notice-title {
+  white-space: normal;
+}
+
 .session-notice-state,
 .session-notice-time {
   flex: none;

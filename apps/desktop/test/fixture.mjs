@@ -1045,6 +1045,16 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         end(row, true);
         return json(response, { ok: true });
       }
+      // The turn's model failed for good: its row in the history (packages/session/src/adapters/types.ts turnErrorNotice,
+      // `text` as the host words it), the error that row says, and the turn's end.
+      if (pathname === '/__fixture/turn-error' && method === 'POST') {
+        const row = rows.get(input?.id);
+        if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
+        row.context.push({ role: 'notice', source: 'error', content: [{ type: 'text', text: input.text }], timestamp: Date.now() });
+        emit(row.id, { type: 'prompt_error', errorMessage: input.text.split('\n').slice(1).join('\n'), recorded: true });
+        end(row);
+        return json(response, { ok: true });
+      }
       if (pathname === '/__fixture/dialog' && method === 'POST') {
         const row = rows.get(input.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
