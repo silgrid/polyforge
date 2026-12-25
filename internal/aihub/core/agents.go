@@ -3,9 +3,9 @@ package core
 // agents.go: the agent directory.
 
 // agentNameSQL is the name the user ?1 may see of the agent whose address
-// is the column addr: a session's given name, else the head of its first
-// message when the session is public or the user's own, else ”; a butler's
-// is its ticket.
+// is the column addr: a session's given name, or the head of its first
+// message when the session is public or the user's own; a butler's ticket.
+// Empty when there is none to show.
 func agentNameSQL(addr string) string {
 	return `COALESCE(
 		(SELECT CASE WHEN a.name<>'' THEN a.name WHEN a.public=1 OR am.operator_id=?1 THEN a.auto_name ELSE '' END
