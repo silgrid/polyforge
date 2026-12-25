@@ -3,7 +3,7 @@ import { queueSections, startable, type CardRow, type CardsTruncated } from '@po
 import { Button, toast } from '@polyforge/ui/kit/components';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import type { CardsRead, OpenTicketChat } from './cards.ts';
-import { closeCard, submitCard } from './PrepReady.tsx';
+import { closeCard, submitCard, toastClosed } from './PrepReady.tsx';
 import { cardRef, cardTitle } from './RunCards.tsx';
 import './queue-tab.css';
 
@@ -18,6 +18,14 @@ function lineNotes({ reason, waiting, waitingFor = [] }: CardRow, error = ''): s
   const why = reason ? !error.includes(reason) && reason : waiting === 'taking' ? '正在开跑' : waiting === 'waiting' && '等空位';
   const blockers = waitingFor.filter(slug => !`${reason} ${error}`.includes(slug));
   return [...(why ? [why] : []), ...(blockers.length ? [`等 ${blockers.join('、')} 完成`] : [])];
+}
+
+/** Where the focus goes once `key`'s card has moved or gone: to it, else the card after it, its section's heading, the panel's tab. */
+function placesFrom(key: string) {
+  const cards = [...document.querySelectorAll<HTMLElement>('.queue-card-open')], at = cards.findIndex(card => card.dataset.card === key);
+  const open = (card = '') => `.queue-card-open[data-card="${CSS.escape(card)}"]`;
+  return [open(key), open(cards[at + 1]?.dataset.card), `.queue-section[aria-label="${cards[at]?.closest('.queue-section')?.ariaLabel}"] h3`,
+    '.run-pane [role="tab"][aria-selected="true"]'];
 }
 
 /**
@@ -37,13 +45,12 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
   // By card, so a refusal stays readable when it moved the ticket to another section.
   const [sent, setSent] = useState<Record<string, Sent | undefined>>({});
   const busy = useRef(new Set<string>());
-  const accepted = useRef<string>(undefined);
-  // The button pressed went with the write: the focus stays on its card.
+  const settled = useRef<ReturnType<typeof placesFrom>>(undefined);
+  // The button pressed went with the write: the focus stays on its card, or moves on when the card went too.
   useEffect(() => {
-    const key = accepted.current;
-    accepted.current = undefined;
-    if (key && document.activeElement === document.body) document.querySelector<HTMLElement>(`.queue-card-open[data-card="${CSS.escape(key)}"]`)
-      ?.focus({ preventScroll: true });
+    const places = settled.current;
+    settled.current = undefined;
+    if (document.activeElement === document.body) places?.map(place => document.querySelector<HTMLElement>(place)).find(Boolean)?.focus({ preventScroll: true });
   }, [sent]);
   // A refusal is about the ticket as it was: it goes with the ticket's next move, and when the panel closes.
   useEffect(() => setSent(current => Object.fromEntries(Object.entries(current).filter(([key, value]) => !value?.error
@@ -53,15 +60,22 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     if (busy.current.has(key)) return;
     busy.current.add(key);
     tell({ busy: true });
-    const error = await write(row);
+    const places = placesFrom(key), failure = await write(row), error = failure?.error;
     // An accepted one stays busy until the read that shows what became of it.
-    if (!error) { await reload(); accepted.current = key; }
+    if (!error) { await reload(); settled.current = places; }
     busy.current.delete(key);
     tell(error ? { error } : undefined);
     if (!error) return;
     const read = await reload(), now = read?.find(item => item.key === key);
-    // It left the queue, and its card with it; one that has a card elsewhere runs after all.
-    if (read && now?.group !== 'queue') { tell(); if (!now) toast(`${cardRef(row)} ${error}`, { tone: 'error' }); return; }
+    // It left the queue, and its card with it, or waits in the line, whose cards show no refusal. One with a card runs
+    // after all, which answers a submit but not a close; a close whose answer was lost and left no card is done.
+    if (read && (now?.group !== 'queue' || (failure.close && now.status === 'queued'))) {
+      settled.current = places;
+      tell();
+      if (!now && failure.close === 'unknown') toastClosed(cardRef(row));
+      else if (!now || failure.close) toast(`${cardRef(row)} ${error}`, { tone: 'error' });
+      return;
+    }
     const status = now?.status ?? row.status;
     setSent(current => current[key]?.error === error ? { ...current, [key]: { error, status } } : current);
   }
@@ -105,7 +119,7 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     const list = rows.filter(row => own(row.status) && shows(row.profile, row.project));
     const cut = truncated.filter(item => own(item.status) && shows(item.profile, item.project));
     return list.length > 0 && <section key={value} className="queue-section" aria-label={label}>
-      <h3 className="run-group-head">{label}（{list.length}）</h3>
+      <h3 className="run-group-head" tabIndex={-1}>{label}（{list.length}）</h3>
       {cut.map((item): ReactNode => <p key={`${item.profile}/${item.project}`} className="queue-cut">
         {filtered ? '' : `${item.project} `}{item.status === 'ready' ? '就绪的' : ''}只列了最新 200 张，其余在工单页</p>)}
       <ul className="queue-cards">{list.map(card)}</ul>

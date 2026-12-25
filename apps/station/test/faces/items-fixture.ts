@@ -11,7 +11,7 @@ import { serveRoute } from '../data-routes.ts';
 export function serveItems(t: TestContext, pf: Pf, cwd: string, scope: WorkspaceScope,
   { builtin, ...options }: { builtin?: () => Promise<DefaultHub>; now?: () => number; listTimeoutMs?: number; jobsShareMs?: number;
     localCards?: (profile: string) => Promise<LocalCardFacts> | LocalCardFacts;
-    retryClaimed?: (profile: string, wi: string) => unknown } = {}) {
+    retryClaimed?: (profile: string, wi: string) => unknown; closed?: (profile: string, project: string, wi: string) => unknown } = {}) {
   const bindings = items(pf, cwd, scope, builtin, options);
   return serveRoute(t, async (req, res, url, context) => {
     try {

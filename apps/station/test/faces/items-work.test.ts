@@ -98,7 +98,7 @@ after(() => {
 /** One workspace a whose fixture-cell maps polyforge, unless pairs names the scope; b is a second registered workspace. */
 async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a: string, b: string) => Pair[]; unreadable?: boolean;
   listTimeoutMs?: number; jobsShareMs?: number; facts?: LocalCardFacts | ((profile: string) => LocalCardFacts);
-  retryClaimed?: (profile: string, wi: string) => unknown } = {}) {
+  retryClaimed?: (profile: string, wi: string) => unknown; closed?: (profile: string, project: string, wi: string) => unknown } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-work-items-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const a = join(root, 'ws-a');
@@ -113,7 +113,7 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const pf: Pf = options.missing ? offlinePf() : station.pf;
   // every read its own unless a test shares the Cells' ops status
-  const served = await serveItems(t, pf, root, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0, retryClaimed: options.retryClaimed,
+  const served = await serveItems(t, pf, root, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0, retryClaimed: options.retryClaimed, closed: options.closed,
     localCards: profile => typeof options.facts === 'function' ? options.facts(profile) : options.facts ?? emptyLocalCardFacts() });
   /** Every request as it started (its Cell, the pf verb that made it, a pid) and as it ended. */
   const lines = async (): Promise<Record<string, any>[]> => station.log;
@@ -1677,7 +1677,8 @@ test('confirm makes a waiting ticket ready and submits nothing; it takes no lane
 });
 
 test('「核对通过，关票」 closes a ticket that waits for the check with its note; any other is refused in Chinese and stays as it is', async t => {
-  const f = await fixture(t);
+  const told: string[][] = [];
+  const f = await fixture(t, { closed: (...ticket) => { told.push(ticket); } });
   const checked = { ...row, status: 'ready', bundle_name: null, waiting_on: 'owner' };
   const close = (extra = {}) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'close', ...extra } });
   await f.replies({ 'file show': { json: checked }, wrap: { json: { ...checked, status: 'done', waiting_on: null } } });
@@ -1685,6 +1686,7 @@ test('「核对通过，关票」 closes a ticket that waits for the check with 
   assert.deepEqual([done.status, done.body], [200, { ok: true, action: 'close' }]);
   assert.equal(written(f).length, 1, written(f).join('\n'));
   assert.match(written(f)[0]!, /POST .*\/work-items\/wi_fixture1\/wrap \{"note":"所有者核对通过"\}$/);
+  assert.deepEqual(told.splice(0), [['fixture-cell', 'polyforge', wi]], 'the pages that show it are told');
 
   const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
   // [what the ticket reads as, the AIHub's answer to the close, the reply's status, its words]; no answer: nothing is sent.
@@ -1709,10 +1711,12 @@ test('「核对通过，关票」 closes a ticket that waits for the check with 
   }
   await f.replies({ 'file show': { json: checked }, wrap: onExit('CORE-503', 'unavailable') });
   assert.equal((await close()).body.outcome, 'unknown', 'an answer that never came may have closed it');
+  assert.deepEqual(told, [], 'nothing was closed');
   f.station.reset();
   await f.replies({ 'file show': { json: { ...checked, status: 'done', waiting_on: null } } });
   const again = await close();
   assert.deepEqual([again.status, again.body, written(f)], [200, { ok: true, action: 'close' }, []], 'it had: the second press says so and sends nothing');
+  assert.deepEqual(told, [['fixture-cell', 'polyforge', wi]], 'a page that still shows it reads again');
 });
 
 test('a draft or waiting ticket carries its plan review; one past the preparation does not', async t => {

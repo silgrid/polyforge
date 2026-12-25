@@ -2056,6 +2056,27 @@ test('等你核对的票关不掉：按钮下写明原因，可以再点；票�
   await expect(detail(page).getByRole('group', { name: '还不能开跑' })).toContainText('没有工作流');
 });
 
+test('等你核对的票关票：被拒而它已经在跑，提示写明没有关；没收到结果而它已经关掉，当作关成功', async ({ page }) => {
+  const error = '这张票带着工作流，由工作流收尾，不能在这里关';
+  const { setRow } = await mock(page, { displayStatuses: true, prepRefusals: [{ error }] });
+  await page.goto(url);
+  await list(page).getByRole('button', { name: /#305/ }).click();
+  const box = detail(page).getByRole('group', { name: '等你核对' }), close = box.getByRole('button', { name: '核对通过，关票' });
+  setRow('wi_305', { status: 'running', displayStatus: 'running', displayReason: undefined });
+  await close.click();
+  await expect(page.getByText(`polyforge#305 没有关票：${error}`)).toBeVisible();
+  await expect(box).toHaveCount(0);
+  setRow('wi_305', { status: 'ready', displayStatus: 'awaiting_check', displayReason: checkReason });
+  await page.reload();
+  await list(page).getByRole('button', { name: /#305/ }).click();
+  await expect(close).toBeVisible();
+  setRow('wi_305', { status: 'done', displayStatus: 'done', displayReason: undefined });
+  await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { ok: false, outcome: 'unknown', error: '主机没有回应。' } }));
+  await close.click();
+  await expect(page.getByText('polyforge#305 已关票')).toBeVisible();
+  await expect(box).toHaveCount(0);
+});
+
 test('手机 390 宽打开状态筛选菜单不溢出且菜单可滚动', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await mock(page, { displayStatuses: true });

@@ -21,8 +21,8 @@ function prepRefusal(error: Error): string {
   return '主机拒绝了这次操作，什么都没有改。';
 }
 
-/** `unclosed`: a refused close, its reason in `error`. */
-type Failure = { error: string; detail?: string; stage?: SubmitStage; unclosed?: true };
+/** `close`: a failed close, refused or without a readable answer. */
+type Failure = { error: string; detail?: string; stage?: SubmitStage; close?: 'refused' | 'unknown' };
 
 /** A failed confirmation as the page shows it: refused (nothing written) or unknown (it may have been written). */
 function prepFailure(error: unknown): Failure {
@@ -39,8 +39,8 @@ function submitFailure(error: unknown): Failure {
 
 /** A failed close: refused in the host's own words, which say all there is to say, or without a readable answer. */
 function closeFailure(error: unknown): Failure {
-  return writeRefused(error) ? { error: `没有关票：${error.message}`, unclosed: true }
-    : { error: `没有收到结果，可能已经关掉：${errorText(error).replace(/。$/, '')}。可以再点一次。` };
+  return writeRefused(error) ? { error: `没有关票：${error.message}`, close: 'refused' }
+    : { error: `没有收到结果，可能已经关掉：${errorText(error).replace(/。$/, '')}。可以再点一次。`, close: 'unknown' };
 }
 
 /** The host's two fixed reasons for a wait; any other shows as it comes. */
@@ -52,23 +52,25 @@ async function sendSubmit(target: PrepTarget, name: string, approve?: boolean) {
   toast(state === 'claimed' ? `${name} 已开跑` : `${name} 已提交，在排队${queuedReason ? `：${queuedWords[queuedReason] ?? queuedReason}` : ''}`);
 }
 
+export const toastClosed = (name: string) => toast(`${name} 已关票`);
+
 /** Closes a ticket its owner checked and says so in a toast. */
 async function sendClose(target: PrepTarget, name: string) {
   await prepRequest(target, 'close');
-  toast(`${name} 已关票`);
+  toastClosed(name);
 }
 
 /** The close of a card in the 队列 tab; answers why the ticket is not closed, or nothing. */
-export async function closeCard({ wi, slug, profile, workspace }: CardRow): Promise<string | undefined> {
-  try { await sendClose({ wi: wi!, profile, workspace }, slug ?? wi!); } catch (error) { return closeFailure(error).error; }
+export async function closeCard({ wi, slug, profile, workspace }: CardRow): Promise<Failure | undefined> {
+  try { await sendClose({ wi: wi!, profile, workspace }, slug ?? wi!); } catch (error) { return closeFailure(error); }
 }
 
-/** The submit of a card in the 队列 tab; answers why the ticket does not run, or nothing. */
-export async function submitCard({ wi, slug, profile, workspace, approval }: CardRow): Promise<string | undefined> {
+/** The submit of a card in the 队列 tab; answers why the ticket does not run, in one line, or nothing. */
+export async function submitCard({ wi, slug, profile, workspace, approval }: CardRow): Promise<Failure | undefined> {
   try { await sendSubmit({ wi: wi!, profile, workspace }, slug ?? wi!, approval); } catch (error) {
     const { stage, error: message, detail } = submitFailure(error);
-    if (stage) return `${stage === 'before_ready' ? '没有开跑' : '没有跑起来'}：${detail}`;
-    return detail ? `${message}（${detail}）` : message;
+    if (stage) return { error: `${stage === 'before_ready' ? '没有开跑' : '没有跑起来'}：${detail}` };
+    return { error: detail ? `${message}（${detail}）` : message };
   }
 }
 
@@ -161,9 +163,11 @@ export function PrepDecision({ item, workspace, chat, onDecided }: {
   const going = display !== 'ready' && cardStatuses.some(({ value }) => value === display);
   useEffect(() => {
     if (!hidden || !state.error) return;
-    if ((state.stage || state.unclosed) && !going) toast(`${name} ${state.unclosed ? state.error : `没有开跑：${state.detail}`}`, { tone: 'error' });
+    if (state.close === 'refused') toast(`${name} ${state.error}`, { tone: 'error' });
+    else if (state.close && item.status === 'done') toastClosed(name);
+    else if (state.stage && !going) toast(`${name} 没有开跑：${state.detail}`, { tone: 'error' });
     setState({});
-  }, [hidden, going, state, name]);
+  }, [hidden, going, state, name, item.status]);
   async function decide() {
     setState({ sending: true });
     try {
