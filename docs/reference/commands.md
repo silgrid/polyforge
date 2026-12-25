@@ -1150,16 +1150,14 @@ users (a one-line name of at most 128 bytes, at least one member besides
 the creator, at most 64 members in all; a blank or multi-line name or no
 other member is `CORE-400`, an over-bound name or group `CORE-413`, a
 secret-shaped name `CORE-422`, a member that is no human user
-`CORE-404`). The station's `agents:<project>` mailbox is the only exception
-on AIHub: the project's sole human can start it without another member.
+`CORE-404`).
 `pf msg group add <conversation> --member <user> ...` adds
 members — the creator alone, while still a member (another member or a
 non-member, an admin included, `AUTH-403`; a direct conversation
 `CORE-400`; an existing member is skipped; past 64 members `CORE-413`)
-— and a newcomer's read and delivery cursors start at the group's
-newest message, so it has no unread backlog but reads the whole
-history; `pf msg group leave <conversation>` deletes the caller's member
-row (a non-member, an admin included, `AUTH-403`; a direct conversation
+— and a newcomer sees only the messages after its joining (one who left
+and is added back is a newcomer again); `pf msg group leave
+<conversation>` deletes the caller's member row (a non-member, an admin included, `AUTH-403`; a direct conversation
 cannot be left, `CORE-400`), after which it neither reads nor writes
 the group — the creator may leave too, and the group then takes no new
 members and is deleted by nobody; `pf msg group delete <conversation>`
