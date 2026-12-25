@@ -256,12 +256,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     } else pausedFingerprints.delete(wi);
     return holder;
   }
-  const lost = (wi: string, project: string) => mailbox.expireTicket({ hub, project }, wi).catch(error => log(errorText(error)));
+  const lost = (wi: string, project: string, reason?: string) => mailbox.expireTicket({ hub, project }, wi, reason).catch(error => log(errorText(error)));
+  // The letters stay in the project's butler box, so a later run here still takes them.
+  const neverOpened = '这张票在这台主机上没能开跑；它再在这里跑时，信会交给票管家';
   const checks = revalidation({ root, guard, claims, log, verify: verifyHolder, lost });
   /** Lets go of a claim whose capsule cannot be used. Letters it took for a run that never opened here have no butler to wait for. */
   async function letGo(wi: string, opened: boolean) {
     const project = claims.projectOf(wi);
-    if (!opened && project !== undefined) await lost(wi, project);
+    if (!opened && project !== undefined) await lost(wi, project, neverOpened);
     claims.forget(wi);
   }
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
@@ -400,7 +402,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       const before = claims.projectOf(wi);
       const claim = await claims.claim(wi, signal).catch(async error => {
         // A claim kept from an earlier try that AIHub refuses now is forgotten: without a run here, the letters it took have no reader.
-        if (before !== undefined && claims.projectOf(wi) === undefined && !guard.list().some(run => run.wi === wi)) await lost(wi, before);
+        if (before !== undefined && claims.projectOf(wi) === undefined && !guard.list().some(run => run.wi === wi)) await lost(wi, before, neverOpened);
         const submission = starts.submission(wi);
         const refusal = asPfError(error);
         if (submission && refusal?.code === 'CORE-409' && refusalReason(error) !== 'CLAIM_HELD') rejected(wi, submission.project, refusal, submission.at);

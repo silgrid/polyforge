@@ -212,10 +212,12 @@ export const executionRoutes = [
     else {
       await c.client.cancelWorkItem(wi);
       const project = c.claims.projectOf(wi);
-      c.claims.forget(wi);
-      c.starts.cancel(wi);
       // The letters it took while it was being set up have no butler to wait for.
-      if (project !== undefined) await services.mailbox.expireTicket({ hub: c.hub, project }, wi);
+      try { if (project !== undefined) await services.mailbox.expireTicket({ hub: c.hub, project }, wi); }
+      finally {
+        c.claims.forget(wi);
+        c.starts.cancel(wi);
+      }
     }
     return c.client.getWorkItem(wi);
   }),
