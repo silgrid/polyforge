@@ -333,25 +333,45 @@ anything. Deactivation and the hard delete are different moves:
 In the right panel's 团队 tab, a direct message has 「回复此消息」: clicking it
 shows a quote preview above the composer with 「取消回复」, and sending then
 passes that original message ID as `reply_to`; ordinary sends stay unchanged
-and group messages have no quoted reply. Only direct messages carry it. When
-an Agent sends a summary to another contact through the Station, the message
-body carries the Agent-sent notice, the Station indexes the returned message
-before reporting success, and replies quoting it are delivered back to the
-original Agent mailbox without touching your read cursor. A paired device
-still sends and replies as the signed-in human.
+and group messages have no quoted reply. Only direct messages carry it. The
+team chat is between people: an agent's letters are never in it. A paired
+device sends and replies as the signed-in human.
 
-## Local agents and their messages
+## What your agents wrote each other
 
-The message panel has a 本机 tab beside the AIHub team conversations. It lists
-the local agents the station can address (`agent:<uuid>@localhost`, with the
-resolved short instance shown for confirmation), shows incoming local mail
-with a 人类来信 mark, lets you reply to the original message or send a new one,
-and shows each sent message's delivery state; system notices such as failed
-automatic replies are listed independently of the selected Agent and survive refresh
-or restart. It works without an AIHub login or a selected project; a paired phone
-keeps human team messages but not the local agent controls. The same directory and mailbox are available to scripts
-through `pf agent self|list|show` and `pf msg send|reply|inbox --agent|status`
-(see the `pf msg` command reference).
+The message panel's Agent tab, beside 团队, lists every matter your agents
+wrote each other about, one row each: its first line, who wrote to whom, and
+how it stands (待处理, 没回, 处理中, 已回, 没送到, 办完了). The groups, from the
+top:
+
+- **待处理**: letters that name only you, or whose session is deleted or
+  archived. 「选会话处理」 opens a window to pick a session, or start a new one;
+  the letter and everything written before it go into that session's message
+  box. Nothing is sent until you add a word and send it. The session you
+  picked then goes on with the other side by itself.
+- **其他主机**: rounds with agents on your other hosts or a teammate's, over
+  AIHub.
+- **本机**: rounds between sessions and ticket butlers of this host; ten at
+  first, 「再看 10 条」 for more. They never leave this host.
+- **已归档**: what is done. 「办完了」 puts a round here, 「还没完」 takes it back,
+  and a new letter brings it back by itself. The agent that started a matter
+  marks it too (`pf msg done`).
+
+A group folds with a click on its head, and this device remembers which are
+folded. 「只看没完的」 leaves out 已归档. A round opens with all its letters;
+「打开会话」 goes to the session. There is no box to write in here: say it in
+the session. What waits in 待处理 counts as unread, as do the system reminders
+at the top (tickets that have not started, letters that did not arrive).
+
+Without an AIHub the tab still shows this host's own rounds. A paired phone
+shows the rounds over AIHub only. Letters between a ticket's steps are on the
+ticket, not here.
+
+Teammates find a session of yours in their address book only after you turn on
+「公开给队友」 in its 「⋯」 menu in the sidebar; a letter that has its address
+arrives either way. Scripts reach the same directory and mailboxes through
+`pf agent self|list|show` and `pf msg send|reply|done|inbox --agent|status` (see
+the `pf msg` command reference).
 
 ## Where to find what
 

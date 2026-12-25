@@ -20,6 +20,8 @@
 .agent-round-state { color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(11px * var(--pf-ui-scale, 1))); white-space: nowrap; }
 .team-messages-row > .agent-round-state { grid-column: 2; justify-self: end; }
 .agent-round-state[data-asks] { color: var(--amber); font-weight: 600; }
+.agent-columns .team-messages-row > time { justify-self: end; }
+.agent-columns .team-messages-thread-head { padding-inline: 12px; }
 .agent-round-actions { flex: none; display: flex; gap: 6px; margin-inline-start: auto; }
 .agent-round-parties { flex: none; display: flex; justify-content: space-between; gap: 10px; padding: 5px 12px; border-bottom: 1px solid var(--line);
   color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
@@ -28,7 +30,8 @@
 .team-messages-bubble p.agent-undelivered { color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .agent-taking { flex: none; padding: 8px 12px max(12px, var(--pf-safe-bottom)); border-top: 1px solid var(--line); }
 .agent-taking > div { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 6px 10px; border-radius: 8px; background: var(--blue-bg); }
-.agent-taking span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.agent-taking p { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.agent-taking div > div { flex: none; display: flex; gap: 10px; margin-inline-start: auto; }
 .agent-back.shell-button { display: none; }
 /* A phone shows the list, and in its place the round pressed in it. */
 @media (max-width: 700px) {

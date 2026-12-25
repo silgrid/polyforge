@@ -1354,6 +1354,8 @@ for (const width of [390, 412]) test.describe(`${width} wide`, () => {
     // The panel gives way to the conversation, the letter in its message box.
     await expect(panel(page)).toBeHidden();
     await expect(composer(page, 'seed-pi')).toHaveValue(/要不要调大？\n\n$/);
+    // The draft is longer than the box: its end, where the owner goes on, is what shows.
+    expect(await composer(page, 'seed-pi').evaluate(node => [node.scrollHeight > node.clientHeight, node.scrollHeight - node.clientHeight - node.scrollTop < 2])).toEqual([true, true]);
   });
 });
 

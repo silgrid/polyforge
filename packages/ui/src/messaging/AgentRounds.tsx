@@ -286,10 +286,10 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
               : !letters && <p className="team-messages-note" role="status">正在读取…</p>}
           </div>
           {round.state === 'pending' && <div className="agent-taking"><div>
-            <span>{round.gone === undefined ? '还没有会话接这件事' : round.gone ? `原来的会话「${round.gone}」已删除` : '原来的会话已删除'}</span>
-            <button type="button" className="shell-button team-messages-link" disabled={marking} onClick={() => void mark(round, true)}>办完了</button>
-            <button type="button" className="shell-button team-messages-link" disabled={!letters}
-              onClick={() => onTake({ round, letters: letters! })}><b>选会话处理</b></button>
+            <p>{round.gone === undefined ? '还没有会话接这件事' : round.gone ? `原来的会话「${round.gone}」已删除` : '原来的会话已删除'}</p>
+            <div><button type="button" className="shell-button team-messages-link" disabled={marking} onClick={() => void mark(round, true)}>办完了</button>
+              <button type="button" className="shell-button team-messages-link" disabled={!letters}
+              onClick={() => onTake({ round, letters: letters! })}><b>选会话处理</b></button></div>
           </div></div>}
         </>}
       </section>

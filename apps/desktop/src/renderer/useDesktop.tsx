@@ -593,8 +593,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (newSession && newSession === session?.id) {
       const box = conversations.current?.querySelector<HTMLTextAreaElement>('[data-selected="true"] .session-composer textarea');
       box?.focus({ preventScroll: true });
-      // A draft it opens with (在会话里建) is continued at its end.
+      // A draft it opens with (在会话里建) is continued at its end, on screen however long it is.
       box?.setSelectionRange(box.value.length, box.value.length);
+      if (box) box.scrollTop = box.scrollHeight;
     }
   }, [onConversationPage, session?.id, dialog, settings, layout.reveal]);
 
