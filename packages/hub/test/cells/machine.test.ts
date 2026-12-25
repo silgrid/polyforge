@@ -49,6 +49,7 @@ test('Go TestApplyHeartbeatOldHubDisablesOnlyTheFace: no machine_face_version di
   applyHeartbeat(core, beat({}));
   assert.equal(core.face.available, false);
   assert.equal(core.face.queryStarted, false, 'an old hub starts no face loop');
+  assert.equal(core.face.version, 0);
   assert.equal(rt.queriesStarted, 0);
   assert.deepEqual(rt.logs, ['daemon: cross-machine face unavailable (the aihub heartbeat carries no machine_face_version); local execution continues']);
   applyHeartbeat(core, beat({}));
@@ -88,7 +89,7 @@ test('Go TestSupersededDaemonDropsToRunnerAndKeepsExecution: superseded → runn
   assert.equal(core.face.supersededBy, 'm-new');
   assert.equal(core.face.queryStarted, true, 'the query face keeps running after supersession');
   assert.equal(rt.queriesStarted, 1);
-  assert.deepEqual(rt.logs, ['daemon: interactive role superseded by machine m-new; query face and local execution continue, message face stops']);
+  assert.deepEqual(rt.logs, ['daemon: interactive role superseded by machine m-new; queries, agents\' letters and local execution continue']);
   const st = faceStatus(core);
   assert.equal(st['role'], MachineRoleRunner);
   assert.equal(st['superseded'], true);

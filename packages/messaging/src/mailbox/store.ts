@@ -1,18 +1,45 @@
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, truncateSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, truncateSync } from 'node:fs';
 import { join } from 'node:path';
+import { write } from '@polyforge/kernel';
 import { localAddress, type LocalAddress, type Message, type MessageState, type Query } from './model.ts';
 
 type AckRow = { ack: string };
 type StatusRow = { status: string; state: MessageState; at?: string; reason?: string };
 type NoticeRow = { failureNotice: string };
 type RetractRow = { retract: string };
-type Row = Message | AckRow | StatusRow | NoticeRow | RetractRow;
+/** The round that letter opens is done as of its letter `last`; null takes a mark back. */
+type DoneRow = { done: string; last: string | null };
+type Row = Message | AckRow | StatusRow | NoticeRow | RetractRow | DoneRow;
 type StatusRecord = { state: MessageState; at?: string; reason?: string };
-type Cached = { messages: Map<string, Message>; states: Map<string, StatusRecord>; notices: Set<string>; retracted: Set<string> };
+type Cached = { messages: Map<string, Message>; states: Map<string, StatusRecord>; notices: Set<string>; retracted: Set<string>;
+  done: Map<string, string | null> };
+
+/** The committed rows of an append-only JSONL file, none when there is no file. */
+export function readRows<T>(file: string): T[] {
+  let data: Buffer;
+  try { data = readFileSync(file); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    return [];
+  }
+  // A killed append can leave a partial final line. Only a newline commits it.
+  const end = data.lastIndexOf(10) + 1;
+  if (end < data.length) truncateSync(file, end);
+  return data.toString('utf8', 0, end).split('\n').filter(line => line).map(line => JSON.parse(line) as T);
+}
+export const appendRow = (file: string, row: unknown) => appendFileSync(file, JSON.stringify(row) + '\n', { flush: true });
+
+/** When this host began to keep rounds: the ones whose last letter is older count as done. */
+function roundsSince(dir: string): string {
+  const file = join(dir, 'rounds-since');
+  if (!existsSync(file)) write(file, Buffer.from(new Date().toISOString()), 0o600);
+  return readFileSync(file, 'utf8');
+}
 
 export function mailboxStore(state: string) {
   const dir = join(state, 'mailbox');
   mkdirSync(dir, { recursive: true });
+  const since = roundsSince(dir);
   const path = (address: LocalAddress) => join(dir, encodeURIComponent(address) + '.jsonl');
   const boxes = new Map<LocalAddress, Cached>();
 
@@ -23,19 +50,8 @@ export function mailboxStore(state: string) {
     const states = new Map<string, StatusRecord>();
     const notices = new Set<string>();
     const retracted = new Set<string>();
-    const file = path(address);
-    let data: Buffer;
-    try { data = readFileSync(file); }
-    catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-      data = Buffer.alloc(0);
-    }
-    // A killed append can leave a partial final line. Only a newline commits it.
-    const end = data.lastIndexOf(10) + 1;
-    if (end < data.length) truncateSync(file, end);
-    for (const line of data.toString('utf8', 0, end).split('\n')) {
-      if (!line) continue;
-      const row: Row = JSON.parse(line);
+    const done = new Map<string, string | null>();
+    for (const row of readRows<Row>(path(address))) {
       if ('ack' in row) {
         const message = messages.get(row.ack);
         if (message) message.read = true;
@@ -43,6 +59,8 @@ export function mailboxStore(state: string) {
         notices.add(row.failureNotice);
       } else if ('retract' in row) {
         retracted.add(row.retract);
+      } else if ('done' in row) {
+        done.set(row.done, row.last);
       } else if ('to' in row && 'from' in row && 'text' in row) {
         messages.set(row.id, row);
         if (row.status !== undefined && !states.has(row.id)) states.set(row.id, { state: row.status, at: row.at });
@@ -54,13 +72,13 @@ export function mailboxStore(state: string) {
         if (message) message.status = statusRow.state;
       }
     }
-    const loaded = { messages, states, notices, retracted };
+    const loaded = { messages, states, notices, retracted, done };
     boxes.set(address, loaded);
     return loaded;
   }
 
   function append(address: LocalAddress, row: Row) {
-    try { appendFileSync(path(address), JSON.stringify(row) + '\n', { flush: true }); }
+    try { appendRow(path(address), row); }
     catch (error) { boxes.delete(address); throw error; }
   }
 
@@ -150,6 +168,21 @@ export function mailboxStore(state: string) {
       msg.read = true;
       return true;
     },
+    /** Whether an address ever got a letter here. */
+    has(address: LocalAddress) { return box(address).messages.size > 0; },
+    /** Every stored message with its box, oldest first in each box. */
+    all() {
+      return readdirSync(dir).filter(file => file.endsWith('.jsonl')).flatMap(file => {
+        const address = decodeURIComponent(file.slice(0, -6));
+        return localAddress(address) ? [...box(address).messages.values()].map(message => ({ address, message })) : [];
+      });
+    },
+    since,
+    done(address: LocalAddress, id: string) { return box(address).done.get(id); },
+    setDone(address: LocalAddress, id: string, last: string | null) {
+      append(address, { done: id, last });
+      box(address).done.set(id, last);
+    },
     /** Takes a message back: the box lists it no more, and a cursor that names it still finds its place. */
     retract(address: LocalAddress, id: string) {
       const current = box(address);
@@ -175,7 +208,7 @@ export function mailboxStore(state: string) {
         if (!localAddress(address)) continue;
         const current = box(address);
         for (const message of current.messages.values()) {
-          if (message.notice || message.source === 'system') continue;
+          if (message.notice) continue;
           if ((current.states.get(message.id)?.state ?? message.status) === 'pending') out.push({ address, id: message.id });
         }
       }

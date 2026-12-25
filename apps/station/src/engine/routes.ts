@@ -1,4 +1,4 @@
-import { candidatePicks, canonicalAgentAddress, modelRef, parseAddress, socket, toolOps, type LaneHeader, type Operation } from '@polyforge/contract';
+import { candidatePicks, modelRef, parseAddress, socket, toolOps, type LaneHeader, type Operation } from '@polyforge/contract';
 import { answerJSON, bindSocket, type Hub, type RouteRequest, type protocol } from '@polyforge/contract/host';
 import { topics } from '@polyforge/events';
 import type { HubEngine } from '@polyforge/hub/host';
@@ -7,22 +7,17 @@ import { jobTicket, openParkDoor, ownerPaused, ownerReply, readArtifact, remoteW
   transcript, type Connection } from '@polyforge/execution';
 import { PfError } from '@polyforge/kernel';
 import { agyStepRefusal } from '@polyforge/session/service';
-import { butlerAddress, type Address, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
-import { AgentInviteNotice } from '@polyforge/messaging/station';
+import { butlerAddress, type Content, type LocalAddress, type MailPrincipal, type Project } from '@polyforge/messaging';
 import { override, overrideView, paramsView } from '@polyforge/workspace';
 import { pollEvents } from '../events.ts';
-import { formalParty, localAction, stationLocalContext, stationSessionID, type LocalServices } from '../local.ts';
+import { formalParty, localAction, sendAway, stationLocalContext, stationSessionID, type LocalServices } from '../local.ts';
 import { record, type Data } from '../http.ts';
 import type { StationServices } from '../services.ts';
 
 type Context = { services: StationServices; connection(c: Hub): Connection };
 type Call = { c: Connection; services: StationServices; body: Data; query: URLSearchParams; req: RouteRequest };
 type HostCall = Omit<Call, 'c'>;
-const localServices = (services: StationServices): LocalServices => ({ directory: services.directory, mailbox: services.mailbox,
-  machines: cell => {
-    const connection = services.hubs.get(cell ?? 'default') ?? (cell ? undefined : services.hubs.size === 1 ? [...services.hubs.values()][0] : undefined);
-    return connection ? [connection.machine] : [];
-  } });
+const localServices = ({ directory, mailbox, office }: StationServices): LocalServices => ({ directory, mailbox, office });
 function hostRoute(op: Operation, handle: (call: HostCall) => Promise<unknown> | unknown) {
   return bindSocket<Context>(op, 'host', deps => async req => result(await handle({ services: deps.services,
     body: input(req.body), query: new URLSearchParams(req.rawQuery), req })));
@@ -121,7 +116,7 @@ export const executionRoutes = [
           to: butlerAddress(scope), text: content.text, ref: content.ref, scope });
         return { id, to: taker };
       }
-      return box.send(address, to === 'butler' ? butlerAddress(scope) : to as Address, content);
+      return box.send(address, to === 'butler' ? butlerAddress(scope) : to as LocalAddress, content);
     }
     let target = to;
     if (to === 'butler') {
@@ -131,30 +126,21 @@ export const executionRoutes = [
       target = butlerAddress(ctx.scope);
     }
     if (ctx.kind === 'agent') {
-      const teamTo = to === 'owner' || to === 'user:owner@localhost' || /^(?:agent:|butler:|session:)/.test(target) ? undefined : hubUserId(to);
-      if (teamTo !== undefined) {
-        if (!call.services.teamSend) throw new PfError('HTTP-503', '团队消息服务未启用。');
-        if (typeof content.text !== 'string' || !content.text.trim()) throw new PfError('CORE-400', 'Invalid message text.');
-        const project = typeof call.body.project === 'string' ? call.body.project : '';
-        if (project && !call.c.projects.rows.has(project)) throw bad('Expected a mapped project');
-        const projects = project ? [project] : [...call.c.projects.rows.keys()];
-        const text = `${content.text}\n\n${AgentInviteNotice}`;
-        const result = await call.services.teamSend({ profile: call.c.hub, verify: () => {}, resolve: async () => ({ cwd: call.c.root, projects }),
-          key: globalThis.crypto.randomUUID(), session: ctx.session!, agent: canonicalAgentAddress(ctx.session!), body: { to: teamTo, text } }) as
-          { message?: { id?: unknown }; conversationId?: unknown; warning?: unknown };
-        if (typeof result?.message?.id !== 'string') throw new PfError('HTTP-502', 'Invalid team message receipt.');
-        return { id: result.message.id, conversation_id: typeof result.conversationId === 'string' ? result.conversationId : '',
-          ...(typeof result.warning === 'string' && { warning: result.warning }) };
-      }
+      // A person named by the user id alone, as in a chat: the letter waits for them to pick a session.
+      const person = target === 'owner' || target.includes(':') ? undefined : hubUserId(target);
+      const away = await sendAway(localServices(call.services), { kind: 'session', actor: { kind: 'agent', address: ctx.address },
+        ...(call.req.identity.kind === 'user' && call.req.identity.profile && { profile: call.req.identity.profile }) },
+      person ? `user:${person}@aihub` : target, content.text);
+      if (away) return away;
       const sent = await call.services.mailbox.local({ kind: 'agent', address: ctx.address }).send({
         to: target, text: content.text, ...(content.ref && { ref: content.ref }),
-        ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }), cell: call.c.hub });
+        ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
       return { id: sent.id, to: sent.to };
     }
     if (to === 'owner') throw new PfError('CORE-400', 'Use user:owner@localhost for ordinary human mail.');
     const sent = await call.services.mailbox.local({ kind: 'user' }).send({
       to: target, text: content.text, ...(content.ref && { ref: content.ref }),
-      ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }), cell: call.c.hub });
+      ...(content.options && { options: content.options }), ...(ctx.scope && { scope: ctx.scope }) });
     return { id: sent.id, to: sent.to };
   }),
   route(socket.msgInbox, call => {

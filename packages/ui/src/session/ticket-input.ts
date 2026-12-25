@@ -122,14 +122,17 @@ function sentInput(text: string, requestId: string, words: TicketWords, members:
   const early = text.startsWith('还没轮到你\n'), letter = readLetter(early ? text.slice(text.indexOf('\n') + 1) : text);
   // A letter is sent under its own id; one quoted by the owner is the owner's words.
   if (letter?.id !== requestId) return { from: 'you', who: '你', line: text };
-  const { from, source } = letter;
+  const { from, source, sender } = letter;
   if (source !== 'system' && (from === 'owner' || from === 'user:owner@localhost')) return { from: 'you', who: '你', line: letter.text };
-  const id = from.slice(from.indexOf(':') + 1).replace(/@localhost$/, ''), known = words.members?.get(id) ?? members.get(id);
+  const id = from.slice(from.indexOf(':') + 1).replace(/@(?:localhost|aihub)$/, ''), known = words.members?.get(id) ?? members.get(id);
+  // A teammate's letter says whose it is; the owner's own sessions go by their names alone.
+  const whose = sender && !sender.own && sender.owner ? `${sender.owner}的` : '';
   const who = source === 'system' ? '系统 · 通知'
-    : from.startsWith('butler:') || source === 'butler' ? '票管家'
+    : from.startsWith('butler:') || source === 'butler' ? `${whose}票管家`
     : known !== undefined ? member(known, words)
     : from.startsWith('user:') ? from.slice('user:'.length).replace(/@.*$/, '')
-    : source === 'step' ? '别的步骤' : '别的会话';
+    : source === 'step' ? '别的步骤'
+    : sender?.name ? `${whose}会话「${sender.name}」` : whose ? `${whose}会话` : '别的会话';
   return { from: source === 'system' ? 'system' : 'other', who: `${who}${early ? ' · 还没轮到这一步' : ''}`, line: letter.text };
 }
 

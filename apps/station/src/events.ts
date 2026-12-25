@@ -3,8 +3,8 @@ import type { Guard, Slots } from '@polyforge/execution';
 import type { Sessions } from '@polyforge/session/service';
 import { HttpError, record } from './http.ts';
 
-/** Event kinds published on mailbox/<address>; msg.status carries delivery state changes. */
-export const mailboxEventKinds = ['msg.received', 'msg.ack', 'msg.status'] as const;
+/** Event kinds published on mailbox/<address>; msg.status carries delivery state changes, msg.done a round's mark. */
+export const mailboxEventKinds = ['msg.received', 'msg.ack', 'msg.status', 'msg.done'] as const;
 export type MailboxEventKind = (typeof mailboxEventKinds)[number];
 
 export function bindEventSources(bus: Bus, sources: {

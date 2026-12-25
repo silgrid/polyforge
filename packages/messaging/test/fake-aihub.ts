@@ -1,0 +1,155 @@
+// AIHub's side of agent mail as its contract words it (internal/common/api/agent_mail.go), in memory: the directory, the
+// rounds with their two sides, the machine inbox and its receipts.
+import { randomUUID } from 'node:crypto';
+import type { api } from '@polyforge/contract/host';
+import { AihubError, AihubTransportError } from '@polyforge/hub';
+import type { HubLine } from '../src/post-office.ts';
+
+type Side = { user: string; agent?: string };
+type Round = { id: string; from: Side; to: Side; done?: number };
+type Letter = api.Message & { conversation: Round; undelivered?: string; bounced?: boolean };
+type Agent = api.AgentRow & { machine: string; closed: boolean };
+
+export class FakeAihub {
+  /** machine → its person */
+  readonly machines = new Map<string, string>();
+  readonly projects = new Map<string, string[]>();
+  readonly tickets = new Map<string, { project: string; machine?: string }>();
+  readonly agents = new Map<string, Agent>();
+  readonly letters: Letter[] = [];
+  readonly reports: { machine: string; rows: api.AgentRow[] }[] = [];
+  readonly posts: api.AgentLetter[] = [];
+  readonly receipts: api.MailReceipt[] = [];
+  offline = false;
+  /** Takes the next letter but loses the answer. */
+  loseAnswer = false;
+  refuse?: (letter: api.AgentLetter) => AihubError | undefined;
+
+  #reach() { if (this.offline) throw new AihubTransportError('connect ECONNREFUSED'); }
+  #machineOf(agent: string | undefined): string | undefined {
+    if (!agent) return undefined;
+    const id = agent.slice(agent.indexOf(':') + 1);
+    if (agent.startsWith('butler:')) return this.tickets.get(id)?.machine;
+    const row = this.agents.get(id);
+    return row && !row.closed ? row.machine : undefined;
+  }
+  #ownerOf(agent: string) { return this.machines.get(this.#machineOf(agent) ?? ''); }
+  #share(a: string, b: string) { return [...this.projects.values()].some(members => members.includes(a) && members.includes(b)); }
+
+  #send(machine: string, req: api.AgentLetter): api.Message {
+    this.#reach();
+    this.posts.push(req);
+    const known = this.letters.find(row => row.id === req.id);
+    if (known) {
+      if (known.from_agent !== req.from_agent) throw new AihubError('CORE-409', 'message id in use');
+      return known;
+    }
+    const refused = this.refuse?.(req);
+    if (refused) throw refused;
+    const user = this.machines.get(machine)!;
+    if (this.#machineOf(req.from_agent) !== machine) throw new AihubError('AUTH-403', `agent ${req.from_agent} is not on this machine`);
+    let round: Round, start = true;
+    if (req.reply_to) {
+      const parent = this.letters.find(row => row.id === req.reply_to);
+      if (!parent) throw new AihubError('CORE-404', 'message not found');
+      round = parent.conversation;
+      if (round.from.user !== user && round.to.user !== user) throw new AihubError('AUTH-403', 'not your round');
+      start = round.from.user !== round.to.user ? round.from.user === user
+        : parent.from_agent === req.from_agent ? parent.from_start === true : !parent.from_start;
+      const side = start ? round.from : round.to;
+      if (side.agent !== req.from_agent) {
+        for (const row of this.letters) {
+          if (row.conversation === round && row.from_start !== start && row.seq <= parent.seq) row.delivered_at ??= 'taken';
+        }
+        side.agent = req.from_agent;
+      }
+    } else {
+      let to: Side;
+      if (req.to_agent) {
+        const owner = this.#ownerOf(req.to_agent);
+        if (!owner) throw req.to_agent.startsWith('butler:') ? new AihubError('CORE-409', '票没在跑') : new AihubError('CORE-404', 'no such agent');
+        to = { user: owner, agent: req.to_agent };
+      } else to = { user: req.to_user! };
+      if (!this.#share(user, to.user)) throw new AihubError('AUTH-403', 'no project in common');
+      round = { id: `conv_${randomUUID().replaceAll('-', '')}`, from: { user, agent: req.from_agent }, to };
+    }
+    const row: Letter = { id: req.id, seq: this.letters.length + 1, conversation_id: round.id, sender_id: user, text: req.text,
+      created_at: new Date().toISOString(), from_agent: req.from_agent, from_start: start, ...(req.reply_to && { reply_to: req.reply_to }), conversation: round };
+    this.letters.push(row);
+    if (this.loseAnswer) { this.loseAnswer = false; throw new AihubTransportError('read ECONNRESET'); }
+    return row;
+  }
+
+  #mail(row: Letter): api.AgentMail {
+    const { from, to } = row.conversation, sender = this.agents.get(row.from_agent!.slice('agent:'.length));
+    return { id: row.id, seq: Number(row.seq), conversation_id: row.conversation_id, to_agent: (row.from_start ? to : from).agent ?? '',
+      from_agent: row.from_agent!, ...(sender?.name && { from_agent_name: sender.name }), sender_id: row.sender_id, sender_name: `名字-${row.sender_id}`,
+      from_machine_name: (sender?.machine ?? '').replace(/^m-/, ''), ...(row.reply_to && { reply_to: row.reply_to }), text: row.text,
+      created_at: row.created_at, ...(row.undelivered && { undelivered_at: row.undelivered }) };
+  }
+  /** What a machine's long poll brings now. */
+  inbox(machine: string): api.MachineInbox {
+    this.#reach();
+    const waiting = this.letters.filter(row => !row.delivered_at && !row.undelivered &&
+      this.#machineOf((row.from_start ? row.conversation.to : row.conversation.from).agent) === machine);
+    const back = this.letters.filter(row => row.undelivered && !row.bounced && this.#machineOf(row.from_agent) === machine);
+    return { queries: [], messages: waiting.map(row => this.#mail(row)), undelivered: back.map(row => this.#mail(row)) };
+  }
+  #received(receipts: api.MailReceipt[]) {
+    this.#reach();
+    for (const { id, outcome, agent } of receipts) {
+      this.receipts.push({ id, outcome, agent });
+      const row = this.letters.find(letter => letter.id === id)!, reader = row.from_start ? row.conversation.to : row.conversation.from;
+      if (outcome === 'stored' && reader.agent === agent) row.delivered_at = 'now';
+      if (outcome === 'agent_gone') this.agents.get(agent.slice('agent:'.length))!.closed = true;
+      if (outcome === 'sender_told') row.bounced = true;
+    }
+  }
+
+  line(machine: string, version: () => number | null = () => 2, builtin = false): HubLine {
+    return {
+      version, builtin, user: () => this.machines.get(machine)!,
+      client: {
+        reportAgents: async ({ agents }) => {
+          this.#reach();
+          const rows = agents ?? [];
+          this.reports.push({ machine, rows });
+          for (const row of this.agents.values()) if (row.machine === machine) row.closed = !rows.some(({ id }) => id === row.id);
+          for (const row of rows) this.agents.set(row.id, { ...row, machine, closed: false });
+          return { refused: [] };
+        },
+        listAgents: async () => {
+          this.#reach();
+          return { agents: [...this.agents.values()].filter(row => !row.closed && (row.public || this.machines.get(row.machine) === this.machines.get(machine)))
+            .map(row => ({ address: `agent:${row.id}`, projects: row.projects, user_id: this.machines.get(row.machine)!, user_name: '', machine_id: row.machine,
+              machine_name: row.machine.replace(/^m-/, ''), last_active_at: row.last_active_at })) };
+        },
+        sendAgentLetter: async req => this.#send(machine, req),
+        reportMail: async receipts => this.#received(receipts),
+        getMessage: async id => {
+          this.#reach();
+          const row = this.letters.find(letter => letter.id === id);
+          if (!row) throw new AihubError('CORE-404', 'message not found');
+          const { conversation: _round, undelivered: _undelivered, bounced: _bounced, ...message } = row;
+          return Buffer.from(JSON.stringify(message));
+        },
+        projectContacts: async project => {
+          this.#reach();
+          return (this.projects.get(project) ?? []).filter(user => user !== this.machines.get(machine)).map(id => ({ id, display_name: id }));
+        },
+        getWorkItem: async wi => {
+          this.#reach();
+          if (!this.tickets.has(wi)) throw new AihubError('CORE-404', 'work item not found');
+          return { id: wi } as api.WorkItem;
+        },
+        setRoundDone: async (id, done, agent) => {
+          this.#reach();
+          const round = this.letters.find(row => row.conversation_id === id)?.conversation;
+          if (!round) throw new AihubError('CORE-404', 'conversation not found');
+          if (agent && round.from.agent !== agent) throw new AihubError('AUTH-403', 'only the agent that started it');
+          round.done = done ? this.letters.length : undefined;
+        },
+      },
+    };
+  }
+}

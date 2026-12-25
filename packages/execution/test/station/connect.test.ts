@@ -5,60 +5,37 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createBus } from '@polyforge/events';
-import { PfError } from '@polyforge/kernel';
 import { TokenRegistry } from '@polyforge/identity';
-import { Slots, connect, pollMail, type MailState } from '../../src/index.ts';
+import { Slots, connect } from '../../src/index.ts';
+import { inboxLoop } from '../../src/station/watch.ts';
 
 const T = { timeout: 10_000 };
-const machine = (id: string) => ({ id, name: id } as never);
-const auth403 = () => new PfError('AUTH-403', 'forbidden');
-const boom = () => new Error('hub unreachable');
-
-function harness(options: {
-  list?: () => Promise<{ machines?: ReturnType<typeof machine>[] }>;
-  projects?: string[];
-}) {
-  const state: MailState = { machines: [], nonAdmin: false };
-  const logs: string[] = [];
-  const polled: string[] = [];
-  let listed = 0;
-  const run = () => pollMail(state, {
-    listMachines: async () => { listed++; return options.list ? options.list() : { machines: [] }; },
-    projects: () => options.projects ?? ['alpha', 'beta'],
-    poll: async project => { polled.push(project); },
-    log: line => { logs.push(line); },
+test('one long poll brings queries and letters: the queries are answered first, what it asks for is asked again each round', T, async () => {
+  const stop = new AbortController();
+  const said: string[] = [], logs: string[] = [];
+  let faces = 'queries', round = 0;
+  const loop = inboxLoop({
+    async inbox(asked, waitMs) {
+      said.push(`${asked} ${waitMs}`);
+      if (++round === 4) stop.abort();
+      return { queries: round === 2 ? [{ id: 'q_1', kind: 'artifact', work_item: 'wi_1', artifact_path: '/x' }] : [], messages: round > 1 ? [{ id: 'msg_1' } as never] : [] };
+    },
+    async answerQuery(id) { said.push(`answered ${id}`); },
+  }, 'm-1', '/nonexistent', { get() { throw new Error('no run'); } } as never, stop.signal, line => logs.push(line), {
+    faces: () => faces,
+    async receive({ messages }) {
+      said.push(`letters ${messages!.length}`);
+      faces = 'queries,messages';
+      if (round === 2) throw new Error('disk full');
+    },
+    async sync() { said.push('sync'); },
   });
-  return { state, logs, polled, run, listed: () => listed };
-}
-
-test('AUTH-403 remembers a non-admin connection and keeps polling mailboxes', T, async () => {
-  const h = harness({ list: async () => { throw auth403(); } });
-  await h.run();
-  await h.run();
-  assert.equal(h.listed(), 1);
-  assert.deepEqual(h.state.machines, []);
-  assert.equal(h.state.nonAdmin, true);
-  assert.equal(h.logs.length, 1);
-  assert.match(h.logs[0], /此连接不是 AIHub 管理员，跨机器消息不可用/);
-  assert.deepEqual(h.polled, ['alpha', 'beta', 'alpha', 'beta']);
-});
-
-test('other listMachines errors are logged every round and polling continues', T, async () => {
-  const h = harness({ list: async () => { throw boom(); } });
-  await h.run();
-  await h.run();
-  assert.equal(h.listed(), 2);
-  assert.equal(h.logs.length, 2);
-  assert.equal(h.logs[0], 'hub unreachable');
-  assert.deepEqual(h.polled, ['alpha', 'beta', 'alpha', 'beta']);
-});
-
-test('a successful listMachines updates machines and polling continues', T, async () => {
-  const h = harness({ list: async () => ({ machines: [machine('m1'), machine('m2')] }) });
-  await h.run();
-  assert.deepEqual(h.state.machines.map(m => m.id), ['m1', 'm2']);
-  assert.deepEqual(h.logs, []);
-  assert.deepEqual(h.polled, ['alpha', 'beta']);
+  const began = Date.now();
+  await loop;
+  assert.deepEqual(said, ['queries 25000', 'letters 0', 'sync', 'queries,messages 25000', 'answered q_1', 'letters 1',
+    'queries,messages 25000', 'letters 1', 'sync', 'queries,messages 25000']);
+  assert.deepEqual(logs, ['disk full']);
+  assert.ok(Date.now() - began >= 900, 'a letter that could not be kept is asked for again a second later');
 });
 
 test('connect marks a no-closing-session run wrapping before its follow-ups, and a later park still asks the owner', T, async t => {
