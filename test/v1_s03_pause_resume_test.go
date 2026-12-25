@@ -1,8 +1,10 @@
 package test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -81,7 +83,8 @@ func TestPauseResume(t *testing.T) {
 	// (wi_seWTgHeKtaa8, v2-converge §7): the PATCH clears clean_pause
 	// AND the CLI tells the holder daemon, which re-attaches the kept
 	// session and continues in place.
-	d.pf(t, "answer", wi, "--text", "continue")
+	const answer = "continue, and keep the s03 margin"
+	d.pf(t, "answer", wi, "--text", answer)
 	sess = inst.sessionOf(t, wi)
 	if sess.CleanPause {
 		t.Fatalf("resume did not clear clean_pause: %+v", sess)
@@ -97,6 +100,21 @@ func TestPauseResume(t *testing.T) {
 		t.Fatalf("the in-place attach changed the session: %q, want %q", sess.Fingerprint, sessBefore.Fingerprint)
 	}
 	waitHeld(t, second, 30*time.Second)
+	// The answer reaches the step in the resumed round's brief, or as a note when the butler had already resumed it.
+	told := func() int {
+		n := 0
+		for _, row := range fakeJournal(t, dir) {
+			switch row["type"] {
+			case "prompt":
+				brief, _ := os.ReadFile(filepath.Join(dir, "logs", fmt.Sprintf("fakepi-prompt-%v.txt", row["spawn_n"])))
+				n += strings.Count(string(brief), answer)
+			case "message_queued":
+				n += strings.Count(fmt.Sprint(row["message"]), answer)
+			}
+		}
+		return n
+	}
+	waitUntil(t, 30*time.Second, "the owner's answer to reach the running step", func() bool { return told() > 0 })
 	if n := len(lifecycleSpawns(t, dir)); n != 2 {
 		t.Fatalf("the in-place resume must dispatch fix once more; spawn journal = %d entries", n)
 	}
@@ -154,6 +172,10 @@ func TestPauseResume(t *testing.T) {
 	review, _ := spawns[3]["handle"].(string)
 	if fix == "" || spawns[1]["handle"] != fix || spawns[2]["handle"] != fix || review == "" || review == fix {
 		t.Fatal("expected fix, two resumes of fix, then a fresh review")
+	}
+
+	if n := told(); n != 1 {
+		t.Errorf("the step was told the owner's answer %d times, want once", n)
 	}
 
 	// And no orphan of the paused close survived the whole cycle.

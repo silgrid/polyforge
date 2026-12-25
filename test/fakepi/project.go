@@ -278,10 +278,10 @@ func (e projectWake) replanReason(dir string, data []byte) (string, error) {
 
 // answer plays an owner reply (the park question's answer path): the
 // acknowledging ack already resumed the run, and the reply rides the next
-// dispatch of the parked step as its note. A run another wake of the same
-// batch has already moved past the reply — its step mid-flight, or its
-// current round already handed off — is left to that wake: the reply never
-// re-dispatches a second time.
+// dispatch of the parked step as its note. A step another wake of the same
+// batch already runs again gets the reply in its running session, and the
+// station sends one note once. A round already handed off is left to that
+// wake: the reply never re-dispatches a second time.
 func (e projectWake) answer(d *driveEnv, dir string, newClaim bool) error {
 	if e.Data.From != "owner" || e.Data.Text == "" {
 		return nil
@@ -294,11 +294,16 @@ func (e projectWake) answer(d *driveEnv, dir string, newClaim bool) error {
 	if err := json.Unmarshal(raw, &r); err != nil {
 		return err
 	}
-	if r.Status != "active" || r.Awaiting != "butler" || r.Step == "" || r.Handoff.Round == r.Round {
+	running := r.Awaiting == "session"
+	if r.Status != "active" || !running && r.Awaiting != "butler" || r.Step == "" || r.Handoff.Round == r.Round {
 		return nil
 	}
 	d.journal("owner_answer", map[string]any{"wi": e.WI, "id": e.Data.ID, "text": e.Data.Text})
 	if err := e.recordDecision(); err != nil {
+		return err
+	}
+	if running {
+		_, err = e.start(r.Step, "--resume", "--context", e.Data.Text)
 		return err
 	}
 	history, err := readDispatches(dir, r.Step)
