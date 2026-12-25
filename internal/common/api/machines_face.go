@@ -5,12 +5,15 @@ import "encoding/json"
 // machines_face.go: the cross-machine wire contract.
 // Machines register an Ed25519 identity through the existing heartbeat,
 // opt into the machine face with a capability card, and exchange signed
-// progress/artifact queries and user-to-user messages through aihub.
+// progress/artifact queries and their agents' mail through aihub.
 
 // MachineFaceVersion is the version a daemon advertises in its heartbeat
 // and aihub answers in the heartbeat result. A daemon whose heartbeat
 // response lacks it disables the cross-machine face (old hub, no shim).
-const MachineFaceVersion = 1
+// 1: the query relay. 2: the agent directory and agent mail
+// (agent_mail.go) beside it, and ai_drafted and the removal of a member in
+// the chat.
+const MachineFaceVersion = 2
 
 // Machine roles. Every user has at most one interactive machine; every
 // other registered machine is a runner (it still answers queries).
@@ -28,9 +31,8 @@ const (
 
 // Machine face methods a capability card can advertise.
 const (
-	MethodProgressQuery  = "progress.query"
-	MethodArtifactRead   = "artifact.read"
-	MethodMessageDeliver = "message.deliver"
+	MethodProgressQuery = "progress.query"
+	MethodArtifactRead  = "artifact.read"
 )
 
 // CapabilityCard is the heartbeat's capability block.
@@ -40,11 +42,10 @@ type CapabilityCard struct {
 }
 
 // FullCapability is the card a current daemon sends: it answers progress
-// and artifact queries; interactive daemons additionally receive live
-// messages (the server checks the role separately).
+// and artifact queries.
 func FullCapability() CapabilityCard {
 	return CapabilityCard{
-		Methods: []string{MethodProgressQuery, MethodArtifactRead, MethodMessageDeliver},
+		Methods: []string{MethodProgressQuery, MethodArtifactRead},
 		Version: MachineFaceVersion,
 	}
 }
@@ -99,11 +100,16 @@ type MachineQuery struct {
 	ArtifactPath string `json:"artifact_path,omitempty"`
 }
 
-// MachineInbox is the long-poll answer: the pending queries and unread
-// messages for the caller's operator.
+// MachineInbox is the long-poll answer (GET /api/v1/machines/inbox): the
+// pending queries (faces=queries) and, with faces=messages, the letters to
+// the machine's sessions and ticket butlers not yet reported stored, oldest
+// first, and the letters its own agents sent that were given up as
+// undelivered and not yet reported told. A letter is answered again until
+// its MailReceipt arrives.
 type MachineInbox struct {
-	Queries  []MachineQuery `json:"queries"`
-	Messages []Message      `json:"messages"`
+	Queries     []MachineQuery `json:"queries"`
+	Messages    []AgentMail    `json:"messages"`
+	Undelivered []AgentMail    `json:"undelivered,omitempty"`
 }
 
 // QueryAnswerBody is the holder's signed answer to one query.

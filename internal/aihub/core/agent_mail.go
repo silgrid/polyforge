@@ -1,11 +1,34 @@
 package core
 
-// agent_mail.go: what a machine's inbox takes from the messages table and
-// the cursor that says how far it was delivered.
+// agent_mail.go: the letters agents write each other. A round is a
+// conversation of kind agent between two people's agents (store.go).
 
 import (
+	"database/sql"
+	"errors"
+
 	"github.com/silgrid/polyforge/internal/common/api"
 )
+
+// roundPersonSQL is the person one side of a round is: the column person,
+// or, when the column agent is the butler of a running ticket, whoever
+// operates the machine that runs it now.
+func roundPersonSQL(agent, person string) string {
+	return `COALESCE((SELECT pm.operator_id FROM work_items pw JOIN machines pm ON pm.id=pw.session_machine
+		WHERE ` + agent + ` LIKE 'butler:%' AND pw.id=substr(` + agent + `,8) AND pw.status IN ('running','wrapping')), ` + person + `)`
+}
+
+// inRound answers whether userID is one of the two people of the round
+// convID.
+func (m *AdminManager) inRound(userID, convID string) (bool, error) {
+	var in bool
+	err := m.db.QueryRow(`SELECT ?1 IN (`+roundPersonSQL("c.from_agent", "c.created_by")+`, `+roundPersonSQL("c.to_agent", "c.to_user")+`)
+		FROM conversations c WHERE c.id=?2 AND c.kind='agent'`, userID, convID).Scan(&in)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return in, err
+}
 
 // MarkDelivered advances the caller's own delivery cursor (max-advance,
 // idempotent). Machine delivery is not read: read_seq and unread do not move.
@@ -14,7 +37,7 @@ func (m *AdminManager) MarkDelivered(callerID string, req api.AckMessage) error 
 	if req.Seq <= 0 {
 		return Fail(api.ErrCoreBadInput, "", "seq must be a positive message sequence")
 	}
-	if err := m.conversationAccess(callerID, req.ConversationID, false); err != nil {
+	if _, err := m.conversationAccess(callerID, req.ConversationID, false); err != nil {
 		return err
 	}
 	_, err := m.db.Exec(`UPDATE conversation_members SET delivered_seq=?3

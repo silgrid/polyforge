@@ -1,0 +1,31 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AgentLetter.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "from_agent": {
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "reply_to": {
+      "type": "string"
+    },
+    "text": {
+      "type": "string"
+    },
+    "to_agent": {
+      "type": "string"
+    },
+    "to_user": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "from_agent",
+    "id",
+    "text"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AgentLetter",
+  "type": "object"
+}

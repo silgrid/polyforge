@@ -4,7 +4,7 @@
   "properties": {
     "messages": {
       "items": {
-        "$ref": "Message.schema.json"
+        "$ref": "AgentMail.schema.json"
       },
       "type": [
         "array",
@@ -14,6 +14,15 @@
     "queries": {
       "items": {
         "$ref": "MachineQuery.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "undelivered": {
+      "items": {
+        "$ref": "AgentMail.schema.json"
       },
       "type": [
         "array",

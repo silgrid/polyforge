@@ -5,6 +5,9 @@
     "about_wi": {
       "type": "string"
     },
+    "ai_drafted": {
+      "type": "boolean"
+    },
     "conversation_id": {
       "type": "string"
     },

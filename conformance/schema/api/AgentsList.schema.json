@@ -1,0 +1,23 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AgentsList.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "agents": {
+      "items": {
+        "$ref": "AgentEntry.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "next_cursor": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "agents"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AgentsList",
+  "type": "object"
+}

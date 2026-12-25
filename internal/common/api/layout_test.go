@@ -37,6 +37,9 @@ var layoutChecked = []any{
 	KnownRedWaive{},
 	RunSummaryWrite{}, RunSummaryRecord{},
 	ForceEndSessionRequest{}, HolderOffline{},
+	Message{}, SendMessage{}, MachineInbox{},
+	AgentRow{}, AgentsReport{}, AgentsReported{}, AgentEntry{}, AgentsList{}, AgentLetter{}, AgentMail{},
+	MailReceipt{}, MailReceipts{}, AgentParty{}, AgentConversation{}, AgentConversationsList{}, AgentDone{},
 }
 
 func TestGoLayoutMatchesTheStructs(t *testing.T) {

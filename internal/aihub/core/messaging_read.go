@@ -2,7 +2,8 @@ package core
 
 // messaging_read.go: who reads a conversation, its pages, its rows and the
 // caller's own read cursor. Members read; an admin also reads a direct
-// conversation it is not in, never such a group.
+// conversation it is not in, never such a group. A round of agent letters
+// has no members: its two people read it, and nobody else.
 
 import (
 	"database/sql"
@@ -15,7 +16,7 @@ import (
 // (conversationAccess): CORE-404 for an unknown id, AUTH-403 for anyone
 // else.
 func (m *AdminManager) Conversation(callerID, convID string, isAdmin bool) (*api.Conversation, error) {
-	if err := m.conversationAccess(callerID, convID, isAdmin); err != nil {
+	if _, err := m.conversationAccess(callerID, convID, isAdmin); err != nil {
 		return nil, err
 	}
 	return m.conversationRow(callerID, convID)
@@ -33,37 +34,64 @@ func (m *AdminManager) conversationRow(callerID, convID string) (*api.Conversati
 }
 
 // conversationAccess refuses an unknown conversation (CORE-404) and a
-// caller who may not read it (AUTH-403). A member reads; an admin also
-// reads a direct conversation it is not in, but a group only as a member.
-func (m *AdminManager) conversationAccess(callerID, convID string, isAdmin bool) error {
+// caller who may not read it (AUTH-403), and answers its kind. A member
+// reads; an admin also reads a direct conversation it is not in, but a
+// group only as a member; a round of agent letters is its two people's,
+// whoever else asks (inRound).
+func (m *AdminManager) conversationAccess(callerID, convID string, isAdmin bool) (string, error) {
 	var kind string
 	err := m.db.QueryRow(`SELECT kind FROM conversations WHERE id=?1`, convID).Scan(&kind)
 	if errors.Is(err, sql.ErrNoRows) {
-		return Fail(api.ErrCoreNotFound, "", "conversation %q", convID)
+		return "", Fail(api.ErrCoreNotFound, "", "conversation %q", convID)
 	}
 	if err != nil {
-		return err
+		return "", err
+	}
+	if kind == api.ConversationKindAgent {
+		in, err := m.inRound(callerID, convID)
+		if err == nil && !in {
+			err = Fail(api.ErrAuthForbidden, "", "agent letters %s are visible to their two people only (admins included)", convID)
+		}
+		return kind, err
 	}
 	if isAdmin && kind == api.ConversationKindDirect {
-		return nil
+		return kind, nil
 	}
 	var n int
 	if err := m.db.QueryRow(`SELECT COUNT(*) FROM conversation_members WHERE conversation_id=?1 AND user_id=?2`,
 		convID, callerID).Scan(&n); err != nil {
-		return err
+		return "", err
 	}
 	if n == 0 {
 		if kind == api.ConversationKindGroup {
-			return Fail(api.ErrAuthForbidden, "", "group %s is visible to its members only (admins included)", convID)
+			return "", Fail(api.ErrAuthForbidden, "", "group %s is visible to its members only (admins included)", convID)
 		}
-		return Fail(api.ErrAuthForbidden, "", "conversation %s is visible to its members and admins only", convID)
+		return "", Fail(api.ErrAuthForbidden, "", "conversation %s is visible to its members and admins only", convID)
 	}
-	return nil
+	return kind, nil
+}
+
+// messageSQL reads message rows for scanMessage, as the user ?1 may see
+// them; a where clause on msg follows it.
+var messageSQL = `SELECT msg.id, msg.seq, msg.conversation_id, msg.sender_id, msg.text,
+	COALESCE(msg.about_wi,''), COALESCE(msg.reply_to,''), msg.created_at, msg.ai_drafted,
+	COALESCE(msg.from_agent,''), ` + agentNameSQL("msg.from_agent") + `,
+	CASE WHEN msg.from_agent IS NULL THEN '' ELSE su.display_name END,
+	msg.from_start, COALESCE(msg.delivered_at,''), COALESCE(msg.undelivered_at,'')
+	FROM messages msg JOIN users su ON su.id=msg.sender_id`
+
+func scanMessage(row interface{ Scan(...any) error }) (api.Message, error) {
+	var msg api.Message
+	err := row.Scan(&msg.ID, &msg.Seq, &msg.ConversationID, &msg.SenderID, &msg.Text,
+		&msg.AboutWI, &msg.ReplyTo, &msg.CreatedAt, &msg.AIDrafted,
+		&msg.FromAgent, &msg.FromAgentName, &msg.SenderName,
+		&msg.FromStart, &msg.DeliveredAt, &msg.UndeliveredAt)
+	return msg, err
 }
 
 // Page answers one stable page of history (seq cursor, default 50/max 200).
 func (m *AdminManager) Page(callerID, convID string, isAdmin bool, after, before int64, limit int) (*api.MessagePage, error) {
-	if err := m.conversationAccess(callerID, convID, isAdmin); err != nil {
+	if _, err := m.conversationAccess(callerID, convID, isAdmin); err != nil {
 		return nil, err
 	}
 	if limit <= 0 {
@@ -72,14 +100,13 @@ func (m *AdminManager) Page(callerID, convID string, isAdmin bool, after, before
 	if limit > maxPageSize {
 		limit = maxPageSize
 	}
-	q := `SELECT id, seq, conversation_id, sender_id, text, COALESCE(about_wi,''), COALESCE(reply_to,''), created_at
-		FROM messages WHERE conversation_id=?1`
-	args := []any{convID}
+	q := messageSQL + ` WHERE msg.conversation_id=?2`
+	args := []any{callerID, convID}
 	if after > 0 {
-		q += ` AND seq>?2`
+		q += ` AND msg.seq>?3`
 		args = append(args, after)
 	} else if before > 0 {
-		q += ` AND seq<?2`
+		q += ` AND msg.seq<?3`
 		args = append(args, before)
 	}
 	// Backwards paging must take the n messages immediately below the
@@ -89,7 +116,7 @@ func (m *AdminManager) Page(callerID, convID string, isAdmin bool, after, before
 	if before > 0 && after <= 0 {
 		order = "DESC"
 	}
-	q += ` ORDER BY seq ` + order + ` LIMIT ?`
+	q += ` ORDER BY msg.seq ` + order + ` LIMIT ?`
 	args = append(args, limit)
 	rows, err := m.db.Query(q, args...)
 	if err != nil {
@@ -98,9 +125,8 @@ func (m *AdminManager) Page(callerID, convID string, isAdmin bool, after, before
 	defer rows.Close()
 	page := &api.MessagePage{Messages: []api.Message{}, AfterSeq: after}
 	for rows.Next() {
-		var msg api.Message
-		if err := rows.Scan(&msg.ID, &msg.Seq, &msg.ConversationID, &msg.SenderID, &msg.Text,
-			&msg.AboutWI, &msg.ReplyTo, &msg.CreatedAt); err != nil {
+		msg, err := scanMessage(rows)
+		if err != nil {
 			return nil, err
 		}
 		page.Messages = append(page.Messages, msg)
@@ -118,17 +144,14 @@ func (m *AdminManager) Page(callerID, convID string, isAdmin bool, after, before
 
 // Get reads one message the caller may see.
 func (m *AdminManager) Get(callerID, messageID string, isAdmin bool) (*api.Message, error) {
-	var msg api.Message
-	err := m.db.QueryRow(`SELECT id, seq, conversation_id, sender_id, text, COALESCE(about_wi,''), COALESCE(reply_to,''), created_at
-		FROM messages WHERE id=?1`, messageID).
-		Scan(&msg.ID, &msg.Seq, &msg.ConversationID, &msg.SenderID, &msg.Text, &msg.AboutWI, &msg.ReplyTo, &msg.CreatedAt)
+	msg, err := scanMessage(m.db.QueryRow(messageSQL+` WHERE msg.id=?2`, callerID, messageID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "message %q", messageID)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := m.conversationAccess(callerID, msg.ConversationID, isAdmin); err != nil {
+	if _, err := m.conversationAccess(callerID, msg.ConversationID, isAdmin); err != nil {
 		return nil, err
 	}
 	return &msg, nil
@@ -136,10 +159,11 @@ func (m *AdminManager) Get(callerID, messageID string, isAdmin bool) (*api.Messa
 
 // ListConversations answers the conversations the caller may see (its
 // own; an admin also every direct conversation, never a group it is not
-// in) with member ids, the members' display names (member_names, exactly
-// the members' scope), a group's name and creator, last seq and unread
-// count. Unread counts only the other members' messages above the
-// caller's read cursor; the caller's own messages never count.
+// in; nobody a round of agent letters) with member ids, the members'
+// display names (member_names, exactly the members' scope), a group's name
+// and creator, last seq and unread count. Unread counts only the other
+// members' messages above the caller's read cursor; the caller's own
+// messages never count.
 // Member-only filtering for the pi-web Messages surface happens in the
 // pi-web server.
 func (m *AdminManager) ListConversations(callerID string, isAdmin bool) ([]api.Conversation, error) {
@@ -192,7 +216,7 @@ func (m *AdminManager) conversations(callerID, where string, args ...any) ([]api
 		if err != nil {
 			return nil, err
 		}
-		if c.LastSeq > reads[i] {
+		if c.LastSeq > reads[i] && c.Kind != api.ConversationKindAgent {
 			if err := m.db.QueryRow(`SELECT COUNT(*) FROM messages
 				WHERE conversation_id=?1 AND seq>?2 AND sender_id<>?3`,
 				c.ID, reads[i], callerID).Scan(&c.Unread); err != nil {
@@ -231,13 +255,18 @@ func (m *AdminManager) conversationMembers(convID string) ([]string, map[string]
 // Acknowledge advances the caller's own read cursor (max-advance, idempotent).
 // It refuses a non-positive sequence and a sequence past the conversation's
 // newest message with CORE-400 before any write; an unknown conversation is
-// CORE-404 and a non-member (admin included) is AUTH-403.
+// CORE-404 and a non-member (admin included) is AUTH-403. A round of agent
+// letters keeps no read cursor: CORE-400.
 func (m *AdminManager) Acknowledge(callerID string, req api.AckMessage) error {
 	if req.Seq <= 0 {
 		return Fail(api.ErrCoreBadInput, "", "seq must be a positive message sequence")
 	}
-	if err := m.conversationAccess(callerID, req.ConversationID, false); err != nil {
+	kind, err := m.conversationAccess(callerID, req.ConversationID, false)
+	if err != nil {
 		return err
+	}
+	if kind == api.ConversationKindAgent {
+		return Fail(api.ErrCoreBadInput, "", "conversation %s is a round of agent letters: it is not marked read", req.ConversationID)
 	}
 	var last int64
 	if err := m.db.QueryRow(`SELECT COALESCE(MAX(seq),0) FROM messages WHERE conversation_id=?1`,
@@ -247,7 +276,7 @@ func (m *AdminManager) Acknowledge(callerID string, req api.AckMessage) error {
 	if req.Seq > last {
 		return Fail(api.ErrCoreBadInput, "", "seq %d is past the newest message %d", req.Seq, last)
 	}
-	_, err := m.db.Exec(`UPDATE conversation_members SET read_seq=?3
+	_, err = m.db.Exec(`UPDATE conversation_members SET read_seq=?3
 		WHERE conversation_id=?1 AND user_id=?2 AND read_seq<?3`,
 		req.ConversationID, callerID, req.Seq)
 	return err

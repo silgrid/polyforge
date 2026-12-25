@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 96 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 96;
+/** The 109 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 109;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -56,6 +56,200 @@ export interface AddMembers {
 }
 export const AddMembers: GoType<AddMembers> = go.struct("api.AddMembers", () => [
   go.field("members", go.slice(go.string)),
+]);
+
+/** api.AgentConversation (conformance/schema/api/AgentConversation.schema.json) */
+export interface AgentConversation {
+  id: string; // ID string
+  title: string; // Title string
+  from: AgentParty; // From api.AgentParty
+  to: AgentParty; // To api.AgentParty
+  state: string; // State string
+  created_at: string; // CreatedAt string
+  done_at?: string; // DoneAt string
+  last_id: string; // LastID string
+  last_seq: number; // LastSeq int64
+  last_at: string; // LastAt string
+}
+export const AgentConversation: GoType<AgentConversation> = go.struct("api.AgentConversation", () => [
+  go.field("id", go.string),
+  go.field("title", go.string),
+  go.field("from", AgentParty),
+  go.field("to", AgentParty),
+  go.field("state", go.string),
+  go.field("created_at", go.string),
+  go.field("done_at", go.string, 'omitempty'),
+  go.field("last_id", go.string),
+  go.field("last_seq", go.int),
+  go.field("last_at", go.string),
+]);
+
+/** api.AgentConversationsList (conformance/schema/api/AgentConversationsList.schema.json) */
+export interface AgentConversationsList {
+  conversations: AgentConversation[] | null; // Conversations []api.AgentConversation
+  next_before?: number; // NextBefore int64
+}
+export const AgentConversationsList: GoType<AgentConversationsList> = go.struct("api.AgentConversationsList", () => [
+  go.field("conversations", go.slice(AgentConversation)),
+  go.field("next_before", go.int, 'omitempty'),
+]);
+
+/** api.AgentDone (conformance/schema/api/AgentDone.schema.json) */
+export interface AgentDone {
+  agent?: string; // Agent string
+}
+export const AgentDone: GoType<AgentDone> = go.struct("api.AgentDone", () => [
+  go.field("agent", go.string, 'omitempty'),
+]);
+
+/** api.AgentEntry (conformance/schema/api/AgentEntry.schema.json) */
+export interface AgentEntry {
+  address: string; // Address string
+  name?: string; // Name string
+  work_item?: string; // WorkItem string
+  public?: boolean; // Public bool
+  projects: string[] | null; // Projects []string
+  user_id: string; // UserID string
+  user_name: string; // UserName string
+  machine_id: string; // MachineID string
+  machine_name: string; // MachineName string
+  harness?: string; // Harness string
+  model?: string; // Model string
+  last_active_at: string; // LastActiveAt string
+  closed_at?: string; // ClosedAt string
+}
+export const AgentEntry: GoType<AgentEntry> = go.struct("api.AgentEntry", () => [
+  go.field("address", go.string),
+  go.field("name", go.string, 'omitempty'),
+  go.field("work_item", go.string, 'omitempty'),
+  go.field("public", go.bool, 'omitempty'),
+  go.field("projects", go.slice(go.string)),
+  go.field("user_id", go.string),
+  go.field("user_name", go.string),
+  go.field("machine_id", go.string),
+  go.field("machine_name", go.string),
+  go.field("harness", go.string, 'omitempty'),
+  go.field("model", go.string, 'omitempty'),
+  go.field("last_active_at", go.string),
+  go.field("closed_at", go.string, 'omitempty'),
+]);
+
+/** api.AgentLetter (conformance/schema/api/AgentLetter.schema.json) */
+export interface AgentLetter {
+  id: string; // ID string
+  from_agent: string; // FromAgent string
+  to_agent?: string; // ToAgent string
+  to_user?: string; // ToUser string
+  reply_to?: string; // ReplyTo string
+  text: string; // Text string
+}
+export const AgentLetter: GoType<AgentLetter> = go.struct("api.AgentLetter", () => [
+  go.field("id", go.string),
+  go.field("from_agent", go.string),
+  go.field("to_agent", go.string, 'omitempty'),
+  go.field("to_user", go.string, 'omitempty'),
+  go.field("reply_to", go.string, 'omitempty'),
+  go.field("text", go.string),
+]);
+
+/** api.AgentMail (conformance/schema/api/AgentMail.schema.json) */
+export interface AgentMail {
+  id: string; // ID string
+  seq: number; // Seq int64
+  conversation_id: string; // ConversationID string
+  to_agent: string; // ToAgent string
+  from_agent: string; // FromAgent string
+  from_agent_name?: string; // FromAgentName string
+  sender_id: string; // SenderID string
+  sender_name: string; // SenderName string
+  from_machine_name?: string; // FromMachineName string
+  reply_to?: string; // ReplyTo string
+  text: string; // Text string
+  created_at: string; // CreatedAt string
+  undelivered_at?: string; // UndeliveredAt string
+}
+export const AgentMail: GoType<AgentMail> = go.struct("api.AgentMail", () => [
+  go.field("id", go.string),
+  go.field("seq", go.int),
+  go.field("conversation_id", go.string),
+  go.field("to_agent", go.string),
+  go.field("from_agent", go.string),
+  go.field("from_agent_name", go.string, 'omitempty'),
+  go.field("sender_id", go.string),
+  go.field("sender_name", go.string),
+  go.field("from_machine_name", go.string, 'omitempty'),
+  go.field("reply_to", go.string, 'omitempty'),
+  go.field("text", go.string),
+  go.field("created_at", go.string),
+  go.field("undelivered_at", go.string, 'omitempty'),
+]);
+
+/** api.AgentParty (conformance/schema/api/AgentParty.schema.json) */
+export interface AgentParty {
+  user_id: string; // UserID string
+  user_name: string; // UserName string
+  agent?: string; // Agent string
+  agent_name?: string; // AgentName string
+  machine_id?: string; // MachineID string
+  machine_name?: string; // MachineName string
+  closed?: boolean; // Closed bool
+}
+export const AgentParty: GoType<AgentParty> = go.struct("api.AgentParty", () => [
+  go.field("user_id", go.string),
+  go.field("user_name", go.string),
+  go.field("agent", go.string, 'omitempty'),
+  go.field("agent_name", go.string, 'omitempty'),
+  go.field("machine_id", go.string, 'omitempty'),
+  go.field("machine_name", go.string, 'omitempty'),
+  go.field("closed", go.bool, 'omitempty'),
+]);
+
+/** api.AgentRow (conformance/schema/api/AgentRow.schema.json) */
+export interface AgentRow {
+  id: string; // ID string
+  projects: string[] | null; // Projects []string
+  name?: string; // Name string
+  auto_name?: string; // AutoName string
+  public?: boolean; // Public bool
+  harness?: string; // Harness string
+  model?: string; // Model string
+  last_active_at: string; // LastActiveAt string
+}
+export const AgentRow: GoType<AgentRow> = go.struct("api.AgentRow", () => [
+  go.field("id", go.string),
+  go.field("projects", go.slice(go.string)),
+  go.field("name", go.string, 'omitempty'),
+  go.field("auto_name", go.string, 'omitempty'),
+  go.field("public", go.bool, 'omitempty'),
+  go.field("harness", go.string, 'omitempty'),
+  go.field("model", go.string, 'omitempty'),
+  go.field("last_active_at", go.string),
+]);
+
+/** api.AgentsList (conformance/schema/api/AgentsList.schema.json) */
+export interface AgentsList {
+  agents: AgentEntry[] | null; // Agents []api.AgentEntry
+  next_cursor?: string; // NextCursor string
+}
+export const AgentsList: GoType<AgentsList> = go.struct("api.AgentsList", () => [
+  go.field("agents", go.slice(AgentEntry)),
+  go.field("next_cursor", go.string, 'omitempty'),
+]);
+
+/** api.AgentsReport (conformance/schema/api/AgentsReport.schema.json) */
+export interface AgentsReport {
+  agents: AgentRow[] | null; // Agents []api.AgentRow
+}
+export const AgentsReport: GoType<AgentsReport> = go.struct("api.AgentsReport", () => [
+  go.field("agents", go.slice(AgentRow)),
+]);
+
+/** api.AgentsReported (conformance/schema/api/AgentsReported.schema.json) */
+export interface AgentsReported {
+  refused: string[] | null; // Refused []string
+}
+export const AgentsReported: GoType<AgentsReported> = go.struct("api.AgentsReported", () => [
+  go.field("refused", go.slice(go.string)),
 ]);
 
 /** api.Alert (conformance/schema/api/Alert.schema.json) */
@@ -729,11 +923,13 @@ export const MachineHeartbeatResult: GoType<MachineHeartbeatResult> = go.struct(
 /** api.MachineInbox (conformance/schema/api/MachineInbox.schema.json) */
 export interface MachineInbox {
   queries: MachineQuery[] | null; // Queries []api.MachineQuery
-  messages: Message[] | null; // Messages []api.Message
+  messages: AgentMail[] | null; // Messages []api.AgentMail
+  undelivered?: AgentMail[] | null; // Undelivered []api.AgentMail
 }
 export const MachineInbox: GoType<MachineInbox> = go.struct("api.MachineInbox", () => [
   go.field("queries", go.slice(MachineQuery)),
-  go.field("messages", go.slice(Message)),
+  go.field("messages", go.slice(AgentMail)),
+  go.field("undelivered", go.slice(AgentMail), 'omitempty'),
 ]);
 
 /** api.MachineLive (conformance/schema/api/MachineLive.schema.json) */
@@ -850,6 +1046,26 @@ export const MachinesList: GoType<MachinesList> = go.struct("api.MachinesList", 
   go.field("stale_after_seconds", go.int),
 ]);
 
+/** api.MailReceipt (conformance/schema/api/MailReceipt.schema.json) */
+export interface MailReceipt {
+  id: string; // ID string
+  outcome: string; // Outcome string
+  agent?: string; // Agent string
+}
+export const MailReceipt: GoType<MailReceipt> = go.struct("api.MailReceipt", () => [
+  go.field("id", go.string),
+  go.field("outcome", go.string),
+  go.field("agent", go.string, 'omitempty'),
+]);
+
+/** api.MailReceipts (conformance/schema/api/MailReceipts.schema.json) */
+export interface MailReceipts {
+  receipts: MailReceipt[] | null; // Receipts []api.MailReceipt
+}
+export const MailReceipts: GoType<MailReceipts> = go.struct("api.MailReceipts", () => [
+  go.field("receipts", go.slice(MailReceipt)),
+]);
+
 /** api.Me (conformance/schema/api/Me.schema.json) */
 export interface Me {
   id: string; // ID string
@@ -904,6 +1120,13 @@ export interface Message {
   about_wi?: string; // AboutWI string
   reply_to?: string; // ReplyTo string
   created_at: string; // CreatedAt string
+  ai_drafted?: boolean; // AIDrafted bool
+  from_agent?: string; // FromAgent string
+  from_agent_name?: string; // FromAgentName string
+  sender_name?: string; // SenderName string
+  from_start?: boolean; // FromStart bool
+  delivered_at?: string; // DeliveredAt string
+  undelivered_at?: string; // UndeliveredAt string
 }
 export const Message: GoType<Message> = go.struct("api.Message", () => [
   go.field("id", go.string),
@@ -914,6 +1137,13 @@ export const Message: GoType<Message> = go.struct("api.Message", () => [
   go.field("about_wi", go.string, 'omitempty'),
   go.field("reply_to", go.string, 'omitempty'),
   go.field("created_at", go.string),
+  go.field("ai_drafted", go.bool, 'omitempty'),
+  go.field("from_agent", go.string, 'omitempty'),
+  go.field("from_agent_name", go.string, 'omitempty'),
+  go.field("sender_name", go.string, 'omitempty'),
+  go.field("from_start", go.bool, 'omitempty'),
+  go.field("delivered_at", go.string, 'omitempty'),
+  go.field("undelivered_at", go.string, 'omitempty'),
 ]);
 
 /** api.MessagePage (conformance/schema/api/MessagePage.schema.json) */
@@ -1277,6 +1507,7 @@ export interface SendMessage {
   text: string; // Text string
   about_wi?: string; // AboutWI string
   reply_to?: string; // ReplyTo string
+  ai_drafted?: boolean; // AIDrafted bool
 }
 export const SendMessage: GoType<SendMessage> = go.struct("api.SendMessage", () => [
   go.field("to", go.string, 'omitempty'),
@@ -1284,6 +1515,7 @@ export const SendMessage: GoType<SendMessage> = go.struct("api.SendMessage", () 
   go.field("text", go.string),
   go.field("about_wi", go.string, 'omitempty'),
   go.field("reply_to", go.string, 'omitempty'),
+  go.field("ai_drafted", go.bool, 'omitempty'),
 ]);
 
 /** api.SessionAttachRequest (conformance/schema/api/SessionAttachRequest.schema.json) */

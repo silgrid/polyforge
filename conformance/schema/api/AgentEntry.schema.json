@@ -1,0 +1,62 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/AgentEntry.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "address": {
+      "type": "string"
+    },
+    "closed_at": {
+      "type": "string"
+    },
+    "harness": {
+      "type": "string"
+    },
+    "last_active_at": {
+      "type": "string"
+    },
+    "machine_id": {
+      "type": "string"
+    },
+    "machine_name": {
+      "type": "string"
+    },
+    "model": {
+      "type": "string"
+    },
+    "name": {
+      "type": "string"
+    },
+    "projects": {
+      "items": {
+        "type": "string"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "public": {
+      "type": "boolean"
+    },
+    "user_id": {
+      "type": "string"
+    },
+    "user_name": {
+      "type": "string"
+    },
+    "work_item": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "address",
+    "last_active_at",
+    "machine_id",
+    "machine_name",
+    "projects",
+    "user_id",
+    "user_name"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.AgentEntry",
+  "type": "object"
+}

@@ -253,11 +253,8 @@ func (q *queryRegistry) remove(id string) {
 	q.mu.Unlock()
 }
 
-// hMachineInbox is the signed holder long-poll. faces=queries is always on
-// for every registered daemon (runners included). faces=messages is served
-// to any signed machine that asks: the server answers the operator's unread
-// messages. The interactive + fresh-peer + not-superseded idle rule is the
-// DAEMON's (`messageFaceWanted`), not a server gate. It returns immediately
+// hMachineInbox is the signed holder long-poll: faces=queries is always on
+// for every registered daemon (runners included). It returns immediately
 // on a new item and otherwise holds up to `wait` (cap 25 s).
 func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	faces := r.URL.Query().Get("faces")
@@ -271,24 +268,14 @@ func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *iden
 		}
 	}
 	wantQueries := strings.Contains(","+faces+",", ",queries,")
-	wantMessages := strings.Contains(","+faces+",", ",messages,")
 	deadline := time.Now().Add(wait)
 	for {
 		wake := s.pending.waitCh()
-		inbox := api.MachineInbox{Queries: []api.MachineQuery{}, Messages: []api.Message{}}
+		inbox := api.MachineInbox{Queries: []api.MachineQuery{}, Messages: []api.AgentMail{}}
 		if wantQueries {
 			inbox.Queries = s.pending.take(m.MachineID)
 		}
-		if wantMessages {
-			msgs, err := s.Admin.PendingDelivery(m.OperatorID, 200)
-			if err != nil {
-				return err
-			}
-			if len(msgs) > 0 {
-				inbox.Messages = msgs
-			}
-		}
-		if len(inbox.Queries) > 0 || len(inbox.Messages) > 0 || !time.Now().Before(deadline) {
+		if len(inbox.Queries) > 0 || !time.Now().Before(deadline) {
 			return reply(w, http.StatusOK, inbox)
 		}
 		remaining := time.Until(deadline)

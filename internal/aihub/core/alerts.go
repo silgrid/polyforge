@@ -63,8 +63,8 @@ func (m *AlertManager) Open(callerID string, req api.AlertOpen) (*api.AlertChang
 	if err := alertText("detail", req.Detail, api.AlertDetailMaxBytes, false); err != nil {
 		return nil, err
 	}
-	if len(req.Message) > api.MessageTextMaxBytes {
-		return nil, Fail(api.ErrCoreTooLarge, "", "message is %d bytes; the bound is %d", len(req.Message), api.MessageTextMaxBytes)
+	if len(req.Message) > api.AlertMessageMaxBytes {
+		return nil, Fail(api.ErrCoreTooLarge, "", "message is %d bytes; the bound is %d", len(req.Message), api.AlertMessageMaxBytes)
 	}
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -125,8 +125,8 @@ func (m *AlertManager) Open(callerID string, req api.AlertOpen) (*api.AlertChang
 // Clear clears the open record id: Changed is false when it was already
 // cleared, and only a record cleared here posts req.Message.
 func (m *AlertManager) Clear(callerID, id string, req api.AlertClear) (*api.AlertChange, error) {
-	if len(req.Message) > api.MessageTextMaxBytes {
-		return nil, Fail(api.ErrCoreTooLarge, "", "message is %d bytes; the bound is %d", len(req.Message), api.MessageTextMaxBytes)
+	if len(req.Message) > api.AlertMessageMaxBytes {
+		return nil, Fail(api.ErrCoreTooLarge, "", "message is %d bytes; the bound is %d", len(req.Message), api.AlertMessageMaxBytes)
 	}
 	tx, err := m.db.Begin()
 	if err != nil {

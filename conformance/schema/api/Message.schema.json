@@ -5,11 +5,26 @@
     "about_wi": {
       "type": "string"
     },
+    "ai_drafted": {
+      "type": "boolean"
+    },
     "conversation_id": {
       "type": "string"
     },
     "created_at": {
       "type": "string"
+    },
+    "delivered_at": {
+      "type": "string"
+    },
+    "from_agent": {
+      "type": "string"
+    },
+    "from_agent_name": {
+      "type": "string"
+    },
+    "from_start": {
+      "type": "boolean"
     },
     "id": {
       "type": "string"
@@ -20,10 +35,16 @@
     "sender_id": {
       "type": "string"
     },
+    "sender_name": {
+      "type": "string"
+    },
     "seq": {
       "type": "integer"
     },
     "text": {
+      "type": "string"
+    },
+    "undelivered_at": {
       "type": "string"
     }
   },
