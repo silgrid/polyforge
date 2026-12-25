@@ -20,8 +20,10 @@ export function ContactChoice({ contacts, chosen, onChange, disabled, legend, em
 type Parting = { user?: string; name: string };
 
 /** 「成员」 of a group: its creator adds people and takes them out, anyone else may leave. */
-export function GroupMembers({ params, group, owner, contacts, onChanged, onReload, onGone, onClose }: {
+export function GroupMembers({ params, group, owner, contacts, bounded, onChanged, onReload, onGone, onClose }: {
   params: Params; group: Conversation; owner?: string; contacts: Contact[];
+  /** The AIHub shows newcomers only what is written after they join. */
+  bounded: boolean;
   /** The group's new members; `onReload`: the host is to be asked who they are. */
   onChanged: (members: Pick<Conversation, 'members' | 'memberNames'>) => void; onReload: () => void;
   /** The owner is in it no more: it left, or the group is gone (`text` undefined). */
@@ -78,11 +80,11 @@ export function GroupMembers({ params, group, owner, contacts, onChanged, onRelo
     </section>
     {creator && <ContactChoice contacts={others} chosen={chosen} onChange={setChosen} disabled={busy} empty="联系人都在群里了"
       legend={`拉人（${chosen.length} 人）`} />}
-    {creator && others.length > 0 && <p className="team-messages-hint">后来的人只看得到加入以后的消息。</p>}
+    {bounded && creator && others.length > 0 && <p className="team-messages-hint">后来的人只看得到加入以后的消息。</p>}
     {failure && <ErrorDetail className="desktop-form-error" detail={failure.detail}>{failure.error}</ErrorDetail>}
   </Dialog>
     {parting && <ConfirmDialog title={parting.user === undefined ? `退出群「${name}」？` : `把 ${parting.name} 移出群「${name}」？`} danger busy={busy}
-      message={parting.user === undefined ? '退出后看不到这个群；再被拉进来，只看得到那以后的消息。' : '移出后对方看不到这个群；再拉进来，只看得到那以后的消息。'}
+      message={`${parting.user === undefined ? '退出后看不到这个群' : '移出后对方看不到这个群'}${bounded ? `；再${parting.user === undefined ? '被' : ''}拉进来，只看得到那以后的消息` : ''}。`}
       confirmLabel={parting.user === undefined ? '退出' : '移出'} onConfirm={() => void part(parting)} onCancel={() => setParting(undefined)} />}
   </>;
 }

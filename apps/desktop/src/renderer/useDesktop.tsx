@@ -984,7 +984,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (!harness) return void toast('没有可用的 Harness，请先在设置中安装');
     let made: Session | undefined;
     await startSession(cwd, harness, row => { made = row; }, first?.requested);
-    if (made) await renameSession(made, name);
+    // Under another name it does as well.
+    if (made) await renameSession(made, name).catch(error => toast(`新会话没有改名：${errorText(error)}`, { tone: 'error' }));
     return made;
   }
 

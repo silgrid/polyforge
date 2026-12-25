@@ -606,10 +606,10 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
         // the receipt answers this request's retries too: no request's end takes its calls out of the queue
         const id = raw.draft as string | undefined, draft = id === undefined ? undefined : drafts.find(id);
         if (id !== undefined && draft?.profile !== profile) throw new PfError('HTTP-400', draftElsewhere);
-        // A text the session wrote is an AI's also once the chat was handed over again.
-        const written = draft?.text !== undefined && draft.state !== 'sent', marks = (version(profile) ?? AgentMailVersion) >= AgentMailVersion;
+        // A text the session wrote is an AI's whenever it goes out: after the chat was handed over again, and a second time.
+        const written = draft?.text !== undefined, marks = (version(profile) ?? AgentMailVersion) >= AgentMailVersion;
         const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, draft?.conversation, written && marks, verify).then(sent => {
-          if (written) drafts.sent(id!);
+          if (written && draft.state !== 'sent') drafts.sent(id!);
           return sent;
         });
         const pending = { fingerprint, receipt, expiresAt: Infinity };
@@ -624,7 +624,9 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
 
   return {
     send,
-    list: operation<TeamInput>(({ verify }) => (cell, target) => cell.list(target, verify), true),
+    // `outdated`: the AIHub drops the mark of a session's text, and shows newcomers of a group what was written before them.
+    list: operation<TeamInput>(({ profile, verify }) => async (cell, target) => ({ ...await cell.list(target, verify),
+      ...((version(profile) ?? AgentMailVersion) < AgentMailVersion && { outdated: true }) }), true),
     show: operation<TeamInput & WithId>(({ id, verify }) => (cell, target) => cell.show(target, id, verify)),
     markRead: operation<TeamInput & WithId & Write>(({ id, body, verify }) => {
       const seq = validRead(body);

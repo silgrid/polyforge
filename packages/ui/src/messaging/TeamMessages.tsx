@@ -36,6 +36,8 @@ type Listing = {
   contacts: Contact[]; conversations: Conversation[]; projects: Project[]; projectsUnavailable?: string; unavailable?: string;
   /** The signed-in user's ID: only the group's creator may delete it. */
   owner?: string;
+  /** The AIHub is too old to keep the mark of a session's text and to bound what newcomers of a group see. */
+  outdated?: true;
 };
 type Thread = { messages: Message[]; unread: number; newestSeq?: number };
 type Row = { key: string; id?: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview; conversation?: Conversation };
@@ -71,8 +73,8 @@ const nonempty = (value: unknown): value is string => typeof value === 'string' 
 
 async function readListing(params: Params, signal: AbortSignal): Promise<Listing> {
   // The workstation omits projects when the Cell's projects cannot be read at all.
-  const { contacts, conversations, projects = [], projectsUnavailable, unavailable, owner } = await request(at(endpoint, params), signal);
-  return { contacts, conversations, projects, projectsUnavailable, unavailable, ...(nonempty(owner) ? { owner } : {}) } as Listing;
+  const { contacts, conversations, projects = [], projectsUnavailable, unavailable, outdated, owner } = await request(at(endpoint, params), signal);
+  return { contacts, conversations, projects, projectsUnavailable, unavailable, outdated, ...(nonempty(owner) ? { owner } : {}) } as Listing;
 }
 
 /** Reading a conversation has no side effects; `newestSeq` is the newest sequence it returned. */
@@ -282,8 +284,10 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const [drafts, setDrafts] = useState(() => new Map<string, string>());
   // What a session wrote into a message box, as it was put there: its draft's ID says so when the text goes out.
   const [filled, setFilled] = useState(() => new Map<string, { id: string; text: string }>());
-  const boxes = useRef({ drafts, filled });
-  boxes.current = { drafts, filled };
+  const boxes = useRef(drafts);
+  boxes.current = drafts;
+  /** What a box held when the owner cleared it, for an undo that brings it back. */
+  const cleared = useRef(new Map<string, { fill: { id: string; text: string }; was: string }>());
   useUnsentDraft('团队消息', [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text));
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
   const [histories, setHistories] = useState(() => new Map<string, Message[]>());
@@ -305,6 +309,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const closed = useClosed();
   const stream = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLTextAreaElement>(null);
+  /** Set by whoever leaves the picking for the message box. */
+  const toBox = useRef(false);
   const composer = useCallback((node: HTMLTextAreaElement | null) => {
     box.current = node;
     return continueMarkdownLists(node);
@@ -474,31 +480,32 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     });
   }
   // What a session wrote goes into an empty box, or in place of what one wrote before that nobody changed; never into a
-  // message on its way.
+  // message on its way. Unchanged it leaves the box once its draft was sent or put away, wherever that was; a message whose
+  // receipt was lost stays to be compared.
   useLayoutEffect(() => {
-    if (key === undefined || ask?.state !== 'written' || attempt?.phase === 'sending' || attempt?.phase === 'unknown') return;
-    if (fill && draft === fill.text ? fill.id !== ask.id || fill.text !== ask.text : !draft.trim() && !aside.has(ask.id)) putIn(key, ask);
-  }, [key, ask, draft, fill, attempt?.phase, aside]);
+    if (key === undefined || attempt?.phase === 'sending' || attempt?.phase === 'unknown') return;
+    if (fill && draft === fill.text && attempt?.phase !== 'reviewed' && replies.some(row => row.id === fill.id && !waits(row))) {
+      setDrafts(current => withEntry(current, key, ''));
+      forget(key);
+    } else if (ask?.state === 'written' && (fill && draft === fill.text ? fill.id !== ask.id || fill.text !== ask.text : !draft.trim() && !aside.has(ask.id))) putIn(key, ask);
+  }, [key, ask, draft, fill, attempt?.phase, aside, replies]);
 
   /** `typed`: what one input event put in, null of one that says nothing of it. */
   function write(key: string, value: string, typed: string | null) {
     setDrafts(current => withEntry(current, key, value));
     // Cleared, or all of it typed over: the words are the owner's own from here on.
     if (fill && (!value.trim() || typed === value)) {
+      cleared.current.set(key, { fill, was: draft });
       leave(fill.id);
       forget(key);
     }
+    const undone = fill ? undefined : cleared.current.get(key);
+    if (undone && (value === undone.was || value === undone.fill.text)) setFilled(current => withEntry(current, key, undone.fill));
   }
   async function endAsk({ id }: MessageDraft) {
     const ended = await endDraft(id);
     leave(id);
     put(ended);
-    // The box as it is by now: the text may have come, or been changed, meanwhile. What the owner changed stays, still marked as the draft's.
-    const held = key === undefined ? undefined : boxes.current.filled.get(key);
-    if (key !== undefined && held?.id === id && boxes.current.drafts.get(key) === held.text) {
-      setDrafts(current => withEntry(current, key, ''));
-      forget(key);
-    }
     box.current?.focus({ preventScroll: true });
   }
 
@@ -532,7 +539,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
       setDrafts(current => current.get(key) === draft ? withEntry(current, key, '') : current);
       if (fill) {
         leave(fill.id);
-        forget(key);
+        // What the owner typed on meanwhile began as the session's too.
+        if (boxes.current.get(key) === draft) forget(key);
         if (ask?.id === fill.id) put({ ...ask, state: 'sent' });
       }
       setReplying(undefined);
@@ -606,10 +614,21 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
       ...(!picked && { onMore: () => setPicked(ids) }),
       onStarted(draft) {
         put(draft);
-        setPicked(undefined);
+        if (picked) endPicking();
       },
     });
   }
+  function endPicking() {
+    toBox.current = true;
+    setPicked(undefined);
+  }
+  // Whoever goes by the keyboard goes on where the picking starts and where it ends; a finger's keyboard stays down.
+  const picking = picked !== undefined;
+  useLayoutEffect(() => {
+    if (picking) stream.current?.querySelector<HTMLElement>('[data-picked] input')?.focus({ preventScroll: true });
+    else if (toBox.current && !matchMedia('(pointer: coarse)').matches) box.current?.focus({ preventScroll: true });
+    toBox.current = false;
+  }, [picking]);
   function pick(id: string, on: boolean) {
     setPicked(current => {
       const next = new Set(current);
@@ -720,7 +739,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                 <Button size="small" onClick={() => setMembersShown(true)}>成员</Button>
               </span>}
             </div>
-            {membersShown && active.conversation && <GroupMembers params={params} group={active.conversation} owner={owner} contacts={contacts}
+            {membersShown && active.conversation && <GroupMembers params={params} group={active.conversation} owner={owner} contacts={contacts} bounded={!listing.outdated}
               onReload={reload} onClose={() => setMembersShown(false)} onGone={text => {
                 setMembersShown(false);
                 dropGroup(active.id!, active.name, text);
@@ -761,13 +780,13 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
             {picked && <div className="team-messages-reply"><div className="team-messages-strip">
               <span role="status">已选 {picked.size} 条</span>
               <span className="team-messages-strip-end">
-                <button type="button" className="shell-button team-messages-link" onClick={() => setPicked(undefined)}>取消</button>
+                <button type="button" className="shell-button team-messages-link" onClick={endPicking}>取消</button>
                 <button type="button" className="shell-button team-messages-link" disabled={!picked.size} onClick={event => askAI(event.currentTarget, picked, active)}><b>@AI</b></button>
               </span>
             </div></div>}
             <form className="team-messages-reply" hidden={picked !== undefined} onSubmit={event => void send(event)}>
               {repliesError && <p className="team-messages-feedback" role="alert">读不到 AI 起草的进度：{repliesError}</p>}
-              {ask && <DraftStrip key={ask.id} draft={ask} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
+              {ask && <DraftStrip key={ask.id} draft={ask} marked={!listing.outdated} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
                 onOpen={() => onOpenSession(ask.session)} onEnd={() => endAsk(ask)} onUse={() => {
                   putIn(active.key, ask);
                   box.current?.focus({ preventScroll: true });

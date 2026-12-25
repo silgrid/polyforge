@@ -82,6 +82,8 @@ type Reply = MessageDraft & { messages: { id: string; from: string; text: string
 let replies: Reply[];
 /** Why the host refuses the next hand-over or stop. */
 let refuses: string | undefined;
+/** The AIHub is one from before the mark and the newcomers' bound. */
+let outdated: true | undefined;
 /** The page is a paired device's: the host leaves out what is on this host alone. */
 let pairedDevice: boolean;
 let missingHubs: AgentIndex['missing'];
@@ -288,7 +290,7 @@ test.beforeAll(async ({}, testInfo) => {
       threads.delete(id);
       return json(response, { deleted: true });
     }
-    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable });
+    if (method === 'GET' && path === endpoint) return json(response, { owner, contacts, conversations: index, projects, unavailable, outdated });
     if (method === 'GET') {
       const id = decodeURIComponent(path.slice(endpoint.length + 1));
       const messages = threads.get(id)?.slice();
@@ -320,14 +322,14 @@ test.beforeAll(async ({}, testInfo) => {
     const reply = replies.find(row => row.id === input!.draft);
     if (input.draft !== undefined && reply?.conversation !== conversationId) return json(response, { error: '这条草稿不是这个聊天的，没有发出去。' }, 400);
     const sent = { ...message(`sent-${posts().length}`, input.text, '09:44', true), ...(replyTo && { replyTo }),
-      ...(reply?.text !== undefined && reply.state !== 'sent' && { aiDrafted: true as const }) };
+      ...(reply?.text !== undefined && { aiDrafted: true as const }) };
     if (!threads.has(conversationId)) {
       threads.set(conversationId, []);
       index.push({ id: conversationId, kind: 'direct', name: peer!.name, peer: peer!.id, unread: 0 });
     }
     threads.get(conversationId)!.push(sent);
     await postGate;
-    if (reply && outcome === 'success') reply.state = 'sent';
+    if (reply && outcome !== 'unknown') reply.state = 'sent';
     if (outcome === 'lost') {
       response.writeHead(200, { 'content-type': 'application/json', 'content-length': '10000' });
       response.write('{"message":', () => response.destroy());
@@ -365,6 +367,7 @@ test.beforeEach(async ({ page }) => {
   groupGates = [];
   replies = [];
   refuses = undefined;
+  outdated = undefined;
   rounds = [];
   pairedDevice = false;
   missingHubs = [];
@@ -1441,6 +1444,161 @@ test('ask AI: a reply the owner cleared does not come back by itself, after a re
   await expect(bubble(page, '我自己写')).toHaveCount(1);
   await expect(reply(page, '周遥')).toHaveValue('');
   expect(posts()).toEqual([{ to: 'target-zhou', text: '我自己写' }]);
+});
+
+test('ask AI: a reply sent or put away on another page leaves the box, unless the owner changed it; that still goes out marked', async ({ page }) => {
+  await openChat(page);
+  for (const state of ['sent', 'done'] as const) {
+    await askAI(page);
+    await writes(page, written);
+    await expect(reply(page, '周遥')).toHaveValue(written);
+    await changed(page, () => { replies[0]!.state = state; });
+    await expect(strip(page)).toHaveCount(0);
+    await expect(reply(page, '周遥')).toHaveValue('');
+  }
+  await askAI(page);
+  await writes(page, written);
+  await reply(page, '周遥').press('End');
+  await reply(page, '周遥').pressSequentially('我改过');
+  await changed(page, () => { replies[0]!.state = 'sent'; });
+  await expect(strip(page)).toHaveCount(0);
+  await expect(reply(page, '周遥')).toHaveValue(`${written}我改过`);
+  await sendButton(page).click();
+  await expect(bubble(page, '我改过').getByText('AI 生成', { exact: true })).toBeVisible();
+  expect(posts()).toEqual([{ to: 'target-zhou', text: `${written}我改过`, draft: 'draft_3' }]);
+});
+
+test('ask AI: 不要了 in Agent takes the text out of the chat\'s box too', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  await agentTab(page).click();
+  await roundRow(page, original.slice(0, 10)).click();
+  await openRound(page).getByRole('button', { name: '不要了', exact: true }).click();
+  await expect(roundRow(page, original.slice(0, 10))).toHaveCount(0);
+  await changed(page, () => undefined);
+  await panel(page).getByRole('tab', { name: '团队', exact: true }).click();
+  await expect(reply(page, '周遥')).toHaveValue('');
+});
+
+test('ask AI: nothing goes into the box while a message is on its way, and what is typed on meanwhile stays the session\'s', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  const gate = Promise.withResolvers<void>();
+  postGate = gate.promise;
+  await sendButton(page).click();
+  await expect.poll(() => posts().length).toBe(1);
+  const reads = () => calls.filter(call => call.method === 'GET' && call.path === '/api/message-drafts').length, before = reads();
+  await writes(page, '第二版');
+  await expect.poll(reads).toBeGreaterThan(before);
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写好了，没动你写的字');
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  await reply(page, '周遥').press('End');
+  await reply(page, '周遥').pressSequentially('还有一句');
+  gate.resolve();
+  await expect(bubble(page, written)).toHaveCount(1);
+  await expect(strip(page)).toHaveCount(0);
+  await expect(reply(page, '周遥')).toHaveValue(`${written}还有一句`);
+  await sendButton(page).click();
+  await expect(bubble(page, '还有一句').getByText('AI 生成', { exact: true })).toBeVisible();
+  expect(posts().map(row => (row as { draft?: string }).draft)).toEqual(['draft_1', 'draft_1']);
+});
+
+test('ask AI: a reply whose receipt was lost stays in the box, and sent again it is still marked', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  mode = 'lost';
+  await sendButton(page).click();
+  await expect(thread(page).getByRole('alert')).toContainText('发送结果未知');
+  await changed(page, () => undefined);
+  await expect(strip(page)).toHaveCount(0);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  mode = 'success';
+  await thread(page).getByRole('button', { name: '刷新核对', exact: true }).click();
+  await thread(page).getByRole('button', { name: '确认重新发送', exact: true }).click();
+  await expect(reply(page, '周遥')).toHaveValue('');
+  await expect(bubble(page, written).getByText('AI 生成', { exact: true })).toHaveCount(2);
+  expect(posts().map(row => (row as { draft?: string }).draft)).toEqual(['draft_1', 'draft_1']);
+});
+
+test('ask AI: a cleared reply brought back by undo is the session\'s again', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  await reply(page, '周遥').press('End');
+  for (const change of ['', '我改过']) {
+    await reply(page, '周遥').pressSequentially(change);
+    await reply(page, '周遥').press('ControlOrMeta+a');
+    await reply(page, '周遥').press('Delete');
+    await expect(progress(page)).toHaveText('会话「Pi 历史」写好了');
+    await reply(page, '周遥').press('ControlOrMeta+z');
+    await expect(reply(page, '周遥')).toHaveValue(`${written}${change}`);
+    await expect(progress(page)).toContainText('写的，可以改');
+    await reply(page, '周遥').press('End');
+  }
+  await sendButton(page).click();
+  await expect(bubble(page, '我改过').getByText('AI 生成', { exact: true })).toBeVisible();
+  expect(posts()).toEqual([{ to: 'target-zhou', text: `${written}我改过`, draft: 'draft_1' }]);
+});
+
+test('ask AI: why a session did not stop goes with the state it was about', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  refuses = '会话没有停下。';
+  await strip(page).getByRole('button', { name: '停止', exact: true }).click();
+  await expect(strip(page).getByRole('alert')).toBeVisible();
+  await changed(page, () => { replies[0]!.state = 'unwritten'; });
+  await expect(progress(page)).toHaveText('会话「Pi 历史」没写出来');
+  await expect(strip(page).getByRole('alert')).toHaveCount(0);
+});
+
+test('an AIHub too old for the mark and the newcomers\' bound is promised neither', async ({ page }) => {
+  outdated = true;
+  index.find(row => row.id === 'team-review')!.createdBy = owner;
+  await openChat(page);
+  await askAI(page);
+  await writes(page, written);
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写的，可以改');
+  await openRow(page, '首期评审组');
+  await thread(page).getByRole('button', { name: '成员', exact: true }).click();
+  await expect(members(page).getByRole('button', { name: '拉进群', exact: true })).toBeVisible();
+  await expect(members(page).getByText(/加入以后/)).toHaveCount(0);
+  await members(page).getByRole('button', { name: '移出 陈嘉', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: /^把 陈嘉 移出/ })).not.toContainText('只看得到');
+});
+
+test('ask AI: messages that could not be handed to a new session go to the same one with the next try', async ({ page }) => {
+  await openChat(page);
+  const made: string[] = [];
+  page.on('response', response => { if (new URL(response.url()).pathname === '/api/agent/new') made.push(response.url()); });
+  await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
+  refuses = '带的消息太长，请少选几条。';
+  const start = picker(page).getByRole('button', { name: '新建会话', exact: true });
+  await start.click();
+  await expect(picker(page).getByRole('alert')).toHaveText(refuses);
+  refuses = undefined;
+  await start.click();
+  await expect(progress(page)).toHaveText('会话「回复周遥」正在处理');
+  expect(made).toHaveLength(1);
+  const [first, second] = handovers() as { session: string }[];
+  expect(second!.session).toBe(first!.session);
+});
+
+test('ask AI: with the keyboard alone, picking starts at the message and 取消 goes back to the box', async ({ page }) => {
+  await openChat(page);
+  await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).press('Enter');
+  await picker(page).getByRole('button', { name: '再选几条', exact: true }).press('Enter');
+  await expect(bubble(page, original).getByRole('checkbox')).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(thread(page).getByText('已选 0 条', { exact: true })).toBeVisible();
+  await thread(page).getByRole('button', { name: '取消', exact: true }).press('Enter');
+  await expect(reply(page, '周遥')).toBeFocused();
 });
 
 test('ask AI: a rewritten reply takes the place of one nobody changed, and leaves one the owner changed', async ({ page }) => {

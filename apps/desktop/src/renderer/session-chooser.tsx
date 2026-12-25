@@ -1,7 +1,7 @@
 // Picking a session of this host for something, or a new one: a window for 「开聊」 of a ticket's card, a popover at the
 // button for 「选会话处理」 of a round nobody took and 「@AI」 of the team chat. The words wait in the session's message box;
 // 「@AI」 alone hands its messages over at once.
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { errorText, harnessLabel, type Session, type Workspace } from '@polyforge/contract';
 import { askForDraft, takingWords, type ChatAsk, type TakenRound } from '@polyforge/ui/messaging';
 import { relativeTime, useNow } from '@polyforge/ui/kit/browser';
@@ -103,6 +103,13 @@ function ChatAsking({ state, ask: { anchor, asked, onMore, onStarted }, onClose 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const closed = useClosed();
+  // One made for messages that then were refused takes them with the next try.
+  const made = useRef(new Map<string, Session>());
+  async function create(path: string) {
+    const row = made.current.get(path) ?? await state.sessionFor(path, `回复${asked.name}`, defaultModel(state));
+    if (row) made.current.set(path, row);
+    return row;
+  }
   async function give(wish: string, choose: () => Promise<Session | undefined> | Session) {
     if (busy) return;
     setBusy(true);
@@ -120,7 +127,7 @@ function ChatAsking({ state, ask: { anchor, asked, onMore, onStarted }, onClose 
   const { props } = useChoices(state, onClose);
   return <SessionPickPopover {...props} anchor={anchor} title="@ 哪个会话？" count={asked.messages.length} rows={state.pickable.filter(row => !state.placed(row).deletedWorkspace)}
     {...(onMore && { more: () => { onClose(); onMore(); } })} empty={unreadWorkspaces(state) ?? '还没有会话，可以新建一个。'} disabled={busy || !canStart(state)}
-    onOpen={(row, wish) => void give(wish, () => row)} onCreate={(path, wish) => void give(wish, () => state.sessionFor(path, `回复${asked.name}`, defaultModel(state)))}
+    onOpen={(row, wish) => void give(wish, () => row)} onCreate={(path, wish) => void give(wish, () => create(path))}
     notes={busy ? <p role="status">正在交给会话…</p> : error && <p role="alert">{error}</p>} />;
 }
 
