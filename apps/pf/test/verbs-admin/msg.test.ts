@@ -105,7 +105,8 @@ test('msg: the usage drops analyze/prompt; they answer the unknown-action refusa
       h.stdout,
       'usage: pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +
         '       pf msg inbox [--since <id>] [--unread] [--project NAME] | pf msg ack --id <id> [--reply <text>] [--project NAME]\n' +
-        '       pf msg send [--to <agent address> | --member <name> [--channel <channel>]] --text <text> [--about-wi <wi>]\n' +
+        '       pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]]\n' +
+        '                   --text <text> [--about-wi <wi>]\n' +
         '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
         '       pf msg inbox --agent [--since <id>] [--unread]\n' +
         '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +

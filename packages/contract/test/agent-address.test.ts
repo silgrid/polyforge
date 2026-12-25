@@ -53,10 +53,10 @@ test('malformed forms, credentials and dispatch secrets are refused as addresses
   assert.throws(() => canonicalAgentAddress(id, 'bad/machine'));
 });
 
-test('--to and --member entry helper enforces one target and keeps channel beside member', () => {
+test('--to and --member entry helper enforces one target and keeps what narrows a member beside it', () => {
   assert.deepEqual(parseSendTarget({ to: `agent:${id}@localhost` }), { ok: true, target: { kind: 'to', address: `agent:${id}@localhost` } });
-  assert.deepEqual(parseSendTarget({ member: 'review', channel: 'wi:local/demo/wi_1@1' }), {
-    ok: true, target: { kind: 'member', member: 'review', channel: 'wi:local/demo/wi_1@1' },
+  assert.deepEqual(parseSendTarget({ member: 'review', wi: ' wi_1 ', project: 'demo', workspace: '' }), {
+    ok: true, target: { kind: 'member', member: 'review', wi: 'wi_1', project: 'demo' },
   });
   const both = parseSendTarget({ to: `agent:${id}@localhost`, member: 'review' });
   assert.deepEqual(both.ok ? [] : [both.reason], ['exclusive-targets']);

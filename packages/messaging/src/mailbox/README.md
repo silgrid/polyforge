@@ -76,13 +76,13 @@ ticket it names:
 | Letter | Goes to |
 |---|---|
 | names a running ticket, and its sender is not that ticket's butler | that ticket's butler; it waits in the logical box until the butler is up |
-| any other from a session, a step or a butler | `user:owner@localhost` |
+| any other from a session or a butler | `user:owner@localhost` |
 | any other from the owner | refused: `这张票没在跑，请用「开聊」`, or `没写是哪张票，请在会话里问` when it names none |
 
 A letter from another machine takes the same route where it arrives, except that the
 owner's goes to that machine's `user:owner@localhost` instead of being refused; a replay finds it where it first
 went. The owner's formal words (`owner`) never take this route. A step (`{kind:'step', session:id}`) sends from its fixed member
-address to agents of its project or to its butler, and reads only its own mailbox. A fixed ticket-butler
+address to its own ticket's steps and butler (whatever ticket the letter is about), and reads only its own mailbox. A fixed ticket-butler
 address routes to the current session (or logical box) and keeps the generation
 migration path; a ticket butler sending from its fixed address still reads its
 concrete session box.
@@ -120,13 +120,14 @@ formal `owner` decision box), `user:<uid>@aihub` and remote
 as addresses, and `--to` / `--member` parsing accepts exactly one target.
 `@polyforge/messaging` builds a directory from the station's sessions, Guard
 executions and bound butlers. `list(actor, filter)` returns `Member` rows with
-address, role, channel, optional member key/title, workspace, harness, model,
-state and internal scope/dispatch/generation; the default channel contains
-recoverable ordinary sessions only, while ticket channels are keyed by Cell,
-project, work item and the Guard ledger `run.opened` or settings-bearing
-reclaim anchor. Every session step of an open run is listed under its fixed address, with its current
+address, role, optional member key/title, workspace, harness, model,
+state and scope (Cell, project, work item)/dispatch/generation; without a filter
+it returns recoverable ordinary sessions only, and for a step its own ticket's
+steps and butler, the only members a step sees. Every session step of an open run is listed under its fixed address, with its current
 session and round (`0` before a formal dispatch), and its ticket butler by the latest
-bound generation keyed by Cell, project and ticket (`wi`). `resolve(actor, selector)` returns a unique member,
+bound generation keyed by Cell, project and ticket (`wi`). `resolve(actor, selector)` looks a name up in the
+ticket of the step or ticket butler that asks and among every visible member otherwise, narrowed by
+`wi`, `project` and `workspace`; it returns a unique member,
 all candidates when ambiguous, or an unavailable reason, including
 `remote-unsupported` for remote machine addresses. Resolve once at entry;
 sending later uses the concrete member address.

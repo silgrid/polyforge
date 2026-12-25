@@ -299,17 +299,16 @@ re-resolved by ticket state and ticket ownership. New
 remote agent addresses are refused rather than posted to the legacy project
 group; an explicit connected local Machine ID delivers locally while a legacy
 `session:<id>@<machine>` keeps the old cross-machine route. `packages/messaging/src/directory.ts` lists and resolves local
-members: the default channel holds recoverable ordinary sessions (not
-archived, disabled or deleted workspaces, Step history, butler history or
-non-session agents), ticket channels are keyed by Cell, project, work item
-and the Guard ledger's opened or reclaim anchor, and Step members carry
+members by Cell, project, work item, workspace and name. An unfiltered list holds
+recoverable ordinary sessions (not archived, disabled or deleted workspaces, Step
+history, butler history or non-session agents); a Step's holds the Steps and the
+butler of its own ticket, which are all it can find. Step members carry
 `step+round+session` while ticket butlers carry their bound generation keyed by
-Cell, project and ticket (`wi`), each named by its ticket channel. Project
-membership is the intersection of the workspace mapping and active project
-specializations, so a Step query sees an ordinary session in its workspace and
-project even when that session has no execution row, while Step history and
-unmapped workspaces stay hidden; ambiguous names or multiple candidates return
-candidates instead of choosing one. Replies validate and preserve the original
+Cell, project and ticket (`wi`). Project membership is the intersection of the
+workspace mapping and active project specializations, so a ticket butler's query
+sees an ordinary session in its workspace and project even when that session has
+no execution row, while Step history and unmapped workspaces stay hidden;
+ambiguous names or multiple candidates return candidates instead of choosing one. Replies validate and preserve the original
 dispatch, target instance and generation instead of rebinding the latest round. A default Machine ID is `m-` plus 12 lowercase
 letters or digits, generated once and stored in `daemon-id` when neither a
 persisted nor an explicit id exists; the display name remains separate, and
@@ -323,9 +322,10 @@ identities are verified at that boundary: a local CLI user is the ordinary
 human box, an interactive Agent is the active Station session named by
 `PF_STATION_SESSION`, a Step must match its bound session, project and step (the
 guard supplies the round), and a butler must match its bound project row and
-generation; task tokens and unmatched markers are refused. Steps and butlers
-see only agents of their project for targeted sends and their own inbox, while
-groups and formal answers remain closed. Signed-in host pages show the local
+generation; task tokens and unmatched markers are refused. For targeted sends a
+Step sees only the Steps and the butler of its own ticket and a butler only agents
+of its project; each reads its own inbox, while groups and formal answers remain
+closed. Signed-in host pages show the local
 directory and replies in the message panel independently of AIHub login or a
 selected project; paired devices retain human team messages but the local
 control routes are host-user-only and the client makes no local requests for

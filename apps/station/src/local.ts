@@ -1,5 +1,5 @@
 import {
-  canonicalAgentAddress, OwnerLocalAddress, parseAddress, parseSendTarget,
+  canonicalAgentAddress, OwnerLocalAddress, parseAddress, parseSendTarget, type SendTargetInput,
 } from '@polyforge/contract';
 import type { Claims, Identity } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
@@ -34,7 +34,6 @@ export type LocalSelf = {
   address: string;
   session?: string;
   member?: string;
-  channel?: string;
   title?: string;
   workspace?: string;
   harness?: string;
@@ -46,7 +45,7 @@ export type LocalSelf = {
 };
 
 export type LocalSendInput = {
-  to?: unknown; member?: unknown; channel?: unknown; text?: unknown; aboutWi?: unknown; inputId?: unknown;
+  to?: unknown; member?: unknown; wi?: unknown; project?: unknown; workspace?: unknown; text?: unknown; aboutWi?: unknown; inputId?: unknown;
 };
 
 function userContext(cell?: string): LocalActorContext {
@@ -64,7 +63,7 @@ function sessionContext(id: string, cell?: string): LocalActorContext {
   };
 }
 
-type StepInput = { session: string; scope: Project; cell?: string; wi?: string; step?: string; round?: number; dispatch?: MailDispatch; address?: LocalAddress };
+type StepInput = { session: string; scope: Project; cell?: string; wi: string; step?: string; round?: number; dispatch?: MailDispatch; address?: LocalAddress };
 type ButlerInput = { session: string; scope: Project; generation?: number; wi?: string };
 
 function stepContext(input: StepInput): LocalActorContext {
@@ -74,9 +73,9 @@ function stepContext(input: StepInput): LocalActorContext {
   return {
     kind: 'step', address,
     actor: { kind: 'step', address, dispatch },
-    directoryActor: { kind: 'step', id: input.session, cell, project: input.scope.project, ...(input.wi && { wi: input.wi }) },
+    directoryActor: { kind: 'step', id: input.session, cell, project: input.scope.project, wi: input.wi },
     session: input.session, scope: input.scope, dispatch, cell,
-    ...(input.wi && { workItem: input.wi }), ...(input.step && { step: input.step }),
+    workItem: input.wi, ...(input.step && { step: input.step }),
   };
 }
 
@@ -182,7 +181,7 @@ export function localSelf(svc: LocalServices, ctx: LocalActorContext): LocalSelf
   return {
     kind: ctx.kind, role: found?.role ?? role, address: view.address, session: view.session,
     ...(found && {
-      ...(found.member && { member: found.member }), channel: found.channel, ...(found.title && { title: found.title }),
+      ...(found.member && { member: found.member }), ...(found.title && { title: found.title }),
       workspace: found.workspace, harness: found.harness, ...(found.model && { model: found.model }), state: found.state,
       scope: found.scope, ...(found.dispatch && { dispatch: found.dispatch }),
     }),
@@ -193,7 +192,7 @@ export function localSelf(svc: LocalServices, ctx: LocalActorContext): LocalSelf
 }
 
 const filterKeys: Record<string, keyof MemberFilter> = {
-  channel: 'channel', role: 'role', member: 'member', name: 'name', workspace: 'workspace', project: 'project',
+  role: 'role', member: 'member', name: 'name', workspace: 'workspace', project: 'project',
   cell: 'cell', wi: 'wi', harness: 'harness', model: 'model', state: 'state',
 };
 
@@ -227,7 +226,7 @@ function normalizeTarget(svc: LocalServices, ctx: LocalActorContext, value: stri
   return value;
 }
 
-export function localShow(svc: LocalServices, ctx: LocalActorContext, input: { to?: string; member?: string; channel?: string }): MemberResolution {
+export function localShow(svc: LocalServices, ctx: LocalActorContext, input: SendTargetInput): MemberResolution {
   const parsed = parseSendTarget(input);
   if (!parsed.ok) return { kind: 'unavailable', reason: parsed.reason };
   return svc.directory.resolve(ctx.directoryActor, parsed.target.kind === 'to'
@@ -263,12 +262,8 @@ function butlerTarget(value: string, ctx: LocalActorContext): string {
   return value;
 }
 
-async function resolveTarget(svc: LocalServices, ctx: LocalActorContext, input: { to?: unknown; member?: unknown; channel?: unknown }): Promise<string> {
-  const parsed = parseSendTarget({
-    ...(typeof input.to === 'string' && { to: input.to }),
-    ...(typeof input.member === 'string' && { member: input.member }),
-    ...(typeof input.channel === 'string' && { channel: input.channel }),
-  });
+async function resolveTarget(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<string> {
+  const parsed = parseSendTarget(input as SendTargetInput);
   if (!parsed.ok) throw new PfError('CORE-400', parsed.message);
   if (parsed.target.kind === 'member') {
     const resolution = svc.directory.resolve(ctx.directoryActor, parsed.target);
@@ -334,12 +329,8 @@ export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id
 
 export type LocalAction = 'self' | 'list' | 'show' | 'send' | 'reply' | 'inbox' | 'status';
 
-export function showSelector(query: { get(name: string): string | null }): { to?: string; member?: string; channel?: string } {
-  return {
-    ...(query.get('to') !== null && { to: query.get('to')! }),
-    ...(query.get('member') !== null && { member: query.get('member')! }),
-    ...(query.get('channel') !== null && { channel: query.get('channel')! }),
-  };
+export function showSelector(query: { get(name: string): string | null }): SendTargetInput {
+  return Object.fromEntries((['to', 'member', 'wi', 'project', 'workspace'] as const).map(key => [key, query.get(key) ?? undefined]));
 }
 
 export function inboxQuery(query: { get(name: string): string | null }): Query {

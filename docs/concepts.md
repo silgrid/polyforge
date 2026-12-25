@@ -419,9 +419,10 @@ sent it itself — goes to the owner's local messages. A person writing to a
 ticket that is not running is told so and nothing is sent. When a ticket ends,
 its undelivered mail comes back to the sender as a failed delivery and its open
 questions are marked read. When a ticket butler session is replaced, its
-undelivered mail is re-resolved by ticket state and ticket ownership, and each
-ticket channel of the local directory names its ticket butler. A step can
-message its own butler.
+undelivered mail is re-resolved by ticket state and ticket ownership. Agents are
+found in the local directory by ticket, project, workspace and name; a name
+several of them share returns the candidates. A step finds and writes to only the
+other steps and the butler of its own ticket, and answers whoever writes to it.
 `pf answer` records a formal owner answer
 for the current dispatch or routes it to the ticket butler when no step is running; a pending
 answer stays with that dispatch and is not promised to another generation. Sending a

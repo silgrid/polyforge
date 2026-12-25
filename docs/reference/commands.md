@@ -1018,13 +1018,15 @@ Address a fixed member (`agent:<uuid>@localhost` or a unique short prefix),
 a concrete session (`session:<id>`), the butler of a ticket (`butler` or
 `butler:<project>` with `--about-wi <wi>`; a step's own ticket is implied) or
 `owner`; `pf agent list` shows each ticket member's fixed address. Mail to `butler` that names a running ticket goes to that ticket's butler and
-waits there while it is not up yet. Anything else a session or a step sends to
-that address — no ticket named, the ticket not running, or a ticket butler
-writing itself — goes to the owner's local messages. A person's letter that names
+waits there while it is not up yet. Anything else a session sends to
+that address — no ticket named, or the ticket not running — and a ticket butler's
+letter to itself go to the owner's local messages. A person's letter that names
 no running ticket is not sent: the refusal says to talk about it in a session
 (「这张票没在跑，请用「开聊」」). A step sends
-from its fixed member address to agents of its project or to `butler`, and reads
-only its own mailbox. Ordinary mail between
+from its fixed member address to the other steps and the butler of its own ticket
+only; its letter to `butler` goes to its own ticket's butler even when
+`--about-wi` names another. It answers any letter it got with `pf msg reply`, and
+reads only its own mailbox. Ordinary mail between
 ticket members carries no round stamp: it is delivered across session replacement
 and round changes, and a letter from a same-ticket member or the ticket butler to
 a sleeping step wakes it (letters from the owner or other tickets only queue
@@ -1042,11 +1044,12 @@ conversation's sequence.
 ```
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
 pf agent self
-pf agent list [--channel <channel>] [--role <session|step|butler>] [--name <name>]
+pf agent list [--role <session|step|butler>] [--name <name>]
               [--workspace <path>] [--project <name>] [--cell <name>] [--wi <id>]
               [--harness <name>] [--model <model>] [--state <state>] [--all]
-pf agent show (--to <address> | --member <name> [--channel <channel>])
-pf msg send --to <agent address> | --member <name> [--channel <channel>] --text <text> [--about-wi <wi>]
+pf agent show (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>])
+pf msg send --to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]
+            --text <text> [--about-wi <wi>]
 pf msg reply <id> --text <text>
 pf msg status <id>
 pf msg inbox --agent [--since <id>] [--unread]
@@ -1079,13 +1082,22 @@ shows them, and a resumed or reworked session keeps the same address.
 These local directory and mailbox commands use the station's host-scoped directory and local mailbox and
 need no AIHub or Cell mapping; an explicit `--profile` still selects the Cell whose
 local Machine ID is normalized. `pf agent` lists recoverable local agents and
-shows one resolved member; `--to` and `--member` are mutually exclusive, and
-an ambiguous member returns candidates instead of choosing one. Local humans
+shows one resolved member; `--to` and `--member` are mutually exclusive.
+`pf agent list` without a filter shows a session or a person the ordinary
+sessions, and a step the steps and the butler of its own ticket; each row starts
+with the work item, or `-` when there is none. `--member <name>` looks in the
+caller's own ticket when a step or a ticket butler asks, and among every member
+otherwise; `--wi`, `--project` and `--workspace` narrow it. `pf msg send` refuses
+`--wi` and `--workspace` without `--member`: the ticket a letter is about is
+`--about-wi`. A name several
+members share returns the candidates instead of choosing one. When two AIHubs
+have a project of the same name, the `--cell <name>` filter of `pf agent list`
+tells their members apart. Local humans
 receive ordinary mail at `user:owner@localhost`; interactive Agents are
 identified by the active Station session in `PF_STATION_SESSION` and cannot
-send formal owner answers. Steps and butlers address only visible agents of
-their project, read their own local inbox and never gain group or formal
-rights. `pf msg send --to agent:<uuid>@localhost` accepts the canonical agent
+send formal owner answers. A step addresses only its own ticket's steps and
+butler, a ticket butler only agents of its project; both read their own local
+inbox and never gain group or formal rights. `pf msg send --to agent:<uuid>@localhost` accepts the canonical agent
 address (or a unique short prefix inside the address form). `reply` answers
 the original sender without changing read state; `status` is visible only to
 the original sender or recipient. Delivered ordinary local prompts include
@@ -1183,7 +1195,7 @@ each `--json` contact carries `cell` — a user id is one Hub's, so the
 same id under two Cells is two people; every other `msg` verb names no
 project and needs `--profile` there.
 Send/list/members/group/ack/show/contacts are data-plane verbs and are refused inside a
-workflow step, except the local `msg send` to a visible project agent, `msg reply`,
+workflow step, except the local `msg send` to the steps and the butler of its own ticket, `msg reply`,
 `msg status`, `msg inbox --agent` and `pf agent self|list|show`; `analyze` is an execution-plane daemon POST and is refused
 there too. The daemon advances the operator's separate delivery cursor as it
 delivers (group messages included); delivery never clears unread, and none

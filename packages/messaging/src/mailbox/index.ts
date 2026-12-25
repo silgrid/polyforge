@@ -141,6 +141,11 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     if (member) return member.kind === 'butler' ? member.wi : undefined;
     return storage?.startsWith('session:') ? butlerTicket?.(storage.slice('session:'.length)) : undefined;
   };
+  /** The ticket whose step writes from an address: its letters to `butler` go to that ticket's butler, whatever ticket they are about. */
+  const stepTicketOf = (address: LocalAddress): string | undefined => {
+    const member = memberOf(canonical(address));
+    return member?.kind === 'step' ? member.wi : undefined;
+  };
   /** Where an ordinary letter to `butler` goes: to the butler of the running ticket it names, staying in the logical box until that butler is up; any other, to the owner's local messages. */
   function butlerRoute(box: LocalAddress, wi: string | undefined, senderTicket: string | undefined): LocalAddress {
     const scope = butlerScope(box);
@@ -505,8 +510,9 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     if (invalidText(text)) throw new PfError('CORE-400', 'Invalid message text.');
     const fromKey = canonical(from);
     const destMember = dest.startsWith('session:') ? memberOf(dest as LocalAddress) : undefined;
-    const workItem = destMember?.kind === 'butler' ? destMember.wi : ref?.wi;
     const resolvedDest = dest.startsWith('session:') ? targetKey(dest as LocalAddress) : dest;
+    const workItem = destMember?.kind === 'butler' ? destMember.wi
+      : (resolvedDest.startsWith('butler:') ? stepTicketOf(fromKey) : undefined) ?? ref?.wi;
     let { hub, project } = scope;
     if (resolvedDest.startsWith('session:')) {
       if (route) ({ hub, project } = route);
@@ -694,7 +700,7 @@ export function createMailbox({ state, bus, projectOf, deliver, network, admitMa
     }
     const toButlerBox = target.startsWith('butler:');
     const workItem = moved !== undefined ? moved : targetFixed?.kind === 'butler' ? targetFixed.wi
-      : toButlerBox ? input.ref?.wi ?? input.workItem ?? original?.workItem
+      : toButlerBox ? (original ? undefined : stepTicketOf(actor.address)) ?? input.ref?.wi ?? input.workItem ?? original?.workItem
       : input.workItem ?? input.ref?.wi ?? original?.workItem;
     if (toButlerBox) {
       target = butlerRoute(target, workItem, butlerTicketOf(actor.address));

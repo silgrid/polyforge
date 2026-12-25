@@ -119,7 +119,7 @@ test('the ticket butler opening booking lists every member step and the butler f
 test('directoryExecution carries the member file and cleanupEndedTicket expires only ended runs', async () => {
   const members: Members = { agents: { alpha: fixedA, beta: fixedB }, butler: fixedButler, woken: {} };
   const run: Run = { wi: 'w', lane, status: 'done', step: 'alpha', round: 2, session: sesA, awaiting: null, seq: 2, rework: 0, settings: {} };
-  const entry = directoryExecution(run, 'red', '/w', [{ seq: 1, change: { kind: 'run.opened' } }], members);
+  const entry = directoryExecution(run, 'red', '/w', members);
   assert.equal(entry.cell, 'red');
   assert.equal(entry.workspace, '/w');
   assert.deepEqual(entry.members, { agents: members.agents, butler: fixedButler, woken: {} });

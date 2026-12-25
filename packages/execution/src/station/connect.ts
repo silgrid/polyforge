@@ -155,12 +155,11 @@ export function directoryMembers(members: Members): DirectoryMemberFile | undefi
 
 /** One guard run as a directory execution row, including its fixed member addresses. */
 export function directoryExecution(run: Run, cell: string, workspacePath: string | undefined,
-  ledger: NonNullable<DirectoryExecution['ledger']>, members: Members): DirectoryExecution {
+  members: Members): DirectoryExecution {
   const memberFile = directoryMembers(members);
   return {
     cell, project: run.lane.project, wi: run.wi, status: run.status, step: run.step, round: run.round,
     ...(run.session && { session: run.session }), ...(workspacePath && { workspace: workspacePath }),
-    ledger,
     ...(memberFile && { members: memberFile }),
   };
 }
@@ -793,14 +792,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     const executions = guard.list().map(run => {
       let workspacePath: string | undefined;
       try { workspacePath = workspace(run.lane.project); } catch { workspacePath = undefined; }
-      const ledger = guard.ledger(run.wi).map(({ seq, change }) => ({
-        seq,
-        change: {
-          kind: change.kind,
-          ...((change.kind === 'run.settings' || change.kind === 'run.resumed') && change.settings !== undefined && { settings: change.settings }),
-        },
-      }));
-      return directoryExecution(run, hub, workspacePath, ledger, guard.members(run.wi));
+      return directoryExecution(run, hub, workspacePath, guard.members(run.wi));
     });
     const butlerRows = [...projects.tickets.values()].flatMap(tickets => [...tickets.values()]);
     const butlers = butlerRows.map(row => {

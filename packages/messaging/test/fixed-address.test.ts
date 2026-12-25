@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { createDirectory, createMailbox, ticketChannel, type MailAdmitResult, type MailboxPorts, type MemberMailboxPort, type Message } from '@polyforge/messaging';
+import { createDirectory, createMailbox, type MailAdmitResult, type MailboxPorts, type MemberMailboxPort, type Message } from '@polyforge/messaging';
 
 const scope = { hub: 'red', project: 'demo' };
 const ws = '/srv/work/alpha';
@@ -18,7 +18,6 @@ const sesC = 'bfaf1898-ea66-41bb-8a09-6fa48381bdee';
 const butlerSes = '7faf1898-ea66-41bb-8a09-6fa48381bdee';
 const butlerSes2 = '8faf1898-ea66-41bb-8a09-6fa48381bdee';
 const projectSes = '9faf1898-ea66-41bb-8a09-6fa48381bdee';
-const owned = (seq = 1) => [{ seq, change: { kind: 'run.opened', settings: {} } }];
 const user = { kind: 'user' } as const;
 const addressOf = (id: string) => `agent:${id}@localhost` as const;
 const openLane = { agents: { alpha: fixedA, beta: fixedB, gamma: fixedC }, butler: fixedButler, woken: {} };
@@ -34,13 +33,11 @@ test('directory lists every member step and the ticket butler by fixed address w
     mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }],
     executions: [{
       cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 2, session: sesA, workspace: ws,
-      ledger: owned(),
       members: { agents: openLane.agents, butler: fixedButler, woken: { beta: { session: sesB, live: true }, gamma: { session: sesC, live: false } } },
     }],
     butlers: [{ cell: 'alpha', project: 'demo', generation: 1, wi: 'wi_1', session: butlerSes, state: 'running' }],
   });
-  const channel = ticketChannel('alpha', 'demo', 'wi_1', 1);
-  const ticket = dir.list(user, { channel });
+  const ticket = dir.list(user, { wi: 'wi_1' });
   assert.deepEqual(ticket.map(member => [member.role, member.member, member.address, member.dispatch?.session, member.dispatch?.round, member.state]), [
     ['butler', 'butler', addressOf(fixedButler), undefined, undefined, 'running'],
     ['step', 'alpha', addressOf(fixedA), sesA, 2, 'running'],
@@ -50,14 +47,13 @@ test('directory lists every member step and the ticket butler by fixed address w
   assert.equal(dir.resolve(user, addressOf(fixedB)).kind, 'unique');
   assert.equal(dir.resolve(user, addressOf(fixedC)).kind, 'unique');
   assert.equal(dir.resolve(user, addressOf(fixedButler)).kind, 'unique');
-  assert.equal(dir.resolve(user, { member: 'gamma', channel }).kind, 'unique');
+  assert.equal(dir.resolve(user, { member: 'gamma', wi: 'wi_1' }).kind, 'unique');
   assert.deepEqual(dir.list(user), [], 'step and woken sessions are not also listed as ordinary sessions');
 });
 
 test('fixed step addresses stay unchanged across rework and a resumed round while the session changes', () => {
   let execution = {
     cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 2, session: sesA, workspace: ws,
-    ledger: owned(),
     members: { agents: openLane.agents, butler: fixedButler, woken: {} as Record<string, { session: string }> },
   };
   const dir = createDirectory(() => ({
@@ -65,11 +61,10 @@ test('fixed step addresses stay unchanged across rework and a resumed round whil
     mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }],
     executions: [execution],
   }));
-  const channel = ticketChannel('alpha', 'demo', 'wi_1', 1);
-  assert.deepEqual(dir.list(user, { channel, role: 'step' }).map(m => [m.member, m.address, m.dispatch?.session]),
+  assert.deepEqual(dir.list(user, { wi: 'wi_1', role: 'step' }).map(m => [m.member, m.address, m.dispatch?.session]),
     [['alpha', addressOf(fixedA), sesA], ['beta', addressOf(fixedB), undefined], ['gamma', addressOf(fixedC), undefined]]);
   execution = { ...execution, step: 'beta', round: 4, session: sesB2, members: { ...execution.members } };
-  assert.deepEqual(dir.list(user, { channel, role: 'step' }).map(m => [m.member, m.address, m.dispatch?.session, m.dispatch?.round]),
+  assert.deepEqual(dir.list(user, { wi: 'wi_1', role: 'step' }).map(m => [m.member, m.address, m.dispatch?.session, m.dispatch?.round]),
     [['alpha', addressOf(fixedA), undefined, undefined], ['beta', addressOf(fixedB), sesB2, 4], ['gamma', addressOf(fixedC), undefined, undefined]]);
 });
 
@@ -293,6 +288,19 @@ test('mail to a fixed ticket butler uses its ticket as workItem when no session 
   assert.equal((await f.service.message(scope, fromStep.id))?.workItem, 'wi_1');
 });
 
+test('a step writes to its own ticket butler whatever ticket the letter is about', async t => {
+  const f = fixture(t, { resolveButler: (_scope, wi) => wi === 'wi_1' ? `session:${butlerSes}` : `session:${projectSes}` });
+  const letter = { text: 'about another ticket', ref: { wi: 'wi_2' } };
+  const direct = await f.service.local({ kind: 'step', address: addressOf(fixedA) }).send({ to: 'butler:red/demo', ...letter, workItem: 'wi_1', scope });
+  assert.equal(direct.to, `session:${butlerSes}`);
+  const bound = await f.service.for({ kind: 'step', session: sesA }, scope).send(`session:${sesA}`, 'butler:red/demo', letter);
+  assert.equal(bound.to, `session:${butlerSes}`);
+  for (const { id } of [direct, bound]) {
+    const kept = await f.service.message(scope, id);
+    assert.deepEqual([kept?.workItem, kept?.ref?.wi], ['wi_1', 'wi_2']);
+  }
+});
+
 test('bind send keeps step and butler project boundaries and butler machine lookup', async t => {
   const f = fixture(t, { projectOf: () => ({ hub: 'red', project: 'other' }) });
   const butler = f.service.for({ kind: 'butler' }, scope);
@@ -356,15 +364,15 @@ test('resume delivers pending mail without changing the stored message', async t
   assert.equal(stored?.text, 'body text');
 });
 
-test('a ticket butler resolves members through its own ticket channel, while the user sees ambiguity across tickets', () => {
+test('a ticket butler resolves members in its own ticket, while the user sees ambiguity across tickets', () => {
   const fixedD = 'afaf1898-ea66-41bb-8a09-6fa48381bdee';
   const fixedButler2 = 'bfaf1898-ea66-41bb-8a09-6fa48381bdee';
   const dir = createDirectory({
     mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }],
     executions: [
-      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 1, session: sesA, ledger: owned(),
+      { cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 1, session: sesA,
         members: { agents: { alpha: fixedA, beta: fixedB }, butler: fixedButler, woken: {} } },
-      { cell: 'alpha', project: 'demo', wi: 'wi_2', status: 'active', step: 'alpha', round: 1, session: sesB2, ledger: owned(),
+      { cell: 'alpha', project: 'demo', wi: 'wi_2', status: 'active', step: 'alpha', round: 1, session: sesB2,
         members: { agents: { alpha: fixedD, beta: fixedC }, butler: fixedButler2, woken: {} } },
     ],
   });
@@ -430,7 +438,7 @@ test('ticket end leaves pending mail in other projects alone', async t => {
 test('a ticket butler with a fixed address is listed even before its session exists', () => {
   const dir = createDirectory({
     mappings: [{ cell: 'alpha', workspace: ws, projects: ['demo'] }],
-    executions: [{ cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 1, session: sesA, ledger: owned(),
+    executions: [{ cell: 'alpha', project: 'demo', wi: 'wi_1', status: 'active', step: 'alpha', round: 1, session: sesA,
       members: { agents: { alpha: fixedA }, butler: fixedButler, woken: {} } }],
     butlers: [{ cell: 'alpha', project: 'demo', generation: 1, wi: 'wi_1', state: 'starting' }],
   });
