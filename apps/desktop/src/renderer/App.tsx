@@ -49,7 +49,7 @@ import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { readableTitle } from '@polyforge/ui/session/model';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
-import { useRoundTaking } from './session-chooser.tsx';
+import { useChatAsking, useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 // (lazy-view.tsx), its stand-in in its place meanwhile. The conversations, the composer and the session list stay in the
@@ -161,13 +161,14 @@ export function App({ transport }: { transport: BrowserTransport }) {
     removedWorkspaceTitle, registered, placed, panes, session, groupLabel, narrow,
     activity, erasingRunning, keptWorktrees, station, localStation, currentDirectory, dataScope,
     settingsScope, workstationSettings, sessionTitle, debugVersions, dataConnectionAction, addWorkspaceAction, dataBlocked,
-    teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey, openInFiles, quoteTarget,
-    referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, quoteTeamMessage, updateSessionComposer, open,
+    teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey, openInFiles,
+    referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, updateSessionComposer, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
     recordFork, forkFrom, continueSession, newSession, switchHarness, all } = state;
   const ticketChat = useTicketChat(state);
   const roundTaking = useRoundTaking(state);
+  const chatAsking = useChatAsking(state);
   // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
   const renderStep = (session: string) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} ticketInputs />
@@ -401,7 +402,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           open={panelOpen && panel === 'messages'} blocked={dataBlocked} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
-          quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem}
+          onAsk={connection?.device ? undefined : chatAsking.ask} onOpenWorkItem={openWorkItem}
           sessionName={id => { const row = all.find(item => item.id === id && !item.archived); return row && readableTitle(row.title); }}
           onTakeRound={roundTaking.take} onOpenSession={id => {
             const row = all.find(item => item.id === id);
@@ -458,7 +459,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         }} />
     </Dialog>}
     {ticketChat.dialog}
-    {roundTaking.dialog}
+    {roundTaking.popover}
+    {chatAsking.popover}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && (() => {
       const onClose = () => setDialog(undefined);

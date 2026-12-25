@@ -340,6 +340,15 @@ session its owner picks, and that session answers. A paired device reads the rou
 over AIHub, as it does the team's chats, and nothing that is only on this host; the
 `/api/local-*` and `/api/aihub-agents` directories are the host user's alone.
 
+A reply a session drafts for a chat (「@AI」) is a record of its host
+(`packages/messaging/src/drafts.ts`, `message-drafts.jsonl` in the state
+directory). The question enters the session as its owner's own message, the
+draft's ID being the request ID; `pf msg draft` takes the text from that
+session alone; each change is an event on the `drafts` topic. The page puts the
+text into the chat's message box, and a send that names the draft goes to AIHub
+with `ai_drafted`. Drafts are listed among the agents' rounds of this host and
+are not reachable from a paired device.
+
 ## The post office: letters between hosts
 
 `packages/messaging/src/post-office.ts` carries letters between agents on different

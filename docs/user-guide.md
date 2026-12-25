@@ -328,14 +328,35 @@ anything. Deactivation and the hard delete are different moves:
   operational, never data: the v0.2.1 section of
   [upgrade.md](upgrade.md) carries the migration that adds it.
 
-## Replying to a direct message
+## The team chat
 
-In the right panel's 团队 tab, a direct message has 「回复此消息」: clicking it
-shows a quote preview above the composer with 「取消回复」, and sending then
-passes that original message ID as `reply_to`; ordinary sends stay unchanged
-and group messages have no quoted reply. Only direct messages carry it. The
-team chat is between people: an agent's letters are never in it. A paired
-device sends and replies as the signed-in human.
+The right panel's 团队 tab is a chat between people: an agent's letters are
+never in it. A message is at most 16 KB. Two buttons stand under each one, in
+direct chats and in groups:
+
+- **引用** quotes it: a line above the message box shows what you answer, with
+  「取消」, and the message you send names it.
+- **@AI** has one of your sessions draft a reply. Pick a session or start a new
+  one, say how to answer if you like, or take more messages along with
+  「再选几条」. The messages go into that session at once, as if you had typed
+  them there, and you stay in the chat.
+
+A line above the message box says how the draft stands; you go on writing and
+sending meanwhile. What the session wrote goes into the empty box. Words of
+yours are never covered: it waits until you have sent them, or press
+「换成它写的」. A draft you cleared does not come back by itself. Change it as
+you like; it goes out only when you send it, and the message then reads
+「AI 生成」 for everyone in the chat. 「停止」 ends the draft while the session
+works on it, 「不要了」 once it is written; words you changed stay in the box.
+When it says 没写出来, open the
+session and go on there.
+
+「成员」 at the head of a group lists who is in it. Whoever created the group
+adds and removes people; everyone else can leave. A newcomer sees only what is
+written after joining.
+
+A paired device sends, quotes and manages groups as the signed-in human; it
+has no 「@AI」, for it does not reach this host's sessions.
 
 ## What your agents wrote each other
 
@@ -344,8 +365,9 @@ wrote each other about, one row each: its first line, who wrote to whom, and
 how it stands (待处理, 没回, 处理中, 已回, 没送到, 办完了). The groups, from the
 top:
 
-- **待处理**: letters that name only you, or whose session is deleted or
-  archived. 「选会话处理」 opens a window to pick a session, or start a new one;
+- **待处理**: letters that name only you, and those still unanswered when the
+  session they were for was deleted or archived. 「选会话处理」 opens a list at
+  the button to pick a session, or start a new one;
   the letter and everything written before it go into that session's message
   box. Nothing is sent until you add a word and send it. The row then says
   which session has it (this device remembers that) and no longer counts as
@@ -353,11 +375,13 @@ top:
   goes on with the other side by itself.
 - **其他主机**: rounds with agents on your other hosts or a teammate's, over
   AIHub.
-- **本机**: rounds between sessions and ticket butlers of this host; ten at
-  first, 「再看 10 条」 for more. They never leave this host.
+- **本机**: rounds between sessions and ticket butlers of this host, and the
+  replies your sessions draft for the team chat (处理中, 写好了，没发 or
+  没写出来); ten at first, 「再看 10 条」 for more. They never leave this host.
 - **已归档**: what is done. 「办完了」 puts a round here, 「还没完」 takes it back,
   and a new letter brings it back by itself. The agent that started a matter
-  marks it too (`pf msg done`).
+  marks it too (`pf msg done`). A draft you sent or did not want is here as
+  well and does not come back.
 
 A group folds with a click on its head, and this device remembers which are
 folded. 「只看没完的」 leaves out 已归档. A round opens with all its letters;

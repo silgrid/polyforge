@@ -371,7 +371,7 @@ test('invalid route, send and group fields are refused before reading the scope 
     { conversation: '--conversation', text: 'hi' }, { to: peer, conversation: groupId, text: 'hi' }, { conversation: groupId },
     { to: peer, text: 'hi', reply_to: 'x' }, { conversation: groupId, text: 'hi', draft: 7 },
   ]) assert.equal((await f.raw(at(api), { method: 'POST', body })).status, 400, JSON.stringify(body));
-  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'x'.repeat(33 * 1024) } })).status, 413);
+  assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'x'.repeat(65 * 1024) } })).status, 413);
   assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' }, messageKey: null })).status, 400);
   for (const body of [{}, { name: ' ', members: [peer] }, { name: 'x', members: [] }, { name: 'x'.repeat(129), members: [peer] },
     { name: 'a\nb', members: [peer] }, { name: 'x', members: ['--member'] }, { name: 'x', members: [peer, peer] },
@@ -720,6 +720,14 @@ test('replies keep reply_to through send and show, in a direct conversation and 
   await f.replies({ history: json({ messages: [{ ...received, conversation_id: groupId, reply_to: sent.id }] }),
     list: json({ conversations: [conversation, group] }) });
   assert.equal((await f.raw(at(`${api}/${groupId}`))).body.messages[0].replyTo, sent.id);
+});
+
+test('the longest message goes out whole when every character of it takes two in the request', async t => {
+  const f = await fixture(t), text = `"${'\n"'.repeat(8 * 1024 - 1)}\\`;
+  assert.equal(Buffer.byteLength(text), 16 * 1024);
+  await f.replies({ send: json({ ...sent, text }) });
+  const answer = await f.raw(at(api), { method: 'POST', body: { to: peer, text, reply_to: received.id } });
+  assert.deepEqual([answer.status, answer.body.message.text === text], [200, true]);
 });
 
 test('a message goes out marked only as the draft waiting to be sent, and whoever reads the chat sees the mark', async t => {

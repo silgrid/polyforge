@@ -44,8 +44,8 @@
 .team-messages-row > strong { grid-column: 1; font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
 .team-messages-row > small { grid-column: 1; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .team-messages-row > time { align-self: baseline; }
-/* A list dragged this narrow gives the names the times' room. */
-@container (max-width: 130px) { .team-messages-row > time { display: none; } }
+/* A list this narrow gives the names the times' room, over the count too. */
+@container (max-width: 130px) { .team-messages-row > time { display: none; } .team-messages-row > strong { grid-column: 1 / -1; } }
 .team-messages-row > .team-messages-unread { grid-column: 2; justify-self: end; }
 .team-messages :is(.team-messages-row, .team-messages-card) time { color: var(--muted); font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); font-variant-numeric: tabular-nums; }
 .team-messages-unread, .team-messages-tool-unread { display: inline-grid; flex: none; place-items: center; min-width: 15px; height: 16px;
@@ -69,6 +69,10 @@
 .team-messages-meta { margin-bottom: 3px; color: var(--muted); }
 .team-messages-meta strong { max-width: 100%; overflow: hidden; font-weight: var(--pf-ui-medium, 550); text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-bubble p { white-space: pre-wrap; line-height: 1.55; }
+.team-messages-bubble[data-picked] { outline: 2px solid var(--blue); }
+.team-messages-pick { display: flex; align-items: center; gap: 6px; min-height: 32px; color: var(--blue); }
+.team-messages-bubble p.team-messages-quoted { margin-bottom: 3px; padding-inline-start: 7px; border-inline-start: 2px solid var(--line); overflow: hidden; color: var(--muted);
+  font-size: calc(12px * var(--pf-ui-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
 .team-messages-ref { display: flex; align-items: center; min-height: 32px; padding-inline: 3px; color: var(--blue); }
 .team-messages-inline-ref { display: inline; padding: 0 1px; border: 0; border-radius: 3px; background: none; color: var(--blue); font: inherit; }
 .team-messages-inline-ref:hover { background: var(--blue-bg); }
@@ -83,27 +87,53 @@
 .team-messages-project .team-messages-row.shell-button { min-height: 32px; padding-inline-start: 18px; }
 .team-messages-project .team-messages-note { padding: 4px 8px 7px 12px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-actions button { justify-content: start; min-height: 32px; padding-inline: 3px; overflow-wrap: anywhere; }
-.team-messages-reply { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px max(8px, var(--pf-safe-bottom)); border-top: 1px solid var(--line); }
+.team-messages-reply:not([hidden]) { flex: none; min-width: 0; display: grid; gap: 7px; padding: 8px 12px max(8px, var(--pf-safe-bottom)); border-top: 1px solid var(--line); }
+/* Over the message box: the reply a session drafts, the message quoted, how many are picked. */
+.team-messages-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; min-width: 0; padding: 4px 10px; border-radius: 8px; background: var(--blue-bg); }
+.team-messages-strip > span[role='status'] { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.team-messages-strip button.team-messages-link { min-height: 26px; padding-inline: 2px; }
+.team-messages-strip-end { flex: none; display: flex; gap: 10px; margin-inline-start: auto; }
+.team-messages-strip > p { flex-basis: 100%; color: var(--red); overflow-wrap: anywhere; }
+.team-messages-spinner { flex: none; width: 12px; height: 12px; border: 2px solid var(--blue); border-right-color: transparent; border-radius: 50%; animation: team-messages-spin 1s linear infinite; }
+/* A quote is cut at the end of its line. */
+.team-messages-strip[data-one-line] { flex-wrap: nowrap; }
+.team-messages-strip[data-one-line] > span[role='status'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes team-messages-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .team-messages-spinner { animation: none; } }
 .team-messages-reply textarea { width: 100%; min-height: calc(56px * var(--pf-ui-scale, 1)); max-height: calc(100px * var(--pf-ui-scale, 1)); resize: vertical; }
 .team-messages-reply .desktop-button { justify-self: end; }
 .team-messages-feedback { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 700px) {
-  .team-messages :is(.team-messages-link, .desktop-button, .team-messages-project summary) { min-height: 40px; }
+  .team-messages :is(.team-messages-link, .desktop-button, .team-messages-project summary, .team-messages-pick), .team-messages-strip button.team-messages-link { min-height: 40px; }
   .team-messages-reply textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
+  .team-messages-reply:not([hidden]) { padding-inline: 8px; }
+  .team-messages-strip { gap: 0 8px; padding: 0 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+  .team-messages-strip-end { gap: 6px; }
+  .team-messages-strip > span[role='status'] { padding-block: 4px; }
+  /* A longer sentence runs on into its buttons, which take no line of their own. */
+  .team-messages-strip[data-running-text] { display: block; padding-top: 4px; }
+  .team-messages-strip[data-running-text] > :is(span, button) { margin-inline: 0 6px; vertical-align: middle; }
+  .team-messages-strip[data-running-text] > :is(button, .team-messages-strip-end) { display: inline-flex; }
 }
 .team-messages-list-head { display: flex; align-items: center; justify-content: space-between; padding-inline-end: 4px; }
 .team-messages-list-head .team-messages-link { min-height: 26px; padding: 2px 6px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-thread-head small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); white-space: nowrap; }
 .team-messages .team-messages-danger { color: var(--red); }
-.team-messages-thread-head .team-messages-danger { margin-inline-start: auto; }
+.team-messages-thread-actions { flex: none; display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 /* 建群's member list; the dialog itself is ui/Dialog. The legend reads as a field label. */
 .team-messages-dialog fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
 .team-messages-dialog legend { margin-bottom: 4px; padding: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
 .team-messages-dialog ul { max-height: 220px; margin: 0; padding: 0; overflow: auto; list-style: none; border: 1px solid var(--line); border-radius: 5px; }
 .team-messages-dialog li label { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 4px 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .team-messages-dialog li + li { border-top: 1px solid var(--line); }
+/* 「成员」 of a group: who is in it, each with 「移出」 at the end of its line. */
+.team-messages-members h3 { margin: 0 0 4px; overflow-wrap: anywhere; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 650); }
+.team-messages-members li { display: flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 8px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.team-messages-members li > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.team-messages-members small, .team-messages-hint { color: var(--muted); }
+.team-messages-members li > button { margin-inline-start: auto; }
+.team-messages-hint { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .team-messages-removal-error { margin-top: 8px; }
-.team-messages-quote-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 /* The reminders of one kind: its count and latest time, opened its tickets and reasons. */
 .team-messages-card { border: 1px solid var(--line); border-radius: 8px; background: var(--sub); }
 .team-messages-card + .team-messages-card { margin-top: 10px; }

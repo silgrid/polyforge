@@ -154,6 +154,8 @@ export function createDrafts({ state, log, session: nameOf, ask, changed }: Draf
     },
     /** The chat a draft is for, its text and how it stands. */
     find: (id: string): Pick<MessageDraft, 'profile' | 'conversation' | 'state' | 'text'> | undefined => rows().get(id),
+    /** What was handed over for a draft. */
+    messages: (id: string): Asked['messages'] | undefined => rows().get(id)?.messages,
     /** The draft went out. */
     sent(id: string): void {
       // The message is out: a disk that is full must not report it as not sent.

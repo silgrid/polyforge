@@ -69,8 +69,9 @@ export function teamPages(pf: Pf, scope: WorkspaceScope, ports: TeamPorts): Page
   const conversation = (call: PageCall) => ({ ...input(call), id: call.params.id });
   return {
     'GET /api/team-messages': page(team.list, input),
+    // JSON writes a line end or a quote as two characters: a text of 16 KB may take 32.
     'POST /api/team-messages': page(team.send, async call => ({ ...input(call), session: call.token,
-      key: call.req.headers['idempotency-key'] as string | undefined, body: await readJson(call.req, 32 * 1024) })),
+      key: call.req.headers['idempotency-key'] as string | undefined, body: await readJson(call.req, 64 * 1024) })),
     'GET /api/team-messages/{id}': page(team.show, conversation),
     'POST /api/team-messages/{id}/read': page(team.markRead, async call => ({ ...conversation(call), body: await readJson(call.req, 1024) })),
     'POST /api/team-groups': page(team.createGroup, async call => ({ ...input(call), body: await readJson(call.req, 16 * 1024) })),

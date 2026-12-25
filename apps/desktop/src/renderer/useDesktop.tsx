@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import type { CSSProperties } from 'react';
 import { candidateHarnesses, harnessFacts, matchWorkspace } from '@polyforge/contract';
 import type { Workspace, WorkspaceIndex } from '@polyforge/contract';
-import { effectiveClaude, effectiveHarness, errorText, harnessLabel, harnessUsable, runtimeCapability } from '@polyforge/contract';
+import { effectiveClaude, effectiveHarness, errorText, harnessLabel, harnessUsable } from '@polyforge/contract';
 import type { Connection, Harness, HarnessPicks, Session, TaskRow } from '@polyforge/contract';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '@polyforge/ui/kit/state';
@@ -37,7 +37,6 @@ import { usePullRefresh } from '@polyforge/ui/kit/browser';
 import type { ClientState, SidePanelChoice } from '@polyforge/ui/kit/state';
 import { hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
 import { backgroundSessions, sessionActivity, sessionsInView } from '@polyforge/ui/session/model';
-import type { TeamQuoteInsertion } from '@polyforge/ui/messaging';
 import { installationLabels, useHarnessSetup } from '@polyforge/ui/settings';
 import { invalidateSessionOptions } from '@polyforge/ui/kit/browser';
 import { sessionReplaced } from '@polyforge/ui/messaging';
@@ -124,7 +123,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   const [password, setPassword] = useState('');
   const [layout, dispatchPanes] = useReducer(reducePanes, initialPaneLayout);
   const [composers, setComposers] = useState<{
-    key: string; sessions: Map<string, ComposerState>; teamInsertion?: TeamQuoteInsertion;
+    key: string; sessions: Map<string, ComposerState>;
   }>();
   const [teamUnread, setTeamUnread] = useState(0);
   // Every session's background work as the host's frames report it, for the sidebar's and the tabs' marks.
@@ -572,10 +571,8 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
       serial: ++revealSerial.current });
     return result;
   }, []);
-  // A deleted workspace's session is read-only, as an archived one: nothing is quoted or referenced into it.
+  // A deleted workspace's session is read-only, as an archived one: nothing is referenced into it.
   const readOnlySession = !session || session.archived || Boolean(sessionPlace?.deletedWorkspace);
-  const quoteTarget = connection && session && !readOnlySession && onConversationPage
-    && !runtimeCapability(session.harness, connection.claude, connection.harnesses) ? session : undefined;
   const referenceTarget = connection && session && !readOnlySession ? session : undefined;
   const openWorkItem = dataBlocked ? undefined : (wi: string) => { setWorkItemFocus({ wi }); showWorkItems(); };
   // A reply's `project#N` opens that work item on the work page, as a team message's link does.
@@ -655,22 +652,6 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     navFromBack.current = true;
     setMobileNav(true);
   });
-
-  function quoteTeamMessage(text: string) {
-    if (dataBlocked || !connection || !quoteTarget || currentConnectionKey.current !== connection.key) return;
-    const receipt = Symbol();
-    setComposers(current => {
-      if (current?.key !== connection.key) return current;
-      const previous = current.sessions.get(quoteTarget.id) ?? emptyComposer;
-      const draft = draftWith(previous.draft, text);
-      const teamInsertion = { receipt, inserted: draft.length <= 100_000 };
-      if (!teamInsertion.inserted) return { ...current, teamInsertion };
-      const sessions = new Map(current.sessions);
-      sessions.set(quoteTarget.id, { ...previous, draft });
-      return { ...current, sessions, teamInsertion };
-    });
-    return receipt;
-  }
 
   function updateSessionComposer(key: string, id: string, update: (current: ComposerState) => ComposerState) {
     setComposers(current => {
@@ -998,6 +979,17 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     }, first?.requested);
   }
 
+  /** A new session called `name` for something handed to it: no pane opens it. A failure to start one is told in a toast. */
+  async function sessionFor(cwd: string, name: string, first?: { harness: Harness; requested: HarnessPicks }): Promise<Session | undefined> {
+    const harness = first?.harness ?? startHarness;
+    if (!harness) return void toast('没有可用的 Harness，请先在设置中安装');
+    let made: Session | undefined;
+    await startSession(cwd, harness, row => { made = row; }, first?.requested);
+    // Under another name it does as well.
+    if (made) await renameSession(made, name).catch(error => toast(`新会话没有改名：${errorText(error)}`, { tone: 'error' }));
+    return made;
+  }
+
   /**
    * Moves an unstarted session's tab and draft to a new session of `harness`, then deletes the left one, which nobody
    * used. A failed delete leaves the new session as it is; the left one stays listed as 「新会话」 and a toast says so.
@@ -1033,7 +1025,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    archiveSession, publishSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, adoptWorkspaces,
+    archiveSession, publishSession, pulledRefresh, listPull, newSession, sessionFor, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,
@@ -1046,7 +1038,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     jobsOpened, attention, cards, leftWidth, rightMax, rightWidth, shellStyle, removedWorkspaceLabel, registered, placed, panes,
     groupLabel, narrow, erasingRunning, keptWorktrees, currentDirectory, dataScope, dataConnectionAction,
     addWorkspaceAction, dataBlocked, teamUnreadLabel, runningJobsLabel, filesVisible, filesWorkspace, filesPlace, filesKey,
-    openInFiles, quoteTarget, referenceTarget, openWorkItem, sessionRefs, openTask, pickable, quoteTeamMessage,
+    openInFiles, referenceTarget, openWorkItem, sessionRefs, openTask, pickable,
     updateSessionComposer, openHostDialog, signIn, addedWorkspace, closeMobileNav, setPanel, togglePanel, closePanel,
     previewOrigin, resizeSidebar, configure, closeConnect, readList, eraseSession, recordFork, forkFrom, continueSession,
     switchHarness };

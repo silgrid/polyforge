@@ -497,7 +497,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const slug = services.hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
     return typeof slug === 'string' ? slug : undefined;
   }
-  const rounds = createAgentIndex({ mailbox: services.mailbox, office: services.office, session: services.sessionNamed,
+  const rounds = createAgentIndex({ mailbox: services.mailbox, office: services.office, drafts: services.drafts, session: services.sessionNamed,
     ticket: wi => [...services.hubs.keys()].map(profile => ticketSlug(profile, wi)).find(slug => slug !== undefined) });
   const pages: PageBindings = {
     ...executionPages(services, { lanes, custom, settled }), ...extra?.pages,

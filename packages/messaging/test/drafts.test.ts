@@ -41,6 +41,7 @@ function host(t: TestContext, { state, version = 2 }: { state?: string; version?
     project: unused, history: unused, ack: unused, create: unused, remove: unused, addMembers: unused, removeMember: unused, leave: unused,
   };
   const team = createTeam(() => hub, { version: () => version, drafts });
+  const list = () => team.list(user, { profile: 'hub', verify() {}, resolve: async () => ({ cwd: '/w', projects: [] }) }, signal);
   let key = 0;
   const send = (body: Record<string, unknown>, requested = `0faf1898-ea66-41bb-8a09-${String(++key).padStart(12, '0')}`) =>
     team.send(user, { profile: 'hub', verify() {}, resolve: async () => ({ cwd: '/w', projects: [] }), session: 'login', key: requested, body }, signal);
@@ -48,7 +49,7 @@ function host(t: TestContext, { state, version = 2 }: { state?: string; version?
     messages: [{ id: 'msg_in', from: '张三', text: '周五能发吗？\n给个准信' }], session: 'S', ...change });
   const rowOf = (id: string) => drafts.list().find(row => row.id === id)!;
   const stateOf = (id: string) => rowOf(id).state;
-  return { onStop: (run?: () => Promise<void>) => { refuseStop = run; }, dir, rowOf, drafts, sessions, asked, changes, logged, sent, send, start, stateOf };
+  return { onStop: (run?: () => Promise<void>) => { refuseStop = run; }, dir, rowOf, drafts, sessions, asked, changes, logged, sent, send, list, start, stateOf };
 }
 
 test('the chosen session is asked under the draft\'s own number, with the messages, the wish and what not to do', async t => {
@@ -161,6 +162,25 @@ test('the draft goes out with its mark, once, and then takes no other text', asy
   assert.equal(changes.filter(line => line === `${id} sent`).length, 1);
   assert.throws(() => drafts.write('S', { id, text: '再改' }), { code: 'CORE-409' });
   assert.equal((await drafts.done(id)).state, 'sent');
+});
+
+test('what a session wrote keeps its mark whenever it goes out again, and the draft stays as its first send left it', async t => {
+  const { drafts, start, send, sent, stateOf, changes } = host(t);
+  const { id } = start(), other = start({ conversation: 'conv_g', group: true, name: '群' });
+  drafts.write('S', { id, text: '好的，周五发' });
+  drafts.write('S', { id: other.id, text: '好的' });
+  await send({ to: 'peer', text: '好的，周五发', draft: id });
+  await send({ to: 'peer', text: '好的，周五发，下午', draft: id });
+  await drafts.done(other.id);
+  await send({ conversation: 'conv_g', text: '好的', draft: other.id });
+  assert.deepEqual(sent.map(row => row.ai_drafted), [true, true, true]);
+  assert.deepEqual([stateOf(id), stateOf(other.id)], ['sent', 'sent']);
+  assert.equal(changes.filter(line => line === `${id} sent`).length, 1);
+});
+
+test('the chats of an AIHub too old for the mark say so, those of one that has not told its version do not', async t => {
+  const listed = async (version: number | null) => (await host(t, { version }).list() as { outdated?: true }).outdated;
+  assert.deepEqual([await listed(1), await listed(2), await listed(null)], [true, undefined, undefined]);
 });
 
 test('an AIHub too old for the mark still gets the message, without it', async t => {
@@ -286,7 +306,7 @@ test('a stop that fails over a reply that ended meanwhile ends the draft', async
   assert.equal(stateOf(id), 'done');
 });
 
-test('a text goes out marked though the chat was handed over again since, and only while it was not sent', async t => {
+test('a text goes out marked though the chat was handed over again since, one nobody wrote for it goes out without', async t => {
   const { drafts, start, send, sent, stateOf } = host(t);
   const first = start();
   drafts.write('S', { id: first.id, text: '好的' });
@@ -295,7 +315,7 @@ test('a text goes out marked though the chat was handed over again since, and on
   assert.deepEqual([stateOf(first.id), stateOf(second.id)], ['sent', 'working']);
   await send({ to: 'peer', text: '好的', draft: first.id });
   await send({ to: 'peer', text: '我写的', draft: second.id });
-  assert.deepEqual(sent.map(row => row.ai_drafted), [true, undefined, undefined]);
+  assert.deepEqual(sent.map(row => row.ai_drafted), [true, true, undefined]);
   assert.equal(stateOf(second.id), 'working');
 });
 

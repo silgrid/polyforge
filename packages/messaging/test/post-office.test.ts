@@ -7,7 +7,8 @@ import { test, type TestContext } from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { AihubError } from '@polyforge/hub';
 import { createMailbox, deliveryText, type LocalAddress, type Message } from '@polyforge/messaging';
-import { createAgentIndex, createPostOffice } from '@polyforge/messaging/station';
+import type { MessageDraft } from '@polyforge/contract/host';
+import { createAgentIndex, createPostOffice, type AgentIndexPorts } from '@polyforge/messaging/station';
 import { FakeAihub } from './fake-aihub.ts';
 
 const id = (n: number) => `${n}faf1898-ea66-41bb-8a09-6fa48381bdee`;
@@ -852,7 +853,8 @@ test('the rounds that ended before the upgrade count as done; steps, questions a
 });
 
 /** The page's list on one host; a ticket's slug is its id's number. */
-const indexOf = ({ mailbox, office, sessions }: Host) => createAgentIndex({ mailbox, office, ticket: wi => wi.replace('wi_', 'demo#'),
+const indexOf = ({ mailbox, office, sessions }: Host, drafts: AgentIndexPorts['drafts'] = { list: () => [], messages: () => undefined }) =>
+  createAgentIndex({ mailbox, office, drafts, ticket: wi => wi.replace('wi_', 'demo#'),
   session: id => { const row = sessions.get(id); return row && { ...(row.title && { name: row.title }) }; } });
 const all = { pending: 50, away: 50, local: 50, done: 50 };
 
@@ -906,6 +908,32 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   one.office.detach('red');
   one.office.attach('red', { ...hub.line('m-one'), client: { ...hub.line('m-one').client, agentConversations: () => new Promise(() => {}) } });
   assert.deepEqual((await mine.list(all, true)).missing, [{ profile: 'red', reason: 'AIHub「red」没有答复' }]);
+});
+
+test('the drafts sessions write for the owner\'s chats stand among this host\'s rounds: waiting ones in 本机, ended ones done, none for a device', async t => {
+  const { one } = pair(t);
+  await one.mailbox.local(agent(A)).send({ to: `agent:${C}@localhost`, text: '看下日志' });
+  const draft = (id: string, state: MessageDraft['state'], hour: string, extra: Partial<MessageDraft> = {}): MessageDraft => ({ id, state, profile: 'red', conversation: 'conv_1',
+    group: false, name: '张三', first: '字段要改名吗', count: 2, session: A, sessionName: '旧名字', at: '2099-01-01T00:00:00.000Z', changedAt: `2099-01-01T${hour}:00:00.000Z`, ...extra });
+  const rows = [draft('d_run', 'working', '05'), draft('d_text', 'written', '04', { text: '有两处' }), draft('d_none', 'unwritten', '03', { session: 'gone' }),
+    draft('d_sent', 'sent', '02', { text: '好' }), draft('d_done', 'done', '01')];
+  const index = indexOf(one, { list: () => rows, messages: id => id === 'd_text'
+    ? [{ id: 'msg_1', from: '张三', text: '字段要改名吗\n急' }, { id: 'msg_2', from: '我', text: '我看看' }] : undefined });
+  const { groups, hubs } = await index.list(all, true);
+  assert.deepEqual(hubs, (await indexOf(one).list(all, true)).hubs, 'the AIHubs\' own counts have no part in them');
+  assert.deepEqual(groups.local!.rows.map(row => [row.id, row.state]), [['d_run', 'working'], ['d_text', 'drafted'], ['d_none', 'unwritten'],
+    [groups.local!.rows[3]!.id, 'waiting']]);
+  assert.deepEqual(groups.done!.rows.map(row => [row.id, row.state]), [['d_sent', 'sent'], ['d_done', 'done']]);
+  assert.deepEqual([groups.local!.total, groups.done!.total, groups.pending!.total], [4, 2, 0]);
+  assert.deepEqual(groups.local!.rows[1], { id: 'd_text', draft: true, title: '字段要改名吗', state: 'drafted', lastId: rows[1]!.changedAt, lastAt: rows[1]!.changedAt,
+    from: { mine: true, chat: '张三' }, to: { mine: true, agent: 'session', name: '排查 401', session: A } });
+  // A deleted session keeps the name it had.
+  assert.deepEqual(groups.local!.rows[2]!.to, { mine: true, agent: 'session', name: '旧名字' });
+  assert.deepEqual((await index.list({ ...all, local: 1 }, true)).groups.local, { total: 4, rows: [groups.local!.rows[0]] });
+  assert.deepEqual(await index.letters('d_text'), [{ id: 'msg_1', text: '字段要改名吗\n急', from: { mine: false, person: '张三' } },
+    { id: 'msg_2', text: '我看看', from: { mine: true } }, { id: 'd_text', text: '有两处', from: { mine: true, agent: 'session', name: '排查 401', session: A } }]);
+  const device = await index.list(all, false);
+  assert.deepEqual([device.groups.local, device.groups.done!.total], [undefined, 0]);
 });
 
 test('a round whose reading session is gone comes back to its owner under that name, with every letter of it', async t => {

@@ -101,10 +101,25 @@
 .pane-workspace[data-resizing='columns'] * { cursor: col-resize; user-select: none; }
 .pane-workspace[data-resizing='rows'] * { cursor: row-resize; user-select: none; }
 
-/* What goes along to the session picked (session-chooser.tsx). */
-.carried-messages { display: grid; gap: 6px; }
-.carried-messages > p { display: flex; justify-content: space-between; align-items: center; margin: 0; }
-.carried-messages > input { width: 100%; min-width: 0; }
+/* A session picked at a button (SessionPickPopover.tsx): what goes along, the sessions scrolling by themselves, a new one. */
+.session-pick { position: fixed; inset: auto; box-sizing: border-box; width: min(300px, calc(100vw - 16px)); margin: 0; padding: 8px; overflow: auto; overscroll-behavior: contain; outline: 0;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: var(--desktop-menu-shadow); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+.session-pick:popover-open { display: flex; flex-direction: column; }
+.session-pick > * { flex: none; }
+.session-pick-head { display: flex; justify-content: space-between; align-items: center; min-height: 28px; padding: 0 8px 4px; }
+.session-pick-head button { min-height: 28px; padding: 2px 4px; color: var(--blue); }
+.session-pick > input { width: calc(100% - 16px); min-height: 32px; margin: 0 8px 6px; }
+.session-pick h3 { margin: 4px 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
+.session-pick > .session-pick-rows { flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+.session-pick > .session-pick-rows[data-many] { min-height: 96px; }
+.session-pick-rows > button { display: block; width: 100%; padding: 7px 8px; border-radius: 8px; text-align: start; }
+.session-pick-rows > button > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.session-pick-rows strong { font-weight: 400; }
+.session-pick-rows small { color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
+.session-pick p { margin: 4px 8px; color: var(--muted); overflow-wrap: anywhere; }
+.session-pick p[role='alert'] { color: var(--red); }
+.session-pick-new { justify-content: start; gap: 6px; width: 100%; min-height: 34px; padding: 7px 8px; border-radius: 8px; }
+.session-pick [data-choice]:focus-visible { outline-offset: -2px; }
 /* The session picker (design desktop-surfaces.css #modal .choice). The rows stack as blocks, each as tall as its title
    of at most two lines and the line under it: grid rows under the list's max-height had shrunk below their content. */
 .pane-session-picker { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
@@ -128,7 +143,8 @@
 .pane-workspace[data-single='true'] .pane-canvas, .pane-workspace[data-single='true'] .pane-placement { position: absolute; inset: 0; }
 /* A finger's targets on a phone, the dialog's own buttons included. */
 @media (max-width: 700px) and (pointer: coarse) {
-  .pane-session-picker :is(.shell-button, .pane-session-search input), .carried-messages > input { min-height: 44px; }
+  .pane-session-picker :is(.shell-button, .pane-session-search input), .session-pick :is(button, input) { min-height: 44px; }
+  .session-pick > input { font-size: calc(16px * var(--pf-ui-scale, 1)); }
   .desktop-dialog.ticket-chat .desktop-button { min-height: 44px; }
   .desktop-dialog.ticket-chat .desktop-dialog-close { width: 44px; }
 }

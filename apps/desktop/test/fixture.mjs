@@ -1108,6 +1108,11 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         for (const page of streams.values()) event(page.response, input);
         return json(response, { ok: true, streams: streams.size });
       }
+      // One event of a topic, as the host's bus publishes it to the pages that watch it.
+      if (pathname === '/__fixture/publish' && method === 'POST') {
+        publish(input.topic, input.kind);
+        return json(response, { ok: true });
+      }
       // A watch that dies unseen: the session's channels stop getting its events, the page stream stays open and says
       // nothing (a phone back from sleep with no visibility change).
       if (pathname === '/__fixture/mute' && method === 'POST') {
