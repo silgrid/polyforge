@@ -172,7 +172,8 @@ by `replyTo` up to the first one, whose first line is the title. Steps' letters,
 questions, notices and letters that came over AIHub are in none. A writer goes on for the
 side it last wrote for in the round; one new to it speaks for the side opposite the letter
 it answers, which is AIHub's rule too. The state is the first that holds: `done`,
-`pending` (the reader is the owner's box or gone), `undelivered`, `answered` (the side
+`pending` (the reader is the owner's box or gone, unless the last letter is an answer
+the session that asked got before it was gone), `undelivered`, `answered` (the side
 that did not start it wrote last), `waiting`.
 
 `local.done(id, done?)` marks a round, by the owner or by the agent acting for the side
@@ -250,7 +251,10 @@ host's own AIHub never does.
   reported `agent_gone`; one AIHub gave up is told to its writer and reported `sender_told`.
   A letter that cannot be written down throws after the earlier ones are reported, and the
   poll asks again. `sync(profile)` runs after each answer: what changed is registered, what
-  waits is sent.
+  waits is sent. A stored letter whose session was archived or deleted before reading it stays
+  pending until `sync` has reported it `agent_gone` too: AIHub then has it undelivered again,
+  and a `{"givenBack": id}` row closes the copy here, so the letter may come once more under
+  its id when the session is back.
 
 The station's Host-scoped local operations expose the same mailbox through the
 directory (`agent:<uuid>@localhost`, unique short lookup and explicit

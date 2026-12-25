@@ -112,7 +112,8 @@ export interface LocalMailbox {
 
 /**
  * How a round stands, by the first that holds: marked done with no letter since; the last letter waits for the owner to
- * pick a session; it was not delivered; the side that did not start it wrote last; the starter did.
+ * pick a session (an answer that reached the session that asked, gone since, does not); it was not delivered; the side
+ * that did not start it wrote last; the starter did.
  */
 export type RoundState = 'done' | 'pending' | 'undelivered' | 'answered' | 'waiting';
 /** One side of a round: the session or ticket butler acting for it, or `user:owner@localhost` while no session does. */

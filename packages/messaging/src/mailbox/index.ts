@@ -281,11 +281,12 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     store.claimFailureNotice(address, message.id);
     try { await notifyFailure?.({ message, notice }); } catch { /* the durable notice is already kept */ }
   }
-  /** A letter from an agent whose session is gone goes to the owner, who picks another; one that came over AIHub waits for that there. */
+  /** A letter from an agent whose session is gone goes to the owner, who picks another; one that came over AIHub stays until it is given back there (`unread`). */
   function backToOwner(address: LocalAddress, message: Message, reason: string): boolean {
     if (!/^session-(?:not-found|archived)$/.test(reason) || message.toName === undefined ||
         (message.source !== 'agent' && message.source !== 'butler')) return false;
-    if (!message.aihub) save(forOwner(message, address));
+    if (message.aihub) return true;
+    save(forOwner(message, address));
     movedOn(address, message.id);
     return true;
   }
@@ -952,6 +953,28 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     if (to.startsWith('session:')) void flush(to).catch(() => {});
     return true;
   }
+  /** The letters of one AIHub whose session went away before reading them. One whose session is back is tried again. */
+  async function unread(aihub: string): Promise<{ address: LocalAddress; id: string }[]> {
+    const out: { address: LocalAddress; id: string }[] = [];
+    for (const { address, message } of pending()) {
+      const { id } = message;
+      if (message.aihub !== aihub || !address.startsWith('session:') || memberOf(address) || butlerTicketOf(address) || claimed.has(id)) continue;
+      if (!isGone(address)) {
+        if (!waiting.has(waitingKey(address, id))) void flush(address).catch(() => {});
+      } else if (await echoed?.({ address, message })) {
+        if (store.setStatus(address, id, 'delivered')) publishStatus(address, id, 'delivered');
+      } else out.push({ address, id });
+    }
+    return out;
+  }
+  /** AIHub has an unread letter again. A session that came back and took it meanwhile keeps it. */
+  function givenBack({ address, id }: { address: LocalAddress; id: string }) {
+    return serialized(address, async () => {
+      if (claimed.has(id) || store.status(address, id)?.state !== 'pending') return;
+      store.giveBack(address, id);
+      publishStatus(address, id, 'delivered');
+    });
+  }
   /** Tells the session or ticket butler that sent a letter what became of it; a session that is gone is told nothing. */
   function tell(address: LocalAddress, notice: Pick<Message, 'id' | 'from' | 'text' | 'workItem'>) {
     if (!isGone(address, true)) accept({ ...notice, to: address, at: new Date().toISOString(), source: 'system' });
@@ -964,5 +987,5 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
   return { for: bind, notices, retract, accept, tell, letter, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,
     takeForDispatch, expireDispatch, expireTicket, pending, failPending, handOver, migrate, migrateSession, ingest: receive, recover,
-    status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)) };
+    status: (actor: LocalActor, id: string) => Promise.resolve(statusFor(normalizeActor(actor, canonical, memberOf), id)), unread, givenBack };
 }
