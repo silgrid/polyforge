@@ -15,13 +15,15 @@ func TestPauseResume(t *testing.T) {
 	// each dispatch of fix holds until released: the pause close interrupts
 	// the first two, the third finishes
 	first, second, third := t.TempDir(), t.TempDir(), t.TempDir()
-	wi := inst.newWI(t, "s03: pause then resume (retained record)",
-		[]map[string]any{
-			holdAction("fix", first),
-			holdAction("fix", second),
-			holdAction("fix", third),
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
+	actions := []map[string]any{
+		holdAction("fix", first),
+		holdAction("fix", second),
+		holdAction("fix", third),
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}
+	wi := inst.newWI(t, "s03: pause then resume (retained record)", actions, nil)
+	// The resumed fix is held, so the owner's answer reaches it as a note.
+	writePlanExtra(t, inst, wi, actions, nil, map[string]any{"project_notes": true})
 	d := newSessionDaemon(t, inst)
 	t.Cleanup(func() { killOrphans(wi) })
 	dir := submitSessionPlan(t, d, wi)

@@ -21,13 +21,13 @@ async function open(page: Page, harness: 'claude' | 'antigravity', quota: Harnes
     every: account.getByRole('group', { name: '自动刷新额度', exact: true }) };
 }
 const week = (usedPercent?: number, resetsAt?: string) =>
-  ({ type: 'window' as const, id: 'week', label: '每周', ...(usedPercent !== undefined && { usedPercent }), ...(resetsAt && { resetsAt }) });
+  ({ type: 'limit' as const, id: 'week', label: '每周', ...(usedPercent !== undefined && { usedPercent }), ...(resetsAt && { resetsAt }) });
 
 test('each window says what is used and when it resets, 80% and more in the warning colour; what is not said is unknown, not 0', async ({ page }) => {
   const { account, every } = await open(page, 'claude', { supported: true, interval: 60, nextAt: at(25, 10, 57), accounts: { default: ok([
-    { type: 'window', id: 'session', label: '5 小时', usedPercent: 79.4, resetsAt: at(25, 12, 45) }, week(79.6, at(28, 8)),
-    { type: 'window', id: 'opus', label: '每周 Opus', usedPercent: 0, resetsAt: at(25, 9, 30) },
-    { type: 'window', id: 'new', label: 'monthly_new' }]) } });
+    { type: 'limit', id: 'session', label: '5 小时', usedPercent: 79.4, resetsAt: at(25, 12, 45) }, week(79.6, at(28, 8)),
+    { type: 'limit', id: 'opus', label: '每周 Opus', usedPercent: 0, resetsAt: at(25, 9, 30) },
+    { type: 'limit', id: 'new', label: 'monthly_new' }]) } });
   await expect(account.getByText('09:57 更新', { exact: true })).toBeVisible();
   await expect(meter(account, '5 小时')).toHaveText('5 小时79%12:45 重置');
   await expect(meter(account, '每周')).toHaveText('每周80%12-28 08:00 重置');

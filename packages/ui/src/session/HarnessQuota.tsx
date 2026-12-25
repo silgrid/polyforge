@@ -97,7 +97,7 @@ export function HarnessQuotaPanel({ quota, onInterval }: {
   const next = !nextAt ? '仅手动刷新' : Date.parse(nextAt) > Date.now() ? `下次 ${clockMinute(nextAt)}` : '正在更新';
   return <>
     {account && account.meters.length > 0 && <div className="pf-quota-meters">
-      {account.meters.map((meter, index) => <MeterRow key={meter.type === 'window' ? meter.id : index} meter={meter} />)}
+      {account.meters.map((meter, index) => <MeterRow key={meter.type === 'limit' ? meter.id : index} meter={meter} />)}
     </div>}
     {account?.status === 'ok' && !account.meters.length && <p className="pf-settings-muted">没有额度限制的窗口</p>}
     <SettingRow className="pf-quota-interval" label={<><span>自动刷新额度</span><small>{next}</small>{note && <small className="pf-quota-note">{note}</small>}</>}>

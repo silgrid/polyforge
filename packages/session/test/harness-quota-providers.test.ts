@@ -39,12 +39,12 @@ test('Claude Code: the documented rows become windows, one for a model or a surf
     row('weekly_scoped', 1, null, { model: null, surface: { display_name: 'Cowork' } }),
     row('monthly_new', 88, '2027-01-01T00:00:00Z'),
   ]), false), [
-    { type: 'window', id: 'session', label: '5 小时', usedPercent: 42, resetsAt: '2026-12-25T12:45:00.000Z' },
-    { type: 'window', id: 'weekly_all', label: '每周', usedPercent: 63.5, resetsAt: '2026-12-27T19:00:00.000Z' },
-    { type: 'window', id: 'weekly_scoped:Opus', label: '每周 Opus', usedPercent: 7, resetsAt: '2026-12-28T00:00:00.000Z' },
-    { type: 'window', id: 'weekly_scoped:Sonnet', label: '每周 Sonnet', usedPercent: 0 },
-    { type: 'window', id: 'weekly_scoped:Cowork', label: '每周 Cowork', usedPercent: 1 },
-    { type: 'window', id: 'monthly_new', label: 'monthly_new', usedPercent: 88, resetsAt: '2027-01-01T00:00:00.000Z' },
+    { type: 'limit', id: 'session', label: '5 小时', usedPercent: 42, resetsAt: '2026-12-25T12:45:00.000Z' },
+    { type: 'limit', id: 'weekly_all', label: '每周', usedPercent: 63.5, resetsAt: '2026-12-27T19:00:00.000Z' },
+    { type: 'limit', id: 'weekly_scoped:Opus', label: '每周 Opus', usedPercent: 7, resetsAt: '2026-12-28T00:00:00.000Z' },
+    { type: 'limit', id: 'weekly_scoped:Sonnet', label: '每周 Sonnet', usedPercent: 0 },
+    { type: 'limit', id: 'weekly_scoped:Cowork', label: '每周 Cowork', usedPercent: 1 },
+    { type: 'limit', id: 'monthly_new', label: 'monthly_new', usedPercent: 88, resetsAt: '2027-01-01T00:00:00.000Z' },
   ]);
 });
 
@@ -62,16 +62,16 @@ test('Claude Code: no report is no figures, rate limits gone null only a failure
 
 test('Claude Code: what a row leaves out is absent, not 0', () => {
   assert.deepEqual(claudeMeters(limits([row('session', null, 'soon'), { kind: 'weekly_all' }]), false),
-    [{ type: 'window', id: 'session', label: '5 小时' }, { type: 'window', id: 'weekly_all', label: '每周' }]);
+    [{ type: 'limit', id: 'session', label: '5 小时' }, { type: 'limit', id: 'weekly_all', label: '每周' }]);
 });
 
 test('Antigravity: a real answer gives each group\'s windows, used where it says what is left', async () => {
   const meters = antigravityMeters(await sample()) as QuotaWindow[];
   assert.deepEqual(meters.map(({ usedPercent, ...meter }) => ({ ...meter, used: usedPercent?.toFixed(2) })), [
-    { type: 'window', id: 'gemini-weekly', label: 'Gemini Models 每周', resetsAt: '2026-12-26T06:31:53.000Z', used: '0.05' },
-    { type: 'window', id: 'gemini-5h', label: 'Gemini Models 5 小时', resetsAt: '2026-12-25T12:15:58.000Z', used: '0.00' },
-    { type: 'window', id: '3p-weekly', label: 'Claude and GPT models 每周', used: '0.00' },
-    { type: 'window', id: '3p-5h', label: 'Claude and GPT models 5 小时', used: '0.00' },
+    { type: 'limit', id: 'gemini-weekly', label: 'Gemini Models 每周', resetsAt: '2026-12-26T06:31:53.000Z', used: '0.05' },
+    { type: 'limit', id: 'gemini-5h', label: 'Gemini Models 5 小时', resetsAt: '2026-12-25T12:15:58.000Z', used: '0.00' },
+    { type: 'limit', id: '3p-weekly', label: 'Claude and GPT models 每周', used: '0.00' },
+    { type: 'limit', id: '3p-5h', label: 'Claude and GPT models 5 小时', used: '0.00' },
   ]);
 });
 
@@ -79,8 +79,8 @@ test('Antigravity: a window without its share is unknown, not 0, and an answer o
   const usage = (groups: unknown) => JSON.stringify({ status: 'SUCCESS', command: { data: { groups } } });
   assert.deepEqual(antigravityMeters(usage([{ name: 'Gemini Models', buckets: [
     { id: 'gemini-weekly', window: 'weekly', remaining_amount: 12 }, { id: 'gemini-daily', window: 'daily', remaining_fraction: 0 }] }])), [
-    { type: 'window', id: 'gemini-weekly', label: 'Gemini Models 每周' },
-    { type: 'window', id: 'gemini-daily', label: 'Gemini Models daily', usedPercent: 100 },
+    { type: 'limit', id: 'gemini-weekly', label: 'Gemini Models 每周' },
+    { type: 'limit', id: 'gemini-daily', label: 'Gemini Models daily', usedPercent: 100 },
   ]);
   assert.deepEqual(antigravityMeters(usage([])), []);
   for (const broken of ['', '{}', 'signed out', usage(null), usage([{ name: 'Gemini Models' }]), usage([{ name: 'Gemini Models', buckets: [{}] }])]) {
@@ -120,7 +120,7 @@ test('Claude Code runs /usage in an empty directory gone afterwards, and nothing
   }
   assert.deepEqual(await calls(), []);
   assert.deepEqual(await claude.read(account, { signal: signal(), known: false }),
-    [{ type: 'window', id: 'session', label: '5 小时', usedPercent: 42 }]);
+    [{ type: 'limit', id: 'session', label: '5 小时', usedPercent: 42 }]);
   const { credential: _, ...unsaid } = account;
   assert.equal((await claude.read(unsaid, { signal: signal(), known: false }))?.length, 1);
   const [call] = await calls();

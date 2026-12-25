@@ -17,7 +17,7 @@ const T = { timeout: 30_000 };
 const minute = 60_000;
 const start = Date.parse('2026-12-25T08:00:00.000Z');
 const at = (minutes: number) => new Date(start + minutes * minute).toISOString();
-const used = (usedPercent: number): QuotaMeter[] => [{ type: 'window', id: 'week', label: '每周', usedPercent }];
+const used = (usedPercent: number): QuotaMeter[] => [{ type: 'limit', id: 'week', label: '每周', usedPercent }];
 
 /** What was started here has run as far as it goes without the clock. */
 const settle = async () => { for (let i = 0; i < 20; i++) await turn(); };

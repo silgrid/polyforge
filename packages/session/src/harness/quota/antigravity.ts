@@ -19,7 +19,7 @@ export function antigravityMeters(stdout: string): QuotaMeter[] {
   return list(data?.groups).flatMap(({ name: group, buckets }) => list(buckets).map(bucket => {
     const { id, window, remaining_fraction: left, reset_time: resetsAt } = bucket;
     if (typeof group !== 'string' || typeof id !== 'string' || typeof window !== 'string') throw new Error('A usage window has no name.');
-    return { type: 'window' as const, id, label: `${group} ${Object.hasOwn(labels, window) ? labels[window]! : window}`,
+    return { type: 'limit' as const, id, label: `${group} ${Object.hasOwn(labels, window) ? labels[window]! : window}`,
       ...windowReading(typeof left === 'number' ? (1 - left) * 100 : undefined, resetsAt) };
   }));
 }
