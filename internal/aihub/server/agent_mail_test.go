@@ -491,6 +491,32 @@ func TestSecondTakeoverStartsTheWaitAgain(t *testing.T) {
 	}
 }
 
+// A closed session's letter that arrives after the takeover does not take the
+// wait from the session that took over.
+func TestLateLetterKeepsTheTakeoversWait(t *testing.T) {
+	e, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "s1", "s2")
+	ask := a.writes(t, "agent:sa", b.user, "ask")
+	extra := a.writes(t, "agent:sa", ask.ID, "extra")
+	b.reports(t, "s2")
+	taken := b.writes(t, "agent:s2", ask.ID, "taking over")
+	late := b.writes(t, "agent:s1", ask.ID, "written before it closed")
+	a.takes(t)
+	now, day := time.Now(), 24*time.Hour
+	for id, age := range map[string]time.Duration{ask.ID: 10 * day, extra.ID: 10 * day, taken.ID: 2 * day, late.ID: day} {
+		e.sql(t, `UPDATE messages SET created_at=?2 WHERE id=?1`, id, now.Add(-age).UTC().Format(time.RFC3339Nano))
+	}
+	for _, c := range []struct {
+		in   time.Duration
+		want int64
+	}{{0, 0}, {4 * day, 0}, {6 * day, 1}} {
+		if n, err := e.admin.ExpireMail(now.Add(c.in)); err != nil || n != c.want {
+			t.Fatalf("%s on, the sweep gave up %d (%v), want %d", c.in, n, err, c.want)
+		}
+	}
+}
+
 // Each group of rounds pages on its own, newest letter first, every round
 // once.
 func TestRoundListPages(t *testing.T) {
