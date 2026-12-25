@@ -31,3 +31,12 @@ test('lines with nothing to read are left out; a code block keeps its own as the
   assert.deepEqual(plainLines('***'), []);
   assert.equal(plainTitle('***'), '***');
 });
+
+test('a table row padded with blanks is read at once, and a line that opens with code is not a block of it', () => {
+  const started = performance.now();
+  assert.equal(plainTitle(`| - |${'  |'.repeat(18)} 备注 |`), '- 备注');
+  assert.equal(plainTitle(`| - |${' '.repeat(16_000)}备注 |`), '- 备注');
+  assert.ok(performance.now() - started < 1_000);
+  assert.deepEqual(plainLines('| 名称 | 值 |\n| :-- | --: |\n|---|'), ['名称 值']);
+  assert.deepEqual(plainLines('```npm run x``` 跑一下\n然后看结果'), ['npm run x 跑一下', '然后看结果']);
+});

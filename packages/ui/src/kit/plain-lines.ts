@@ -1,7 +1,7 @@
 // Markdown where there is room for one line and no marks: a list's row, a title.
 
 /** A line that only draws something: a rule, or the row under a table's head. */
-const drawn = /^(?:([-*_])(?:\s*\1){2,}|\|?\s*:?-+:?\s*(?:\|\s*:?-*:?\s*)+)$/;
+const drawn = /^(?:([-*_])(?:\s*\1){2,}|\|?\s*:?-+:?\s*(?:\|\s*(?::?-+:?\s*)?)+)$/;
 /** What opens a quote, a heading, a list's item; a list's number stays, and a work item's `#N` is no heading. */
 const opening = /^(?:>\s*)*(?:#{1,6}\s+|[-*+]\s+(?:\[[ xX]\]\s+)?)*/;
 
@@ -26,7 +26,7 @@ export function plainLines(text: string): string[] {
   let inCode = false;
   return text.split('\n').map(raw => {
     const line = raw.trim();
-    if (/^(?:```|~~~)/.test(line)) {
+    if (/^(?:```[^`]*$|~~~)/.test(line)) {
       inCode = !inCode;
       return '';
     }
