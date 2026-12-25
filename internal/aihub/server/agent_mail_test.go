@@ -865,6 +865,7 @@ func TestClosedSessionsLateLetterReplacesNobody(t *testing.T) {
 	more := a.writes(t, "agent:sa", first.ID, "two")
 	b.reports(t, "sb2")
 	b.writes(t, "agent:sb2", first.ID, "taking over")
+	b.person().must(t, "POST", "/api/v1/agent-conversations/"+first.ConversationID+"/done", nil, nil)
 	if late := b.writes(t, "agent:sb", more.ID, "written before it closed"); late.FromStart {
 		t.Fatalf("the late letter's side: %+v", late)
 	}
