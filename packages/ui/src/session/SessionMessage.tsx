@@ -1,6 +1,6 @@
 import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { errorText } from '@polyforge/contract';
+import { errorText, replyParts } from '@polyforge/contract';
 import type { ImageAttachment, Message, ReplyStamp } from '@polyforge/contract';
 import type { PendingPhase } from './pending-send.ts';
 import { clockMinute, dateMinute, formatDuration } from '../kit/format.ts';
@@ -75,8 +75,9 @@ export class StreamedReply {
   }
 
   private changed(): boolean {
-    this.text = Object.values(this.current).join('\n');
-    this.thinking = Object.values(this.thoughts).join('\n\n');
+    const { text, thinking } = replyParts(this.current, this.thoughts, true);
+    this.text = text;
+    this.thinking = thinking;
     for (const listener of this.listeners) listener(this.text);
     return this.shows;
   }

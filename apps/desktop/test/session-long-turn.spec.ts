@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/SessionMessage.tsx, packages/ui/src/session/session-turns.ts, packages/ui/src/session/session-view.css, packages/contract/src/wire/client/wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';
@@ -108,6 +108,105 @@ test("thinking after a turn's answer folds with its process: nothing but the ans
   await expect(thread(page).getByText('看完了。')).toBeVisible();
   await expect.poll(() => layout(page)).toEqual(['user', 'fold', 'say:看完了。']);
   await expect(fold(page)).toHaveAttribute('aria-expanded', 'false');
+});
+
+/** Records every text the thread shows from now on that holds a piece of a thinking tag. */
+async function watchTags(page: Page) {
+  await thread(page).evaluate(root => {
+    const seen: string[] = [];
+    Object.assign(window, { tagsSeen: seen });
+    new MutationObserver(() => {
+      const text = root.textContent ?? '';
+      if (/[<>]|thinking/.test(text)) seen.push(text);
+    }).observe(root, { childList: true, subtree: true, characterData: true });
+  });
+  return () => page.evaluate(() => (window as unknown as { tagsSeen: string[] }).tagsSeen);
+}
+
+for (const shown of [true, false]) {
+  test(`a thinking tag in the text folds as thinking, live and read back${shown ? '' : '; with 显示思考过程 off only the text shows'}`, async ({ page, request }) => {
+    if (!shown) expect((await request.post('/__fixture/reset', { data: { clientState: { chatShowThinking: false } } })).ok()).toBe(true);
+    const id = 'seed-pi';
+    const wait = { timeout: 20_000 };
+    const ask = say('user', '核对清单第三项');
+    const rows = { now: [['u1', ask]] as Row[] };
+    await routeHistory(page, id, () => rows.now);
+    await emit(request, id, { type: 'agent_start' });
+    await open(page, /^Pi 历史/);
+    await expect(page.locator('.session-state')).toHaveText('运行中', wait);
+    await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json()), wait).toContain(id);
+    await expect(thread(page).getByText('核对清单第三项')).toBeVisible(wait);
+    const tagsSeen = await watchTags(page);
+    const start = () => emit(request, id, { type: 'message_start', message: { role: 'assistant', content: [] } });
+    const write = async (...pieces: string[]) => {
+      for (const delta of pieces) await emit(request, id, { type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta } });
+    };
+    const folds = thread(page).locator('.session-thinking');
+    const working = thread(page).locator('.session-working');
+    /** The reply being written is one line of thinking, or with thinking off the at-work line alone. */
+    const thinks = async (line: string) => {
+      if (shown) {
+        await expect(folds.last().locator('.session-thinking-toggle')).toHaveText(`思考过程：${line}`, wait);
+        await expect(folds.last().locator('.session-thinking-toggle')).toHaveAttribute('aria-expanded', 'false');
+      } else await expect(working).toHaveText('正在处理', wait);
+    };
+
+    // Closed, then its text.
+    await start();
+    await write('\n<thin', 'king>\n先看', '清单。</thi');
+    await thinks('先看清单。');
+    await write('nking>\n\n先读', '清单。');
+    await expect(thread(page).getByText('先读清单。', { exact: true })).toBeVisible(wait);
+    const first = { ...say('assistant', '\n<thinking>\n先看清单。</thinking>\n\n先读清单。'), entryId: 'a1' };
+    await emit(request, id, { type: 'message_end', message: first });
+
+    // Left open before a call: thinking while it is written, text once it ended.
+    await start();
+    await write('<thinking>\n要读 ', 'checklist.md。');
+    await thinks('要读 checklist.md。');
+    const opened = { ...say('assistant', '<thinking>\n要读 checklist.md。'), entryId: 'a2' };
+    await emit(request, id, { type: 'message_end', message: opened });
+    await expect(thread(page).getByRole('article').getByText('要读 checklist.md。', { exact: true })).toBeVisible(wait);
+    await expect(folds).toHaveCount(shown ? 1 : 0);
+    const read = { toolCallId: 'tag-read', toolName: 'read', toolKey: toolKey(92) };
+    await emit(request, id, { type: 'tool_execution_start', ...read, args: { path: 'checklist.md' } });
+    await emit(request, id, { type: 'tool_execution_end', ...read, isError: false, result: { content: [{ type: 'text', text: 'ok' }] } });
+
+    const answer = { ...say('assistant', '<thinking>第三项缺签字。</thinking>\n第三项缺少签字。'), entryId: 'a3' };
+    rows.now = [['u1', ask], ['a1', first], ['a2', opened],
+      ['t1', { type: 'tool', toolKey: read.toolKey, toolName: 'read', args: { path: 'checklist.md' }, ended: true, isError: false, output: 'ok' }],
+      ['a3', answer]];
+    expect((await request.post('/__fixture/release', { data: { id, reply: answer } })).ok()).toBe(true);
+    await expect(page.locator('.session-state')).toHaveText('空闲', wait);
+
+    for (const pass of ['live', 'reload']) {
+      if (pass === 'reload') {
+        expect(await tagsSeen()).toEqual([]);
+        await page.reload();
+        await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
+      }
+      await expect.poll(() => layout(page), { ...wait, message: pass }).toEqual(['user', 'fold', 'say:第三项缺少签字。']);
+      await fold(page).click();
+      const body = thread(page).locator('.session-process-body');
+      await expect(body.locator('.session-message p'), pass).toHaveText(['先读清单。', '要读 checklist.md。']);
+      await expect(body.locator('.session-thinking-toggle'), pass).toHaveText(shown ? ['思考过程：先看清单。', '思考过程：第三项缺签字。'] : []);
+      await expect(thread(page), pass).not.toContainText('thinking');
+    }
+  });
+}
+
+test('a reply of tagged thinking alone is no answer: the reply before it is, and copies without the tag', async ({ page }) => {
+  const rows: Row[] = [['u1', say('user', '看一下')],
+    ['a1', say('assistant', '<thinking>\n先读文件。\n</thinking>\n\n看完了。')],
+    ['a2', say('assistant', '<thinking>\n还有别的吗？\n</thinking>')]];
+  await routeHistory(page, 'seed-pi', () => rows);
+  await open(page, /^Pi 历史/);
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+  await expect.poll(() => layout(page), { timeout: 20_000 }).toEqual(['user', 'fold', 'say:看完了。']);
+  const answer = thread(page).getByRole('article').filter({ hasText: '看完了。' });
+  await answer.hover();
+  await answer.getByRole('button', { name: '复制', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => navigator.clipboard.readText()), { timeout: 20_000 }).toBe('看完了。');
 });
 
 test('a long thinking line keeps its time inside the column on a 360 px screen: the line ends in an ellipsis', async ({ page }) => {

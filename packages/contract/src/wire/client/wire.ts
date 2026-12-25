@@ -78,13 +78,52 @@ export function thinkingBlocks(value: unknown): { blocks: Record<number, string>
   return { blocks, ms };
 }
 
+const thinkingOpen = '<thinking>', thinkingClose = '</thinking>';
+
+/** `text` without an ending that begins `tag`. */
+function withoutTagStart(text: string, tag: string): string {
+  for (let length = tag.length - 1; length > 0; length--) if (text.endsWith(tag.slice(0, length))) return text.slice(0, -length);
+  return text;
+}
+
+/**
+ * A text block's thinking apart from its text: some models write their thinking as text, in a `<thinking>` tag the block
+ * begins with; a tag further on is text. While the reply is `streaming` a tag left open is thinking, and a tag half
+ * written shows nowhere; once it ended, a tag left open is dropped and the block is text.
+ */
+function splitThinkingTag(block: string, streaming: boolean): { text?: string; thinking?: string } {
+  const start = block.trimStart();
+  if (streaming && thinkingOpen.startsWith(start)) return {};
+  if (!start.startsWith(thinkingOpen)) return { text: block };
+  const inner = start.slice(thinkingOpen.length);
+  const end = inner.indexOf(thinkingClose);
+  if (end >= 0) return { thinking: inner.slice(0, end).trim(), text: inner.slice(end + thinkingClose.length).trimStart() || undefined };
+  return streaming ? { thinking: withoutTagStart(inner, thinkingClose).trim() } : { text: inner.trimStart() };
+}
+
+/**
+ * A reply's text and thinking as the page shows them, from its blocks by content index: a finished reply (`message`) and
+ * one still written (StreamedReply, `streaming`) read alike. Each text block is read alone, as an open tag in one takes
+ * nothing of the next.
+ */
+export function replyParts(texts: Record<number, string>, thoughts: Record<number, string>, streaming = false): { text: string; thinking: string } {
+  const shown: string[] = [];
+  const thinking = { ...thoughts };
+  for (const [index, block] of Object.entries(texts)) {
+    const part = splitThinkingTag(block, streaming);
+    if (part.text !== undefined) shown.push(part.text);
+    if (part.thinking) thinking[Number(index)] = part.thinking;
+  }
+  return { text: shown.join('\n'), thinking: Object.values(thinking).join('\n\n') };
+}
+
 export function message(value: unknown): Message | null {
   const source = record(value);
   if (source.role !== 'user' && source.role !== 'assistant') return null;
   const images: HistoryImage[] = [];
-  const text = Object.values(textBlocks(source.content, images)).join('\n');
+  const blocks = textBlocks(source.content, images);
   const thought = source.role === 'assistant' ? thinkingBlocks(source.content) : undefined;
-  const thinking = thought ? Object.values(thought.blocks).join('\n\n') : '';
+  const { text, thinking } = thought ? replyParts(blocks, thought.blocks) : { text: Object.values(blocks).join('\n'), thinking: '' };
   if (!text && !images.length && !thinking) return null;
   const { timestamp, model, provider, entryId, requestId } = source;
   return {
