@@ -239,6 +239,10 @@ daemon allow-list or Pi/Claude environments. The shared HOME keeps one login acr
 sessions, the butler, steps and tasks without copying tokens, and exposes `~/.gemini/AGENTS.md`
 and `~/.agents/skills` to steps too. One-shot tasks stay off (`task:false`) until
 tool restriction is verified.
+How often the host queries an account's quota (`GET`/`POST` of its `/quota`: off, 30 or
+60 minutes, for each harness on each host) is no configuration key either: it is picked under
+the account on the Harness page and kept in the host's state. Antigravity starts at 60 minutes,
+Claude Code off.
 `pf submit --models` replaces the step models for that ticket.
 A ticket's explicit `pf override` model list wins for the named step's
 next dispatch. It does not change the model of a running conversation.

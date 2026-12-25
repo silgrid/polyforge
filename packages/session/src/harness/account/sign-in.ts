@@ -39,7 +39,7 @@ export type AccountProvider = {
   quota?: QuotaSource;
 };
 
-/** Accounts no longer the ones known so far: these ids are signed out; without ids, a sign-in or sign-out ended. */
+/** Called when these ids are signed out; without ids, when a sign-in or a sign-out ended and any account may be another. */
 export type AccountsChanged = (ids?: string[]) => void;
 
 export const notFound = (name: string) => `主机未找到可用的 ${name}。`;
