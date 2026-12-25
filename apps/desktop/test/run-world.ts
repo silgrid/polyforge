@@ -107,7 +107,12 @@ export async function openPane(page: Page, butler: Record<string, unknown>, cell
 export const writes = async (page: Page) => (await page.request.get('/__fixture/butler')).json() as Promise<Record<string, unknown>[]>;
 /** Tells the page that the tickets, their runs, their butlers and their cards may have changed. */
 export async function broadcast(page: Page) {
-  const streams = await (await page.request.get('/__fixture/streams')).json() as Record<string, { topics?: string[] }>[];
+  // A page just opened may not listen yet: a notice sent then reaches nobody.
+  let streams: Record<string, { topics?: string[] }>[] = [];
+  await expect.poll(async () => {
+    streams = await (await page.request.get('/__fixture/streams')).json() as typeof streams;
+    return streams.some(stream => Object.values(stream).some(({ topics }) => topics?.length));
+  }).toBe(true);
   for (const stream of streams) for (const [channel, { topics }] of Object.entries(stream)) {
     if (topics?.length) await page.request.post('/__fixture/broadcast', { data: { channel, event: { epoch: 'e', seq: Math.floor(Math.random() * 1e6) } } });
   }
