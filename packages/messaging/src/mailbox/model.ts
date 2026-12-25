@@ -46,7 +46,7 @@ export type Message = Content & {
   reason?: string;
   /** Who stands behind the session or the other host's ticket butler that wrote it. */
   sender?: LetterSender;
-  /** How the session it was written to is called. */
+  /** How the ordinary session it was written to is called, '' for one without a name; absent for any other reader. */
   toName?: string;
   /** Of a letter in the owner's box: the session it was written to, which is gone. */
   was?: { address: LocalAddress; name?: string };

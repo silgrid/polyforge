@@ -168,8 +168,8 @@ export function mailboxStore(state: string) {
       msg.read = true;
       return true;
     },
-    /** Whether an address ever got a letter here. */
-    has(address: LocalAddress) { return box(address).messages.size > 0; },
+    /** Whether an address was once an ordinary session here, as the letters it got say. */
+    hadSession(address: LocalAddress) { return [...box(address).messages.values()].some(message => message.toName !== undefined); },
     /** Every stored message with its box, oldest first in each box. */
     all() {
       return readdirSync(dir).filter(file => file.endsWith('.jsonl')).flatMap(file => {

@@ -283,8 +283,8 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
   }
   /** A letter from an agent whose session is gone goes to the owner, who picks another; one that came over AIHub waits for that there. */
   function backToOwner(address: LocalAddress, message: Message, reason: string): boolean {
-    if (!/^session-(?:not-found|archived)$/.test(reason) || (message.source !== 'agent' && message.source !== 'butler') ||
-        memberOf(address) || butlerTicketOf(address)) return false;
+    if (!/^session-(?:not-found|archived)$/.test(reason) || message.toName === undefined ||
+        (message.source !== 'agent' && message.source !== 'butler')) return false;
     if (!message.aihub) save(forOwner(message, address));
     movedOn(address, message.id);
     return true;
@@ -606,7 +606,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     if (original.notice || original.source === 'system') throw new PfError('CORE-409', 'Cannot reply to a delivery notice.');
     const fromMatch = original.from === actorAddress;
     // Nobody acts for its reader: any of the owner's sessions may answer, and the next letter then comes to that one.
-    const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || isGone(original.to, !original.toStep));
+    const takes = !fromMatch && source === 'agent' && (original.to === OwnerLocalAddress || isGone(original.to, original.toName !== undefined));
     const toMatch = original.to === actorAddress || takes;
     if (!fromMatch && !toMatch) deny();
     const rawTarget = toMatch ? original.from : original.to;
@@ -614,7 +614,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     if (!rawStorage) throw new PfError('CORE-409', 'Reply target is not a local mailbox.');
     const targetStorage = targetKey(rawStorage);
     if (source !== 'user' && (targetStorage === OwnerLocalAddress ? fromMatch
-      : isGone(targetStorage, toMatch ? original.source === 'agent' : !original.toStep))) {
+      : isGone(targetStorage, toMatch ? original.source === 'agent' : original.toName !== undefined))) {
       const peer = fromMatch ? rounds.peer(original.id)?.address : rounds.writer(original.id)?.address;
       const now = peer && peer !== targetStorage && peer !== OwnerLocalAddress && !isGone(peer, true) ? targetKey(peer) : undefined;
       if (now) return { original, target: now, fresh: true };
@@ -724,12 +724,12 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     const toGeneration = bound ? targetGeneration : stepSender ? undefined : freshDispatch?.generation;
     // Every session of this host is its owner's; a ticket's own members need no such word.
     const writer = actor.source === 'agent' && actorSession ? agent?.(actorSession) : undefined;
-    const reader = target.startsWith('session:') && !stepSender ? agent?.(target.slice('session:'.length))?.name : undefined;
+    const reader = target.startsWith('session:') && !stepSender ? agent?.(target.slice('session:'.length)) : undefined;
     const called = gone && (agent?.(gone.slice('session:'.length))?.name ?? goneName);
     const msg: Message = {
       id, from: actor.address, to: target, text: input.text, at, read: false, status: 'pending',
       ...(writer && { sender: { own: true, ...(writer.name && { name: writer.name }) } }),
-      ...(reader && { toName: reader }), ...(stepSender && { toStep: true as const }),
+      ...(reader && { toName: reader.name ?? '' }), ...(stepSender && { toStep: true as const }),
       ...(gone && { was: { address: gone, ...(called && { name: called }) } }),
       ...(input.by && { by: input.by }), ...(input.ref && { ref: input.ref }), ...(input.options && { options: input.options }),
       ...(scope && { hub: scope.hub, project: scope.project, scope }),
@@ -755,7 +755,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
   }
 
   /** Whether a letter to a session needs another reader: archived, or one this host had (`had`, else by its mail) and has no more. */
-  function isGone(address: LocalAddress, had = store.has(address)): boolean {
+  function isGone(address: LocalAddress, had = store.hadSession(address)): boolean {
     if (!agent || !address.startsWith('session:') || memberOf(address) || butlerTicketOf(address)) return false;
     const known = agent(address.slice('session:'.length));
     return known ? known.gone === true : had;
@@ -946,8 +946,8 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
   function accept(letter: Omit<Message, 'read' | 'status'>): boolean {
     const to = targetKey(letter.to);
     const target = projectOf(concreteId(to) ?? '');
-    const name = to.startsWith('session:') ? agent?.(to.slice('session:'.length))?.name : undefined;
-    if (!save({ ...letter, to, read: false, status: to === OwnerLocalAddress ? 'delivered' : 'pending', ...(name && { toName: name }),
+    const reader = to.startsWith('session:') ? agent?.(to.slice('session:'.length)) : undefined;
+    if (!save({ ...letter, to, read: false, status: to === OwnerLocalAddress ? 'delivered' : 'pending', ...(reader && { toName: reader.name ?? '' }),
       ...(target && { hub: target.hub, project: target.project, scope: target }) })) return false;
     if (to.startsWith('session:')) void flush(to).catch(() => {});
     return true;
@@ -959,7 +959,7 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
   /** A stored letter by its id, wherever it is; the copy to or from `prefer` first. */
   const letter = (id: string, prefer?: LocalAddress) => store.locate(id, prefer)?.message;
   /** Whether this host has, or once had, the session or ticket member behind an address. */
-  const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.has(address);
+  const here = (address: LocalAddress) => memberOf(address) !== undefined || agent?.(address.slice('session:'.length)) !== undefined || store.hadSession(address);
 
   return { for: bind, notices, retract, mailed, accept, tell, letter, here, gone: (address: LocalAddress) => isGone(address), rounds: rounds.list, round: rounds.find,
     stepAddress: isStepAddress, ticketOf: butlerTicketOf, actor: (actor: LocalActor) => normalizeActor(actor, canonical, memberOf), resume, hold, flush, sessionRow, message, ownerMessage, questions, answer, local, refuseEnded,

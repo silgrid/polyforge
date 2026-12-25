@@ -17,7 +17,7 @@ type Session = { title?: string; projects?: string[]; public?: boolean; archived
 type Host = ReturnType<typeof host>;
 
 /** One host: its sessions, mailboxes and post office; a session takes in every letter at once. */
-function host(t: TestContext, options: { sessions?: Record<string, Session>; state?: string } = {}) {
+function host(t: TestContext, options: { sessions?: Record<string, Session>; state?: string; noMembers?: boolean } = {}) {
   const state = options.state ?? mkdtempSync(join(tmpdir(), 'post-office-'));
   if (!options.state) t.after(() => rmSync(state, { recursive: true, force: true }));
   const sessions = new Map(Object.entries(options.sessions ?? {}));
@@ -34,6 +34,7 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
     },
     members: {
       resolve(address) {
+        if (options.noMembers) return undefined;
         if (address === fixed) return { kind: 'butler', wi: 'wi_1', ...(tickets.get('wi_1') === 'open' && { target: address }) };
         return address === `session:${STEP}` ? { kind: 'step', wi: 'wi_1', session: address } : undefined;
       },
@@ -42,7 +43,7 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
     admitMail({ address, message }) {
       if (clock.busy) return { outcome: 'deferred', reason: 'busy', wait: false };
       const session = address.slice('session:'.length);
-      if (session !== BUTLER && session !== STEP && !sessions.has(session)) return { outcome: 'failed', reason: 'session-not-found' };
+      if ((options.noMembers || (session !== BUTLER && session !== STEP)) && !sessions.has(session)) return { outcome: 'failed', reason: 'session-not-found' };
       got.push({ session, message });
       mailbox.sessionRow(session, { type: 'message_end', message: { role: 'user', requestId: message.id } });
       return { outcome: 'accepted' };
@@ -401,6 +402,17 @@ test('when the reading session is gone the letter waits for the owner and names 
   one.sessions.set(X, { title: '归档的', archived: true });
   const archived = await one.mailbox.local(agent(A)).send({ to: `agent:${X}@localhost`, text: '给归档的' });
   assert.deepEqual([archived.to, (await one.owner()).at(-1)!.was?.name], ['user:owner@localhost', '归档的']);
+});
+
+test("a finished step's address is no deleted session: a letter to it is refused, not left for the owner", async t => {
+  const one = host(t, { sessions: { [A]: {} } });
+  one.tickets.set('wi_1', 'open');
+  const sent = await one.mailbox.local(agent(A)).send({ to: `agent:${STEP}@localhost`, text: '给步骤' });
+  assert.deepEqual([one.mailbox.gone(`session:${STEP}`), one.mailbox.here(`session:${STEP}`)], [false, true]);
+  const after = host(t, { state: one.state, sessions: { [A]: {} }, noMembers: true });
+  assert.deepEqual([after.mailbox.gone(`session:${STEP}`), after.mailbox.here(`session:${STEP}`)], [false, false]);
+  const followed = await after.office.reply(agent(A), sent.id, { text: '再问一句' });
+  assert.deepEqual([followed.state, (await after.owner()).length], ['failed', 0]);
 });
 
 test('a letter still waiting for a session that then goes away moves to the owner once', async t => {

@@ -108,6 +108,11 @@ export const executionRoutes = [
     const run = named ? call.c.guard.list().find(row => row.wi === named || row.lane.slug === named) : undefined;
     const about = run?.wi ?? named;
     const content: Content = { ...call.body as Content, ...(about && { ref: { ...(call.body as Content).ref, wi: about } }) };
+    if (ctx.kind === 'butler' && ctx.session) {
+      const away = await sendAway(localServices(call.services), { kind: 'butler', actor: { kind: 'butler', address: `session:${ctx.session}` }, scope: ctx.scope },
+        to, content.text);
+      if (away) return away;
+    }
     if (ctx.kind === 'step' || ctx.kind === 'butler') {
       const { address, box, scope } = formalBox(call, ctx);
       if (ctx.kind === 'butler' && ctx.session && (to === 'butler' || to === butlerAddress(scope))) {

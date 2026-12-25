@@ -242,7 +242,11 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   };
   function store(line: Line, mail: api.AgentMail): string {
     const to = readerOf(line.profile, mail.to_agent);
-    if (!to) return 'agent_gone';
+    if (!to) {
+      // AIHub closes the session on this word: the next registration opens it again should it be back by then.
+      line.known = undefined;
+      return 'agent_gone';
+    }
     const wi = mail.to_agent.startsWith('butler:') ? mail.to_agent.slice('butler:'.length) : undefined;
     // A ticket butler's letter moves with its butler: the id tells it is here.
     if (wi && mailbox.letter(mail.id)) return 'stored';
