@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { ownerAnswers, type Connection } from '@polyforge/execution';
 import { formatLane } from '@polyforge/workflow';
 import { readConfig } from '@polyforge/settings/service';
-import { recordingHub } from '../../../../test/ts/hub.mts';
+import { recordingHub, udsCall } from '../../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 
@@ -25,20 +25,25 @@ async function fixture(t: TestContext) {
   for (const wi of tickets) execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', join(remote, `${wi}.git`)]);
   const pins = new Map<string, unknown>();
   const ended: string[] = [];
-  const hub = await recordingHub(t, ({ uri, body }) => {
+  const aihub = { claimed: undefined as undefined | (() => Promise<void>), stale: false, held: false, down: false };
+  const hub = await recordingHub(t, async ({ uri, body }) => {
     const json = (data: unknown) => ({ status: 200, body: JSON.stringify(data) });
     const id = tickets.find(wi => uri.includes(wi));
     if (!id) return json({ items: [], machines: [] });
     const seq = tickets.indexOf(id) + 1;
     const item = () => ({ id, seq, slug: `demo#${seq}`, status: 'ready', project: 'demo', bundle_name: 'sample', goal: 'test', lane_pin: pins.get(id) });
     if (uri.endsWith('/claim')) {
+      if (aihub.down) return { status: 500, body: '{}' };
+      if (aihub.held) return { status: 409, body: JSON.stringify({ code: 'CORE-409', detail: 'held by another host', extra: { reason: 'CLAIM_HELD' } }) };
       pins.set(id, JSON.parse(body.toString()).lane_pin);
+      await aihub.claimed?.();
       return json({ claim: { repos: [] }, work_item: item() });
     }
     if (uri.endsWith('/session-verify')) return json({ matches: true, status: 'running' });
     if (uri.endsWith('/session-end')) {
       const { status, note } = JSON.parse(body.toString());
       ended.push(`${id} ${status} ${note}`);
+      if (aihub.stale) return { status: 403, body: JSON.stringify({ code: 'CORE-403', detail: 'not the holder', extra: { reason: 'STALE_SESSION' } }) };
       return json({});
     }
     return json(item());
@@ -54,7 +59,7 @@ async function fixture(t: TestContext) {
     await station.start();
     return station;
   };
-  return { tickets, index, capsules, brief, pins, ended, start };
+  return { tickets, index, capsules, brief, pins, ended, start, aihub, remote, socket: join(root, 'station.sock') };
 }
 const user = { kind: 'user' } as const;
 
@@ -186,3 +191,84 @@ test('a directory an earlier engine left for the same ticket is untouched by a s
   } finally { await station.close(); }
   assert.deepEqual(scene(), before);
 });
+
+/** A ticket claimed here while a letter to its butler came in; unless it `opens`, the clone fails, so the claim stays and no run opens. */
+async function claimedWithLetter(t: TestContext, opens = false) {
+  const host = await fixture(t), wi = 'wi_first', station = await host.start();
+  host.aihub.claimed = async () => {
+    await station.services.office.receive('default', { queries: [], messages: [{ id: 'msg_early', seq: 1, conversation_id: 'conv_1', to_agent: `butler:${wi}`,
+      from_agent: 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee', sender_id: 'usr_2', sender_name: '王五', text: '在吗', created_at: new Date().toISOString() }] });
+  };
+  if (!opens) rmSync(join(host.remote, `${wi}.git`), { recursive: true });
+  try {
+    const started = station.services.hub('default').tools.call(user, '/run/start', { wi });
+    await (opens ? started : assert.rejects(started));
+  }
+  catch (error) { await station.close(); throw error; }
+  assert.ok(existsSync(join(host.index, '.claims', wi)));
+  return { ...host, wi, station };
+}
+
+test('cancelling a ticket claimed here before its run opened tells the owner of the letters its butler never got', async t => {
+  const { index, socket, wi, station } = await claimedWithLetter(t);
+  try {
+    assert.equal((await udsCall(socket, 'POST', `/jobs/${wi}/cancel`, { 'content-type': 'application/json' }, '{}')).status, 200);
+    assert.ok(!existsSync(join(index, '.claims', wi)));
+    assert.deepEqual((await station.services.mailbox.local({ kind: 'user' }).inbox()).map(row => [row.id, row.notice, row.workItem]), [['failure:msg_early', true, wi]]);
+  } finally { await station.close(); }
+});
+
+for (const how of ['parked', 'held elsewhere', 'given up before the crash', 'refused when claimed again'] as const) {
+  test(`a claim let go before its run opened here (${how}) tells the owner of the letters its butler never got`, async t => {
+    const { index, ended, start, aihub, wi, station: initial } = await claimedWithLetter(t);
+    await initial.close();
+    aihub.stale = how === 'held elsewhere';
+    aihub.held = how === 'refused when claimed again';
+    if (how === 'given up before the crash') {
+      const events = join(dirname(index), 'events');
+      mkdirSync(events, { recursive: true });
+      writeFileSync(join(events, `${wi}.release.json`), JSON.stringify({ at: new Date().toISOString(), kind: 'session_released', work_item: wi, seq: 1 }));
+      rmSync(join(index, wi));
+    } else if (!aihub.held) rmSync(join(index, wi, 'lane/LANE.md'));
+    const restarted = await start();
+    try {
+      await t.waitFor(() => assert.ok(!existsSync(join(index, '.claims', wi))), { timeout: 20_000 });
+      assert.equal(ended.length, how === 'parked' || aihub.stale ? 1 : 0);
+      const { mailbox } = restarted.services;
+      await t.waitFor(() => assert.equal(mailbox.notices('failure:').length, 1), { timeout: 20_000 });
+      assert.deepEqual((await mailbox.local({ kind: 'user' }).inbox()).map(row => [row.id, row.notice, row.workItem, row.text]), [['failure:msg_early', true, wi,
+        '别处的来信没能送进会话：这张票在这台主机上没能开跑；它再在这里跑时，信会交给票管家']]);
+      assert.deepEqual(mailbox.pending(['butler:default/demo']), []);
+    } finally { await restarted.close(); }
+  });
+}
+
+for (const how of ['parked', 'refused when claimed again'] as const) {
+  test(`a claim let go after its run opened here (${how}) leaves the letters waiting for the ticket and tells nobody`, async t => {
+    const { index, ended, start, aihub, wi, station: initial } = await claimedWithLetter(t, true);
+    let station = initial;
+    const { tools } = initial.services.hub('default');
+    const claimed = () => existsSync(join(index, '.claims', wi));
+    try {
+      if (how === 'parked') {
+        await initial.close();
+        rmSync(join(index, wi, 'lane/LANE.md'));
+        station = await start();
+        assert.equal(ended.length, 1);
+      } else {
+        const { step, round } = initial.services.hub('default').guard.get(wi);
+        await tools.call(user, '/run/decide', { wi, action: 'park', why: 'replan: acceptance changed', expect: { step, round } });
+        aihub.down = true;
+        await assert.rejects(tools.call(user, '/run/start', { wi }));
+        assert.ok(claimed(), 'no answer keeps the claim for the next try');
+        aihub.down = false;
+        aihub.held = true;
+        await assert.rejects(tools.call(user, '/run/start', { wi }));
+      }
+      assert.ok(!claimed());
+      const { mailbox } = station.services;
+      assert.deepEqual(mailbox.notices('failure:'), []);
+      assert.deepEqual(mailbox.pending().map(({ message }) => message.id), ['msg_early']);
+    } finally { await station.close(); }
+  });
+}
