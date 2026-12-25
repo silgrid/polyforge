@@ -409,7 +409,7 @@
 .shell-theme-popover .shell-icon:last-child:not(:first-child) { width: 13px; height: 13px; }
 .shell-side-tool[aria-expanded='true'] { color: var(--blue); border-color: var(--line); background: var(--nav-active); }
 .shell-side-tool:has(:is(.shell-tool-count, .shell-tool-attention-count)) { position: relative; }
-.shell-tool-count { position: absolute; inset: -4px -4px auto auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 7px;
+.shell-tool-count { position: absolute; inset: auto -4px -4px auto; min-width: 14px; height: 14px; padding-inline: 2px; border-radius: 7px;
   background: var(--blue-bg); color: var(--blue); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium, 600); line-height: 14px; text-align: center; }
 .shell-mobile-nav, .shell-nav-scrim { display: none; }
 
@@ -560,7 +560,8 @@
   .shell-rail-footer { padding-top: 1px; }
   .app-shell { --shell-toolbar-height: 41px; --shell-tabs-height: 36px; --shell-brand-height: 42px; }
 }
-/* What waits for the owner on the 运行态 button: 卡住了，等你, and in the queue what is to be confirmed or did not start; a red count. */
-.shell-tool-attention-count { position: absolute; inset: auto -5px -5px auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: 7px;
+/* What waits for the owner on the 运行态 button: 卡住了，等你, and in the queue what is to be confirmed or did not start; a red count
+   at the top right (the running one is at the bottom right), only 1 px over the edge: a phone's window cuts what is higher. */
+.shell-tool-attention-count { position: absolute; inset: -1px -5px auto auto; min-width: 14px; height: 14px; padding-inline: 3px; border-radius: 7px;
   background: var(--red); color: var(--surface); font-size: max(var(--pf-ui-min-font, 0px), calc(9px * var(--pf-ui-scale, 1))); font-weight: var(--pf-ui-medium, 600);
   line-height: 14px; text-align: center; box-shadow: 0 0 0 2px var(--surface); }
