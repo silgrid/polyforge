@@ -1,0 +1,80 @@
+// carries: apps/station/src/faces/local.ts packages/workspace/src/data-scope.ts
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+import { PfRefusal, type api } from '@polyforge/contract/host';
+import type { Pair } from '@polyforge/workspace';
+import { localPages, type AgentSearch, type LocalPagePorts } from '../../src/faces/local.ts';
+import { serveRoute, stubScope } from '../data-routes.ts';
+import { signedIn } from './host-pages.ts';
+
+const timeout = 20_000;
+const id = (last: number) => `00000000-0000-4000-8000-${String(last).padStart(12, '0')}`;
+const pairs: Pair[] = [
+  { workspace: '/w/a', profile: 'default', project: 'polyforge' }, { workspace: '/w/a', profile: 'default', project: 'web' },
+  { workspace: '/w/b', profile: 'second', project: 'docs' },
+];
+const entry: api.AgentEntry = { address: 'agent:far', name: '部署', projects: ['polyforge'], user_id: 'u_me', user_name: '我', machine_id: 'm-dev',
+  machine_name: 'dev', last_active_at: '2026-12-25T01:00:00Z' };
+
+function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Record<string, unknown>[] = []) {
+  const asked: { profile: string; cwd: string; search: AgentSearch }[] = [];
+  const stored = [{ id: id(1), cwd: '/w/a/sub' }, { id: id(2), cwd: '/w/b' }, { id: id(3), cwd: '/home/me' },
+    { id: id(4), cwd: '/w/a', butler: { cell: 'default', project: 'polyforge', wi: 'wi_1', generation: 2 } }];
+  const svc = {
+    directory: { list: () => members }, mailbox: { mailed: () => new Set([`session:${id(1)}`]) },
+    sessions: { rows: () => ({ sessions: [{ id: id(1), name: '看看这个报错', lastMessageAt: 70 }] }),
+      store: { sessions: new Map(stored.map(row => [row.id, row])), lastMessageAt: () => 90 } },
+    scope: stubScope(pairs).scope, workspaceOf: (cwd: string) => pairs.find(pair => cwd.startsWith(pair.workspace))?.workspace,
+    hubs: () => new Map([['default', { machine: 'm-here' }]]), ticketSlug: (_: string, wi: string) => wi === 'wi_1' ? 'polyforge#640' : undefined,
+    who: async () => ({ owner: 'u_me' }),
+    searchAgents: async ({ profile, cwd }: { profile: string; cwd: string }, search: AgentSearch) => {
+      asked.push({ profile, cwd, search });
+      return { agents: [entry], next_cursor: 'c2' };
+    },
+    ...change,
+  };
+  return serveRoute(t, signedIn(localPages(svc as unknown as Parameters<typeof localPages>[0]))).then(route => ({ ...route, asked }));
+}
+
+test('the AIHub directory is asked for eight agents of other machines, on the AIHub the session\'s workspace is bound to', { timeout }, async t => {
+  const { raw, asked } = await serve(t);
+  assert.deepEqual(await raw(`/api/aihub-agents?session=${id(1)}`), { status: 200, body: { agents: [entry], next_cursor: 'c2', me: 'u_me' } });
+  await raw(`/api/aihub-agents?session=${id(1)}&q=${encodeURIComponent(' 部署 ')}&after=c2`);
+  assert.deepEqual(asked, [
+    { profile: 'default', cwd: '/w/a', search: { limit: 8, notMachine: 'm-here' } },
+    { profile: 'default', cwd: '/w/a', search: { q: '部署', after: 'c2', limit: 8, notMachine: 'm-here' } },
+  ]);
+});
+
+test('with several AIHubs connected the answer names the one it read', { timeout }, async t => {
+  const { raw, asked } = await serve(t, { hubs: () => new Map([['default', { machine: 'm-here' }], ['second', { machine: 'm-other' }]]) });
+  assert.equal((await raw(`/api/aihub-agents?session=${id(2)}`)).body.profile, 'second');
+  assert.deepEqual(asked.map(({ profile, search }) => [profile, search.notMachine]), [['second', 'm-other']]);
+});
+
+test('why the other hosts\' agents cannot be read is said: no project bound, not connected, an AIHub too old, a refusal', { timeout }, async t => {
+  const refusal = (code: string) => async () => new PfRefusal('agents list', { code, detail: 'no answer', declined: true });
+  const cases: [string, Partial<LocalPagePorts>, number, RegExp][] = [
+    [id(9), {}, 404, /找不到这个会话/], [id(3), {}, 409, /没有绑定 AIHub 项目/], [id(2), {}, 503, /还没连上 AIHub「second」/],
+    [id(1), { searchAgents: refusal('HTTP-404') }, 409, /AIHub 版本太旧/], [id(1), { searchAgents: refusal('CORE-500') }, 502, /读不到 AIHub「default」：.*no answer/],
+  ];
+  for (const [session, change, status, words] of cases) {
+    const answer = await (await serve(t, change)).raw(`/api/aihub-agents?session=${session}`);
+    assert.equal(answer.status, status);
+    assert.match(answer.body.error, words);
+  }
+});
+
+test('a local agent\'s row names its session, projects and latest message; a butler\'s its ticket', { timeout }, async t => {
+  const { raw } = await serve(t, {}, [
+    { address: `agent:${id(1)}@localhost`, role: 'session', workspace: '/w/a', scope: {} },
+    { address: `agent:${id(7)}@localhost`, role: 'butler', member: 'butler', generation: 2, workspace: '/w/a',
+      scope: { cell: 'default', project: 'polyforge', wi: 'wi_1' } },
+  ]);
+  const { agents } = (await raw('/api/local-agents')).body;
+  assert.deepEqual(agents.map(({ session, name, workItem, projects, lastMessageAt, mailed }: Record<string, unknown>) =>
+    ({ session, name, workItem, projects, lastMessageAt, mailed })), [
+    { session: id(1), name: '看看这个报错', workItem: undefined, projects: ['polyforge', 'web'], lastMessageAt: 70, mailed: true },
+    { session: id(4), name: 'butler', workItem: 'polyforge#640', projects: ['polyforge'], lastMessageAt: 90, mailed: false },
+  ]);
+});

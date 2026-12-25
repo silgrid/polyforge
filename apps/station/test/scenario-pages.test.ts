@@ -88,7 +88,7 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   assert.deepEqual((await manager.inbox(me)).map(m => m.text), ['continue', 'yes']);
 
   for (const [method, path, data] of [
-    ['GET', '/api/local-agents'], ['GET', '/api/local-agents/show?to=user:owner@localhost'],
+    ['GET', '/api/local-agents'], ['GET', '/api/local-agents/show?to=user:owner@localhost'], ['GET', '/api/aihub-agents?session=missing'],
     ['GET', '/api/local-messages'], ['POST', '/api/local-messages', { to: 'user:owner@localhost', text: 'local' }],
     ['POST', '/api/local-messages/reply', { id: 'missing', text: 'local' }], ['GET', '/api/local-messages/status?id=missing'],
   ] as [string, string, unknown?][]) {

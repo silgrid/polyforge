@@ -34,6 +34,7 @@ import { registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { emptyLocalCardFacts } from '@polyforge/contract';
+import { PfRefusal } from '@polyforge/contract/host';
 import { errorText, PfError } from '@polyforge/kernel';
 import { compressedJson, HttpError, json, readBody, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
@@ -54,7 +55,7 @@ import { createLaneAnalysis } from './faces/lane-analysis.ts';
 
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { projectSettingsPages } from './faces/project-settings.ts';
-import { createStationTeam, host as hostPages } from './faces/host.ts';
+import { createStationTeam, host as hostPages, teamHub } from './faces/host.ts';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
@@ -516,7 +517,14 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     ...localPages({ directory: services.directory, mailbox: services.mailbox, sessions: services.sessions, machines: cell => {
       const connection = services.hubs.get(cell ?? 'default') ?? (cell ? undefined : services.hubs.size === 1 ? [...services.hubs.values()][0] : undefined);
       return connection ? [connection.machine] : [];
-    } }),
+    }, scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
+      ticketSlug(profile, wi) {
+        const slug = services.hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
+        return typeof slug === 'string' ? slug : undefined;
+      },
+      who: ({ profile, cwd, signal }) => teamHub(pf, profile).who({ cwd, projects: [], signal }),
+      searchAgents: ({ profile }) => Promise.resolve(new PfRefusal('agents list', { declined: true,
+        detail: `此版本的主机还不能查 AIHub「${profile}」的通讯录。` })) }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state, handbook),
     ...projectSettingsPages(services),

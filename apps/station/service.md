@@ -47,17 +47,21 @@ The Host-face local operations (`src/local.ts`, `src/faces/local.ts`) mount
 `GET /agent/self|list|show` and `POST /msg/local/send|reply` with
 `GET /msg/local/inbox|status` through `bindSocket(..., 'host', ...)`, plus the
 host-user-only pages `GET|POST /api/local-messages`, `POST /api/local-messages/reply`,
-`GET /api/local-messages/status`, `GET /api/local-agents` and
-`GET /api/local-agents/show`. Every call resolves one actor from the verified
+`GET /api/local-messages/status`, `GET /api/local-agents`,
+`GET /api/local-agents/show` and `GET /api/aihub-agents`. Every call resolves one actor from the verified
 dispatch (local CLI user, active interactive session marker, bound Step
 session or bound butler row/generation) before touching the directory or
 mailbox; task tokens, stale markers and cross-project selectors are refused.
 Pages list local agents and the human inbox, send or reply by unique agent
 address and show delivery state. A row of `GET /api/local-agents` has, beside the
 directory's fields, `name` (the session's name in `GET /api/sessions`; a step or
-ticket butler goes by its member name) and `mailed` (the owner and the session
-have written to each other, in either direction); `state` is `running` only while a
-turn runs now. They never need an AIHub login or a selected
+ticket butler goes by its member name), `mailed` (the owner and the session
+have written to each other, in either direction), `session`, `workItem`,
+`projects` and `lastMessageAt`; `state` is `running` only while a
+turn runs now. `GET /api/aihub-agents?session=&q=&after=` answers eight agents of
+other machines at a time from the directory of the AIHub that session's workspace is
+bound to, with `me` (the AIHub user this host acts for) and, while several AIHubs are
+connected, `profile`; why it cannot be read is the refusal's text. The local routes never need an AIHub login or a selected
 project, and a paired device receives 403 on every local route while keeping
 the human team-message routes. The panel hides the local tab on a device so
 it makes no local requests on mount, tab switch or reconnect. `faces/host.ts`
