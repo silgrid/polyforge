@@ -58,6 +58,7 @@ directory's fields, `name` (the session's name in `GET /api/sessions`; a step or
 ticket butler goes by its member name), `mailed` (the owner and the session
 have written to each other, in either direction), `session`, `workItem`,
 `projects` and `lastMessageAt`; `state` is `running` only while a turn runs now.
+Without a filter it lists sessions; the tickets' butlers come with `?role=butler`.
 `GET /api/aihub-agents?session=&q=&after=` answers eight agents of other machines
 at a time, from the directory of the AIHub that session's workspace is bound to,
 with `me` (the AIHub user this host acts for) and, while several AIHubs are

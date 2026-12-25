@@ -1823,7 +1823,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
     // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle. A phone's box (360–412 px) shows
     // them whole only in their short form.
-    : phone ? '消息… / 命令，@ 文件' : '消息…输入 / 使用命令，输入 @ 查找文件')} maxLength={messageLimit} />;
+    : phone ? '消息… / 命令，@ 会话或文件' : '消息…输入 / 使用命令，输入 @ 查找会话或文件')} maxLength={messageLimit} />;
 
   // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
   const latestActions = useRef({ editFrom, cancelEdit, onFork });

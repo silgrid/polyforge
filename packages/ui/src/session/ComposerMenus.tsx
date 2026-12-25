@@ -279,11 +279,11 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
       </span>);
     };
     const sessionGroup = (label: string, rows: Option[], { error, loading }: { error?: string; loading: boolean }) => {
-      const reading = loading && !at?.query;
+      const reading = loading && !rows.length;
       return (rows.length > 0 || error || reading) && <div className="composer-menu-group">
         <div className="composer-menu-group-title"><span>{label}</span></div>
         <div role="listbox" aria-label={label}>{rows.map(row)}</div>
-        {error ? <p className="composer-menu-empty">{error}</p> : reading && !rows.length && <p className="composer-menu-empty">正在读取…</p>}
+        {error ? <p className="composer-menu-empty">{error}</p> : reading && <p className="composer-menu-empty">正在读取…</p>}
       </div>;
     };
     menu = <div ref={popup} popover="manual" className="composer-menu" data-menu="at">

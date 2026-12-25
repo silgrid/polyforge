@@ -4,6 +4,9 @@
 // it with ↑↓ and chooses with Tab or Enter; on a phone Enter breaks the line and a tap chooses.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Locator, Page, Request, TestInfo } from '@playwright/test';
+import { createDirectory } from '@polyforge/messaging';
+import { localPages } from '../../station/src/faces/local.ts';
+import type { PageCall } from '../../station/src/faces/page.ts';
 import { idlePlaceholder, openComposerSession, phoneIdlePlaceholder, text } from './composer-layout.ts';
 
 export type Kind = 'keys' | 'touch';
@@ -368,30 +371,50 @@ export async function checkEditedDraft(page: Page, request: APIRequestContext) {
 
 const hour = 3_600_000;
 const sessionId = (last: number) => `00000000-0000-4000-8000-${String(last).padStart(12, '0')}`;
-const local = (last: number, name: string, ago: number, extra: object = {}) => ({ address: `agent:${sessionId(last)}@localhost`, role: 'session',
-  session: sessionId(last), name, projects: ['polyforge'], mailed: false, lastMessageAt: Date.now() - ago * hour, ...extra });
-/** Eleven sessions and a butler to choose from; this session, a step and a session without a name of its own among them. */
-const localAgents = [
-  ...Array.from({ length: 9 }, (_, index) => local(index + 1, `旧会话 ${9 - index}`, 40 - index)),
-  local(20, '登录 "改造"', 2, { title: '登录 "改造"' }),
-  local(21, `第一行\n${'长'.repeat(60)}`, 3, { projects: ['web'] }),
-  local(22, 'butler', 1, { role: 'butler', workItem: 'polyforge#640' }),
-  local(23, 'review', 0, { role: 'step', member: 'review', workItem: 'polyforge#640' }),
-  { ...local(24, 'Pi 历史', 0), session: 'seed-pi' },
+/** Twelve sessions, this one among them, and a running ticket with its step and butler, as the host's own directory and page list them. */
+const hostSessions: { id: string; ago: number; title?: string; firstMessage?: string; workspace?: string }[] = [
+  ...Array.from({ length: 9 }, (_, index) => ({ id: sessionId(index + 1), ago: 40 - index, title: `旧会话 ${9 - index}` })),
+  { id: sessionId(20), ago: 2, title: '登录 "改造"' },
+  { id: sessionId(21), ago: 3, firstMessage: `第一行\n${'长'.repeat(60)}`, workspace: '/w/web' },
+  { id: sessionId(24), ago: 0, title: 'Pi 历史' },
 ];
+const ticket = { cell: 'default', project: 'polyforge', wi: 'wi_640' };
+const butler = { ...ticket, generation: 1 };
+const mappings = [{ cell: 'default', workspace: '/w/polyforge', projects: ['polyforge'] }, { cell: 'default', workspace: '/w/web', projects: ['web'] }];
+async function localAgents(url: URL): Promise<{ agents: Record<string, unknown>[] }> {
+  const now = Date.now();
+  const rows = hostSessions.map(({ id, ago, title, firstMessage, workspace = '/w/polyforge' }) => ({ id, harness: 'pi', cwd: workspace, workspace,
+    ...(title && { title }), name: title ?? firstMessage, lastMessageAt: now - ago * hour }));
+  const butlerRow = { id: sessionId(22), harness: 'pi', cwd: '/w/polyforge', kind: 'butler', butler };
+  const pages = localPages({
+    directory: createDirectory({ sessions: [...rows, butlerRow], mappings,
+      executions: [{ ...ticket, status: 'active', step: 'review', round: 1, session: sessionId(23), members: { agents: { review: sessionId(23) } } }],
+      butlers: [{ ...butler, session: butlerRow.id, state: 'running' }] }),
+    mailbox: { mailed: () => new Set() }, ticketSlug: () => 'polyforge#640',
+    sessions: { rows: () => ({ sessions: rows }), store: { sessions: new Map([[butlerRow.id, butlerRow]]), lastMessageAt: () => now - hour } },
+    scope: { pairs: async () => mappings.map(({ cell, workspace, projects: [project] }) => ({ workspace, profile: cell, project })) },
+  } as unknown as Parameters<typeof localPages>[0]);
+  let body = '';
+  await pages['GET /api/local-agents']({ principal: { kind: 'user' }, verify() {}, url,
+    res: { writeHead() { return this; }, setHeader() {}, end(text: string) { body = text; } } } as unknown as PageCall);
+  const answer = JSON.parse(body);
+  // The open session's id in the browser's fixture is no UUID, as a host's is.
+  for (const agent of answer.agents) if (agent.session === sessionId(24)) agent.session = 'seed-pi';
+  return answer;
+}
 const remote = (index: number, name: string, extra: object = {}) => ({ address: `agent:${sessionId(100 + index)}`, name, projects: ['polyforge'],
   user_id: 'u_me', user_name: '我', machine_id: 'm-pf-dev', machine_name: 'pf-dev', last_active_at: new Date(Date.now() - index * hour).toISOString(), ...extra });
 const teammate = { user_id: 'u_zhang', user_name: '张三', machine_id: 'm-zhang', machine_name: 'zhang-mac' };
 const remoteAgents = [
   remote(0, '部署'), remote(1, '登录改造', teammate), remote(2, '登录改造'),
-  { ...remote(3, '', teammate), address: 'butler:wi_652', work_item: 'polyforge#652' },
-  ...Array.from({ length: 8 }, (_, index) => remote(index + 4, `远处 ${index + 1}`)),
+  { ...remote(3, 'polyforge#652', teammate), address: 'butler:wi_652', work_item: 'polyforge#652' },
+  ...Array.from({ length: 7 }, (_, index) => remote(index + 4, `远处 ${index + 1}`)), remote(11, '修 #12 的按钮'),
 ];
 type AihubAnswer = { status?: number; json: object } | undefined;
 /** Answers the two session lists; `aihub` may refuse or hold an answer back. The searches asked of the AIHub, in order. */
 async function routeSessions(page: Page, aihub?: (search: URLSearchParams) => AihubAnswer | Promise<AihubAnswer>) {
   const asked: { q: string | null; after: string | null; session: string | null }[] = [];
-  await page.route('**/api/local-agents', route => route.fulfill({ json: { agents: localAgents } }));
+  await page.route(/\/api\/local-agents(\?|$)/, async route => route.fulfill({ json: await localAgents(new URL(route.request().url())) }));
   await page.route('**/api/aihub-agents?*', async route => {
     const search = new URL(route.request().url()).searchParams;
     const q = search.get('q');
@@ -471,6 +494,8 @@ export async function checkMentionSearch(page: Page, request: APIRequestContext,
   };
   await message.pressSequentially('@登');
   await expect.poll(() => asked.some(row => row.q === '登'), slow).toBe(true);
+  // Nothing of the other hosts yet: the search is said to go on.
+  await expect(fileMenu(page).getByText('正在读取…')).toBeVisible(slow);
   await message.pressSequentially('录');
   await expect.poll(() => asked.some(row => row.q === '登录'), slow).toBe(true);
   await expect(there.locator('.composer-menu-name')).toHaveText(['登录改造', '登录改造'], slow);
@@ -482,6 +507,10 @@ export async function checkMentionSearch(page: Page, request: APIRequestContext,
   await found('张三', [], ['登录改造', '#652 的票管家']);
   await found('zhang', [], ['登录改造', '#652 的票管家']);
   await found('web', [`第一行 ${'长'.repeat(36)}`], []);
+  // A butler is found by its number, its ticket's readable name and the words its row shows, on this host and on the others.
+  for (const word of ['#640', 'polyforge#640', '#640的票管家']) await found(word, ['#640 的票管家'], []);
+  for (const word of ['#652', 'polyforge#652', '#652的票管家']) await found(word, [], ['#652 的票管家']);
+  await found('票管家', ['#640 的票管家'], ['#652 的票管家']);
   // Typed in one go, a word is asked for once.
   const before = asked.length;
   await message.fill('');
@@ -557,7 +586,7 @@ async function pick(page: Page, name: '本机会话' | '其他主机', option: R
 }
 const sentText = (item: Request) => item.postDataJSON().message as string;
 const line = (name: string, place: string, address: string, profile = '') =>
-  `- ${name}（${place}），地址 ${address}：用 \`pf msg send --to ${address}${profile}\` 联系，回信会送到本会话。`;
+  `- ${name}（${place}），地址 ${address}：用 \`pf ${profile}msg send --to ${address}\` 联系，回信会送到本会话。`;
 
 /** The message goes to this session with each chosen session's address behind it; the box and the chips show names only. */
 export async function checkMentionSent(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
@@ -601,7 +630,7 @@ export async function checkMentionRemoved(page: Page, request: APIRequestContext
   await expect(message).toBeFocused();
   const [prompt] = await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
   expect(sentText(prompt)).toBe(['@#652 的票管家 @部署', '', '［要联系的会话］',
-    line('#652 的票管家', '张三 · zhang-mac', 'butler:wi_652@aihub', ' --profile work')].join('\n'));
+    line('#652 的票管家', '张三 · zhang-mac', 'butler:wi_652@aihub', '--profile work ')].join('\n'));
   await release(page, request);
   await message.pressSequentially('@');
   await pick(page, '其他主机', /部署/);

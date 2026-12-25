@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { PfRefusal, type api } from '@polyforge/contract/host';
+import { createDirectory, type DirectoryInput } from '@polyforge/messaging';
 import type { Pair } from '@polyforge/workspace';
 import { localPages, type AgentSearch, type LocalPagePorts } from '../../src/faces/local.ts';
 import { serveRoute, stubScope } from '../data-routes.ts';
@@ -16,12 +17,12 @@ const pairs: Pair[] = [
 const entry: api.AgentEntry = { address: 'agent:far', name: '部署', projects: ['polyforge'], user_id: 'u_me', user_name: '我', machine_id: 'm-dev',
   machine_name: 'dev', last_active_at: '2026-12-25T01:00:00Z' };
 
-function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Record<string, unknown>[] = []) {
+function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: DirectoryInput = {}) {
   const asked: { profile: string; cwd: string; search: AgentSearch }[] = [];
   const stored = [{ id: id(1), cwd: '/w/a/sub' }, { id: id(2), cwd: '/w/b' }, { id: id(3), cwd: '/home/me' },
     { id: id(4), cwd: '/w/a', butler: { cell: 'default', project: 'polyforge', wi: 'wi_1', generation: 2 } }];
   const svc = {
-    directory: { list: () => members }, mailbox: { mailed: () => new Set([`session:${id(1)}`]) },
+    directory: createDirectory(members), mailbox: { mailed: () => new Set([`session:${id(1)}`]) },
     sessions: { rows: () => ({ sessions: [{ id: id(1), name: '看看这个报错', lastMessageAt: 70 }] }),
       store: { sessions: new Map(stored.map(row => [row.id, row])), lastMessageAt: () => 90 } },
     scope: stubScope(pairs).scope, workspaceOf: (cwd: string) => pairs.find(pair => cwd.startsWith(pair.workspace))?.workspace,
@@ -65,16 +66,20 @@ test('why the other hosts\' agents cannot be read is said: no project bound, not
   }
 });
 
-test('a local agent\'s row names its session, projects and latest message; a butler\'s its ticket', { timeout }, async t => {
-  const { raw } = await serve(t, {}, [
-    { address: `agent:${id(1)}@localhost`, role: 'session', workspace: '/w/a', scope: {} },
-    { address: `agent:${id(7)}@localhost`, role: 'butler', member: 'butler', generation: 2, workspace: '/w/a',
-      scope: { cell: 'default', project: 'polyforge', wi: 'wi_1' } },
-  ]);
-  const { agents } = (await raw('/api/local-agents')).body;
-  assert.deepEqual(agents.map(({ session, name, workItem, projects, lastMessageAt, mailed }: Record<string, unknown>) =>
-    ({ session, name, workItem, projects, lastMessageAt, mailed })), [
-    { session: id(1), name: '看看这个报错', workItem: undefined, projects: ['polyforge', 'web'], lastMessageAt: 70, mailed: true },
-    { session: id(4), name: 'butler', workItem: 'polyforge#640', projects: ['polyforge'], lastMessageAt: 90, mailed: false },
-  ]);
+test('a local agent\'s row names its session, projects and latest message; butlers are listed when asked for, each by its ticket', { timeout }, async t => {
+  const ticket = { cell: 'default', project: 'polyforge', wi: 'wi_1' };
+  const { raw } = await serve(t, {}, {
+    sessions: [{ id: id(1), harness: 'pi', cwd: '/w/a', workspace: '/w/a' },
+      { id: id(4), harness: 'pi', cwd: '/w/a', kind: 'butler', butler: { ...ticket, generation: 2 } }],
+    mappings: [{ cell: 'default', workspace: '/w/a', projects: ['polyforge', 'web'] }],
+    // The butler's address outlives its sessions.
+    executions: [{ ...ticket, status: 'active', step: 'build', round: 1, session: id(5), members: { agents: { build: id(5) }, butler: id(7) } }],
+    butlers: [{ ...ticket, generation: 2, session: id(4), state: 'running' }],
+  });
+  const rows = async (query: string) => (await raw(`/api/local-agents${query}`)).body.agents.map(
+    ({ address, session, name, workItem, projects, lastMessageAt, mailed }: Record<string, unknown>) => ({ address, session, name, workItem, projects, lastMessageAt, mailed }));
+  assert.deepEqual(await rows(''), [{ address: `agent:${id(1)}@localhost`, session: id(1), name: '看看这个报错', workItem: undefined,
+    projects: ['polyforge', 'web'], lastMessageAt: 70, mailed: true }]);
+  assert.deepEqual(await rows('?role=butler'), [{ address: `agent:${id(7)}@localhost`, session: id(4), name: 'butler', workItem: 'polyforge#640',
+    projects: ['polyforge'], lastMessageAt: 90, mailed: false }]);
 });

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { errorText } from '@polyforge/contract';
 import type { AihubAgents, LocalAgent } from '@polyforge/contract/host';
 import { hostJson } from '../kit/host-login.ts';
-import { aihubMentions, localMentions, mentionMatches } from './session-mentions.ts';
+import { aihubMentions, aihubWord, localMentions, mentionMatches } from './session-mentions.ts';
 import type { MentionRow } from './session-mentions.ts';
 
 const fresh = 10_000;
@@ -25,8 +25,9 @@ export function useMentionSearch(sessionId: string, query: string | undefined) {
   useEffect(() => {
     if (!open || Date.now() - local.at < fresh) return;
     const { signal, abort } = abortable();
-    hostJson('/api/local-agents', { signal, timeoutMs }).then(
-      body => setLocal({ rows: localMentions((body as { agents: LocalAgent[] }).agents, sessionId), at: Date.now() }),
+    // The host lists the tickets' butlers only when asked for them.
+    Promise.all(['', '?role=butler'].map(role => hostJson(`/api/local-agents${role}`, { signal, timeoutMs }))).then(
+      answers => setLocal({ rows: localMentions(answers.flatMap(body => (body as { agents: LocalAgent[] }).agents), sessionId), at: Date.now() }),
       failure => { if (!signal.aborted) setLocal(current => ({ ...current, error: errorText(failure), at: Date.now() })); });
     return abort;
   // Read once each time the menu opens, not again as its own answer arrives.
@@ -34,11 +35,13 @@ export function useMentionSearch(sessionId: string, query: string | undefined) {
 
   function read(q: string, signal: AbortSignal, after?: string) {
     setOthers(current => ({ ...current, loading: true }));
-    const search = new URLSearchParams({ session: sessionId, ...(q && { q }), ...(after && { after }) });
+    const word = aihubWord(q);
+    const search = new URLSearchParams({ session: sessionId, ...(word && { q: word }), ...(after && { after }) });
     return hostJson(`/api/aihub-agents?${search}`, { signal, timeoutMs }).then(body => {
       if (signal.aborted) return;
       const answer = body as unknown as AihubAgents;
-      setOthers(current => ({ query: q, rows: [...(after ? current.rows : []), ...aihubMentions(answer)], next: answer.next_cursor,
+      const found = aihubMentions(answer).filter(row => word === q || mentionMatches(row, q));
+      setOthers(current => ({ query: q, rows: [...(after ? current.rows : []), ...found], next: answer.next_cursor,
         loading: false, at: Date.now() }));
     }, failure => {
       if (signal.aborted) return;
@@ -63,7 +66,7 @@ export function useMentionSearch(sessionId: string, query: string | undefined) {
     [open, others.query, others.rows, query]);
   return {
     local: { rows: localRows, error: local.error, loading: !local.rows && !local.error },
-    others: { rows: otherRows, error: others.error, loading: others.loading || others.at === 0, next: others.query === query ? others.next : undefined },
+    others: { rows: otherRows, error: others.error, loading: others.loading || others.query !== query, next: others.query === query ? others.next : undefined },
     /** The next eight of the other hosts' sessions. */
     async more() {
       if (query === undefined || others.loading || others.query !== query || !others.next) return;
