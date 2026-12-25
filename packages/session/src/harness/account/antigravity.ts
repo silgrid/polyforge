@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import type { AccountEntry } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import { agyCommandEnv } from '../../runtime/proc/env.ts';
+import { antigravityQuota } from '../quota/antigravity.ts';
 import { commandSignIn, notStarted, runCommand } from './command-sign-in.ts';
 import { notFound, unavailable, type AccountProvider } from './sign-in.ts';
 
@@ -72,5 +73,6 @@ export function antigravityProvider(select: () => string | undefined): AccountPr
       });
       return signingOut;
     },
+    quota: antigravityQuota(select),
   };
 }

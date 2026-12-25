@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { object as record } from '@polyforge/contract';
 import type { AccountCredential, AccountEntry } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
+import { claudeQuota } from '../quota/claude.ts';
 import { commandSignIn, notStarted, runCommand } from './command-sign-in.ts';
 import { notFound, unavailable, type AccountProvider, type SignInReport } from './sign-in.ts';
 
@@ -130,5 +131,6 @@ export function claudeProvider(select: () => string | undefined, darwinPty?: str
       return reading = status(binary, signal).finally(() => { reading = undefined; });
     },
     signIn,
+    quota: claudeQuota(select, cli),
   };
 }

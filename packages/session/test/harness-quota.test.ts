@@ -96,7 +96,9 @@ test('a harness that says nothing of a quota has none to query, and one without 
 test('what every harness shares names none of them', async () => {
   const names = candidateHarnesses.flatMap(id => [id, harnessFacts[id].displayName, harnessFacts[id].command]);
   const named = new RegExp(`\\b(${[...new Set(names)].join('|')}|anthropic|gemini|codex|deepseek)\\b`, 'i');
-  assert.doesNotMatch(await readFile(new URL('../src/harness/quota/index.ts', import.meta.url), 'utf8'), named);
+  for (const file of ['index.ts', 'command.ts']) {
+    assert.doesNotMatch(await readFile(new URL(`../src/harness/quota/${file}`, import.meta.url), 'utf8'), named, file);
+  }
 });
 
 test('with no page open the host queries every 60 or 30 minutes, as chosen', T, async t => {
