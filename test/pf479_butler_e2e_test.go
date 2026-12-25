@@ -30,6 +30,7 @@ type butlerHost struct {
 	origin  string
 	state   string
 	control string
+	xdg     string // its config.toml: polyforge/config.toml in here
 	http    *http.Client
 }
 
@@ -57,53 +58,38 @@ func freeLoopbackPort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-func newButlerHost(t *testing.T, inst *v1Install, project map[string]any, claude bool, prepare ...func(*butlerHost)) *butlerHost {
+// scriptedHarnesses is a directory with the scripted Pi and Claude around one model (a file of test/). They name their
+// node: the station's PATH leaves out a directory that holds a pf (stationPath), node's own included.
+func scriptedHarnesses(t *testing.T, node, model string) string {
 	t.Helper()
-	root := v1Root(t)
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fakes := t.TempDir()
-	for _, name := range []string{"brain.mjs", "fake-pi.mjs", "fake-claude.mjs"} {
-		file := filepath.Join(root, "test", "fixtures", "butler", name)
-		if name == "brain.mjs" {
-			file = filepath.Join(root, "test", "pf479_butler_e2e.mjs")
-		}
+	dir, fixtures := t.TempDir(), filepath.Join(v1Root(t), "test", "fixtures", "butler")
+	for name, file := range map[string]string{
+		"brain.mjs":       filepath.Join(v1Root(t), "test", model),
+		"fake-pi.mjs":     filepath.Join(fixtures, "fake-pi.mjs"),
+		"fake-claude.mjs": filepath.Join(fixtures, "fake-claude.mjs"),
+	} {
 		raw, err := os.ReadFile(file)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(fakes, name), raw, 0o755); err != nil {
+		body := strings.Replace(string(raw), "#!/usr/bin/env node\n", "#!"+node+"\n", 1)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	claudeBin := "/nonexistent/claude-test-guard"
-	if claude {
-		claudeBin = filepath.Join(fakes, "fake-claude.mjs")
-	}
-	h := &butlerHost{state: t.TempDir(), control: t.TempDir()}
-	pi := filepath.Join(fakes, "step-pi")
-	script := fmt.Sprintf("#!/bin/sh\nexec %q %q %q \"$@\"\n", node, filepath.Join(fakes, "brain.mjs"), inst.fakepiPath)
-	if err := os.WriteFile(pi, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	return dir
+}
+
+// newPageHost prepares a station from the release entry, whose pages and engine read one config.toml (the caller's to
+// write); its sessions run on the scripted Pi in fakes, and on claudeBin.
+func newPageHost(t *testing.T, inst *v1Install, node, fakes, claudeBin string, opts ...daemonOpt) *butlerHost {
+	t.Helper()
 	port := freeLoopbackPort(t)
-	h.origin = fmt.Sprintf("http://127.0.0.1:%d", port)
-	entry := tsStationHost{argv: []string{node, "--conditions=source", filepath.Join(root, "apps", "station", "src", "src.ts")}}
-	h.d = newV1Daemon(t, inst, optEntry(entry))
-	h.d.extraArgs = append(h.d.extraArgs, "--pi-bin", pi)
-	w348WriteFile(t, filepath.Join(h.state, "butler", "settings.json"), `{"handoverThreshold":50000}`)
-	// The page and engine must observe the same workspace registration.
-	xdg := t.TempDir()
-	ws := fixtureWorkspace("default", v1Project)
-	ws["name"] = v1Project
-	h.d.config = fixtureConfig(t, filepath.Join(xdg, "polyforge", "config.toml"),
-		map[string]any{"socket": h.d.sock}, map[string]map[string]any{"default": fixtureHub(inst.url, inst.adminKey)},
-		map[string]map[string]any{h.d.workspace: ws})
-	setFixtureProject(t, h.d, project)
+	h := &butlerHost{state: t.TempDir(), control: t.TempDir(), xdg: t.TempDir(), origin: fmt.Sprintf("http://127.0.0.1:%d", port)}
+	entry := tsStationHost{argv: []string{node, "--conditions=source", filepath.Join(v1Root(t), "apps", "station", "src", "src.ts")}}
+	h.d = newV1Daemon(t, inst, append([]daemonOpt{optEntry(entry)}, opts...)...)
 	h.d.extraEnv = append(h.d.extraEnv,
-		"XDG_CONFIG_HOME="+xdg,
+		"XDG_CONFIG_HOME="+h.xdg,
 		"PF_STATION_PASSWORD=butler-e2e",
 		fmt.Sprintf("PF_STATION_PORT=%d", port),
 		"PF_STATION_ORIGIN="+h.origin,
@@ -115,9 +101,19 @@ func newButlerHost(t *testing.T, inst *v1Install, project map[string]any, claude
 		"PF_DAEMON_SOCKET="+h.d.sock,
 		"FAKE_BUTLER_CONTROL="+h.control,
 	)
-	for _, f := range prepare {
-		f(h)
-	}
+	return h
+}
+
+// writeConfig registers the host's one workspace on its AIHub connections.
+func (h *butlerHost) writeConfig(t *testing.T, hubs map[string]map[string]any, workspace map[string]any) {
+	t.Helper()
+	h.d.config = fixtureConfig(t, filepath.Join(h.xdg, "polyforge", "config.toml"),
+		map[string]any{"socket": h.d.sock}, hubs, map[string]map[string]any{h.d.workspace: workspace})
+}
+
+// start starts the station and logs in to its pages.
+func (h *butlerHost) start(t *testing.T) {
+	t.Helper()
 	h.d.start()
 	jar, _ := cookiejar.New(nil)
 	h.http = &http.Client{Jar: jar, Timeout: 30 * time.Second}
@@ -125,6 +121,35 @@ func newButlerHost(t *testing.T, inst *v1Install, project map[string]any, claude
 		code, _ := h.call(t, "POST", "/api/web-auth", map[string]any{"password": "butler-e2e"})
 		return code == 200
 	})
+}
+
+func newButlerHost(t *testing.T, inst *v1Install, project map[string]any, claude bool, prepare ...func(*butlerHost)) *butlerHost {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakes := scriptedHarnesses(t, node, "pf479_butler_e2e.mjs")
+	claudeBin := "/nonexistent/claude-test-guard"
+	if claude {
+		claudeBin = filepath.Join(fakes, "fake-claude.mjs")
+	}
+	h := newPageHost(t, inst, node, fakes, claudeBin)
+	pi := filepath.Join(fakes, "step-pi")
+	script := fmt.Sprintf("#!/bin/sh\nexec %q %q %q \"$@\"\n", node, filepath.Join(fakes, "brain.mjs"), inst.fakepiPath)
+	if err := os.WriteFile(pi, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h.d.extraArgs = append(h.d.extraArgs, "--pi-bin", pi)
+	w348WriteFile(t, filepath.Join(h.state, "butler", "settings.json"), `{"handoverThreshold":50000}`)
+	ws := fixtureWorkspace("default", v1Project)
+	ws["name"] = v1Project
+	h.writeConfig(t, map[string]map[string]any{"default": fixtureHub(inst.url, inst.adminKey)}, ws)
+	setFixtureProject(t, h.d, project)
+	for _, f := range prepare {
+		f(h)
+	}
+	h.start(t)
 	t.Cleanup(func() {
 		if t.Failed() {
 			for _, turn := range h.turns(t) {
