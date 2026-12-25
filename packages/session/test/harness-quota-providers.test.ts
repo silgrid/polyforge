@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { AccountEntry, QuotaWindow } from '@polyforge/contract';
 import { accountProviders } from '../src/harness/account/index.ts';
 import { antigravityMeters } from '../src/harness/quota/antigravity.ts';
@@ -94,7 +95,8 @@ async function commands(t: TestContext, script: string) {
   await Promise.all([mkdir(home), mkdir(tmp)]);
   await writeFile(binary, `#!/usr/bin/env node
 import { appendFileSync, readdirSync } from 'node:fs';
-appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), files: readdirSync('.'),
+const log = ${JSON.stringify(log)};
+appendFileSync(log, JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd(), files: readdirSync('.'),
   password: process.env.PF_STATION_PASSWORD, update: process.env.AGY_CLI_DISABLE_AUTO_UPDATE }) + '\\n');
 ${script}
 `, { mode: 0o700 });
@@ -141,6 +143,26 @@ test('Antigravity runs its usage command, and an exit code is a failure', T, asy
   const failing = await commands(t, 'process.stdout.write(\'{"command":{"data":{"groups":[]}}}\'); process.exitCode = 1;');
   await assert.rejects(failing.antigravity.read(account, { signal: signal(), known: false }));
   await assert.rejects(failing.claude.read(account, { signal: signal(), known: false }));
+});
+
+test('a query stopped halfway is over at once, though a process its command started still holds the output', T, async t => {
+  const { claude, antigravity, calls, tmp } = await commands(t, `import { spawn } from 'node:child_process';
+const holder = spawn('sleep', ['40'], { stdio: 'inherit' });
+appendFileSync(log, JSON.stringify({ holder: holder.pid }) + '\\n');`);
+  for (const [index, source] of [claude, antigravity].entries()) {
+    const stop = new AbortController();
+    const reading = source.read(account, { signal: stop.signal, known: false }).then(() => 'answered', () => 'stopped');
+    let holder: number | undefined;
+    while (holder === undefined) {
+      holder = (await calls())[2 * index + 1]?.holder;
+      await delay(10);
+    }
+    stop.abort();
+    const ended = await Promise.race([reading, delay(10_000, 'still waiting', { ref: false })]);
+    process.kill(holder, 'SIGKILL');
+    assert.equal(ended, 'stopped');
+  }
+  assert.deepEqual(await readdir(tmp), []);
 });
 
 test('a query stopped halfway kills its command, one stopped before starts none, and one without a command fails', T, async t => {

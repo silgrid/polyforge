@@ -377,7 +377,56 @@ test('a result that comes back after its account was dropped is not kept', T, as
   assert.deepEqual(read().accounts, {});
 });
 
-test('once the host shuts down the query under way ends and none starts', T, async t => {
+test('a shutdown ends the query under way', T, async t => {
+  const { host } = await clock(t);
+  let stopped = 0;
+  const { provider } = fixtureHarness((_account, { signal }) =>
+    new Promise((_resolve, reject) => signal.addEventListener('abort', () => { stopped++; reject(new Error('stopped')); })));
+  const { refresh, close, read } = host(provider);
+  const running = refresh();
+  await settle();
+  const closed = close();
+  await settle();
+  assert.equal(stopped, 1);
+  await Promise.all([closed, running]);
+  assert.deepEqual(read().accounts, {});
+});
+
+test('after a shutdown the next query by itself never comes', T, async t => {
+  const { host, pass } = await clock(t);
+  const { state, provider } = fixtureHarness();
+  const { close, read } = host(provider);
+  await pass(1);
+  const last = structuredClone(read());
+  assert.equal(shown(last)?.status, 'ok');
+  await close();
+  await pass(180);
+  // One that came would find the accounts closed too, and mark the figures out of date.
+  assert.deepEqual(read(), last);
+  assert.equal(state.queried.length, 1);
+});
+
+test('a clock set back stops neither the host\'s own queries nor a refresh, over a restart too', T, async t => {
+  const { host, pass } = await clock(t);
+  const { state, provider } = fixtureHarness();
+  const first = host(provider);
+  await first.refresh();
+  const day = 24 * 60;
+  t.mock.timers.setTime(start - day * minute);
+  const answer = await first.refresh();
+  assert.equal(state.queried.length, 2);
+  assert.deepEqual([shown(answer)?.checkedAt, answer.nextAt], [at(-day), at(60 - day)]);
+  await pass(60);
+  assert.equal(state.queried.length, 3);
+  await first.close();
+  t.mock.timers.setTime(start - 2 * day * minute);
+  const second = host(provider);
+  assert.equal(second.read().nextAt, at(1 - 2 * day));
+  await pass(1);
+  assert.equal(state.queried.length, 4);
+});
+
+test('a sign-in that ends after the shutdown starts no query', T, async t => {
   const { host, pass, file } = await clock(t);
   let stopped = 0;
   const { state, provider } = fixtureHarness((_account, { signal }) =>

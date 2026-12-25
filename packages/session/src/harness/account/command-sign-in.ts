@@ -65,7 +65,12 @@ export function runCommand(binary: string, args: string[], { env, cwd, timeout, 
   env: NodeJS.ProcessEnv; cwd?: string; timeout?: number; maxBuffer?: number; signal: AbortSignal;
 }): { kill(): void; result: Promise<{ code: unknown; stdout: string }> } {
   let child!: ChildProcess;
-  const kill = () => { child.kill('SIGKILL'); };
+  const kill = () => {
+    child.kill('SIGKILL');
+    // A process it started can hold the pipes open, and the run ends only with them.
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+  };
   const result = new Promise<{ code: unknown; stdout: string }>(resolve => {
     child = execFile(binary, args, { env, cwd, timeout, maxBuffer, killSignal: 'SIGKILL' }, (error, stdout) => {
       signal.removeEventListener('abort', kill);

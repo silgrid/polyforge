@@ -19,9 +19,10 @@ const secret = 'fixture-secret';
 
 /** Both harnesses signed in: each command logs its arguments, and prints more than its figures. */
 const command = (log: string, hold: string) => `#!/usr/bin/env node
-import { appendFileSync, existsSync } from 'node:fs';
+import { appendFileSync, existsSync, writeFileSync } from 'node:fs';
 const args = process.argv.slice(2).join(' ');
 appendFileSync(${JSON.stringify(log)}, args + '\\n');
+if (args === 'usage --json') writeFileSync(${JSON.stringify(hold)} + '.pid', String(process.pid));
 process.stderr.write('${secret}\\n');
 if (args === 'auth status') process.stdout.write(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: '${secret}' }));
 else if (args === 'usage --json') {
@@ -68,7 +69,7 @@ async function serve(t: TestContext) {
   const pairing = await api('POST', '/api/devices/pairing', {}, owner);
   const device = (await api('POST', '/api/devices/claim', { ticket: String(pairing.body.url).split('#v1.')[1], name: 'fixture', platform: 'android' })).cookie;
   assert.ok(owner && device);
-  return { api, owner, device, hold, origin, file: join(state, 'harness-quota.json'),
+  return { api, owner, device, hold, origin, close: () => station.close(), file: join(state, 'harness-quota.json'),
     calls: async () => (await readFile(log, 'utf8').catch(() => '')).split('\n').filter(Boolean) };
 }
 const shown = (quota: HarnessQuota) => quota.accounts.default;
@@ -138,4 +139,18 @@ test('a query holds off no maintenance, which refuses only a new interval; a sig
   assert.equal((await api('POST', '/api/workstation/maintenance', { action: 'leave' }, owner)).status, 200);
   assert.equal((await api('POST', '/api/settings/accounts/antigravity/sign-in', { action: 'sign-out' }, owner)).status, 200);
   assert.deepEqual((await api('GET', agy, undefined, owner)).body.accounts, {});
+});
+
+test('the station closes only after the query under way has ended', T, async t => {
+  const { api, owner, hold, close } = await serve(t);
+  await writeFile(hold, '');
+  t.after(() => rm(hold, { force: true }));
+  const refresh = api('POST', agy, { action: 'refresh' }, owner).catch(() => undefined);
+  let pid = 0;
+  for (const deadline = Date.now() + 20_000; !pid && Date.now() < deadline; await delay(10)) pid = Number(await readFile(`${hold}.pid`, 'utf8').catch(() => ''));
+  assert.ok(pid, 'the query runs');
+  process.kill(pid, 0);
+  await close();
+  await refresh;
+  assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
 });

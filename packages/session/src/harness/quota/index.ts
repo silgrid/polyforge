@@ -51,8 +51,11 @@ class QuotaSchedule {
   private get interval(): QuotaInterval { return this.saved.interval ?? this.source.interval; }
 
   private get next(): number | undefined {
-    const { since } = this.saved;
-    return this.interval ? Math.max(this.startedAt + startDelayMs, since ? Date.parse(since) + this.interval * minuteMs : 0) : undefined;
+    if (!this.interval) return undefined;
+    // A clock set back leaves times ahead of it: a last query is then none, and the start is now.
+    const now = Date.now();
+    const since = Date.parse(this.saved.since ?? '');
+    return Math.max(Math.min(this.startedAt, now) + startDelayMs, since <= now ? since + this.interval * minuteMs : 0);
   }
 
   view(): HarnessQuota {
@@ -62,8 +65,8 @@ class QuotaSchedule {
 
   async refresh(): Promise<void> {
     if (this.closed) throw failure(503, '主机正在关闭。');
-    const last = Math.max(...Object.values(this.saved.accounts).map(({ checkedAt }) => Date.parse(checkedAt)));
-    if (this.run || Date.now() - last >= manualGapMs) await this.query();
+    const age = Date.now() - Math.max(...Object.values(this.saved.accounts).map(({ checkedAt }) => Date.parse(checkedAt)));
+    if (this.run || age < 0 || age >= manualGapMs) await this.query();
   }
 
   choose(interval: QuotaInterval): void {
