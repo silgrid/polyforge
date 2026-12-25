@@ -258,3 +258,14 @@ speaks as `user:owner@localhost`, an interactive Agent must match its active
 Station session, and Step/butler callers keep their verified bound dispatch
 and project scope. Only the original sender or recipient may read status, and
 replies keep their original message link without marking it read.
+
+## Drafts for the chat
+
+`createDrafts({state, log, session, ask, changed})` (`drafts.ts`, exported by
+`@polyforge/messaging/station`) keeps the replies sessions of this host write for the owner's
+chats, one record per hand-over in `message-drafts.jsonl`. `start` stores the record, ends the
+draft the same chat still waited for and has the station write the question into the session as
+its owner's message, the draft id being its request id; a busy session takes it once its reply
+ends. `write` is `pf msg draft`. `working` becomes `unwritten` when that reply ends, the session
+is gone or the host restarted, each without a text. `createTeam` asks `ready` before it marks a
+message `ai_drafted` and tells `sent` once it is out.

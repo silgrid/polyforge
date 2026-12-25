@@ -407,6 +407,8 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
           from: `${letter.from}@aihub` as HubAddress, to: letter.to, ...(letter.replyTo && { replyTo: letter.replyTo }) };
       }
     },
+    /** The machine_face_version a connection's AIHub last named; null before that. */
+    version: (profile: string): number | null => lines.get(profile)?.version() ?? null,
     /** The connections that carry letters now. */
     serving: () => [...lines.values()].filter(carries).map(line => line.profile),
   };
