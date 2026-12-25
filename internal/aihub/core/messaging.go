@@ -111,8 +111,8 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 	if req.ReplyTo != "" {
 		reply = req.ReplyTo
 	}
-	res, err := tx.Exec(`INSERT INTO messages(id, conversation_id, sender_id, text, about_wi, reply_to, created_at)
-		VALUES (?1,?2,?3,?4,?5,?6,?7)`, id, convID, senderID, req.Text, about, reply, now)
+	res, err := tx.Exec(`INSERT INTO messages(id, conversation_id, sender_id, text, about_wi, reply_to, created_at, ai_drafted)
+		VALUES (?1,?2,?3,?4,?5,?6,?7,?8)`, id, convID, senderID, req.Text, about, reply, now, req.AIDrafted)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 		return nil, err
 	}
 	return &api.Message{ID: id, Seq: seq, ConversationID: convID, SenderID: senderID,
-		Text: req.Text, AboutWI: req.AboutWI, ReplyTo: req.ReplyTo, CreatedAt: now}, nil
+		Text: req.Text, AboutWI: req.AboutWI, ReplyTo: req.ReplyTo, CreatedAt: now, AIDrafted: req.AIDrafted}, nil
 }
 
 // allowSend applies the rolling per-sender cap.
