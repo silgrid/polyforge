@@ -419,8 +419,7 @@ func (m *AdminManager) ReceiveMail(machineID, operatorID string, req api.MailRec
 		case api.MailStored:
 			err = storedTx(tx, machineID, operatorID, r, now)
 		case api.MailAgentGone:
-			_, err = tx.Exec(`UPDATE agents SET closed_at=?3 WHERE id=?1 AND machine_id=?2 AND closed_at IS NULL`,
-				strings.TrimPrefix(r.Agent, api.AgentAddress), machineID, now)
+			err = agentGoneTx(tx, machineID, r, now)
 		case api.MailSenderTold:
 			_, err = tx.Exec(`UPDATE messages SET bounced_at=?4 WHERE id=?1 AND from_agent=?2 AND undelivered_at IS NOT NULL AND bounced_at IS NULL
 				AND `+agentMachineSQL("?2")+`=?3`, r.ID, r.Agent, machineID, now)
@@ -453,6 +452,21 @@ func storedTx(tx *sql.Tx, machineID, operatorID string, r api.MailReceipt, now s
 		side = `to_user`
 	}
 	_, err = tx.Exec(`UPDATE conversations SET `+side+`=?2 WHERE id=?1`, convID, operatorID)
+	return err
+}
+
+// agentGoneTx closes the reported session of this machine. The letter, if the
+// machine had stored it for that session and the session still acts for its
+// side, was read by nobody: it waits again, for the person or the session.
+func agentGoneTx(tx *sql.Tx, machineID string, r api.MailReceipt, now string) error {
+	id := strings.TrimPrefix(r.Agent, api.AgentAddress)
+	if _, err := tx.Exec(`UPDATE agents SET closed_at=?3 WHERE id=?1 AND machine_id=?2 AND closed_at IS NULL`, id, machineID, now); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE messages AS msg SET delivered_at=NULL
+		WHERE msg.id=?1 AND msg.from_agent IS NOT NULL AND msg.delivered_at IS NOT NULL
+			AND EXISTS (SELECT 1 FROM agents WHERE id=?3 AND machine_id=?4)
+			AND ?2=(SELECT `+letterToSQL+` FROM conversations c WHERE c.id=msg.conversation_id)`, r.ID, r.Agent, id, machineID)
 	return err
 }
 

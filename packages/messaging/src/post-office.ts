@@ -317,6 +317,16 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         ...(mail.from_agent_name && { name: mail.from_agent_name }), ...(mail.from_machine_name && { host: mail.from_machine_name }) } });
     return 'stored';
   }
+  /** Takes back the word that a letter arrived when its session went away before reading it. It stays pending here until AIHub heard. */
+  async function returnUnread(line: Line) {
+    if (line.stopped || !carries(line) || !agents(line.profile)) return;
+    const letters = await mailbox.unread(line.profile);
+    if (!letters.length) return;
+    // AIHub closes the sessions on this word, as in `store`.
+    line.known = undefined;
+    await line.client.reportMail(letters.map(({ address, id }) => ({ id, agent: `agent:${address.slice('session:'.length)}`, outcome: 'agent_gone' })));
+    for (const letter of letters) await mailbox.givenBack(letter);
+  }
   function giveBack(line: Line, { id, from_agent, to_agent }: api.AgentMail) {
     const own = line.box.get(id)?.letter, to = own?.to ?? (`${to_agent}@aihub` as HubAddress);
     tellWriter(line, from_agent, own?.box ?? `session:${from_agent.slice('agent:'.length)}`, { id: `undelivered:${id}`, from: to,
@@ -363,11 +373,12 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       if (receipts.length) await line.client.reportMail(receipts);
       if (broken) throw broken.error;
     },
-    /** The connection answered: registers what changed and sends what waits. */
+    /** The connection answered: registers what changed, gives back what nobody read and sends what waits. */
     async sync(profile: string): Promise<void> {
       const line = lines.get(profile);
       if (!line) return;
       await register(line).catch(error => log(`${profile}: registering sessions: ${errorText(error)}`));
+      await returnUnread(line).catch(error => log(`${profile}: giving unread letters back: ${errorText(error)}`));
       if (line.box.pending().length) await flush(line);
     },
     /** Sessions came, went or changed: their registrations follow in a moment. */

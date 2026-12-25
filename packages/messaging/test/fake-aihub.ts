@@ -25,6 +25,8 @@ export class FakeAihub {
   offline = false;
   /** Takes the next letter but loses the answer. */
   loseAnswer = false;
+  /** Takes the next receipts but loses the answer. */
+  loseReceipt = false;
   refuse?: (letter: api.AgentLetter) => AihubError | undefined;
   refuseReport?: AihubError;
   /** Knows no machine: every signed call is refused until a heartbeat registers it again. */
@@ -126,9 +128,13 @@ export class FakeAihub {
       this.receipts.push({ id, outcome, agent });
       const row = this.letters.find(letter => letter.id === id)!, reader = row.from_start ? row.conversation.to : row.conversation.from;
       if (outcome === 'stored' && reader.agent === agent && this.#machineOf(agent)) row.delivered_at = 'now';
-      if (outcome === 'agent_gone') this.agents.get(agent.slice('agent:'.length))!.closed = true;
+      if (outcome === 'agent_gone') {
+        this.agents.get(agent.slice('agent:'.length))!.closed = true;
+        if (reader.agent === agent) row.delivered_at = undefined;
+      }
       if (outcome === 'sender_told') row.bounced = true;
     }
+    if (this.loseReceipt) { this.loseReceipt = false; throw new AihubTransportError('read ECONNRESET'); }
   }
 
   line(machine: string, version: () => number | null = () => 2, builtin = false): HubLine {

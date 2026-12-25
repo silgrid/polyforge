@@ -129,7 +129,9 @@ const (
 // its side delivers nothing: the letter goes to the one that does now.
 // MailAgentGone names a session only; a butler: address is refused
 // (CORE-400), as a host stores every butler's letter and AIHub itself knows
-// whether the ticket runs.
+// whether the ticket runs. It may follow a MailStored of the same letter,
+// when the session went away before reading it: while that session still acts
+// for its side, the letter counts as not delivered again.
 type MailReceipt struct {
 	ID      string `json:"id"`
 	Outcome string `json:"outcome"`

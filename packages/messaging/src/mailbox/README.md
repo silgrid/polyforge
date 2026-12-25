@@ -250,7 +250,10 @@ host's own AIHub never does.
   reported `agent_gone`; one AIHub gave up is told to its writer and reported `sender_told`.
   A letter that cannot be written down throws after the earlier ones are reported, and the
   poll asks again. `sync(profile)` runs after each answer: what changed is registered, what
-  waits is sent.
+  waits is sent. A stored letter whose session was archived or deleted before reading it stays
+  pending until `sync` has reported it `agent_gone` too: AIHub then has it undelivered again,
+  and a `{"givenBack": id}` row closes the copy here, so the letter may come once more under
+  its id when the session is back.
 
 The station's Host-scoped local operations expose the same mailbox through the
 directory (`agent:<uuid>@localhost`, unique short lookup and explicit

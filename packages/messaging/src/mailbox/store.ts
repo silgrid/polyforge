@@ -7,12 +7,14 @@ type AckRow = { ack: string };
 type StatusRow = { status: string; state: MessageState; at?: string; reason?: string };
 type NoticeRow = { failureNotice: string };
 type RetractRow = { retract: string };
+/** Closed here unread, as AIHub has it again: it may come once more under its id. */
+type GivenBackRow = { givenBack: string };
 /** The round that letter opens is done as of its letter `last`; null takes a mark back. */
 type DoneRow = { done: string; last: string | null };
-type Row = Message | AckRow | StatusRow | NoticeRow | RetractRow | DoneRow;
+type Row = Message | AckRow | StatusRow | NoticeRow | RetractRow | GivenBackRow | DoneRow;
 type StatusRecord = { state: MessageState; at?: string; reason?: string };
 type Cached = { messages: Map<string, Message>; states: Map<string, StatusRecord>; notices: Set<string>; retracted: Set<string>;
-  done: Map<string, string | null> };
+  givenBack: Set<string>; done: Map<string, string | null> };
 
 /** The committed rows of an append-only JSONL file, none when there is no file. */
 export function readRows<T>(file: string): T[] {
@@ -50,6 +52,7 @@ export function mailboxStore(state: string) {
     const states = new Map<string, StatusRecord>();
     const notices = new Set<string>();
     const retracted = new Set<string>();
+    const givenBack = new Set<string>();
     const done = new Map<string, string | null>();
     for (const row of readRows<Row>(path(address))) {
       if ('ack' in row) {
@@ -59,11 +62,16 @@ export function mailboxStore(state: string) {
         notices.add(row.failureNotice);
       } else if ('retract' in row) {
         retracted.add(row.retract);
+      } else if ('givenBack' in row) {
+        const message = messages.get(row.givenBack);
+        if (message) Object.assign(message, { read: true, status: 'delivered' });
+        states.set(row.givenBack, { state: 'delivered' });
+        givenBack.add(row.givenBack);
       } else if ('done' in row) {
         done.set(row.done, row.last);
       } else if ('to' in row && 'from' in row && 'text' in row) {
         messages.set(row.id, row);
-        if (row.status !== undefined && !states.has(row.id)) states.set(row.id, { state: row.status, at: row.at });
+        if (row.status !== undefined && (givenBack.delete(row.id) || !states.has(row.id))) states.set(row.id, { state: row.status, at: row.at });
       } else if ('status' in row && 'state' in row) {
         const statusRow = row;
         const record: StatusRecord = { state: statusRow.state, ...(statusRow.at && { at: statusRow.at }), ...(statusRow.reason && { reason: statusRow.reason }) };
@@ -72,7 +80,7 @@ export function mailboxStore(state: string) {
         if (message) message.status = statusRow.state;
       }
     }
-    const loaded = { messages, states, notices, retracted, done };
+    const loaded = { messages, states, notices, retracted, givenBack, done };
     boxes.set(address, loaded);
     return loaded;
   }
@@ -85,8 +93,9 @@ export function mailboxStore(state: string) {
   return {
     put(message: Message) {
       const current = box(message.to);
-      if (current.messages.has(message.id)) return false;
+      if (current.messages.has(message.id) && !current.givenBack.has(message.id)) return false;
       append(message.to, message);
+      current.givenBack.delete(message.id);
       if (message.status !== undefined) {
         append(message.to, { status: message.id, state: message.status, at: message.at });
         current.states.set(message.id, { state: message.status, at: message.at });
@@ -178,6 +187,14 @@ export function mailboxStore(state: string) {
       });
     },
     since,
+    /** Closes a letter its session never read once AIHub has it again: only there is it still undelivered. */
+    giveBack(address: LocalAddress, id: string) {
+      const current = box(address);
+      append(address, { givenBack: id });
+      Object.assign(current.messages.get(id)!, { read: true, status: 'delivered' });
+      current.states.set(id, { state: 'delivered' });
+      current.givenBack.add(id);
+    },
     done(address: LocalAddress, id: string) { return box(address).done.get(id); },
     setDone(address: LocalAddress, id: string, last: string | null) {
       append(address, { done: id, last });
