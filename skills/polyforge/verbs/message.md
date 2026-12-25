@@ -4,6 +4,8 @@ Two kinds of messages, never mixed: people chat with people, agents write letter
 agents. Inside a session you are an agent: you never speak in a chat (`--conversation` is
 refused, 「聊天由人发」), and `--to <user>` is a letter that waits until that person picks a
 session to answer it from. To find another agent, `pf agent list`; to write to it, `pf msg send`.
+Keep a letter, and a chat reply you draft, short: the conclusion in one sentence, then the
+points as a list, the details as a link or a number. Both show as Markdown.
 
 Data-plane verb: `pf msg send` / `list` / `members` / `group` / `ack` / `show` / `contacts`
 go to AIHub through the local daemon with the Cell's key (Transport

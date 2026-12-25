@@ -1,4 +1,4 @@
-// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
+// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/stream-end.ts, packages/ui/src/kit/FoldedMarkdown.tsx, packages/ui/src/kit/line-breaks.ts, packages/ui/src/kit/work-ref.ts, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -848,7 +848,7 @@ test.describe('work item references', () => {
         return readFails ? route.fulfill({ status: 502, json: { error: '无法标记会话已读。' } }) : route.fulfill({ json: { unread: 0 } });
       }
       return route.fulfill({ json: { unread: 2, newestSeq: 9, messages: [
-        message('ref-1', '请看 polyforge#286 和 wi_abc123；C#1、other#7、wi_bad-id 不是工单。', '09:38', false, 'polyforge#286'),
+        message('ref-1', '请看 polyforge#286 和 **wi_abc123**；C#1、other#7、wi_bad-id 不是工单。', '09:38', false, 'polyforge#286'),
       ] } });
     });
     await page.goto(harness);
@@ -2345,4 +2345,211 @@ test('agent index: a paired device sees what waits at the AIHub and nothing of t
   await agentTab(page).click();
   await expect.poll(() => texts(agentList(page).getByRole('heading'))).toEqual(['待处理2', '其他主机2', '已归档1']);
   await expect(agentList(page).getByRole('button', { name: '系统提醒', exact: true })).toHaveCount(0);
+});
+
+/** A long answer as a session writes one: the conclusion, a list, a table, code, a picture and work items. */
+const answer = `**结论：可以合入，先补一处手机宽度的问题。** 桌面和主机两边都验过，剩下的不影响这次发布。
+
+## 已经核对的
+
+- **草稿不丢**：切换标签、断线重连、刷新页面，输入框里的字都在。
+- **未读数对得上**：\`/api/team-messages\` 返回的数和页面显示一致。
+- 旧版 AIHub 上只是没有「AI 生成」标记，聊天照常，见 polyforge#286。
+
+## 各项用时
+
+| 检查 | 结果 | 用时 | 说明 |
+|---|---|---|---|
+| 页面测试 | 通过 | 4 分 12 秒 | 62 条，重跑 10 次没有红过 |
+| 主机测试 | 通过 | 1 分 40 秒 | 含断线与重启 |
+| 手机宽度 | **没过** | 38 秒 | 360 宽时表格把页面撑开 |
+
+消息从写到发的过程：
+
+\`\`\`svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 84" fill="none" stroke="currentColor" font-family="sans-serif" font-size="13">
+<title>起草到发送</title>
+<rect x="4" y="22" width="110" height="40" rx="8"/><rect x="155" y="22" width="110" height="40" rx="8"/><rect x="306" y="22" width="110" height="40" rx="8"/>
+<path d="M114 42h36m-6-5 6 5-6 5M265 42h36m-6-5 6 5-6 5"/>
+<g stroke="none" fill="currentColor" text-anchor="middle"><text x="59" y="47">会话起草</text><text x="210" y="47">你来修改</text><text x="361" y="47">点发送</text></g>
+</svg>
+\`\`\`
+
+## 接下来
+
+1. 表格放进自己的滚动框，改动见 polyforge#692。
+2. 在 360 和 412 宽各跑一次：
+
+\`\`\`bash
+npx -w apps/desktop playwright test team-messages mobile-chrome-height --reporter=list
+\`\`\`
+
+3. 跑完我再来回你，不用等。`;
+const typed = '@陈嘉 先看这两件：\n1. 登录脚本报 401\n是签名过期\n2. 测试库连接数\n下午三点前给我';
+/** Two people's words around a session's long answer. */
+const talk = () => [message('talk-1', '手机上的消息栏这次能一起发吗？', '09:38'), { ...message('talk-2', answer, '09:41', true, 'polyforge#286'), aiDrafted: true as const, replyTo: 'talk-1' },
+  message('talk-3', typed, '09:43'), message('talk-4', '好，我来补。', '09:44', true)];
+const letters = () => [round('msg-md', named('Pi 历史', 'seed-pi'), butler640, 'answered', [
+  [named('Pi 历史', 'seed-pi'), '**手机宽度那一条过了吗？** 我这边只差它：\n\n- 360 宽的表格\n- 412 宽的长命令', at('09:20')], [butler640, answer, at('09:41')],
+  [named('Pi 历史', 'seed-pi'), '收到，按 polyforge#692 补。', at('09:42')]])];
+/** The lines a reader sees of an element. */
+const lines = (target: ReturnType<Page['locator']>) => target.evaluate(node => (node as HTMLElement).innerText.split(/\n+/).filter(Boolean));
+const stream = (page: Page) => panel(page).locator('.team-messages-stream:visible');
+const fromEnd = (page: Page) => stream(page).evaluate(node => Math.round(node.scrollHeight - node.clientHeight - node.scrollTop));
+const more = (within: ReturnType<Page['locator']>) => within.getByRole('button', { name: '展开全文', exact: true });
+const less = (within: ReturnType<Page['locator']>) => within.getByRole('button', { name: '收起正文', exact: true });
+
+for (const kind of ['chat', 'letter'] as const) {
+  test(`Markdown: a ${kind} shows lists, bold, code, a table and a picture, keeps each line break, and opens its work items`, async ({ page }, testInfo) => {
+    await signIn(page);
+    await toggle(page).click();
+    if (kind === 'chat') {
+      threads.set(zhouId, [message('talk-0', '贴一段配置：\n\n<host>\n  <port>22</port>\n</host>', '09:30'), ...talk()]);
+      await openRow(page, '周遥');
+      // What looks like HTML is text, its lines kept too.
+      expect(await lines(bubble(page, '贴一段配置').locator('.session-markdown'))).toEqual(['贴一段配置：', '<host>', '<port>22</port>', '</host>']);
+    } else {
+      rounds = [...letters(), round('msg-typed', you, butler640, 'answered', [[you, typed, at('09:43')]])];
+      await agentTab(page).click();
+      await roundRow(page, '手机宽度').click();
+    }
+    const items = panel(page).locator('.team-messages-bubble:visible');
+    const long = items.filter({ hasText: '结论' });
+    await more(long).click();
+    await expect(long.locator('strong').filter({ hasText: '结论：可以合入' })).toBeVisible();
+    await expect(long.locator('ul > li')).toHaveCount(3);
+    await expect(long.locator('ol > li').first()).toHaveCSS('list-style-type', 'decimal');
+    await expect(long.locator('code', { hasText: '/api/team-messages' })).toBeVisible();
+    await expect(long.getByRole('table')).toContainText('页面测试');
+    await expect(long.locator('.session-code pre')).toContainText('playwright test team-messages');
+    await expect(long.locator('.svg-picture-host svg text').first()).toHaveText('会话起草');
+    // A heading is no page's title: the size of the text around it.
+    const size = (target: ReturnType<Page['locator']>) => target.evaluate(node => parseFloat(getComputedStyle(node).fontSize));
+    expect(await size(long.getByRole('heading', { name: '已经核对的' }))).toBeLessThanOrEqual(await size(long.locator('ul > li').first()) * 1.1);
+    await panel(page).screenshot({ path: testInfo.outputPath(`markdown-${kind}.png`) });
+    if (kind === 'letter') {
+      await panel(page).locator('.agent-group').getByRole('button', { name: /@陈嘉/ }).click();
+      await expect(items).toHaveCount(1);
+    }
+    const plain = items.filter({ hasText: '@陈嘉' });
+    // As it was typed: a line that goes on in a list's item starts a line of its own too.
+    expect(await lines(plain.locator('.session-markdown'))).toEqual(['@陈嘉 先看这两件：', '登录脚本报 401', '是签名过期', '测试库连接数', '下午三点前给我']);
+    if (kind === 'letter') await roundRow(page, '手机宽度').click();
+    else await expect(long.locator('.team-messages-quoted')).toHaveText('周遥：手机上的消息栏这次能一起发吗？');
+    if (kind === 'letter') await more(long).click();
+    await long.locator('.session-markdown').getByRole('button', { name: 'polyforge#692', exact: true }).click();
+    await expect(page.getByRole('heading', { name: '工单', exact: true })).toBeVisible();
+  });
+
+  test(`Markdown: a long ${kind} shows its start until 展开全文; a short one has no such button`, async ({ page }) => {
+    await signIn(page);
+    await toggle(page).click();
+    if (kind === 'chat') {
+      threads.set(zhouId, talk());
+      await openRow(page, '周遥');
+    } else {
+      rounds = letters();
+      await agentTab(page).click();
+      await roundRow(page, '手机宽度').click();
+    }
+    const items = panel(page).locator('.team-messages-bubble:visible'), long = items.filter({ hasText: '结论' });
+    await expect(more(items)).toHaveCount(1);
+    await expect(more(long)).toHaveAttribute('aria-expanded', 'false');
+    const text = long.locator('.folded-markdown-text'), height = async () => (await text.boundingBox())!.height;
+    const line = await long.locator('.session-markdown').evaluate(node => parseFloat(getComputedStyle(node).lineHeight));
+    const folded = await height();
+    expect(folded / line).toBeGreaterThan(11);
+    expect(folded / line).toBeLessThan(17);
+    // The latest message is in sight, the picture and the buttons above it drawn or not.
+    await expect(long.locator('.svg-picture-host svg')).toBeAttached();
+    expect(await fromEnd(page)).toBeLessThanOrEqual(1);
+    await more(long).scrollIntoViewIfNeeded();
+    const at = () => stream(page).evaluate(node => node.scrollTop);
+    const before = await at();
+    await more(long).click();
+    await expect(less(long)).toHaveAttribute('aria-expanded', 'true');
+    expect(await height()).toBeGreaterThan(folded * 1.8);
+    expect(await text.evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
+    // What was being read stays where it was.
+    expect(await at()).toBe(before);
+    await less(long).click();
+    await expect(more(long)).toBeInViewport();
+    expect(await height()).toBe(folded);
+  });
+}
+
+test('Markdown: a read that brings nothing new leaves the reader in place; a new message goes to the end', async ({ page }) => {
+  await page.clock.install();
+  await page.reload();
+  threads.set(zhouId, talk());
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '周遥');
+  const long = bubble(page, '结论');
+  await more(long).scrollIntoViewIfNeeded();
+  await more(long).click();
+  await long.getByRole('table').scrollIntoViewIfNeeded();
+  const at = () => stream(page).evaluate(node => node.scrollTop);
+  const place = await at();
+  expect(await fromEnd(page)).toBeGreaterThan(100);
+  const reads = () => calls.filter(call => call.method === 'GET' && call.path.startsWith(`${endpoint}/`)).length;
+  let before = reads();
+  await page.clock.fastForward(15_000);
+  await expect.poll(reads, { timeout: 20_000 }).toBeGreaterThan(before);
+  // The next read's answer comes after this one was shown.
+  before = reads();
+  await page.clock.fastForward(15_000);
+  await expect.poll(reads, { timeout: 20_000 }).toBeGreaterThan(before);
+  expect(await at()).toBe(place);
+  await expect(less(long)).toBeVisible();
+  threads.get(zhouId)!.push(message('talk-5', '补好了，你再看一眼。', '09:50'));
+  await page.clock.fastForward(15_000);
+  await expect(bubble(page, '补好了')).toBeInViewport({ ratio: 1, timeout: 20_000 });
+  await expect.poll(() => fromEnd(page), { timeout: 20_000 }).toBeLessThanOrEqual(1);
+});
+
+test('Markdown: 引用 and @AI are faint until the pointer or the keyboard is on their message', async ({ page }) => {
+  threads.set(zhouId, talk());
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '周遥');
+  const last = bubble(page, '好，我来补。'), quote = last.getByRole('button', { name: '引用', exact: true }), ask = last.getByRole('button', { name: '@AI', exact: true });
+  await reply(page, '周遥').hover();
+  for (const button of [quote, ask]) await expect(button).toHaveCSS('opacity', '0.45');
+  await last.hover();
+  for (const button of [quote, ask]) await expect(button).toHaveCSS('opacity', '1');
+  await reply(page, '周遥').hover();
+  await expect(quote).toHaveCSS('opacity', '0.45');
+  await quote.focus();
+  for (const button of [quote, ask]) await expect(button).toHaveCSS('opacity', '1');
+});
+
+for (const width of [360, 412]) test.describe(`Markdown at ${width}`, () => {
+  test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  test(`Markdown: on a phone a wide table and long code scroll in their own frame, and the buttons are plain to see (${width})`, async ({ page }) => {
+    const wide = `${answer}\n\n\`\`\`text\n${'averyveryverylongline'.repeat(12)}\n\`\`\`\n\n${'averyveryverylongword'.repeat(8)}`;
+    threads.set(zhouId, [...talk(), message('talk-6', wide, '09:46')]);
+    rounds = [round('msg-wide', named('Pi 历史', 'seed-pi'), butler640, 'answered', [[butler640, wide, at('09:46')]])];
+    await signIn(page);
+    await toggle(page).click();
+    await openRow(page, '周遥');
+    const sideways = () => page.evaluate(() => [document.documentElement, ...document.querySelectorAll<HTMLElement>('.team-messages, .team-messages *')]
+      .filter(node => node.checkVisibility() && !node.closest('.session-markdown-table, .svg-picture') &&
+        node.scrollWidth > node.clientWidth + 1 && !['hidden', 'visible', 'clip'].includes(getComputedStyle(node).overflowX)).map(node => `${node.tagName}.${node.className}`));
+    const check = async () => {
+      const last = panel(page).locator('.team-messages-bubble:visible').last();
+      expect(await sideways()).toEqual([]);
+      await more(last).click();
+      expect(await sideways()).toEqual([]);
+      const frame = last.locator('.session-markdown-table');
+      expect(await frame.evaluate(node => node.scrollWidth - node.clientWidth)).toBeGreaterThan(0);
+      expect((await frame.boundingBox())!.x + (await frame.boundingBox())!.width).toBeLessThanOrEqual(width);
+      expect((await less(last).boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    };
+    for (const button of await thread(page).getByRole('button', { name: /^(引用|@AI)$/ }).all()) await expect(button).toHaveCSS('opacity', '1');
+    await check();
+    await agentTab(page).click();
+    await roundRows(page, '本机').first().click();
+    await check();
+  });
 });

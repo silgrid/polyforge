@@ -32,26 +32,37 @@ export function splitWorkRefs(text: string, home?: string): WorkRefPiece[] {
   return pieces;
 }
 
-/**
- * A remark plugin: the references in the text become `<span data-work-ref="project#seq">` (no raw HTML can make one,
- * as ReactMarkdown escapes it); a link's text and code are left alone.
- */
-export function remarkWorkRefs(options: { project?: string }) {
-  return (tree: Root) => visit(tree, options.project);
+/** `text` cut the same way at each match of `named`, a pattern of whole references. */
+function splitNamed(text: string, named: RegExp): WorkRefPiece[] {
+  const pieces: WorkRefPiece[] = [];
+  let at = 0;
+  for (const match of text.matchAll(named)) {
+    pieces.push({ text: text.slice(at, match.index) }, { text: match[0], ref: match[0] });
+    at = match.index + match[0].length;
+  }
+  return [...pieces, { text: text.slice(at) }];
 }
 
-function visit(node: Parent, home: string | undefined): void {
+/**
+ * A remark plugin: the references in the text become `<span data-work-ref="project#seq">` (no raw HTML can make one,
+ * as ReactMarkdown escapes it); a link's text and code are left alone. With `named` only what it matches is one.
+ */
+export function remarkWorkRefs({ project: home, named }: { project?: string; named?: RegExp }) {
+  return (tree: Root) => visit(tree, text => named ? splitNamed(text, named) : splitWorkRefs(text, home));
+}
+
+function visit(node: Parent, split: (text: string) => WorkRefPiece[]): void {
   const children: RootContent[] = [];
   for (const child of node.children) {
     if (child.type === 'text') {
-      for (const piece of splitWorkRefs(child.value, home)) {
+      for (const piece of split(child.value)) {
         children.push(piece.ref !== undefined
           ? { type: 'text', value: piece.text, data: { hName: 'span', hProperties: { dataWorkRef: piece.ref } } } satisfies PhrasingContent
           : { type: 'text', value: piece.text });
       }
       continue;
     }
-    if (child.type !== 'link' && child.type !== 'linkReference' && 'children' in child) visit(child, home);
+    if (child.type !== 'link' && child.type !== 'linkReference' && 'children' in child) visit(child, split);
     children.push(child);
   }
   node.children = children as typeof node.children;

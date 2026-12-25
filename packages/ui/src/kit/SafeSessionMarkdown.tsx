@@ -11,6 +11,7 @@ import { useHighlightedCode } from './code-highlight.ts';
 import { sessionFileDownloadUrl } from './file-download.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { markdownImage } from './image-zoom.ts';
+import { remarkLineBreaks } from './line-breaks.ts';
 import { MarkdownDiagram } from './MarkdownDiagram.tsx';
 import { atPreviewOrigin, previewHref, previewTarget, remarkPreviewLinks } from './preview-link.ts';
 import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
@@ -49,9 +50,9 @@ const nodeText = (node: ElementContent): string => node.type === 'text' ? node.v
 
 /**
  * Where a text's work-item references (work-ref.ts) open on the work page: given there (a bare `#N` naming `project`'s)
- * and around the sessions (only `project#N`). Elsewhere they stay text.
+ * and around the sessions (only `project#N`); the chat gives a pattern of its own (`named`). Elsewhere they stay text.
  */
-export const WorkRefs = createContext<{ project?: string; open: (ref: string) => void } | undefined>(undefined);
+export const WorkRefs = createContext<{ project?: string; named?: RegExp; open: (ref: string) => void } | undefined>(undefined);
 
 /** A reference the work-ref plugin marked: a link-styled button that opens the work item on the work page. */
 function WorkRef({ reference, children }: { reference: string; children?: ReactNode }) {
@@ -208,15 +209,20 @@ class MarkdownBoundary extends Component<{ text: string; children: ReactNode }, 
   }
 }
 
-export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, streaming = false, sessionId }: {
+export const SafeSessionMarkdown = memo(function SafeSessionMarkdown({ text, streaming = false, lineBreaks = false, sessionId }: {
   text: string; streaming?: boolean;
+  /** Each line break of the text is one on the page, as a chat's writer means it. */
+  lineBreaks?: boolean;
   /** A session's message: its relative image paths name pictures in the session's working directory. */
   sessionId?: string;
 }) {
   const refs = useContext(WorkRefs);
   const on = refs !== undefined;
-  const project = refs?.project;
-  const plugins = useMemo<Options['remarkPlugins']>(() => on ? [...remarkPlugins, [remarkWorkRefs, { project }]] : remarkPlugins, [on, project]);
+  const { project, named } = refs ?? {};
+  const plugins = useMemo<Options['remarkPlugins']>(() => {
+    const own = lineBreaks ? [...remarkPlugins, remarkLineBreaks] : remarkPlugins;
+    return on ? [...own, [remarkWorkRefs, { project, named }]] : own;
+  }, [on, project, named, lineBreaks]);
   if (text.length > MAX_MARKDOWN_CHARS) return <RawMessage text={text} />;
   // Parse the full accumulated source so tables, fences and references can span deltas.
   // No rehype-raw: ReactMarkdown emits any raw HTML as escaped text.

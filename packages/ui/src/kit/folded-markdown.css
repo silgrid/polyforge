@@ -1,0 +1,9 @@
+/* Long Markdown's start (FoldedMarkdown.tsx), `--folded-height` high, fading out over its last lines until 展开全文. */
+.folded-markdown { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 4px; width: 100%; }
+.folded-markdown-text { width: 100%; min-width: 0; }
+.folded-markdown-text:not([data-open]) { max-height: var(--folded-height); overflow: hidden; }
+.folded-markdown[data-clamped] .folded-markdown-text { mask-image: linear-gradient(to bottom, #000 calc(100% - 48px), transparent); }
+.folded-markdown > .folded-markdown-toggle.shell-button { color: var(--blue); font-size: calc(13px * var(--pf-ui-scale, 1)); }
+@media (max-width: 700px) {
+  .folded-markdown > .folded-markdown-toggle.shell-button { min-height: 40px; }
+}

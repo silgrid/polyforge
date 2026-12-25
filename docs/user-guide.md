@@ -331,7 +331,8 @@ anything. Deactivation and the hard delete are different moves:
 ## The team chat
 
 The right panel's 团队 tab is a chat between people: an agent's letters are
-never in it. A message is at most 16 KB. Two buttons stand under each one, in
+never in it. A message is at most 16 KB and shows as Markdown: lists, bold, code,
+tables and SVG pictures; a long one shows its start, and 「展开全文」 the rest. Two buttons stand under each one, in
 direct chats and in groups:
 
 - **引用** quotes it: a line above the message box shows what you answer, with
