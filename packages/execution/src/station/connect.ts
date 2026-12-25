@@ -256,8 +256,14 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     } else pausedFingerprints.delete(wi);
     return holder;
   }
-  const checks = revalidation({ root, guard, claims, log, verify: verifyHolder,
-    lost: (wi, project) => mailbox.expireTicket({ hub, project }, wi).catch(error => log(errorText(error))) });
+  const lost = (wi: string, project: string) => mailbox.expireTicket({ hub, project }, wi).catch(error => log(errorText(error)));
+  const checks = revalidation({ root, guard, claims, log, verify: verifyHolder, lost });
+  /** Lets go of a claim whose capsule cannot be used. Letters it took for a run that never opened here have no butler to wait for. */
+  async function letGo(wi: string, opened: boolean) {
+    const project = claims.projectOf(wi);
+    if (!opened && project !== undefined) await lost(wi, project);
+    claims.forget(wi);
+  }
   const analysis = new AnalysisFace({ root, hub: client, dataDir: cfg.dataDir, slots: taskSlots,
     shuttingDown: () => controller.signal.aborted, execDisabledRefusal: () => c.execDisabledRefusal(),
     drainRefusal: () => paused() ?? drainRefusal(c.core), workspaceFor: workspace,
@@ -542,7 +548,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       // A crash after the rename can leave the claim journal one write behind.
       if (!existsSync(dir) && checks.released(wi).known) {
         pending.delete(wi);
-        claims.forget(wi);
+        await letGo(wi, false);
         continue;
       }
       const opened = guard.ledger(wi)[0]?.change;
@@ -572,12 +578,12 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       }
       try {
         await client.sessionEnd(wi, { session_id: session, status: 'parked', note });
-        claims.forget(wi);
+        await letGo(wi, !!opened);
         bus.publish(`run/${hub}/${wi}`, 'capsule_missing', { wi, note });
       } catch (error) {
         const refusal = asPfError(error);
         const stale = refusal?.code === 'CORE-403' && refusal.extra && JSON.parse(refusal.extra.text)?.reason === 'STALE_SESSION';
-        if (refusal?.code === 'CORE-404' || stale) claims.forget(wi);
+        if (refusal?.code === 'CORE-404' || stale) await letGo(wi, !!opened);
         log(`daemon: park ${wi}: ${errorText(error)}`);
       }
     }
