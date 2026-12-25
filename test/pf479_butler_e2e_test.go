@@ -84,15 +84,12 @@ func scriptedHarnesses(t *testing.T, node, model string) string {
 // write); its sessions run on the scripted Pi in fakes, and on claudeBin.
 func newPageHost(t *testing.T, inst *v1Install, node, fakes, claudeBin string, opts ...daemonOpt) *butlerHost {
 	t.Helper()
-	port := freeLoopbackPort(t)
-	h := &butlerHost{state: t.TempDir(), control: t.TempDir(), xdg: t.TempDir(), origin: fmt.Sprintf("http://127.0.0.1:%d", port)}
+	h := &butlerHost{state: t.TempDir(), control: t.TempDir(), xdg: t.TempDir()}
 	entry := tsStationHost{argv: []string{node, "--conditions=source", filepath.Join(v1Root(t), "apps", "station", "src", "src.ts")}}
 	h.d = newV1Daemon(t, inst, append([]daemonOpt{optEntry(entry)}, opts...)...)
 	h.d.extraEnv = append(h.d.extraEnv,
 		"XDG_CONFIG_HOME="+h.xdg,
 		"PF_STATION_PASSWORD=butler-e2e",
-		fmt.Sprintf("PF_STATION_PORT=%d", port),
-		"PF_STATION_ORIGIN="+h.origin,
 		"PF_STATION_STATE="+h.state,
 		"PF_STATION_WORKSPACE="+h.d.workspace,
 		"PF_STATION_PI="+filepath.Join(fakes, "fake-pi.mjs"),
@@ -111,10 +108,28 @@ func (h *butlerHost) writeConfig(t *testing.T, hubs map[string]map[string]any, w
 		map[string]any{"socket": h.d.sock}, hubs, map[string]map[string]any{h.d.workspace: workspace})
 }
 
-// start starts the station and logs in to its pages.
+// start starts the station on a free port and logs in to its pages. The port is probed free and bound by the station a
+// moment later: one that another process took in between is given up for the next.
 func (h *butlerHost) start(t *testing.T) {
 	t.Helper()
-	h.d.start()
+	for attempt := 1; ; attempt++ {
+		port := freeLoopbackPort(t)
+		h.origin = fmt.Sprintf("http://127.0.0.1:%d", port)
+		h.d.extraEnv = append(h.d.extraEnv, fmt.Sprintf("PF_STATION_PORT=%d", port), "PF_STATION_ORIGIN="+h.origin)
+		h.d.launch()
+		answered, exited, err := awaitAnsweredFace(h.d.sock, time.Now().Add(20*time.Second), h.d.waitedExit)
+		if answered {
+			h.d.up = true
+			break
+		}
+		if !exited {
+			t.Fatalf("the station never answered (log tail: %s)", h.d.logTail())
+		}
+		h.d.cmd = nil // it ended by itself: nothing for the cleanup to stop
+		if attempt == 5 || !strings.Contains(h.d.logTail(), "Could not listen on the configured workstation address") {
+			t.Fatalf("the station exited during startup: %v (log tail: %s)", err, h.d.logTail())
+		}
+	}
 	jar, _ := cookiejar.New(nil)
 	h.http = &http.Client{Jar: jar, Timeout: 30 * time.Second}
 	waitUntil(t, 60*time.Second, "the station's pages to take the login", func() bool {
