@@ -521,6 +521,34 @@ test('a ready ticket says what keeps it from starting, or that auto_run starts i
     wi_l5: ['queued', '等 polyforge#8 做完：都改 core'], wi_l7: ['queued', '前置票 polyforge#9 已失败'] });
 });
 
+test('a finished ticket that waits on its owner reads 「等你核对」 on its card, in the list, in its detail and by that filter; an AIHub that does not send the field leaves it 「就绪」', async t => {
+  const f = await fixture(t, { facts: { ...emptyLocalCardFacts(), ...readQueues('polyforge') } });
+  const item = (n: number, extra: Record<string, unknown>) => ({ ...row, id: `wi_c${n}`, slug: `polyforge#${n}`, status: 'ready', bundle_name: null, ...extra });
+  const show = async (items: Record<string, unknown>[]) => {
+    const replies = { queue: { json: { items } }, 'ops status': { json: { queue: {}, jobs: [] } } };
+    await f.replies(replies);
+    const cards = (await f.raw(`${prefix}/cards`)).body.cards, list = (await f.raw(`${prefix}/work-items?project=polyforge`)).body.items;
+    const shown: Record<string, unknown> = {};
+    for (const card of cards) {
+      await f.replies({ ...replies, 'file show': { json: items.find(({ id }) => id === card.wi) } });
+      const { item: detail } = (await f.raw(`${prefix}/work-items/${card.wi}?profile=fixture-cell`)).body;
+      const listed = list.find(({ id }: { id: string }) => id === card.wi);
+      assert.deepEqual([listed.displayStatus, detail.displayStatus, detail.displayReason], [card.status, card.status, card.reason], card.wi);
+      assert.deepEqual([card, listed, detail].filter(entry => 'waitsOnOwner' in entry || 'waiting_on' in entry), []);
+      shown[card.wi] = [card.status, card.group, card.reason, card.noWorkflow];
+    }
+    await f.replies(replies);
+    const filtered = async (status: string) => (await f.raw(`${prefix}/work-items?project=polyforge&status=${status}`)).body.items.map(({ id }: { id: string }) => id);
+    return { shown, checks: await filtered('awaiting_check'), ready: await filtered('ready') };
+  };
+  const none = '没有工作流，不能开跑：要先在会话里审查一次', check = ['awaiting_check', 'queue', '已经做完，等你核对；核对通过后关票', undefined];
+  assert.deepEqual(await show([item(1, { waiting_on: 'owner' }), item(2, { waiting_on: 'dependency:polyforge#1' }), item(3, { waiting_on: 'owner', bundle_name: 'develop' }),
+    item(4, { waiting_on: 'owner', status: 'needs_owner' })]), {
+    shown: { wi_c1: check, wi_c2: ['ready', 'queue', none, true], wi_c3: ['ready', 'queue', undefined, undefined], wi_c4: ['awaiting_analysis', 'queue', undefined, true] },
+    checks: ['wi_c1'], ready: ['wi_c2', 'wi_c3'] });
+  assert.deepEqual(await show([item(1, {})]), { shown: { wi_c1: ['ready', 'queue', none, true] }, checks: [], ready: ['wi_c1'] });
+});
+
 test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
   const f = await fixture(t, { pairs: multi });
   const body = '**做什么：** 关掉遥测\n**为什么：** 用户要求\n**做完后：** 不再上报\n\n## 分析\n\n### 4. 并发与依赖\n\n- 依赖：after #12\n\n## 方案审查\n\n结论：改后通过\n';
@@ -1646,6 +1674,40 @@ test('confirm makes a waiting ticket ready and submits nothing; it takes no lane
   assert.deepEqual((await confirm()).body, { ok: true, action: 'confirm' });
   assert.equal(written(f).length, 1);
   assert.match(written(f)[0]!, /PATCH /);
+});
+
+test('「核对通过，关票」 closes a ticket that waits for the check with its note; any other is refused in Chinese and stays as it is', async t => {
+  const f = await fixture(t);
+  const checked = { ...row, status: 'ready', bundle_name: null, waiting_on: 'owner' };
+  const close = (extra = {}) => f.raw(`${prefix}/prep`, { method: 'POST', body: { wi, profile: 'fixture-cell', action: 'close', ...extra } });
+  await f.replies({ 'file show': { json: checked }, wrap: { json: { ...checked, status: 'done', waiting_on: null } } });
+  const done = await close();
+  assert.deepEqual([done.status, done.body], [200, { ok: true, action: 'close' }]);
+  assert.equal(written(f).length, 1, written(f).join('\n'));
+  assert.match(written(f)[0]!, /POST .*\/work-items\/wi_fixture1\/wrap \{"note":"所有者核对通过"\}$/);
+
+  const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
+  // [what the ticket reads as, the AIHub's answer to the close, the reply's status, its words]; no answer: nothing is sent.
+  const cases: [string, Record<string, unknown>, unknown, number, string][] = [
+    ['with a workflow', { ...checked, bundle_name: 'develop' }, undefined, 409, '这张票带着工作流，由工作流收尾，不能在这里关'],
+    ['the mark cleared', { ...checked, waiting_on: null }, undefined, 409, changed],
+    ['back to a draft', { ...checked, status: 'draft' }, undefined, 409, changed],
+    ['closed meanwhile', { ...checked, status: 'done', waiting_on: null }, undefined, 409, changed],
+    ['another project', { ...checked, project: 'other', slug: 'other#286' }, undefined, 403, workOutOfScope],
+    ['not its reporter', checked, onExit('AUTH-403', 'wrap requires reporter, maintainer or admin'), 403, '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点'],
+    ['open children', checked, onExit('CORE-409', 'work item has 1 child ticket(s) that are not terminal', 'OPEN_CHILDREN'), 409, '这张票还有没结束的子票，子票都结束后才能关'],
+    ['a workflow bound between the read and the close', checked, onExit('CORE-409', 'work item has bundle "develop"'), 409, changed],
+    ['closed between the read and the close', checked, onExit('CORE-410', 'work item is already terminal (done)', 'TERMINAL_STATE'), 410, changed],
+  ];
+  for (const [name, ticket, wrap, status, error] of cases) {
+    f.station.reset();
+    await f.replies({ 'file show': { json: ticket }, ...(wrap ? { wrap } : {}) });
+    const reply = await close();
+    assert.deepEqual([reply.status, reply.body.ok, reply.body.outcome, reply.body.error], [status, false, 'refused', error], `${name}: ${JSON.stringify(reply.body)}`);
+    assert.equal(written(f).length, wrap ? 1 : 0, name);
+  }
+  await f.replies({ 'file show': { json: checked }, wrap: onExit('CORE-503', 'unavailable') });
+  assert.equal((await close()).body.outcome, 'unknown', 'an answer that never came may have closed it');
 });
 
 test('a draft or waiting ticket carries its plan review; one past the preparation does not', async t => {
