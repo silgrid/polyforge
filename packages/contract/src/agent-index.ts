@@ -40,9 +40,11 @@ export type AgentNotice = { id: string; at: string; text: string; read: boolean;
 
 /**
  * The page's GET /api/agent-rounds: of each group its latest rounds, as many as asked for, and how many there are.
- * A paired device gets no `local` group and no reminders. `missing`: the AIHubs whose rounds are left out, and why.
+ * A paired device gets no `local` group and no reminders. `missing`: the AIHubs whose rounds are left out, and why;
+ * `hubs`: those that answered, each with its part of the counts.
  */
 export type AgentIndex = {
   groups: Partial<Record<AgentRoundGroup, { total: number; rows: AgentRound[] }>>;
   notices: AgentNotice[]; missing: { profile: string; reason: string }[];
+  hubs: { profile: string; total: Partial<Record<AgentRoundGroup, number>> }[];
 };

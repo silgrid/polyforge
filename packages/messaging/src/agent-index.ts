@@ -98,6 +98,7 @@ export function createAgentIndex({ mailbox, office, drafts, session, ticket }: A
           return { id, at, text, read, ...(wi && { wi }), ...(slug && { slug }), ...(reason && { reason }), ...(called && { session: called }) };
         }),
         missing: there.flatMap(({ profile, missing: reason }) => reason ? [{ profile, reason }] : []),
+        hubs: there.flatMap(({ profile, missing, total: { pending, open: away, done } }) => missing ? [] : [{ profile, total: { pending, away, done } }]),
       };
     },
     /** Every letter of a round. */

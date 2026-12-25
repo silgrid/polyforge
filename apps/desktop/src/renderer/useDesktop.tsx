@@ -39,6 +39,7 @@ import { hostBackground, onHostBackground } from '@polyforge/ui/kit/browser';
 import { backgroundSessions, sessionActivity, sessionsInView } from '@polyforge/ui/session/model';
 import { installationLabels, useHarnessSetup } from '@polyforge/ui/settings';
 import { invalidateSessionOptions } from '@polyforge/ui/kit/browser';
+import { sessionReplaced } from '@polyforge/ui/messaging';
 import { onPhone, phoneShell, useBackLayer, usePhone } from '@polyforge/ui/kit/browser';
 import { setAppThemeSource, toast, useDocumentTheme } from '@polyforge/ui/kit/components';
 import { sendQueue } from '@polyforge/ui/session/model';
@@ -996,6 +997,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
   function switchHarness(previous: Session, pane: number, harness: Harness) {
     void startSession(previous.cwd, harness, (row, key) => {
       dispatchPanes({ type: 'replace', id: previous.id, row, pane });
+      sessionReplaced(previous.id, row.id);
       focusNewSession.current = row.id;
       setComposers(current => {
         const composer = current?.key === key ? current.sessions.get(previous.id) : undefined;

@@ -10,6 +10,7 @@ import { usePoll } from '../kit/poll.ts';
 import { Button, toast, useClosed } from '../kit/ui/index.ts';
 import { endDraft } from './message-drafts.ts';
 import { asksOwner, openable, partyName, roundParties, roundStates, shortName, type TakenRound } from './agent-round.ts';
+import { withLastRounds } from './last-rounds.ts';
 import { ListRow, timeLabel, WorkItemLink } from './parts.tsx';
 import { roundKey, useTakenRounds } from './taken-rounds.ts';
 import './agent-rounds.css';
@@ -73,8 +74,7 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
       const next = await hostJson(`${endpoint}?${query}`, { signal, timeoutMs: 30_000 }) as AgentIndex;
       if (signal.aborted) return;
       // A closed tab keeps its rows for when it shows again.
-      setData(before => ({ ...next, groups: Object.fromEntries(Object.entries(next.groups).map(([group, { total, rows }]) => [group,
-        { total, rows: open || wanted(group as AgentRoundGroup) ? rows : before?.groups[group as AgentRoundGroup]?.rows ?? [] }])) }));
+      setData(before => withLastRounds(next, before, group => open || wanted(group) ? wanted(group) : undefined));
       setAnswers(value => value + 1);
       setError(undefined);
     } catch (caught) {
@@ -100,11 +100,15 @@ export function useAgentRounds(enabled: boolean, open: boolean, sessionName: (id
     /** A round marked, or taken back, leaves its group before the next read. */
     moved: (row: Pick<AgentRound, 'id' | 'profile'>, done: boolean) => setData(current => {
       if (!current) return current;
+      const change: Partial<Groups> = {};
       const groups = Object.fromEntries(Object.entries(current.groups).map(([group, { total, rows }]) => {
         const left = rows.filter(other => roundKey(other) !== roundKey(row));
-        return [group, { total: total - (rows.length - left.length) + Number(done && group === 'done'), rows: left }];
+        const more = change[group as AgentRoundGroup] = left.length - rows.length + Number(done && group === 'done');
+        return [group, { total: total + more, rows: left }];
       }));
-      return { ...current, groups };
+      // Its AIHub's part goes along, for a next read that AIHub does not answer.
+      return { ...current, groups, hubs: current.hubs.map(hub => hub.profile !== row.profile ? hub
+        : { ...hub, total: Object.fromEntries(agentRoundGroups.map(group => [group, (hub.total[group] ?? 0) + (change[group] ?? 0)])) }) };
     }),
     read: (ids: string[]) => setData(current => current && ({ ...current,
       notices: current.notices.map(notice => ids.includes(notice.id) ? { ...notice, read: true } : notice) })),

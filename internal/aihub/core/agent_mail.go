@@ -419,8 +419,7 @@ func (m *AdminManager) ReceiveMail(machineID, operatorID string, req api.MailRec
 		case api.MailStored:
 			err = storedTx(tx, machineID, operatorID, r, now)
 		case api.MailAgentGone:
-			_, err = tx.Exec(`UPDATE agents SET closed_at=?3 WHERE id=?1 AND machine_id=?2 AND closed_at IS NULL`,
-				strings.TrimPrefix(r.Agent, api.AgentAddress), machineID, now)
+			err = agentGoneTx(tx, machineID, r, now)
 		case api.MailSenderTold:
 			_, err = tx.Exec(`UPDATE messages SET bounced_at=?4 WHERE id=?1 AND from_agent=?2 AND undelivered_at IS NOT NULL AND bounced_at IS NULL
 				AND `+agentMachineSQL("?2")+`=?3`, r.ID, r.Agent, machineID, now)
@@ -456,6 +455,21 @@ func storedTx(tx *sql.Tx, machineID, operatorID string, r api.MailReceipt, now s
 	return err
 }
 
+// agentGoneTx closes the reported session of this machine. The letter, if the
+// machine had stored it for that session and the session still acts for its
+// side, was read by nobody: it waits again, for the person or the session.
+func agentGoneTx(tx *sql.Tx, machineID string, r api.MailReceipt, now string) error {
+	id := strings.TrimPrefix(r.Agent, api.AgentAddress)
+	if _, err := tx.Exec(`UPDATE agents SET closed_at=?3 WHERE id=?1 AND machine_id=?2 AND closed_at IS NULL`, id, machineID, now); err != nil {
+		return err
+	}
+	_, err := tx.Exec(`UPDATE messages AS msg SET delivered_at=NULL
+		WHERE msg.id=?1 AND msg.from_agent IS NOT NULL AND msg.delivered_at IS NOT NULL
+			AND EXISTS (SELECT 1 FROM agents WHERE id=?3 AND machine_id=?4)
+			AND ?2=(SELECT `+letterToSQL+` FROM conversations c WHERE c.id=msg.conversation_id)`, r.ID, r.Agent, id, machineID)
+	return err
+}
+
 // ExpireMail gives up the letters that have waited mailKeep for their
 // agent's host, and answers how many. A letter waiting for a person to pick
 // a session does not age; from the pick on it does, so its wait starts at
@@ -482,7 +496,8 @@ func (m *AdminManager) ExpireMail(now time.Time) (int64, error) {
 
 // roundsSQL is the rounds the user ?1 is a side of, each with its last
 // letter and the state ?1 sees it in: the first of api's Round states that
-// holds, in the order they stand here.
+// holds, in the order they stand here. An answer the starting side's agent
+// got before it was gone waits for nobody; a question does until answered.
 var roundsSQL = `WITH sides AS (
 		SELECT c.id, c.created_at, c.done_at, c.from_agent, c.to_agent,
 			` + roundPersonSQL("c.from_agent", "c.created_by") + ` AS from_person, ` + roundPersonSQL("c.to_agent", "c.to_user") + ` AS to_person,
@@ -491,7 +506,7 @@ var roundsSQL = `WITH sides AS (
 	), rounds AS (
 		SELECT s.*, l.id AS last_id, l.seq AS last_seq, l.created_at AS last_at, CASE
 			WHEN s.done_at IS NOT NULL THEN '` + api.RoundDone + `'
-			WHEN (l.from_start=0 AND s.from_person=?1 AND s.from_gone) OR (l.from_start=1 AND s.to_person=?1 AND s.to_gone) THEN '` + api.RoundPending + `'
+			WHEN (l.from_start=0 AND l.delivered_at IS NULL AND s.from_person=?1 AND s.from_gone) OR (l.from_start=1 AND s.to_person=?1 AND s.to_gone) THEN '` + api.RoundPending + `'
 			WHEN l.undelivered_at IS NOT NULL THEN '` + api.RoundUndelivered + `'
 			WHEN l.from_start=0 THEN '` + api.RoundAnswered + `'
 			WHEN s.from_person=?1 THEN '` + api.RoundWaiting + `'

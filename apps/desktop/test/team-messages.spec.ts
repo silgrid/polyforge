@@ -139,8 +139,10 @@ function replyRound({ id, first, state, changedAt, name, session, sessionName, m
 /** What the host answers of each group for the counts asked. */
 function agentIndex(asked: URLSearchParams): AgentIndex {
   const groupOf = ({ state, profile }: Round): AgentRoundGroup => state === 'pending' ? state : state === 'done' || state === 'sent' ? 'done' : profile ? 'away' : 'local';
-  const rows = [...rounds, ...replies.map(replyRound)].filter(row => !pairedDevice || row.profile).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
-  return { missing: missingHubs, notices: pairedDevice ? [] : notices, groups: Object.fromEntries((['pending', 'away', ...pairedDevice ? [] : ['local'], 'done'] as const).map(group => {
+  const silent = (profile?: string) => missingHubs.some(hub => hub.profile === profile);
+  const rows = [...rounds, ...replies.map(replyRound)].filter(row => (!pairedDevice || row.profile) && !silent(row.profile)).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
+  const total = Object.fromEntries((['pending', 'away', 'done'] as const).map(group => [group, rows.filter(row => row.profile && groupOf(row) === group).length]));
+  return { missing: missingHubs, hubs: silent('public') ? [] : [{ profile: 'public', total }], notices: pairedDevice ? [] : notices, groups: Object.fromEntries((['pending', 'away', ...pairedDevice ? [] : ['local'], 'done'] as const).map(group => {
     const own = rows.filter(row => groupOf(row) === group);
     return [group, { total: own.length, rows: own.slice(0, Number(asked.get(group))).map(({ letters: _letters, before: _before, ...row }) => row) }];
   })) };
@@ -2145,6 +2147,59 @@ test('agent index: a new session is given a round as an old one is; the count ho
   await groupHead(page, '待处理').click();
   await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
   await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+});
+
+test('agent index: a round goes along when the new session it was given to changes its Harness', async ({ page }) => {
+  await openAgent(page);
+  await roundRow(page, '测试库的连接数').click();
+  await giveTo(page, /^新建会话$/);
+  await expect(messageBox(page)).toHaveValue(/看过了，是连接数满了/);
+  const pane = selectedPane(page), given = (await pane.getAttribute('data-session'))!;
+  await pane.getByRole('button', { name: '选择 Harness', exact: true }).click();
+  await page.getByRole('listbox', { name: '选择 Harness', exact: true }).getByRole('option', { selected: false }).first().click();
+  await expect(pane).not.toHaveAttribute('data-session', given);
+  await expect(messageBox(page)).toHaveValue(/看过了，是连接数满了/);
+  await panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
+  await expect(openRound(page).getByText('已交给会话「新会话」，等它回信', { exact: true })).toBeVisible();
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+  await page.reload();
+  await expect(agentTab(page)).toHaveAccessibleDescription('3 条未读');
+});
+
+test('agent index: an AIHub that does not answer keeps the rows and counts it last gave, until the page is reloaded', async ({ page }) => {
+  await openAgent(page);
+  const refresh = () => panel(page).getByRole('button', { name: '刷新 Agent', exact: true }).click();
+  const heads = () => texts(agentList(page).getByRole('heading')), missing = agentList(page).getByText('没有列全：AIHub「public」没有答复', { exact: true });
+  // Marked, and the read after that one is the first it does not answer.
+  missingHubs = [{ profile: 'public', reason: 'AIHub「public」没有答复' }];
+  await roundRow(page, '测试库的连接数').click();
+  await openRound(page).getByRole('button', { name: '办完了', exact: true }).click();
+  await expect(missing).toBeVisible();
+  expect(await heads()).toEqual(['待处理2', '其他主机2', '本机23', '已归档2']);
+  await roundRow(page, '联调脚本报 401').click();
+  // What this host itself has is new with every read, twice in a row.
+  for (const [n, title] of [[1, '新的一件'], [2, '又一件']] as const) {
+    rounds.push(round(`msg-new-${n}`, butler640, you, 'pending', [[butler640, title, at(`09:4${n + 1}`)]]));
+    await refresh();
+    await expect(roundRow(page, title)).toBeVisible();
+    await expect(missing).toBeVisible();
+    expect(await heads()).toEqual([`待处理${2 + n}`, '其他主机2', '本机23', '已归档2']);
+    await expect(agentTab(page)).toHaveAccessibleDescription(`${3 + n} 条未读`);
+  }
+  expect((await texts(roundRows(page, '待处理').locator('strong'))).map(title => title!.slice(0, 4))).toEqual(['又一件', '新的一件', '联调脚本', '第 2 ']);
+  await expect(roundRows(page, '其他主机')).toHaveCount(2);
+  await expect(openRound(page).locator('.agent-round-parties')).toHaveText('张三的「登录改造」 → 你待处理');
+  // It answers again: its word rules.
+  missingHubs = [];
+  rounds.find(row => row.id === 'conv_key')!.state = 'answered';
+  await refresh();
+  await expect(missing).toHaveCount(0);
+  await expect.poll(heads).toEqual(['待处理3', '其他主机3', '本机23', '已归档2']);
+  missingHubs = [{ profile: 'public', reason: 'AIHub「public」没有答复' }];
+  await page.reload();
+  await agentTab(page).click();
+  await expect(missing).toBeVisible();
+  expect(await heads()).toEqual(['待处理3', '本机23']);
 });
 
 test('agent index: the open round follows what happens to it while its groups are folded', async ({ page }) => {

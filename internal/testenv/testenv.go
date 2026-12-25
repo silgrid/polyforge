@@ -189,7 +189,7 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	// runtime-state/target-branch.json makes the verify-scope engine take
 	// an epic child ticket's target branch as the default diff base, while
 	// the tests' synthetic repositories build only origin/main.)
-	for _, k := range []string{"PF_DAEMON_SOCKET", "PF_WI_ID", "PF_DAEMON_ID", "POLYFORGE_MACHINE_ID", "TMUX", "TMUX_PANE", "PI_CODING_AGENT_DIR", "GOTMPDIR", "PF_CELL", "PF_CELL_SERVER", "PF_DEPLOY_ENV", "PF_CELL_TARGETS", "PF_CAPSULE"} {
+	for _, k := range []string{"PF_DAEMON_SOCKET", "POLYFORGE_CONFIG_DIR", "PF_WI_ID", "PF_DAEMON_ID", "POLYFORGE_MACHINE_ID", "TMUX", "TMUX_PANE", "PI_CODING_AGENT_DIR", "GOTMPDIR", "PF_CELL", "PF_CELL_SERVER", "PF_DEPLOY_ENV", "PF_CELL_TARGETS", "PF_CAPSULE"} {
 		os.Unsetenv(k)
 	}
 	// The machine's own station: a polyforge host runs the tests too, and
