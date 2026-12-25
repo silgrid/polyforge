@@ -299,7 +299,7 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
         <div ref={list} className="team-messages-contact-list">
           {cards.length > 0 && <ListRow name="系统提醒" at={notices.map(notice => notice.at).sort().at(-1)} sub={cards.map(card => card.title).join('，')}
             unread={notices.filter(notice => !notice.read).length} pressed={reminding} onSelect={() => choose(reminders)} />}
-          {data.missing.map(({ profile, reason }) => <p key={profile} className="team-messages-note">读不到 AIHub「{profile}」：{reason}</p>)}
+          {data.missing.map(({ profile, reason }) => <p key={profile} className="team-messages-note">没有列全：{reason}</p>)}
           {groups.map(group => <Group key={group} group={group} rounds={rounds}>
             {rows(group)}
             {end(group)}

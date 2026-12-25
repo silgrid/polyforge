@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
 import type { api } from '@polyforge/contract/host';
-import { AihubError } from '@polyforge/hub';
+import { AihubError, AihubTransportError } from '@polyforge/hub';
 import type { Adapter } from '@polyforge/session/service';
 import { TokenRegistry, Router } from '@polyforge/identity';
 import { listenStation } from '../../src/faces/socket.ts';
@@ -199,6 +199,34 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.match(taskCli.stderr, /refused inside a task agent/);
 });
 
+test('only the chosen session drafts', { timeout: 20_000 }, async t => {
+  const { services, router, pf, json, stepEnv, tokens, a, b, stepSession, butlerSession } = await localCli(t);
+  const { id } = services.drafts.start({ profile: 'default', conversation: 'conv_1', group: false, name: '张三',
+    messages: [{ id: 'msg_1', from: '张三', text: '周五能发吗？' }], session: a.id });
+  const draft = (env: Record<string, string>, text = '好的') => pf(['msg', 'draft', id, '--text', text], env);
+  const butlerToken = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: 'wi_2', step: '', round: 0, spawnN: 2 });
+  for (const [env, why] of [[{ PF_STATION_SESSION: b.id }, /AUTH-403: 只有被选中的会话能写这条草稿。/], [{}, /AUTH-403/],
+    [stepEnv, /refused inside a workflow step/], [{ PF_ACTOR: 'butler', PF_BUTLER_TOKEN: butlerToken }, /DAEMON-403/]] as const) {
+    const refused = await draft(env);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, why);
+  }
+  // The step's token itself, without the CLI's own refusal.
+  const claims = { kind: 'step' as const, cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 1, spawnN: 2 };
+  const direct = await router.dispatch({ method: 'POST', path: '/msg/local/draft', body: Buffer.from(JSON.stringify({ id, text: '不该写' })) }, { kind: 'step', claims });
+  assert.equal(direct.status, 403);
+  assert.equal(services.drafts.list()[0]!.state, 'working');
+
+  assert.deepEqual(await draft({ PF_STATION_SESSION: a.id }, '周五下午发\n放心'), { code: 0, stdout: `drafted ${id}; the owner sends it\n`, stderr: '' });
+  assert.deepEqual([services.drafts.list()[0]!.state, services.drafts.list()[0]!.text], ['written', '周五下午发\n放心']);
+  assert.deepEqual(await json(['msg', 'draft', id, '--text', '改一版'], { PF_STATION_SESSION: a.id }), { id, state: 'written' });
+  await services.drafts.done(id);
+  assert.match((await draft({ PF_STATION_SESSION: a.id })).stderr, /CORE-409: 这次起草已经停止/);
+  for (const args of [[id], ['--text', 'x'], [id, 'more', '--text', 'x']]) {
+    assert.match((await pf(['msg', 'draft', ...args], { PF_STATION_SESSION: a.id })).stderr, /msg draft: expected <draft id> and --text/);
+  }
+});
+
 test('the channel flag is refused', { timeout: 20_000 }, async t => {
   const { pf } = await localCli(t);
   for (const args of [['agent', 'list'], ['agent', 'show', '--member', 'work'], ['msg', 'send', '--member', 'work', '--text', 'x']]) {
@@ -243,20 +271,21 @@ test('a member is found by its ticket', { timeout: 20_000 }, async t => {
 });
 
 /** What one AIHub was asked for and sent, and the agents it knows: the caller's own `usr_me` and the teammate `usr_li`. */
-function aihub(t: TestContext, services: ReturnType<typeof stationServices>, profile = 'default', { version = 2, agents = [] as Partial<api.AgentEntry>[], more = false } = {}) {
+function aihub(t: TestContext, services: ReturnType<typeof stationServices>, profile = 'default', { version = 2, agents = [] as Partial<api.AgentEntry>[], more = false, down = false } = {}) {
   const asked: Record<string, string>[] = [], letters: api.AgentLetter[] = [], marks: [string, boolean][] = [];
   t.after(() => services.office.detach(profile));
   services.office.attach(profile, { version: () => version, machine: 'm-here', user: () => 'usr_me', builtin: false, client: {
     async reportAgents() { return { refused: [] }; },
     async listAgents(params: Record<string, string> = {}) {
       asked.push(params);
+      if (down) throw new AihubTransportError('Get "http://hub.test/api/v1/agents": connect ECONNREFUSED 127.0.0.1:1');
       return { agents: agents.filter(row => (!params.q || row.name?.includes(params.q)) && (!params.wi || row.address === `butler:${params.wi}` || row.work_item === params.wi)),
         ...(more && { next_cursor: 'later' }) };
     },
     async sendAgentLetter(letter: api.AgentLetter) { letters.push(letter); return { ...letter, conversation_id: 'conv_1' }; },
     async getMessage(id: string) { return Buffer.from(JSON.stringify({ id, seq: 1, conversation_id: 'conv_chat', sender_id: 'usr_li', text: '在吗', created_at: '2026-12-25T00:00:00Z' })); },
     async setRoundDone(conversation: string, done: boolean, agent?: string) {
-      if (agent !== letters.find(letter => !letter.reply_to)?.from_agent) throw new AihubError('AUTH-403', 'only the agent acting for the side that started it');
+      if (agent !== letters.find(letter => !letter.reply_to)?.from_agent) throw new AihubError('AUTH-403', `only the agent acting for the side that started conversation ${conversation} marks it, not ${agent}`);
       marks.push([conversation, done]);
     },
   } as never });
@@ -322,7 +351,7 @@ test('only the starting agent marks it done', { timeout: 20_000 }, async t => {
   assert.equal(state(), 'answered');
 
   const away = await json(['msg', 'send', '--to', `agent:${remote(1)}@aihub`, '--text', '你那边呢'], as(a)) as { id: string };
-  assert.match((await pf(['msg', 'done', away.id], as(b))).stderr, /AUTH-403/);
+  assert.match((await pf(['msg', 'done', away.id], as(b))).stderr, /AUTH-403: 只有发起这件事的会话能标「办完了」。/);
   assert.deepEqual(marks, []);
   await json(['msg', 'done', away.id], as(a));
   await json(['msg', 'done', away.id, '--undo'], as(a));
@@ -340,8 +369,8 @@ test('an AIHub too old is named as the reason, and what is on this host still wo
   }
   const listed = await json(['agent', 'list'], env) as unknown as Listing;
   assert.ok(listed.agents.some(row => row.address === `agent:${a.id}@localhost`));
-  assert.deepEqual(listed.missing, [{ profile: 'default', reason: 'AIHub 版本太旧，要先升级' }]);
-  assert.match((await pf(['agent', 'list'], env)).stdout, /AIHub「default」上的没有列出：AIHub 版本太旧，要先升级/);
+  assert.deepEqual(listed.missing, [{ profile: 'default', reason: 'AIHub「default」版本太旧，要先升级' }]);
+  assert.match((await pf(['agent', 'list'], env)).stdout, /没有列全：AIHub「default」版本太旧，要先升级。/);
   assert.equal((await pf(['msg', 'send', '--member', 'Worker', '--text', '本机的'], env)).code, 0);
   assert.deepEqual([asked, letters], [[], []]);
 });
@@ -385,7 +414,7 @@ test('a member who is not on this host is looked for at AIHub', { timeout: 20_00
   assert.deepEqual(letters.map(letter => letter.to_agent), [`agent:${remote(1)}`, 'butler:wi_9']);
   assert.match((await send(['--member', '两个一样'])).stderr, new RegExp(`CORE-409: .*agent:${remote(3)}@aihub.*agent:${remote(4)}@aihub`));
   // Only the whole name counts, though AIHub searches by part of it.
-  assert.match((await send(['--member', '改登录'])).stderr, /CORE-404/);
+  assert.match((await send(['--member', '改登录'])).stderr, /CORE-404: 本机和 AIHub 上都没有找到「改登录」.*没公开.*--to user:/);
   const before = asked.length;
   assert.match((await send(['--member', '改登录页', '--workspace', '/elsewhere'])).stderr, /CORE-404/);
   assert.match((await send(['--member', '改登录页'], {})).stderr, /CORE-404/);
@@ -397,6 +426,44 @@ test('a member who is not on this host is looked for at AIHub', { timeout: 20_00
   assert.match((await send(['--member', '改登录页'])).stderr, /CORE-409: .*--profile.*default.*other/);
   assert.equal((await pf(['--profile', 'other', 'msg', 'send', '--member', '改登录页', '--text', '在吗'], env)).code, 0);
   assert.deepEqual([letters.length, other.letters.length], [2, 1]);
+});
+
+test('the agent list asks the AIHub that is named, and says whose row is which when there are several', { timeout: 20_000 }, async t => {
+  const { services, tokens, pf, json, a, butlerSession } = await localCli(t);
+  services.hubs.set('other', { ...services.hubs.get('default'), hub: 'other' } as never);
+  const one = aihub(t, services, 'default', { agents: [teammate] });
+  const env = { PF_STATION_SESSION: a.id };
+  const row = `-  session  agent:${remote(1)}@aihub  -  改登录页  -  -  李四  lisi  2099-01-02T00:00:00Z`;
+  assert.match((await pf(['agent', 'list'], env)).stdout, new RegExp(`^${row}\\n`));
+  const two = aihub(t, services, 'other', { agents: [teammate] });
+  const { stdout } = await pf(['agent', 'list'], env);
+  assert.deepEqual(stdout.split('\n').slice(0, 2), [`${row}  default`, `${row}  other`]);
+  assert.match(stdout, new RegExp(`agent:${a.id}@localhost  .*Z  -\\n`));
+  // Either flag asks the one AIHub alone, whose name then needs no saying.
+  for (const args of [['agent', 'list', '--cell', 'other'], ['--profile', 'other', 'agent', 'list']]) {
+    const before = one.asked.length, asked = two.asked.length;
+    assert.ok((await pf(args, env)).stdout.startsWith(`${row}\n`));
+    assert.deepEqual([one.asked.length - before, two.asked.length - asked], [0, 1]);
+  }
+  const butlerToken = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: 'wi_2', step: '', round: 0, spawnN: 2 });
+  const butler = { PF_ACTOR: 'butler', PF_BUTLER_TOKEN: butlerToken };
+  await json(['agent', 'list'], butler);
+  assert.equal(one.asked.at(-1)!.project, 'fixture');
+  await json(['agent', 'list', '--project', 'elsewhere'], butler);
+  assert.equal(one.asked.at(-1)!.project, 'elsewhere');
+});
+
+test('an AIHub that cannot be reached is said so in words, without its address', { timeout: 20_000 }, async t => {
+  const { services, pf, a } = await localCli(t);
+  aihub(t, services, 'default', { down: true });
+  const env = { PF_STATION_SESSION: a.id };
+  const listed = await pf(['agent', 'list'], env);
+  assert.equal(listed.code, 0);
+  assert.match(listed.stdout, /没有列全：连不上 AIHub「default」。/);
+  const refused = await pf(['msg', 'send', '--member', '改登录页', '--text', '在吗'], env);
+  assert.equal(refused.code, 1);
+  assert.match(refused.stderr, /CORE-409: 本机没有「改登录页」，AIHub 上也没查成：连不上 AIHub「default」/);
+  assert.doesNotMatch(listed.stdout + refused.stderr, /ECONNREFUSED|http:/);
 });
 
 async function serviceInbox(services: ReturnType<typeof stationServices>, id: string, text: string) {

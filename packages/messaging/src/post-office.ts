@@ -6,6 +6,7 @@ import { AgentMailVersion } from '@polyforge/hub/host';
 import { AihubTransportError, AihubDecodeError, AihubError, decodeStruct, machineNotRegistered, type AihubClient } from '@polyforge/hub';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { createMailbox, LocalActor, LocalAddress, LocalMessageStatus, LocalSendInput, LocalSendResult, HubAddress } from './mailbox/index.ts';
+import { notStarter } from './mailbox/rounds.ts';
 import { outbox, type Outgoing } from './mailbox/outbox.ts';
 
 /** AIHub: the longest letter, in bytes. */
@@ -40,7 +41,7 @@ export type PostOfficePorts = {
    */
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
   now?(): number;
-  /** How long `send` waits for AIHub's answer before it leaves the letter to be sent later, and a listing before it goes without. */
+  /** How long a command waits for AIHub's answer: `send` then leaves the letter to be sent later. */
   answerMs?: number;
 };
 export type PostInput = { to: string; text: string; profile?: string } & Pick<LocalSendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
@@ -239,21 +240,31 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       return to.kind === 'butler' ? Boolean((await line.client.getWorkItem(to.id)).id) : undefined;
     } catch (error) { return passing(error) ? undefined : false; }
   }
+  /** AIHub's answer to a command, in time; an AIHub that cannot be reached is said so in plain words, the particulars logged. */
+  async function answered<T>(line: Line, asked: Promise<T>): Promise<T> {
+    const late = new AbortController();
+    try {
+      return await Promise.race([asked, sleep(answerMs, undefined, { signal: late.signal }).then(() => {
+        throw new PfError('CORE-409', `AIHub「${line.profile}」没有答复`);
+      })]);
+    } catch (error) {
+      if (!(error instanceof AihubTransportError)) throw error;
+      log(`${line.profile}: ${errorText(error)}`);
+      throw new PfError('CORE-409', `连不上 AIHub「${line.profile}」`, undefined, { cause: error });
+    } finally { late.abort(); }
+  }
   /** One page of an AIHub's directory; its own search is by part of a word, so a name is matched here. */
   async function search(line: Line, { name, wi, project }: AgentSearch, rest: Record<string, string>) {
-    const { agents, next_cursor: next } = await line.client.listAgents({ ...rest,
-      ...(name !== undefined && name !== 'butler' && { q: name }), ...(wi && { wi }), ...(project && { project }) });
+    const { agents, next_cursor: next } = await answered(line, line.client.listAgents({ ...rest,
+      ...(name !== undefined && name !== 'butler' && { q: name }), ...(wi && { wi }), ...(project && { project }) }));
     const called = (agent: api.AgentEntry) => agent.address.startsWith('butler:') ? 'butler' : agent.name;
     return { agents: (agents ?? []).filter(agent => name === undefined || called(agent) === name), more: Boolean(next) };
   }
-  /** What `ask` finds out at one AIHub, or why it gives no answer. */
-  async function answered<T extends object>(line: Line, ask: () => Promise<T>): Promise<T | { missing: string }> {
-    if (line.version() !== null && !carries(line)) return { missing: 'AIHub 版本太旧，要先升级' };
-    const late = new AbortController();
-    try {
-      return await Promise.race([ask(), sleep(answerMs, undefined, { signal: late.signal }).then(() => { throw new Error('没有答复'); })]);
-    } catch (error) { return { missing: errorText(error) }; }
-    finally { late.abort(); }
+  /** One AIHub's part of a listing, or why it has none to give. */
+  async function partOf<T extends object>(line: Line, ask: () => Promise<T>): Promise<T | { missing: string }> {
+    if (line.version() !== null && !carries(line)) return { missing: `AIHub「${line.profile}」版本太旧，要先升级` };
+    try { return await ask(); }
+    catch (error) { return { missing: asPfError(error)?.detail ?? errorText(error) }; }
   }
   async function roundsOf(line: Line, state: RoundFilter, count: number) {
     const rows: api.AgentConversation[] = [];
@@ -263,6 +274,15 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       rows.push(...page.conversations ?? []);
       before = page.next_before ?? 0;
       if (!before || rows.length >= count) return { rows: rows.slice(0, count), total: { pending: page.pending, open: page.open, done: page.done } };
+    }
+  }
+  async function lettersOf(line: Line, conversation: string): Promise<api.Message[]> {
+    const letters: api.Message[] = [];
+    for (let after = 0; ;) {
+      const { messages, last_seq: last } = decodeStruct(api.MessagePage, await line.client.listMessages(conversation, after, 0, pageRows));
+      letters.push(...messages ?? []);
+      if ((messages?.length ?? 0) < pageRows) return letters;
+      after = last;
     }
   }
   async function pick(writer: Writer, to: ParsedAddress, named: string | undefined): Promise<Line> {
@@ -293,7 +313,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   async function fetched(writer: Writer, id: string, named: string | undefined) {
     const able = linesFor(writer, named);
     if (able.length > 1) throw new PfError('CORE-409', `连着几个 AIHub，用 --profile 写明是哪一个：${able.map(line => line.profile).join('、')}。`);
-    const [line] = able, message = decodeStruct(api.Message, await line!.client.getMessage(id));
+    const [line] = able, message = decodeStruct(api.Message, await answered(line!, line!.client.getMessage(id)));
     if (!message.from_agent) throw new PfError('CORE-409', '聊天由人发，会话里不能回单聊和群里的消息。');
     return { profile: line!.profile, conversation: message.conversation_id, peer: `${message.from_agent}@aihub` as HubAddress };
   }
@@ -436,7 +456,13 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const writer = writerOf(actor);
       const { profile: over, conversation } = known ?? await fetched(writer, id, profile);
       if (!conversation) throw new PfError('CORE-409', '这封信还没有发到 AIHub，不能标。');
-      await lineOf(over).client.setRoundDone(conversation, done, writer.from);
+      const line = lineOf(over);
+      try { await answered(line, line.client.setRoundDone(conversation, done, writer.from)); }
+      catch (error) {
+        // AIHub refuses an agent it does not know with the same code.
+        if (error instanceof AihubError && error.code === 'AUTH-403' && error.detail.startsWith('only the agent acting for')) throw notStarter(error);
+        throw error;
+      }
     },
     /** How a letter that went over AIHub stands; undefined for one that did not. */
     status(actor: LocalActor, id: string): Omit<LocalMessageStatus, 'to'> & { to: string } | undefined {
@@ -449,6 +475,8 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
           from: `${letter.from}@aihub` as HubAddress, to: letter.to, ...(letter.replyTo && { replyTo: letter.replyTo }) };
       }
     },
+    /** The machine_face_version a connection's AIHub last named; null before that. */
+    version: (profile: string): number | null => lines.get(profile)?.version() ?? null,
     /** The agents of any host that go by a name, each with the AIHub that has it; refused where the writer could not write to them. */
     async find(actor: LocalActor, selector: AgentSearch, profile?: string): Promise<{ profile: string; address: HubAddress }[]> {
       const found = await Promise.all(linesFor(writerOf(actor), profile).map(async line =>
@@ -461,7 +489,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const asked = [...lines.values()].filter(line => !line.builtin && (profile === undefined || line.profile === profile) &&
         (!reader || speaksFor(line, reader)));
       return Promise.all(asked.map(async line => ({ profile: line.profile, user: line.user(), agents: [], more: false,
-        ...await answered(line, () => search(line, selector, { not_machine: line.machine })) })));
+        ...await partOf(line, () => search(line, selector, { not_machine: line.machine })) })));
     },
     /** The owner's rounds at every AIHub but the host's own, the latest first. */
     async roundsThere(wanted: Record<RoundFilter, number>): Promise<RoundsThere[]> {
@@ -469,25 +497,24 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       return Promise.all([...lines.values()].filter(line => !line.builtin).map(async line => {
         const none = { pending: [], open: [], done: [] }, zero = { pending: 0, open: 0, done: 0 };
         return { profile: line.profile, machine: line.machine, user: line.user(), rows: none, total: zero,
-          ...await answered(line, async () => {
+          ...await partOf(line, async () => {
             // Any one state's answer counts them all.
-            const pages = await Promise.all((asked.length ? asked : ['pending'] as const).map(async state => ({ state, ...await roundsOf(line, state, wanted[state]) })));
+            const pages = await answered(line, Promise.all((asked.length ? asked : ['pending'] as const).map(async state =>
+              ({ state, ...await roundsOf(line, state, wanted[state]) }))));
             return { total: pages[0]!.total, rows: { ...none, ...Object.fromEntries(pages.map(({ state, rows }) => [state, rows])) } };
           }) };
       }));
     },
     /** Every letter of a round at an AIHub, the first one first. */
     async roundThere(profile: string, conversation: string): Promise<{ machine: string; user: string; letters: api.Message[] }> {
-      const line = lineOf(profile), letters: api.Message[] = [];
-      for (let after = 0; ;) {
-        const { messages, last_seq: last } = decodeStruct(api.MessagePage, await line.client.listMessages(conversation, after, 0, pageRows));
-        letters.push(...messages ?? []);
-        if ((messages?.length ?? 0) < pageRows) return { machine: line.machine, user: line.user(), letters };
-        after = last;
-      }
+      const line = lineOf(profile);
+      return { machine: line.machine, user: line.user(), letters: await answered(line, lettersOf(line, conversation)) };
     },
     /** The owner's own word that a round is done, or not after all. */
-    markThere: (profile: string, conversation: string, done: boolean) => lineOf(profile).client.setRoundDone(conversation, done),
+    async markThere(profile: string, conversation: string, done: boolean): Promise<void> {
+      const line = lineOf(profile);
+      await answered(line, line.client.setRoundDone(conversation, done));
+    },
     /** The connections that carry letters now. */
     serving: () => [...lines.values()].filter(carries).map(line => line.profile),
   };

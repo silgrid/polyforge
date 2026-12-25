@@ -10,6 +10,7 @@ export const topics = {
   session: (id: string) => `session/${id}`,
   mailbox: (address: string) => `mailbox/${address}`,
   butler: (hub: string, project: string) => `butler/${hub}/${project}`,
+  drafts: 'drafts',
   host: 'host',
   hub: (name: string) => `hub/${name}`,
 } as const;

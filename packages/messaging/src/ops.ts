@@ -47,6 +47,7 @@ export const msgAck: Op<{ conversation: string; seq?: number | bigint }, { paylo
 
 export const msgGroupCreate: Op<{ name: string; members: readonly string[] }, Raw> = (ctx, i) => ctx.hub.createGroup({ name: i.name, members: [...i.members] });
 export const msgGroupAdd: Op<{ conversation: string; members: readonly string[] }, Raw> = (ctx, i) => ctx.hub.addGroupMembers(i.conversation, [...i.members]);
+export const msgGroupRemove: Op<{ conversation: string; user: string }, Raw> = (ctx, i) => ctx.hub.removeGroupMember(i.conversation, i.user);
 export const msgGroupLeave: Op<{ conversation: string }, Raw> = (ctx, i) => ctx.hub.leaveGroup(i.conversation);
 export const msgGroupDelete: Op<{ conversation: string }, Raw> = (ctx, i) => ctx.hub.deleteGroup(i.conversation);
 

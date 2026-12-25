@@ -14,7 +14,7 @@ import { stepAccessRefusal } from '../../kernel/stepctx.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { padRunes } from '../../render/index.ts';
 
-const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status|done';
+const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft';
 
 const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
 
@@ -26,6 +26,7 @@ const msgVerb: Verb = {
     '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
     '       pf msg done <id> [--undo]\n' +
     '       pf msg inbox --agent [--since <id>] [--unread]\n' +
+    '       pf msg draft <draft id> --text <text>\n' +
     '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
     '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
     '       pf msg members <conversation>\n' +
@@ -183,6 +184,14 @@ const msgVerb: Verb = {
           cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
         return;
       }
+      case 'draft': {
+        const f = subFlags(cli, 'msg draft');
+        const text = f.string('text', '', 'the reply, as the owner may send it');
+        const left = parseCommandArgs(f, rest);
+        if (left.length !== 1 || text.value === '') throw new Error('msg draft: expected <draft id> and --text');
+        const raw = await (await localClient(cli))(socket.msgLocalDraft, { body: { id: left[0]!, text: text.value } });
+        return finishLine(cli, raw, `drafted ${left[0]!}; the owner sends it\n`);
+      }
       case 'status': {
         if (rest.length !== 1) throw new Error('msg status: expected exactly one message id');
         const raw = await (await localClient(cli))(socket.msgLocalStatus, { query: new URLSearchParams({ id: rest[0]! }) });
@@ -316,9 +325,9 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
   finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
 }
 
-type DirectoryRow = { address: string; role: string; member?: string; title?: string; workspace: string; state: string; scope: { wi?: string } };
+type DirectoryRow = { address: string; role: string; member?: string; title?: string; workspace: string; state: string; scope: { cell?: string; wi?: string } };
 type ListedRow = Omit<DirectoryRow, 'workspace' | 'state'> & { workspace?: string; state?: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string };
-type Listing = { agents: ListedRow[]; more?: string[]; missing?: { profile: string; reason: string }[] };
+type Listing = { agents: ListedRow[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
 const agentVerb: Verb = {
   usage: 'pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
@@ -354,13 +363,14 @@ const agentVerb: Verb = {
         for (const key of keys) if (flags[key].value !== '') query.set(key, flags[key].value);
         if (all.value) query.set('all', 'true');
         const raw = await (await localClient(cli))(socket.agentList, { query });
-        finishRead(cli, raw, JSON.parse, ({ agents, more, missing }: Listing) => {
+        finishRead(cli, raw, JSON.parse, ({ agents, aihubs, more, missing }: Listing) => {
           for (const row of agents) {
             cli.stdout.write([row.scope.wi, row.role, row.address, row.member, row.title && msgText(row.title), row.workspace, row.state,
-              row.own ? '我' : msgText(row.owner), row.host ? msgText(row.host) : '本机', row.lastActiveAt].map(value => value || '-').join('  ') + '\n');
+              row.own ? '我' : msgText(row.owner), row.host ? msgText(row.host) : '本机', row.lastActiveAt,
+              ...aihubs ? [row.host && row.scope.cell] : []].map(value => value || '-').join('  ') + '\n');
           }
           for (const profile of more ?? []) cli.stdout.write(`AIHub「${profile}」上还有更多没列出：用 --name、--project 或 --wi 缩小范围。\n`);
-          for (const { profile, reason } of missing ?? []) cli.stdout.write(`AIHub「${profile}」上的没有列出：${reason}。\n`);
+          for (const { reason } of missing ?? []) cli.stdout.write(`别的主机上的没有列全：${reason}。\n`);
         });
         return;
       }

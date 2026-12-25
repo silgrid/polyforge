@@ -53,6 +53,17 @@ test('the AIHub directory is asked for eight agents of other machines, on the AI
   ]);
 });
 
+test('the page hands a chat to a session, reads every draft and marks one done', { timeout }, async t => {
+  const seen: unknown[] = [], draft = { id: 'draft_1', state: 'working' };
+  const drafts = { list: () => [draft], start(input: unknown) { seen.push(input); return draft; }, done(id: string) { seen.push(id); return { ...draft, state: 'done' }; } };
+  const { raw } = await serve(t, { drafts } as unknown as Partial<LocalPagePorts>);
+  const handed = { profile: 'default', conversation: 'conv_1' };
+  assert.deepEqual(await raw('/api/message-drafts', { method: 'POST', body: handed }), { status: 200, body: { draft } });
+  assert.deepEqual(await raw('/api/message-drafts'), { status: 200, body: { drafts: [draft] } });
+  assert.deepEqual(await raw('/api/message-drafts/draft_1/done', { method: 'POST' }), { status: 200, body: { draft: { ...draft, state: 'done' } } });
+  assert.deepEqual(seen, [handed, 'draft_1']);
+});
+
 test('with several AIHubs connected the answer names the one it read', { timeout }, async t => {
   const { raw, asked } = await serve(t, { hubs: () => new Map([['default', { machine: 'm-here' }], ['second', { machine: 'm-other' }]]) });
   assert.equal((await raw(`/api/aihub-agents?session=${id(2)}`)).body.profile, 'second');

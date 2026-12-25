@@ -67,6 +67,7 @@ const socket = [
     'POST /msg/local/send', 'POST /msg/local/reply', 'GET /msg/local/inbox', 'GET /msg/local/status',
   ]),
   ...rows('socket', ['host', 'butler'], ['POST /msg/local/done']),
+  ...rows('socket', host, ['POST /msg/local/draft']),
   ...rows('socket', ['step'], ['POST /step/call']),
   ...rows('socket', ['task'], [
     'GET /task/memories/search',
@@ -99,6 +100,7 @@ const http = [
     'POST /api/devices/pairing',
     'GET|POST /api/settings/harness-instructions',
     'GET /api/local-agents', 'GET /api/local-agents/show', 'GET /api/aihub-agents',
+    'GET|POST /api/message-drafts', 'POST /api/message-drafts/{id}/done',
   ]),
   ...rows('http', host, ['POST /api/settings/harness-env'], 'reveal'),
   ...rows('http', login, [
@@ -159,6 +161,9 @@ const http = [
     'POST /api/team-messages/{id}/read',
     'POST /api/team-groups',
     'DELETE /api/team-groups/{id}',
+    'POST /api/team-groups/{id}/members',
+    'DELETE /api/team-groups/{id}/members/{user}',
+    'POST /api/team-groups/{id}/leave',
     'POST /api/feedback/preview',
     'POST /api/feedback/issue',
     'GET|POST /api/polyforge/work-items',

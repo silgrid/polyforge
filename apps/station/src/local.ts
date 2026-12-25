@@ -227,8 +227,11 @@ export function localList(svc: LocalServices, ctx: LocalActorContext, filter: Me
 export type ListedAgent = Omit<Member, 'address' | 'workspace' | 'harness' | 'state'> & {
   address: string; workspace?: string; harness?: string; state?: string; own: boolean; owner?: string; host?: string; projects?: string[];
 };
-/** `more`: the AIHubs that have further agents; `missing`: those whose agents are not in it, and why. */
-export type AgentListing = { agents: ListedAgent[]; more?: string[]; missing?: { profile: string; reason: string }[] };
+/**
+ * `aihubs`: the AIHubs asked, when there are several: a row's `scope.cell` says which one it is from. `more`: those that
+ * have further agents; `missing`: those whose agents are not in it, and why.
+ */
+export type AgentListing = { agents: ListedAgent[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
 /** The agents a caller may write to, the most recently active first; a step's are its own ticket's, in the order of its address book. */
 export async function agentListing(svc: LocalServices, ctx: LocalActorContext, filter: MemberFilter): Promise<AgentListing> {
@@ -250,7 +253,7 @@ export async function agentListing(svc: LocalServices, ctx: LocalActorContext, f
   const more = there.filter(part => part.more).map(part => part.profile);
   const missing = there.flatMap(({ profile, missing: reason }) => reason ? [{ profile, reason }] : []);
   return { agents: [...here, ...away].sort((a, b) => at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0),
-    ...(more.length && { more }), ...(missing.length && { missing }) };
+    ...(there.length > 1 && { aihubs: there.map(part => part.profile) }), ...(more.length && { more }), ...(missing.length && { missing }) };
 }
 
 export function localShow(svc: LocalServices, ctx: LocalActorContext, input: SendTargetInput): MemberResolution {
@@ -354,7 +357,10 @@ async function memberAway(svc: LocalServices, ctx: LocalActorContext, input: Loc
     const refused = asPfError(error);
     throw new PfError(refused?.code ?? 'CORE-409', `本机没有「${member}」，AIHub 上也没查成：${refused?.detail ?? errorText(error)}`, undefined, { cause: error });
   }
-  if (found.length < 2) return found[0];
+  if (!found.length) {
+    throw new PfError('CORE-404', `本机和 AIHub 上都没有找到「${member}」。对方没公开的会话按名字查不到：可以用 --to user:<用户号>@aihub 写给他本人，或者用 --to 写会话的地址。`);
+  }
+  if (found.length === 1) return found[0];
   const profiles = [...new Set(found.map(row => row.profile))];
   throw new PfError('CORE-409', `有几个「${member}」，用 --to 写明是哪一个${profiles.length > 1 ? '，并用 --profile 写明 AIHub' : ''}：${
     found.map(row => profiles.length > 1 ? `${row.address}（${row.profile}）` : row.address).join('、')}。`);

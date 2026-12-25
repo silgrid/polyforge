@@ -1,7 +1,7 @@
 import { agentRoundGroups } from '@polyforge/contract';
 import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyforge/contract/host';
 import { sessionIDOf } from '@polyforge/messaging';
-import type { AgentRounds, RoundsWanted } from '@polyforge/messaging/station';
+import type { AgentRounds, Drafts, RoundsWanted } from '@polyforge/messaging/station';
 import type { Sessions } from '@polyforge/session/service';
 import { cellsOf, scopePairs, type WorkspaceScope } from '@polyforge/workspace';
 import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts';
@@ -14,6 +14,7 @@ type HubAt = { profile: string; cwd: string; signal: AbortSignal };
 export type LocalPagePorts = {
   sessions: Pick<Sessions, 'rows' | 'store'>;
   rounds: AgentRounds;
+  drafts: Pick<Drafts, 'list' | 'start' | 'done'>;
   scope: WorkspaceScope;
   workspaceOf(cwd: string): string | undefined;
   /** The connected AIHubs and this host's machine on each. */
@@ -111,5 +112,8 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
       if (typeof done !== 'boolean') throw new HttpError(400, '请写明办完了没有。');
       return round(call, async (id, profile) => { await svc.rounds.done(id, done, profile); return { ok: true }; });
     },
+    'GET /api/message-drafts': call => host(call, () => ({ drafts: svc.drafts.list() })),
+    'POST /api/message-drafts': call => host(call, async () => ({ draft: svc.drafts.start(await readJson(call.req)) })),
+    'POST /api/message-drafts/{id}/done': call => host(call, async () => ({ draft: await svc.drafts.done(call.params.id) })),
   };
 }

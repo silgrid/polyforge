@@ -1044,6 +1044,9 @@ export class AihubClient {
   addGroupMembers(convID: string, members: string[] | null): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/conversations/' + p(convID) + '/members', new GoTypedBody(api.AddMembers, { members }));
   }
+  removeGroupMember(convID: string, user: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', '/api/v1/conversations/' + p(convID) + '/members/' + p(user));
+  }
   leaveGroup(convID: string): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/conversations/' + p(convID) + '/leave');
   }

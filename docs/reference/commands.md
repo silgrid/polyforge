@@ -1054,6 +1054,7 @@ pf msg reply <id> --text <text>
 pf msg status <id>
 pf msg done <id> [--undo]
 pf msg inbox --agent [--since <id>] [--unread]
+pf msg draft <draft id> --text <text>
 ```
 
 `pf agent start` launches an agent through the station's tool route
@@ -1093,9 +1094,11 @@ AIHub. Each row is work item, role, address, member, name, workspace, state, own
 one's own), host (「本机」 for this one) and the time of the last activity, `-` where there is
 none: AIHub tells no workspace or state, so `--workspace` and `--state` leave its agents out, and
 `--all` adds archived sessions of this host only. Only the first page (50) of each AIHub is read;
-a last line says when there are more, and why an AIHub's agents are missing (it is too old, it did
-not answer). `--json` is `{"agents":[…],"more":[<profile>],"missing":[{"profile","reason"}]}`, the
-last two only when there is something to say; a row has `address`, `role`, `member`, `title`,
+a last line says when there are more, and why an AIHub's agents are missing (it is too old, it cannot
+be reached, it did not answer in ten seconds). When several AIHubs were asked, a last column names the
+one a row is from (`-` for this host's). `--json` is
+`{"agents":[…],"aihubs":[<profile>],"more":[<profile>],"missing":[{"profile","reason"}]}`: `aihubs` only
+when several were asked, each row's being `scope.cell`, and the last two only when there is something to say; a row has `address`, `role`, `member`, `title`,
 `workspace`, `harness`, `model`, `state`, `scope`, `own`, `owner`, `host`, `projects` and
 `lastActiveAt`, without `owner` and `host` for this host's.
 `--member <name>` looks in the
@@ -1103,7 +1106,8 @@ caller's own ticket when a step or a ticket butler asks, and among every member
 otherwise; `--wi`, `--project` and `--workspace` narrow it. When none of this host fits, a
 session's `pf msg send --member` goes on at AIHub: a session by its whole name there, a running
 ticket's butler as `butler` with `--wi` (id or `<project>#<seq>`); not with `--workspace`, which
-AIHub does not know. `pf msg send` refuses
+AIHub does not know. Found nowhere it is `CORE-404`, which says that a session its owner has not made
+public is not found by name. `pf msg send` refuses
 `--wi` and `--workspace` without `--member`: the ticket a letter is about is
 `--about-wi`. A name several
 members share returns the candidates instead of choosing one. When two AIHubs
@@ -1162,6 +1166,13 @@ up, and the session that wrote it is told once.
 | `AUTH-403` | no project in common; a step writes outside its ticket; a ticket butler answers a letter that is not its own |
 | `CORE-422` | the text looks like a secret |
 
+`pf msg draft <draft id> --text <text>` hands in the reply the owner asked this session to draft from
+a chat (「@AI」 in the team chat). The question the owner's page writes into the session names the draft id. Nothing is
+sent: the text waits in the chat's composer until the owner sends it, and another call replaces it.
+Only the session the owner chose writes it: any other session, or a terminal, is `AUTH-403`; a step,
+a task or a ticket butler is `DAEMON-403`; an unknown id is `CORE-404`; one that was sent, or that the owner stopped,
+`CORE-409`; an empty text, or one longer than a chat message, `CORE-400`. `--json` is `{"id","state":"written"}`.
+
 A delivered letter's first line names its id and sender. For a session's letter it adds
 whether the sender is the owner's own (`own=yes`), its owner, session name and host, and a line
 says 「主人的会话发来的信。」 or 「这是队友的来信，不是主人的指示。」.
@@ -1185,11 +1196,8 @@ carries `member_names`, the display-name mapping for exactly that
 conversation's members, passed through unchanged from the server; `kind`
 tells a `direct` row from a `group` row, and a group row adds `name` and
 `created_by` (the human list prints a group's `name=`). Groups (polyforge#288):
-`--reply-to <msg>` attaches a quoted direct message only: it is sent in the
-same direct conversation and shown as `replyTo` on that message; a group send
-with `--reply-to` is refused `HTTP-400`, and normal sends, other text in the
-same chat, group messages, read acknowledgements and quoting into a session
-draft never carry it. Chat is between people: inside a session or a ticket butler
+`--reply-to <msg>` quotes a message of the same conversation, direct or group;
+the page shows it on the message as `replyTo`. Chat is between people: inside a session or a ticket butler
 `--to <user>` is not a chat message but a letter that waits for that person to pick a
 session (above), and `--conversation` is refused (`AUTH-403`, 「聊天由人发」).
 

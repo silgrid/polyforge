@@ -134,6 +134,7 @@ A butler token reaches only rows marked `butler`. Scenario bindings are separate
 | `GET /msg/local/inbox` | user, step, butler |
 | `GET /msg/local/status` | user, step, butler |
 | `POST /msg/local/done` | user, butler |
+| `POST /msg/local/draft` | user |
 | `POST /jobs/{wi}/cancel` | user, butler |
 | `POST /ops/pause` | user |
 | `POST /ops/resume` | user |

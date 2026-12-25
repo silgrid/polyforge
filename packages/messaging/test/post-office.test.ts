@@ -391,11 +391,13 @@ test('the agents of other hosts are listed for each AIHub the reader belongs to,
   assert.deepEqual(await one.office.agentsThere(agent(A), {}, 'blue'), []);
   assert.deepEqual(await one.office.find(agent(A), { name: '乙的会话' }), [{ profile: 'red', address: `agent:${B}@aihub` }]);
   hub.offline = true;
-  assert.match((await one.office.agentsThere(agent(A), {}))[0]!.missing!, /ECONNREFUSED/);
+  assert.equal((await one.office.agentsThere(agent(A), {}))[0]!.missing, '连不上 AIHub「red」');
+  assert.match(one.logs.at(-1)!, /red: .*ECONNREFUSED/);
   // The list waits for a silent AIHub only as long as a letter does.
   two.office.attach('blue', { ...hub.line('m-two'), client: { ...hub.line('m-two').client, listAgents: () => new Promise(() => {}) } });
   two.sessions.get(B)!.projects = ['blue'];
-  assert.deepEqual(names(await two.office.agentsThere(agent(B), {})), [['blue', [], '没有答复']]);
+  assert.deepEqual(names(await two.office.agentsThere(agent(B), {})), [['blue', [], 'AIHub「blue」没有答复']]);
+  await assert.rejects(two.office.find(agent(B), { name: '排查 401' }), refused('CORE-409', /^AIHub「blue」没有答复$/));
 });
 
 test('a letter that cannot be taken in holds up nothing behind it: a closed session is reported, a full disk stops until it is not', async t => {
@@ -613,7 +615,7 @@ test("done over AIHub is marked in the letter's round, by the starting side", as
   await turn();
   const sent = await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '查一下' });
   await turn();
-  await assert.rejects(two.office.done(agent(B), sent.id), refused('AUTH-403', /only the agent that started it/));
+  await assert.rejects(two.office.done(agent(B), sent.id), refused('AUTH-403', /^只有发起这件事的会话能标「办完了」。$/));
   await one.office.done(agent(A), sent.id);
   assert.ok(hub.letters[0]!.conversation.done);
   await one.office.done(agent(A), sent.id, false);
@@ -693,7 +695,12 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   assert.deepEqual([device.groups.local, device.groups.pending!.total, device.groups.done!.total, device.notices], [undefined, 0, 0, []]);
   assert.equal(waits.state, 'delivered');
   hub.offline = true;
-  assert.deepEqual((await mine.list(all, true)).missing, [{ profile: 'red', reason: 'connect ECONNREFUSED' }]);
+  assert.deepEqual((await mine.list(all, true)).missing, [{ profile: 'red', reason: '连不上 AIHub「red」' }]);
+  await assert.rejects(mine.letters(there.id, 'red'), refused('CORE-409', /^连不上 AIHub「red」$/));
+  // A silent AIHub is waited for once, however many states are asked of it.
+  one.office.detach('red');
+  one.office.attach('red', { ...hub.line('m-one'), client: { ...hub.line('m-one').client, agentConversations: () => new Promise(() => {}) } });
+  assert.deepEqual((await mine.list(all, true)).missing, [{ profile: 'red', reason: 'AIHub「red」没有答复' }]);
 });
 
 test('a round whose reading session is gone comes back to its owner under that name, with every letter of it', async t => {
