@@ -1204,6 +1204,7 @@ test('local host update card: a version the last update rolled back is not offer
   last('rolled-back');
   assert.equal(await offered(), undefined);
   assert.equal(labels(f.menus.at(-1)!).includes(`更新本机主机到 ${B}`), true);
+  assert.equal((await f.host.updateOffer())?.version, B);
   // Only that very package: another end, another build of the version or a newer one is offered.
   last('failed');
   assert.equal(await offered(), B);

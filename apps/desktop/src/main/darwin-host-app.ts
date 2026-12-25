@@ -443,12 +443,18 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     },
   };
 
+  /** The newer package an update would install, read afresh. */
+  async function updateOffer() {
+    const offer = await refreshOffer();
+    render();
+    return offer && updatable() ? offer : undefined;
+  }
+
   /** The update card of this host's own page, over the same install the menu runs. */
   const updateCard: NativeRemoteBridge['update'] = async action => {
     if (action === 'check') {
-      const offer = await refreshOffer();
-      render();
-      return { ok: true, prepared: offer && updatable() && !await rolledBackLast(paths, offer) ? { version: offer.version, source: { type: 'channel', channel: deps.channelName() } } : null };
+      const offer = await updateOffer();
+      return { ok: true, prepared: offer && !await rolledBackLast(paths, offer) ? { version: offer.version, source: { type: 'channel', channel: deps.channelName() } } : null };
     }
     if (action === 'poll') {
       const progress = update ?? null;
@@ -513,5 +519,7 @@ export function darwinLocalHost(deps: DarwinAppDeps) {
     mobile,
     actions,
     update: updateCard,
+    /** What 「检查更新…」 names beside the app's own release: a version the card holds back is still one. */
+    updateOffer,
   };
 }

@@ -36,10 +36,11 @@ test('the notice of a local update reaches this Mac\'s own page and no other', (
 
 test('the card and the app\'s own check ask the local host, and an app without one answers nothing', async () => {
   const asked: string[] = [];
-  const darwinLocal = { update: async (action: string) => { asked.push(action); return { ok: true, prepared: { version: '0.3.0-rc.6' } }; } };
+  const darwinLocal = { update: async (action: string) => { asked.push(action); return { ok: true, prepared: { version: '0.3.0-rc.6' } }; },
+    updateOffer: async () => { asked.push('offer'); return { version: '0.3.0-rc.7' }; } };
   assert.deepEqual(await wired('registerRemoteInstall', 'localUpdate', { darwinLocal })('poll'), { ok: true, prepared: { version: '0.3.0-rc.6' } });
-  assert.equal(await wired('createAppUpdate', 'hostOffer', { darwinLocal })(), '0.3.0-rc.6');
-  assert.deepEqual(asked, ['poll', 'check']);
+  assert.equal(await wired('createAppUpdate', 'hostOffer', { darwinLocal })(), '0.3.0-rc.7');
+  assert.deepEqual(asked, ['poll', 'offer']);
   assert.equal(await wired('registerRemoteInstall', 'localUpdate', { darwinLocal: undefined })('poll'), undefined);
   assert.equal(await wired('createAppUpdate', 'hostOffer', { darwinLocal: undefined })(), undefined);
 });

@@ -300,10 +300,7 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
     const failure = await shell.openPath(file);
     if (failure) throw new Error(failure);
   },
-  async hostOffer() {
-    const reply = await darwinLocal?.update('check');
-    return reply?.ok ? reply.prepared?.version : undefined;
-  },
+  async hostOffer() { return (await darwinLocal?.updateOffer())?.version; },
   changed() { refreshUpdateMenu(); },
 }, currentChannels);
 // The newer-version mark's app half: one background watch for every host page, started when the app is
