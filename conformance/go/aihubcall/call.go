@@ -363,8 +363,6 @@ func Invoke(c *aihubclient.Client, call Call) Result {
 		return raw(c.GetMessage(a.str(0)))
 	case "Acknowledge":
 		return raw(c.Acknowledge(a.str(0), a.int64(1)))
-	case "DeliverMessage":
-		return only(c.DeliverMessage(a.str(0), a.int64(1)))
 	case "AcquireLease":
 		var req api.LeaseAcquire
 		a.into(1, &req)

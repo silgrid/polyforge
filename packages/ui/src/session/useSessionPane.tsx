@@ -34,6 +34,8 @@ import { useSessionOptions } from '../kit/useSessionOptions.ts';
 import { sentAttachments, uploadSessionFile } from '../kit/session-upload.ts';
 import { sessionPlace } from '../kit/session-place.ts';
 import { useComposerMenus } from './ComposerMenus.tsx';
+import { addMention, mentionBlock } from './session-mentions.ts';
+import type { SessionMention } from './session-mentions.ts';
 import { builtinDraft, paletteCommands } from './slash-commands.ts';
 import type { BuiltinCommand } from './slash-commands.ts';
 import { continueMarkdownLists } from '../kit/markdown-list-continuation.ts';
@@ -91,6 +93,8 @@ export type ComposerState = {
   draft: string;
   attachments: ComposerAttachment[];
   references: MemoryReference[];
+  /** The sessions chosen with 「@」, which the message tells this session's AI how to reach. */
+  mentions?: SessionMention[];
   attaching?: boolean;
   /** The message sent and not yet shown by the host (pending-send.ts): it stands at the end of the conversation. */
   pending?: PendingSend;
@@ -106,7 +110,7 @@ export const emptyComposer: ComposerState = { draft: '', attachments: [], refere
  * queue is: a send outlives its view (a tab switch).
  */
 const echoed = new Set<string>();
-/** What the composer held for a queued message (request ID → draft), for 编辑: its attachments and memory reference. */
+/** What the composer held for a queued message (request ID → draft), for 编辑: its attachments, sessions and memory reference. */
 const drafts = new Map<string, PendingDraft>();
 /** The session's state changed between the read a send was based on and the send. */
 class StateChanged extends Error {}
@@ -116,12 +120,13 @@ const truncationNote = '\n[记忆正文已截断]';
 const referenceBlock = ({ title, text }: Pick<MemoryReference, 'title' | 'text'>) => `［引用记忆］${title}\n${text}`;
 
 /**
- * The prompt text for a draft: the draft, then one `@path` line per uploaded file, then one
- * `［引用记忆］<title>\n<text>` block per memory reference, separated by blank lines.
+ * The prompt text for a draft: the draft, then one `@path` line per uploaded file, then how to reach the sessions
+ * chosen with 「@」, then one `［引用记忆］<title>\n<text>` block per memory reference, separated by blank lines.
  */
-export function composeMessage(draft: string, attachments: readonly ComposerAttachment[], references: readonly MemoryReference[]) {
+export function composeMessage(draft: string, attachments: readonly ComposerAttachment[], references: readonly MemoryReference[],
+  mentions: readonly SessionMention[] = []) {
   const files = attachments.flatMap(item => item.kind === 'file' ? [`@${item.path}`] : []);
-  const extra = [files.join('\n'), ...references.map(referenceBlock)].filter(Boolean);
+  const extra = [files.join('\n'), mentionBlock(mentions), ...references.map(referenceBlock)].filter(Boolean);
   if (!extra.length) return draft;
   return [draft.trimEnd(), ...extra].filter(part => part.trim()).join('\n\n');
 }
@@ -137,7 +142,7 @@ export function toggleReference(composer: ComposerState, memory: Pick<MemoryRefe
   const normalize = (value: string) => value.replace(/\r\n?/g, '\n').replaceAll('\0', '�');
   const title = normalize(memory.title).replace(/\s+/g, ' ').trim() || '未命名记忆';
   const text = normalize(memory.text);
-  const used = composeMessage(composer.draft, composer.attachments, []).length;
+  const used = composeMessage(composer.draft, composer.attachments, [], composer.mentions).length;
   const space = messageLimit - used - referenceBlock({ title, text: '' }).length - 2;
   if (space <= truncationNote.length) return composer;
   const reference: MemoryReference = text.length <= space ? { id: memory.id, title, text }
@@ -275,7 +280,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const [loading, setLoading] = useState(true);
   const [paging, setPaging] = useState(false);
   const [ready, setReady] = useState(false);
-  const { draft, attachments, references, attaching, editing, pending } = composer;
+  const { draft, attachments, references, mentions, attaching, editing, pending } = composer;
   // A message on its way: the conversation's history and the session's controls hold still until the host answers.
   const sending = pending?.phase === 'sending';
   // What the stream's handlers read of the composer (its effect does not restart for it): the message waiting for its
@@ -1320,7 +1325,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const forkAllowed = session.harness !== 'unknown' && harnessFacts[session.harness].features.fork;
   const canFork = canOperate && forkAllowed && !workflow;
   const canDeliver = canCompose && status.running;
-  const hasDraft = Boolean(draft.trim() || attachments.length || references.length);
+  const hasDraft = Boolean(draft.trim() || attachments.length || references.length || mentions?.length);
   // The page's own commands (slash-commands.ts): /new and /model act here, /compact goes as the message it is — the host
   // compacts a Pi session on it (adapters/pi.ts) and Claude Code reads it itself.
   const ownCommands = paletteCommands([], { canCreate: Boolean(onNewSession) });
@@ -1335,8 +1340,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   }
   async function submitAnswer(give: NonNullable<typeof onAnswer>) {
     if (answering || !draft.trim()) return;
-    if (attaching || attachments.length || references.length) {
-      setError('正式答复只收文字：请先移除附件和记忆引用。');
+    if (attaching || attachments.length || references.length || mentions?.length) {
+      setError(mentions?.length ? '正式答复只收文字：请先移除附件、记忆引用和要联系的会话。' : '正式答复只收文字：请先移除附件和记忆引用。');
       return;
     }
     setAnswering(true);
@@ -1355,7 +1360,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   async function submit(delivery?: DeliveryMode, command?: string) {
     if (onAnswer && command === undefined) return submitAnswer(onAnswer);
     const body = command ?? draft;
-    const attached = attachments.length > 0 || references.length > 0;
+    const attached = attachments.length > 0 || references.length > 0 || Boolean(mentions?.length);
     const own = builtinDraft(body, ownCommands);
     if (own && own.name !== 'compact' && !attached) { runCommand(own.name); return; }
     if (own?.name === 'compact') {
@@ -1365,7 +1370,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       }
       // An attachment would become the compaction's instructions, or turn it into a prompt (a picture): it stays here.
       if (attached) {
-        setError('压缩上下文不能带附件或记忆引用：请先移除它们，或改成普通消息发送。');
+        setError(`压缩上下文不能带${mentions?.length ? '附件、记忆引用或要联系的会话' : '附件或记忆引用'}：请先移除它们，或改成普通消息发送。`);
         return;
       }
       // A session whose runtime refuses /compact (a butler session) would stop on it.
@@ -1376,8 +1381,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       }
     }
     if (!(delivery ? canDeliver : canSend && !noModels && !switching) || (command === undefined && !hasDraft) || !api.current || sessionOptions.savingRef.current) return;
-    const sent = { draft, attachments, references, editing: delivery ? undefined : editing };
-    const text = composeMessage(body, attachments, references);
+    const sent = { draft, attachments, references, mentions, editing: delivery ? undefined : editing };
+    const text = composeMessage(body, attachments, references, mentions);
     if (text.length > messageLimit) {
       setError('消息超过 100,000 字符，请缩短草稿或移除记忆引用。');
       return;
@@ -1385,7 +1390,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     const images: ImageAttachment[] = attachments.flatMap(item => item.kind === 'image' ? [item.image] : []);
     const requestId = randomUuid();
     const restore: PendingDraft = { draft: sent.draft, attachments: sent.attachments, references: sent.references,
-      ...(sent.editing !== undefined && { editing: sent.editing }) };
+      ...(sent.mentions && { mentions: sent.mentions }), ...(sent.editing !== undefined && { editing: sent.editing }) };
     // Straight out, at the end of the conversation (no queue shown): a message to the idle session, nothing before it.
     const direct = !delivery && free && !offline && canSubmit;
     // The message leaves the composer at once.
@@ -1394,6 +1399,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
       draft: current.draft === sent.draft ? '' : current.draft,
       attachments: current.attachments === sent.attachments ? [] : current.attachments,
       references: current.references === sent.references ? [] : current.references,
+      mentions: current.mentions === sent.mentions ? undefined : current.mentions,
       editing: current.editing === sent.editing ? undefined : current.editing,
       ...(direct && { pending: { requestId, text, images, phase: 'sending' as const, restore,
         ...(sent.editing !== undefined && { editOf: sent.editing }) } }),
@@ -1786,7 +1792,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const composerOpen = !record && !unavailable && (!session.archived || status.running);
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
-    canCreate: Boolean(onNewSession), phone, run: runCommand });
+    canCreate: Boolean(onNewSession), phone, run: runCommand,
+    // A paired device cannot read the session lists, a workflow's session has no mailbox, and an answer takes words only.
+    ...(!connection.device && !workflow && !onAnswer && { mention: (session: SessionMention) =>
+      updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
   // The box holds only the textarea and 发送/停止 (with 引导 / 排队 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.
   const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} onChange={event => {
@@ -1814,7 +1823,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
     // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle. A phone's box (360–412 px) shows
     // them whole only in their short form.
-    : phone ? '消息… / 命令，@ 文件' : '消息…输入 / 使用命令，输入 @ 查找文件')} maxLength={messageLimit} />;
+    : phone ? '消息… / 命令，@ 会话或文件' : '消息…输入 / 使用命令，输入 @ 查找会话或文件')} maxLength={messageLimit} />;
 
   // The rows' actions stay the same functions across renders, so a finished row renders again only when it changes.
   const latestActions = useRef({ editFrom, cancelEdit, onFork });
@@ -1897,8 +1906,10 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     updateComposer(current => ({ ...current, references: current.references.filter(item => item.id !== reference) }));
     input.current?.focus({ preventScroll: true });
   }
-
-
+  function removeMention(address: string) {
+    updateComposer(current => ({ ...current, mentions: current.mentions?.filter(item => item.address !== address) }));
+    input.current?.focus({ preventScroll: true });
+  }
 
   return { transport, session, location, label, ticketInputs, members, id, key, cached, history, readFailure, live, arrivals, reply, activity,
     waitingSince, replying, tools, status, loading, paging, ready, pending, paused, setDetail, backgroundAgents, openAgent,
@@ -1907,12 +1918,12 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     relayRefusal, relay, historyPull, historyPullUp, historyConnecting, retryHistory, streamed, speaking, measureDistance,
     jumpToLatest, messages, pendingMessage, harness, working, turns, detailCard, shownDetail, messageLocks, renderMessage,
     pendingLine, renderHead, jumpToTurn, composer, updateComposer, onForgetFork, harnessChoice, onManageConnections,
-    readOnly, showLocation, unavailable, attachments, references, attaching, editing, sending, stopPending, stopOverdue,
+    readOnly, showLocation, unavailable, attachments, references, mentions, attaching, editing, sending, stopPending, stopOverdue,
     dialogs, tasks, error, usage, input, summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions,
     noModels, permissions, queuedMessages, queuePanel, offline, canOperate, canFork, submit, dropQueued, retryQueued, cancelEdit,
     addAttachments, stop, canRefresh, refreshHistory, answer, state, needsConfirmation, tone, forkPhase, showStop,
     stopDisabled, stopButton, elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea,
-    removeReference, showThinking, landmark, record };
+    removeReference, removeMention, showThinking, landmark, record };
 }
 
 export function readPosition(el: HTMLElement, follow: boolean): ReadingPosition {

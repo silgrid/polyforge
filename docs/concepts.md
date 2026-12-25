@@ -390,9 +390,9 @@ or group — no message is edited or removed; a direct conversation is
 permanent, and a group lives until its creator deletes it. A direct conversation is the 1:1 history of a
 user pair: the first message creates it and every later message reuses
 it. A group is named: its creator creates it with its first members,
-only the creator adds more (a newcomer starts with nothing unread), any
-member may leave, and only the creator deletes it, history and all.
-Each member has its own read cursor, only members read
+only the creator adds or removes others (a newcomer sees only what is
+written after it joins), any member may leave, and only the creator
+deletes it, history and all. Each member has its own read cursor, only members read
 and write a group (an admin also reads a direct conversation it is not
 in, never such a group), and a message addresses a human user or a
 conversation the sender belongs to (never a WI, machine or broadcast).

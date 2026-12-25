@@ -1,9 +1,10 @@
 package core
 
 // messaging_group.go: named group conversations. The creator creates one
-// with its first members, only the creator adds more, any member may leave,
-// and the creator alone deletes it (its messages and member rows with it).
-// Only members write; nobody else, an admin included, reads a group.
+// with its first members, only the creator adds and removes others, any
+// member may leave, and the creator alone deletes it (its messages and
+// member rows with it). Only members write; nobody else, an admin included,
+// reads a group, and a member reads it from its joining on.
 
 import (
 	"database/sql"
@@ -53,8 +54,8 @@ func groupCreatorTx(tx *sql.Tx, convID, callerID, action string) error {
 }
 
 // joinGroupTx adds users to a group with both cursors at the group's
-// newest message: a new member has no unread backlog and its machines
-// are not handed the history as pending delivery.
+// newest message: what a new member sees starts after it (joinedAtSQL),
+// with nothing unread.
 func joinGroupTx(tx *sql.Tx, convID string, users []string, now string) error {
 	var last int64
 	if err := tx.QueryRow(`SELECT COALESCE(MAX(seq),0) FROM messages WHERE conversation_id=?1`, convID).Scan(&last); err != nil {
@@ -72,10 +73,9 @@ func joinGroupTx(tx *sql.Tx, convID string, users []string, now string) error {
 // CreateGroup creates one named group conversation whose members are the
 // caller (its creator) and the listed human users, and answers its row.
 // The name is one trimmed line (blank or a control character: CORE-400;
-// over GroupNameMaxBytes: CORE-413; secret-shaped: CORE-422). Ordinary
-// groups need another member (CORE-400). All groups hold at most
-// GroupMembersMax (CORE-413); a non-human invitee is CORE-404.
-// Nothing is written on a refusal.
+// over GroupNameMaxBytes: CORE-413; secret-shaped: CORE-422). A group needs
+// another member (CORE-400) and holds at most GroupMembersMax (CORE-413); a
+// non-human invitee is CORE-404. Nothing is written on a refusal.
 func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.Conversation, error) {
 	if strings.TrimSpace(callerID) == "" {
 		return nil, Fail(api.ErrAuthUnauthorized, "", "caller required")
@@ -98,19 +98,7 @@ func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.C
 		return nil, err
 	}
 	if len(invitees) == 0 {
-		// One human can run several stations without inviting anyone else to the project mailbox.
-		var solo bool
-		if project, ok := strings.CutPrefix(name, "agents:"); ok {
-			err := m.db.QueryRow(`SELECT count(*) = 1 AND min(u.id) = ?1
-				FROM projects p JOIN project_members pm ON pm.project_id=p.id
-				JOIN users u ON u.id=pm.user_id WHERE p.name=?2 AND u.kind='human'`, callerID, project).Scan(&solo)
-			if err != nil {
-				return nil, err
-			}
-		}
-		if !solo {
-			return nil, Fail(api.ErrCoreBadInput, "", "a group needs at least one member besides its creator")
-		}
+		return nil, Fail(api.ErrCoreBadInput, "", "a group needs at least one member besides its creator")
 	}
 	if len(invitees)+1 > api.GroupMembersMax {
 		return nil, Fail(api.ErrCoreTooLarge, "", "a group holds at most %d members (got %d)", api.GroupMembersMax, len(invitees)+1)
@@ -146,8 +134,8 @@ func (m *AdminManager) CreateGroup(callerID string, req api.CreateGroup) (*api.C
 // conversation is CORE-404, a non-member (an admin included) AUTH-403, a
 // direct conversation CORE-400, another member AUTH-403, and only then a
 // listed id that is no human user CORE-404. A listed user already in the
-// group is skipped; a new member's cursors start at the group's newest
-// message (joinGroupTx); the group stays within GroupMembersMax
+// group is skipped; a new member sees the messages after its joining
+// (joinGroupTx); the group stays within GroupMembersMax
 // (CORE-413). Nothing is written on a refusal.
 func (m *AdminManager) AddGroupMembers(callerID, convID string, req api.AddMembers) (*api.Conversation, error) {
 	if len(req.Members) == 0 {
@@ -193,6 +181,31 @@ func (m *AdminManager) AddGroupMembers(callerID, convID string, req api.AddMembe
 		return nil, err
 	}
 	return m.conversationRow(callerID, convID)
+}
+
+// RemoveGroupMember takes one member out of a group, as LeaveGroup does for
+// the caller itself; the group's messages stay. Only the group's creator,
+// while still a member, removes: the refusals are AddGroupMembers', and a
+// user who is not in the group is CORE-404.
+func (m *AdminManager) RemoveGroupMember(callerID, convID, userID string) error {
+	tx, err := m.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := groupCreatorTx(tx, convID, callerID, "removes members from"); err != nil {
+		return err
+	}
+	res, err := tx.Exec(`DELETE FROM conversation_members WHERE conversation_id=?1 AND user_id=?2`, convID, userID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return Fail(api.ErrCoreNotFound, "", "user %q is not a member of group %s", userID, convID)
+	}
+	return tx.Commit()
 }
 
 // LeaveGroup removes the caller from a group: its member row (and with it

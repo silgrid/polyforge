@@ -54,7 +54,7 @@ import { createLaneAnalysis } from './faces/lane-analysis.ts';
 
 import { accounts, Auth, createDevices, createOrigins, createWorkspaces, sameOrigin } from './faces/accounts.ts';
 import { projectSettingsPages } from './faces/project-settings.ts';
-import { host as hostPages } from './faces/host.ts';
+import { host as hostPages, searchAgents, teamHub } from './faces/host.ts';
 import { localPages } from './faces/local.ts';
 import { files, createPreview, rawReply, serveFrame, createWww, WorkspaceShell } from './faces/files.ts';
 import { items } from './faces/items.ts';
@@ -511,7 +511,14 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
     ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots),
-    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, sessions: services.sessions }),
+    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, sessions: services.sessions,
+      scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
+      ticketSlug(profile, wi) {
+        const slug = services.hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;
+        return typeof slug === 'string' ? slug : undefined;
+      },
+      who: ({ profile, cwd, signal }) => teamHub(pf, profile).who({ cwd, projects: [], signal }),
+      searchAgents: searchAgents(pf) }),
     ...createLaneAnalysis({ pf, scope: workspaces.scope }),
     ...butlerPages(services, state, handbook),
     ...projectSettingsPages(services),

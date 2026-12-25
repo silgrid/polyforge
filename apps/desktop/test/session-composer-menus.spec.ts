@@ -1,10 +1,11 @@
-// carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
+// carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/useMentionSearch.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*
 // The composer's 「/」 command palette and 「@」 file menu on the desktop; the phones run
 // the two menus' own checks in mobile-composer-menus.spec.ts.
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
-  checkTruncatedIndex,
+  checkMentionGroups, checkMentionMark, checkMentionOnDevice, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent,
+  checkMentionWithoutAihub, checkTruncatedIndex,
 } from './composer-menus.ts';
 
 test('typing / opens the command palette: it filters, a skill completes into the message, /compact completes, /model and /new run', async ({ page, request }, info) => {
@@ -37,4 +38,36 @@ test('/compact with an attachment is stopped in the page; a steer during a compa
 
 test('an input method composing text keeps Enter, Tab and the arrows while a menu is open', async ({ page, request }) => {
   await checkComposingKeys(page, request);
+});
+
+test('mention a session: an empty @ lists eight of this host\'s, the other hosts\' and the files, and … adds eight', async ({ page, request }, info) => {
+  await checkMentionGroups(page, request, 'keys', info);
+});
+
+test('mention a session: typing searches by session, host, teammate and project, and a late answer is dropped', async ({ page, request }, info) => {
+  await checkMentionSearch(page, request, info);
+});
+
+test('mention a session: an answer that comes in above the marked row leaves Enter on it', async ({ page, request }) => {
+  await checkMentionMark(page, request);
+});
+
+test('mention a session: when the AIHub cannot be read its group says why and the rest can be chosen', async ({ page, request }, info) => {
+  await checkMentionWithoutAihub(page, request, info);
+});
+
+test('mention a session: a paired device lists the files only', async ({ page, request }) => {
+  await checkMentionOnDevice(page, request);
+});
+
+test('send a mention: the message goes to this session with the addresses behind it, the box shows names', async ({ page, request }, info) => {
+  await checkMentionSent(page, request, 'keys', info);
+});
+
+test('send a mention: a chip taken off takes its address with it; several AIHubs name theirs', async ({ page, request }) => {
+  await checkMentionRemoved(page, request);
+});
+
+test('send a mention: a message that did not go comes back with its chips', async ({ page, request }) => {
+  await checkMentionRestored(page, request);
 });

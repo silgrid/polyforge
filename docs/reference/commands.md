@@ -1181,10 +1181,9 @@ secret-shaped name `CORE-422`, a member that is no human user
 members — the creator alone, while still a member (another member or a
 non-member, an admin included, `AUTH-403`; a direct conversation
 `CORE-400`; an existing member is skipped; past 64 members `CORE-413`)
-— and a newcomer's read and delivery cursors start at the group's
-newest message, so it has no unread backlog but reads the whole
-history; `pf msg group leave <conversation>` deletes the caller's member
-row (a non-member, an admin included, `AUTH-403`; a direct conversation
+— and a newcomer sees only the messages after its joining (one who left
+and is added back is a newcomer again); `pf msg group leave
+<conversation>` deletes the caller's member row (a non-member, an admin included, `AUTH-403`; a direct conversation
 cannot be left, `CORE-400`), after which it neither reads nor writes
 the group — the creator may leave too, and the group then takes no new
 members and is deleted by nobody; `pf msg group delete <conversation>`

@@ -1,6 +1,8 @@
 import type { ImageAttachment } from '@polyforge/contract';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { QueuedMessage, SendKind } from './send-queue.ts';
+import { addMention } from './session-mentions.ts';
+import type { SessionMention } from './session-mentions.ts';
 import type { MemoryReference } from './useSessionPane.tsx';
 
 /**
@@ -16,11 +18,11 @@ import type { MemoryReference } from './useSessionPane.tsx';
 export type PendingPhase = 'sending' | 'sent' | 'unknown' | 'failed';
 
 /** What the composer held when it went, for 改后重发 and the queue's 编辑 and 撤销. */
-export type PendingDraft = { draft: string; attachments: ComposerAttachment[]; references: MemoryReference[]; editing?: string };
+export type PendingDraft = { draft: string; attachments: ComposerAttachment[]; references: MemoryReference[]; mentions?: SessionMention[]; editing?: string };
 
 export type PendingSend = {
   requestId: string;
-  /** The prompt as sent: the draft, its files' `@path` lines and its memory blocks. */
+  /** The prompt as sent: the draft, its files' `@path` lines, how to reach the sessions it names, and its memory blocks. */
   text: string;
   images: ImageAttachment[];
   editOf?: string;
@@ -129,17 +131,18 @@ export function takeBack(entries: readonly QueuedMessage[], requestId: string): 
 
 /**
  * 改后重发 and the queue's 编辑: the message goes back into the composer. A draft written since goes after it, its attachments
- * after the message's; its memory reference comes back unless the composer holds one again (one per session), and its
+ * after the message's; the sessions both name are kept; its memory reference comes back unless the composer holds one again (one per session), and its
  * staged edit comes back with it — unless its outcome is unknown (`unsure`): that edit may have moved the session already.
  */
-export function restoreDraft<T extends { draft: string; attachments: ComposerAttachment[]; references: MemoryReference[]; editing?: string }>(
+export function restoreDraft<T extends PendingDraft>(
   current: T, restore: PendingDraft, unsure = false): T {
-  const { draft, attachments, references, editing } = restore;
+  const { draft, attachments, references, mentions, editing } = restore;
   return {
     ...current,
     draft: current.draft.trim() ? `${draft.trimEnd()}\n\n${current.draft}` : draft,
     attachments: [...attachments, ...current.attachments],
     references: current.references.length ? current.references : references,
+    ...(mentions?.length && { mentions: (current.mentions ?? []).reduce(addMention, mentions) }),
     editing: (unsure ? undefined : editing) ?? current.editing,
   };
 }

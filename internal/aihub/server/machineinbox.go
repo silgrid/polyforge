@@ -1,7 +1,8 @@
 package server
 
-// machineinbox.go: the in-memory relay registry and the holder inbox
-// long-poll. Progress/artifact queries are NEVER stored:
+// machineinbox.go: the in-memory relay registry and the machine inbox
+// long-poll, which hands a machine the queries relayed to it and its
+// agents' mail. Progress/artifact queries are NEVER stored:
 // a pending entry exists only between enqueue and answer/deadline.
 
 import (
@@ -25,20 +26,61 @@ const (
 // (laneAnswer), each recorded for machinesign.ReplayTTL; the answer comes
 // at most progressQueryDeadline after the admission. Counting admissions
 // over relayWindow = TTL + deadline therefore bounds the relay-driven
-// entries of both lanes at any instant by relayHolderQuota: 448 answers
-// ≤ 512, and 448 wakes plus the idle polls of the query and message loops
-// (one per 25 s each, ≤50 per window) = 498 ≤ 512. So no stream of
-// queries, from any number of members, can fill a holder's lanes — the
-// excess is refused here, before it reaches the holder. relayMemberQuota
+// entries of both lanes at any instant by relayHolderQuota. The answer lane
+// holds nothing else. The inbox lane, polled by the host's one loop, holds
+// one entry per answered poll, and a poll is answered for one of three
+// reasons, each bounded over the window:
+//
+//	416 queries (relayHolderQuota) + 25 idle polls (one per 25 s)
+//	    + 71 letters (inboxMailQuota) = 512 = machinesign.ReplayQuota
+//
+// So neither a stream of queries, from any number of members, nor one of
+// letters can fill a machine's lane: a query over the bound is refused here,
+// before it reaches the holder, and a letter over it waits for the next
+// answer a query or the idle deadline brings. relayMemberQuota
 // keeps one member (per holder) under three quarters of that budget: it
 // is above the ≈303 queries one resident `pf watch` (2 s poll) sends per
-// window for one remote work item, and it leaves 128 for every other
+// window for one remote work item, and it leaves 96 for every other
 // member.
 const (
-	relayHolderQuota = 448
+	relayHolderQuota = 416
 	relayMemberQuota = 320
 	relayWindow      = machinesign.ReplayTTL + progressQueryDeadline
+	inboxMailQuota   = 71
 )
+
+// mailWakes counts, per machine over a sliding window, the inbox polls
+// answered for letters alone.
+type mailWakes struct {
+	mu     sync.Mutex
+	quota  int
+	window time.Duration
+	at     map[string][]time.Time
+}
+
+func newMailWakes(quota int, window time.Duration) *mailWakes {
+	return &mailWakes{quota: quota, window: window, at: map[string][]time.Time{}}
+}
+
+// admit records one more such answer to machineID, or answers false when the
+// machine has had its quota. It drops the machines whose answers all left
+// the window.
+func (b *mailWakes) admit(now time.Time, machineID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for id, ts := range b.at {
+		if ts = liveSince(ts, now.Add(-b.window)); len(ts) == 0 {
+			delete(b.at, id)
+		} else {
+			b.at[id] = ts
+		}
+	}
+	if len(b.at[machineID]) >= b.quota {
+		return false
+	}
+	b.at[machineID] = append(b.at[machineID], now)
+	return true
+}
 
 // relayBudget admits relayed queries per holder machine and per (member,
 // holder) over a sliding window. A refused query records nothing; every
@@ -253,9 +295,11 @@ func (q *queryRegistry) remove(id string) {
 	q.mu.Unlock()
 }
 
-// hMachineInbox is the signed holder long-poll: faces=queries is always on
-// for every registered daemon (runners included). It returns immediately
-// on a new item and otherwise holds up to `wait` (cap 25 s).
+// hMachineInbox is the signed machine long-poll: faces=queries is always on
+// for every registered daemon (runners included), faces=messages adds its
+// agents' mail. It returns at once on a new item and otherwise holds up to
+// `wait` (cap 25 s); letters past the machine's quota ride the next answer
+// a query or the deadline brings.
 func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *identity, m machineAuth) error {
 	faces := r.URL.Query().Get("faces")
 	if faces == "" {
@@ -268,14 +312,26 @@ func (s *Server) hMachineInbox(w http.ResponseWriter, r *http.Request, idn *iden
 		}
 	}
 	wantQueries := strings.Contains(","+faces+",", ",queries,")
+	wantMail := strings.Contains(","+faces+",", ",messages,")
 	deadline := time.Now().Add(wait)
 	for {
 		wake := s.pending.waitCh()
 		inbox := api.MachineInbox{Queries: []api.MachineQuery{}, Messages: []api.AgentMail{}}
+		// The mail first: a query taken is handed out once, so nothing may
+		// fail after it.
+		if wantMail {
+			var err error
+			if inbox.Messages, inbox.Undelivered, err = s.Admin.MachineMail(m.MachineID, m.OperatorID); err != nil {
+				return err
+			}
+		}
 		if wantQueries {
 			inbox.Queries = s.pending.take(m.MachineID)
 		}
 		if len(inbox.Queries) > 0 || !time.Now().Before(deadline) {
+			return reply(w, http.StatusOK, inbox)
+		}
+		if len(inbox.Messages)+len(inbox.Undelivered) > 0 && s.mail.admit(time.Now(), m.MachineID) {
 			return reply(w, http.StatusOK, inbox)
 		}
 		remaining := time.Until(deadline)

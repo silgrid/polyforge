@@ -13,6 +13,7 @@ import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';
 import { heartbeatMs, maxBufferedBytes, maxStreams } from '../event-stream.ts';
 import { HttpError, pfHttpError, queryKeys, readJson, verifyRefusal, writeError } from '../http.ts';
+import type { LocalPagePorts } from './local.ts';
 import { page, type PageBindings, type PageCall, type PageHandler } from './page.ts';
 
 export function teamHub(pf: Pf, profile: string): TeamHub {
@@ -37,6 +38,11 @@ export function teamHub(pf: Pf, profile: string): TeamHub {
     remove: (target, conversation) => call(target, 'msg group delete', async ctx => jsonOf(await msgGroupDelete(ctx, { conversation })), 8000),
   };
 }
+
+/** One page of an AIHub's agent directory; an AIHub without it is refused as `HTTP-404`. */
+export const searchAgents = (pf: Pf): LocalPagePorts['searchAgents'] => ({ profile, cwd, signal }, { q, after, limit, notMachine }) =>
+  settled(pf.hub('agents list', { cwd, profile }, ({ hub }) =>
+    hub.listAgents({ ...(q && { q }), ...(after && { after }), limit: String(limit), not_machine: notMachine }), { timeoutMs: 5000, signal }));
 
 export function teamPages(pf: Pf, scope: WorkspaceScope): PageBindings {
   const team = createTeam(profile => teamHub(pf, profile));

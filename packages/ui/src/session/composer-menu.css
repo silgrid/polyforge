@@ -1,5 +1,5 @@
 /* The composer's two menus, one popup over the message box (ComposerMenus.tsx, which places it in the top layer): the
-   「/」 command palette (cards by source) and the 「@」 file list. */
+   「/」 command palette (cards by source) and the 「@」 list of sessions and files. */
 .composer-menu {
   position: fixed;
   inset: auto;
@@ -131,6 +131,46 @@
 }
 
 .composer-menu-file > .composer-menu-name { flex: none; max-width: 70%; }
+
+.composer-menu-session {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.composer-menu-session > .composer-menu-name {
+  flex: 0 4 auto;
+  min-width: 0;
+  font-family: inherit;
+}
+
+.composer-menu-place {
+  flex: 0 1 auto;
+  min-width: 48px;
+  padding: 0 5px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--blue-bg);
+  color: var(--blue);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.composer-menu-session > .composer-menu-folder {
+  flex: none;
+  max-width: 35%;
+  margin-inline-start: auto;
+}
+
+.composer-menu-time {
+  flex: none;
+  color: var(--muted);
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+}
+
+.composer-menu-more { display: block; color: var(--muted); text-align: center; }
 
 .composer-menu-folder {
   min-width: 0;

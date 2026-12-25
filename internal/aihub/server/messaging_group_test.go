@@ -3,7 +3,8 @@ package server
 // messaging_group_test.go: the group conversation HTTP face.
 // POST /api/v1/conversations creates a group, GET
 // /api/v1/conversations/{id} reads one row, POST .../members adds (the
-// creator only), POST .../leave leaves, DELETE /api/v1/conversations/{id}
+// creator only), DELETE .../members/{user} removes (the creator only),
+// POST .../leave leaves, DELETE /api/v1/conversations/{id}
 // deletes a group (its creator only), and POST /api/v1/messages takes a
 // conversation_id address. Every route needs a key; a non-member — an
 // admin included, for a group — is AUTH-403 and an unknown conversation
@@ -11,7 +12,6 @@ package server
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -36,33 +36,6 @@ func groupPeers(t *testing.T, e *srvEnv, labels ...string) []groupPeer {
 		out[i] = groupPeer{u.ID, k.Plain}
 	}
 	return out
-}
-
-func TestSoloProjectMailboxRoundTrip(t *testing.T) {
-	e := newSrvEnv(t)
-	var group api.Conversation
-	if code, raw := e.do(t, "POST", "/api/v1/conversations", e.key, api.CreateGroup{Name: "agents:alpha"}, &group); code != http.StatusOK {
-		t.Fatalf("create: %d %s", code, raw)
-	}
-	for i, text := range []string{`{"to":"owner@west","text":"Ready?"}`, `{"to":"butler:local/alpha@east","text":"Yes"}`} {
-		body := api.SendMessage{ConversationID: group.ID, Text: text}
-		if code, raw := e.do(t, "POST", "/api/v1/messages", e.key, body, nil); code != http.StatusOK {
-			t.Fatalf("send: %d %s", code, raw)
-		}
-		var page api.MessagePage
-		path := fmt.Sprintf("/api/v1/conversations/%s/messages?after=%d", group.ID, i)
-		if code, _ := e.do(t, "GET", path, e.key, nil, &page); code != http.StatusOK || len(page.Messages) != 1 || page.Messages[0].Text != text {
-			t.Fatalf("read: %d %+v", code, page)
-		}
-	}
-	var list api.ConversationsAnswer
-	if code, _ := e.do(t, "GET", "/api/v1/conversations", e.key, nil, &list); code != http.StatusOK || len(list.Conversations) != 1 {
-		t.Fatalf("expected one conversation, got %d: %+v", code, list)
-	}
-	g := list.Conversations[0]
-	if g.Name != "agents:alpha" || g.Kind != api.ConversationKindGroup || len(g.Members) != 1 || g.Members[0] != e.adminID || g.LastSeq != 2 {
-		t.Fatalf("wrong mailbox conversation: %+v", g)
-	}
 }
 
 func TestGroupRoutes(t *testing.T) {
@@ -156,9 +129,10 @@ func TestGroupRoutes(t *testing.T) {
 	if code, raw := e.do(t, "POST", members, alice.key, add, &row); code != http.StatusOK || len(row.Members) != 4 || row.MemberNames[dave.id] != "rg-dave" {
 		t.Fatalf("creator add: %d %s", code, raw)
 	}
-	// The newcomer starts at the newest message: nothing unread.
+	// The newcomer starts after the newest message: nothing unread, no
+	// history.
 	row = api.Conversation{} // unread is omitempty: decode into a fresh row
-	if code, raw := e.do(t, "GET", "/api/v1/conversations/"+g.ID, dave.key, nil, &row); code != http.StatusOK || row.Unread != 0 || row.LastSeq != sent.Seq {
+	if code, raw := e.do(t, "GET", "/api/v1/conversations/"+g.ID, dave.key, nil, &row); code != http.StatusOK || row.Unread != 0 || row.LastSeq != 0 {
 		t.Fatalf("newcomer row: %d %s", code, raw)
 	}
 
@@ -250,5 +224,104 @@ func TestGroupRoutes(t *testing.T) {
 		default:
 			t.Fatalf("unexpected row %v", c)
 		}
+	}
+}
+
+// TestChatRemoveMember: the creator alone takes a member out of a group;
+// what the member wrote stays, and added back it is a newcomer.
+func TestChatRemoveMember(t *testing.T) {
+	e := newSrvEnv(t)
+	p := groupPeers(t, e, "rm-alice", "rm-bob", "rm-carol", "rm-dave")
+	alice, bob, carol, dave := p[0], p[1], p[2], p[3]
+	var g, row api.Conversation
+	if code, raw := e.do(t, "POST", "/api/v1/conversations", alice.key,
+		api.CreateGroup{Name: "removal", Members: []string{bob.id, carol.id}}, &g); code != http.StatusOK {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	send := func(who groupPeer, req api.SendMessage, want int) api.Message {
+		t.Helper()
+		var m api.Message
+		if code, raw := e.do(t, "POST", "/api/v1/messages", who.key, req, &m); code != want {
+			t.Fatalf("send: %d %s, want %d", code, raw, want)
+		}
+		return m
+	}
+	history := func(who groupPeer) string {
+		t.Helper()
+		var page api.MessagePage
+		if code, raw := e.do(t, "GET", "/api/v1/conversations/"+g.ID+"/messages", who.key, nil, &page); code != http.StatusOK {
+			t.Fatalf("history: %d %s", code, raw)
+		}
+		var texts []string
+		for _, m := range page.Messages {
+			texts = append(texts, m.Text)
+		}
+		return strings.Join(texts, " | ")
+	}
+	written := send(carol, api.SendMessage{ConversationID: g.ID, Text: "from carol"}, http.StatusOK)
+	direct := send(alice, api.SendMessage{To: carol.id, Text: "direct"}, http.StatusOK)
+
+	// A step holds no key: its ticket's session credential is refused.
+	const stepCredential = "abababababababababababababababab"
+	pub, priv := machineKey(t)
+	e.registerSigned(t, e.key, "m-step", pub, priv)
+	leaseClaim(t, e, createExecWIOverHTTP(t, e, "a step's ticket"), "m-step", stepCredential, e.key)
+	member := func(conv, user string) string { return "/api/v1/conversations/" + conv + "/members/" + user }
+	for _, c := range []struct {
+		name, key, path string
+		status          int
+		code            string
+	}{
+		{"no key", "", member(g.ID, carol.id), http.StatusUnauthorized, api.ErrAuthUnauthorized},
+		{"a step's credential", stepCredential, member(g.ID, carol.id), http.StatusUnauthorized, api.ErrAuthUnauthorized},
+		{"another member", bob.key, member(g.ID, carol.id), http.StatusForbidden, api.ErrAuthForbidden},
+		{"the member itself", carol.key, member(g.ID, carol.id), http.StatusForbidden, api.ErrAuthForbidden},
+		{"a non-member", dave.key, member(g.ID, carol.id), http.StatusForbidden, api.ErrAuthForbidden},
+		{"an admin who is no member", e.key, member(g.ID, carol.id), http.StatusForbidden, api.ErrAuthForbidden},
+		{"an unknown group", alice.key, member("conv_nope", carol.id), http.StatusNotFound, api.ErrCoreNotFound},
+		{"a direct conversation", alice.key, member(direct.ConversationID, carol.id), http.StatusBadRequest, api.ErrCoreBadInput},
+		{"somebody not in the group", alice.key, member(g.ID, dave.id), http.StatusNotFound, api.ErrCoreNotFound},
+	} {
+		if code, raw := e.do(t, "DELETE", c.path, c.key, nil, nil); code != c.status || !strings.Contains(string(raw), c.code) {
+			t.Fatalf("removal by %s: %d %s, want %d %s", c.name, code, raw, c.status, c.code)
+		}
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/conversations/"+g.ID, alice.key, nil, &row); code != http.StatusOK || len(row.Members) != 3 {
+		t.Fatalf("after the refusals: %d %s", code, raw)
+	}
+
+	var ok map[string]any
+	if code, raw := e.do(t, "DELETE", member(g.ID, carol.id), alice.key, nil, &ok); code != http.StatusOK || ok["ok"] != true {
+		t.Fatalf("the creator removes carol: %d %s", code, raw)
+	}
+	row = api.Conversation{}
+	if code, raw := e.do(t, "GET", "/api/v1/conversations/"+g.ID, bob.key, nil, &row); code != http.StatusOK || len(row.Members) != 2 || row.MemberNames[carol.id] != "" {
+		t.Fatalf("the group without carol: %d %s", code, raw)
+	}
+	if got := history(bob); got != "from carol" {
+		t.Fatalf("the others read %q, want what carol wrote", got)
+	}
+	send(carol, api.SendMessage{ConversationID: g.ID, Text: "still here?"}, http.StatusForbidden)
+	for _, path := range []string{"/api/v1/conversations/" + g.ID, "/api/v1/conversations/" + g.ID + "/messages", "/api/v1/messages/" + written.ID} {
+		if code, raw := e.do(t, "GET", path, carol.key, nil, nil); code != http.StatusForbidden {
+			t.Fatalf("carol reads %s after her removal: %d %s", path, code, raw)
+		}
+	}
+	var list api.ConversationsAnswer
+	if code, raw := e.do(t, "GET", "/api/v1/conversations", carol.key, nil, &list); code != http.StatusOK ||
+		len(list.Conversations) != 1 || list.Conversations[0].ID != direct.ConversationID {
+		t.Fatalf("carol's list after her removal: %d %s", code, raw)
+	}
+	if code, raw := e.do(t, "DELETE", member(g.ID, carol.id), alice.key, nil, nil); code != http.StatusNotFound {
+		t.Fatalf("a second removal: %d %s", code, raw)
+	}
+
+	if code, raw := e.do(t, "POST", "/api/v1/conversations/"+g.ID+"/members", alice.key,
+		api.AddMembers{Members: []string{carol.id}}, nil); code != http.StatusOK {
+		t.Fatalf("adding carol back: %d %s", code, raw)
+	}
+	send(bob, api.SendMessage{ConversationID: g.ID, Text: "welcome back"}, http.StatusOK)
+	if got := history(carol); got != "welcome back" {
+		t.Fatalf("carol reads %q after her return, want only what came after it", got)
 	}
 }

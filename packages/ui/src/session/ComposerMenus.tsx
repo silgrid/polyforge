@@ -1,6 +1,6 @@
 // The composer's two menus : 「/」 at the
 // start of the message lists the commands (the page's own, then the session's from the host), 「@」 after whitespace lists
-// the files below the session's working directory. One popup over the message box serves both: ↑↓ move, Tab and Enter
+// the sessions this one can write to (this host's, then the other hosts') and the files below its working directory. One popup over the message box serves both: ↑↓ move, Tab and Enter
 // choose, Esc closes it until the token changes; a touch chooses by tapping.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
@@ -10,8 +10,12 @@ import type { Transport } from '@polyforge/contract';
 import { buildAtInsertText, buildEntriesFromFiles, extractAtQuery, filterFileEntries } from './file-fuzzy.ts';
 import type { FileEntry } from './file-fuzzy.ts';
 import { readSessionFileIndex } from '../kit/session-upload.ts';
+import { mentionText } from './session-mentions.ts';
+import type { MentionRow, SessionMention } from './session-mentions.ts';
+import { useMentionSearch } from './useMentionSearch.ts';
 import { choiceRuns, filterCommands, groupCommands, paletteCommands, slashQuery } from './slash-commands.ts';
 import type { BuiltinCommand, PaletteCommand } from './slash-commands.ts';
+import { relativeTime } from '../kit/session-time.ts';
 import { call } from '../kit/transport.ts';
 import './composer-menu.css';
 
@@ -21,6 +25,12 @@ type Loaded<T> = { value?: T; error?: string; loading: boolean; at: number };
 /** How an option is chosen: Tab, Enter (a keyboard's), or a tap or click. */
 type Choice = 'tab' | 'enter' | 'tap';
 const nothing = { loading: false, at: 0 };
+/** How many rows each group of the 「@」 menu shows, and adds with each 「…」. */
+const pageRows = 8;
+const firstRows = { local: pageRows, others: pageRows, files: pageRows };
+type AtGroup = keyof typeof firstRows;
+/** What an arrow key can stop on, by its key: rows that arrive above the marked one leave the mark on it. */
+type Option = { key: string } & ({ command: PaletteCommand } | { file: FileEntry } | { mention: MentionRow } | { more: AtGroup });
 
 type Options = {
   transport: Transport; connectionKey: string; sessionId: string;
@@ -35,6 +45,8 @@ type Options = {
   phone: boolean;
   /** Runs one of the page's own commands, chosen with Enter or a tap (slash-commands.ts choiceRuns). */
   run: (name: BuiltinCommand['name']) => void;
+  /** Takes a session chosen with 「@」; without it the menu lists files only. */
+  mention?: (session: SessionMention) => void;
 };
 
 /** Replaces `start..end` of the message box as typing would, and leaves the caret `caret` characters into `text`. */
@@ -46,14 +58,15 @@ function write(box: HTMLTextAreaElement, start: number, end: number, text: strin
   box.setSelectionRange(start + caret, start + caret);
 }
 
-export function useComposerMenus({ transport, connectionKey, sessionId, draft, input, enabled, canCreate, phone, run }: Options) {
+export function useComposerMenus({ transport, connectionKey, sessionId, draft, input, enabled, canCreate, phone, run, mention }: Options) {
   // Where the caret was in the text the user typed: a draft written from outside the box (「从此处编辑」, the send queue)
   // is not that text, so it opens no 「@」 menu until the user types in it.
   const [caret, setCaret] = useState<{ text: string; at: number }>();
   const [commands, setCommands] = useState<Loaded<SessionCommands>>(nothing);
   const [index, setIndex] = useState<Loaded<{ entries: FileEntry[]; truncated: boolean }>>(nothing);
   const [dismissed, setDismissed] = useState<string>();
-  const [active, setActive] = useState({ token: '', index: 0 });
+  const [active, setActive] = useState({ token: '', key: '' });
+  const [shown, setShown] = useState(firstRows);
   const popup = useRef<HTMLDivElement>(null);
 
   const slash = enabled ? slashQuery(draft) : null;
@@ -87,8 +100,27 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
   [kind, commands.value, canCreate, slash]);
   const files = useMemo(() => kind === 'at' ? filterFileEntries(index.value?.entries ?? [], at?.query ?? '') : undefined,
     [kind, index.value, at?.query]);
-  const count = palette?.ordered.length ?? files?.length ?? 0;
-  const current = active.token === token ? Math.min(active.index, Math.max(0, count - 1)) : 0;
+  const sessions = useMentionSearch(sessionId, mention && kind === 'at' ? at?.query : undefined);
+  // Every word, and every opening, starts from each group's first rows.
+  useEffect(() => setShown(firstRows), [token, kind]);
+  const page = <T,>(group: AtGroup, rows: readonly T[], option: (row: T) => Option, next?: string): Option[] =>
+    [...rows.slice(0, shown[group]).map(option), ...(rows.length > shown[group] || next ? [{ key: `more:${group}`, more: group }] : [])];
+  const mentionOption = (row: MentionRow): Option => ({ key: `s:${row.address}`, mention: row });
+  const groups = files && {
+    local: page('local', sessions.local.rows, mentionOption),
+    others: page('others', sessions.others.rows, mentionOption, sessions.others.next),
+    files: page('files', files, file => ({ key: `${file.isDir ? 'd' : 'f'}:${file.path}`, file })),
+  };
+  const options: Option[] = groups ? [...groups.local, ...groups.others, ...groups.files]
+    : palette?.ordered.map(command => ({ key: `${command.source}:${command.name}`, command })) ?? [];
+  const count = options.length;
+  const marked = active.token === token ? options.findIndex(option => option.key === active.key) : -1;
+  const current = Math.max(0, marked);
+  // A word's first match is marked as soon as it shows: a session found later joins above it without taking its Enter.
+  const first = at?.query && marked < 0 ? options[0]?.key : undefined;
+  useEffect(() => {
+    if (first !== undefined) setActive({ token: token!, key: first });
+  }, [first, token]);
 
   // The popup is in the top layer (the dock under it scrolls and would clip it), as wide as the composer, its bottom on
   // the composer's top, and never past the pane's top; the chosen row stays in view.
@@ -137,12 +169,26 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     write(box, at.start, end + (at.quoted && box.value[end] === '"' ? 1 : 0), insert.text, insert.cursorOffset);
     remember(box);
   }
-  function choose(position: number, how: Choice) {
-    const command = palette?.ordered[position];
-    const file = files?.[position];
-    if (command) chooseCommand(command, how);
-    else if (file) chooseFile(file);
-    return Boolean(command ?? file);
+  function chooseMention(row: MentionRow) {
+    const box = input.current;
+    if (!box || !at) return;
+    const end = box.selectionStart;
+    write(box, at.start, end + (at.quoted && box.value[end] === '"' ? 1 : 0), mentionText(row.name));
+    remember(box);
+    mention?.(row);
+  }
+  /** 「…」: the group's next eight, after the row the mark goes back to. */
+  async function showMore(group: AtGroup) {
+    const last = groups![group].at(-2);
+    setShown(rows => ({ ...rows, [group]: rows[group] + pageRows }));
+    if (last) setActive({ token: token!, key: last.key });
+    if (group === 'others' && sessions.others.rows.length <= shown.others) await sessions.more();
+  }
+  function choose(option: Option, how: Choice) {
+    if ('command' in option) chooseCommand(option.command, how);
+    else if ('file' in option) chooseFile(option.file);
+    else if ('mention' in option) chooseMention(option.mention);
+    else void showMore(option.more);
   }
 
   /** The message box's keys while a menu is open; true when the menu took the key. */
@@ -159,12 +205,12 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     if (!plain || !count) return false;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      setActive({ token: token!, index: Math.max(0, Math.min(count - 1, current + (event.key === 'ArrowDown' ? 1 : -1))) });
+      setActive({ token: token!, key: options[Math.max(0, Math.min(count - 1, current + (event.key === 'ArrowDown' ? 1 : -1)))].key });
       return true;
     }
     if (event.key !== 'Tab' && (event.key !== 'Enter' || phone)) return false;
     event.preventDefault();
-    choose(current, event.key === 'Tab' ? 'tab' : 'enter');
+    choose(options[current], event.key === 'Tab' ? 'tab' : 'enter');
     return true;
   }
 
@@ -181,11 +227,11 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
     } catch { return undefined; }
   }
 
-  const option = (position: number, key: string, children: ReactNode) => <button key={key} type="button" role="option"
-    aria-selected={position === current} tabIndex={-1}
+  const button = (option: Option, children: ReactNode, label?: string) => <button key={option.key} type="button" role="option"
+    aria-selected={option.key === options[current].key} aria-label={label} tabIndex={-1}
     // The message box keeps the focus (and a phone its keyboard).
-    onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive({ token: token!, index: position })}
-    onClick={() => choose(position, 'tap')}>{children}</button>;
+    onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive({ token: token!, key: option.key })}
+    onClick={() => choose(option, 'tap')}>{children}</button>;
 
   let menu: ReactNode = null;
   if (palette) {
@@ -199,7 +245,7 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
         {palette.groups.map(group => <div key={group.source} className="composer-menu-group" role="group" aria-label={group.label}>
           <div className="composer-menu-group-title"><span>{group.label}</span><span>{group.items.length}</span></div>
           <div className="composer-menu-cards">
-            {group.items.map(({ command, index: position }) => option(position, `${command.source}:${command.name}`, <>
+            {group.items.map(({ command, index: position }) => button(options[position], <>
               <span className="composer-menu-name">/{command.name}</span>
               {command.description && <span className="composer-menu-description">{command.description}</span>}
             </>))}
@@ -208,20 +254,52 @@ export function useComposerMenus({ transport, connectionKey, sessionId, draft, i
       </div>
       {note && <p className="composer-menu-note">{note}</p>}
     </div>;
-  } else if (files) {
-    const title = index.loading && !index.value ? '文件 · 正在读取…'
-      : `文件 · ${count} 个匹配项${index.value?.truncated ? ' · 索引不完整' : ''}`;
+  } else if (groups) {
+    const total = files!.length;
+    const title = <span role="status">{index.loading && !index.value ? '文件 · 正在读取…'
+      : `文件 · ${total} 个匹配项${index.value?.truncated ? ' · 索引不完整' : ''}`}</span>;
+    const now = Date.now();
+    const row = (option: Option) => {
+      if ('more' in option) return button(option, <span className="composer-menu-more" aria-hidden="true">…</span>, '再加载 8 个');
+      if ('mention' in option) {
+        const { name, place, projects, at: active } = option.mention;
+        return button(option, <span className="composer-menu-session">
+          <span className="composer-menu-name">{name}</span>
+          {place !== '本机' && <span className="composer-menu-place">{place}</span>}
+          <span className="composer-menu-folder">{projects.join('、')}</span>
+          {active !== undefined && <span className="composer-menu-time">{relativeTime(active, now)}</span>}
+        </span>);
+      }
+      if (!('file' in option)) return null;
+      const { path, isDir } = option.file;
+      const name = path.slice(path.lastIndexOf('/') + 1);
+      return button(option, <span className="composer-menu-file">
+        <span className="composer-menu-name">{name}{isDir && '/'}</span>
+        <span className="composer-menu-folder">{path.slice(0, path.length - name.length)}</span>
+      </span>);
+    };
+    const sessionGroup = (label: string, rows: Option[], { error, loading }: { error?: string; loading: boolean }) => {
+      const reading = loading && !rows.length;
+      return (rows.length > 0 || error || reading) && <div className="composer-menu-group">
+        <div className="composer-menu-group-title"><span>{label}</span></div>
+        <div role="listbox" aria-label={label}>{rows.map(row)}</div>
+        {error ? <p className="composer-menu-empty">{error}</p> : reading && <p className="composer-menu-empty">正在读取…</p>}
+      </div>;
+    };
     menu = <div ref={popup} popover="manual" className="composer-menu" data-menu="at">
-      <div className="composer-menu-head"><span role="status">{title}</span><span className="composer-menu-keys" aria-hidden="true">Tab / Enter</span></div>
-      <div className="composer-menu-body" role="listbox" aria-label="文件">
-        {!count && !(index.loading && !index.value) && <p className="composer-menu-empty">{index.error && !index.value ? index.error : '没有匹配的文件。'}</p>}
-        {files.map((entry, position) => {
-          const name = entry.path.slice(entry.path.lastIndexOf('/') + 1);
-          return option(position, `${entry.isDir ? 'd' : 'f'}:${entry.path}`, <span className="composer-menu-file">
-            <span className="composer-menu-name">{name}{entry.isDir && '/'}</span>
-            <span className="composer-menu-folder">{entry.path.slice(0, entry.path.length - name.length)}</span>
-          </span>);
-        })}
+      <div className="composer-menu-head">{mention ? <span>会话和文件</span> : title}<span className="composer-menu-keys" aria-hidden="true">Tab / Enter</span></div>
+      <div className="composer-menu-body">
+        {mention && <>
+          {sessionGroup('本机会话', groups.local, sessions.local)}
+          {sessionGroup('其他主机', groups.others, sessions.others)}
+        </>}
+        <div className="composer-menu-group">
+          {mention && <div className="composer-menu-group-title">{title}</div>}
+          <div role="listbox" aria-label="文件">
+            {!total && !(index.loading && !index.value) && <p className="composer-menu-empty">{index.error && !index.value ? index.error : '没有匹配的文件。'}</p>}
+            {groups.files.map(row)}
+          </div>
+        </div>
       </div>
     </div>;
   }

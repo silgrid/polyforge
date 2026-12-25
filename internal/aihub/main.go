@@ -267,6 +267,14 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// fatal — the next start retries.
 	srv.ReplayDeletedRepos()
 
+	sweepCtx, stopSweep := context.WithCancel(context.Background())
+	defer stopSweep()
+	swept := make(chan struct{})
+	go func() {
+		defer close(swept)
+		srv.SweepMail(sweepCtx)
+	}()
+
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sig)
@@ -286,6 +294,8 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// Serve returns once the listener closes, not once requests drain.
 	drainErr := <-shutdown
 	jan.Stop()
+	stopSweep()
+	<-swept
 	closeErr := db.Close()
 	if builtIn {
 		if err := endBuiltInRun(fl.dataDir, drainErr, closeErr); err != nil {
