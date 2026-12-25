@@ -85,6 +85,37 @@ test('Claude Code 登录: one primary while signed out, 重新登录 secondary o
   await expect(harnessPanel(page).locator('button[data-kind="primary"]:visible')).toHaveCount(1);
 });
 
+test('Claude Code\'s account is read again once its gateway is added or deleted', async ({ page }) => {
+  expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
+    pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.1.355' } } } })).ok()).toBe(true);
+  const gateway = { id: 'claude-gateway', name: '网关', protocol: 'anthropic-messages', harness: 'claude', authentication: 'third-party',
+    address: 'https://gateway.example.invalid', version: 'v1', hasApiKey: true, status: { label: '密钥已配置', tone: 'green' }, models: [] };
+  let connected = false;
+  await page.route('**/api/settings/accounts/claude', route => route.fulfill({ json: { accounts: [
+    { id: 'default', ...(connected ? { state: 'signed-in', credential: 'api-key', detail: 'oauth_token' } : { state: 'signed-out', detail: 'none' }) }] } }));
+  await page.route('**/api/settings/connections', route => {
+    if (route.request().method() === 'POST') connected = route.request().postDataJSON().action === 'add';
+    return route.fulfill({ json: { connections: connected ? [gateway] : [] } });
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, 'Harness');
+  await harnessButton(page, 'Claude Code').click();
+  const login = detail(page).getByRole('region', { name: 'Claude Code 登录', exact: true });
+  await expect(login.getByRole('status').first()).toHaveText('未登录');
+  const auth = page.getByRole('region', { name: '授权状态（登录）', exact: true });
+  await auth.getByRole('button', { name: '添加连接', exact: true }).click();
+  const form = auth.getByRole('group', { name: '添加 Claude Code 网关', exact: true });
+  await form.getByLabel('显示名称').fill('网关');
+  await form.getByLabel('接口地址').fill(gateway.address);
+  await form.getByLabel('API Key', { exact: true }).fill('synthetic-key');
+  await form.getByLabel('API Key', { exact: true }).press('Enter');
+  await expect(login.getByRole('status').first()).toHaveText('使用密钥');
+  await auth.getByRole('button', { name: '删除连接 网关', exact: true }).click();
+  await page.getByRole('dialog', { name: '删除连接 网关？' }).getByRole('button', { name: '删除', exact: true }).click();
+  await expect(login.getByRole('status').first()).toHaveText('未登录');
+});
+
 test('Antigravity 登录: list with its own tabs, one primary login, refresh rereads and the code submits', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: {
     pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' },

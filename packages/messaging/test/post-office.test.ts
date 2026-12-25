@@ -451,7 +451,7 @@ test('an AIHub too old is asked for queries only, gets no sessions and no letter
   await poll(one, hub, 'm-one');
   assert.equal(one.office.faces('red'), 'queries');
   assert.equal(hub.reports.length, 0);
-  await assert.rejects(one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' }), refused('CORE-409', /AIHub 版本太旧，要先升级/));
+  await assert.rejects(one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' }), refused('CORE-409', /AIHub「red」版本太旧，要先升级/));
   assert.equal((await one.office.send(agent(A), { to: `agent:${C}@aihub`, text: '本机照常' })).state, 'delivered');
   version = 2;
   assert.equal(one.office.faces('red'), 'queries,messages');
@@ -980,6 +980,66 @@ test('the owner\'s rounds are read past one page of the AIHub, and an AIHub too 
   one.office.detach('red');
   one.office.attach('red', hub.line('m-one', () => 1));
   assert.match((await indexOf(one).list(all, true)).missing[0]!.reason, /版本太旧/);
+});
+
+test('an AIHub too old that refuses the host\'s heartbeats is known by its missing routes, for a listing and for a letter', async t => {
+  const hub = new FakeAihub();
+  hub.machines.set('m-one', 'usr_1');
+  hub.projects.set('demo', ['usr_1', 'usr_2']);
+  hub.old = true;
+  const one = host(t, { sessions: { [A]: {} } });
+  let version: number | null = null;
+  one.office.attach('red', hub.line('m-one', () => version));
+  await assert.rejects(one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '在吗' }), refused('CORE-409', /AIHub「red」版本太旧，要先升级/));
+  assert.deepEqual((await indexOf(one).list(all, true)).missing, [{ profile: 'red', reason: 'AIHub「red」版本太旧，要先升级' }]);
+  const [there] = await one.office.agentsThere({ kind: 'user' }, {});
+  assert.equal(there!.missing, 'AIHub「red」版本太旧，要先升级');
+  hub.old = false;
+  version = 2;
+  assert.deepEqual((await indexOf(one).list(all, true)).missing, [], 'its first heartbeat answer after the upgrade counts');
+});
+
+test('a 404 before the first heartbeat answer is not kept: the next listing and the next letter ask again', async t => {
+  const hub = new FakeAihub();
+  hub.machines.set('m-one', 'usr_1');
+  hub.projects.set('demo', ['usr_1', 'usr_2']);
+  const one = host(t, { sessions: { [A]: {} }, answerMs: 50 });
+  one.office.attach('red', hub.line('m-one', () => null));
+  const send = () => one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' });
+  hub.old = true;
+  await assert.rejects(send(), refused('CORE-409', /AIHub「red」版本太旧/));
+  hub.old = false;
+  assert.equal((await send()).state, 'pending');
+  hub.old = true;
+  assert.equal((await indexOf(one).list(all, true)).missing.length, 1);
+  hub.old = false;
+  assert.deepEqual((await indexOf(one).list(all, true)).missing, []);
+});
+
+test('a connection replaced while a letter asks for its version takes no letter it could not send', async t => {
+  const hub = new FakeAihub();
+  hub.machines.set('m-one', 'usr_1');
+  hub.projects.set('demo', ['usr_1', 'usr_2']);
+  const one = host(t, { sessions: { [A]: {} } }), line = hub.line('m-one', () => null);
+  one.office.attach('red', { ...line, client: { ...line.client, listAgents: async params => {
+    one.office.detach('red');
+    one.office.attach('red', hub.line('m-one'));
+    return line.client.listAgents(params);
+  } } });
+  const send = () => one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' });
+  await assert.rejects(send(), refused('CORE-409', /AIHub「red」现在没有连上/));
+  assert.equal((await send()).state, 'sent');
+  assert.equal(hub.letters.length, 1);
+});
+
+test('an AIHub whose letter route is gone is named too old, not by its 404', async t => {
+  const hub = new FakeAihub();
+  hub.machines.set('m-one', 'usr_1');
+  hub.projects.set('demo', ['usr_1', 'usr_2']);
+  const one = host(t, { sessions: { [A]: {} } }), line = hub.line('m-one');
+  one.office.attach('red', { ...line, client: { ...line.client,
+    sendAgentLetter: async () => { throw new AihubError('HTTP-404', 'HTTP 404: 404 page not found'); } } });
+  await assert.rejects(one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '在吗' }), refused('CORE-409', /AIHub「red」版本太旧/));
 });
 
 test('the page waits three seconds for a silent AIHub and lists the rest; a command waits its ten', { timeout: 30_000 }, async t => {

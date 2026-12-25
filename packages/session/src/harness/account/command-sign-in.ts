@@ -7,20 +7,27 @@ import type { SignInReport, SignInRun } from './sign-in.ts';
 
 const maxOutputBytes = 32 * 1024;
 const forceStopMs = 2000;
+/** How long a command may go on printing after a link that is not accepted. */
+const linkMs = 5000;
 
-/** The first https link in `output` that `official` accepts; one still being printed has no white space after it yet. */
+/** The https links in `output`; one still being printed has no white space after it yet. */
+const linksIn = (output: string) => stripVTControlCharacters(output).match(/https:\/\/[^\s<>"'\x00-\x1f\x7f]{1,2048}(?=\s)/g) ?? [];
+
+/** The first link in `output` that `official` accepts. */
 export function officialLink(output: string, official: (url: URL) => boolean): string | undefined {
-  for (const [candidate] of stripVTControlCharacters(output).matchAll(/https:\/\/[^\s<>"'\x00-\x1f\x7f]{1,2048}(?=\s)/g)) {
+  for (const candidate of linksIn(output)) {
     const url = URL.parse(candidate);
     if (url && !url.username && !url.password && !url.hash && official(url)) return candidate;
   }
 }
 
 /** Follows the sign-in command `child`: `stop` asks it to end, `force` follows after 2 s. */
-export function commandSignIn(report: SignInReport, { name, child, official, encode = line => line, stop, force }: {
+export function commandSignIn(report: SignInReport, { name, child, official, terminal, encode = line => line, stop, force }: {
   name: string;
   child: ChildProcess;
   official: (url: URL) => boolean;
+  /** What signs in from a terminal: a command that prints links, none of them accepted, ends with it named. */
+  terminal?: string;
   /** The bytes that carry one input line to the command. */
   encode?: (line: string) => string;
   stop: () => void;
@@ -30,13 +37,19 @@ export function commandSignIn(report: SignInReport, { name, child, official, enc
   let output = '';
   let linked = false;
   let forced: NodeJS.Timeout | undefined;
+  let unknown: NodeJS.Timeout | undefined;
   child.stdout!.setEncoding('utf8').on('data', (chunk: string) => {
     bytes += Buffer.byteLength(chunk);
     if (bytes > maxOutputBytes) return report.fail(`${name} 登录输出超出上限。`);
     if (linked) return;
     output += chunk;
     const link = officialLink(output, official);
-    if (!link) return;
+    if (!link) {
+      if (terminal && !unknown && linksIn(output).length) unknown = setTimeout(() =>
+        report.fail(`不认识 ${name} 给出的登录链接。请在主机的终端里运行 ${terminal} 登录。`), linkMs).unref();
+      return;
+    }
+    clearTimeout(unknown);
     linked = true;
     output = '';
     report.prompt({ link, input: true });
@@ -45,6 +58,7 @@ export function commandSignIn(report: SignInReport, { name, child, official, enc
   child.on('error', () => report.fail(`无法启动 ${name} 登录。`));
   child.once('close', code => {
     clearTimeout(forced);
+    clearTimeout(unknown);
     report.ended(code === 0);
   });
   return {

@@ -747,6 +747,22 @@ test('a connection write needs the oldest supported Pi or Claude Code release; a
   assert.deepEqual((await service.write({ action: 'remove', ...ref(pi) })).connections, []);
 });
 
+test('a host whose folder is the user\'s home does not take the gateway it wrote for somebody else\'s sign-in', async t => {
+  const fx = await isolated(t);
+  const fake = await fakeGateway(t);
+  const home = join(fx.root, 'home');
+  const service = createModelConnections({ ...fx, cwd: home, localFixtureOrigin: fake.origin });
+  const [row] = (await service.write({ action: 'add', harness: 'claude', protocol: 'anthropic-messages', name: 'Claude 网关',
+    address: fake.origin, apiKey: draft.apiKey })).connections;
+  const [tested] = (await service.write({ action: 'test', ...ref(row!) })).connections;
+  assert.ok(tested!.lastCheck);
+  const edit = { action: 'edit', name: '改名', protocol: 'anthropic-messages', address: fake.origin };
+  const [edited] = (await service.write({ ...edit, ...ref(tested!) })).connections;
+  assert.equal(edited!.name, '改名');
+  await writeFile(join(home, '.claude', 'settings.local.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'unmanaged' } }));
+  await assert.rejects(service.write({ action: 'test', ...ref(edited!) }), status(409));
+});
+
 test('Claude gateway writes the native env pair and preserves unrelated settings', async t => {
   const fx = await isolated(t);
   const fake = await fakeGateway(t);
@@ -759,8 +775,11 @@ test('Claude gateway writes the native env pair and preserves unrelated settings
   await writeFile(fx.versions, '2.1.326 (Claude Code)');
   const shadow = join(fx.cwd, '.claude');
   await mkdir(shadow);
-  await writeFile(join(shadow, 'settings.local.json'), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'unmanaged' } }));
-  await assert.rejects(service.write(gateway), status(409));
+  for (const file of ['settings.json', 'settings.local.json']) {
+    await writeFile(join(shadow, file), JSON.stringify({ env: { ANTHROPIC_API_KEY: 'unmanaged' } }));
+    await assert.rejects(service.write(gateway), status(409), file);
+    await rm(join(shadow, file));
+  }
   await rm(shadow, { recursive: true });
   const local = { ...bypass, env: { ...bypass.env, ANTHROPIC_AUTH_TOKEN: 'unmanaged' } };
   await writeFile(fx.settings, JSON.stringify(local));

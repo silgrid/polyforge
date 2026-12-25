@@ -31,7 +31,12 @@ export class FakeAihub {
   refuseReport?: AihubError;
   /** Knows no machine: every signed call is refused until a heartbeat registers it again. */
   unknown = false;
+  /** Predates agents' letters: their routes are not there. */
+  old = false;
 
+  #route() {
+    if (this.old) throw new AihubError('HTTP-404', 'HTTP 404: 404 page not found');
+  }
   #signed(machine: string) {
     this.#reach();
     if (this.unknown) throw new AihubError('AUTH-401', `machine ${machine} is not registered`);
@@ -188,6 +193,7 @@ export class FakeAihub {
         },
         agentConversations: async params => {
           this.#reach();
+          this.#route();
           const all = [...new Set(this.letters.map(row => row.conversation))].flatMap(round => this.#round(round, this.machines.get(machine)!))
             .sort((a, b) => Number(b.last_seq) - Number(a.last_seq));
           const kind = ({ state }: api.AgentConversation) => state === 'pending' || state === 'done' ? state : 'open';
@@ -199,6 +205,7 @@ export class FakeAihub {
         },
         listAgents: async params => {
           this.#reach();
+          this.#route();
           const rows = [...this.agents.values()].filter(row => !row.closed && row.machine !== params?.not_machine &&
             (!params?.q || row.name?.includes(params.q)) && (!params?.project || row.projects?.includes(params.project)));
           return { agents: rows.map(({ id, name, projects, machine: on, last_active_at }) => ({ address: `agent:${id}`, ...(name && { name }), projects,

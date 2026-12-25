@@ -48,6 +48,7 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
   const busy = useRef(false);
   const alive = useRef(false);
   const signedIn = account?.state === 'signed-in';
+  const keyed = signedIn && account.credential !== undefined && account.credential !== 'login';
   const quota = useHarnessQuota(harness, enabled && active && signedIn, `${revision}/${pageRevision}`);
 
   function accept(status: SignInStatus) {
@@ -140,21 +141,24 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
     if (value) void command({ action: 'input', id: runningId, input: value });
   }
 
-  const status = !enabled ? '暂未接入' : accountError ? '无法读取' : !account ? '正在读取…' : accountLabels[account.state];
+  const status = !enabled ? '暂未接入' : accountError ? '无法读取' : !account ? '正在读取…' : keyed ? '使用密钥' : accountLabels[account.state];
   const usable = enabled && account !== undefined && account.state !== 'unavailable';
   const canInput = !submitted && Boolean(session?.input);
   const progress = pending && !session ? '正在启动原生登录…' : runningId && submitted ? '已提交输入，正在等待 CLI 确认。' :
     runningId && !session?.link ? '正在等待官方授权链接…' : session ? stateLabels[session.state] : '';
 
   const about = `官方 ${name} CLI${ownerOnly ? ' · 仅本机可操作' : ''}${account?.detail ? ` · ${account.detail}` : ''}`;
-  const compact = enabled && signedIn;
+  // A key has a balance or nothing: windows kept from a subscription used before are not its own.
+  const bare = keyed && !quota.quota?.accounts.default?.meters.some(({ type }) => type === 'balance');
+  const compact = enabled && signedIn && !bare;
 
   return <section className="pf-settings-account" data-quota={compact || undefined} aria-label={`${name} 登录`} hidden={hidden}>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-grow">
         <div className="pf-settings-harness-connection-name"><strong title={compact && !quota.without ? about : undefined}>{name} 登录</strong>
-          <span role="status"><StatusBadge label={status} tone={signedIn ? 'green' : undefined} /></span>
+          <span role="status"><StatusBadge label={status} tone={signedIn && !keyed ? 'green' : undefined} /></span>
           {compact && <QuotaAge quota={quota.quota} />}
+          {bare && <small>没有订阅额度</small>}
         </div>
         {(!compact || quota.without) && <p className="pf-settings-muted">{about}</p>}
       </div>
@@ -165,7 +169,7 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
           onClick={() => void command({ action: 'sign-out' })}>退出登录</Button>}
         <Button icon={<Icon name="key" />} kind={signedIn || runningId ? undefined : 'primary'}
           disabled={!usable || pending || Boolean(runningId)} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login' })}
-          onClick={() => void command({ action: 'start' })}>{compact ? <span>重新登录</span> : signedIn ? '重新登录' : '开始登录'}</Button>
+          onClick={() => void command({ action: 'start' })}>{compact ? <span>重新登录</span> : signedIn && !keyed ? '重新登录' : '开始登录'}</Button>
       </div>
     </div>
     {compact && quota.error && <p className="pf-settings-error" role="alert">{quota.error}</p>}

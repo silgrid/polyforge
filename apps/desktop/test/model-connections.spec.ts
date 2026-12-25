@@ -109,10 +109,10 @@ async function withFixture(run: (fx: Fixture) => Promise<void>) {
     if (!address || typeof address === 'string') throw new Error('Missing fixture address');
     const origin = `http://127.0.0.1:${address.port}`;
     // No pf here: neither the host default chain nor a lane step names a model. The fixture origin is the one loopback gateway allowed.
-    // The workspace is not HOME, as on a host: its .claude/settings.json is a project layer, not Claude Code's own file.
     const workspace = join(root, 'workspace');
     await mkdir(workspace);
-    connections = createModelConnections({ state: root, cwd: workspace, localFixtureOrigin: origin, minimumHarnessVersions,
+    // A host's folder is the user's home: Claude Code's own file is among the project layers it looks at.
+    connections = createModelConnections({ state: root, cwd: root, localFixtureOrigin: origin, minimumHarnessVersions,
       ready: createHarnesses({ workspace, state: root }).ready, modelReferences: async (_provider, modelIds) => new Map(modelIds.map(id => [id, []] as const)) });
     await run({ origin, root, piDir, claudeDir, gateway: `${origin}/gateway`, gatewayRequests,
       setGateway: next => { gateway = next; } });

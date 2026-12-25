@@ -207,3 +207,35 @@ test('the longest labels wrap and cut no figure off, at every width of a compute
     await expectFits(account);
   }
 });
+
+test('an account that uses a key is not called signed in and has no subscription quota; a balance it has shows', async ({ page }) => {
+  const { host, account, harnesses, refresh, every } = await open(page, 'claude',
+    { supported: true, interval: 0, accounts: { default: { status: 'unavailable', checkedAt: at(25, 9, 57), meters: [] } } });
+  const show = async () => {
+    await harnesses.getByRole('button', { name: 'Pi', exact: true }).click();
+    await harnesses.getByRole('button', { name: 'Claude Code', exact: true }).click();
+  };
+  host.account = { credential: 'api-key', detail: 'oauth_token' };
+  await show();
+  await expect(account.getByRole('status').first()).toHaveText('使用密钥');
+  await expect(account.getByRole('status').first().locator('.pf-settings-badge')).not.toHaveAttribute('data-tone', /./);
+  await expect(account.getByText('没有订阅额度', { exact: true })).toBeVisible();
+  await expect(account.getByText('官方 Claude Code CLI · oauth_token', { exact: true })).toBeVisible();
+  await expect(account.getByText(/已登录|查不到额度/)).toHaveCount(0);
+  await expect(refresh).toHaveCount(0);
+  await expect(every).toHaveCount(0);
+  await expect(account.getByRole('button', { name: '开始登录', exact: true })).toBeEnabled();
+  // The windows of a subscription used before the key are not the key's.
+  host.quota = { supported: true, interval: 0, accounts: { default: ok([{ type: 'limit', id: 'five_hour', label: '5 小时', usedPercent: 35 }]) } };
+  const { reads } = host;
+  await show();
+  await expect.poll(() => host.reads).toBeGreaterThan(reads);
+  await expect(account.getByText('没有订阅额度', { exact: true })).toBeVisible();
+  await expect(meter(account, '5 小时')).toHaveCount(0);
+  await expect(refresh).toHaveCount(0);
+  host.quota = { supported: true, interval: 0, accounts: { default: ok([{ type: 'balance', label: '余额', total: '110.00', unit: 'CNY' }]) } };
+  await show();
+  await expect(meter(account, '余额')).toBeVisible();
+  await expect(refresh).toBeVisible();
+  await expect(every).toBeVisible();
+});

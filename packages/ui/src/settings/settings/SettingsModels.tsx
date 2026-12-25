@@ -235,7 +235,8 @@ export function SettingsModels({ props, active, harness: initial, place, account
   const [source, setSource] = useState<string>();
   const fold = useFold();
   const [testing, setTesting] = useState<string>();
-  // Counts the page's 「刷新」: the harness's account reads its state again on each.
+  // Counts the page's 「刷新」 and the changes of a connection, whose key a harness may sign in with: the harness's
+  // account reads its state again on each.
   const [revision, setRevision] = useState(0);
   const detailId = useId();
   const page = useRef<HTMLDivElement>(null);
@@ -315,10 +316,11 @@ export function SettingsModels({ props, active, harness: initial, place, account
   }
   const links = (message?: string) => <ReferenceLinks message={message} onDefaults={goToDefaults} onChain={() => onOpenDefaultChain?.()} />;
 
-  /** A write through the host: on success the catalog and every session's model choice are read again. */
+  /** A write through the host: on success the account, the catalog and every session's model choice are read again. */
   function saved<T>(write: ((input: T) => void | Promise<void>) | undefined) {
     return write && (async (input: T) => {
       await write(input);
+      setRevision(value => value + 1);
       refreshModels();
     });
   }

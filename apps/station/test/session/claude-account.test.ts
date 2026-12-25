@@ -111,7 +111,7 @@ test('account status requires the owner cookie and projects only recognized stat
   assert.deepEqual(signedOut.body, { accounts: [{ id: 'default', state: 'signed-out', detail: 'none' }] });
   process.env[fixtureMode] = 'signed-in';
   assert.deepEqual((await api(statusPath, cookie)).body,
-    { accounts: [{ id: 'default', state: 'signed-in', credential: 'login', detail: 'oauth_token' }] });
+    { accounts: [{ id: 'default', state: 'signed-in', credential: 'api-key', detail: 'oauth_token' }] });
   process.env[fixtureMode] = 'secret-method';
   assert.deepEqual((await api(statusPath, cookie)).body, { accounts: [{ id: 'default', state: 'signed-in' }] });
   for (const mode of ['invalid-status', 'large-status']) {

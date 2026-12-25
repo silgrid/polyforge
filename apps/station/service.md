@@ -596,8 +596,8 @@ retried: a failed one keeps the last figures with their time (`dataAt`), one wit
 account's result, and what a query under way still brings back for it. The interval and each account's
 last result are `<state>/harness-quota.json` (0600), without anything else a command printed. Claude
 Code (off by default, with a `note` why) runs `claude -p /usage` in an empty directory and reads the
-`usage_report` of its answer; an account signed in with an API key runs nothing, and an answer without
-a report — a gateway, a `setup-token` one — is `unavailable`. Antigravity (every hour by default) runs
+`usage_report` of its answer; an account that uses a key — an API key, a gateway's token, a
+`setup-token` one — runs nothing and is `unavailable`, as is an answer without a report. Antigravity (every hour by default) runs
 `agy usage --json`. Neither sends a prompt to a model or reads a credential file.
 
 Every managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and

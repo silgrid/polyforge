@@ -1,7 +1,7 @@
 // A harness signed in with a quota, for the page's tests at a desktop's and a phone's size: what the host would answer.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import type { AccountQuota, HarnessQuota, QuotaMeter } from '@polyforge/contract';
+import type { AccountEntry, AccountQuota, HarnessQuota, QuotaMeter } from '@polyforge/contract';
 
 /** Moments the page writes as 「11:45」 and 「12-28 08:00」, the browser's clock at 10:00 on 2026-12-25. */
 export const now = new Date(2026, 11, 25, 10, 0);
@@ -16,13 +16,13 @@ export const long: QuotaMeter[] = ['Gemini Models', 'Claude and GPT models'].fla
 
 /** Answers for `harness` as its host does; `quota` is what it keeps, `posts` what the page asked it. */
 export async function serveQuota(page: Page, harness: 'claude' | 'antigravity', quota: HarnessQuota) {
-  const host = { quota, signedIn: true, reads: 0, posts: [] as unknown[],
+  const host = { quota, signedIn: true, account: undefined as Partial<AccountEntry> | undefined, reads: 0, posts: [] as unknown[],
     post: undefined as ((body: Record<string, unknown>) => Promise<HarnessQuota>) | undefined };
   expect((await page.request.post('/__fixture/reset', { data: { harnesses: { pi: { state: 'ready', version: '1.0.0' },
     claude: { state: 'ready', version: '2.1.355' }, antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
   await page.clock.setFixedTime(now);
   await page.route(`**/api/settings/accounts/${harness}`, route => route.fulfill({ json: { accounts: [
-    { id: 'default', state: host.signedIn ? 'signed-in' : 'signed-out', ...(harness === 'claude' && { detail: 'claude.ai' }) }] } }));
+    { id: 'default', state: host.signedIn ? 'signed-in' : 'signed-out', ...(harness === 'claude' && { detail: 'claude.ai' }), ...host.account }] } }));
   await page.route(`**/api/settings/accounts/${harness}/quota`, async route => {
     if (route.request().method() === 'GET') { host.reads++; return route.fulfill({ json: host.quota }); }
     const body = route.request().postDataJSON();
