@@ -976,7 +976,7 @@ test('maintenance rejects active startup, native work, turns and dialogs while k
   assert.equal((await raw(`/api/agent/${id}/lease`, { method: 'POST', headers: { cookie } })).status, 200);
   assert.equal((await postAgent(raw, id, cookie, { type: 'get_harness_options' })).status, 200);
   for (const path of ['/api/settings/config', '/api/team-messages', '/api/polyforge/prep',
-    '/api/settings/claude-login', '/api/stream/00000000-0000-4000-8000-000000000000/shell']) {
+    '/api/settings/accounts/claude/sign-in', '/api/stream/00000000-0000-4000-8000-000000000000/shell']) {
     assert.equal((await raw(path, { method: 'POST', headers: { cookie } })).status, 409, path);
   }
   // Watching and closing a channel write nothing: they reach their route (here: no such stream).

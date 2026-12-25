@@ -2,8 +2,8 @@
 import type { HostHold, SessionHold } from '@polyforge/contract';
 
 export const hostHoldLabels: Record<HostHold, string> = {
-  writes: '有请求正在写入', harnesses: 'Harness 正在安装或更新', terminals: '终端在运行', claudeAccount: 'Claude 登录在进行',
-  agyAccount: 'Antigravity 登录在进行', github: 'GitHub 操作在进行',
+  writes: '有请求正在写入', harnesses: 'Harness 正在安装或更新', terminals: '终端在运行', accounts: '有登录在进行',
+  github: 'GitHub 操作在进行',
 };
 
 export const sessionHoldLabels: Record<SessionHold, string> = {

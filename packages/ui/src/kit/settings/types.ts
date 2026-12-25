@@ -164,8 +164,6 @@ export type SettingsViewProps = {
   /** 设置 › 主机 › 调试 on a phone: App's 调试 panel, `active` while the page shows (debug/DebugPanel.tsx). */
   debugPanel?: (active: boolean) => ReactNode;
   workstation?: SettingsWorkstation;
-  claudeLoginEnabled?: boolean;
-  agyLoginEnabled?: boolean;
   device?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;

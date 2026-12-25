@@ -1,6 +1,5 @@
 import type { ReactNode } from 'react';
-import { ClaudeLogin } from '@polyforge/ui/session/claude';
-import { AgyLogin } from '@polyforge/ui/session/agy';
+import { HarnessAccount } from '@polyforge/ui/session/account';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from '@polyforge/ui/settings';
 import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
 import { SettingsFeedback, SettingsHealth } from '@polyforge/ui/host';
@@ -144,13 +143,11 @@ export const settingsNav: readonly SettingsNavGroup[] = [
       // A Harness named (M-DESIGN: Harness › Pi); a section alone opens the list, and the row picked shows it there.
       detail: target => Boolean(target.harness),
       read: props => ({ loading: props.settingsLoading, error: props.settingsError }),
-      render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${Boolean(props.claudeLoginEnabled)}-${Boolean(props.agyLoginEnabled)}`}
+      render: ({ props, active, target, navigate }) => <SettingsModels key={`${props.workstation?.id ?? ''}-${connected(props)}-${Boolean(props.device)}`}
         props={props} active={active} harness={target.harness} place={target}
         onOpenDefaultChain={() => navigate('workstation', { section: 'default-chain' })}
-        claudePanel={(onAuthenticated, shown, revision) => <ClaudeLogin active={active && shown} hidden={!shown} revision={revision}
-          enabled={Boolean(props.claudeLoginEnabled)} onAuthenticated={onAuthenticated} />}
-        agyPanel={(onAuthenticated, shown, revision) => <AgyLogin active={active && shown} hidden={!shown} revision={revision}
-          enabled={Boolean(props.agyLoginEnabled)} onAuthenticated={onAuthenticated} />} /> },
+        accountPanel={(harness, onAuthenticated, shown, revision) => <HarnessAccount harness={harness} active={active && shown} hidden={!shown}
+          revision={revision} connected={connected(props)} device={Boolean(props.device)} onAuthenticated={onAuthenticated} />} /> },
   ] },
   { id: 'aihub', title: 'AIHub', pages: [
     { id: 'cells', label: '连接', icon: 'grid', mount: 'aihub', scope: 'host', read: cellsRead, notices: cellsNotices, summary: cellsSummary,

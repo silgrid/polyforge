@@ -1,4 +1,4 @@
-// carries: packages/session/src/claude-account.ts cmd/pf-pty/main_darwin.go
+// carries: packages/session/src/harness/account/*.ts cmd/pf-pty/main_darwin.go
 // The Mac login runs Claude in the Bundle's pf-pty; here a stand-in speaks its contract (internal/pty): size and program
 // as arguments, one JSON frame per line on stdin, the program killed once stdin closes, the program's exit its own.
 import assert from 'node:assert/strict';
@@ -8,9 +8,20 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { ClaudeAccount } from '../src/claude-account.ts';
+import type { SignInStatus } from '@polyforge/contract';
+import { accountProviders, createHarnessAccounts } from '../src/harness/account/index.ts';
 
 const link = 'https://claude.com/cai/oauth/authorize?code=true&response_type=code&state=fixture-state&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback';
+
+/** Claude Code's account through the service every harness shares. */
+function accountFor(ownerActive: (token: string) => boolean, claude: string, pty?: string) {
+  const accounts = createHarnessAccounts(accountProviders(() => claude, pty), ownerActive);
+  return {
+    get: (owner: string, id: string) => accounts.signIn('claude', owner, id),
+    action: (owner: string, body: Record<string, unknown>) => accounts.act('claude', owner, body) as Promise<SignInStatus>,
+    close: () => accounts.close(),
+  };
+}
 
 async function fixture(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-claude-account-mac-'));
@@ -40,17 +51,17 @@ read.on('line', line => {
 read.on('close', () => { killed = true; child.kill('SIGKILL'); });
 `, { mode: 0o700 });
   t.mock.property(process, 'platform', 'darwin');
-  const account = new ClaudeAccount(token => token === 'owner', undefined, () => claude, pty);
+  const account = accountFor(token => token === 'owner', claude, pty);
   t.after(async () => { await account.close(); await rm(root, { recursive: true, force: true }); });
-  const until = async (what: string, met: (login: { state: string; output: string }) => boolean, id: string) => {
+  const until = async (what: string, met: (login: SignInStatus) => boolean, id: string) => {
     for (const deadline = Date.now() + 20_000; Date.now() < deadline; await delay(10)) {
       const login = account.get('owner', id);
       if (met(login)) return login;
     }
     assert.fail(`the login never got to: ${what}`);
   };
-  const { id } = await account.action('owner', { action: 'start' }) as { id: string };
-  await until('its link', login => login.output.includes(`${link}\n`), id);
+  const { id } = await account.action('owner', { action: 'start' });
+  await until('its link', login => login.link === link && login.input === true, id);
   return { account, id, until, pid: async () => Number(await readFile(pidFile, 'utf8')) };
 }
 
@@ -77,6 +88,6 @@ test('cancelling the login on a Mac ends Claude at once', { timeout: 60_000 }, a
 
 test('a Mac without the terminal helper says the login cannot start', async t => {
   t.mock.property(process, 'platform', 'darwin');
-  const account = new ClaudeAccount(() => true, undefined, () => '/fixture/claude');
+  const account = accountFor(() => true, '/fixture/claude');
   await assert.rejects(account.action('owner', { action: 'start' }), { httpStatus: 503 });
 });

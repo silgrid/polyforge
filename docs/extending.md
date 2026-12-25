@@ -36,7 +36,13 @@ harness whose facts allow `butler`. The build registers the closed set `pi` and
 `claude`; adding another harness needs its facts, adapters, protocol
 parsers/translators, task implementations, environment and
 permission rules, settings and UI wiring, installation and login support,
-not just a new id. Native protocol details stay in the adapters. The generic
+not just a new id. A login is one `AccountProvider`
+(`packages/session/src/harness/account/`), its row in `providers.ts` and
+`account` in the facts: the provider names the product, reads the accounts,
+starts a sign-in that reports a link, a device code or the wish for a pasted
+text, and signs out where the harness can; `command-sign-in.ts` serves a login
+that is a command. The routes and the account block of the Harness page need no
+change. Native protocol details stay in the adapters. The generic
 ACP adapter (`packages/session/src/adapters/acp.ts`) is assembled only through
 explicit test injection; it is not a registered candidate, and its
 `session/new` / `session/resume` id mapping and initialize capability
@@ -95,11 +101,7 @@ shapes stay compatible), unpacks the `antigravity` root binary, requires release
 `~/.local/bin/agy`, preserves the previous version on failure and never replaces
 an external binary. It does not use Node, npm or the npm registry. The Harness
 page and `GET`/`POST /api/harnesses` include it, with paired-device agy
-install/update refused. The account path (`packages/session/src/agy-account.ts`)
-serves owner-only `/api/settings/agy-account` and `/api/settings/agy-login`:
-status comes from `agy login --status`, only the official sign-in URL is shown,
-the code goes to stdin, logout uses `agy logout`, and credential files or tokens
-are neither read nor copied. Managed agy commands, sessions, steps and tasks
+install/update refused. Managed agy commands, sessions, steps and tasks
 carry `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1`
 without changing the daemon allow-list or Pi/Claude environments. The shared
 HOME means agy global instructions (`~/.gemini/AGENTS.md`, editable in Settings)

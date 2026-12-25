@@ -1,4 +1,4 @@
-// carries: packages/session/src/claude-account.ts apps/station/src/station.ts
+// carries: packages/session/src/harness/account/*.ts apps/station/src/station.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -9,16 +9,17 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import type { SignInStatus } from '@polyforge/contract';
 import type { Adapter } from '@polyforge/session/service';
-import { ClaudeAccount } from '@polyforge/session/service';
+import { accountProviders, createHarnessAccounts } from '@polyforge/session/service';
 import { readConfig } from '@polyforge/settings/service';
 import { createStation } from '../../src/station.ts';
 import { later } from '../../../../test/fixtures/teardown.ts';
 
 const origin = 'https://station.test';
 const password = 'fixture password';
-const statusPath = '/api/settings/claude-account';
-const loginPath = '/api/settings/claude-login';
+const statusPath = '/api/settings/accounts/claude';
+const loginPath = '/api/settings/accounts/claude/sign-in';
 const link = 'https://claude.com/cai/oauth/authorize?code=true&response_type=code&state=fixture-state&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback';
 const fixtureMode = 'PF_CLAUDE_ACCOUNT_FIXTURE_MODE';
 
@@ -30,7 +31,7 @@ async function fixture(t: TestContext) {
   await copyFile(new URL('../fixtures/claude-account.mjs', import.meta.url), binary);
   await chmod(binary, 0o700);
   const env = {
-    PF_STATION_CLAUDE: binary, PF_CLAUDE_ACCOUNT_FIXTURE_PID: pidFile,
+    HOME: root, PF_STATION_CLAUDE: binary, PF_CLAUDE_ACCOUNT_FIXTURE_PID: pidFile,
     PF_STATION_PASSWORD: 'fixture-secret', PI_WEB_PASSWORD: 'fixture-secret', CLAUDECODE: '1',
     CLAUDE_CODE_OAUTH_REFRESH_TOKEN: 'fixture-secret', [fixtureMode]: 'signed-out',
   };
@@ -65,7 +66,7 @@ async function serve(t: TestContext, root: string, stationOrigin = origin) {
   await once(station.server, 'listening');
   const port = (station.server.address() as AddressInfo).port;
   const api = (path: string, cookie = '', data?: object, method = data ? 'POST' : 'GET', source = stationOrigin) =>
-    new Promise<{ code: number; body: Record<string, string | boolean | null>; raw: string; cookie: string; cache?: string }>((resolve, reject) => {
+    new Promise<{ code: number; body: Record<string, any>; raw: string; cookie: string; cache?: string }>((resolve, reject) => {
       const req = request({ hostname: '127.0.0.1', port, path, method, headers: {
         host: config.origin.host, origin: source, cookie, ...(data && { 'content-type': 'application/json' }),
       } }, res => {
@@ -107,24 +108,27 @@ test('account status requires the owner cookie and projects only recognized stat
   const signedOut = await api(statusPath, cookie);
   assert.equal(signedOut.code, 200);
   assert.equal(signedOut.cache, 'no-store');
-  assert.deepEqual(signedOut.body, { available: true, loggedIn: false, authMethod: 'none' });
+  assert.deepEqual(signedOut.body, { accounts: [{ id: 'default', state: 'signed-out', detail: 'none' }] });
   process.env[fixtureMode] = 'signed-in';
-  assert.deepEqual((await api(statusPath, cookie)).body, { available: true, loggedIn: true, authMethod: 'oauth_token' });
+  assert.deepEqual((await api(statusPath, cookie)).body, 
+    { accounts: [{ id: 'default', state: 'signed-in', credential: 'login', detail: 'oauth_token' }] });
   process.env[fixtureMode] = 'secret-method';
-  assert.deepEqual((await api(statusPath, cookie)).body, { available: true, loggedIn: true });
+  assert.deepEqual((await api(statusPath, cookie)).body, { accounts: [{ id: 'default', state: 'signed-in' }] });
   for (const mode of ['invalid-status', 'large-status']) {
     process.env[fixtureMode] = mode;
     const { body, raw } = await api(statusPath, cookie);
-    assert.equal(body.loggedIn, null);
-    assert.equal(body.reason, '无法读取 Claude 账号状态。');
+    assert.deepEqual(body, { accounts: [{ id: 'default', state: 'unknown', reason: '无法读取 Claude 账号状态。' }] });
     assert.doesNotMatch(raw, /fixture-secret/);
   }
   process.env.PF_STATION_CLAUDE = join(root, 'missing');
-  assert.deepEqual((await api(statusPath, cookie)).body, { available: false, loggedIn: null, reason: '主机未找到可用的 Claude Code。' });
+  assert.deepEqual((await api(statusPath, cookie)).body, 
+    { accounts: [{ id: 'default', state: 'unavailable', reason: '主机未找到可用的 Claude Code。' }] });
 });
 
 test('fixed login PTY displays only the official link and accepts one private code from its owner', async t => {
   const { root } = await fixture(t);
+  const logged: unknown[] = [];
+  for (const level of ['log', 'info', 'warn', 'error'] as const) t.mock.method(console, level, (...values: unknown[]) => { logged.push(...values); });
   const { api, owner, start, poll, prompt } = await serve(t, root);
   assert.equal((await api(loginPath, '', { action: 'start' })).code, 401);
   const first = await owner();
@@ -134,10 +138,11 @@ test('fixed login PTY displays only the official link and accepts one private co
   const id = await start(first);
   assert.equal(await start(first), id);
   assert.equal((await api(loginPath, other, { action: 'start' })).code, 409);
-  assert.deepEqual(await poll(other, id).then(reply => [reply.code, reply.body.error]), [404, '未找到此次 Claude 登录。']);
+  assert.deepEqual(await poll(other, id).then(reply => [reply.code, reply.body.error]), [404, '未找到此次 Claude Code 登录。']);
   assert.equal((await api(loginPath, other, { action: 'input', id, input: 'fixture-code' })).code, 404);
   assert.equal((await api(loginPath, other, { action: 'cancel', id })).code, 404);
-  assert.equal((await prompt(first, id)).body.output, `请打开 Claude Code 官方链接，把授权码粘贴到这里。\n${link}\n`);
+  assert.deepEqual((await prompt(first, id)).body,
+    { id, state: 'running', message: '请打开 Claude Code 官方链接，把授权码粘贴到这里。', link, input: true });
   for (const invalid of ['line\nnext', '\x03', 'a'.repeat(2049)]) {
     assert.equal((await api(loginPath, first, { action: 'input', id, input: invalid })).code, 400);
   }
@@ -149,7 +154,8 @@ test('fixed login PTY displays only the official link and accepts one private co
   assert.doesNotMatch(submitted.raw, /fixture-code|fixture-secret/);
   assert.equal((await send('another')).code, 409);
   const done = await waitFor(() => poll(first, id), reply => reply.body.state !== 'running');
-  assert.deepEqual(done.body, { id, state: 'done', output: 'Claude Code 登录完成。' });
+  assert.deepEqual(done.body, { id, state: 'done', message: 'Claude Code 登录完成。' });
+  assert.doesNotMatch(logged.map(String).join('\n'), /fixture-code|fixture-secret/);
 });
 
 test('maintenance waits for native login to exit and keeps login status readable', { timeout: 10_000 }, async t => {
@@ -179,7 +185,7 @@ test('cancel, workstation logout, and shutdown reap the native login child', asy
   await prompt(first, id);
   const cancelledPid = await pid();
   const cancelled = await api(loginPath, first, { action: 'cancel', id });
-  assert.deepEqual(cancelled.body, { id, state: 'cancelled', output: '已取消 Claude Code 登录。' });
+  assert.deepEqual(cancelled.body, { id, state: 'cancelled', message: '已取消 Claude Code 登录。' });
   assertGone(cancelledPid);
 
   const second = await start(first);
@@ -196,22 +202,32 @@ test('cancel, workstation logout, and shutdown reap the native login child', asy
   assertGone(closedPid);
 });
 
+/** Claude Code's account without a station, for a deadline of its own. */
+function accountFor(timeout?: number) {
+  const accounts = createHarnessAccounts(accountProviders(() => process.env.PF_STATION_CLAUDE), () => true, timeout);
+  return {
+    get: (owner: string, id: string) => accounts.signIn('claude', owner, id),
+    action: (owner: string, body: Record<string, unknown>) => accounts.act('claude', owner, body) as Promise<SignInStatus>,
+    close: () => accounts.close(),
+  };
+}
+
 test('login deadline and PTY output limit fail closed with bounded output', async t => {
   const { pid } = await fixture(t);
-  const account = new ClaudeAccount(() => true, 500, () => process.env.PF_STATION_CLAUDE);
+  const account = accountFor(500);
   later(t, () => account.close());
   const login = await account.action('owner', { action: 'start' });
-  await waitFor(async () => account.get('owner', login.id), current => current.output.includes(link));
+  await waitFor(async () => account.get('owner', login.id), current => current.link === link);
   const result = await waitFor(async () => account.get('owner', login.id), current => current.state === 'failed');
-  assert.equal(result.output, 'Claude Code 登录超时。');
+  assert.equal(result.message, 'Claude Code 登录超时。');
   const timeoutPid = await pid();
   await account.close();
   assertGone(timeoutPid);
 
   process.env[fixtureMode] = 'flood';
-  const floodAccount = new ClaudeAccount(() => true, undefined, () => process.env.PF_STATION_CLAUDE);
+  const floodAccount = accountFor();
   later(t, () => floodAccount.close());
   const flood = await floodAccount.action('owner', { action: 'start' });
   const limited = await waitFor(async () => floodAccount.get('owner', flood.id), current => current.state === 'failed');
-  assert.equal(limited.output, 'Claude Code 登录输出超出上限。');
+  assert.equal(limited.message, 'Claude Code 登录输出超出上限。');
 });

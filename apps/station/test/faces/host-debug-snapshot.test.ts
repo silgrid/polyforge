@@ -239,7 +239,7 @@ test("the login's own streams, the page's marked self; another login's only coun
   const foreign = await page(otherCookie);
 
   const { text, value } = await snapshot(cookie, `?stream=${second.id}`);
-  assert.equal(value.version, 2);
+  assert.equal(value.version, 3);
   assert.equal(value.streams.total, 3);
   assert.equal(value.streams.others, 1);
   assert.equal(value.streams.max, 64);

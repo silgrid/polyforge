@@ -1,0 +1,139 @@
+// carries: packages/session/src/harness/account/*.ts packages/contract/src/candidate.ts packages/contract/src/harness-account.ts
+// The account service every harness shares, driven by a harness that exists only here: it signs in with a device code and
+// starts no process. Then what the host's own providers must agree on with the contract, and Claude Code's credentials.
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { AccountEntry, HarnessAccounts, SignInStatus } from '@polyforge/contract';
+import { candidateHarnesses, harnessFacts } from '@polyforge/contract';
+import { accountProviders, createHarnessAccounts, type AccountProvider, type SignInReport } from '../src/harness/account/index.ts';
+import { later } from '../../../test/fixtures/teardown.ts';
+
+const T = { timeout: 30_000 };
+const link = 'https://device.example.test/activate';
+const code = 'WDJB-MJHT';
+
+/** A harness of the future: its sign-in shows a link and a code, and ends when its site says so. */
+function deviceCodeHarness() {
+  const state = { signedIn: false, reads: 0, stops: 0, report: undefined as SignInReport | undefined };
+  const provider: AccountProvider = {
+    name: 'Fixture',
+    async read(): Promise<AccountEntry[]> {
+      state.reads++;
+      return [{ id: 'default', state: state.signedIn ? 'signed-in' : 'signed-out', ...(state.signedIn && { credential: 'login' as const }) }];
+    },
+    signIn(report) {
+      state.report = report;
+      return { input: () => assert.fail('no text was asked for'), stop: () => { state.stops++; report.ended(false); } };
+    },
+  };
+  return { state, provider };
+}
+
+const start = async (accounts: ReturnType<typeof createHarnessAccounts>, owner = 'owner') =>
+  await accounts.act('fixture', owner, { action: 'start' }) as SignInStatus;
+
+test('a harness that signs in with a device code works with nothing but its own provider', T, async () => {
+  const { state, provider } = deviceCodeHarness();
+  const accounts = createHarnessAccounts({ fixture: provider }, () => true);
+  assert.deepEqual(await accounts.list('fixture'), { accounts: [{ id: 'default', state: 'signed-out' }] });
+  const { id, ...started } = await start(accounts);
+  assert.deepEqual(started, { state: 'running', message: '正在启动 Fixture 登录…' });
+  assert.equal(accounts.busy, true);
+  state.report!.prompt({ link, code });
+  assert.deepEqual(accounts.signIn('fixture', 'owner', id),
+    { id, state: 'running', message: '请打开 Fixture 官方链接，在网页上输入设备码。', link, code });
+  await assert.rejects(accounts.act('fixture', 'owner', { action: 'input', id, input: 'text' }), { httpStatus: 409 });
+  state.signedIn = true;
+  state.report!.ended(true);
+  assert.deepEqual(accounts.signIn('fixture', 'owner', id), { id, state: 'done', message: 'Fixture 登录完成。' });
+  assert.equal(accounts.busy, false);
+  assert.deepEqual(await accounts.list('fixture'), { accounts: [{ id: 'default', state: 'signed-in', credential: 'login' }] });
+  await assert.rejects(accounts.act('fixture', 'owner', { action: 'sign-out' }), { httpStatus: 400 });
+  await assert.rejects(accounts.list('elsewhere'), { httpStatus: 404 });
+  await accounts.close();
+});
+
+test('a sign-in is its starter\'s alone, ends with the starter\'s login, and nothing starts once the host shuts down', T, async () => {
+  const { state, provider } = deviceCodeHarness();
+  let active = true;
+  const accounts = createHarnessAccounts({ fixture: provider }, () => active);
+  const { id } = await start(accounts);
+  assert.throws(() => accounts.signIn('fixture', 'other', id), { httpStatus: 404 });
+  await assert.rejects(start(accounts, 'other'), { httpStatus: 409 });
+  active = false;
+  accounts.revokeInactive();
+  assert.equal(state.stops, 1);
+  active = true;
+  assert.throws(() => accounts.signIn('fixture', 'owner', id), { httpStatus: 404 });
+  await start(accounts);
+  await accounts.close();
+  assert.equal(state.stops, 2);
+  const { reads } = state;
+  assert.deepEqual(await accounts.list('fixture'),
+    { accounts: [{ id: 'default', state: 'unavailable', reason: '主机未找到可用的 Fixture。' }] });
+  assert.equal(state.reads, reads);
+  await assert.rejects(start(accounts), { httpStatus: 503 });
+});
+
+test('a sign-in takes four inputs at most, and one sign-out runs at a time', T, async () => {
+  const inputs: string[] = [];
+  const signedOut = Promise.withResolvers<void>();
+  const accounts = createHarnessAccounts({ fixture: { name: 'Fixture',
+    read: async () => [{ id: 'default', state: 'signed-out' }],
+    signIn: report => {
+      queueMicrotask(() => report.prompt({ link, input: true }));
+      return { input: text => { inputs.push(text); return true; }, stop: () => report.ended(false) };
+    },
+    signOut: () => signedOut.promise } }, () => true);
+  const { id } = await start(accounts);
+  for (let at = 0; at < 4; at++) await accounts.act('fixture', 'owner', { action: 'input', id, input: '' });
+  await assert.rejects(accounts.act('fixture', 'owner', { action: 'input', id, input: 'late' }), { httpStatus: 409 });
+  assert.deepEqual(inputs, ['', '', '', '']);
+  await assert.rejects(accounts.act('fixture', 'owner', { action: 'sign-out' }), { httpStatus: 409 });
+  await accounts.act('fixture', 'owner', { action: 'cancel', id });
+  const first = accounts.act('fixture', 'owner', { action: 'sign-out' }) as Promise<HarnessAccounts>;
+  await assert.rejects(accounts.act('fixture', 'owner', { action: 'sign-out' }), { httpStatus: 409 });
+  signedOut.resolve();
+  assert.equal((await first).accounts[0]?.state, 'signed-out');
+  await accounts.close();
+});
+
+test('the contract says of each harness what its provider can do', () => {
+  const providers: Record<string, AccountProvider> = accountProviders(() => undefined);
+  for (const harness of candidateHarnesses) {
+    const { account } = harnessFacts[harness];
+    assert.equal(harness in providers, account !== false, harness);
+    if (account) assert.equal(providers[harness]!.signOut !== undefined, account.signOut, harness);
+  }
+  assert.deepEqual(Object.keys(providers).filter(harness => !(candidateHarnesses as readonly string[]).includes(harness)), []);
+});
+
+test('what every harness shares names none of them', async () => {
+  const names = candidateHarnesses.flatMap(id => [id, harnessFacts[id].displayName, harnessFacts[id].command]);
+  const named = new RegExp(`\\b(${[...new Set(names)].join('|')}|anthropic|gemini|codex|deepseek)\\b`, 'i');
+  assert.match('the Claude login', named);
+  for (const file of ['index.ts', 'sign-in.ts', 'command-sign-in.ts']) {
+    assert.doesNotMatch(await readFile(new URL(`../src/harness/account/${file}`, import.meta.url), 'utf8'), named, file);
+  }
+});
+
+test('Claude Code\'s own word for its login becomes the credential, and stays the account\'s detail', T, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-claude-method-'));
+  later(t, () => rm(root, { recursive: true, force: true }));
+  const claude = join(root, 'claude');
+  const answer = join(root, 'answer.json');
+  await writeFile(claude, `#!/bin/sh\n[ "$*" = 'auth status' ] || exit 9\ncat '${answer}'\n`, { mode: 0o700 });
+  const accounts = createHarnessAccounts(accountProviders(() => claude), () => true);
+  later(t, () => accounts.close());
+  for (const [authMethod, expected] of Object.entries({
+    oauth_token: { credential: 'login', detail: 'oauth_token' }, 'claude.ai': { credential: 'login', detail: 'claude.ai' },
+    api_key: { credential: 'api-key', detail: 'api_key' }, api_key_helper: { credential: 'api-key', detail: 'api_key_helper' },
+    third_party: { credential: 'other', detail: 'third_party' }, none: { detail: 'none' }, toString: {}, 'fixture-secret': {},
+  })) {
+    await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod }));
+    assert.deepEqual(await accounts.list('claude'), { accounts: [{ id: 'default', state: 'signed-in', ...expected }] }, authMethod);
+  }
+});

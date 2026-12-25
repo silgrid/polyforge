@@ -84,7 +84,7 @@ hosts the client, and `apps/hostop` owns host operations.
 Static harness facts live once in `packages/contract/src/candidate.ts`:
 `CandidateHarness` is the closed id set, and `harnessFacts` records each
 harness's display name, command, effort levels, supported uses
-(`interactive`, `step`, `butler`, `task`), install and login kind,
+(`interactive`, `step`, `butler`, `task`), install kind, account,
 model shape and static features. `readCandidate` remains the single reader
 of `<harness>:<model>[:<effort>]`; `readPicks`, `modelRef`, defaults and
 catalogs take the harness id and consult those facts. Runtime resolution
@@ -151,15 +151,19 @@ never replaced. The path requires neither Node, npm nor the npm registry; the
 Harness page and `GET`/`POST /api/harnesses` include it in the same progress,
 cancel and maintenance holds as the other harnesses.
 
-The account client (`packages/session/src/agy-account.ts`) serves
-`GET /api/settings/agy-account` and `GET`/`POST /api/settings/agy-login` for the
-host owner only (a paired device is refused and sends no agy account, login,
-install or update requests). Status comes from `agy login --status` exit status
-(never credential files), `agy login --no-browser` shows only the validated
-official URL and sends the pasted code only to child stdin, `agy logout` signs
-out, and cancel, owner logout or revocation, timeout, output limit and shutdown
-reap the child. Snapshots and logs carry no code or credential material. Every
-managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
+Every harness's account is read, signed in to and signed out of through one
+service, `packages/session/src/harness/account/`, behind
+`GET /api/settings/accounts/{harness}` and `GET`/`POST` of its `/sign-in`. It
+holds the rules once: a sign-in belongs to the host login that started it, one
+runs at a time for each harness, and cancel, the end of that login, the
+deadline, the output limit and shutdown end it with its process. A provider for
+each harness says how it reads its state, signs in and, where it can, signs out;
+the service, the routes and the page ask what a harness can do (`account` in
+`harnessFacts`), never which one it is. Only a validated official URL leaves a
+command's output, a pasted code goes only to its stdin, credential files are not
+read, and answers and logs carry neither. Antigravity's account is the host
+owner's alone: a paired device is refused and its page sends no request for it.
+Every managed agy launch appends `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and
 `AGY_CLI_DISABLE_AUTO_UPDATE=1` as explicit additions (interactive sessions
 including the butler, steps, tasks, login/status/logout, version probes and the
 model catalog); the daemon allow-list and Pi/Claude environments stay unchanged,

@@ -37,7 +37,7 @@ const imageOptions = [{ value: '', label: '未知' }, { value: 'true', label: '�
  * each a Section of ui.tsx that openSettings('models', { harness, section }) can open at (its tab shows): 'install'
  * 安装状态, 'auth' 授权状态（登录）, 'models' 模型列表管理, 'defaults' 默认值, 'subagents' 子代理 and 'types' 可用类型
  * (SettingsSubagents.tsx, read while its tab shows; on a phone while a Harness shows). One 「刷新」 at the page's
- * head reads everything the page shows again (the installs, Claude Code's login, the host's settings with the catalogs,
+ * head reads everything the page shows again (the installs, the accounts, the host's settings with the catalogs,
  * the connections and the defaults): those are one read on the host, so no section has a refresh of its own. On a
  * phone Pi and Claude Code are a list, each row its install, and the one picked shows a level deeper
  * under its name; the page's head and its 「刷新」 are the list's.
@@ -199,9 +199,9 @@ function InstallFailure({ reason, detail, alert }: { reason?: string; detail?: s
 }
 
 /**
- * `active`: the Harness page is the one shown (Settings keeps it mounted while another page is). `claudePanel`: Claude
- * Code's login, kept mounted while Claude Code is installed and hidden unless it is `shown`; a new `revision` (the
- * page's 「刷新」) reads its state again.
+ * `active`: the Harness page is the one shown (Settings keeps it mounted while another page is). `accountPanel`: a
+ * harness's account and sign-in, kept mounted while the harness is installed and hidden unless it is `shown`; a new
+ * `revision` (the page's 「刷新」) reads its state again.
  */
 /**
  * A desktop's tabs of a Harness: its install and login, its models, its defaults, its subagents, its
@@ -214,10 +214,9 @@ const harnessTabs = [
 ] as const satisfies readonly PageTab<string>[];
 type HarnessTab = typeof harnessTabs[number]['id'];
 
-export function SettingsModels({ props, active, harness: initial, place, claudePanel, agyPanel, onOpenDefaultChain }: {
+export function SettingsModels({ props, active, harness: initial, place, accountPanel, onOpenDefaultChain }: {
   props: SettingsViewProps; active: boolean;
-  claudePanel: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
-  agyPanel?: (onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
+  accountPanel: (harness: Harness, onAuthenticated: () => void, shown: boolean, revision: number) => ReactNode;
   /** The Harness it opens on (openSettings' `harness`). */
   harness?: Harness;
   /** The place it opens at (openSettings' `section`): a desktop shows the tab holding it. */
@@ -236,7 +235,7 @@ export function SettingsModels({ props, active, harness: initial, place, claudeP
   const [source, setSource] = useState<string>();
   const fold = useFold();
   const [testing, setTesting] = useState<string>();
-  // Counts the page's 「刷新」: Claude Code's login reads its state again on each.
+  // Counts the page's 「刷新」: the harness's account reads its state again on each.
   const [revision, setRevision] = useState(0);
   const detailId = useId();
   const page = useRef<HTMLDivElement>(null);
@@ -255,8 +254,7 @@ export function SettingsModels({ props, active, harness: initial, place, claudeP
   // On a phone, Pi and Claude Code are a list; one shows a level deeper under its name (ui.tsx useDetailLevel).
   const level = useDetailLevel(label);
   const { state, updating } = installationState(setup, harness);
-  const claudeReady = installationState(setup, 'claude').state === 'ready';
-  const agyReady = installationState(setup, 'antigravity').state === 'ready';
+  const accountHarnesses = harnesses.filter(id => harnessFacts[id].account && installationState(setup, id).state === 'ready');
   // The installs are read again on entering this page, and whenever the window gets the focus back (say after installing
   // in a terminal); an install in progress polls by itself (useHarnessSetup). The settings dialog is modal: focus never
   // comes back into it from the page.
@@ -294,7 +292,7 @@ export function SettingsModels({ props, active, harness: initial, place, claudeP
     test.clearError();
   }
 
-  /** The page's 「刷新」: every read the page shows, the installs and Claude Code's login included. */
+  /** The page's 「刷新」: every read the page shows, the installs and the accounts included. */
   function refreshAll() {
     invalidateSessionOptions();
     setup?.refresh?.();
@@ -388,8 +386,7 @@ export function SettingsModels({ props, active, harness: initial, place, claudeP
         </SettingBlock>
       </SettingsSection>
       {!bare && <SettingsSection id="auth" title="授权状态（登录）">
-        {claudeReady && <div className="pf-set-block" hidden={harness !== 'claude'}>{claudePanel(refreshModels, harness === 'claude', revision)}</div>}
-        {agyReady && agyPanel && <div className="pf-set-block" hidden={harness !== 'antigravity'}>{agyPanel(refreshModels, anti, revision)}</div>}
+        {accountHarnesses.map(id => <div key={id} className="pf-set-block" hidden={harness !== id}>{accountPanel(id, refreshModels, harness === id, revision)}</div>)}
         {blocked ? <SettingBlock><Empty>{waiting ? '正在检查安装状态…' : `安装 ${label} 后可${harness === 'pi' ? '配置 API Key' : anti ? '登录' : '登录或配置网关'}`}</Empty></SettingBlock>
           : phone ? <>
             {piKeys}{addKey && <SettingBlock>{addKey}</SettingBlock>}

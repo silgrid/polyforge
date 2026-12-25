@@ -228,12 +228,12 @@ candidates. A step uses its own AIHub project
 and does not fall back to the next chain; when it ends empty, the butler uses
 the Pi default model.
 
-Antigravity's account (`GET /api/settings/agy-account`, `GET`/`POST /api/settings/agy-login`,
-owner-only), installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are
-not configuration keys. The account path queries `agy login --status`, signs out with `agy logout`,
+The harness accounts (`GET /api/settings/accounts/{harness}`, `GET`/`POST` of its `/sign-in`;
+Antigravity's owner-only), Antigravity's installer (`POST /api/harnesses` with `harness: antigravity`) and Harness settings are
+not configuration keys. Antigravity's account path queries `agy login --status`, signs out with `agy logout`,
 never reads credential files, shows only the official sign-in URL and sends the pasted code only
-to child stdin; a paired device is refused and sends no agy account, login, install or update
-request. Managed agy commands, sessions, steps and tasks append
+to child stdin; a paired device is refused and sends no Antigravity account, sign-in, install or
+update request. Managed agy commands, sessions, steps and tasks append
 `AGY_CLI_FORCE_FILE_TOKEN_STORAGE=1` and `AGY_CLI_DISABLE_AUTO_UPDATE=1` without changing the
 daemon allow-list or Pi/Claude environments. The shared HOME keeps one login across interactive
 sessions, the butler, steps and tasks without copying tokens, and exposes `~/.gemini/AGENTS.md`

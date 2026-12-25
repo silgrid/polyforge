@@ -101,7 +101,6 @@ const http = [
     'GET|POST /api/local-messages', 'POST /api/local-messages/reply', 'GET /api/local-messages/status',
   ]),
   ...rows('http', host, ['POST /api/settings/harness-env'], 'reveal'),
-  ...rows('http', host, ['GET /api/settings/agy-account', 'GET|POST /api/settings/agy-login']),
   ...rows('http', login, [
     'GET /api/devices',
     'DELETE /api/devices/pairing',
@@ -121,8 +120,8 @@ const http = [
     'GET|POST /api/settings/subagents',
     'POST /api/settings/subagents/types',
     'GET|POST /api/settings/session-defaults',
-    'GET /api/settings/claude-account',
-    'GET|POST /api/settings/claude-login',
+    'GET /api/settings/accounts/{harness}',
+    'GET|POST /api/settings/accounts/{harness}/sign-in',
     'GET|POST /api/settings/git-identity',
     'GET|POST /api/settings/github',
     'GET|PUT /api/projects/{hub}/{project}/settings',
