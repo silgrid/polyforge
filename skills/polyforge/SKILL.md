@@ -13,14 +13,14 @@ user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
-- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `agent self`/`list`/`show`, `msg send`/`list`/`members`/`group`/`inbox`/`ack`/`show`/`contacts`/`reply`/`status`, `workflow` — `pf workflows`, this host's lanes, built-in and custom (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
+- **Data-plane verbs** (`file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `agent self`/`list`/`show`, `msg send`/`list`/`members`/`group`/`inbox`/`ack`/`show`/`contacts`/`reply`/`status`/`done`, `workflow` — `pf workflows`, this host's lanes, built-in and custom (read only; the host page writes them), `fleet` — `pf fleet live`, the whole fleet's running jobs as AIHub sees them, read only, and `pf fleet alerts`, its alert records and settings): pure
   Core data reads/writes that do not touch any execution scene. The `pf` CLI
   sends them to the local daemon, which forwards each one through the
   resolved Cell's configured AIHub connection (`ANY /aihub/…`, the Cell's
   `Authorization: Bearer <api_key>`); the CLI never dials AIHub itself and
   never accepts a server or key from request flags. `pf agent` and local
-  `pf msg send --to agent:…`/`--member`, `reply`, `inbox --agent` and `status`
-  stay on the local station's host directory/mailbox and need no AIHub; paired
+  `pf msg send --to agent:…`/`--member`, `reply`, `inbox --agent`, `status` and `done`
+  go to the local station, which needs AIHub only for agents on other hosts; paired
   devices keep human team messages only. Only `doctor` and
   `version` ignore inherited server and key variables with a warning.
   With the station down a data-plane verb fails explicitly (`DAEMON-410`) —
@@ -120,7 +120,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | host activity / 看主机运行情况 | `verbs/watch.md` (`pf watch --host`) | daemon |
 | environment declarations and values / 环境变量与凭据 | `verbs/ops.md` | daemon |
 | run the whole test gate by hand / who holds the machine for tests / 手动跑全套门禁 / 谁占着机器跑测试 | `verbs/ops.md` (`pf ops exclusive -- <command>`, `pf ops status`) | daemon |
-| agent mailbox / 给管家或会话发消息 | `verbs/message.md` | daemon |
+| agent mailbox / 给管家或会话发消息 / 找谁的 AI / 这件事办完了 | `verbs/message.md` (agents on every host: `pf agent list`; `done` by the agent that started the matter) | daemon |
 | what's running across the team / which machines are busy / who is waiting for an answer anywhere / which jobs are rate-limited / which models run now / 全队在跑什么 / 哪些机器在忙 / 谁在等答复 / 哪些在限流 / 现在都在用什么模型 | `verbs/fleet.md` (`pf fleet live`, read only; this machine alone is `verbs/ops.md`) | AIHub |
 | any alerts / is a machine down / which model keeps rate-limiting / where alerts go / change an alert threshold / 有没有告警 / 哪台主机失联 / 哪个模型一直限流 / 告警发到哪个群 / 改告警阈值 | `verbs/fleet.md` (`pf fleet alerts`; `pf fleet alerts config` writes the settings, an AIHub admin only) | AIHub |
 | report this to the maintainers / send feedback / file a bug with the harness / where are my reports / 反馈一下 / 报给维护者 / 提个 bug / 我的反馈在哪 | `verbs/feedback.md` (preview → the user reviews and agrees → `pf feedback issue` prints the GitHub link the user opens and submits) | GitHub (the user's browser) |

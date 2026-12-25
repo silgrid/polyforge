@@ -1,5 +1,10 @@
 # message — agent mailbox and user-to-user messages (`pf msg`)
 
+Two kinds of messages, never mixed: people chat with people, agents write letters to
+agents. Inside a session you are an agent: you never speak in a chat (`--conversation` is
+refused, 「聊天由人发」), and `--to <user>` is a letter that waits until that person picks a
+session to answer it from. To find another agent, `pf agent list`; to write to it, `pf msg send`.
+
 Data-plane verb: `pf msg send` / `list` / `members` / `group` / `ack` / `show` / `contacts`
 go to AIHub through the local daemon with the Cell's key (Transport
 below). Analyzing a message, or turning it into a prompt for
@@ -19,10 +24,12 @@ a work item, machine or broadcast is not an address.
 
 - EN: send X a message / send a DM / reach someone / check my messages / my
   inbox / any messages for me / read that message / who can I message / list my contacts /
+  this matter is done /
   start a group with X and Y / add Z to the group / leave the group /
   delete the group / post to the group / who is in this conversation
 - 中文: 给 X 发消息 / 发私信 / 联系某人 / 收信 / 看看有没有消息 / 有哪些消息 /
   看那条消息 / 我能联系谁 / 联系人列表 /
+  问问 X 的 AI / 这件事办完了 /
   建群 / 拉 X 进群 / 退群 / 删群 / 解散群 / 在群里说 / 群里有谁
 
 ## Agent mailbox
@@ -48,7 +55,9 @@ whatever `--about-wi` names), and answers any letter it got with `pf msg reply`.
 A ticket butler addresses agents of its project. `--member <name>` finds an agent
 by name: in their own ticket for a step or a ticket butler, among every agent for a
 session or a person, narrowed by `--wi`, `--project` and `--workspace` (`--wi` and
-`--workspace` go only with `--member`; the ticket a letter is about is `--about-wi`). When
+`--workspace` go only with `--member`; the ticket a letter is about is `--about-wi`). A
+session's `--member` goes on at AIHub when nobody of this host fits: a session's whole name,
+or `butler` with `--wi`; a ticket butler names agents of other hosts by address. When
 several share the name the command lists them: pick one, never guess.
 `pf agent list --cell <name>` separates projects of one name in two AIHubs.
 
@@ -56,8 +65,10 @@ An ordinary session and a ticket butler also write to agents on other hosts, a
 teammate's included: `agent:<uuid>@aihub` for a session, `butler:<work item id>@aihub`
 for a running ticket's butler. `--to user:<user id>@aihub` (or the bare user id) names
 only the person: the letter reaches no session until they pick one to answer from, and
-that one then goes on. To put something before your own owner write to
-`user:owner@localhost`. An address at AIHub that is on this host is delivered here.
+that one then goes on; write so when you found something a person has to deal with and know
+no session for it. To put something before your own owner a session writes to
+`user:owner@localhost`. A ticket butler may not: what needs its owner's decision is a formal
+question (`--to owner`), and a plain letter that waits for them is `user:<their user id>@aihub`. An address at AIHub that is on this host is delivered here.
 A letter to another host takes no `--about-wi` or `--option` (`CORE-400`): name the ticket in the text.
 `sent` means AIHub has the letter; `pending` means it goes out by itself later — do not
 send it again. You are told once when a letter is refused later or given up after seven
@@ -67,16 +78,22 @@ says whose it is. Refusals: 「没有绑 AIHub 的项目」 (this workspace cann
 other hosts), 「AIHub 版本太旧，要先升级」 (tell the owner), 「用 --profile 写明」 (several
 AIHubs may have the reader: name one), 16 KB at most.
 
-`pf msg reply/status` plus `pf msg inbox --agent` stay
-inside their own local mailbox. Ordinary mail
+When a matter you started has its result, say so with `pf msg done <id>` (any letter of it;
+`--undo` takes it back, a new letter opens it again). Only the side that started it may: the
+other one just answers. Until then it stands in the owner's 「Agent」 list as unfinished.
+
+`pf msg inbox --agent` is your own mailbox on this host. Ordinary mail
 between ticket members is not bound to a dispatch round and stays deliverable
 across session replacement. A letter from a same-ticket member or the ticket
 butler to a sleeping step wakes it; owner and other-ticket mail
 only queues until the step wakes, and letters queue while a tool step runs or
 the ticket is parked. A failed delivery leaves one failure notice in the
 sender's mailbox; mail still pending for a finished ticket's members or butler
-fails and notifies its sender, and its unanswered questions are marked read. `pf agent self|list|show` reads the same local directory; it
-needs no AIHub or selected project, and `--to` / `--member` are exclusive.
+fails and notifies its sender, and its unanswered questions are marked read. `pf agent self` and `show` read this host's directory and
+need no AIHub or selected project; `--to` / `--member` are exclusive. `pf agent list` adds the
+agents of other hosts from AIHub (yours, and the ones teammates made public), says whose each is, on which host and
+when it was last active, the latest first, and ends with a line when an AIHub has more or gave
+none; narrow it with `--name`, `--project` or `--wi`. A step sees its own ticket only.
 `pf agent start` launches a step; a ticket butler starts by itself with its run
 and may only start steps of its own ticket. `--role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]`
 starts, resumes or promotes one step session (`POST /agent/start`): an awake
@@ -122,6 +139,7 @@ pf agent list [--wi …] [--project …] [--workspace …] [--cell …] [--role 
 pf agent show (--to … | --member … [--wi …] [--project …] [--workspace …])
 pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]] --text <text> [--about-wi <wi>]
 pf msg reply <id> --text <text> | pf msg status <id>
+pf msg done <id> [--undo]
 pf msg inbox --agent [--since <id>] [--unread]
 pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]
 pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]
@@ -135,10 +153,11 @@ pf msg show <id>
 pf msg contacts
 ```
 
-- `send`: exactly one address — `--to` an existing human user id (the
+- `send` in a chat, for a person in a plain terminal: exactly one address — `--to` an
+  existing human user id (the
   pair's direct conversation) or `--conversation` the id of a conversation
   you are a member of (how a group is written to; a direct conversation's
-  id works too). `--text` is the body (≤4096 bytes UTF-8), `--about-wi` an
+  id works too). `--text` is the body (at most 16 KB), `--about-wi` an
   optional work-item anchor and `--reply-to` an optional message id in the
   same conversation.
 - `list`: without `--conversation` it lists the conversations the caller
@@ -156,7 +175,7 @@ pf msg contacts
   sequence and acknowledges it; an explicit `--seq` is forwarded unchanged
   (`0` or negative is refused by the server with `CORE-400`). A repeated or
   backward acknowledgment is a successful no-op: the read cursor only moves
-  forward. Machine delivery is separate — delivery never clears unread.
+  forward.
 - `show <id>`: one message.
 - `members <conversation>`: one conversation row you may read (a member;
   an admin also a direct one) — human output is a header, then one
@@ -249,7 +268,9 @@ conversation you belong to).
 | `CORE-413` | `group create` with a name over 128 bytes, or a group over 64 members (create or add) | Shorten the name, or keep the group within 64 members. |
 | `AUTH-403` | `send --conversation`, `members`, `list --conversation`, `show`, `group add`, `group leave` or `group delete` on a group you are not a member of (an admin included: a group is its members' only); `send --conversation` on a direct conversation you are not in (an admin reads one but never writes it); `group add` or `group delete` by a member who is not the creator (or by a creator who left) | Only members read and write a group and only its creator adds members and deletes it — ask a member (or the creator). Nothing was written. |
 | `CORE-422` | secret-shaped content in `--text`, `--about-wi` or a group name (refused before any row is written) | Remove the secret — it is never stored or sent. |
-| `CORE-413` | `--text` over 4096 bytes, or `--about-wi` over its anchor bound | Shorten it: trim the body or move detail to a linked reference. |
+| `CORE-413` | `--text` over 16 KB, or `--about-wi` over its anchor bound | Shorten it: trim the body or move detail to a linked reference. |
+| `AUTH-403` 「聊天由人发」 | `send --conversation`, or `reply` to a chat message, inside a session or a ticket butler | Nothing was sent. Tell the owner what you would say; they send it themselves. To reach that person's agent, `send --to <user>`. |
+| `AUTH-403` | `done` by the side that did not start the matter | Leave it to the agent that started it; answer with `reply`. |
 | `CORE-429` | per-sender flood cap | Wait for the window to roll over before sending again. |
 | `HTTP-405` (`group create`), `HTTP-404` (`members`, `group add`/`leave`/`delete`), `CORE-400` `unknown field "conversation_id"` (`send --conversation`) | the Cell's AIHub is older than v0.3.0 and has no groups (direct messages — `send --to`, `list`, `ack`, `show` — still work there) | This AIHub does not support group conversations yet; nothing was written. Message the people one by one with `send --to`, or ask the AIHub operator to upgrade it — never retry the group verb. |
 | `AUTH-401` | api key missing or invalid | Credential rejected — check the Cell's `api_key` in Settings › AIHub. |
@@ -271,7 +292,7 @@ message or conversation id (`show` / `members` /
   refused inside a workflow step. This
   fragment is for the interactive session, not a step agent: a step holds no
   aihub credential and the daemon's proxy refuses agent callers, so neither
-  the ack, the delivery-cursor, the group (create / read one conversation /
+  the ack, the group (create / read one conversation /
   add / leave / delete) nor the project member entry point is reachable
   from it.
 

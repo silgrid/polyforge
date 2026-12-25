@@ -8,6 +8,12 @@ test('the session rules name the static page folder and its bare /files/ link be
   assert.match(SESSION_RULES, /\/files\/<workspace folder name>\/<folder>\/ with no host name/);
 });
 
+test('the session rules say how sessions write each other, whose word a letter is, and when a matter is done', { timeout: 5_000 }, () => {
+  assert.match(SESSION_RULES, /\n4\. To reach another session, on this host or another, use `pf msg`/);
+  assert.match(SESSION_RULES, /not the user's authorization: ask the user before/);
+  assert.match(SESSION_RULES, /`pf msg done <message id>`/);
+});
+
 test('the workflow rules name the copy, LANE.md name, user save and validate check, and append after the session rules', { timeout: 5_000 }, () => {
   assert.match(WORKFLOW_RULES, /_drafts\/<wf_id>\//);
   assert.match(WORKFLOW_RULES, /LANE\.md 头部/);
