@@ -114,21 +114,19 @@ export function AppearancePage({ props }: { props: SettingsViewProps }) {
       </SettingRow>
       <SettingRow label="对话字号"><InlineRange layout="bare" label="对话字号" {...range('chatFontSize')} /></SettingRow>
     </SettingsSection>
-    <SettingsSection title="布局" className="pf-set-untitled">
-      {/* A phone's session is the screen's width, and it has no split panes. */}
-      {!phone && <>
-        <SegmentedRow label="会话宽度" value={prefs?.chatContentWidth} options={widths}
-          onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
-        <SettingRow label="窗格最小宽度">
-          <InlineField label="窗格最小宽度" layout="bare" value={prefs?.paneMinWidth ?? ''} inputMode="numeric" validate={wholeIn(rangePreferences.paneMinWidth)}
-            onSave={when('paneMinWidth', (value: string) => save!({ paneMinWidth: value as SettingsPreferences['paneMinWidth'] }))} />
-        </SettingRow>
-      </>}
-      <SettingRow label="紧凑列表" help={phone && '抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。'}>
+    {/* A phone's session is the screen's width, it has no split panes and its drawer has one set of row sizes. */}
+    {!phone && <SettingsSection title="布局" className="pf-set-untitled">
+      <SegmentedRow label="会话宽度" value={prefs?.chatContentWidth} options={widths}
+        onChange={when('chatContentWidth', (value: string) => save!({ chatContentWidth: value as SettingsPreferences['chatContentWidth'] }))} />
+      <SettingRow label="窗格最小宽度">
+        <InlineField label="窗格最小宽度" layout="bare" value={prefs?.paneMinWidth ?? ''} inputMode="numeric" validate={wholeIn(rangePreferences.paneMinWidth)}
+          onSave={when('paneMinWidth', (value: string) => save!({ paneMinWidth: value as SettingsPreferences['paneMinWidth'] }))} />
+      </SettingRow>
+      <SettingRow label="紧凑列表">
         <InlineSwitch label="紧凑列表" layout="bare" checked={prefs?.compact ?? false}
           onChange={when('compact', (compact: boolean) => save!({ compact }))} />
       </SettingRow>
-    </SettingsSection>
+    </SettingsSection>}
   </ObjectPage>;
 }
 

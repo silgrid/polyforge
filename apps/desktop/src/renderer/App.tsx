@@ -225,7 +225,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   return <UnsentDraftContext.Provider value={onUnsentDraft}><FeedbackProvider enabled={Boolean(connection)}
     // The Mac app's own version, else the host's page, which is the Bundle's.
     clientVersion={debugVersions.client ?? (workstationSettings.bundleVersion && `${workstationSettings.bundleVersion} (page${phone ? ', phone' : ''})`)}>
-  <div className="app-shell" data-compact={compact || undefined} data-phone={phone || undefined}
+  <div className="app-shell" data-compact={(compact && !phone) || undefined} data-phone={phone || undefined}
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <ConnectionBar onCheck={checkableRow ? () => openHostCheck(checkableRow) : undefined} />

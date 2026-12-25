@@ -125,13 +125,14 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
           <div className="shell-flyout-head"><span>对话</span>{generalNew}</div>
           <div className="shell-flyout-list">{generalRowsView}</div></>}</RailFlyout>
       </div>}
-      {/* polyforge: the four pages, one card beside 工作空间 and 对话; its fold is kept with the host's interface state. */}
+      {/* polyforge: the four pages, one card beside 工作空间 and 对话; its fold is kept with the host's interface state. A
+          phone has them in one row with no title, folded or not. */}
       <section className="shell-fold-section shell-polyforge-card" aria-label="polyforge">
-        <div className="shell-projects-heading">
+        {!phone && <div className="shell-projects-heading">
           <button type="button" className="shell-button shell-section-toggle" aria-expanded={polyforgeOpen}
             onClick={() => clientStore.update({ polyforgeFolded: polyforgeOpen })}><Icon name={polyforgeOpen ? 'chevron' : 'arrow'} /><span>polyforge</span></button>
-        </div>
-        {polyforgeOpen && <div className="shell-rail-links">{pageLinks}</div>}
+        </div>}
+        {(phone || polyforgeOpen) && <div className="shell-rail-links">{pageLinks}</div>}
       </section>
       <div className="shell-projects-heading">
         <button type="button" className="shell-button shell-section-toggle" aria-expanded={workspacesOpen}

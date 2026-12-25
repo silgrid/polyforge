@@ -7,6 +7,7 @@
 // (side-panel.spec.ts, desktop-chrome.spec.ts). A session tab is at most 140 px there (session-tabs.ts).
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { rangePreferences } from '@polyforge/ui/kit/state';
 import { checkTabs, longTitles, setScale, tabSessions } from './session-tabs.ts';
 
 /** The heights before (dev.27 at 390×844, touch), and 85% of each. */
@@ -105,34 +106,45 @@ test('the work page\'s 工单/任务 tabs are 15% shorter @phone-390-only', asyn
   await controlsInside(tabs, tabs.getByRole('button'), shorter(before.workTab));
 });
 
-// The drawer's rows at a finger's size: a session
-// row with no gap between rows, a workspace row and the foot's 设置 and 端口 icons 44 px; the page links at the top 36 px,
-// a fifth less, below the touch floor; the workspace's name 14 px bold, a session's title 13 px in the regular weight; the
-// brand block stays 52 px, 刷新页面 at its right end a finger's target. Every row stays clickable across its whole width and an icon button in it is 44 px wide.
-const drawerTarget = 44;
-const linkRow = 36;
-const sessionRow = 44;
-test('the drawer\'s rows: sessions, workspaces and the foot 44 px, the page links 36 px', async ({ page }, info) => {
+// The drawer's rows: the brand 42 px; the four pages in one row, 36 px; a section title 32 px and its buttons with it; a
+// workspace, a session (no gap between two) and the buttons in them 36 px; the foot's icons 40 px. The workspace's name
+// 14 px bold, a session's title 13 px in the regular weight. Every row stays clickable across its whole width and an
+// icon button in it is 44 px wide.
+const row = 36;
+const titleRow = 32;
+const footIcon = 40;
+const iconWidth = 44;
+const pages = ['工单入口', '记忆', '工作流', 'AIHub'];
+test('the drawer\'s rows: the pages in one row, sessions and workspaces 36 px, section titles 32 px, the foot 40 px', async ({ page }, info) => {
   await signIn(page);
   await navButton(page).click();
   const drawer = rail(page);
   await expect(drawer).toBeVisible();
   const top = async (locator: Locator) => (await box(locator)).top;
-  expect((await box(drawer.locator('.shell-brand'))).height).toBe(52);
-  // The page links 36 px apart, touching (they were 45, then 44): their icons and text keep their sizes; the group's
-  // foot 2 px above its line.
-  const links = ['工单入口', '记忆', '工作流', 'AIHub'].map(name => drawer.getByRole('button', { name, exact: true }));
-  for (let at = 1; at < links.length; at++) {
-    const step = await top(links[at]) - await top(links[at - 1]);
-    expect(step, `${at}`).toBe(linkRow);
-    expect(Math.round((await box(links[at])).height)).toBe(linkRow);
+  const brand = await box(drawer.locator('.shell-brand'));
+  expect(brand.height).toBe(42);
+  // The four pages side by side right under the brand, with no title of their own; equal in width, touching.
+  await expect(drawer.getByRole('button', { name: 'polyforge', exact: true })).toHaveCount(0);
+  const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
+  const cells = await Promise.all(links.map(link => link.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect)));
+  for (const [at, cell] of cells.entries()) {
+    expect(Math.round(cell.height), pages[at]).toBe(row);
+    expect(cell.top, pages[at]).toBe(cells[0].top);
+    expect(Math.abs(cell.width - cells[0].width), pages[at]).toBeLessThanOrEqual(1);
+    if (at) expect(Math.abs(cell.left - cells[at - 1].right), pages[at]).toBeLessThanOrEqual(1);
   }
+  expect(cells[0].top - brand.bottom).toBe(2);
   expect(await links[0].evaluate(element => getComputedStyle(element).fontSize)).toBe('12px');
-  const iconWidth = (locator: Locator) => locator.locator('svg').first().evaluate(element => element.getBoundingClientRect().width);
-  expect(await iconWidth(links[0])).toBe(await iconWidth(drawer.locator('.shell-rail-footer').getByRole('button', { name: '设置', exact: true })));
+  const glyphWidth = (locator: Locator) => locator.locator('svg').first().evaluate(element => element.getBoundingClientRect().width);
+  expect(await glyphWidth(links[0])).toBe(await glyphWidth(drawer.locator('.shell-rail-footer').getByRole('button', { name: '设置', exact: true })));
   const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
-  expect(await top(heading) - (await box(links.at(-1)!)).bottom).toBe(5);
-  // 设置 and 端口 as icons side by side at the drawer's foot's right end, each a 44 px square target, named and titled.
+  // 2 px and the group's line under the pages.
+  expect(await top(heading) - cells[0].bottom).toBe(3);
+  for (const name of ['工作空间', '筛选会话', '添加工作空间', '对话', '新建对话']) {
+    expect(Math.round((await box(drawer.getByRole('button', { name, exact: true }))).height), name).toBe(titleRow);
+  }
+  expect(Math.round((await box(drawer.locator('.shell-projects-heading').first())).height)).toBe(titleRow);
+  // 设置 and 端口 as icons side by side at the drawer's foot's right end, each 44 × 40 px, named and titled.
   const footer = drawer.locator('.shell-rail-footer');
   const refresh = drawer.locator('.shell-brand').getByRole('button', { name: '刷新页面', exact: true });
   await expect(refresh).toHaveAttribute('title', '刷新页面');
@@ -141,40 +153,91 @@ test('the drawer\'s rows: sessions, workspaces and the foot 44 px, the page link
   const rect = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
   for (const [at, button] of foot.entries()) {
     const { width, height } = await rect(button);
-    expect([Math.round(width), Math.round(height)], `${at}`).toEqual([drawerTarget, drawerTarget]);
+    expect([Math.round(width), Math.round(height)], `${at}`).toEqual([iconWidth, footIcon]);
     await expect(button).toHaveAttribute('title', ['设置', '端口'][at]);
   }
   const reload = await rect(refresh);
-  expect([Math.round(reload.width), Math.round(reload.height)]).toEqual([drawerTarget, drawerTarget]);
+  expect([Math.round(reload.width), Math.round(reload.height)]).toEqual([iconWidth, footIcon]);
   // Beside the name and version, neither of them cut, inside the drawer.
   const name = drawer.locator('.shell-brand-button');
   expect((await rect(name)).right).toBeLessThanOrEqual(reload.left);
   expect(await name.locator('.shell-brand-text').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(reload.right).toBeLessThanOrEqual((await rect(drawer)).right);
   expect(await top(foot[1])).toBe(await top(foot[0]));
+  // 1 px and the foot's line above them, nothing below but the safe area.
+  expect((await rect(foot[0])).top - await top(footer)).toBe(2);
+  expect((await rect(foot[0])).bottom).toBe((await rect(drawer)).bottom);
   const end = await footer.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
   const [settings, ports] = [await rect(foot[0]), await rect(foot[1])];
   expect(Math.abs(ports.right - end)).toBeLessThanOrEqual(1);
   expect(ports.left - settings.right).toBeLessThanOrEqual(4);
   const workspace = drawer.locator('.shell-workspace .shell-directory-toggle').first();
-  expect(Math.round((await box(workspace)).height)).toBe(drawerTarget);
+  expect(Math.round((await box(workspace)).height)).toBe(row);
+  // The whole workspace row, its 「＋」 included; a session's 「⋯」 with its row.
+  expect(Math.round((await box(drawer.locator('.shell-workspace > .shell-directory-head').first())).height)).toBe(row);
+  expect(Math.round((await box(drawer.locator('.shell-session-item summary').first())).height)).toBe(row);
   const sessions = drawer.locator('.shell-session-row');
   expect(await sessions.count()).toBeGreaterThanOrEqual(2);
-  expect(Math.round((await box(sessions.first())).height)).toBe(sessionRow);
-  expect(Math.round(await top(sessions.nth(1)) - await top(sessions.nth(0)))).toBe(sessionRow);
+  expect(Math.round((await box(sessions.first())).height)).toBe(row);
+  expect(Math.round(await top(sessions.nth(1)) - await top(sessions.nth(0)))).toBe(row);
   const css = (locator: Locator, inner: string, name: string) =>
     locator.evaluate((element, [selector, property]) => getComputedStyle(element.querySelector(selector!)!).getPropertyValue(property!), [inner, name]);
   expect(await css(workspace, '.shell-workspace-name', 'font-size')).toBe('14px');
   expect(await css(workspace, '.shell-workspace-name', 'font-weight')).toBe('700');
   expect(await css(sessions.first(), '.shell-session-title', 'font-size')).toBe('13px');
   expect(await css(sessions.first(), '.shell-session-title', 'font-weight')).toBe('400');
-  // A row is as wide as the drawer's column; an icon button is 44 px wide.
+  // An icon button is 44 px wide.
   const width = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().width);
-  expect(Math.abs(await width(links[0]) - await width(drawer.locator('.shell-rail-links')))).toBeLessThanOrEqual(1);
   for (const button of await drawer.locator(':is(.shell-icon-button, .shell-group-menu summary):visible').all()) {
-    expect(await width(button), String(button)).toBeGreaterThanOrEqual(44);
+    expect(await width(button), String(button)).toBeGreaterThanOrEqual(iconWidth);
   }
+  // A session's menu keeps a finger's rows: 删除 is one of them.
+  await drawer.locator('.shell-session-item summary').first().click();
+  const items = drawer.getByRole('menu').getByRole('menuitem');
+  await expect(items).toHaveText(['重命名', '归档', '删除']);
+  for (const item of await items.all()) expect(Math.round((await box(item)).height), String(item)).toBe(44);
+  await page.keyboard.press('Escape');
+  await expect(items.first()).toBeHidden();
   await page.screenshot({ path: info.outputPath(`drawer-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+});
+
+test('the first session starts high: at most 160 px from the top of a 390 px phone @phone-390-only', async ({ page }) => {
+  await signIn(page);
+  await navButton(page).click();
+  const first = rail(page).locator('.shell-session-row').first();
+  await expect(first).toBeVisible();
+  expect((await box(first)).top).toBeLessThanOrEqual(160);
+});
+
+// Once a page's name is wider than a quarter of the drawer, the four stand two by two.
+test('the page links at the largest interface font stand in two rows, none cut, inside the drawer', async ({ page, request }, info) => {
+  const largest = String(rangePreferences.uiFontSizeHighDpi.max) as `${number}`;
+  expect((await request.post('/__fixture/reset', { data: { clientState: { uiFontSizeHighDpi: largest } } })).ok()).toBe(true);
+  await signIn(page);
+  await navButton(page).click();
+  const drawer = rail(page);
+  await expect(drawer).toBeVisible();
+  const edge = await drawer.evaluate(element => element.getBoundingClientRect().right);
+  const links = pages.map(name => drawer.getByRole('button', { name, exact: true }));
+  await expect(links[0]).toHaveCSS('font-size', `${largest}px`);
+  const cells = await Promise.all(links.map(link => link.evaluate(element => {
+    const { top, left, right, bottom } = element.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(element.querySelector('.shell-rail-label')!);
+    const text = range.getBoundingClientRect();
+    return { top, left, right, bottom, lines: range.getClientRects().length, icon: element.querySelector('svg')!.getBoundingClientRect().left,
+      text: { top: text.top, right: text.right, bottom: text.bottom } };
+  })));
+  for (const [at, cell] of cells.entries()) {
+    expect(cell.lines, pages[at]).toBe(1);
+    expect(cell.icon, pages[at]).toBeGreaterThanOrEqual(cell.left);
+    expect(cell.text.right, pages[at]).toBeLessThanOrEqual(cell.right);
+    expect(cell.text.top, pages[at]).toBeGreaterThanOrEqual(cell.top);
+    expect(cell.text.bottom, pages[at]).toBeLessThanOrEqual(cell.bottom);
+    expect(cell.right, pages[at]).toBeLessThanOrEqual(edge);
+  }
+  expect(cells.map(cell => Math.round(cell.top - cells[0].top))).toEqual([0, 0, 1, 1].map(line => line * Math.round(cells[0].bottom - cells[0].top)));
+  await page.screenshot({ path: info.outputPath(`drawer-largest-${page.viewportSize()!.width}.png`), animations: 'disabled' });
 });
 
 test('the phone apps keep their safe areas: the bar sits below the status bar at its shorter height @phone-390-only', async ({ page }) => {
@@ -227,42 +290,4 @@ test('the row under the message box is 32 px, its chips 30 px tall and a finger 
   for (const name of ['选择模型', '选择 Effort']) {
     expect((await bar.getByRole('button', { name, exact: true }).boundingBox())!.width, name).toBeGreaterThanOrEqual(44);
   }
-});
-
-// 紧凑列表 on a phone: the drawer's workspace and session rows 36 px (44 without it), a session's two lines
-// closer; the page links are 36 px either way. How many sessions the first screen holds, logged.
-test('紧凑列表 on a phone: the drawer\'s workspace and session rows are 36 px @phone-390-only', async ({ page, request }, info) => {
-  const rows: Record<string, number> = {};
-  for (const compact of [false, true]) {
-    expect((await request.post('/__fixture/reset', { data: { clientState: { compact }, workspaces: {
-      list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['polyforge'] }] }],
-      cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
-    } } })).ok()).toBe(true);
-    if (!compact) await signIn(page);
-    else {
-      // Signed in already: the page loads again with the host's new client state.
-      await page.goto('/');
-      await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-      await expect(page.locator('.app-shell')).toHaveAttribute('data-compact', 'true');
-    }
-    await navButton(page).click();
-    const drawer = rail(page);
-    await expect(drawer).toBeVisible();
-    const sessions = drawer.locator('.shell-session-row');
-    expect(await sessions.count()).toBeGreaterThanOrEqual(2);
-    const height = compact ? 36 : sessionRow;
-    expect(Math.round((await box(sessions.first())).height), `compact ${compact}`).toBe(height);
-    expect(Math.round((await box(sessions.nth(1))).top - (await box(sessions.nth(0))).top), `compact ${compact}`).toBe(height);
-    expect(Math.round((await box(drawer.locator('.shell-workspace .shell-directory-toggle').first())).height)).toBe(compact ? 36 : drawerTarget);
-    // The whole workspace row, its 「＋」 included.
-    expect(Math.round((await box(drawer.locator('.shell-workspace > .shell-directory-head').first())).height)).toBe(compact ? 36 : drawerTarget);
-    expect(Math.round((await box(drawer.getByRole('button', { name: '记忆', exact: true }))).height)).toBe(linkRow);
-    expect(await sessions.first().evaluate(row => getComputedStyle(row.querySelector('.shell-session-title')!).fontSize)).toBe('13px');
-    // The first screen: from the first session row down to the drawer's foot, in whole rows.
-    const first = (await box(sessions.first())).top;
-    const foot = (await box(drawer.locator('.shell-rail-footer'))).top;
-    rows[compact ? 'compact' : 'normal'] = Math.floor((foot - first) / height);
-    await page.screenshot({ path: info.outputPath(`drawer-${compact ? 'compact' : 'normal'}-${page.viewportSize()!.width}.png`), animations: 'disabled' });
-  }
-  console.log(`first screen sessions at ${page.viewportSize()!.width}x844: ${JSON.stringify(rows)}`);
 });
