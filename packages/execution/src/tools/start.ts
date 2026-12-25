@@ -430,7 +430,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     if (entry.stopBrief) throw refused('本轮说明还没送到');
     let result: unknown;
     try { result = await sessions!.deliver(p, { id: session, text: `管家附言：${context}` }, signal); }
-    catch (error) { throw refused(errorText(error)); }
+    catch (error) { throw refused((error instanceof PfError ? error.detail : errorText(error)).replace(/[.。]$/, '')); }
     const { accepted, reason } = (result ?? {}) as { accepted?: boolean; reason?: string };
     if (accepted === false) throw refused(reason ?? '会话现在收不了');
     entry.notes.add(context);

@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { LANE_FORMAT, type LaneHeader } from '@polyforge/contract';
+import { PfError } from '@polyforge/kernel';
 import { world } from './world.ts';
 
 const header: LaneHeader = { format: LANE_FORMAT, summary: 'Notes', lane: 'notes', steps: [{ id: 'work', run: 'session', brief: 'work.md' }] };
@@ -57,6 +58,7 @@ test('a note for a running step goes into its session once, in the same round an
 for (const [name, deliver, reason] of [
   ['a session that asks to wait', () => ({ accepted: false, deferred: true, reason: 'steer-not-ready' }), /steer-not-ready/],
   ['a session that refuses', () => { throw new Error('502 bad gateway'); }, /502 bad gateway/],
+  ['a session that is busy', () => { throw new PfError('HTTP-409', 'The session is busy.'); }, /：The session is busy。/],
 ] as const) {
   test(`${name} fails the note, leaves the step running and gets nothing later`, async t => {
     const w = await running(t);
