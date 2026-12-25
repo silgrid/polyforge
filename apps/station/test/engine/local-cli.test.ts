@@ -365,7 +365,7 @@ test('an AIHub too old is named as the reason, and what is on this host still wo
   for (const args of [['send', '--to', `agent:${remote(1)}@aihub`, '--text', 'x'], ['send', '--member', '改登录页', '--text', 'x'], ['done', 'msg_elsewhere']]) {
     const refused = await pf(['msg', ...args], env);
     assert.equal(refused.code, 1);
-    assert.match(refused.stderr, /CORE-409: .*AIHub 版本太旧，要先升级/);
+    assert.match(refused.stderr, /CORE-409: .*AIHub「[^」]+」版本太旧，要先升级/);
   }
   const listed = await json(['agent', 'list'], env) as unknown as Listing;
   assert.ok(listed.agents.some(row => row.address === `agent:${a.id}@localhost`));

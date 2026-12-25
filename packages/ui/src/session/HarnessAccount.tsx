@@ -148,8 +148,8 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
     runningId && !session?.link ? '正在等待官方授权链接…' : session ? stateLabels[session.state] : '';
 
   const about = `官方 ${name} CLI${ownerOnly ? ' · 仅本机可操作' : ''}${account?.detail ? ` · ${account.detail}` : ''}`;
-  // A key has a balance or nothing: without figures there is no quota to ask for.
-  const bare = keyed && !quota.quota?.accounts.default?.meters.length;
+  // A key has a balance or nothing: windows kept from a subscription used before are not its own.
+  const bare = keyed && !quota.quota?.accounts.default?.meters.some(({ type }) => type === 'balance');
   const compact = enabled && signedIn && !bare;
 
   return <section className="pf-settings-account" data-quota={compact || undefined} aria-label={`${name} 登录`} hidden={hidden}>

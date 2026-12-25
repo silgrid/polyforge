@@ -77,15 +77,16 @@ type Line = HubLine & {
   /** It answered that it has no such route: too old, whether or not it takes this host's heartbeats. */
   lacks?: boolean;
 };
-const tooOld = () => new PfError('CORE-409', 'AIHub 版本太旧，要先升级，才能给别的主机写信。');
 const oldHub = ({ profile }: Line) => `AIHub「${profile}」版本太旧，要先升级`;
+const tooOld = (line: Line) => new PfError('CORE-409', `${oldHub(line)}，才能给别的主机写信。`);
+const notConnected = (profile: string) => new PfError('CORE-409', `AIHub「${profile}」现在没有连上。`);
 /** AIHub's refusal of a letter in its sender's words, its code and reason kept. */
-function refusalOf(error: unknown, { to, replyTo }: Outgoing): PfError {
+function refusalOf(line: Line, error: unknown, { to, replyTo }: Outgoing): PfError {
   const refused = asPfError(error) ?? new PfError('', errorText(error));
-  const words = refused.code === 'CORE-404' && !replyTo ? `没有找到收信人 ${to}。`
+  const words = refused.code === 'HTTP-404' ? tooOld(line).detail : refused.code === 'CORE-404' && !replyTo ? `没有找到收信人 ${to}。`
     : refused.extra && (JSON.parse(refused.extra.text) as { reason?: string }).reason === 'TICKET_NOT_RUNNING' ? `票没在跑，${to} 收不了信。`
     : refused.detail;
-  return new PfError(refused.code, words, refused.extra, { cause: error });
+  return new PfError(refused.code === 'HTTP-404' ? 'CORE-409' : refused.code, words, refused.extra, { cause: error });
 }
 const unknownMachine = (error: unknown) => error instanceof AihubError && error.code === 'AUTH-401' && machineNotRegistered(error.detail);
 /** Whether AIHub may still take it when asked again: it did not answer, failed, asked to wait, or waits for this machine's heartbeat. */
@@ -136,7 +137,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     if (reader && reader !== 'ended') mailbox.tell(reader, { ...notice, ...(wi && { workItem: wi }) });
   }
   function refuse(line: Line, letter: Outgoing, error: unknown) {
-    const { id, box, from, to } = letter, refused = refusalOf(error, letter), reason = refused.detail;
+    const { id, box, from, to } = letter, refused = refusalOf(line, error, letter), reason = refused.detail;
     const caller = awaited.get(id);
     // Told first: a crash in between says it again under the same id.
     if (!caller) tellWriter(line, from, box, { id: `refused:${id}`, from: to, text: `你写给 ${to} 的信（${id}）没有发出去：${reason}` });
@@ -200,7 +201,9 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     if (Buffer.byteLength(text) > letterMaxBytes) throw new PfError('CORE-413', '跨主机的信最多 16 KB。');
     // Before the first heartbeat answer only a missing route tells that the AIHub is too old: else the letter waits.
     if (line.version() === null) await answered(line, line.client.listAgents({ limit: '1' }), pageAnswerMs).catch(() => {});
-    if (outdated(line)) throw tooOld();
+    if (outdated(line)) throw tooOld(line);
+    // Replaced meanwhile: the new connection has read the outbox already and would not see the letter.
+    if (line.stopped) throw notConnected(line.profile);
     const id = `msg_${randomUUID().replaceAll('-', '')}`;
     line.box.add({ id, at: new Date(now()).toISOString(), from: writer.from, box: writer.box, to, text, ...(replyTo && { replyTo }) });
     const refused = new Promise<never>((_, reject) => awaited.set(id, reject));
@@ -234,8 +237,11 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         : '这个会话的工作空间没有绑 AIHub 的项目，寄不了跨主机的信。');
     }
     const known = usable.filter(line => !outdated(line));
-    if (!known.length) throw tooOld();
-    return known;
+    if (known.length) return known;
+    // Without a heartbeat answer it is asked again: a proxy may have said 404, or the AIHub is upgraded by now.
+    const unsure = usable.filter(line => line.version() === null);
+    if (!unsure.length) throw tooOld(usable[0]!);
+    return unsure;
   }
   /** Whether an AIHub has the reader; undefined when it does not say: it did not answer, or a session is asked for, which only a letter finds out. */
   async function finds(line: Line, writer: Writer, to: ParsedAddress): Promise<boolean | undefined> {
@@ -253,9 +259,11 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   async function answered<T>(line: Line, asked: Promise<T>, waitMs = answerMs): Promise<T> {
     const late = new AbortController();
     try {
-      return await Promise.race([asked, sleep(waitMs, undefined, { signal: late.signal }).then(() => {
+      const answer = await Promise.race([asked, sleep(waitMs, undefined, { signal: late.signal }).then(() => {
         throw new PfError('CORE-409', `AIHub「${line.profile}」没有答复`);
       })]);
+      line.lacks = false;
+      return answer;
     } catch (error) {
       if (error instanceof AihubError && error.code === 'HTTP-404') {
         line.lacks = true;
@@ -275,7 +283,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   }
   /** One AIHub's part of a listing, or why it has none to give. */
   async function partOf<T extends object>(line: Line, ask: () => Promise<T>): Promise<T | { missing: string }> {
-    if (outdated(line)) return { missing: oldHub(line) };
+    if (line.version() !== null && outdated(line)) return { missing: oldHub(line) };
     try { return await ask(); }
     catch (error) { return { missing: asPfError(error)?.detail ?? errorText(error) }; }
   }
@@ -318,7 +326,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   }
   function lineOf(profile: string): Line {
     const line = lines.get(profile);
-    if (!line) throw new PfError('CORE-409', `AIHub「${profile}」现在没有连上。`);
+    if (!line) throw notConnected(profile);
     return line;
   }
 
