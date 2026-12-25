@@ -270,9 +270,11 @@ their hidden list and rename/delete/archive lifecycle follow the copy.
 
 `packages/contract/src/agent-address.ts` is the shared address grammar:
 canonical local agents are `agent:<uuid>@localhost`, input may use a unique
-short prefix, local people have the `user:owner@localhost` ordinary inbox,
-AIHub users are `user:<uid>@aihub`, and remote machine agents are
-`agent:<uuid>@<machine-id>`. Dispatch tokens and claim credentials are
+short prefix, and the host's owner has the `user:owner@localhost` ordinary inbox.
+Everybody else is reached through AIHub: `agent:<uuid>@aihub` is a session,
+`butler:<work item id>@aihub` a running ticket's butler and
+`user:<uid>@aihub` a person, who picks the session that answers; none of them
+names a host. Dispatch tokens and claim credentials are
 rejected as addresses, and `--to` / `--member` entry parsing is mutually
 exclusive. Local mail keeps concrete `session:<id>` JSONL boxes, separates
 `user:owner@localhost` from the formal `owner` decision box, and records
@@ -286,7 +288,10 @@ explicit failure, so flush and boundary draft pickup cannot double-deliver,
 and a failed prompt becomes a visible failed state with one sender notice.
 Recovery checks an existing history echo before re-writing an unconfirmed
 pending input, actively retries pending ordinary mail on station rebuild, and
-never revives an archived session, disabled workspace or closed dispatch. A
+never revives an archived session, disabled workspace or closed dispatch. An
+agent's letter to an ordinary session that is archived or deleted goes to
+`user:owner@localhost` and names that session; any other of the owner's sessions may
+answer it, and the next letter then comes to that one. A
 missing logical butler stays pending instead of being marked delivered. Mail
 to a logical butler address resolves to a ticket butler while its ticket run is
 open (and stays waiting until that butler is up); any other mail a session
@@ -295,10 +300,9 @@ while a person writing to a ticket that is not running is refused. When a ticket
 ends, its undelivered mail fails back to the sender and its open questions are
 marked read; mail to an ended ticket butler's fixed address answers that the
 ticket has ended. Pending mail in a replaced ticket butler session is
-re-resolved by ticket state and ticket ownership. New
-remote agent addresses are refused rather than posted to the legacy project
-group; an explicit connected local Machine ID delivers locally while a legacy
-`session:<id>@<machine>` keeps the old cross-machine route. `packages/messaging/src/directory.ts` lists and resolves local
+re-resolved by ticket state and ticket ownership. An `@aihub` address of
+somebody on this host is delivered here and does not go to AIHub, with one exception
+(below); any other goes through the post office. `packages/messaging/src/directory.ts` lists and resolves local
 members by Cell, project, work item, workspace and name. An unfiltered list holds
 recoverable ordinary sessions (not archived, disabled or deleted workspaces, Step
 history, butler history or non-session agents); a Step's holds the Steps and the
@@ -315,7 +319,7 @@ persisted nor an explicit id exists; the display name remains separate, and
 existing persisted ids keep priority.
 
 The station serves the directory and local mailbox through its Host-face
-operations (`/agent/self|list|show` and `/msg/local/send|reply|inbox|status|draft`)
+operations (`/agent/self|list|show` and `/msg/local/send|reply|inbox|status|done|draft`)
 and the host-user page routes under `/api/local-*`; the Engine router keeps
 `bindSocket(..., 'host', ...)` so none of them needs a routed Cell. The host
 identities are verified at that boundary: a local CLI user is the ordinary
@@ -323,29 +327,56 @@ human box, an interactive Agent is the active Station session named by
 `PF_STATION_SESSION`, a Step must match its bound session, project and step (the
 guard supplies the round), and a butler must match its bound project row and
 generation; task tokens and unmatched markers are refused. For targeted sends a
-Step sees only the Steps and the butler of its own ticket and a butler only agents
-of its project; each reads its own inbox, while groups and formal answers remain
-closed. Signed-in host pages show the local
-directory and replies in the message panel independently of AIHub login or a
-selected project; paired devices retain human team messages but the local
-control routes are host-user-only and the client makes no local requests for
-them.
+Step sees only the Steps and the butler of its own ticket and a butler, on this host,
+only agents of its project; each reads its own inbox, while groups and formal answers
+remain closed.
 
-For human replies to Agent-sent summaries, `packages/messaging/src/direct-replies.ts`
-keeps a per-connection identity domain index of `(owner, conversation,
-original message) -> recipient, original agent address, original sequence`.
-The Station connection lifecycle starts, reattaches and stops its poller; only
-conversations with local index rows are read, with `after` pagination and one
-in-flight task per conversation. Replies whose sender is the conversation
-peer and whose `reply_to` matches an index row are delivered to the exact
-original Agent mailbox, deduplicated by identity domain and reply ID and
-persisted locally before the independent cursor advances; the index is re-read
-during in-flight pages so concurrent registration cannot be skipped, restart
-reuses stored delivery state at both persistence and cursor breakpoints, the
-reply mailbox ID carries its identity domain, human read cursors and unindexed
-chats are never touched, page failures are not skipped, and a missing or
-archived target yields a local failure notice without moving the entry to
-another domain or a same-named session.
+`packages/messaging/src/agent-index.ts` is what the message panel's 「Agent」 lists: the
+rounds of this host's mailboxes, which `mailbox/rounds.ts` joins by `replyTo` as they are
+read, and the owner's rounds at every connected AIHub, in one list
+(`/api/agent-rounds`). An AIHub that does not answer is named with its reason and the
+rest still shows. Nobody writes there: a waiting round is put into the message box of the
+session its owner picks, and that session answers. A paired device reads the rounds
+over AIHub, as it does the team's chats, and nothing that is only on this host; the
+`/api/local-*` and `/api/aihub-agents` directories are the host user's alone.
+
+## The post office: letters between hosts
+
+`packages/messaging/src/post-office.ts` carries letters between agents on different
+hosts, a teammate's included; AIHub is the only way between two hosts. A letter within one
+host does not go there, with one exception: a letter to `butler:<work item id>@aihub` while this
+host is still setting that ticket up goes to AIHub and from there back here, where it waits
+for the butler. Each connection attaches to the office, and leaves it, with its Cell:
+
+- **Who is where.** The host reports the ordinary, unarchived sessions whose workspace has a
+  project of that AIHub (id, projects, name, harness, model, last activity, whether its owner made it
+  public), once its sessions are read and again when they change. A ticket's butler is not
+  reported: AIHub knows which host holds the ticket.
+- **Out.** A letter gets its id for good and is written to `post-office/<profile>.jsonl`
+  before AIHub hears of it. While AIHub does not answer, fails or asks to wait it stays there
+  and is sent again under that id; any other refusal ends it, and the writer is told why.
+- **In.** The Cell's one long poll (`packages/execution/src/station/watch.ts`) brings
+  AIHub's queries and the letters together. A letter is stored in its reader's mailbox before
+  it is reported `stored`, once per id; for a session that is no longer here `agent_gone` is
+  reported, and AIHub keeps the letter for its owner. A letter AIHub gave up after seven days
+  comes back the same way; the host tells the writer and reports `sender_told`.
+- **Which AIHub.** An answer goes back over the AIHub its letter came by. A new letter goes over
+  the one AIHub that can have its reader; when several may, the command refuses and
+  asks for `--profile`.
+
+Only an AIHub whose heartbeat answers `machine_face_version` 2 or more carries letters. The version
+is read again every time: under an older one the poll asks for queries alone and a letter to another host
+is refused in plain words. The AIHub built into a host serves no other host, and gets
+no sessions and no letters. Only ordinary sessions and ticket butlers write to other hosts; a Step
+does not. A session never speaks in a chat between people.
+
+At AIHub a round has two sides, each a person and, once there is one, the agent that acts for them
+(`internal/aihub/core/agent_mail.go`). A letter that names only the person waits until a
+session of theirs answers, and that session then acts for their side. When the session of a side
+closes, a question of the other side that has no answer yet waits in the same way, and so
+does a letter that never reached the session; an answer the session had already got does not,
+and its round stays answered. The rounds within one host follow the same rule. The details are in
+[the mailbox README](../packages/messaging/src/mailbox/README.md).
 
 ## Station mailbox switch
 
@@ -378,19 +409,15 @@ checks first that the original message is an unread formal owner question of the
 current scope with a valid non-blank body, then records the same execution fact instead of turning an ordinary
 ticket message into a formal answer; a failed check writes and wakes nothing. A reply to
 a Step goes to its fixed address and stays valid in a later round. CLI local verbs pass an
-explicit `--profile` Cell through, and an explicit cross-machine scope is not replaced
-by another Cell's project lookup. Driver
+explicit `--profile` Cell through; it also names the AIHub a letter to another host goes over. Driver
 processes workflow event batches, merge windows, handbooks and recovery events only;
 it holds no mailbox subscription, snapshot or acknowledgement. Claude reports
 deliverability when its prompt command actually starts, so a deferred Step brief or
 formal answer retries once the running turn can steer; ordinary mail remains held
 until the brief is accepted. A pending read-but-unconfirmed input is still rechecked
 on recovery, and migrated copies resolve their concrete session instance before the
-old logical box, preserving sender and target generations. Failed AIHub-user replies
-leave one local human notice visible independently of the Agent thread. Legacy
-cross-machine envelopes keep the full sender address before the machine suffix, so a
-local human sender is decoded once at the target while new remote Agent addresses
-remain refused; local Machine-ID normalization uses only the selected Cell. The socket message route derives sender
+old logical box, preserving sender and target generations. A letter from another host that
+cannot get into its session leaves one notice in the owner's local inbox. The socket message route derives sender
 identity from the verified active interactive session, step or butler dispatch, or the
 local CLI user, so ordinary mail cannot carry the formal `owner` address. Unread
 logical-butler mail moves by source with its original id, persisting the destination

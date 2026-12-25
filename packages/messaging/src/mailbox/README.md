@@ -159,7 +159,8 @@ status. An address at AIHub is no mailbox here: the post office (below) takes it
 
 A letter from an agent to an ordinary session that is archived or deleted goes to
 `user:owner@localhost` with `was: {address, name}`, whether it is sent, answered or was
-still waiting when the session went. Any of the owner's ordinary sessions may answer a
+still waiting when the session went; one that came over AIHub waits for its owner there
+instead. Any of the owner's ordinary sessions may answer a
 letter in that box, or one whose reader is gone; the other side's next letter then goes
 to it, a follow-up to its own earlier letter included.
 
@@ -236,7 +237,7 @@ host's own AIHub never does.
   for, before that. `sessionsChanged()` reports a change a moment later; activity alone is
   reported at most every ten minutes; a letter waits for its writer's registration.
 - **Out.** `send(actor, {to, text, profile?})` hands an `@aihub` address of somebody here to
-  the mailbox and writes any other letter to `post-office/<profile>.jsonl` under the id it
+  the mailbox (but for the butler of a ticket still being set up: AIHub brings that letter back) and writes any other letter to `post-office/<profile>.jsonl` under the id it
   keeps for good, then sends it. No answer, a 5xx, a 429 and a registration that failed leave
   it there for the next try; a sender over its limit is left alone until AIHub's time is up,
   whatever else wakes the office. An AIHub that does not know the sending session is told of
@@ -247,7 +248,8 @@ host's own AIHub never does.
 - **In.** The connection's one long poll asks for `faces(profile)` and hands the answer to
   `receive(profile, inbox)`: each letter is stored under the reading session's own project,
   once per id, before it is reported `stored`; one for the butler of a ticket that is claimed
-  here and still being set up waits in its project's butler box, and the butler takes it over; one for a session that is not registered is
+  here and still being set up waits in its project's butler box, and the butler takes it over; one for the
+  butler of a ticket that has ended or is not here is kept in the owner's box; one for a session that is not registered is
   reported `agent_gone`; one AIHub gave up is told to its writer and reported `sender_told`.
   A letter that cannot be written down throws after the earlier ones are reported, and the
   poll asks again. `sync(profile)` runs after each answer: what changed is registered, what
@@ -255,10 +257,13 @@ host's own AIHub never does.
   pending until `sync` has reported it `agent_gone` too: AIHub then has it undelivered again,
   and a `{"givenBack": id}` row closes the copy here, so the letter may come once more under
   its id when the session is back.
+- **Looking up.** `find` and `agentsThere` ask AIHub's directory for agents by name, ticket or
+  project, one page each; `roundsThere`, `roundThere` and `markThere` read the owner's rounds
+  there and mark one. A listing over several AIHubs names each that gave none, and why (`missing`).
 
 The station's Host-scoped local operations expose the same mailbox through the
 directory (`agent:<uuid>@localhost`, unique short lookup and explicit
-candidates) and `send`, `reply`, `inbox` and `status`: a local CLI user
+candidates) and `send`, `reply`, `inbox`, `status`, `done` and `draft`: a local CLI user
 speaks as `user:owner@localhost`, an interactive Agent must match its active
 Station session, and Step/butler callers keep their verified bound dispatch
 and project scope. Only the original sender or recipient may read status, and
