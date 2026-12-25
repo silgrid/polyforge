@@ -366,7 +366,7 @@ how it stands (待处理, 没回, 处理中, 已回, 没送到, 办完了). The 
 top:
 
 - **待处理**: letters that name only you, or whose session is deleted or
-  archived. 「选会话处理」 opens a window to pick a session, or start a new one;
+  archived. 「选会话处理」 opens a list to pick a session, or start a new one;
   the letter and everything written before it go into that session's message
   box. Nothing is sent until you add a word and send it. The session you
   picked then goes on with the other side by itself.

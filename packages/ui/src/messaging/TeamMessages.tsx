@@ -62,7 +62,7 @@ type Props = {
   /** Opens a session of this host. */
   onOpenSession: (id: string) => void;
   /** 「选会话处理」: a session is picked for a round nobody took. */
-  onTakeRound: (taken: TakenRound) => void;
+  onTakeRound: (taken: TakenRound, anchor: HTMLElement) => void;
 };
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -225,11 +225,13 @@ export function TeamMessages({ scope, workspaceRevision, onOpenSession, onTakeRo
     observer.observe(panel.current!);
     return () => observer.disconnect();
   }, []);
-  const min = Math.min(106, Math.floor(room * .4));
+  // A phone's width, as the styles have it; the panel changes its own with it, which renders this again.
+  const phone = window.innerWidth <= 700;
+  const min = Math.min(phone ? 80 : 106, Math.floor(room * .4));
   const max = Math.max(min, Math.min(360, Math.max(Math.floor(room * .4), room - 180)));
   const clampWidth = (width: number) => Math.max(min, Math.min(max, Math.round(width)));
-  // Default share as the design (team-messages-preview.js teamMessagesContactsSizing: 36%, 106–210px).
-  const list = { min, max, width: clampWidth(contactsWidth ?? Math.min(210, Math.max(106, room * .36))) };
+  // Default share as the design (team-messages-preview.js teamMessagesContactsSizing: 36%, 106–210px); a phone's chat needs the room.
+  const list = { min, max, width: clampWidth(contactsWidth ?? (phone ? 104 : Math.min(210, Math.max(106, room * .36)))) };
 
   // A round's row says more than a contact's: it opens wider.
   const agentWidth = Math.max(list.width, clampWidth(Math.min(250, room * .45)));
@@ -593,8 +595,9 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   }
 
   /** 「@AI」: hands messages of the open chat, in its order, to a session the shell lets the owner pick. */
-  function askAI(ids: ReadonlySet<string>, row: Row) {
+  function askAI(anchor: HTMLElement, ids: ReadonlySet<string>, row: Row) {
     onAsk!({
+      anchor,
       asked: { profile: params.profile!, conversation: row.id!, group: row.kind === 'group', name: row.name,
         messages: messages.filter(message => ids.has(message.id)).map(message =>
           ({ id: message.id, from: message.mine ? '我' : senderName(message, row), text: message.text })) },
@@ -745,7 +748,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                         setReplying(message);
                         box.current?.focus({ preventScroll: true });
                       }}>引用</button>
-                      {onAsk && <button className="shell-button team-messages-link" type="button" onClick={() => askAI(new Set([message.id]), active)}>@AI</button>}
+                      {onAsk && <button className="shell-button team-messages-link" type="button" onClick={event => askAI(event.currentTarget, new Set([message.id]), active)}>@AI</button>}
                     </>}
                   </div>
                 </li>)}</ol>}
@@ -757,7 +760,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
               <span role="status">已选 {picked.size} 条</span>
               <span className="team-messages-strip-end">
                 <button type="button" className="shell-button team-messages-link" onClick={() => setPicked(undefined)}>取消</button>
-                <button type="button" className="shell-button team-messages-link" disabled={!picked.size} onClick={() => askAI(picked, active)}><b>@AI</b></button>
+                <button type="button" className="shell-button team-messages-link" disabled={!picked.size} onClick={event => askAI(event.currentTarget, picked, active)}><b>@AI</b></button>
               </span>
             </div></div>}
             <form className="team-messages-reply" hidden={picked !== undefined} onSubmit={event => void send(event)}>
@@ -767,7 +770,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                   putIn(active.key, ask);
                   box.current?.focus({ preventScroll: true });
                 }} />}
-              {replying && <div className="team-messages-strip">
+              {replying && <div className="team-messages-strip" data-one-line>
                 <span role="status">引用 {senderName(replying, active)}：{excerpt(replying.text)}</span>
                 <span className="team-messages-strip-end">
                   <button type="button" className="shell-button team-messages-link" onClick={() => setReplying(undefined)}>取消</button></span></div>}

@@ -13,8 +13,8 @@ const write = (path: string, body: unknown = {}) =>
 
 /** The messages of one chat a session is to answer, each under the name its writer goes by; the owner's own are 我. */
 export type AskedMessages = Pick<MessageDraft, 'profile' | 'conversation' | 'group' | 'name'> & { messages: { id: string; from: string; text: string }[] };
-/** 「@AI」: the shell picks the session. `onMore`: the owner first picks more messages. */
-export type ChatAsk = { asked: AskedMessages; onMore?: () => void; onStarted: (draft: MessageDraft) => void };
+/** 「@AI」: the shell has the session picked at `anchor`. `onMore`: the owner first picks more messages. */
+export type ChatAsk = { anchor: HTMLElement; asked: AskedMessages; onMore?: () => void; onStarted: (draft: MessageDraft) => void };
 
 export const askForDraft = async (asked: AskedMessages, session: string, note: string) => (await write(endpoint, { ...asked, session, note })).draft;
 /** 「停止」 or 「不要了」; one whose session does not stop is refused and stays as it is. */

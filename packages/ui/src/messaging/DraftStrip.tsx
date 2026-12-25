@@ -28,7 +28,7 @@ export function DraftStrip({ draft, place, onUse, onOpen, onEnd }: {
     catch (caught) { if (!closed.current) setError(`${working ? '没有停下' : '没有收起来'}：${errorText(caught)}`); }
     finally { if (!closed.current) setEnding(false); }
   }
-  return <div className="team-messages-strip" role="group" aria-label="AI 起草">
+  return <div className="team-messages-strip" data-running-text={!working || undefined} role="group" aria-label="AI 起草">
     {working && <span className="team-messages-spinner" aria-hidden="true" />}
     <span role="status">{words(draft, place)}</span>
     {draft.state === 'written' && place !== 'box' && <button type="button" className="shell-button team-messages-link" onClick={onUse}><b>换成它写的</b></button>}

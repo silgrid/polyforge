@@ -1225,7 +1225,8 @@ async function run() {
     await team.getByRole('button', { name: '@AI', exact: true }).click();
     const chooser = page.getByRole('dialog', { name: '@ 哪个会话？', exact: true });
     await check(chooser.getByText('带上 1 条消息', { exact: true })).toBeVisible();
-    await chooser.getByRole('button', { name: '关闭', exact: true }).click();
+    await chooser.press('Escape');
+    await check(chooser).toHaveCount(0);
     await team.getByRole('textbox', { name: '给 测试同事 的消息', exact: true }).fill('升级安排已核对。');
     const teamReply = await postResponse(page, '/api/team-messages', null, () => team.getByRole('button', { name: '发送', exact: true }).click());
     assert.equal(teamReply.status(), 200);

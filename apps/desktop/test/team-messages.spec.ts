@@ -1,4 +1,4 @@
-// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
+// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -505,11 +505,13 @@ test('the contacts width and the open panel are kept across a reload, and the li
 
   await page.setViewportSize({ width: 390, height: 844 });
   const divider = panel(page).getByRole('separator', { name: '调整联系人列表宽度', exact: true });
+  await expect(divider).toHaveAttribute('aria-valuenow', '104');
   await divider.press('Home');
-  await expect(divider).toHaveAttribute('aria-valuenow', '106');
+  await expect(divider).toHaveAttribute('aria-valuenow', '80');
   await divider.press('ArrowLeft');
-  await expect(divider).toHaveAttribute('aria-valuenow', '122');
-  await expect.poll(async () => (await (await page.request.get(`${origin}/api/client-state`)).json()).state.contactsWidth).toBe(122);
+  await divider.press('ArrowLeft');
+  await expect(divider).toHaveAttribute('aria-valuenow', '112');
+  await expect.poll(async () => (await (await page.request.get(`${origin}/api/client-state`)).json()).state.contactsWidth).toBe(112);
   await panel(page).getByRole('button', { name: '收起联系人', exact: true }).click();
   await expect(row(page, '周遥')).toBeHidden();
   await expect(reply(page, '周遥')).toBeInViewport();
@@ -521,7 +523,7 @@ test('the contacts width and the open panel are kept across a reload, and the li
   await page.reload();
   await expect(toggle(page)).toHaveAttribute('aria-expanded', 'true');
   await openRow(page, '周遥');
-  await expect(divider).toHaveAttribute('aria-valuenow', '122');
+  await expect(divider).toHaveAttribute('aria-valuenow', '112');
 });
 
 test('late history and send results stay with their conversation and connection', async ({ page }) => {
@@ -1493,6 +1495,82 @@ test('ask AI: a session that wrote nothing can be opened to go on; one the quest
   await expect(reply(page, '周遥')).toHaveValue(written);
 });
 
+/** The popover stands at the button pressed, whole on the screen and covering none of it. */
+async function standsAt(page: Page, popover: ReturnType<typeof picker>, button: ReturnType<Page['locator']>) {
+  await expect(popover).toBeVisible();
+  const [box, at, screen] = [(await popover.boundingBox())!, (await button.boundingBox())!, page.viewportSize()!];
+  expect(box.x).toBeGreaterThanOrEqual(8);
+  expect(box.y).toBeGreaterThanOrEqual(8);
+  expect(box.x + box.width).toBeLessThanOrEqual(screen.width - 8 + .5);
+  expect(box.y + box.height).toBeLessThanOrEqual(screen.height - 8 + .5);
+  expect(box.height).toBeLessThanOrEqual(screen.height * .7 + .5);
+  expect(Math.min(Math.abs(box.y - at.y - at.height), Math.abs(at.y - box.y - box.height))).toBeCloseTo(6, 0);
+}
+
+test('ask AI: the sessions open at the button, not over a dimmed page; Esc and a press outside close them, the focus back on it', async ({ page }) => {
+  await openChat(page);
+  const first = bubble(page, original).getByRole('button', { name: '@AI', exact: true }), last = bubble(page, '收到，谢谢').getByRole('button', { name: '@AI', exact: true });
+  await first.click();
+  await standsAt(page, picker(page), first);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await expect(picker(page).getByRole('searchbox')).toHaveCount(0);
+  // One line of name, one of workspace and time.
+  await expect(picker(page).getByRole('button', { name: /^Pi 历史/ })).toHaveText(/^Pi 历史fixture · [^·]+$/);
+  await picker(page).press('Escape');
+  await expect(picker(page)).toHaveCount(0);
+  await expect(first).toBeFocused();
+  await expect(panel(page)).toBeVisible();
+  await first.click();
+  await thread(page).getByRole('heading', { name: '周遥', exact: true }).click();
+  await expect(picker(page)).toHaveCount(0);
+  await expect(first).toBeFocused();
+  // Its own button closes it too, another message's opens it there.
+  await first.click();
+  await first.click();
+  await expect(picker(page)).toHaveCount(0);
+  await last.click();
+  await first.click();
+  await standsAt(page, picker(page), first);
+  // Up and down go through the choices, Enter takes one.
+  await expect(picker(page).getByRole('textbox', { name: '想怎么处理', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(picker(page).getByRole('button', { name: '新建会话', exact: true })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  const second = picker(page).getByRole('button').nth(2);
+  await expect(second).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(strip(page)).toBeVisible();
+  expect(handed()).toEqual([expect.objectContaining({ messages: [{ id: 'zhou-1', from: '周遥', text: original }] })]);
+});
+
+test('ask AI: more than eight sessions get a search and scroll by themselves; a new one asks for its workspace in the same place', async ({ page }) => {
+  workspaceIndex.workspaces.push({ path: other, name: '另一个', bindings: [{ profile: 'public', projects: ['web'] }] });
+  const sessions = Array.from({ length: 20 }, (_, n) => ({ id: `many-${n}`, name: `第 ${n} 个会话`, cwd: home }));
+  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { sessions } })).ok()).toBe(true);
+  await openChat(page);
+  const button = bubble(page, original).getByRole('button', { name: '@AI', exact: true });
+  await button.click();
+  await standsAt(page, picker(page), button);
+  const list = picker(page).locator('.session-pick-rows');
+  expect(await list.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true);
+  await expect(picker(page).getByRole('button', { name: '新建会话', exact: true })).toBeInViewport();
+  await picker(page).getByRole('searchbox', { name: '搜索会话', exact: true }).fill('第 17 个');
+  await expect(list.getByRole('button')).toHaveText([/^第 17 个会话/]);
+  await picker(page).getByRole('searchbox', { name: '搜索会话', exact: true }).fill('没有这个');
+  await expect(list).toHaveText('没有匹配的会话');
+  await picker(page).getByRole('textbox', { name: '想怎么处理', exact: true }).fill('简短些');
+  await picker(page).getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(picker(page).getByText('在哪个工作空间新建？', { exact: true })).toBeVisible();
+  await expect(list.getByRole('button').first()).toBeFocused();
+  await picker(page).getByRole('button', { name: '返回', exact: true }).click();
+  await expect(picker(page).getByRole('textbox', { name: '想怎么处理', exact: true })).toHaveValue('简短些');
+  await picker(page).getByRole('button', { name: '新建会话', exact: true }).click();
+  await list.getByRole('button', { name: /^另一个/ }).click();
+  await expect(progress(page)).toHaveText('会话「回复周遥」正在处理');
+  expect(handed()).toEqual([expect.objectContaining({ note: '简短些', session: expect.stringMatching(/^fixture-/) })]);
+});
+
 test('ask AI: a new session is named after the chat and opens no pane', async ({ page }) => {
   await openChat(page, '首期评审组');
   await bubble(page, '审查已通过').getByRole('button', { name: '@AI', exact: true }).click();
@@ -1518,7 +1596,7 @@ test('ask AI: a paired device has 引用 and 成员, no 「@AI」, and asks for 
 });
 
 /** Nothing in the panel or a dialog is wider than the screen or scrolls sideways. */
-const fitsScreen = (page: Page) => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.team-messages, .team-messages *, dialog[open], dialog[open] *')]
+const fitsScreen = (page: Page) => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.team-messages, .team-messages *, dialog[open], dialog[open] *, .session-pick, .session-pick *')]
   .filter(node => node.checkVisibility() && ((node.scrollWidth > node.clientWidth + 1 && !['hidden', 'visible', 'clip'].includes(getComputedStyle(node).overflowX)) ||
     node.getBoundingClientRect().right > innerWidth + 1)).map(node => `${node.tagName}.${node.className}`));
 for (const width of [390, 360]) test.describe(`ask AI at ${width}`, () => {
@@ -1529,12 +1607,20 @@ for (const width of [390, 360]) test.describe(`ask AI at ${width}`, () => {
     index.find(row => row.id === 'team-review')!.createdBy = owner;
     await openChat(page, '首期评审组');
     await bubble(page, long).getByRole('button', { name: '@AI', exact: true }).click();
-    await expect(picker(page)).toBeVisible();
+    await standsAt(page, picker(page), bubble(page, long).getByRole('button', { name: '@AI', exact: true }));
     expect(await fitsScreen(page)).toEqual([]);
+    // No keyboard comes up by itself.
+    await expect(picker(page)).toBeFocused();
     await picker(page).getByRole('button', { name: '再选几条', exact: true }).click();
     await expect(thread(page).getByText('已选 1 条')).toBeVisible();
     expect(await fitsScreen(page)).toEqual([]);
     await thread(page).getByRole('button', { name: '@AI', exact: true }).click();
+    await standsAt(page, picker(page), thread(page).getByRole('button', { name: '@AI', exact: true }));
+    expect(await fitsScreen(page)).toEqual([]);
+    // What a phone's keyboard leaves of the screen holds all of it.
+    await page.setViewportSize({ width, height: 420 });
+    await expect.poll(async () => { const box = (await picker(page).boundingBox())!; return box.y >= 7 && box.y + box.height <= 413; }).toBe(true);
+    await page.setViewportSize({ width, height: 844 });
     await picker(page).getByRole('button', { name: /^Pi 历史/ }).click();
     await expect(progress(page)).toBeVisible();
     await expect(panel(page)).toBeVisible();
@@ -1554,6 +1640,24 @@ for (const width of [390, 360]) test.describe(`ask AI at ${width}`, () => {
     await thread(page).getByRole('button', { name: '成员', exact: true }).click();
     await expect(members(page)).toBeVisible();
     expect(await fitsScreen(page)).toEqual([]);
+  });
+});
+
+for (const width of [390, 360]) test.describe(`contacts at ${width}`, () => {
+  test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  test(`on a phone the contacts take 104 px at first, with every name, count and button whole (${width})`, async ({ page }) => {
+    index.find(row => row.id === 'team-chen')!.unread = 12;
+    index.find(row => row.id === 'team-review')!.name = '登录改造群';
+    await openChat(page);
+    const contacts = panel(page).getByRole('region', { name: '联系人分组' });
+    expect((await contacts.boundingBox())!.width).toBeCloseTo(104, 0);
+    expect(await contacts.evaluate(node => [...node.querySelectorAll('h3, button, .team-messages-row > strong, .team-messages-project-name, .team-messages-unread')]
+      .filter(item => item.checkVisibility() && item.scrollWidth > item.clientWidth + 1).map(item => item.textContent))).toEqual([]);
+    await expect(contacts.getByRole('button', { name: '建群', exact: true })).toBeInViewport({ ratio: 1 });
+    expect(await fitsScreen(page)).toEqual([]);
+    // The panel's two pages under Agent stay as they are.
+    await agentTab(page).click();
+    expect((await agentList(page).boundingBox())!.width).toBeGreaterThan(width - 4);
   });
 });
 
@@ -1697,8 +1801,15 @@ test('agent index: a session picked for a letter has it in its message box, unse
   await openAgent(page);
   await roundRow(page, '联调脚本报 401').click();
   await expect(openRound(page).getByText('还没有会话接这件事', { exact: true })).toBeVisible();
-  await openRound(page).getByRole('button', { name: '选会话处理', exact: true }).click();
+  const taking = openRound(page).getByRole('button', { name: '选会话处理', exact: true });
+  await taking.click();
   const chooser = page.getByRole('dialog', { name: '用哪个会话处理？', exact: true });
+  await standsAt(page, chooser, taking);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+  await chooser.press('Escape');
+  await expect(chooser).toHaveCount(0);
+  await expect(taking).toBeFocused();
+  await taking.click();
   await expect(chooser.getByText('带上 1 条消息', { exact: true })).toBeVisible();
   await chooser.getByRole('textbox', { name: '想怎么处理', exact: true }).fill('可以换');
   await chooser.getByRole('button', { name: /^Pi 历史/ }).click();

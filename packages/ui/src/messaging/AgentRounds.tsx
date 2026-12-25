@@ -183,7 +183,7 @@ const reminders = 'reminders';
  */
 export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSession, onTake }: {
   open: boolean; rounds: Rounds; listWidth: number; onOpenWorkItem?: (id: string) => void;
-  onOpenSession: (id: string) => void; onTake: (taken: TakenRound) => void;
+  onOpenSession: (id: string) => void; onTake: (taken: TakenRound, anchor: HTMLElement) => void;
 }) {
   const { data, error, loading, shown, unfinished } = rounds;
   const notices = data?.notices ?? [], cards = reminderCards(notices);
@@ -297,7 +297,7 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
             <p>{round.gone === undefined ? '还没有会话接这件事' : round.gone ? `原来的会话「${round.gone}」已删除` : '原来的会话已删除'}</p>
             <div><button type="button" className="shell-button team-messages-link" disabled={marking} onClick={() => void mark(round, true)}>办完了</button>
               <button type="button" className="shell-button team-messages-link" disabled={!letters}
-              onClick={() => onTake({ round, letters: letters! })}><b>选会话处理</b></button></div>
+              onClick={event => onTake({ round, letters: letters! }, event.currentTarget)}><b>选会话处理</b></button></div>
           </div></div>}
         </>}
       </section>

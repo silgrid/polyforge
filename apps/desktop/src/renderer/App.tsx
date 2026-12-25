@@ -457,8 +457,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
         }} />
     </Dialog>}
     {ticketChat.dialog}
-    {roundTaking.dialog}
-    {chatAsking.dialog}
+    {roundTaking.popover}
+    {chatAsking.popover}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && (() => {
       const onClose = () => setDialog(undefined);
