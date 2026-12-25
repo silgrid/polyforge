@@ -190,9 +190,29 @@ test('the drawer\'s brand shows the app icon beside the name, centred on it @pho
   await navButton(page).click();
   await expect(rail(page)).toBeVisible();
   await rail(page).evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished)));
-  await expectBrandMark(rail(page).locator('.shell-brand'), { height: 52, size: 30 });
+  await expectBrandMark(rail(page).locator('.shell-brand'), { height: 42, size: 26 });
   await fitsWidth(page);
   await shot(page, info, 'brand');
+});
+
+// A computer's choice: a phone has no title to unfold the pages with, and does not write the choice back.
+test('the page links show on a phone though folded on a computer, where they stay folded @phone-390-only', async ({ page, request, browser }) => {
+  expect((await request.post('/__fixture/reset', { data: { clientState: { polyforgeFolded: true } } })).ok()).toBe(true);
+  await signIn(page);
+  await navButton(page).click();
+  for (const name of ['工单入口', '记忆', '工作流', 'AIHub']) await expect(rail(page).getByRole('button', { name, exact: true })).toBeVisible();
+  await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
+  await expect(rail(page)).toBeHidden();
+
+  const computer = await browser.newContext({ viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false, userAgent: undefined });
+  try {
+    const desk = await computer.newPage();
+    await signIn(desk);
+    await expect(rail(desk).getByRole('button', { name: 'polyforge', exact: true })).toHaveAttribute('aria-expanded', 'false');
+    await expect(rail(desk).getByRole('button', { name: '记忆', exact: true })).toHaveCount(0);
+  } finally {
+    await computer.close();
+  }
 });
 
 test('the Android shell walks through work items: list, detail, and back', async ({ page }, info) => {

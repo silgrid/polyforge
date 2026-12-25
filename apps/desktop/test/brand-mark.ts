@@ -5,8 +5,8 @@ import type { Locator } from '@playwright/test';
 // The sidebar's brand block (App.tsx .shell-brand) as the owner's icon draws it (apps/brand): at 30 px
 // (25 px and 20% more) the small master (stem and ring), beside the name, centred on the name and version
 // lines together, the block as tall as the toolbar and the session tab bar together — a phone's drawer
-// gives it a height of its own (52 px).
-// A desktop's icon is 15% larger than that, 34.5 px; a phone's drawer keeps 30 px.
+// gives it a height of its own (42 px).
+// A desktop's icon is 15% larger than that, 34.5 px; a phone's drawer has 26 px.
 const small = readFileSync('../brand/icon-small.svg', 'utf8').trim();
 
 /** The SVG a data: URL carries (Vite inlines a small asset as one, quotes as '). */

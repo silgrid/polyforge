@@ -195,14 +195,13 @@ test.describe('in the page, a phone browser', () => {
     expect(reads).toEqual([]);
   });
 
-  test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px @phone-390-only', async ({ page }) => {
+  test('外观 has no 紧凑列表 on a phone, nor the 布局 section it would leave alone @phone-390-only', async ({ page }) => {
     await signIn(page);
     await open(page);
     await go(page, '外观');
-    const row = settings(page).locator('.pf-set-row', { has: page.getByRole('switch', { name: '紧凑列表' }) });
-    const tip = row.getByRole('button', { name: '说明：抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。', exact: true });
-    await tip.click();
-    await expect(settings(page).locator('[role="tooltip"]:visible')).toHaveText('抽屉里的工作空间行和会话行缩到 36 px，一屏显示更多。');
+    await expect(settings(page).getByRole('region', { name: '字号', exact: true })).toBeVisible();
+    await expect(settings(page).getByRole('switch', { name: '紧凑列表' })).toHaveCount(0);
+    await expect(settings(page).getByRole('region', { name: '布局', exact: true })).toHaveCount(0);
   });
 
   test('every page fits the phone\'s width, and every button, field, drop-down and fold on it is 44px', async ({ page }) => {
