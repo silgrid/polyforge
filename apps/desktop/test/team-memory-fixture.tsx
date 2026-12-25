@@ -64,7 +64,7 @@ function Fixture() {
     <div style={{ ...shell, width: 520 }}>
       <TeamMessages open icon={Icon} scope={scope} onClose={() => undefined} onUnread={setUnread} quoteTarget={session}
         onQuote={() => Symbol()} onOpenWorkItem={id => setOpened(current => [...current, id])}
-        contactsWidth={contactsWidth} onContactsWidth={setContactsWidth} />
+        contactsWidth={contactsWidth} onContactsWidth={setContactsWidth} onOpenSession={() => undefined} onTakeRound={() => undefined} sessionName={() => undefined} />
     </div>
     <output className="shell-visually-hidden" aria-label="打开的工单">{opened.join(' ')}</output>
     <output className="shell-visually-hidden" aria-label="未读总数">{unread}</output>

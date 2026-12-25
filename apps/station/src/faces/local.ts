@@ -1,6 +1,7 @@
+import { agentRoundGroups } from '@polyforge/contract';
 import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyforge/contract/host';
 import { sessionIDOf } from '@polyforge/messaging';
-import type { Drafts } from '@polyforge/messaging/station';
+import type { AgentRounds, Drafts, RoundsWanted } from '@polyforge/messaging/station';
 import type { Sessions } from '@polyforge/session/service';
 import { cellsOf, scopePairs, type WorkspaceScope } from '@polyforge/workspace';
 import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts';
@@ -12,6 +13,7 @@ export type AgentSearch = { q?: string; after?: string; limit: number; notMachin
 type HubAt = { profile: string; cwd: string; signal: AbortSignal };
 export type LocalPagePorts = {
   sessions: Pick<Sessions, 'rows' | 'store'>;
+  rounds: AgentRounds;
   drafts: Pick<Drafts, 'list' | 'start' | 'done'>;
   scope: WorkspaceScope;
   workspaceOf(cwd: string): string | undefined;
@@ -25,8 +27,13 @@ export type LocalPagePorts = {
 };
 /** What the page shows at once, and adds with each 「…」. */
 const agentsPage = 8;
+/** The most rounds of one group a page asks for. */
+const maxRounds = 1000;
 
-/** Local directory and mailbox pages for a signed-in host user; devices and other principals never reach them. */
+/**
+ * Local directory pages for a signed-in host user; devices and other principals never reach them. A device reads the
+ * rounds over AIHub, as it does the team's messages, and none of this host's own.
+ */
 export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
   async function host(call: PageCall, run: (ctx: ReturnType<typeof localUserContext>) => Promise<unknown> | unknown) {
     if (call.principal.kind !== 'user') throw new HttpError(403, '本机功能仅限主机用户。');
@@ -34,9 +41,13 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     const value = await run(localUserContext());
     json(call.res, 200, value as Record<string, unknown>);
   }
-  const read = (call: PageCall) => readJson(call.req, 32 * 1024);
-  const action = (call: PageCall, name: Parameters<typeof localAction>[2]) =>
-    host(call, ctx => localAction(svc, ctx, name, { query: call.url.searchParams }));
+  async function round(call: PageCall, run: (id: string, profile: string | undefined) => Promise<Record<string, unknown>>) {
+    queryKeys(call.url.searchParams, ['profile']);
+    const profile = call.url.searchParams.get('profile') ?? undefined;
+    if (call.principal.kind !== 'user' && profile === undefined) throw new HttpError(403, '本机的来往仅限主机用户。');
+    call.verify();
+    json(call.res, 200, await run(call.params.id!, profile));
+  }
   /** The other hosts' agents, from the AIHub the asking session's workspace is bound to. */
   async function aihubAgents(call: PageCall): Promise<AihubAgents> {
     const query = call.url.searchParams;
@@ -68,7 +79,6 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
       const rows = new Map(svc.sessions.rows(call.principal).sessions.map(row => [row.id, row]));
       const pairs = await scopePairs(svc.scope, undefined) ?? [];
       const { store } = svc.sessions;
-      const mailed = svc.mailbox.mailed();
       const agents = localList(svc, ctx, localFilter(call.url.searchParams)).map((agent): LocalAgent => {
         const id = sessionIDOf(agent.address)!;
         const row = rows.get(id);
@@ -79,7 +89,7 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
         const slug = cell && wi && svc.ticketSlug(cell, wi);
         const lastMessageAt = row?.lastMessageAt ?? (butler && store.lastMessageAt(butler));
         // A step or a ticket butler has no row in the session list; it goes by its member name.
-        return { ...agent, name: row?.name ?? agent.member!, mailed: mailed.has(`session:${id}`),
+        return { ...agent, name: row?.name ?? agent.member!,
           ...((row ?? butler) && { session: (row ?? butler)!.id }), ...(slug && { workItem: slug }),
           projects: wi && project ? [project] : [...new Set(pairs.filter(pair => pair.workspace === agent.workspace).map(pair => pair.project))],
           ...(lastMessageAt !== undefined && { lastMessageAt }) };
@@ -87,11 +97,21 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
       return { self: localSelf(svc, ctx), agents };
     }),
     'GET /api/aihub-agents': call => host(call, () => aihubAgents(call)),
-    'GET /api/local-agents/show': call => action(call, 'show'),
-    'GET /api/local-messages': call => host(call, async ctx => ({ messages: await localAction(svc, ctx, 'inbox', { query: call.url.searchParams }) })),
-    'POST /api/local-messages': call => host(call, async ctx => localAction(svc, ctx, 'send', { query: call.url.searchParams, body: await read(call) })),
-    'POST /api/local-messages/reply': call => host(call, async ctx => localAction(svc, ctx, 'reply', { query: call.url.searchParams, body: await read(call) })),
-    'GET /api/local-messages/status': call => action(call, 'status'),
+    'GET /api/local-agents/show': call => host(call, ctx => localAction(svc, ctx, 'show', { query: call.url.searchParams })),
+    'GET /api/agent-rounds': async call => {
+      const query = call.url.searchParams;
+      queryKeys(query, agentRoundGroups);
+      const wanted = Object.fromEntries(agentRoundGroups.map(group => [group, Number(query.get(group) ?? 0)])) as RoundsWanted;
+      if (Object.values(wanted).some(count => !Number.isInteger(count) || count < 0 || count > maxRounds)) throw new HttpError(400, '要读的条数无效。');
+      call.verify();
+      json(call.res, 200, await svc.rounds.list(wanted, call.principal.kind === 'user'));
+    },
+    'GET /api/agent-rounds/{id}': call => round(call, async (id, profile) => ({ letters: await svc.rounds.letters(id, profile) })),
+    'POST /api/agent-rounds/{id}/done': async call => {
+      const { done } = await readJson(call.req, 1024);
+      if (typeof done !== 'boolean') throw new HttpError(400, '请写明办完了没有。');
+      return round(call, async (id, profile) => { await svc.rounds.done(id, done, profile); return { ok: true }; });
+    },
     'GET /api/message-drafts': call => host(call, () => ({ drafts: svc.drafts.list() })),
     'POST /api/message-drafts': call => host(call, async () => ({ draft: svc.drafts.start(await readJson(call.req)) })),
     'POST /api/message-drafts/{id}/done': call => host(call, async () => ({ draft: await svc.drafts.done(call.params.id) })),

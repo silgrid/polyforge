@@ -244,7 +244,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     onCreated: () => setFilter(''),
   });
   const { created, creating, listError, setListError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
-    keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiveSession, eraseSession, recordFork,
+    keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiveSession, publishSession, eraseSession, recordFork,
     forkFrom, startSession, deleteUnused } = sessions;
 
   const clearConnection = useCallback(() => {
@@ -593,8 +593,9 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     if (newSession && newSession === session?.id) {
       const box = conversations.current?.querySelector<HTMLTextAreaElement>('[data-selected="true"] .session-composer textarea');
       box?.focus({ preventScroll: true });
-      // A draft it opens with (在会话里建) is continued at its end.
+      // A draft it opens with (在会话里建) is continued at its end, on screen however long it is.
       box?.setSelectionRange(box.value.length, box.value.length);
+      if (box) box.scrollTop = box.scrollHeight;
     }
   }, [onConversationPage, session?.id, dialog, settings, layout.reveal]);
 
@@ -971,9 +972,10 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
 
   /**
    * Design: 「+」 opens a new session tab at once; its Harness can change in the composer until the first message.
-   * `first`: the Harness and model it starts with, else this host's usual Harness.
+   * `first`: the Harness and model it starts with, else this host's usual Harness. `opened` hears of the session.
    */
-  async function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks }) {
+  async function newSession(pane = layout.selected, cwd = contextCwd(pane), draft?: string, first?: { harness: Harness; requested: HarnessPicks },
+    opened?: (row: Session) => void) {
     if (!connection || harnessSetup.loading || !(await setCenterPage('conversation'))) return;
     setDialog(undefined);
     setMobileNav(false);
@@ -986,6 +988,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     }
     void startSession(cwd, harness, (row, key) => {
       if (draft) updateSessionComposer(key, row.id, current => ({ ...current, draft }));
+      opened?.(row);
       if (cwd === root) setGeneralExpanded(true);
       else setExpandedGroup(groupKey(placed(row)));
       if (placed(row).workspace) setWorkspacesExpanded(true);
@@ -1028,7 +1031,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    archiveSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, adoptWorkspaces,
+    archiveSession, publishSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,

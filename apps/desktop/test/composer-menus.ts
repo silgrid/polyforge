@@ -390,7 +390,7 @@ async function localAgents(url: URL): Promise<{ agents: Record<string, unknown>[
     directory: createDirectory({ sessions: [...rows, butlerRow], mappings,
       executions: [{ ...ticket, status: 'active', step: 'review', round: 1, session: sessionId(23), members: { agents: { review: sessionId(23) } } }],
       butlers: [{ ...butler, session: butlerRow.id, state: 'running' }] }),
-    mailbox: { mailed: () => new Set() }, ticketSlug: () => 'polyforge#640',
+    ticketSlug: () => 'polyforge#640',
     sessions: { rows: () => ({ sessions: rows }), store: { sessions: new Map([[butlerRow.id, butlerRow]]), lastMessageAt: () => now - hour } },
     scope: { pairs: async () => mappings.map(({ cell, workspace, projects: [project] }) => ({ workspace, profile: cell, project })) },
   } as unknown as Parameters<typeof localPages>[0]);

@@ -89,8 +89,7 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
 
   for (const [method, path, data] of [
     ['GET', '/api/local-agents'], ['GET', '/api/local-agents/show?to=user:owner@localhost'], ['GET', '/api/aihub-agents?session=missing'],
-    ['GET', '/api/local-messages'], ['POST', '/api/local-messages', { to: 'user:owner@localhost', text: 'local' }],
-    ['POST', '/api/local-messages/reply', { id: 'missing', text: 'local' }], ['GET', '/api/local-messages/status?id=missing'],
+    ['GET', '/api/agent-rounds/missing'], ['POST', '/api/agent-rounds/missing/done', { done: true }],
   ] as [string, string, unknown?][]) {
     assert.equal((await request(method, path, data)).status, 401, `unauthenticated ${method} ${path}`);
     assert.equal((await request(method, path, data, phone)).status, 403, `device ${method} ${path}`);
@@ -99,31 +98,28 @@ test('signed-in pages answer only the owner inbox and manage the host\'s workflo
   assert.equal(localAgents.status, 200);
   assert.deepEqual(localAgents.body.self, { kind: 'user', role: 'user', address: 'user:owner@localhost' });
   assert.deepEqual(localAgents.body.agents, []);
-  const localSent = await request('POST', '/api/local-messages', { to: 'user:owner@localhost', text: 'local hello' }, cookie);
-  assert.equal(localSent.status, 200);
-  assert.equal(localSent.body.from, 'user:owner@localhost');
-  assert.equal(localSent.body.to, 'user:owner@localhost');
-  assert.equal(localSent.body.state, 'delivered');
-  const localInbox = await request('GET', '/api/local-messages', undefined, cookie);
-  assert.equal(localInbox.status, 200);
-  assert.ok(localInbox.body.messages.some((row: { id: string; text: string }) => row.id === localSent.body.id && row.text === 'local hello'));
-
   const { store } = station.services.sessions;
   const [titled, asked, fresh, wrote] = [1, 2, 3, 4].map(() => store.create('pi', workspace));
   store.update(titled!, { title: '改登录页', firstMessage: '帮我改' });
   // What a host that stopped in the middle of a turn leaves on disk.
   store.update(asked!, { firstMessage: '看看这个报错', inFlight: true });
-  await request('POST', '/api/local-messages', { to: `agent:${titled!.id}@localhost`, text: 'to a session' }, cookie);
-  await station.services.mailbox.local({ kind: 'agent', address: `session:${wrote!.id}` })
+  const waits = await station.services.mailbox.local({ kind: 'agent', address: `session:${wrote!.id}` })
     .send({ to: 'user:owner@localhost', text: 'from a session' });
+  const rounds = async (session: string) => (await request('GET', '/api/agent-rounds?pending=5&done=5', undefined, session)).body.groups;
+  const [round] = (await rounds(cookie)).pending.rows;
+  assert.deepEqual([round.id, round.title, round.from.session, round.to], [waits.id, 'from a session', wrote!.id, { mine: true }]);
+  assert.equal((await request('GET', `/api/agent-rounds/${round.id}`, undefined, cookie)).body.letters[0].text, 'from a session');
+  assert.deepEqual([(await rounds(phone)).pending.total, (await rounds(phone)).local], [0, undefined]);
+  assert.equal((await request('POST', `/api/agent-rounds/${round.id}/done`, { done: true }, cookie)).status, 200);
+  assert.deepEqual([(await rounds(cookie)).pending.total, (await rounds(cookie)).done.rows[0].id], [0, round.id]);
   const agents = (await request('GET', '/api/local-agents', undefined, cookie)).body.agents as Record<string, unknown>[];
   const names = new Map((await request('GET', '/api/sessions', undefined, cookie)).body.sessions
     .map((row: { id: string; name: string }) => [`agent:${row.id}@localhost`, row.name]));
   assert.deepEqual(agents.map(row => row.name), agents.map(row => names.get(row.address)));
-  const byID = new Map(agents.map(row => [row.address, [row.name, row.title, row.mailed, row.state]]));
+  const byID = new Map(agents.map(row => [row.address, [row.name, row.title, row.state]]));
   assert.deepEqual([titled, asked, fresh, wrote].map(session => byID.get(`agent:${session!.id}@localhost`)), [
-    ['改登录页', '改登录页', true, 'idle'], ['看看这个报错', undefined, false, 'idle'],
-    ['新会话', undefined, false, 'idle'], ['新会话', undefined, true, 'idle'],
+    ['改登录页', '改登录页', 'idle'], ['看看这个报错', undefined, 'idle'],
+    ['新会话', undefined, 'idle'], ['新会话', undefined, 'idle'],
   ]);
 
   const mobile = (method: string, path: string, data?: unknown) =>

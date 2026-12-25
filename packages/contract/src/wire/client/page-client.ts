@@ -166,14 +166,14 @@ export class PageClient {
   async list(): Promise<SessionList> {
     // The host's own answer: rows as it wrote them, renamed and grouped as the page reads them.
     const { sessions: rows, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd } = await this.json(pageSessions.list) as {
-      sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; workspace?: string | null;
+      sessions: { id: string; name?: string; cwd: string; harness: Session['harness']; archived?: boolean; public?: boolean; workspace?: string | null;
         general?: boolean; deletedWorkspace?: string; modified?: number; lastMessageAt?: number; messageCount?: number; seenAt?: number }[];
       runningSessionIds?: readonly string[]; awaitingSessionIds?: readonly string[]; backgroundSessionIds?: readonly string[];
       defaultCwd?: string };
-    const sessions = rows.map(({ id, name, cwd, harness, archived, workspace, general, deletedWorkspace, modified,
+    const sessions = rows.map(({ id, name, cwd, harness, archived, public: shared, workspace, general, deletedWorkspace, modified,
       lastMessageAt, messageCount, seenAt }): Session => ({ id, title: name || '未命名会话', cwd,
       // The host names its own harnesses; anything else it may name is an unknown one, read only (M12's rule).
-      harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true,
+      harness: isCandidateHarness(harness) ? harness : 'unknown', archived: archived === true, ...(shared && { public: true }),
       workspace: workspace ?? null, general: general === true,
       ...(deletedWorkspace && { deletedWorkspace }), ...(modified !== undefined && { modified }),
       ...(lastMessageAt !== undefined && { lastMessageAt }), ...(messageCount !== undefined && { messageCount }),
@@ -378,10 +378,10 @@ export class PageClient {
   }
 
   /**
-   * PATCH /api/sessions/<id> with one change — `{name}`, `{archived}` or `{seenAt}` — answering the row's new name. A
+   * PATCH /api/sessions/<id> with one change — `{name}`, `{archived}`, `{public}` or `{seenAt}` — answering the row's new name. A
    * refusal (`outcome: 'refused'`) changed nothing and reads as the host's reason.
    */
-  async updateSession(id: string, change: { name: string } | { archived: boolean } | { seenAt: number }): Promise<string> {
+  async updateSession(id: string, change: { name: string } | { archived: boolean } | { public: boolean } | { seenAt: number }): Promise<string> {
     let response: Record<string, unknown>;
     try {
       response = await this.json(pageSessions.patch, { params: { id }, body: change, timeoutMs: 15_000 });

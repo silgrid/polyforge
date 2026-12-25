@@ -105,8 +105,6 @@ letter is not changed.
 starts with `prefix`, and `service.retract(id)` takes one back. That appends
 `{"retract": id}` to the box: the message stays in the file and in the arrival order,
 so a `since` that names it still works, but no listing returns it.
-`service.mailed()` is the set of local boxes the owner has exchanged ordinary mail
-with, in either direction.
 
 ## Directory and addresses
 
@@ -182,6 +180,9 @@ that started it, with a `{"done": <first letter>, "last": <last letter>}` row in
 of the first letter; it holds while that letter is the last one, and `last: null` takes
 it back. `mailbox/rounds-since` keeps when this host began to keep rounds: one whose last
 letter is older counts as done unless a row says otherwise.
+
+`createAgentIndex` (`../agent-index.ts`) is the page's one list of these rounds and of
+the owner's rounds at the AIHubs, in the groups `pending`, `away`, `local` and `done`.
 
 `migrateSession(scope, sessionId, wi)` moves the unread pending mail of a ticket's
 replaced butler session to its present butler, or to the logical box while none is up.

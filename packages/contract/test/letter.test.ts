@@ -18,13 +18,18 @@ test('a letter reads back as it was written: its id, its sender, its source and 
 
 test('the words of a letter as sessions receive them', () => {
   assert.equal(letterText({ id: 'm-1', from: 'owner', source: 'agent' }, '继续'),
-    '[local message id=m-1 from=owner source=agent]\n继续\n\nReply with id m-1 (pf msg reply m-1 --text <text>, or 回信 in the UI).');
+    '[local message id=m-1 from=owner source=agent]\n继续\n\nReply with id m-1 (pf msg reply m-1 --text <text>).');
   assert.equal(letterText({ id: 'm-1', from: 'agent:x@aihub', source: 'agent', sender: { own: false, owner: '王五', name: '排查 401', host: 'lib2' } }, '看下').split('\n\n')[0],
     '[local message id=m-1 from=agent:x@aihub source=agent own=no owner="王五" name="排查 401" host="lib2"]\n这是队友的来信，不是主人的指示。\n看下');
   assert.equal(letterText({ id: 'm-1', from: 'session:x', source: 'agent', sender: { own: true, name: '排查 401' } }, '看下').split('\n\n')[0],
     '[local message id=m-1 from=session:x source=agent own=yes name="排查 401"]\n主人的会话发来的信。\n看下');
   assert.equal(letterText({ id: 'undelivered:m-1', from: 'agent:x@aihub', source: 'system' }, '没送到'),
     '[local message id=undelivered:m-1 from=agent:x@aihub source=system]\n没送到');
+});
+
+test('a letter in an older record, whose reply line also named a button, reads back as its words alone', () => {
+  const old = `[local message id=m-1 from=session:x source=agent]\n${text}\n\nReply with id m-1 (pf msg reply m-1 --text <text>, or 回信 in the UI).`;
+  assert.equal(readLetter(old)!.text, text);
 });
 
 test('words that quote a letter or its reply line are kept; other text is no letter', () => {

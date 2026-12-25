@@ -85,7 +85,8 @@ export function localRounds(ports: RoundPorts) {
       : last.start ? 'waiting' : 'answered';
     const line = opening.text.trim().split('\n', 1)[0]!, chars = Array.from(line);
     return { id: opening.id, title: chars.length > titleChars ? `${chars.slice(0, titleChars).join('')}…` : line,
-      from: sides.from!, to: sides.to!, state, at: opening.at, lastId: last.message.id, lastAt: last.message.at };
+      from: sides.from!, to: sides.to!, state, at: opening.at, lastId: last.message.id, lastAt: last.message.at,
+      writer: last.start ? 'from' : 'to' };
   }
 
   /** The letters of the round a letter is in. */
@@ -94,7 +95,8 @@ export function localRounds(ports: RoundPorts) {
     list: () => [...collect().values()].map(view).sort((a, b) => a.lastAt < b.lastAt ? 1 : a.lastAt > b.lastAt ? -1 : 0),
     find(id: string) {
       const rows = lettersOf(id);
-      return rows && { box: rows[0]!.address, round: view(rows), messages: rows.map(row => structuredClone(row.message)) };
+      return rows && { box: rows[0]!.address, round: view(rows), messages: rows.map(({ address, message }) =>
+        ({ ...structuredClone(message), status: ports.state(address, message.id) ?? message.status })) };
     },
     /** Who acts now for the side that a letter's writer wrote to. */
     peer(id: string): RoundParty | undefined {

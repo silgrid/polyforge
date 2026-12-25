@@ -10,8 +10,8 @@ import { absoluteTime, relativeTime, useNow } from '../kit/session-time.ts';
 // The sidebar's session rows, after pi-web's session list (components/SessionSidebar.tsx SessionItem): the title over
 // the time of its latest message, its message count and its Harness, a status before the title — a spinner while it runs
 // (muted while only background work runs), amber while it waits for an answer, a green dot for messages the owner has not
-// seen (ActivityMark, the session's tab shows the same) — and, on hover, a 「⋯」 menu to rename it in place, archive it or
-// delete it. An archived row (the 已归档 list) offers 恢复 instead.
+// seen (ActivityMark, the session's tab shows the same) — and, on hover, a 「⋯」 menu to rename it in place, make it public to
+// teammates, archive it or delete it. An archived row (the 已归档 list) offers 恢复 instead.
 
 /**
  * A session's status mark (session-activity.ts): a spinner while it runs, amber while it waits for an answer, a green
@@ -37,7 +37,7 @@ function SessionStatus({ activity, icon: Icon }: { activity?: SessionActivity; i
 
 type SessionRowActions =
   /** `busy`: why it cannot be archived now (it runs); a running one can be renamed, and deleted after it is stopped. */
-  | { kind: 'listed'; onRename: (name: string) => Promise<void>; onArchive: () => void; onDelete: () => void; busy?: string }
+  | { kind: 'listed'; onRename: (name: string) => Promise<void>; onArchive: () => void; onDelete: () => void; onPublish: (shared: boolean) => void; busy?: string }
   | { kind: 'archived'; onRestore: () => void }
   | { kind: 'none' };
 
@@ -96,6 +96,7 @@ export function SessionRow({ row, icon, current, activity, onOpen, actions }: {
     </button>}
     {listed && !renaming && <RailMenu icon={icon} label={`${row.title} 会话菜单`} note={listed.busy} items={[
       { label: '重命名', run: () => setRenaming(true) },
+      { label: '公开给队友', checked: row.public === true, run: () => listed.onPublish(!row.public) },
       { label: '归档', run: listed.onArchive, disabled: Boolean(listed.busy) },
       { label: '删除', run: listed.onDelete, danger: true },
     ]} />}

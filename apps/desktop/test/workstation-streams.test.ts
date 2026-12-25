@@ -618,7 +618,7 @@ test('a Step session outside the list allows history, status and watch; every in
   assert.equal(streams.length, 1);
   // Every session action other than history, status and watch still needs the session in the list and sends nothing.
   const before = commands.length;
-  const actions = ['deleteSession', 'deleteSessionWithHistory', 'renameSession', 'archiveSession', 'markSessionSeen',
+  const actions = ['deleteSession', 'deleteSessionWithHistory', 'renameSession', 'archiveSession', 'publishSession', 'markSessionSeen',
     'sessionWorktrees', 'fork', 'harnessOptions', 'configureHarness', 'sessionCommands', 'send', 'stop', 'resume', 'answer',
     'backgroundOutput', 'stopBackground', 'detachAgent', 'steerBackground', 'backgroundTranscript', 'subagentWorktree',
     'removeSubagentWorktree', 'openTerminal'];

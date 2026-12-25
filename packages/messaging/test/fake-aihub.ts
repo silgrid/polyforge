@@ -105,6 +105,25 @@ export class FakeAihub {
     return row;
   }
 
+  #message({ conversation: _round, undelivered, bounced: _bounced, ...message }: Letter): api.Message {
+    const name = this.agents.get(message.from_agent!.slice('agent:'.length))?.name;
+    return { ...message, sender_name: `名字-${message.sender_id}`, ...(name && { from_agent_name: name }), ...(undelivered && { undelivered_at: undelivered }) };
+  }
+  /** A round as `user` sees it, if it is theirs. */
+  #round(round: Round, user: string): api.AgentConversation[] {
+    if (round.from.user !== user && round.to.user !== user) return [];
+    const rows = this.letters.filter(row => row.conversation === round), last = rows.at(-1)!;
+    const party = ({ user: person, agent }: Side): api.AgentParty => {
+      const row = agent?.startsWith('agent:') ? this.agents.get(agent.slice('agent:'.length)) : undefined, machine = row?.machine ?? this.#machineOf(agent);
+      return { user_id: person, user_name: `名字-${person}`, ...(agent && { agent }), ...(row?.name && { agent_name: row.name }),
+        ...(machine && { machine_id: machine, machine_name: machine.replace(/^m-/, '') }), ...(agent && !this.#machineOf(agent) && { closed: true }) };
+    };
+    const reader = last.from_start ? round.to : round.from;
+    const state = round.done === rows.length ? 'done' : reader.user === user && !this.#machineOf(reader.agent) && (last.from_start || !last.delivered_at) ? 'pending'
+      : last.undelivered ? 'undelivered' : !last.from_start ? 'answered' : round.from.user === user ? 'waiting' : 'working';
+    return [{ id: round.id, title: rows[0]!.text.split('\n', 1)[0]!, from: party(round.from), to: party(round.to), state, created_at: rows[0]!.created_at,
+      last_id: last.id, last_seq: last.seq, last_at: last.created_at }];
+  }
   #mail(row: Letter): api.AgentMail {
     const { from, to } = row.conversation, sender = this.agents.get(row.from_agent!.slice('agent:'.length));
     return { id: row.id, seq: Number(row.seq), conversation_id: row.conversation_id, to_agent: (row.from_start ? to : from).agent ?? '',
@@ -150,12 +169,27 @@ export class FakeAihub {
           this.#reach();
           const row = this.letters.find(letter => letter.id === id);
           if (!row) throw new AihubError('CORE-404', 'message not found');
-          const { conversation: _round, undelivered: _undelivered, bounced: _bounced, ...message } = row;
-          return Buffer.from(JSON.stringify(message));
+          return Buffer.from(JSON.stringify(this.#message(row)));
         },
         projectContacts: async project => {
           this.#reach();
           return (this.projects.get(project) ?? []).filter(user => user !== this.machines.get(machine)).map(id => ({ id, display_name: id }));
+        },
+        listMessages: async (conversation, after, _before, limit) => {
+          this.#reach();
+          const messages = this.letters.filter(row => row.conversation_id === conversation && row.seq > Number(after)).slice(0, Number(limit)).map(row => this.#message(row));
+          return Buffer.from(JSON.stringify({ messages, last_seq: messages.at(-1)?.seq ?? 0 }));
+        },
+        agentConversations: async params => {
+          this.#reach();
+          const all = [...new Set(this.letters.map(row => row.conversation))].flatMap(round => this.#round(round, this.machines.get(machine)!))
+            .sort((a, b) => Number(b.last_seq) - Number(a.last_seq));
+          const kind = ({ state }: api.AgentConversation) => state === 'pending' || state === 'done' ? state : 'open';
+          const count = (state: string) => all.filter(row => kind(row) === state).length;
+          const left = all.filter(row => (!params?.state || kind(row) === params.state) && (!params?.before || row.last_seq < Number(params.before)));
+          const conversations = left.slice(0, Number(params?.limit ?? 50));
+          return { conversations, ...(left.length > conversations.length && { next_before: conversations.at(-1)!.last_seq }),
+            pending: count('pending'), open: count('open'), done: count('done') };
         },
         listAgents: async params => {
           this.#reach();
@@ -174,7 +208,7 @@ export class FakeAihub {
           const round = this.letters.find(row => row.conversation_id === id)?.conversation;
           if (!round) throw new AihubError('CORE-404', 'conversation not found');
           if (agent && round.from.agent !== agent) throw new AihubError('AUTH-403', `only the agent acting for the side that started conversation ${id} marks it, not ${agent}`);
-          round.done = done ? this.letters.length : undefined;
+          round.done = done ? this.letters.filter(row => row.conversation === round).length : undefined;
         },
       },
     };

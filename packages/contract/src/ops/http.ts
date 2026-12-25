@@ -62,10 +62,12 @@ export const pageLocal = {
   agents: op('http', 'GET /api/local-agents', user),
   aihubAgents: op('http', 'GET /api/aihub-agents', user),
   show: op('http', 'GET /api/local-agents/show', user),
-  inbox: op('http', 'GET /api/local-messages', user),
-  send: op('http', 'POST /api/local-messages', user),
-  reply: op('http', 'POST /api/local-messages/reply', user),
-  status: op('http', 'GET /api/local-messages/status', user),
+};
+// A step or task agent reaches none of these; a paired device gets the rounds over AIHub only, not this host's own.
+export const pageRounds = {
+  list: op('http', 'GET /api/agent-rounds', login),
+  read: op('http', 'GET /api/agent-rounds/{id}', login),
+  done: op('http', 'POST /api/agent-rounds/{id}/done', login),
 };
 export const pageDrafts = {
   list: op('http', 'GET /api/message-drafts', user),
@@ -184,10 +186,7 @@ export const httpOps = [
   pageLocal.agents,
   pageLocal.aihubAgents,
   pageLocal.show,
-  pageLocal.inbox,
-  pageLocal.send,
-  pageLocal.reply,
-  pageLocal.status,
+  ...Object.values(pageRounds),
   ...Object.values(pageDrafts),
   op('http', 'GET /api/team-messages', login),
   op('http', 'POST /api/team-messages', login),

@@ -340,3 +340,16 @@ test('deleting a running session says it will be stopped first; confirming stops
   await expect(row(page, 'Claude 历史 Claude Code')).toBeVisible();
   await expect(row(page, 'Pi 历史 Pi')).toHaveCount(0);
 });
+
+test('a session is made public to teammates, and not any more, in its menu', async ({ page, request }) => {
+  await start(page, request);
+  const patches = sessionPatches(page);
+  const item = (open: ReturnType<Page['getByRole']>) => open.getByRole('menuitemcheckbox', { name: '公开给队友', exact: true });
+  for (const shared of [true, false]) {
+    const toggle = item(await menu(page, 'Pi 历史'));
+    await expect(toggle).toBeChecked({ checked: !shared });
+    await toggle.click();
+    await expect.poll(() => patches.at(-1)).toEqual({ path: '/api/sessions/seed-pi', body: { public: shared } });
+  }
+  await expect(item(await menu(page, 'Pi 历史'))).toBeChecked({ checked: false });
+});

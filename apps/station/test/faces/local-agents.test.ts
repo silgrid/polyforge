@@ -17,12 +17,18 @@ const pairs: Pair[] = [
 const entry: api.AgentEntry = { address: 'agent:far', name: '部署', projects: ['polyforge'], user_id: 'u_me', user_name: '我', machine_id: 'm-dev',
   machine_name: 'dev', last_active_at: '2026-12-25T01:00:00Z' };
 
-function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: DirectoryInput = {}) {
+function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: DirectoryInput = {}, kind: 'user' | 'device' = 'user') {
   const asked: { profile: string; cwd: string; search: AgentSearch }[] = [];
+  const read: unknown[][] = [];
   const stored = [{ id: id(1), cwd: '/w/a/sub' }, { id: id(2), cwd: '/w/b' }, { id: id(3), cwd: '/home/me' },
     { id: id(4), cwd: '/w/a', butler: { cell: 'default', project: 'polyforge', wi: 'wi_1', generation: 2 } }];
+  const rounds = {
+    list: async (...args: unknown[]) => { read.push(['list', ...args]); return { groups: {}, notices: [], missing: [] }; },
+    letters: async (...args: unknown[]) => { read.push(['letters', ...args]); return []; },
+    done: async (...args: unknown[]) => { read.push(['done', ...args]); },
+  };
   const svc = {
-    directory: createDirectory(members), mailbox: { mailed: () => new Set([`session:${id(1)}`]) },
+    directory: createDirectory(members), rounds,
     sessions: { rows: () => ({ sessions: [{ id: id(1), name: '看看这个报错', lastMessageAt: 70 }] }),
       store: { sessions: new Map(stored.map(row => [row.id, row])), lastMessageAt: () => 90 } },
     scope: stubScope(pairs).scope, workspaceOf: (cwd: string) => pairs.find(pair => cwd.startsWith(pair.workspace))?.workspace,
@@ -34,7 +40,7 @@ function serve(t: TestContext, change: Partial<LocalPagePorts> = {}, members: Di
     },
     ...change,
   };
-  return serveRoute(t, signedIn(localPages(svc as unknown as Parameters<typeof localPages>[0]))).then(route => ({ ...route, asked }));
+  return serveRoute(t, signedIn(localPages(svc as unknown as Parameters<typeof localPages>[0]), kind)).then(route => ({ ...route, asked, read }));
 }
 
 test('the AIHub directory is asked for eight agents of other machines, on the AIHub the session\'s workspace is bound to', { timeout }, async t => {
@@ -88,9 +94,26 @@ test('a local agent\'s row names its session, projects and latest message; butle
     butlers: [{ ...ticket, generation: 2, session: id(4), state: 'running' }],
   });
   const rows = async (query: string) => (await raw(`/api/local-agents${query}`)).body.agents.map(
-    ({ address, session, name, workItem, projects, lastMessageAt, mailed }: Record<string, unknown>) => ({ address, session, name, workItem, projects, lastMessageAt, mailed }));
+    ({ address, session, name, workItem, projects, lastMessageAt }: Record<string, unknown>) => ({ address, session, name, workItem, projects, lastMessageAt }));
   assert.deepEqual(await rows(''), [{ address: `agent:${id(1)}@localhost`, session: id(1), name: '看看这个报错', workItem: undefined,
-    projects: ['polyforge', 'web'], lastMessageAt: 70, mailed: true }]);
+    projects: ['polyforge', 'web'], lastMessageAt: 70 }]);
   assert.deepEqual(await rows('?role=butler'), [{ address: `agent:${id(7)}@localhost`, session: id(4), name: 'butler', workItem: 'polyforge#640',
-    projects: ['polyforge'], lastMessageAt: 90, mailed: false }]);
+    projects: ['polyforge'], lastMessageAt: 90 }]);
+});
+
+test('the agent rounds: as many of each group as asked for, a round by its AIHub, and nothing of this host for a device', { timeout }, async t => {
+  const { raw, read } = await serve(t);
+  await raw('/api/agent-rounds?pending=20&local=10');
+  await raw('/api/agent-rounds/conv_1?profile=red');
+  await raw('/api/agent-rounds/m-1/done', { method: 'POST', body: { done: false } });
+  assert.deepEqual(read, [['list', { pending: 20, away: 0, local: 10, done: 0 }, true], ['letters', 'conv_1', 'red'], ['done', 'm-1', false, undefined]]);
+  for (const path of ['/api/agent-rounds?pending=x', '/api/agent-rounds?pending=-1', '/api/agent-rounds?all=1']) assert.equal((await raw(path)).status, 400);
+  assert.equal((await raw('/api/agent-rounds/m-1/done', { method: 'POST', body: {} })).status, 400);
+
+  const device = await serve(t, {}, {}, 'device');
+  assert.equal((await device.raw('/api/agent-rounds?pending=20')).status, 200);
+  assert.equal((await device.raw('/api/agent-rounds/conv_1/done?profile=red', { method: 'POST', body: { done: true } })).status, 200);
+  assert.deepEqual(device.read, [['list', { pending: 20, away: 0, local: 0, done: 0 }, false], ['done', 'conv_1', true, 'red']]);
+  assert.equal((await device.raw('/api/agent-rounds/m-1')).status, 403);
+  assert.equal((await device.raw('/api/agent-rounds/m-1/done', { method: 'POST', body: { done: true } })).status, 403);
 });

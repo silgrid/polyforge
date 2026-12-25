@@ -190,16 +190,6 @@ export function mailboxStore(state: string) {
       append(address, { retract: id });
       current.retracted.add(id);
     },
-    /** The senders of what an address got and the boxes it wrote to. */
-    correspondents(address: LocalAddress) {
-      const out = new Set<string>([...box(address).messages.values()].map(message => message.from));
-      for (const file of readdirSync(dir)) {
-        if (!file.endsWith('.jsonl')) continue;
-        const other = decodeURIComponent(file.slice(0, -6));
-        if (localAddress(other) && [...box(other).messages.values()].some(message => message.from === address)) out.add(other);
-      }
-      return out;
-    },
     pending() {
       const out: { address: LocalAddress; id: string }[] = [];
       for (const file of readdirSync(dir)) {

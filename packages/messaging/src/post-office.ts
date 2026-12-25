@@ -18,7 +18,8 @@ const settleMs = 300;
 
 /** What one AIHub connection lends the post office. */
 export type HubLine = {
-  client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone' | 'listAgents'>;
+  client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone' | 'listAgents' |
+    'agentConversations' | 'listMessages'>;
   /** This host's machine id there. */
   machine: string;
   /** The machine_face_version of the last heartbeat answer; null before the first one. */
@@ -49,6 +50,19 @@ export type PostResult = Omit<LocalSendResult, 'to' | 'from'> & { from: string; 
 export type AgentSearch = { name?: string; wi?: string; project?: string };
 /** One AIHub's part of a listing: its most recently active agents of other hosts, or why it has none to give. */
 export type AgentsThere = { profile: string; user: string; agents: api.AgentEntry[]; more: boolean; missing?: string };
+/** One AIHub's part of the owner's rounds: as many of each state as asked for, and how many there are; or why it has none to give. */
+export type RoundsThere = {
+  profile: string; machine: string; user: string; missing?: string;
+  rows: Record<RoundFilter, RoundThere[]>; total: Record<RoundFilter, number>;
+};
+/** `writer`: the side that wrote last, asked for where the two sides alone do not tell which of them waits. */
+export type RoundThere = api.AgentConversation & { writer?: 'from' | 'to' };
+/** The states AIHub pages through each on its own: `open` is every one but the other two. */
+export type RoundFilter = 'pending' | 'open' | 'done';
+/** How long the page's list waits for an AIHub before it shows the rest without it. */
+const pageAnswerMs = 3_000;
+/** The most rounds or letters AIHub answers at once. */
+const pageRows = 200;
 export type PostOffice = ReturnType<typeof createPostOffice>;
 
 type Writer = { from: string; box: LocalAddress; wi?: string };
@@ -231,10 +245,10 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     } catch (error) { return passing(error) ? undefined : false; }
   }
   /** AIHub's answer to a command, in time; an AIHub that cannot be reached is said so in plain words, the particulars logged. */
-  async function answered<T>(line: Line, asked: Promise<T>): Promise<T> {
+  async function answered<T>(line: Line, asked: Promise<T>, waitMs = answerMs): Promise<T> {
     const late = new AbortController();
     try {
-      return await Promise.race([asked, sleep(answerMs, undefined, { signal: late.signal }).then(() => {
+      return await Promise.race([asked, sleep(waitMs, undefined, { signal: late.signal }).then(() => {
         throw new PfError('CORE-409', `AIHub「${line.profile}」没有答复`);
       })]);
     } catch (error) {
@@ -249,6 +263,40 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       ...(name !== undefined && name !== 'butler' && { q: name }), ...(wi && { wi }), ...(project && { project }) }));
     const called = (agent: api.AgentEntry) => agent.address.startsWith('butler:') ? 'butler' : agent.name;
     return { agents: (agents ?? []).filter(agent => name === undefined || called(agent) === name), more: Boolean(next) };
+  }
+  /** One AIHub's part of a listing, or why it has none to give. */
+  async function partOf<T extends object>(line: Line, ask: () => Promise<T>): Promise<T | { missing: string }> {
+    if (line.version() !== null && !carries(line)) return { missing: `AIHub「${line.profile}」版本太旧，要先升级` };
+    try { return await ask(); }
+    catch (error) { return { missing: asPfError(error)?.detail ?? errorText(error) }; }
+  }
+  /** A waiting round between two agents of one person, both gone: only its last letter tells which one it waits for. */
+  async function withWriter(line: Line, row: api.AgentConversation): Promise<RoundThere> {
+    const gone = ({ agent, closed }: api.AgentParty) => !agent || closed;
+    if (row.state !== 'pending' || row.from.user_id !== row.to.user_id || !gone(row.from) || !gone(row.to)) return row;
+    const { from_start: start } = decodeStruct(api.Message, await line.client.getMessage(row.last_id));
+    return { ...row, writer: start ? 'from' : 'to' };
+  }
+  async function roundsOf(line: Line, state: RoundFilter, count: number) {
+    const rows: api.AgentConversation[] = [];
+    for (let before = 0; ;) {
+      const page = await line.client.agentConversations({ state, limit: String(Math.min(Math.max(count - rows.length, 1), pageRows)),
+        ...(before && { before: String(before) }) });
+      rows.push(...page.conversations ?? []);
+      before = page.next_before ?? 0;
+      if (before && rows.length < count) continue;
+      return { rows: await Promise.all(rows.slice(0, count).map(row => withWriter(line, row))),
+        total: { pending: page.pending, open: page.open, done: page.done } };
+    }
+  }
+  async function lettersOf(line: Line, conversation: string): Promise<api.Message[]> {
+    const letters: api.Message[] = [];
+    for (let after = 0; ;) {
+      const { messages, last_seq: last } = decodeStruct(api.MessagePage, await line.client.listMessages(conversation, after, 0, pageRows));
+      letters.push(...messages ?? []);
+      if ((messages?.length ?? 0) < pageRows) return letters;
+      after = last;
+    }
   }
   async function pick(writer: Writer, to: ParsedAddress, named: string | undefined): Promise<Line> {
     const able = linesFor(writer, named);
@@ -453,12 +501,32 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const reader = actor.kind === 'user' ? undefined : writerOf(actor);
       const asked = [...lines.values()].filter(line => !line.builtin && (profile === undefined || line.profile === profile) &&
         (!reader || speaksFor(line, reader)));
-      return Promise.all(asked.map(async line => {
-        const none = { profile: line.profile, user: line.user(), agents: [], more: false };
-        if (line.version() !== null && !carries(line)) return { ...none, missing: `AIHub「${line.profile}」版本太旧，要先升级` };
-        try { return { ...none, ...await search(line, selector, { not_machine: line.machine }) }; }
-        catch (error) { return { ...none, missing: asPfError(error)?.detail ?? errorText(error) }; }
+      return Promise.all(asked.map(async line => ({ profile: line.profile, user: line.user(), agents: [], more: false,
+        ...await partOf(line, () => search(line, selector, { not_machine: line.machine })) })));
+    },
+    /** The owner's rounds at every AIHub but the host's own, the latest first. */
+    async roundsThere(wanted: Record<RoundFilter, number>): Promise<RoundsThere[]> {
+      const states = Object.keys(wanted) as RoundFilter[], asked = states.filter(state => wanted[state] > 0);
+      return Promise.all([...lines.values()].filter(line => !line.builtin).map(async line => {
+        const none = { pending: [], open: [], done: [] }, zero = { pending: 0, open: 0, done: 0 };
+        return { profile: line.profile, machine: line.machine, user: line.user(), rows: none, total: zero,
+          ...await partOf(line, async () => {
+            // Any one state's answer counts them all.
+            const pages = await answered(line, Promise.all((asked.length ? asked : ['pending'] as const).map(async state =>
+              ({ state, ...await roundsOf(line, state, wanted[state]) }))), Math.min(pageAnswerMs, answerMs));
+            return { total: pages[0]!.total, rows: { ...none, ...Object.fromEntries(pages.map(({ state, rows }) => [state, rows])) } };
+          }) };
       }));
+    },
+    /** Every letter of a round at an AIHub, the first one first. */
+    async roundThere(profile: string, conversation: string): Promise<{ machine: string; user: string; letters: api.Message[] }> {
+      const line = lineOf(profile);
+      return { machine: line.machine, user: line.user(), letters: await answered(line, lettersOf(line, conversation)) };
+    },
+    /** The owner's own word that a round is done, or not after all. */
+    async markThere(profile: string, conversation: string, done: boolean): Promise<void> {
+      const line = lineOf(profile);
+      await answered(line, line.client.setRoundDone(conversation, done));
     },
     /** The connections that carry letters now. */
     serving: () => [...lines.values()].filter(carries).map(line => line.profile),
