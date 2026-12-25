@@ -108,9 +108,11 @@ export const executionRoutes = [
     const run = named ? call.c.guard.list().find(row => row.wi === named || row.lane.slug === named) : undefined;
     const about = run?.wi ?? named;
     const content: Content = { ...call.body as Content, ...(about && { ref: { ...(call.body as Content).ref, wi: about } }) };
+    // What the writer itself gave, not the ticket its credential names.
+    const said = { ...((call.body as Content).ref?.wi && { ref: content.ref }), ...(content.options && { options: content.options }) };
     if (ctx.kind === 'butler' && ctx.session) {
       const away = await sendAway(localServices(call.services), { kind: 'butler', actor: { kind: 'butler', address: `session:${ctx.session}` }, scope: ctx.scope },
-        to, content.text);
+        to, content.text, { ...said, scope: ctx.scope, ...(claims?.wi && { workItem: claims.wi }) });
       if (away) return away;
     }
     if (ctx.kind === 'step' || ctx.kind === 'butler') {
@@ -135,7 +137,7 @@ export const executionRoutes = [
       const person = target === 'owner' || target.includes(':') ? undefined : hubUserId(target);
       const away = await sendAway(localServices(call.services), { kind: 'session', actor: { kind: 'agent', address: ctx.address },
         ...(call.req.identity.kind === 'user' && call.req.identity.profile && { profile: call.req.identity.profile }) },
-      person ? `user:${person}@aihub` : target, content.text);
+      person ? `user:${person}@aihub` : target, content.text, { ...said, ...(ctx.scope && { scope: ctx.scope }) });
       if (away) return away;
       const sent = await call.services.mailbox.local({ kind: 'agent', address: ctx.address }).send({
         to: target, text: content.text, ...(content.ref && { ref: content.ref }),

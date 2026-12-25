@@ -26,7 +26,14 @@ export class FakeAihub {
   /** Takes the next letter but loses the answer. */
   loseAnswer = false;
   refuse?: (letter: api.AgentLetter) => AihubError | undefined;
+  refuseReport?: AihubError;
+  /** Knows no machine: every signed call is refused until a heartbeat registers it again. */
+  unknown = false;
 
+  #signed(machine: string) {
+    this.#reach();
+    if (this.unknown) throw new AihubError('AUTH-401', `machine ${machine} is not registered`);
+  }
   #reach() { if (this.offline) throw new AihubTransportError('connect ECONNREFUSED'); }
   #machineOf(agent: string | undefined): string | undefined {
     if (!agent) return undefined;
@@ -53,7 +60,7 @@ export class FakeAihub {
   #share(a: string, b: string) { return [...this.projects.values()].some(members => members.includes(a) && members.includes(b)); }
 
   #send(machine: string, req: api.AgentLetter): api.Message {
-    this.#reach();
+    this.#signed(machine);
     this.posts.push(req);
     const known = this.letters.find(row => row.id === req.id);
     if (known) {
@@ -72,10 +79,12 @@ export class FakeAihub {
       if (!parent) throw new AihubError('CORE-404', 'message not found');
       round = parent.conversation;
       if (round.from.user !== user && round.to.user !== user) throw new AihubError('AUTH-403', 'not your round');
-      start = round.from.user !== round.to.user ? round.from.user === user
-        : parent.from_agent === req.from_agent ? parent.from_start === true : !parent.from_start;
+      // Between two sides of one person: the side the agent wrote for last, else the one opposite the letter it answers.
+      const last = this.letters.findLast(row => row.conversation === round && row.from_agent === req.from_agent);
+      start = round.from.user !== round.to.user ? round.from.user === user : last ? last.from_start === true : !parent.from_start;
       const side = start ? round.from : round.to;
-      if (side.agent !== req.from_agent) {
+      // A session that closed since it wrote replaces no open one.
+      if (side.agent !== req.from_agent && (this.#machineOf(req.from_agent) || !this.#machineOf(side.agent))) {
         for (const row of this.letters) {
           if (row.conversation === round && row.from_start !== start && row.seq <= parent.seq) row.delivered_at ??= 'taken';
         }
@@ -127,7 +136,8 @@ export class FakeAihub {
       version, builtin, user: () => this.machines.get(machine)!,
       client: {
         reportAgents: async ({ agents }) => {
-          this.#reach();
+          this.#signed(machine);
+          if (this.refuseReport) throw this.refuseReport;
           const rows = agents ?? [];
           this.reports.push({ machine, rows });
           for (const row of this.agents.values()) if (row.machine === machine) row.closed = !rows.some(({ id }) => id === row.id);

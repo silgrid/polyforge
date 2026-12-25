@@ -13,7 +13,7 @@ const T = { timeout: 10_000 };
 test('one long poll brings queries and letters: the queries are answered first, what it asks for is asked again each round', T, async () => {
   const stop = new AbortController();
   const said: string[] = [], logs: string[] = [];
-  let faces = 'queries', round = 0;
+  let faces = 'queries', round = 0, starting = true;
   const loop = inboxLoop({
     async inbox(asked, waitMs) {
       said.push(`${asked} ${waitMs}`);
@@ -23,16 +23,19 @@ test('one long poll brings queries and letters: the queries are answered first, 
     async answerQuery(id) { said.push(`answered ${id}`); },
   }, 'm-1', '/nonexistent', { get() { throw new Error('no run'); } } as never, stop.signal, line => logs.push(line), {
     faces: () => faces,
+    starting: () => starting,
     async receive({ messages }) {
       said.push(`letters ${messages!.length}`);
       faces = 'queries,messages';
+      starting = false;
       if (round === 2) throw new Error('disk full');
     },
     async sync() { said.push('sync'); },
   });
   const began = Date.now();
   await loop;
-  assert.deepEqual(said, ['queries 25000', 'letters 0', 'sync', 'queries,messages 25000', 'answered q_1', 'letters 1',
+  // Until the letters' half is up a round is short, so the first letters do not wait a whole one out.
+  assert.deepEqual(said, ['queries 1000', 'letters 0', 'sync', 'queries,messages 25000', 'answered q_1', 'letters 1',
     'queries,messages 25000', 'letters 1', 'sync', 'queries,messages 25000']);
   assert.deepEqual(logs, ['disk full']);
   assert.ok(Date.now() - began >= 900, 'a letter that could not be kept is asked for again a second later');

@@ -15,20 +15,31 @@ type Kept = { letter: Outgoing; state: OutgoingState };
 /** What one AIHub connection was given to send, on disk before the first try and in the order it was written. */
 export function outbox(state: string, profile: string) {
   const dir = join(state, 'post-office'), file = join(dir, `${encodeURIComponent(profile)}.jsonl`);
-  mkdirSync(dir, { recursive: true });
-  const kept = new Map<string, Kept>();
-  const take = (row: Row) => {
+  let read: Map<string, Kept> | undefined;
+  const take = (kept: Map<string, Kept>, row: Row) => {
     if ('sent' in row) kept.get(row.sent)!.state = { state: 'sent', conversation: row.conversation };
     else if ('failed' in row) kept.get(row.failed)!.state = { state: 'failed', reason: row.reason };
     else kept.set(row.id, { letter: row, state: { state: 'pending' } });
   };
-  const put = (row: Row) => { appendRow(file, row); take(row); };
-  readRows<Row>(file).forEach(take);
+  // Read at first use, never at the start of the host, and again after a write that failed: reading drops its half line.
+  function rows(): Map<string, Kept> {
+    if (read) return read;
+    const kept = new Map<string, Kept>();
+    for (const row of readRows<Row>(file)) take(kept, row);
+    return read = kept;
+  }
+  function put(row: Row) {
+    const kept = rows();
+    mkdirSync(dir, { recursive: true });
+    try { appendRow(file, row); }
+    catch (error) { read = undefined; throw error; }
+    take(kept, row);
+  }
   return {
     add: (letter: Outgoing) => put(letter),
     sent: (id: string, conversation: string) => put({ sent: id, conversation }),
     failed: (id: string, reason: string) => put({ failed: id, reason }),
-    get: (id: string): Readonly<Kept> | undefined => kept.get(id),
-    pending: () => [...kept.values()].filter(row => row.state.state === 'pending').map(row => row.letter),
+    get: (id: string): Readonly<Kept> | undefined => rows().get(id),
+    pending: () => [...rows().values()].filter(row => row.state.state === 'pending').map(row => row.letter),
   };
 }

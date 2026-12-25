@@ -6,7 +6,7 @@ import { PfError } from '@polyforge/kernel';
 import {
   butlerAddress, localAddress,
   type Directory, type DirectoryActor, type LocalActor, type LocalAddress, type LocalMailbox, type LocalMessageStatus,
-  type LocalSendResult, type MailDispatch, type MailPrincipal, type Member, type MemberFilter, type MemberResolution,
+  type LocalSendInput as SendInput, type LocalSendResult, type MailDispatch, type MailPrincipal, type Member, type MemberFilter, type MemberResolution,
   type MemberRole, type Message, type Project, type Query, type createMailbox,
 } from '@polyforge/messaging';
 import type { PostOffice } from '@polyforge/messaging/station';
@@ -296,29 +296,30 @@ function sendText(value: unknown): string {
   return value;
 }
 
-/** Sends to an address at AIHub, or answers undefined for one that is not. */
-export async function sendAway(svc: LocalServices, ctx: Pick<LocalActorContext, 'actor' | 'kind' | 'scope' | 'profile'>, to: unknown, text: unknown):
-  Promise<LetterResult | undefined> {
+type Carried = Pick<SendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
+/** Sends to an address at AIHub, or answers undefined for one that is not. `carried` goes with it to a reader on this host. */
+export async function sendAway(svc: LocalServices, ctx: Pick<LocalActorContext, 'actor' | 'kind' | 'scope' | 'profile'>, to: unknown, text: unknown,
+  carried: Carried): Promise<LetterResult | undefined> {
   if (parseAddress(to)?.domain !== 'aihub') return undefined;
   if (!svc.office) throw new PfError('CORE-409', 'This host has no AIHub connection.');
   // A ticket butler belongs to one AIHub: its ticket's.
   const profile = ctx.kind === 'butler' ? ctx.scope?.hub : ctx.profile;
-  return svc.office.send(ctx.actor, { to: String(to), text: sendText(text), ...(profile && { profile }) });
+  return svc.office.send(ctx.actor, { ...carried, to: String(to), text: sendText(text), ...(profile && { profile }) });
 }
 
 export async function localSend(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<LetterResult> {
-  const away = input.member === undefined && await sendAway(svc, ctx, input.to, input.text);
-  if (away) return away;
-  const to = await resolveTarget(svc, ctx, input);
-  const text = sendText(input.text);
   const ref = typeof input.aboutWi === 'string' && input.aboutWi.trim() !== '' ? { wi: input.aboutWi.trim() } : undefined;
-  const box: LocalMailbox = svc.mailbox.local(ctx.actor);
-  return box.send({
-    to, text, ...(ref && { ref }),
+  const carried: Carried = {
+    ...(ref && { ref }),
     ...(typeof input.inputId === 'string' && input.inputId !== '' && { inputId: input.inputId }),
     ...(ctx.scope && (ctx.kind === 'step' || ctx.kind === 'butler') && { scope: ctx.scope }),
     ...(ctx.workItem && { workItem: ctx.workItem }), ...(ctx.step && { step: ctx.step }),
-  });
+  };
+  const away = input.member === undefined && await sendAway(svc, ctx, input.to, input.text, carried);
+  if (away) return away;
+  const to = await resolveTarget(svc, ctx, input);
+  const box: LocalMailbox = svc.mailbox.local(ctx.actor);
+  return box.send({ ...carried, to, text: sendText(input.text) });
 }
 
 export async function localReply(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; text?: unknown }): Promise<LetterResult> {

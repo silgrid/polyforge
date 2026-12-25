@@ -615,7 +615,9 @@ export function createMailbox({ state, bus, projectOf, deliver, agent, admitMail
     const targetStorage = targetKey(rawStorage);
     if (source !== 'user' && (targetStorage === OwnerLocalAddress ? fromMatch
       : isGone(targetStorage, toMatch ? original.source === 'agent' : original.toName !== undefined))) {
-      const peer = fromMatch ? rounds.peer(original.id)?.address : rounds.writer(original.id)?.address;
+      // Its own side may have written it before it took over: then too the letter is for the other one.
+      const writer = rounds.writer(original.id)?.address;
+      const peer = fromMatch || writer === actorAddress ? rounds.peer(original.id)?.address : writer;
       const now = peer && peer !== targetStorage && peer !== OwnerLocalAddress && !isGone(peer, true) ? targetKey(peer) : undefined;
       if (now) return { original, target: now, fresh: true };
       return { original, target: OwnerLocalAddress, fresh: true,

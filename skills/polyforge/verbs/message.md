@@ -58,6 +58,7 @@ for a running ticket's butler. `--to user:<user id>@aihub` (or the bare user id)
 only the person: the letter reaches no session until they pick one to answer from, and
 that one then goes on. To put something before your own owner write to
 `user:owner@localhost`. An address at AIHub that is on this host is delivered here.
+A letter to another host takes no `--about-wi` or `--option` (`CORE-400`): name the ticket in the text.
 `sent` means AIHub has the letter; `pending` means it goes out by itself later — do not
 send it again. You are told once when a letter is refused later or given up after seven
 days. Answer with `pf msg reply <id>`; it finds the way back by itself. A letter from

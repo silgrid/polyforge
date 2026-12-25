@@ -251,7 +251,7 @@ function typedError(status: number, data: Buffer): AihubError {
 
 /** AIHub's refusal when a signed request names a machine absent from its store (for example a restored snapshot):
  * machineface.go verifyMachine's `machine %s is not registered`, which this text must keep in step with. */
-function machineNotRegistered(detail: string): boolean {
+export function machineNotRegistered(detail: string): boolean {
   return /^machine \S+ is not registered$/.test(detail);
 }
 

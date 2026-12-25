@@ -60,7 +60,7 @@ export interface StationWiring {
   available(harness: Harness, use?: HarnessUse): Promise<boolean>;
   /** The harness's reported model catalog, when its adapter can probe one (null: unavailable right now). */
   catalog?(harness: Harness, cwd: string): Promise<Catalog | null>;
-  office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'receive' | 'sync'>;
+  office?: Pick<PostOffice, 'attach' | 'detach' | 'faces' | 'starting' | 'receive' | 'sync'>;
   threshold(): number;
 }
 
@@ -807,10 +807,10 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
       for (const { driver } of projects.rows.values()) for (const wi of driver.claimable()) if (starts.submission(wi)) ids.add(wi);
       return ids.size;
     },
-    startQueries() { 
+    startQueries() {
       const { office } = station;
       queries ??= inboxLoop(client, machine, root, guard, controller.signal, log, office && {
-        faces: () => office.faces(hub), receive: inbox => office.receive(hub, inbox), sync: () => office.sync(hub) });
+        faces: () => office.faces(hub), starting: () => office.starting(hub), receive: inbox => office.receive(hub, inbox), sync: () => office.sync(hub) });
     },
   };
 }

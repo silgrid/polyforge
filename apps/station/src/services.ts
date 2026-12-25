@@ -2,8 +2,8 @@ import type { projectDrivers } from '@polyforge/execution';
 import type { AihubClient } from '@polyforge/hub';
 import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
-import { Slots, ownerAnswers, recordOwnerAnswer, ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
-import { createDirectory, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailDispatch, type MemberMailboxPort, type Message, type Project } from '@polyforge/messaging';
+import { Slots, ownerAnswers, recordOwnerAnswer, returnedToDraft, ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
+import { butlerAddress, createDirectory, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailDispatch, type MemberMailboxPort, type Message, type Project } from '@polyforge/messaging';
 import { createPostOffice } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type Session, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import { readLetter, type HarnessUse } from '@polyforge/contract';
@@ -27,7 +27,7 @@ export interface Connected {
   guard: Guard;
   turnLimits(): TurnLimits;
   projects: ReturnType<typeof projectDrivers>;
-  claims: { sessionID(wi: string): string | undefined };
+  claims: { sessionID(wi: string): string | undefined; projectOf?(wi: string): string | undefined };
   tools: ReturnType<typeof runTools>;
   activityRows(): import('@polyforge/contract/host').api.MachineLiveJob[];
   cardFacts?(): Promise<import('@polyforge/contract').LocalCardFacts>;
@@ -549,9 +549,13 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     },
     butler(profile, wi) {
       const connection = hubs.get(profile), run = connection && runOf(connection, wi);
-      if (!run) return undefined;
+      if (!connection) return undefined;
       // A ticket this host let go of may run on another one: AIHub knows.
-      if (connection.claims.sessionID(wi) === undefined) return run.status === 'done' ? 'ended' : undefined;
+      if (connection.claims?.sessionID(wi) === undefined) return run?.status === 'done' ? 'ended' : undefined;
+      if (!run || returnedToDraft(run)) {
+        const project = connection.claims.projectOf?.(wi);
+        return project === undefined ? undefined : butlerAddress({ hub: profile, project });
+      }
       const { butler } = connection.guard.members(wi);
       return run.status === 'done' || run.status === 'fail' ? 'ended' : butler ? `session:${butler}` : undefined;
     } });

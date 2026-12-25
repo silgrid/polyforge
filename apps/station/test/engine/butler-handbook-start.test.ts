@@ -1,4 +1,4 @@
-// carries: packages/execution/src/butler.ts apps/station/src/production.ts
+// carries: packages/execution/src/butler.ts apps/station/src/production.ts packages/messaging/src/post-office.ts
 // The host's real start order (production().start()) with a scripted Pi and AIHub: the station's own pf refuses until
 // every connection started, and a ticket butler can get its first input before that.
 import assert from 'node:assert/strict';
@@ -30,8 +30,8 @@ const projects = ['one', 'two', 'three'];
 const tickets = projects.map(project => `wi_${project}`);
 const replaced = /^手册已更新：以下面这份为准，前文里的旧手册作废。/;
 
-/** Three projects with one open ticket each, its butler told PROJECT-V1; then the host stops and the handbook changes. */
-async function stopped(t: TestContext, letters: boolean) {
+/** A host with three projects of one ready ticket each, a scripted Pi and AIHub; `claimed` runs while a ticket's claim is answered. */
+async function rig(t: TestContext) {
   const root = mkdtempSync(join(tmpdir(), 'butler-start-'));
   later(t, () => rmSync(root, { recursive: true, force: true }));
   const control = join(root, 'control'), factory = join(root, 'lanes'), hold = join(control, 'hold');
@@ -49,9 +49,9 @@ async function stopped(t: TestContext, letters: boolean) {
   writeFileSync(join(factory, 'sample', 'work.md'), 'step');
   for (const wi of tickets) execFileSync('git', ['init', '--quiet', '--bare', '--initial-branch=main', join(root, 'remote', `${wi}.git`)]);
   const pins = new Map<string, unknown>();
-  const aihub = { book: 'PROJECT-V1', silent: false, otherMs: 0 };
+  const aihub = { book: 'PROJECT-V1', silent: false, otherMs: 0, claimed: undefined as undefined | ((wi: string) => Promise<void>) };
   const json = (data: unknown) => ({ status: 200, body: JSON.stringify(data) });
-  const hub = await recordingHub(t, ({ uri, body }) => {
+  const hub = await recordingHub(t, async ({ uri, body }) => {
     if (uri.includes('/memories')) {
       if (aihub.silent) return undefined;
       return uri.includes('format=content') ? { status: 200, body: aihub.book } : json({ items: [{ id: 'mem_book' }] });
@@ -61,6 +61,7 @@ async function stopped(t: TestContext, letters: boolean) {
     const item = () => ({ id, status: 'ready', project: id.slice(3), bundle_name: 'sample', goal: 'test', lane_pin: pins.get(id) });
     if (uri.endsWith('/claim')) {
       pins.set(id, JSON.parse(body.toString()).lane_pin);
+      await aihub.claimed?.(id);
       return json({ claim: { repos: [] }, work_item: item() });
     }
     if (uri.endsWith('/session-verify')) return json({ matches: true, status: 'running' });
@@ -83,11 +84,18 @@ async function stopped(t: TestContext, letters: boolean) {
     assert.ok(station.engine(), logs.join('\n'));
     return station;
   };
-  let seen = 0;
-  const inputs = () => {
-    try { return readFileSync(join(control, 'inputs.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as string).slice(seen); }
+  const all = () => {
+    try { return readFileSync(join(control, 'inputs.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as string); }
     catch { return []; }
   };
+  return { start, inputs: all, aihub, logs, hold };
+}
+
+/** Each ticket's butler was told PROJECT-V1; then the host stopped and the handbook changed. */
+async function stopped(t: TestContext, letters: boolean) {
+  const { start, inputs: all, aihub, logs, hold } = await rig(t);
+  let seen = 0;
+  const inputs = () => all().slice(seen);
   const first = await start();
   for (const wi of tickets) await first.services.hub('default').tools.call({ kind: 'user' }, '/run/start', { wi });
   await t.waitFor(() => assert.equal(inputs().length, 3), { timeout: 20_000 });
@@ -137,4 +145,19 @@ test('an AIHub that never answers the handbook read holds up neither the start n
     for (const text of first) assert.doesNotMatch(text, /PROJECT|手册已更新/);
   }, { timeout: 40_000 });
   assert.match(host.logs.join('\n'), /项目手册没读到/);
+});
+
+test("another host's letter to a ticket that is still being set up here waits for its butler, which reads it", { timeout: 60_000 }, async t => {
+  const host = await rig(t);
+  const station = await host.start();
+  let during = false;
+  host.aihub.claimed = async wi => {
+    during = true;
+    await station.services.office.receive('default', { queries: [], messages: [{ id: 'msg_early', seq: 1, conversation_id: 'conv_1', to_agent: `butler:${wi}`,
+      from_agent: 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee', sender_id: 'usr_2', sender_name: '王五', text: '停着的时候写的', created_at: new Date().toISOString() }] });
+  };
+  await station.services.hub('default').tools.call({ kind: 'user' }, '/run/start', { wi: 'wi_one' });
+  assert.ok(during);
+  assert.deepEqual(await station.services.mailbox.local({ kind: 'user' }).inbox(), []);
+  await t.waitFor(() => assert.ok(host.inputs().some(text => text.includes('id=msg_early') && text.includes('停着的时候写的')), host.inputs().join('\n---\n')), { timeout: 20_000 });
 });

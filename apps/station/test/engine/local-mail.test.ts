@@ -159,6 +159,9 @@ test('the message route sends a session\'s letter to a person through the post o
     headers: { 'x-pf-station-session': session.id }, body: Buffer.from(JSON.stringify({ to: 'peer', text: 'summary', project: 'fixture' })),
     hub: { profile: 'demo' }, signal: new AbortController().signal } as never);
   const body = JSON.parse(Buffer.from(res.body).toString());
+  await assert.rejects(handle({ params: {}, rawQuery: '', identity: { kind: 'user', profile: 'demo' }, headers: { 'x-pf-station-session': session.id },
+    body: Buffer.from(JSON.stringify({ to: 'peer', text: 'summary', ref: { wi: 'wi_7' } })), hub: { profile: 'demo' }, signal: new AbortController().signal } as never),
+  { code: 'CORE-400' });
   assert.deepEqual([body.state, body.to], ['sent', 'user:peer@aihub']);
   assert.deepEqual(sent, [{ id: body.id, from_agent: `agent:${session.id}`, to_user: 'peer', text: 'summary' }]);
   assert.deepEqual(registered[0]!.map(({ id, name, public: listed, projects: bound }) => ({ id, name, listed, bound })),
@@ -353,6 +356,47 @@ test('station records a parked formal answer for execution without prompting bef
   assert.deepEqual(prompts, []);
 });
 
+test('the host registers its ordinary open sessions alone, and says of a ticket\'s butler where its letters go', async t => {
+  const state = await mkdtemp(join(tmpdir(), 'station-registers-'));
+  t.after(() => rm(state, { recursive: true, force: true }));
+  const adapter: Adapter = { available: async () => true, async start() { throw new Error('unexpected session'); } };
+  const off = join(state, 'off'), unbound = join(state, 'unbound');
+  const station = stationServicesW({ state, workspace: state, adapters: { pi: adapter, claude: adapter },
+    workspaces: { of: () => undefined, protectedPath: () => false, disabledAt: cwd => cwd === off, deletedAt: () => undefined } });
+  const { store } = station.sessions;
+  const plain = store.create('pi', state), archived = store.create('pi', state);
+  store.update(plain, { firstMessage: `  查一下\n401  ${'长'.repeat(60)}` });
+  store.update(archived, { archived: true });
+  store.create('pi', off);
+  store.create('pi', unbound);
+  store.create('pi', state, undefined, { kind: 'butler', butler: { cell: 'demo', project: 'fixture', wi: 'wi_run', generation: 1 } });
+  store.stage('pi', state, undefined, undefined, 'step').publish();
+  const reports: { id: string; auto_name?: string }[][] = [], receipts: { id: string; outcome: string }[] = [];
+  const claims = new Map([['wi_run', 'fixture'], ['wi_new', 'fixture'], ['wi_again', 'fixture']]);
+  const run = (wi: string, status: string, awaiting: string | null = 'butler') => ({ wi, status, awaiting, lane: { project: 'fixture' } });
+  station.hubs.set('demo', { hub: 'demo', root: state, projectOf: () => undefined, projectsAt: (cwd: string) => cwd === unbound ? [] : ['fixture'], projects: projects(),
+    claims: { sessionID: (wi: string) => claims.has(wi) ? 'held' : undefined, projectOf: (wi: string) => claims.get(wi) },
+    guard: { list: () => [run('wi_run', 'active'), run('wi_let_go', 'needs_owner'), run('wi_again', 'needs_owner', null)], ledger: () => [], members: (wi: string) => ({ agents: {}, butler: `fixed-${wi}`, woken: {} }) } } as never);
+  t.after(() => station.office.detach('demo'));
+  station.office.attach('demo', { version: () => 2, user: () => 'usr_me', builtin: false, client: {
+    async reportAgents({ agents }: { agents: typeof reports[number] }) { reports.push(agents); return { refused: [] }; },
+    async reportMail(rows: typeof receipts) { receipts.push(...rows); },
+  } as never });
+  await station.office.sync('demo');
+  assert.deepEqual(reports.map(rows => rows.map(({ id, auto_name }) => [id, auto_name])), [[[plain.id, `查一下 401 ${'长'.repeat(32)}`]]]);
+
+  const wis = ['wi_run', 'wi_new', 'wi_again', 'wi_let_go'];
+  await station.office.receive('demo', { queries: [], messages: wis.map((wi, n) => ({ id: `msg_${wi}`, seq: n + 1, conversation_id: `conv_${n}`,
+    to_agent: `butler:${wi}`, from_agent: `agent:${plain.id}`, sender_id: 'usr_2', sender_name: '王五', text: wi, created_at: new Date().toISOString() })) });
+  assert.deepEqual(receipts.map(row => row.outcome), wis.map(() => 'stored'));
+  const kept = (wi: string) => { const letter = station.mailbox.letter(`msg_${wi}`)!; return [letter.to, letter.status, letter.workItem]; };
+  assert.deepEqual(kept('wi_run'), ['session:fixed-wi_run', 'pending', 'wi_run']);
+  // Claimed here, its run still to be opened or opened anew: the butler to come takes it from the box all butlers share.
+  for (const wi of ['wi_new', 'wi_again']) assert.deepEqual(kept(wi), ['butler:demo/fixture', 'pending', wi]);
+  // Let go: another host may run it, so its fixed address here is nobody's.
+  assert.equal(kept('wi_let_go')[0], 'user:owner@localhost');
+});
+
 test('an address at AIHub reaches a session of this host here; one that is not here needs a connection', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-here-'));
   const adapter: Adapter = { available: async () => true, async start({ onEvent }) {
@@ -371,10 +415,14 @@ test('an address at AIHub reaches a session of this host here; one that is not h
   const actor = { kind: 'agent' as const, address: `session:${writer.id}` as const };
   const ctx = { kind: 'session' as const, session: writer.id, address: actor.address, actor, directoryActor: { kind: 'session' as const, id: writer.id } };
   const show = async (to: string) => await localAction(svc, ctx, 'show', { query: new URLSearchParams({ to }) }) as { kind: string; reason?: string; member?: { address: string } };
-  const send = async (to: string, text: string) => await localAction(svc, ctx, 'send', { body: { to, text } }) as { to: string; id: string };
+  const send = async (to: string, text: string, aboutWi?: string) => await localAction(svc, ctx, 'send', { body: { to, text, aboutWi } }) as { to: string; id: string };
   assert.equal((await show(`agent:${session.id}@aihub`)).member?.address, `agent:${session.id}@localhost`);
   assert.equal((await send(`agent:${session.id}@aihub`, 'here')).to, `session:${session.id}`);
+  // What the letter is about goes with it here; another host has no place for it, and is not asked to guess.
+  const about = async (to: string) => mailbox.letter((await send(to, 'about', 'wi_7')).id)?.ref;
+  assert.deepEqual([await about(`agent:${session.id}@localhost`), await about(`agent:${session.id}@aihub`)], [{ wi: 'wi_7' }, { wi: 'wi_7' }]);
   const elsewhere = 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@aihub';
+  await assert.rejects(send(elsewhere, 'no', 'wi_7'), { code: 'CORE-400', message: /--about-wi/ });
   assert.equal((await show(elsewhere)).reason, 'not-on-this-host');
   await assert.rejects(send(elsewhere, 'no'), { code: 'CORE-409' });
   await assert.rejects(send('agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@localhost', 'no'), { code: 'CORE-404' });

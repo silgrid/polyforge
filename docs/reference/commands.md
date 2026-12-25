@@ -1116,6 +1116,9 @@ plain terminal chats with people instead. The addresses:
 | `user:<user id>@aihub` | no session: it waits until that person picks one to answer from |
 | `user:owner@localhost` | the owner of this host, the same way, on this host alone |
 
+`--about-wi` and `--option` go with a letter only to a reader on this host. One that has to
+go through AIHub is refused with them (`CORE-400`): put the ticket into the text.
+
 `agent:<uuid>@<machine>` and `session:<id>@<machine>` are no addresses any more. Whichever
 of a person's ordinary sessions answers a waiting letter takes the matter over, and the next
 letter comes to it. A letter to a session of this host that was archived or deleted goes to

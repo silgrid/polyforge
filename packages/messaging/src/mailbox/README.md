@@ -171,10 +171,11 @@ to it, a follow-up to its own earlier letter included.
 owner wrote each other about, the last letter first; `service.round(id)` is one with all
 its letters, by any of its letters' ids. A round is not stored: its letters are joined
 by `replyTo` up to the first one, whose first line is the title. Steps' letters, formal
-questions, notices and letters that came over AIHub are in none. Whoever answers a
-letter of its own goes on for its side; anybody else speaks for the other one. The state
-is the first that holds: `done`, `pending` (the reader is the owner's box or gone),
-`undelivered`, `answered` (the side that did not start it wrote last), `waiting`.
+questions, notices and letters that came over AIHub are in none. A writer goes on for the
+side it last wrote for in the round; one new to it speaks for the side opposite the letter
+it answers, which is AIHub's rule too. The state is the first that holds: `done`,
+`pending` (the reader is the owner's box or gone), `undelivered`, `answered` (the side
+that did not start it wrote last), `waiting`.
 
 `local.done(id, done?)` marks a round, by the owner or by the agent acting for the side
 that started it, with a `{"done": <first letter>, "last": <last letter>}` row in the box
@@ -234,13 +235,17 @@ host's own AIHub never does.
   reported at most every ten minutes; a letter waits for its writer's registration.
 - **Out.** `send(actor, {to, text, profile?})` hands an `@aihub` address of somebody here to
   the mailbox and writes any other letter to `post-office/<profile>.jsonl` under the id it
-  keeps for good, then sends it. No answer, a 5xx and a 429 leave it there for the next try;
-  any other refusal ends it, thrown to a caller still waiting and told to the session
-  otherwise. `reply(actor, id, …)` answers over the AIHub the letter came or went over;
+  keeps for good, then sends it. No answer, a 5xx, a 429 and a registration that failed leave
+  it there for the next try; a sender over its limit is left alone until AIHub's time is up,
+  whatever else wakes the office. An AIHub that does not know the sending session is told of
+  this host's sessions once more and asked again. Any other refusal ends it, thrown to a
+  caller still waiting and told to the session otherwise. What a letter is about, its options
+  and its step stay on this host: `ref.wi` or `options` for a reader elsewhere is `CORE-400`. `reply(actor, id, …)` answers over the AIHub the letter came or went over;
   `status` and `done` follow the same way.
 - **In.** The connection's one long poll asks for `faces(profile)` and hands the answer to
   `receive(profile, inbox)`: each letter is stored under the reading session's own project,
-  once per id, before it is reported `stored`; one for a session that is not registered is
+  once per id, before it is reported `stored`; one for the butler of a ticket that is claimed
+  here and still being set up waits in its project's butler box, and the butler takes it over; one for a session that is not registered is
   reported `agent_gone`; one AIHub gave up is told to its writer and reported `sender_told`.
   A letter that cannot be written down throws after the earlier ones are reported, and the
   poll asks again. `sync(profile)` runs after each answer: what changed is registered, what

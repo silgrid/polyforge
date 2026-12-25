@@ -3,7 +3,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { api } from '@polyforge/contract/host';
 import { canonicalAgentAddress, parseAddress, type ParsedAddress } from '@polyforge/contract';
 import { AgentMailVersion } from '@polyforge/hub/host';
-import { AihubTransportError, AihubDecodeError, AihubError, decodeStruct, type AihubClient } from '@polyforge/hub';
+import { AihubTransportError, AihubDecodeError, AihubError, decodeStruct, machineNotRegistered, type AihubClient } from '@polyforge/hub';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { createMailbox, LocalActor, LocalAddress, LocalMessageStatus, LocalSendInput, LocalSendResult, HubAddress } from './mailbox/index.ts';
 import { outbox, type Outgoing } from './mailbox/outbox.ts';
@@ -31,13 +31,16 @@ export type PostOfficePorts = {
   log(line: string): void;
   /** The ordinary sessions this connection registers; undefined until its sessions and workspaces are read. */
   agents(profile: string): api.AgentRow[] | undefined;
-  /** The mailbox of a ticket's butler on this host; `ended` for a finished ticket, undefined for one that is not here. */
+  /**
+   * The mailbox of a ticket's butler on this host; the box its project's butlers share while the ticket is claimed here
+   * and its run is not open yet; `ended` for a finished ticket, undefined for one that is not here.
+   */
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
   now?(): number;
   /** How long `send` waits for AIHub's answer before it leaves the letter to be sent later. */
   answerMs?: number;
 };
-export type PostInput = { to: string; text: string; profile?: string } & Pick<LocalSendInput, 'ref' | 'options' | 'inputId' | 'scope'>;
+export type PostInput = { to: string; text: string; profile?: string } & Pick<LocalSendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
 export type PostResult = Omit<LocalSendResult, 'to' | 'from'> & { from: string; to: string };
 export type PostOffice = ReturnType<typeof createPostOffice>;
 
@@ -47,6 +50,8 @@ type Line = HubLine & {
   /** What was last registered, less the activity; the activity; and when. */
   known?: string; active?: string; at: number;
   registering: Promise<void>; sending: Promise<void>;
+  /** The senders over their limit, each until when. */
+  held: Map<string, number>;
   retryMs: number; retry?: NodeJS.Timeout; stopped: boolean;
 };
 const tooOld = () => new PfError('CORE-409', 'AIHub 版本太旧，要先升级，才能给别的主机写信。');
@@ -58,9 +63,10 @@ function refusalOf(error: unknown, { to, replyTo }: Outgoing): PfError {
     : refused.detail;
   return new PfError(refused.code, words, refused.extra, { cause: error });
 }
-/** Whether AIHub may still take it when asked again: it did not answer, failed, or asked to wait. */
+const unknownMachine = (error: unknown) => error instanceof AihubError && error.code === 'AUTH-401' && machineNotRegistered(error.detail);
+/** Whether AIHub may still take it when asked again: it did not answer, failed, asked to wait, or waits for this machine's heartbeat. */
 function passing(error: unknown): boolean {
-  if (error instanceof AihubTransportError || error instanceof AihubDecodeError) return true;
+  if (error instanceof AihubTransportError || error instanceof AihubDecodeError || unknownMachine(error)) return true;
   const status = error instanceof AihubError ? error.httpStatus : 500;
   return status >= 500 || status === 429;
 }
@@ -80,6 +86,8 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   // ---- the directory -------------------------------------------------------------
 
   async function registerNow(line: Line) {
+    // An AIHub that went back to an older version, or lost its machines, has no sessions either.
+    if (!carries(line)) line.known = undefined;
     const rows = line.stopped || !carries(line) ? undefined : agents(line.profile);
     if (!rows) return;
     const known = JSON.stringify(rows.map(({ last_active_at: _at, ...row }) => row));
@@ -110,33 +118,51 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     line.box.failed(id, reason);
     caller?.(refused);
   }
+  /** AIHub takes a letter only from a session it knows. Whatever keeps the registration back is no word on the letter. */
+  async function registered(line: Line) {
+    try { await register(line); }
+    catch (error) { throw new Error(`registering sessions: ${errorText(error)}`, { cause: error }); }
+  }
+  async function deliver(line: Line, { id, from, to, text, replyTo }: Outgoing): Promise<string> {
+    const reader = parseAddress(to)!;
+    const letter = { id, from_agent: from, text,
+      ...(replyTo ? { reply_to: replyTo } : reader.kind === 'user' ? { to_user: reader.id } : { to_agent: `${reader.kind}:${reader.id}` }) };
+    await registered(line);
+    try { return (await line.client.sendAgentLetter(letter)).conversation_id; }
+    catch (error) {
+      // A restored AIHub has lost the sessions it was told of.
+      if (unknownMachine(error)) line.known = undefined;
+      if (!from.startsWith('agent:') || !(error instanceof AihubError) || error.code !== 'AUTH-403') throw error;
+    }
+    line.known = undefined;
+    await registered(line);
+    return (await line.client.sendAgentLetter(letter)).conversation_id;
+  }
   async function sendWaiting(line: Line) {
     clearTimeout(line.retry);
     if (line.stopped || !carries(line)) return;
-    const waiting = new Set<string>();
     let wait: number | undefined;
     for (const letter of line.box.pending()) {
-      // One sender's letters keep their order.
-      if (waiting.has(letter.from)) continue;
+      const { id, from } = letter;
+      // One sender's letters keep their order, and none is tried before AIHub's time is up.
+      if ((line.held.get(from) ?? 0) > now()) continue;
+      line.held.delete(from);
       try {
-        // AIHub takes a letter only from a session it knows.
-        await register(line);
-        const { id, from, to, text, replyTo } = letter, reader = parseAddress(to)!;
-        const { conversation_id } = await line.client.sendAgentLetter({ id, from_agent: from, text,
-          ...(replyTo ? { reply_to: replyTo } : reader.kind === 'user' ? { to_user: reader.id } : { to_agent: `${reader.kind}:${reader.id}` }) });
-        line.box.sent(id, conversation_id);
+        line.box.sent(id, await deliver(line, letter));
         line.retryMs = firstRetryMs;
       } catch (error) {
         if (!passing(error)) { refuse(line, letter, error); continue; }
-        const asked = error instanceof AihubError ? error.retryAfterMs : undefined;
-        wait = Math.min(wait ?? Infinity, asked ?? line.retryMs);
-        waiting.add(letter.from);
-        if (!(error instanceof AihubError) || error.httpStatus !== 429) break;
+        const limited = error instanceof AihubError && error.httpStatus === 429;
+        if (limited) line.held.set(from, now() + (error.retryAfterMs ?? line.retryMs));
+        else wait = line.retryMs;
+        line.retryMs = Math.min(line.retryMs * 2, lastRetryMs);
+        if (!limited) break;
       }
     }
-    if (wait === undefined || line.stopped) return;
-    line.retryMs = Math.min(line.retryMs * 2, lastRetryMs);
-    line.retry = setTimeout(() => void flush(line), wait);
+    // While AIHub fails, its own wait rules: a sender whose time is up was not tried either.
+    const next = wait ?? Math.min(...[...line.held.values()].map(until => Math.max(until - now(), 0)));
+    if (next === Infinity || line.stopped) return;
+    line.retry = setTimeout(() => void flush(line), next);
     line.retry.unref?.();
   }
   function flush(line: Line): Promise<void> {
@@ -274,7 +300,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     attach(profile: string, hub: HubLine) {
       if (lines.has(profile)) return;
       const line: Line = { ...hub, profile, box: outbox(state, profile), at: 0, registering: Promise.resolve(), sending: Promise.resolve(),
-        retryMs: firstRetryMs, stopped: false };
+        held: new Map(), retryMs: firstRetryMs, stopped: false };
       lines.set(profile, line);
     },
     detach(profile: string) {
@@ -288,6 +314,11 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     faces(profile: string): 'queries' | 'queries,messages' {
       const line = lines.get(profile);
       return line && carries(line) && agents(profile) ? 'queries,messages' : 'queries';
+    },
+    /** Whether the letters' half is still coming up, so that the next question may ask for more. */
+    starting(profile: string): boolean {
+      const line = lines.get(profile);
+      return !line || (carries(line) && !agents(profile));
     },
     /**
      * Takes in what the long poll brought. A letter that cannot be written down now throws, after the ones before it were
@@ -328,11 +359,19 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const here = (address: string) => mailbox.local(actor).send({ ...rest, to: address, text });
       if (reader.kind === 'agent' && mailbox.here(`session:${reader.id}`)) return here(canonicalAgentAddress(reader.id));
       if (reader.kind === 'butler') {
-        for (const { profile: name } of lines.values()) {
-          const box = profile === undefined || name === profile ? butler(name, reader.id) : undefined;
+        for (const line of lines.values()) {
+          const box = profile === undefined || line.profile === profile ? butler(line.profile, reader.id) : undefined;
           if (box === 'ended') throw new PfError('CORE-409', '票已结束');
+          // No butler to write to yet: AIHub brings the letter back here once it has the claim too.
+          if (box?.startsWith('butler:')) {
+            if (line.version() === null || carries(line)) break;
+            throw new PfError('CORE-409', '票刚领到，还在准备，稍后再写。');
+          }
           if (box) return here(box);
         }
+      }
+      if (rest.ref?.wi || rest.options?.length) {
+        throw new PfError('CORE-400', '跨主机的信不带 --about-wi 和 --option：把票号和选项写进正文再发。');
       }
       return post(await pick(writer, reader, profile), writer, reader.canonical, text);
     },

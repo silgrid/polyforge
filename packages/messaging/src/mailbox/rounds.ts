@@ -37,21 +37,25 @@ export function localRounds(ports: RoundPorts) {
       const row = { address, message }, known = letters.get(message.id);
       if (!known || rank(row) > rank(known)) letters.set(message.id, row);
     }
-    const placed = new Map<string, Placed>();
-    function place(row: Kept): Placed {
+    const placed = new Map<string, Omit<Placed, 'start'>>();
+    function place(row: Kept): Omit<Placed, 'start'> {
       const { message } = row, known = placed.get(message.id);
       if (known) return known;
       const parent = message.replyTo !== undefined && message.replyTo !== message.id ? letters.get(message.replyTo) : undefined;
       const above = parent && place(parent);
-      // Whoever wrote the letter answered goes on for its own side, anybody else speaks for the other one.
-      const same = above && who(message.from, message) === who(above.message.from, above.message);
-      const out = { ...row, root: above?.root ?? message.id, start: above ? same ? above.start : !above.start : true, depth: above ? above.depth + 1 : 0 };
+      const out = { ...row, root: above?.root ?? message.id, depth: above ? above.depth + 1 : 0 };
       placed.set(message.id, out);
       return out;
     }
     const rounds = new Map<string, Placed[]>();
-    const order = (a: Placed, b: Placed) => a.message.at < b.message.at ? -1 : a.message.at > b.message.at ? 1 : a.depth - b.depth;
-    for (const row of [...letters.values()].map(place).sort(order)) rounds.set(row.root, [...rounds.get(row.root) ?? [], row]);
+    for (const row of [...letters.values()].map(place).sort((a, b) =>
+      a.message.at < b.message.at ? -1 : a.message.at > b.message.at ? 1 : a.depth - b.depth)) {
+      const { message, root } = row, round = rounds.get(root) ?? [], writer = who(message.from, message);
+      // A writer goes on for the side it wrote for last; a new one speaks for the side opposite the letter it answers. AIHub's rule too.
+      const last = round.findLast(earlier => who(earlier.message.from, earlier.message) === writer);
+      const start = last ? last.start : !round.find(earlier => earlier.message.id === message.replyTo)?.start;
+      rounds.set(root, [...round, { ...row, start }]);
+    }
     return rounds;
   }
 

@@ -165,6 +165,8 @@ export async function readArtifact(root: string, guard: Guard, wi: string, path:
 /** The letters' half of the machine inbox: what to ask for in this round, what came, and what follows an answer. */
 export type InboxMail = {
   faces(): string;
+  /** Whether it is still coming up: until then a round is short, for the next one may ask for letters too. */
+  starting(): boolean;
   receive(inbox: api.MachineInbox): Promise<void>;
   sync(): Promise<void>;
 };
@@ -174,7 +176,7 @@ export async function inboxLoop(client: Pick<AihubClient, 'inbox' | 'answerQuery
   log: (message: string) => void, mail?: InboxMail) {
   while (!signal.aborted) {
     try {
-      const inbox = await client.inbox(mail?.faces() ?? 'queries', 25000);
+      const inbox = await client.inbox(mail?.faces() ?? 'queries', mail?.starting() ? 1000 : 25000);
       for (const q of inbox.queries ?? []) {
         if (signal.aborted) return;
         const body: api.QueryAnswerBody = { holder_machine: machine };

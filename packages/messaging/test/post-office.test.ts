@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { AihubError } from '@polyforge/hub';
 import { createMailbox, deliveryText, type LocalAddress, type Message } from '@polyforge/messaging';
 import { createPostOffice } from '@polyforge/messaging/station';
@@ -23,8 +25,8 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
   const sessions = new Map(Object.entries(options.sessions ?? {}));
   const got: { session: string; message: Message }[] = [];
   const logs: string[] = [];
-  const tickets = new Map<string, 'open' | 'ended'>();
-  const clock = { now: Date.now(), ready: true, busy: false };
+  const tickets = new Map<string, 'open' | 'ended' | 'claimed'>();
+  const clock = { ahead: 0, ready: true, busy: false };
   const fixed: LocalAddress = `session:${BUTLER}`;
   const mailbox = createMailbox({
     state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => ({ hub: 'red', project: 'other' }), async deliver() {},
@@ -49,10 +51,10 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
       return { outcome: 'accepted' };
     },
   });
-  const office = createPostOffice({ state, mailbox, log: line => logs.push(line), now: () => clock.now, answerMs: 2_000,
+  const office = createPostOffice({ state, mailbox, log: line => logs.push(line), now: () => Date.now() + clock.ahead, answerMs: 2_000,
     agents: profile => clock.ready ? [...sessions].flatMap(([session, row]) => row.archived || !(row.projects ?? [profile]).includes(profile) ? []
       : [{ id: session, projects: ['demo'], ...(row.title && { name: row.title }), ...(row.public && { public: true }), last_active_at: row.at ?? '2026-12-25T00:00:00Z' }]) : undefined,
-    butler: (_profile, wi) => { const at = tickets.get(wi); return at === 'open' ? fixed : at; } });
+    butler: (_profile, wi) => { const at = tickets.get(wi); return at === 'open' ? fixed : at === 'claimed' ? 'butler:red/demo' : at; } });
   t.after(() => { office.detach('red'); office.detach('blue'); });
   const inbox = (session: string) => mailbox.local(agent(session)).inbox();
   return { state, sessions, tickets, mailbox, office, got, logs, clock, inbox,
@@ -151,6 +153,68 @@ test('a waiting letter outlives a restart of the host', async t => {
   assert.deepEqual(two.got.map(row => row.message.id), [sent.id]);
 });
 
+test('an AIHub that lost its directory gets the sessions again, and the letter with them', async t => {
+  const { hub, one, turn } = pair(t);
+  await turn();
+  hub.agents.delete(A);
+  assert.equal((await one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '恢复备份以后' })).state, 'sent');
+  // It lost the machine too: the letter waits for the next heartbeat to bring that back.
+  hub.agents.clear();
+  hub.unknown = true;
+  const sent = await one.office.send(agent(A), { to: 'user:usr_2@aihub', text: '连主机也不认识' });
+  assert.equal(sent.state, 'pending');
+  hub.unknown = false;
+  await turn();
+  assert.equal(one.office.status(agent(A), sent.id)?.state, 'sent');
+  assert.deepEqual([one.got.length, hub.agents.has(A)], [0, true]);
+});
+
+test('an AIHub that went back to an older version and came up again gets the sessions again', async t => {
+  const hub = new FakeAihub();
+  hub.machines.set('m-one', 'usr_1');
+  const one = host(t, { sessions: { [A]: {} } });
+  let version = 2;
+  one.office.attach('red', hub.line('m-one', () => version));
+  for (const next of [1, 2]) { await poll(one, hub, 'm-one'); version = next; }
+  await poll(one, hub, 'm-one');
+  assert.equal(hub.reports.length, 2);
+});
+
+test('a registration AIHub refuses is no refusal of the letter: it waits and goes out later', async t => {
+  const { hub, one, turn } = pair(t);
+  await turn();
+  one.sessions.set(id(8), {});
+  hub.refuseReport = new AihubError('CORE-400', 'agents[0]: id required');
+  const sent = await one.office.send(agent(id(8)), { to: 'user:usr_2@aihub', text: '登记没成' });
+  assert.equal(sent.state, 'pending');
+  hub.refuseReport = undefined;
+  await turn();
+  assert.equal(one.office.status(agent(id(8)), sent.id)?.state, 'sent');
+  assert.equal(one.got.length, 0);
+});
+
+test('a letter half written when the disk was full costs that letter alone: the next ones, and a restart, read the rest', async t => {
+  const { hub, one, two, turn } = pair(t);
+  await turn();
+  await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '一' });
+  const { appendFileSync } = fs;
+  const full = t.mock.method(fs, 'appendFileSync', (file: string, data: string) => {
+    appendFileSync(file, data.slice(0, 20));
+    throw Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' });
+  });
+  syncBuiltinESMExports();
+  try { await assert.rejects(one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '写到一半' }), /ENOSPC/); }
+  finally { full.mock.restore(); syncBuiltinESMExports(); }
+  const next = await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '二' });
+  one.office.detach('red');
+  const again = host(t, { state: one.state, sessions: { [A]: {} } });
+  again.office.attach('red', hub.line('m-one'));
+  await poll(again, hub, 'm-one');
+  assert.equal(again.office.status(agent(A), next.id)?.state, 'sent');
+  await poll(two, hub, 'm-two');
+  assert.deepEqual(two.texts(B), ['一', '二']);
+});
+
 test('a letter AIHub refuses is not sent again, and its sender reads why', async t => {
   const { hub, one, turn } = pair(t);
   await turn();
@@ -174,16 +238,33 @@ test('a sender over its limit waits as long as AIHub asks, in order, while other
   await turn();
   let full = true;
   hub.refuse = letter => {
-    if (!full || letter.from_agent !== `agent:${A}`) return;
-    return Object.assign(new AihubError('CORE-429', 'slow down'), { retryAfterMs: 60 });
+    if (!full || letter.text !== '一') return;
+    return Object.assign(new AihubError('CORE-429', 'slow down'), { retryAfterMs: 1_500 });
   };
+  const tries = () => hub.posts.filter(letter => letter.text === '一').length, began = Date.now();
   assert.equal((await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '一' })).state, 'pending');
   assert.equal((await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '二' })).state, 'pending');
   assert.equal((await one.office.send(agent(C), { to: `agent:${B}@aihub`, text: '别人的' })).state, 'sent');
+  // Neither the answers of the long poll nor another session's letters bring the next try forward.
+  for (let n = 0; n < 5; n++) await turn();
+  assert.deepEqual([tries(), hub.letters.length], [1, 1]);
   full = false;
   await until('the kept letters go out by themselves', () => hub.letters.length === 3);
+  assert.ok(Date.now() - began >= 1_500);
+  assert.equal(tries(), 2);
   await poll(two, hub, 'm-two');
   assert.deepEqual(two.texts(B), ['别人的', '一', '二']);
+});
+
+test('an AIHub that fails after it limited two senders is asked at the pace of the failure, not over and over', async t => {
+  const { hub, one, turn } = pair(t);
+  await turn();
+  hub.refuse = () => hub.posts.length <= 2 ? Object.assign(new AihubError('CORE-429', 'slow down'), { retryAfterMs: 100 }) : new AihubError('CORE-500', 'down');
+  await one.office.send(agent(C), { to: `agent:${B}@aihub`, text: '一' });
+  await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '二' });
+  await until('a try after the limit', () => hub.posts.length > 2);
+  await sleep(500);
+  assert.equal(hub.posts.length, 3);
 });
 
 test('an AIHub too old is asked for queries only, gets no sessions and no letters; once upgraded it serves without a restart', async t => {
@@ -226,7 +307,7 @@ test('sessions are registered again when one comes, goes, is renamed or made pub
   one.sessions.get(A)!.at = '2026-12-25T01:00:00Z';
   await poll(one, hub, 'm-one');
   assert.equal(hub.reports.length, 2);
-  one.clock.now += 10 * 60_000;
+  one.clock.ahead += 10 * 60_000;
   await poll(one, hub, 'm-one');
   assert.equal(last()[0]!.last_active_at, '2026-12-25T01:00:00Z');
   one.sessions.get(C)!.archived = true;
@@ -423,6 +504,19 @@ test("a finished step's address is no deleted session: a letter to it is refused
   assert.deepEqual([followed.state, (await after.owner()).length], ['failed', 0]);
 });
 
+test('a session that took a side over goes on for it, whichever letter it answers', async t => {
+  const one = host(t, { sessions: { [A]: { title: '先前的' }, [B]: { title: '对面' }, [C]: { title: '接手的' } } });
+  const first = await one.mailbox.local(agent(A)).send({ to: 'user:owner@localhost', text: '一' });
+  const answer = await one.office.reply(agent(B), first.id, { text: '我来' });
+  one.sessions.delete(A);
+  const taken = await one.office.reply(agent(C), answer.id, { text: '前面那个会话没了，我接着' });
+  assert.equal(taken.to, `session:${B}`);
+  const more = await one.office.reply(agent(C), first.id, { text: '从第一封再补一句' });
+  assert.equal(more.to, `session:${B}`);
+  const [round] = one.mailbox.rounds();
+  assert.deepEqual([round!.from.name, round!.to.name, round!.state], ['接手的', '对面', 'waiting']);
+});
+
 test('a letter still waiting for a session that then goes away moves to the owner once', async t => {
   const one = host(t, { sessions: { [A]: {}, [B]: { title: '忙着的' } } });
   one.clock.busy = true;
@@ -434,6 +528,27 @@ test('a letter still waiting for a session that then goes away moves to the owne
   await one.mailbox.recover();
   assert.deepEqual((await one.owner()).map(message => [message.id, message.was]), [[sent.id, { address: `session:${B}`, name: '忙着的' }]]);
   assert.deepEqual([one.got.length, (await one.inbox(A)).length, one.mailbox.rounds()[0]!.state], [0, 0, 'pending']);
+});
+
+test("a ticket being set up here has no butler to write to yet: a letter goes over AIHub and waits for it in the shared box", async t => {
+  const { hub, one, two, turn } = pair(t);
+  two.tickets.set('wi_1', 'claimed');
+  hub.tickets.set('wi_1', { project: 'demo', machine: 'm-two' });
+  await turn();
+  const sent = await two.office.send(agent(B), { to: 'butler:wi_1@aihub', text: '同一台主机写的' });
+  assert.equal(sent.state, 'sent');
+  await one.office.send(agent(A), { to: 'butler:wi_1@aihub', text: '别处写的' });
+  await turn();
+  const waiting = () => two.mailbox.pending(['butler:red/demo']).map(({ message }) => [message.text, message.workItem]);
+  assert.deepEqual([waiting(), (await two.owner()).length], [[['同一台主机写的', 'wi_1'], ['别处写的', 'wi_1']], 0]);
+  two.tickets.set('wi_1', 'open');
+  await two.mailbox.migrate({ hub: 'red', project: 'demo' }, { session: BUTLER }, 'wi_1');
+  assert.deepEqual([two.texts(BUTLER), waiting()], [['同一台主机写的', '别处写的'], []]);
+  // An AIHub that carries no letters cannot bring it back.
+  const old = host(t, { sessions: { [A]: {} } });
+  old.tickets.set('wi_1', 'claimed');
+  old.office.attach('red', hub.line('m-one', () => 1));
+  await assert.rejects(old.office.send(agent(A), { to: 'butler:wi_1@aihub', text: '在吗' }), refused('CORE-409', /票刚领到/));
 });
 
 test("a finished ticket's butler takes no letter, here or elsewhere; a running one's answer comes back", async t => {
