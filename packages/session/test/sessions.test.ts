@@ -281,8 +281,8 @@ test('agent and workflow-system inputs stay deferred while a turn runs and never
   assert.equal(deliverCalls.length, 0);
   assert.equal(service.hosts.get(id)?.status().running, true);
   assert.equal(await service.deliver(principal, { id, text: 'human steer', source: 'user', mode: 'steer', sendId: 'user-1' }), 'queued');
-  assert.equal(await service.deliver(principal, { id, text: 'legacy follow', sendId: 'legacy-1' }), 'queued');
-  assert.deepEqual(deliverCalls, ['steer:human steer', 'followUp:legacy follow']);
+  assert.equal(await service.deliver(principal, { id, text: 'owner note', sendId: 'user-2' }), 'queued');
+  assert.deepEqual(deliverCalls, ['steer:human steer', 'steer:owner note']);
   assert.equal(service.hosts.get(id)?.status().running, true);
   runtimeInput.onEvent({ type: 'prompt_done' });
   await new Promise<void>(resolve => setImmediate(resolve));

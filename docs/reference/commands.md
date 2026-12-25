@@ -1067,7 +1067,12 @@ off or record hub writes until dispatched (refusals say 「还没轮到 <step>�
 <current>；先用 pf msg send 说」). A ticket butler starts by itself with its run and
 may only start steps of its own ticket; a step token cannot call this route. `--harness`, `--model` and `--effort` choose an
 explicit session candidate and `--context` injects text (or an `@file`) into
-the brief. Every session step and the ticket butler have a fixed
+the brief. For a step already running its formal round the text goes into that
+session instead, in the same round and without a ledger entry; the same text is
+sent once per round. When the session does not take it (it asks to wait, it
+fails, or the round's brief is still waiting), the command fails with
+`DAEMON-409` and the reason, the step keeps running and nothing is sent later:
+send the text with the `pf msg send` the refusal names, which queues. Every session step and the ticket butler have a fixed
 `agent:<UUID>@localhost` member address from the run's opening; `pf agent list`
 shows them, and a resumed or reworked session keeps the same address.
 

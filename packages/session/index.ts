@@ -721,7 +721,7 @@ export function sessions(options: SessionOptions) {
       if (input.source !== undefined && input.source !== 'user') {
         return { accepted: false, deferred: true, reason: 'session-busy' };
       }
-      const mode = input.mode ?? (item.harness === 'pi' ? 'followUp' : 'steer');
+      const mode = input.mode ?? 'steer';
       const result = await admit({ ...input, mode, source });
       if (result.outcome === 'accepted') return 'queued';
       if (result.outcome === 'deferred') return { accepted: false, deferred: true, reason: result.reason };

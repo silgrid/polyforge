@@ -62,7 +62,11 @@ starts, resumes or promotes one step session (`POST /agent/start`): an awake
 step is promoted in the same session (an explicit model closes it and opens a
 new one), `--resume` continues its previous session (including the session a
 letter woke) and a step that never started opens a new session instead of
-failing `No previous session`. A woken step has `PF_ROUND=0`, may read, run
+failing `No previous session`. `--context` for a step already running its formal
+round goes into that session, in the same round; the same text is sent once. When
+the session does not take it the command fails with the reason and the step keeps
+running: send the text with `pf msg send` to the step's address, as the refusal
+says — it queues until it can be delivered. A woken step has `PF_ROUND=0`, may read, run
 checks, reply to mail, create its own checkout and write its own `artifacts/`,
 but does not change the code under review or commit and cannot hand off or
 record hub writes until dispatched — refusals say 「还没轮到 <step>，当前是
