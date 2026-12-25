@@ -41,13 +41,14 @@ import { TeamMessages } from '@polyforge/ui/messaging';
 import { WorkspaceShell } from '@polyforge/ui/files/shell';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { phoneShell } from '@polyforge/ui/kit/browser';
-import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field } from '@polyforge/ui/kit/components';
+import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, toast } from '@polyforge/ui/kit/components';
 import { ThemeMenu } from '@polyforge/ui/kit/components';
 import './app-shell.css';
 import { SessionNavigation } from './pages/SessionNavigation.tsx';
 import { SettingsPageView } from './pages/SettingsPageView.tsx';
 import { remoteInstallBridge } from './client-workstations.ts';
 import { useDesktop, deskTools, phoneTools, panelLabels, panelIcons, workspaceTags } from './useDesktop.tsx';
+import { useRoundTaking } from './session-chooser.tsx';
 import { useTicketChat } from './ticket-chat.tsx';
 import { Icon } from './pages/ShellIcon.tsx';
 // (lazy-view.tsx), its stand-in in its place meanwhile. The conversations, the composer and the session list stay in the
@@ -163,8 +164,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
     referenceTarget, openWorkItem, sessionRefs, openTask, canCreate, pickable, quoteTeamMessage, updateSessionComposer, open,
     openHostDialog, signIn, addedWorkspace, openSettings, closeMobileNav, setPanel, setTheme, togglePanel, closePanel,
     previewOrigin, webTabs, openWebTab, resizeSidebar, openSession, configure, closeConnect, refresh, readList, eraseSession,
-    recordFork, forkFrom, continueSession, newSession, switchHarness } = state;
+    recordFork, forkFrom, continueSession, newSession, switchHarness, all } = state;
   const ticketChat = useTicketChat(state);
+  const roundTaking = useRoundTaking(state);
   // Step sessions are left out of the session list: the run views open them by id in the panel's record mode.
   const renderStep = (session: string) => connection
     ? <SessionPanel transport={transport} connection={connection} sessionId={session} record label="步骤记录" showLocation={false} ticketInputs />
@@ -395,10 +397,16 @@ export function App({ transport }: { transport: BrowserTransport }) {
             }));
           }} />}
         <TeamMessages key={JSON.stringify(['messages', connection?.key])}
-          open={panelOpen && panel === 'messages'} blocked={dataBlocked} local={!connection?.device} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
+          open={panelOpen && panel === 'messages'} blocked={dataBlocked} icon={Icon} scope={dataScope} workspaceRevision={workspaceRevision}
           onClose={closePanel} onUnread={reportTeamUnread}
           contactsWidth={clientState.contactsWidth} onContactsWidth={width => clientStore.update({ contactsWidth: width })}
-          quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem} />
+          quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem}
+          onTakeRound={roundTaking.take} onOpenSession={id => {
+            const row = all.find(item => item.id === id);
+            if (!row) return void toast('这个会话已经不在列表里。');
+            if (viewport <= 1000) setPanel('closed', 'conversation');
+            void openSession(row);
+          }} />
         {/* 调试 (@polyforge/ui/host/debug) reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
         {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} wiring={debugWiring}
           onClose={closePanel} resources />}
@@ -448,6 +456,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         }} />
     </Dialog>}
     {ticketChat.dialog}
+    {roundTaking.dialog}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
     {dialog === 'workspace-add' && connection && (() => {
       const onClose = () => setDialog(undefined);

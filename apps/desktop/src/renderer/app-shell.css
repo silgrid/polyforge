@@ -256,6 +256,8 @@
   border: 1px solid var(--line); border-radius: var(--desktop-menu-radius); background: var(--surface); box-shadow: var(--desktop-menu-shadow);
 }
 .shell-group-popover .shell-button { width: 100%; padding: 4px 7px; }
+.shell-group-popover [role='menuitemcheckbox'] { justify-content: space-between; }
+.shell-group-popover [aria-checked='true']::after { content: '✓' / ''; margin-inline-start: 8px; color: var(--blue); }
 .shell-group-popover .shell-button[data-danger]:not(:disabled) { color: var(--red); }
 .shell-group-popover .shell-button:disabled { color: var(--muted); opacity: .6; }
 .shell-menu-note { max-width: 190px; margin: 2px 0 0; padding: 4px 7px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }

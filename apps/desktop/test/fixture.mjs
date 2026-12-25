@@ -1509,7 +1509,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
           } else if (keys[0] === 'archived') {
             if (input.archived && busy) return refuse(409, '会话正在运行，不能归档。');
             row.archived = input.archived === true;
-          } else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));
+          } else if (keys[0] === 'public') row.public = input.public === true;
+          else if (keys[0] === 'seenAt') row.seenAt = Math.max(row.seenAt ?? 0, Math.min(input.seenAt, Date.now()));
           else return refuse(400, '请只修改会话名称、归档状态或已读位置中的一项。');
           return json(response, { ok: true, sessionId: id, name: row.name ?? row.context[0]?.content[0].text ?? '新会话', archived: row.archived,
             seenAt: row.seenAt });

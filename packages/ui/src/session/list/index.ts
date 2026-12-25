@@ -158,6 +158,18 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
     }
   }
 
+  /** 公开给队友, or not: whether teammates find the session in their address book. */
+  async function publishSession(row: Session, shared: boolean) {
+    if (!connection) return;
+    const key = connection.key;
+    try {
+      await call(transport, 'publishSession', { key, id: row.id, public: shared });
+      if (currentConnectionKey.current === key) patchSession(key, row.id, { public: shared });
+    } catch (error) {
+      if (currentConnectionKey.current === key) toast(`${shared ? '公开' : '取消公开'}会话失败：${errorText(error)}`, { tone: 'error' });
+    }
+  }
+
   // The confirmation's worktrees: the Pi sub-agents the deleted session kept, listed while it asks.
   const erasingKey = erasingSession && erasingSession.harness === 'pi' && connection ? connection.key : undefined;
   useEffect(() => {
@@ -304,5 +316,5 @@ export function useSessionList({ transport, connection, panes, inView, root, dis
 
   return { created, creating, listError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
     keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, refreshList, takeList, patchSession, renameSession,
-    archiveSession, eraseSession, recordFork, forkFrom, startSession, deleteUnused, setListError, reset };
+    archiveSession, publishSession, eraseSession, recordFork, forkFrom, startSession, deleteUnused, setListError, reset };
 }

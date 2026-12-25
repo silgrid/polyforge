@@ -51,6 +51,8 @@ type AuthMode = 'none' | 'cookie';
 export type Config = { address: string; auth: AuthMode; password: string };
 export type Session = {
   id: string; title: string; cwd: string; harness: Harness | 'unknown'; archived: boolean;
+  /** Teammates find it in their address book. */
+  public?: boolean;
   /** The registered workspace whose directory holds cwd (see `matchWorkspace`); null outside every workspace. */
   workspace: string | null;
   /** A general conversation: cwd is the workstation root itself. */
@@ -317,6 +319,7 @@ type Operations = {
   renameSession: [{ key: string; id: string; name: string }, string];
   /** 归档 (true) or restores (false) a session; the workstation refuses an archive while the session runs. */
   archiveSession: [{ key: string; id: string; archived: boolean }, void];
+  publishSession: [{ key: string; id: string; public: boolean }, void];
   /** Records on the host that the owner has seen the session's messages up to `at` (its `lastMessageAt`). */
   markSessionSeen: [{ key: string; id: string; at: number }, void];
   /**

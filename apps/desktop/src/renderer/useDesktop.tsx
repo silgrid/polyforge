@@ -244,7 +244,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     onCreated: () => setFilter(''),
   });
   const { created, creating, listError, setListError, refreshing, forkAttempts, erasure, erasingSession, erasing, erasingRunning,
-    keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiveSession, eraseSession, recordFork,
+    keptWorktrees, removeWorktrees, setRemoveWorktrees, readList, renameSession, archiveSession, publishSession, eraseSession, recordFork,
     forkFrom, startSession, deleteUnused } = sessions;
 
   const clearConnection = useCallback(() => {
@@ -1028,7 +1028,7 @@ export function useDesktop({ transport }: { transport: BrowserTransport }) {
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, sessionTitle,
     canCreate, open, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    archiveSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, adoptWorkspaces,
+    archiveSession, publishSession, pulledRefresh, listPull, newSession, transport, origin, hosts, connected, adoptWorkspaces,
     setSettings, setSettingsShown, theme, preferences, setJobsRevision, currentConnectionKey, harnessSetup, claude,
     all, sessionFilter, station, localStation, settingsScope, debugVersions, sessionDefaults,
     managedConnections, usersAccess, connections, setTheme, signOut, refresh, appHosts, password, setPassword, dispatchPanes,

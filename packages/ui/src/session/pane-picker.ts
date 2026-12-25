@@ -44,6 +44,6 @@ export const projectWorkspaces = (workspaces: readonly Workspace[], { profile, p
 
 /** `text` after what a message box holds, a blank line between; a box that ends with it already stays as it is. */
 export function draftWith(draft: string, text: string): string {
-  if (draft.trimEnd().endsWith(text)) return draft;
+  if (draft.trimEnd().endsWith(text.trimEnd())) return draft;
   return draft + (!draft || draft.endsWith('\n\n') ? '' : draft.endsWith('\n') ? '\n' : '\n\n') + text;
 }

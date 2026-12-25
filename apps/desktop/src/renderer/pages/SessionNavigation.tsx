@@ -23,7 +23,7 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
     generalOpen, workspacesOpen, polyforgeOpen, deletedOpen, shownCount, workstationSettings, debugVersions, sessionTitle,
     canCreate, openWorkspaceAdd, configureWorkspace, openSettings, showMemory, showWorkItems, showWorkflows,
     showDashboard, showPreview, setPreviewOrigin, webTabs, openWebTab, toggleGroup, openSession, renameSession,
-    archiveSession, pulledRefresh, listPull, newSession } = state;
+    archiveSession, publishSession, pulledRefresh, listPull, newSession } = state;
   /** What 刷新页面 would lose, while it asks. */
   const [losing, setLosing] = useState<readonly string[]>();
   async function refreshPage() {
@@ -38,6 +38,7 @@ export function SessionNavigation({ state }: { state: ReturnType<typeof useDeskt
         onOpen={() => openSession(row)} actions={readOnly ? { kind: 'none' } : row.archived
           ? { kind: 'archived', onRestore: () => void archiveSession(row, false) }
           : { kind: 'listed', busy, onRename: name => renameSession(row, name), onArchive: () => void archiveSession(row, true),
+            onPublish: shared => void publishSession(row, shared),
             onDelete: () => erasure.ask(row) }} />;
     });
   }
