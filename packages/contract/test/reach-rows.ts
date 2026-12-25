@@ -122,6 +122,7 @@ const http = [
     'GET|POST /api/settings/session-defaults',
     'GET /api/settings/accounts/{harness}',
     'GET|POST /api/settings/accounts/{harness}/sign-in',
+    'GET|POST /api/settings/accounts/{harness}/quota',
     'GET|POST /api/settings/git-identity',
     'GET|POST /api/settings/github',
     'GET|PUT /api/projects/{hub}/{project}/settings',

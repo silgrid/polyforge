@@ -139,6 +139,8 @@ export const httpOps = [
   op('http', 'GET /api/settings/accounts/{harness}', login),
   op('http', 'GET /api/settings/accounts/{harness}/sign-in', login),
   op('http', 'POST /api/settings/accounts/{harness}/sign-in', login),
+  op('http', 'GET /api/settings/accounts/{harness}/quota', login),
+  op('http', 'POST /api/settings/accounts/{harness}/quota', login),
   op('http', 'GET /api/settings/git-identity', login),
   op('http', 'POST /api/settings/git-identity', login),
   op('http', 'GET /api/settings/github', login),
