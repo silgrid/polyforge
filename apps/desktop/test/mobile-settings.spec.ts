@@ -208,7 +208,7 @@ test.describe('in the page, a phone browser', () => {
     test.setTimeout(120_000);
     // Pi and Claude Code installed, an AIHub whose admin this host is (a computer lists 用户, a phone not), the fixture's
     // projects otherwise.
-    await page.route('**/api/settings/claude-account', route => route.fulfill({ json: { available: true, loggedIn: false } }));
+    await page.route('**/api/settings/accounts/claude', route => route.fulfill({ json: { accounts: [{ id: 'default', state: 'signed-out' }] } }));
     await signIn(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
       projects: { cells: [{ profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] }] } });
     await open(page);

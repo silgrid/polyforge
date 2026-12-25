@@ -99,7 +99,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-muted, .pf-settings-empty, .pf-settings small, .pf-settings-page-head p { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings .pf-settings-empty { padding: 6px 0; }
 .pf-settings-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-error, .pf-settings-claude > p:not(:empty) { margin-block: 4px; }
+.pf-settings-error, .pf-settings-account > p:not(:empty) { margin-block: 4px; }
 /* A page's title 19/500, an object's beside its list 16/500, a section's the body's size at the UI's medium weight
    (style.css --pf-ui-medium). Headings over 13px keep their weight on a 普通屏 too. */
 .pf-settings-page-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 6px 12px; margin-bottom: 12px; }
@@ -269,9 +269,10 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-effort-options .pf-settings-effort-default { flex-basis: 100%; }
 .pf-settings-model-row[data-enabled='false'] .pf-settings-model-name { color: var(--muted); }
 .pf-settings-default-readonly .pf-set-row-control > span { color: var(--blue); }
-.pf-settings-claude-form { display: grid; gap: 6px; margin-top: 10px; }
-.pf-settings-claude-form input { flex: 1 1 130px; }
+.pf-settings-account-form { display: grid; gap: 6px; margin-top: 10px; }
+.pf-settings-account-form input { flex: 1 1 130px; }
 .pf-settings-terminal { max-height: 220px; overflow: auto; margin: 8px 0; white-space: pre-wrap; }
+.pf-settings-account-code { font-weight: 600; letter-spacing: .08em; user-select: all; }
 .pf-settings a { color: var(--blue); }
 .pf-settings-read-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 6px; }
 .pf-settings-read-state > .desktop-error { flex: 0 1 auto; }

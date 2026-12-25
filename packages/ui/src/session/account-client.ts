@@ -1,9 +1,14 @@
 import { hostJson } from '@polyforge/ui/kit/browser';
+import type { Harness, HarnessAccounts, SignInAction, SignInStatus } from '@polyforge/contract';
 
-export type AccountStatus = { available: boolean; loggedIn: boolean | null; reason?: string };
-export type LoginState = 'running' | 'done' | 'failed' | 'cancelled';
-export type LoginAction = { action: 'start' } | { action: 'input'; id: string; input: string } | { action: 'cancel'; id: string };
-export type AccountLoginStatus = { id: string; state: LoginState; output: string };
+const path = (harness: Harness) => `/api/settings/accounts/${harness}`;
 
-export const request = (path: string, signal?: AbortSignal, body?: LoginAction | { action: 'logout' }) =>
-  hostJson(path, { signal, ...(body ? { method: 'POST', body } : {}) });
+export const readAccounts = (harness: Harness, signal?: AbortSignal) =>
+  hostJson(path(harness), { signal }) as Promise<HarnessAccounts>;
+
+export const readSignIn = (harness: Harness, id: string, signal?: AbortSignal) =>
+  hostJson(`${path(harness)}/sign-in?${new URLSearchParams({ id })}`, { signal }) as Promise<SignInStatus>;
+
+/** A sign-out answers with the accounts, every other action with the sign-in. */
+export const updateSignIn = (harness: Harness, body: SignInAction) =>
+  hostJson(`${path(harness)}/sign-in`, { method: 'POST', body }) as Promise<SignInStatus | HarnessAccounts>;

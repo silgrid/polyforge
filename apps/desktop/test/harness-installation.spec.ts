@@ -1,4 +1,4 @@
-// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/useHarnessSetup.ts, packages/ui/src/kit/transport.ts, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/ClaudeLogin.tsx, packages/contract/src/wire/client/contract.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
+// carries: apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/useHarnessSetup.ts, packages/ui/src/kit/transport.ts, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/session/HarnessAccount.tsx, packages/contract/src/wire/client/contract.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts, packages/ui/src/session/connection/index.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings, pickSettings, settingsPage } from './settings-nav.ts';
@@ -459,15 +459,16 @@ for (const event of ['disconnect', 'expired'] as const) {
 }
 
 /**
- * Claude Code's own login on the host (claude-account-client.ts), answered in the page: a login that runs until the code
+ * Claude Code's own login on the host (session/account-client.ts), answered in the page: a login that runs until the code
  * is submitted. Returns every POST the page sent, in order.
  */
 async function claudeLoginRoutes(page: Page) {
   const posts: { action: string; id?: string; input?: string }[] = [];
-  const running = { id: 'login-1', state: 'running', output: '请打开 https://claude.ai/oauth/authorize?state=fixture 完成授权。' };
-  await page.route('**/api/settings/claude-account', route => route.fulfill({ json: { available: true, loggedIn: false } }));
-  await page.route('**/api/settings/claude-login?*', route => route.fulfill({ json: running }));
-  await page.route('**/api/settings/claude-login', async route => {
+  const running = { id: 'login-1', state: 'running', message: '请打开链接完成授权。',
+    link: 'https://claude.ai/oauth/authorize?state=fixture', input: true };
+  await page.route('**/api/settings/accounts/claude', route => route.fulfill({ json: { accounts: [{ id: 'default', state: 'signed-out' }] } }));
+  await page.route('**/api/settings/accounts/claude/sign-in?*', route => route.fulfill({ json: running }));
+  await page.route('**/api/settings/accounts/claude/sign-in', async route => {
     const body = route.request().postDataJSON();
     posts.push(body);
     await route.fulfill({ json: body.action === 'cancel' ? { ...running, state: 'cancelled' } : running });

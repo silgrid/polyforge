@@ -68,8 +68,6 @@ export function SettingsPageView({ state, debugPanel }: { state: ReturnType<type
       onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })} onShown={setSettingsShown}
       debugPanel={debugPanel}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
-      claudeLoginEnabled={Boolean(connection)}
-      agyLoginEnabled={Boolean(connection && !connection.device)}
       device={Boolean(connection?.device)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !clientApp() ? signOut : undefined}

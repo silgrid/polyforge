@@ -133,7 +133,7 @@ test.beforeAll(async ({}, info) => {
     };
     try {
       verify();
-      if (pathname === '/api/settings/claude-account' && request.method === 'GET') return json(response, { available: true, loggedIn: false });
+      if (pathname === '/api/settings/accounts/claude' && request.method === 'GET') return json(response, { accounts: [{ id: 'default', state: 'signed-out' }] });
       if (pathname === '/api/settings' && request.method === 'GET') {
         if (rejectReads) return json(response, { error: '设置读取暂不可用。' }, 503);
         return json(response, await service.read(verify));
@@ -360,7 +360,7 @@ test('the settings dialog is 88% of the window\'s width, 96.8% of its height, an
     expect(Math.abs(box.y - (height - expected.height) / 2)).toBeLessThan(1);
     for (const [name, open] of pages) {
       await open();
-      // Claude Code is installed: its login stays mounted, hidden, off the Harness page (SettingsModels claudePanel).
+      // Claude Code is installed: its login stays mounted, hidden, off the Harness page (SettingsModels accountPanel).
       await expect(settings(page).getByText('正在读取', { exact: false }).filter({ visible: true })).toHaveCount(0);
       await expectFits(page, `${width}x${height} ${name}`);
       // Every page keeps the Harness page's title treatment; the desktop is two columns: a 220px menu and the page,
@@ -744,14 +744,14 @@ test('refreshes the Claude catalog after CLI login and retries when the runtime 
     id: 'claude-gateway', harness: 'claude', name: '团队 Claude 网关', authentication: 'third-party',
     protocol: 'anthropic-messages', version: 'v1', hasApiKey: true, models: [],
   }] } }));
-  await page.route(`${settingsUrl}/claude-account`, route => route.fulfill({ json: { available: true, loggedIn } }));
-  await page.route(`${settingsUrl}/claude-login?*`, async route => {
+  await page.route(`${settingsUrl}/accounts/claude`, route => route.fulfill({ json: { accounts: [{ id: 'default', state: loggedIn ? 'signed-in' : 'signed-out' }] } }));
+  await page.route(`${settingsUrl}/accounts/claude/sign-in?*`, async route => {
     loggedIn = true;
-    await route.fulfill({ json: { id: 'fixture-login', state: 'done', output: '' } });
+    await route.fulfill({ json: { id: 'fixture-login', state: 'done', message: '' } });
   });
-  await page.route(`${settingsUrl}/claude-login`, async route => {
+  await page.route(`${settingsUrl}/accounts/claude/sign-in`, async route => {
     expect(route.request().postDataJSON()).toEqual({ action: 'start' });
-    await route.fulfill({ json: { id: 'fixture-login', state: 'running', output: '' } });
+    await route.fulfill({ json: { id: 'fixture-login', state: 'running', message: '' } });
   });
   await signIn(page);
   await openSettings(page);
