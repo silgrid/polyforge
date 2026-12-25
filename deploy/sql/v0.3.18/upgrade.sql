@@ -45,7 +45,7 @@ ALTER TABLE messages ADD COLUMN delivered_at TEXT;
 ALTER TABLE messages ADD COLUMN undelivered_at TEXT;
 ALTER TABLE messages ADD COLUMN bounced_at TEXT;
 ALTER TABLE messages ADD COLUMN ai_drafted INTEGER NOT NULL DEFAULT 0 CHECK (ai_drafted IN (0,1));
-CREATE INDEX idx_messages_mail_pending ON messages(conversation_id)
+CREATE INDEX idx_messages_mail_pending ON messages(seq)
   WHERE from_agent IS NOT NULL AND delivered_at IS NULL AND bounced_at IS NULL;
 CREATE TABLE IF NOT EXISTS agents (
   id             TEXT PRIMARY KEY,

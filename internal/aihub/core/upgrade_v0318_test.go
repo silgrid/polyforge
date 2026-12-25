@@ -325,6 +325,30 @@ func TestV0318GoExecutorAndTheOldHistory(t *testing.T) {
 	}
 }
 
+// A host's inbox reads the letters still waiting in their order through the
+// partial index, not by walking every message.
+func TestV0318WaitingLettersReadThroughTheirIndex(t *testing.T) {
+	env := newEnv(t)
+	rows, err := env.DB.Query(`EXPLAIN QUERY PLAN SELECT msg.id FROM messages msg JOIN conversations c ON c.id=msg.conversation_id
+		WHERE msg.from_agent IS NOT NULL AND msg.delivered_at IS NULL AND msg.bounced_at IS NULL ORDER BY msg.seq`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var plan []string
+	for rows.Next() {
+		var id, parent, unused int
+		var detail string
+		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+			t.Fatal(err)
+		}
+		plan = append(plan, detail)
+	}
+	if got := strings.Join(plan, "; "); !strings.Contains(got, "idx_messages_mail_pending") || strings.Contains(got, "TEMP B-TREE") {
+		t.Fatalf("the waiting letters are read by %q", got)
+	}
+}
+
 // TestV0318ChecksKeepTheKindsApart: a round names both people and nothing of
 // a chat's; a chat carries nothing of a round's.
 func TestV0318ChecksKeepTheKindsApart(t *testing.T) {

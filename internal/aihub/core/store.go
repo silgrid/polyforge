@@ -622,7 +622,7 @@ const mailIndexes = `
 CREATE INDEX IF NOT EXISTS idx_conversations_created_by ON conversations(created_by);
 CREATE INDEX IF NOT EXISTS idx_conversations_to_user ON conversations(to_user);
 -- the letters a host has still to take, or to hear back about
-CREATE INDEX IF NOT EXISTS idx_messages_mail_pending ON messages(conversation_id)
+CREATE INDEX IF NOT EXISTS idx_messages_mail_pending ON messages(seq)
   WHERE from_agent IS NOT NULL AND delivered_at IS NULL AND bounced_at IS NULL;
 `
 
