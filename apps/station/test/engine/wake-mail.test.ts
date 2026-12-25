@@ -912,11 +912,16 @@ test('step identity, local self, cell send and bound mailbox use the fixed membe
   assert.equal((await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, boundSent.id))?.from, `session:${fixed}`);
   const route = executionRoutes.find(row => row.method === 'POST' && row.path === socket.msgSend.path)!;
   const handle = route.handler({ services: w.station, connection: () => w.station.hub('demo') } as never);
-  const res = await handle({ params: {}, rawQuery: '', identity: { kind: 'step', claims }, headers: {},
-    body: Buffer.from(JSON.stringify({ to: 'butler', from: `session:${fixed}`, text: 'route fixed sender' })),
-    hub: { profile: 'demo' }, signal: new AbortController().signal } as never);
-  const doc = JSON.parse(Buffer.from(res.body).toString());
+  const write = async (letter: object) => {
+    const res = await handle({ params: {}, rawQuery: '', identity: { kind: 'step', claims }, headers: {},
+      body: Buffer.from(JSON.stringify({ to: 'butler', from: `session:${fixed}`, ...letter })),
+      hub: { profile: 'demo' }, signal: new AbortController().signal } as never);
+    return JSON.parse(Buffer.from(res.body).toString());
+  };
+  const doc = await write({ text: 'route fixed sender' });
   assert.ok(doc.id);
+  assert.equal(doc.to, `session:${w.butler.id}`);
+  assert.equal((await write({ text: 'about another ticket', ref: { wi: 'wi_other' } })).to, doc.to, 'a step has one butler, whatever ticket it writes about');
   const letter = await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id);
   assert.deepEqual([letter?.from, letter?.to], [`session:${fixed}`, doc.to]);
   await until(async () => (await w.station.mailbox.message({ hub: 'demo', project: 'demo' }, doc.id))?.status === 'delivered', 'route mail delivered');

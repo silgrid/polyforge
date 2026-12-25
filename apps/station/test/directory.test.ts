@@ -21,8 +21,8 @@ test('station assembles a local directory without a Hub connection', async t => 
     await rm(state, { recursive: true, force: true });
   });
   const listed = station.directory.list(owner);
-  assert.deepEqual(listed.map(member => [member.address, member.role, member.channel]), [
-    [`agent:${session.id}@localhost`, 'session', 'default'],
+  assert.deepEqual(listed.map(member => [member.address, member.role, member.scope.wi]), [
+    [`agent:${session.id}@localhost`, 'session', undefined],
   ]);
   const resolved = station.directory.resolve(owner, `agent:${session.id.slice(0, 8)}@localhost`);
   assert.equal(resolved.kind, 'unique');

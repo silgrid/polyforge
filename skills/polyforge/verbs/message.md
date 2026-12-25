@@ -42,11 +42,15 @@ brief's address book; resumes, reworks and restarts keep it. Ordinary human
 mail uses `user:owner@localhost` and never the formal `owner` address;
 `--to owner` is the formal question path for the butler. An interactive Agent
 is attributed by its active Station session, not as the owner, and a stale
-marker is refused. A step sends from its fixed member address to agents of
-its project or to its `butler` formal path; a letter to another ticket's member
-only queues and does not wake it. Local Step/butler messages address visible
-agents of their project only (`pf msg send --to agent:…` or `--member …
-[--channel …]`), and `pf msg reply/status` plus `pf msg inbox --agent` stay
+marker is refused. A step sends from its fixed member address to the other steps
+and the butler of its own ticket only (`--to butler` is always its own ticket's,
+whatever `--about-wi` names), and answers any letter it got with `pf msg reply`.
+A ticket butler addresses agents of its project. `--member <name>` finds an agent
+by name: in their own ticket for a step or a ticket butler, among every agent for a
+session or a person, narrowed by `--wi`, `--project` and `--workspace`. When
+several share the name the command lists them: pick one, never guess.
+`pf agent list --cell <name>` separates projects of one name in two AIHubs.
+`pf msg reply/status` plus `pf msg inbox --agent` stay
 inside their own local mailbox. Ordinary mail
 between ticket members is not bound to a dispatch round and stays deliverable
 across session replacement. A letter from a same-ticket member or the ticket
@@ -96,8 +100,10 @@ sender once. Never invent an answer.
 
 ```
 pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]
-pf agent self | pf agent list [--channel …] [--role …] [--name …] [--all] | pf agent show (--to … | --member … [--channel …])
-pf msg send [--to <agent address> | --member <name> [--channel <channel>]] --text <text> [--about-wi <wi>]
+pf agent self
+pf agent list [--wi …] [--project …] [--workspace …] [--cell …] [--role …] [--name …] [--all]
+pf agent show (--to … | --member … [--wi …] [--project …] [--workspace …])
+pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]] --text <text> [--about-wi <wi>]
 pf msg reply <id> --text <text> | pf msg status <id>
 pf msg inbox --agent [--since <id>] [--unread]
 pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]

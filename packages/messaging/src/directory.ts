@@ -1,9 +1,6 @@
 import { normalize } from 'node:path';
-import { agentIdMatches, canonicalAgentAddress, parseAddress, parseSendTarget } from '@polyforge/contract';
+import { agentIdMatches, canonicalAgentAddress, parseAddress, parseSendTarget, type SendTargetInput } from '@polyforge/contract';
 import type { DirectoryActor, Member, MemberFilter, MemberResolution, MemberSelector } from './mailbox/model.ts';
-
-export const DefaultChannel = 'default';
-export const TicketChannelPrefix = 'wi:';
 
 export type DirectorySession = {
   id: string;
@@ -28,7 +25,6 @@ export type DirectoryMapping = {
   disabled?: boolean;
   deleted?: boolean;
 };
-export type DirectoryLedgerEntry = { seq: number; change: { kind: string; settings?: unknown } };
 export type DirectoryMemberFile = {
   agents: Readonly<Record<string, string>>;
   butler?: string;
@@ -42,7 +38,6 @@ export type DirectoryExecution = {
   step?: string;
   round?: number;
   session?: string;
-  ledger?: readonly DirectoryLedgerEntry[];
   workspace?: string;
   harness?: string;
   model?: string;
@@ -70,7 +65,7 @@ export type DirectoryContribution = Pick<DirectoryInput, 'mappings' | 'execution
 
 export interface Directory {
   list(actor: DirectoryActor, filter?: MemberFilter): Member[];
-  resolve(actor: DirectoryActor, selector: string | MemberSelector | { to?: string; member?: string; channel?: string }): MemberResolution;
+  resolve(actor: DirectoryActor, selector: string | MemberSelector | SendTargetInput): MemberResolution;
 }
 
 const cleanPath = (path: string) => normalize(path);
@@ -80,21 +75,6 @@ const contains = (root: string, path: string) => {
   return p === r || p.startsWith(r.endsWith('/') ? r : `${r}/`);
 };
 const openRun = (status: string) => status === 'active' || status === 'needs_owner';
-
-export function ticketChannel(cell: string, project: string, wi: string, anchor: number): string {
-  return `${TicketChannelPrefix}${encodeURIComponent(cell)}/${encodeURIComponent(project)}/${encodeURIComponent(wi)}@${anchor}`;
-}
-
-/** The frozen ledger anchor for a run's channel: run.opened or the latest reclaim that carried settings. */
-export function runAnchor(ledger: readonly DirectoryLedgerEntry[] | undefined): number | undefined {
-  let anchor: number | undefined;
-  for (const entry of ledger ?? []) {
-    if (!Number.isSafeInteger(entry.seq) || entry.seq < 1) continue;
-    if (entry.change.kind === 'run.opened') anchor = entry.seq;
-    else if (entry.change.kind === 'run.resumed' && entry.change.settings !== undefined) anchor = entry.seq;
-  }
-  return anchor;
-}
 
 function workspaceOf(path: string, mappings: readonly DirectoryMapping[]): string | undefined {
   let best = '';
@@ -116,7 +96,9 @@ function mappingAvailable(mapping: DirectoryMapping | undefined): mapping is Dir
 function visible(actor: DirectoryActor, member: Member): boolean {
   if (actor.kind === 'user' || actor.kind === 'session') return true;
   if (member.scope.project === undefined || member.scope.project !== actor.project) return false;
-  if (actor.kind === 'step') return actor.cell === undefined || member.scope.cell === undefined || member.scope.cell === actor.cell;
+  if (actor.kind === 'step') {
+    return member.scope.wi === actor.wi && (actor.cell === undefined || member.scope.cell === undefined || member.scope.cell === actor.cell);
+  }
   return member.scope.cell === actor.cell;
 }
 
@@ -179,10 +161,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
     if (!openRun(execution.status)) continue;
     const mapping = mappingFor(mappings, execution.cell, execution.project);
     if (!mappingAvailable(mapping)) continue;
-    const anchor = runAnchor(execution.ledger);
-    if (anchor === undefined) continue;
     const workspace = cleanPath(execution.workspace ?? mapping.workspace);
-    const channel = ticketChannel(execution.cell, execution.project, execution.wi, anchor);
     const key = `${execution.cell}\0${execution.project}`;
     const list = openByProject.get(key) ?? [];
     list.push(execution);
@@ -202,14 +181,14 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
       const state = current ? (execution.state ?? (execution.status === 'active' ? 'running' : execution.status))
         : woken ? (woken.live === false ? 'idle' : 'running') : 'idle';
       const member: Member = {
-        address, role: 'step', channel,
+        address, role: 'step',
         member: step,
         ...(session?.title && { title: session.title }),
         workspace: session?.workspace ? cleanPath(session.workspace) : workspace,
         harness: session?.harness ?? execution.harness ?? 'pi',
         ...(model && { model }),
         state,
-        scope: { cell: execution.cell, project: execution.project, wi: execution.wi, anchor },
+        scope: { cell: execution.cell, project: execution.project, wi: execution.wi },
         ...(sessionId && { dispatch: { step, round: current ? execution.round ?? 0 : 0, session: sessionId } }),
       };
       ticketRows.push(member);
@@ -229,7 +208,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
     const ws = sessionWorkspace(session);
     const project = projectForSession(session, ws);
     rows.push({
-      address, role: 'session', channel: DefaultChannel,
+      address, role: 'session',
       ...(session.title && { title: session.title }),
       workspace: ws, harness: session.harness,
       ...(session.model && { model: session.model }),
@@ -254,8 +233,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
   for (const [, { butler, session }] of butlerMap) {
     const mapping = mappingFor(mappings, butler.cell, butler.project);
     const execution = openByTicket.get(`${butler.cell}\0${butler.project}\0${butler.wi}`);
-    const anchor = runAnchor(execution?.ledger);
-    if (!execution || anchor === undefined) continue;
+    if (!execution) continue;
     const sessionId = butler.session ?? session?.id;
     const fixedButler = execution.members?.butler;
     let address: Member['address'] | undefined;
@@ -266,11 +244,11 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
     if (!address) continue;
     const model = butler.model ?? session?.model;
     rows.push({
-      address, role: 'butler', channel: ticketChannel(butler.cell, butler.project, butler.wi, anchor), member: 'butler',
+      address, role: 'butler', member: 'butler',
       workspace: cleanPath(mapping?.workspace ?? execution.workspace ?? butler.workspace ?? session?.workspace ?? session?.cwd ?? ''),
       harness: butler.harness ?? session?.harness ?? 'pi',
       ...(model && { model }),
-      state: butler.state, scope: { cell: butler.cell, project: butler.project, wi: butler.wi, anchor },
+      state: butler.state, scope: { cell: butler.cell, project: butler.project, wi: butler.wi },
       generation: butler.generation,
     });
   }
@@ -279,7 +257,6 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
 }
 
 function matchesFilter(member: Member, filter: MemberFilter): boolean {
-  if (filter.channel !== undefined && member.channel !== filter.channel) return false;
   if (filter.role && member.role !== filter.role) return false;
   if (filter.member && member.member !== filter.member) return false;
   if (filter.name && member.title !== filter.name && member.member !== filter.name) return false;
@@ -303,21 +280,20 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
   function list(actor: DirectoryActor, filter: MemberFilter = {}): Member[] {
     const rows = buildMembers(snapshot(), filter.includeArchived === true)
       .filter(row => visible(actor, row));
-    const narrowed = filter.channel !== undefined || filter.role !== undefined || filter.project !== undefined ||
+    const narrowed = filter.role !== undefined || filter.project !== undefined ||
       filter.cell !== undefined || filter.member !== undefined || filter.name !== undefined || filter.wi !== undefined ||
       filter.workspace !== undefined || filter.harness !== undefined || filter.model !== undefined || filter.state !== undefined;
     const selected = rows.filter(row => {
       if (!matchesFilter(row, filter)) return false;
-      return narrowed || row.channel === DefaultChannel;
+      return narrowed || actor.kind === 'step' || row.role === 'session';
     });
-    const unique = filter.channel !== undefined ? selected : uniqueMembers(selected);
-    return unique
-      .sort((a, b) => a.channel.localeCompare(b.channel) || a.role.localeCompare(b.role) ||
-        a.address.localeCompare(b.address) || (a.member ?? '').localeCompare(b.member ?? ''))
+    return uniqueMembers(selected)
+      .sort((a, b) => (a.scope.wi ?? '').localeCompare(b.scope.wi ?? '') || a.role.localeCompare(b.role) ||
+        (a.member ?? a.title ?? '').localeCompare(b.member ?? b.title ?? '') || a.address.localeCompare(b.address))
       .map(publicMember);
   }
 
-  function resolve(actor: DirectoryActor, selector: string | MemberSelector | { to?: string; member?: string; channel?: string }): MemberResolution {
+  function resolve(actor: DirectoryActor, selector: string | MemberSelector | SendTargetInput): MemberResolution {
     let normalized: MemberSelector;
     if (typeof selector === 'string') {
       const value = selector.trim();
@@ -326,11 +302,9 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
     } else if ('kind' in selector && (selector.kind === 'address' || selector.kind === 'member')) {
       normalized = selector;
     } else {
-      const parsed = parseSendTarget(selector as { to?: string; member?: string; channel?: string });
+      const parsed = parseSendTarget(selector as SendTargetInput);
       if (!parsed.ok) return { kind: 'unavailable', reason: parsed.reason };
-      normalized = parsed.target.kind === 'to'
-        ? { kind: 'address', address: parsed.target.address }
-        : { kind: 'member', member: parsed.target.member, ...(parsed.target.channel && { channel: parsed.target.channel }) };
+      normalized = parsed.target.kind === 'to' ? { kind: 'address', address: parsed.target.address } : parsed.target;
     }
     const rows = buildMembers(snapshot(), false).filter(row => visible(actor, row));
 
@@ -346,22 +320,11 @@ export function createDirectory(source: DirectoryInput | (() => DirectoryInput))
       return uniqueByAddress(matched);
     }
 
-    const requested = normalized.member.trim();
+    const { kind: _kind, member: name, ...where } = normalized;
+    const requested = name.trim();
     if (requested === '') return { kind: 'unavailable', reason: 'not-found' };
-    let channel = normalized.channel;
-    if (channel === undefined && actor.kind === 'step') {
-      const own = rows.find(row => row.role === 'step' && row.dispatch?.session === actor.id &&
-        row.scope.project === actor.project && (actor.cell === undefined || row.scope.cell === actor.cell));
-      if (own) channel = own.channel;
-    } else if (channel === undefined && actor.kind === 'butler' && actor.wi !== undefined) {
-      const own = rows.find(row => row.scope.cell === actor.cell && row.scope.project === actor.project &&
-        row.scope.wi === actor.wi);
-      if (own) channel = own.channel;
-    }
-    if (channel !== undefined && !rows.some(row => row.channel === channel)) {
-      return { kind: 'unavailable', reason: 'not-found' };
-    }
-    const pool = rows.filter(row => channel === undefined || row.channel === channel);
+    const own = actor.kind === 'butler' ? actor.wi : undefined;
+    const pool = rows.filter(row => matchesFilter(row, where) && (own === undefined || row.scope.wi === own));
     const matched = pool.filter(member => {
       if (member.member === requested || member.title === requested) return true;
       return member.role === 'session' &&

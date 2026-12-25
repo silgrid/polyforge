@@ -21,7 +21,8 @@ const localClient = async (cli: CliContext) => stationClient(withStationSession(
 const msgVerb: Verb = {
   usage: 'pf msg send --to <address> --title <text> [--option <label>]... [--about-wi <wi>] [--project NAME]\n' +
     '       pf msg inbox [--since <id>] [--unread] [--project NAME] | pf msg ack --id <id> [--reply <text>] [--project NAME]\n' +
-    '       pf msg send [--to <agent address> | --member <name> [--channel <channel>]] --text <text> [--about-wi <wi>]\n' +
+    '       pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]]\n' +
+    '                   --text <text> [--about-wi <wi>]\n' +
     '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
     '       pf msg inbox --agent [--since <id>] [--unread]\n' +
     '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
@@ -43,18 +44,18 @@ const msgVerb: Verb = {
         const f = subFlags(cli, 'msg send');
         const to = f.string('to', '', 'recipient address: an agent address, butler, user:owner@localhost, or a user id');
         const member = f.string('member', '', 'local directory member name (exclusive with --to)');
-        const channel = f.string('channel', '', 'directory channel for --member');
+        const wi = f.string('wi', '', 'with --member: only members of this work item');
+        const workspace = f.string('workspace', '', 'with --member: only members in this workspace');
         const conv = f.string('conversation', '', 'conversation id you are a member of (a group\'s address)');
         const text = f.string('text', '', 'message text (<=4096 bytes)');
         const about = f.string('about-wi', '', 'work item the message is about; with --to butler, the running ticket whose butler gets it (never another route)');
         const replyTo = f.string('reply-to', '', 'optional message id in the same conversation');
         const title = f.string('title', '', 'question for the owner');
-        const project = f.string('project', '', 'mailbox project');
+        const project = f.string('project', '', 'mailbox project; with --member: only members of this project');
         const options = new StringList();
         f.var(options, 'option', 'answer label');
         const left = parseCommandArgs(f, rest);
-        const parsedTarget = to.value !== '' || member.value !== '' || channel.value !== ''
-          ? parseSendTarget({ to: to.value, member: member.value, channel: channel.value }) : undefined;
+        const parsedTarget = to.value !== '' || member.value !== '' ? parseSendTarget({ to: to.value, member: member.value }) : undefined;
         if (parsedTarget && !parsedTarget.ok) throw new Error(`msg send: ${parsedTarget.message}`);
         if (member.value !== '' && conv.value !== '') throw new Error('msg send: --member and --conversation are exclusive');
         const localTarget = member.value.trim() !== '' || to.value.startsWith('agent:') || to.value === 'user:owner@localhost';
@@ -94,7 +95,8 @@ const msgVerb: Verb = {
           }
           const raw = await (await localClient(cli))(socket.msgLocalSend, { body: {
             ...(to.value !== '' && { to: to.value }), ...(member.value !== '' && { member: member.value }),
-            ...(channel.value !== '' && { channel: channel.value }), text: text.value,
+            ...(wi.value !== '' && { wi: wi.value }), ...(project.value !== '' && { project: project.value }),
+            ...(workspace.value !== '' && { workspace: workspace.value }), text: text.value,
             ...(about.value !== '' && { aboutWi: about.value }),
           } });
           return finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
@@ -301,12 +303,14 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
   finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
 }
 
+type DirectoryRow = { address: string; role: string; member?: string; title?: string; workspace: string; state: string; scope: { wi?: string } };
+
 const agentVerb: Verb = {
   usage: 'pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
     '       pf agent self\n' +
-    '       pf agent list [--channel <channel>] [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
+    '       pf agent list [--role <session|step|butler>] [--name <name>] [--workspace <path>]\n' +
     '                      [--project <name>] [--cell <name>] [--wi <id>] [--harness <name>] [--model <model>] [--state <state>] [--all]\n' +
-    '       pf agent show (--to <address> | --member <name> [--channel <channel>])',
+    '       pf agent show (--to <address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>])',
   setup() {},
   async run(cli, _fs, args) {
     if (args.length === 0) throw new Error('agent: expected start|self|list|show');
@@ -327,7 +331,7 @@ const agentVerb: Verb = {
       }
       case 'list': {
         const f = subFlags(cli, 'agent list');
-        const keys = ['channel', 'role', 'name', 'workspace', 'project', 'cell', 'wi', 'harness', 'model', 'state'] as const;
+        const keys = ['role', 'name', 'workspace', 'project', 'cell', 'wi', 'harness', 'model', 'state'] as const;
         const flags = Object.fromEntries(keys.map(key => [key, f.string(key, '', `filter by ${key}`)])) as Record<typeof keys[number], ReturnType<typeof f.string>>;
         const all = f.bool('all', false, 'include archived sessions');
         if (parseCommandArgs(f, rest).length) throw new Error('agent list: no positional arguments');
@@ -335,29 +339,31 @@ const agentVerb: Verb = {
         for (const key of keys) if (flags[key].value !== '') query.set(key, flags[key].value);
         if (all.value) query.set('all', 'true');
         const raw = await (await localClient(cli))(socket.agentList, { query });
-        finishRead(cli, raw, JSON.parse, (rows: { channel: string; role: string; address: string; member?: string; title?: string; workspace: string; state: string }[]) => {
+        finishRead(cli, raw, JSON.parse, (rows: DirectoryRow[]) => {
           for (const row of rows) {
-            cli.stdout.write(`${row.channel}  ${row.role}  ${row.address}  ${row.member ?? '-'}  ${row.title ?? '-'}  ${row.workspace}  ${row.state}\n`);
+            cli.stdout.write(`${row.scope.wi ?? '-'}  ${row.role}  ${row.address}  ${row.member ?? '-'}  ${row.title ?? '-'}  ${row.workspace}  ${row.state}\n`);
           }
         });
         return;
       }
       case 'show': {
         const f = subFlags(cli, 'agent show');
-        const to = f.string('to', '', 'agent address');
-        const member = f.string('member', '', 'member name');
-        const channel = f.string('channel', '', 'directory channel');
+        const flags = {
+          to: f.string('to', '', 'agent address'),
+          member: f.string('member', '', 'member name'),
+          wi: f.string('wi', '', 'with --member: only members of this work item'),
+          project: f.string('project', '', 'with --member: only members of this project'),
+          workspace: f.string('workspace', '', 'with --member: only members in this workspace'),
+        };
         if (parseCommandArgs(f, rest).length) throw new Error('agent show: no positional arguments');
-        const parsed = parseSendTarget({ to: to.value, member: member.value, channel: channel.value });
+        const parsed = parseSendTarget({ to: flags.to.value, member: flags.member.value });
         if (!parsed.ok) throw new Error(`agent show: ${parsed.message}`);
         const query = new URLSearchParams();
-        if (to.value !== '') query.set('to', to.value);
-        if (member.value !== '') query.set('member', member.value);
-        if (channel.value !== '') query.set('channel', channel.value);
+        for (const [key, flag] of Object.entries(flags)) if (flag.value !== '') query.set(key, flag.value);
         const raw = await (await localClient(cli))(socket.agentShow, { query });
-        finishRead(cli, raw, JSON.parse, (res: { kind: string; member?: { address: string; role: string; channel: string; workspace: string; state: string }; candidates?: { address: string }[]; reason?: string }) => {
+        finishRead(cli, raw, JSON.parse, (res: { kind: string; member?: DirectoryRow; candidates?: { address: string }[]; reason?: string }) => {
           if (res.kind === 'unique' && res.member) {
-            cli.stdout.write(`${res.member.channel}  ${res.member.role}  ${res.member.address}  ${res.member.workspace}  ${res.member.state}\n`);
+            cli.stdout.write(`${res.member.scope.wi ?? '-'}  ${res.member.role}  ${res.member.address}  ${res.member.workspace}  ${res.member.state}\n`);
             return;
           }
           if (res.kind === 'ambiguous') throw new Error(`agent show: ambiguous (${(res.candidates ?? []).map(c => c.address).join(', ')})`);

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import type { Adapter } from '@polyforge/session/service';
 import { TokenRegistry, Router } from '@polyforge/identity';
 import { listenStation } from '../../src/faces/socket.ts';
@@ -17,7 +17,8 @@ class Sink implements Writer {
   text(): string { return Buffer.concat(this.chunks).toString('utf8'); }
 }
 
-test('real station host routes serve the local CLI directory and mailbox without Hub or config', { timeout: 20_000 }, async t => {
+/** A station whose tickets wi_1 and wi_2 each run a step named `work`, and the CLI on its socket. */
+async function localCli(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'local-cli-'));
   const adapter: Adapter = { available: async () => true, async start() {
     return { async prompt() {}, async deliver() {}, async abort() {}, close() {} };
@@ -54,10 +55,8 @@ test('real station host routes serve the local CLI directory and mailbox without
     projectOf: () => undefined,
     directory: () => ({ cell: 'default', mappings: [{ cell: 'default', workspace: root, projects: ['fixture'] }], executions: [
       { cell: 'default', project: 'fixture', wi: 'wi_1', status: 'active', step: 'work', round: 1, session: stepSession.id,
-        ledger: [{ seq: 1, change: { kind: 'run.opened' } }],
         members: { agents: { work: stepSession.id }, butler: ticketButlerSession.id, woken: {} } },
       { cell: 'default', project: 'fixture', wi: 'wi_2', status: 'active', step: 'work', round: 1, session: targetSession.id,
-        ledger: [{ seq: 1, change: { kind: 'run.opened' } }],
         members: { agents: { work: targetSession.id }, butler: butlerSession.id, woken: {} } },
     ], butlers: [
       { cell: 'default', project: 'fixture', generation: 2, wi: 'wi_2', session: butlerSession.id, state: 'running', harness: 'pi' },
@@ -91,18 +90,22 @@ test('real station host routes serve the local CLI directory and mailbox without
     assert.equal(result.code, 0, result.stderr);
     return JSON.parse(result.stdout) as never;
   };
+  const stepToken = tokens.mint({ kind: 'step', cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 0, spawnN: 2 });
+  const stepEnv = { PF_WI_ID: 'wi_1', PF_DAEMON_ID: 'fixture', PF_STEP_TOKEN: stepToken };
+  return { root, services, tokens, router, pf, json, stepEnv, a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession };
+}
 
+test('real station host routes serve the local CLI directory and mailbox without Hub or config', { timeout: 20_000 }, async t => {
+  const { root, services, tokens, router, pf, json, stepEnv, a, b, agy, stepSession, targetSession, butlerSession, ticketButlerSession } = await localCli(t);
   assert.deepEqual(await json(['agent', 'self']), { kind: 'user', role: 'user', address: 'user:owner@localhost' });
   const listed = await json(['agent', 'list']) as unknown as { address: string; role: string }[];
   assert.ok(listed.some(row => row.address === `agent:${a.id}@localhost`));
   assert.ok(listed.some(row => row.address === `agent:${b.id}@localhost`));
   const butlers = await json(['agent', 'list', '--role', 'butler', '--project', 'fixture']) as unknown as
-    { address: string; role: string; channel: string; scope: { wi?: string } }[];
-  assert.equal(butlers.filter(row => row.address === `agent:${butlerSession.id}@localhost` && row.channel === 'wi:default/fixture/wi_2@1').length, 1);
-  assert.equal(butlers.some(row => row.channel === 'default'), false);
+    { address: string; role: string; scope: { wi?: string } }[];
+  assert.equal(butlers.filter(row => row.address === `agent:${butlerSession.id}@localhost` && row.scope.wi === 'wi_2').length, 1);
   const ticketButler = butlers.find(row => row.address === `agent:${ticketButlerSession.id}@localhost`);
   assert.equal(ticketButler?.role, 'butler');
-  assert.equal(ticketButler?.channel, 'wi:default/fixture/wi_1@1');
   assert.equal(ticketButler?.scope.wi, 'wi_1');
   const shown = await json(['agent', 'show', '--member', 'Worker']) as unknown as { kind: string; member: { address: string } };
   assert.equal(shown.kind, 'unique');
@@ -136,7 +139,7 @@ test('real station host routes serve the local CLI directory and mailbox without
   const both = await pf(['msg', 'send', '--to', `agent:${b.id}@localhost`, '--member', 'Worker', '--text', 'x']);
   assert.equal(both.code, 1);
   assert.match(both.stderr, /--to and --member cannot be used together/);
-  const byMember = await json(['msg', 'send', '--member', 'Worker', '--channel', 'default', '--text', 'by member']);
+  const byMember = await json(['msg', 'send', '--member', 'Worker', '--workspace', root, '--text', 'by member']);
   assert.equal((byMember as { to: string }).to, `session:${a.id}`);
   const profiled = await json(['--profile', 'other', 'agent', 'show', '--to', `agent:${a.id}@m-other`]) as unknown as
     { kind: string; member?: { address: string } };
@@ -149,13 +152,22 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.equal(wrongCell.code, 0);
   assert.equal((JSON.parse(wrongCell.stdout) as { reason?: string }).reason, 'remote-unsupported');
 
-  const stepToken = tokens.mint({ kind: 'step', cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 0, spawnN: 2 });
-  const stepEnv = { PF_WI_ID: 'wi_1', PF_DAEMON_ID: 'fixture', PF_STEP_TOKEN: stepToken };
   const stepSelf = await json(['agent', 'self'], stepEnv) as unknown as { kind: string; role: string; address: string };
   assert.deepEqual([stepSelf.kind, stepSelf.role, stepSelf.address], ['step', 'step', `agent:${stepSession.id}@localhost`]);
-  const stepSend = await json(['msg', 'send', '--member', 'work', '--channel', 'wi:default/fixture/wi_2@1', '--text', 'step mail'], stepEnv);
+  const own = await json(['agent', 'list'], stepEnv) as unknown as { address: string }[];
+  assert.deepEqual(own.map(row => row.address), [`agent:${ticketButlerSession.id}@localhost`, `agent:${stepSession.id}@localhost`]);
+  const stepSend = await json(['msg', 'send', '--member', 'butler', '--text', 'step mail'], stepEnv);
   assert.equal((stepSend as { from: string }).from, `session:${stepSession.id}`);
-  assert.equal((stepSend as { to: string }).to, `session:${targetSession.id}`);
+  assert.equal((stepSend as { to: string }).to, `session:${ticketButlerSession.id}`);
+  for (const target of [['--member', 'work', '--wi', 'wi_2'], ['--member', 'Worker'],
+    ...[targetSession, butlerSession, b].map(row => ['--to', `agent:${row.id}@localhost`])]) {
+    const outside = await pf(['msg', 'send', ...target, '--text', 'no'], stepEnv);
+    assert.equal(outside.code, 1);
+    assert.match(outside.stderr, /CORE-404: No local agent matches the selector\./);
+  }
+  const asked = await json(['msg', 'send', '--to', `agent:${stepSession.id}@localhost`, '--text', 'how far?'], { PF_STATION_SESSION: b.id }) as unknown as { id: string };
+  const answered = await json(['msg', 'reply', asked.id, '--text', 'half way'], stepEnv) as unknown as { to: string };
+  assert.equal(answered.to, `session:${b.id}`);
   const stepToHuman = await pf(['msg', 'send', '--to', 'user:owner@localhost', '--text', 'no'], stepEnv);
   assert.equal(stepToHuman.code, 1);
   assert.match(stepToHuman.stderr, /refused inside a workflow step/);
@@ -182,6 +194,36 @@ test('real station host routes serve the local CLI directory and mailbox without
   const taskCli = await pf(['agent', 'self'], { PF_TASK_ID: 'tsk_1', PF_DAEMON_ID: 'fixture' });
   assert.equal(taskCli.code, 1);
   assert.match(taskCli.stderr, /refused inside a task agent/);
+});
+
+test('the channel flag is refused', { timeout: 20_000 }, async t => {
+  const { pf } = await localCli(t);
+  for (const args of [['agent', 'list'], ['agent', 'show', '--member', 'work'], ['msg', 'send', '--member', 'work', '--text', 'x']]) {
+    const refused = await pf([...args, '--channel', 'default']);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, /flag provided but not defined: -channel/);
+  }
+});
+
+test('a member is found by its ticket', { timeout: 20_000 }, async t => {
+  const { pf, json, stepSession, targetSession } = await localCli(t);
+  const both = await pf(['agent', 'show', '--member', 'work']);
+  assert.equal(both.code, 1);
+  assert.match(both.stderr, /agent show: ambiguous \(.+, .+\)/);
+  const many = await pf(['msg', 'send', '--member', 'work', '--text', 'which?']);
+  assert.match(many.stderr, /CORE-409: Ambiguous local member; choose one address: .+, .+/);
+  for (const [wi, session] of [['wi_1', stepSession], ['wi_2', targetSession]] as const) {
+    const address = `agent:${session.id}@localhost`;
+    const shown = await json(['agent', 'show', '--member', 'work', '--wi', wi]) as unknown as { kind: string; member: { address: string; channel?: string } };
+    assert.deepEqual([shown.kind, shown.member.address, 'channel' in shown.member], ['unique', address, false]);
+    assert.match((await pf(['agent', 'show', '--member', 'work', '--wi', wi, '--project', 'fixture'])).stdout, new RegExp(`^${wi}  step  ${address}  `));
+    const sent = await json(['msg', 'send', '--member', 'work', '--wi', wi, '--text', 'hello']) as unknown as { to: string };
+    assert.equal(sent.to, `session:${session.id}`);
+    assert.match((await pf(['agent', 'list', '--wi', wi, '--role', 'step'])).stdout, new RegExp(`^${wi}  step  ${address}  work  `));
+  }
+  assert.match((await pf(['agent', 'list', '--name', 'Worker'])).stdout, /^-  session  agent:/);
+  const elsewhere = await pf(['msg', 'send', '--member', 'work', '--project', 'other', '--text', 'x']);
+  assert.match(elsewhere.stderr, /CORE-404/);
 });
 
 async function serviceInbox(services: ReturnType<typeof stationServices>, id: string, text: string) {

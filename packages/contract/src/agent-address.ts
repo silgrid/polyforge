@@ -105,11 +105,14 @@ export function agentIdMatches(candidate: string, id: string): boolean {
   return id.replaceAll('-', '').startsWith(candidate);
 }
 
+/** What narrows --member to one of several members of its name. */
+export type MemberNarrowing = { wi?: string; project?: string; workspace?: string };
+
 export type SendTarget =
   | { kind: 'to'; address: string }
-  | { kind: 'member'; member: string; channel?: string };
+  | { kind: 'member'; member: string } & MemberNarrowing;
 
-export type SendTargetInput = { to?: string; member?: string; channel?: string };
+export type SendTargetInput = { to?: string; member?: string } & MemberNarrowing;
 
 export type SendTargetRefusal = 'missing-target' | 'exclusive-targets';
 
@@ -121,11 +124,15 @@ export type SendTargetResult =
 export function parseSendTarget(input: SendTargetInput): SendTargetResult {
   const to = typeof input.to === 'string' ? input.to.trim() : '';
   const member = typeof input.member === 'string' ? input.member.trim() : '';
-  const channel = typeof input.channel === 'string' && input.channel.trim() !== '' ? input.channel.trim() : undefined;
+  const narrowing: MemberNarrowing = {};
+  for (const key of ['wi', 'project', 'workspace'] as const) {
+    const value = typeof input[key] === 'string' ? input[key].trim() : '';
+    if (value !== '') narrowing[key] = value;
+  }
   if (to !== '' && member !== '') {
     return { ok: false, reason: 'exclusive-targets', message: '--to and --member cannot be used together.' };
   }
   if (to !== '') return { ok: true, target: { kind: 'to', address: to } };
-  if (member !== '') return { ok: true, target: { kind: 'member', member, ...(channel ? { channel } : {}) } };
+  if (member !== '') return { ok: true, target: { kind: 'member', member, ...narrowing } };
   return { ok: false, reason: 'missing-target', message: 'One of --to or --member is required.' };
 }

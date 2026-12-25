@@ -1,4 +1,4 @@
-import { letterText, parseAddress, parseAgentAddress, type AgentLocalAddress, type UserHubAddress } from '@polyforge/contract';
+import { letterText, parseAddress, parseAgentAddress, type AgentLocalAddress, type MemberNarrowing, type UserHubAddress } from '@polyforge/contract';
 
 export type Project = { hub: string; project: string };
 export type LocalAddress = 'owner' | 'user:owner@localhost' | `butler:${string}/${string}` | `session:${string}`;
@@ -128,13 +128,12 @@ export function sessionIDOf(address: string): string | undefined {
 }
 
 export type MemberRole = 'session' | 'step' | 'butler';
-export type MemberScope = { cell?: string; project?: string; wi?: string; anchor?: number };
+export type MemberScope = { cell?: string; project?: string; wi?: string };
 export type MemberDispatch = { step: string; round: number; session: string };
-/** One addressable local agent instance in a directory channel. */
+/** One addressable local agent instance in the directory. */
 export type Member = {
   address: AgentLocalAddress;
   role: MemberRole;
-  channel: string;
   member?: string;
   title?: string;
   workspace: string;
@@ -146,7 +145,6 @@ export type Member = {
   generation?: number;
 };
 export type MemberFilter = {
-  channel?: string;
   role?: MemberRole;
   member?: string;
   name?: string;
@@ -162,11 +160,11 @@ export type MemberFilter = {
 export type DirectoryActor =
   | { kind: 'user' }
   | { kind: 'session'; id: string }
-  | { kind: 'step'; id: string; cell?: string; project: string; wi?: string; channel?: string }
-  | { kind: 'butler'; cell: string; project: string; wi?: string; generation?: number; channel?: string };
+  | { kind: 'step'; id: string; cell?: string; project: string; wi: string }
+  | { kind: 'butler'; cell: string; project: string; wi?: string; generation?: number };
 export type MemberSelector =
   | { kind: 'address'; address: string }
-  | { kind: 'member'; member: string; channel?: string };
+  | { kind: 'member'; member: string } & MemberNarrowing;
 export type MemberResolution =
   | { kind: 'unique'; member: Member }
   | { kind: 'ambiguous'; candidates: Member[] }
