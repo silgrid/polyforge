@@ -1,4 +1,4 @@
-// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/stream-end.ts, packages/ui/src/kit/FoldedMarkdown.tsx, packages/ui/src/kit/line-breaks.ts, packages/ui/src/kit/work-ref.ts, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
+// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/session/SessionPickPopover.tsx, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/stream-end.ts, packages/ui/src/kit/FoldedMarkdown.tsx, packages/ui/src/kit/line-breaks.ts, packages/ui/src/kit/plain-lines.ts, packages/ui/src/kit/work-ref.ts, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -2506,6 +2506,27 @@ test('Markdown: a read that brings nothing new leaves the reader in place; a new
   await page.clock.fastForward(15_000);
   await expect(bubble(page, '补好了')).toBeInViewport({ ratio: 1, timeout: 20_000 });
   await expect.poll(() => fromEnd(page), { timeout: 20_000 }).toBeLessThanOrEqual(1);
+});
+
+test('Markdown: a row and a title of one line show no marks, a quote as it was written', async ({ page }) => {
+  const text = '**可以合入** 见 polyforge#286\n- 改 a_b.ts';
+  threads.set(zhouId, [message('one-1', text, '09:38'), { ...message('one-2', '好', '09:39', true), replyTo: 'one-1' }]);
+  threads.set('team-chen', [message('one-3', text, '09:40')]);
+  Object.assign(index.find(item => item.id === 'team-chen')!, { last: { text, createdAt: at('09:40'), mine: false } });
+  rounds = letters();
+  await signIn(page);
+  await toggle(page).click();
+  await expect(row(page, '陈嘉').locator('small')).toHaveText('可以合入 见 polyforge#286 改 a_b.ts');
+  await openRow(page, '周遥');
+  await expect(thread(page).locator('.team-messages-quoted')).toHaveText('周遥：**可以合入** 见 polyforge#286 - 改 a_b.ts');
+  await agentTab(page).click();
+  const title = '手机宽度那一条过了吗？ 我这边只差它：', listed = roundRows(page, '本机');
+  await expect(listed.locator('strong')).toHaveText(title);
+  await expect(listed).toHaveAttribute('title', title);
+  await listed.click();
+  const head = openRound(page).getByRole('heading', { name: title, exact: true });
+  await expect(head).toBeVisible();
+  await expect(head).toHaveAttribute('title', title);
 });
 
 test('Markdown: 引用 and @AI are faint until the pointer or the keyboard is on their message', async ({ page }) => {

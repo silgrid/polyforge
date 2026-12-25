@@ -7,6 +7,7 @@ import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
 import { connectionLost, hostJson } from '../kit/host-login.ts';
 import { useBackLayer } from '../kit/mobile-shell.ts';
 import { ListEnd } from '../kit/PagedList.tsx';
+import { plainTitle } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
 import { WorkRefs } from '../kit/SafeSessionMarkdown.tsx';
 import { Button, toast, useClosed } from '../kit/ui/index.ts';
@@ -277,8 +278,8 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
 
   const rows = (group: AgentRoundGroup) => data!.groups[group]!.rows.map(row => <button key={roundKey(row)} type="button"
     className="shell-button team-messages-row" aria-pressed={round !== undefined && roundKey(row) === roundKey(round)}
-    title={row.title} onClick={() => choose(row)}>
-    <strong>{row.title}</strong><time dateTime={row.lastAt} title={row.lastAt}>{timeLabel(row.lastAt, true)}</time>
+    title={plainTitle(row.title)} onClick={() => choose(row)}>
+    <strong>{plainTitle(row.title)}</strong><time dateTime={row.lastAt} title={row.lastAt}>{timeLabel(row.lastAt, true)}</time>
     <span className="agent-round-line"><small>{roundParties(row)}</small><RoundState state={row.state} taken={rounds.taken.by(row)} /></span></button>);
   const end = (group: AgentRoundGroup) => {
     const { total, rows: { length } } = data!.groups[group]!;
@@ -304,7 +305,7 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
           <div className="team-messages-thread-head">{backButton}<h3>系统提醒</h3></div>
           <div className="team-messages-stream"><ReminderCards cards={cards} onOpenWorkItem={onOpenWorkItem} /></div>
         </> : !round ? <p className="team-messages-placeholder">从右侧选一件事</p> : <>
-          <div className="team-messages-thread-head">{backButton}<h3 title={round.title}>{round.title}</h3>
+          <div className="team-messages-thread-head">{backButton}<h3 title={plainTitle(round.title)}>{plainTitle(round.title)}</h3>
             {round.state !== 'pending' && <span className="agent-round-actions">
               {target?.session ? <Button size="small" onClick={() => onOpenSession(target.session!)}>打开会话</Button>
                 : target?.wi && onOpenWorkItem && <Button size="small" onClick={() => onOpenWorkItem(target.wi!)}>打开工单</Button>}

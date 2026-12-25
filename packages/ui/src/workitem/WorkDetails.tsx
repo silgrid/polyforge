@@ -1,6 +1,7 @@
 import type { NoteKind, WorkComment, WorkNote } from '@polyforge/contract';
 import { dateMinute } from '../kit/format.ts';
 import { FoldedMarkdown } from '../kit/FoldedMarkdown.tsx';
+import { plainLines } from '../kit/plain-lines.ts';
 import { SafeSessionMarkdown } from '../kit/SafeSessionMarkdown.tsx';
 import { ListNote, type ListNoteProps } from '../kit/ReadFailure.tsx';
 
@@ -11,7 +12,7 @@ export const WorkBody = ({ content }: { content: string }) => <FoldedMarkdown cl
 
 /** The start of a comment a reply answers, as one plain line. */
 function excerpt(body: string) {
-  const first = body.split('\n').map(text => text.replace(/^[#>*\-+\s|`]+|[*_`|]+/g, '').trim()).find(Boolean) ?? '';
+  const first = plainLines(body)[0] ?? '';
   return first.length > 80 ? `${first.slice(0, 79)}…` : first;
 }
 

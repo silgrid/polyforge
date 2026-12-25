@@ -8,6 +8,7 @@ import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, Scope } from '../kit/ScopePicker.tsx';
 import { useClientState } from '../kit/client-state.ts';
 import { SidebarResize } from '../kit/SidebarResize.tsx';
+import { plainLines } from '../kit/plain-lines.ts';
 import { usePoll } from '../kit/poll.ts';
 import { Button, ConfirmDialog, Dialog, ErrorDetail, Field, toast, useClosed } from '../kit/ui/index.ts';
 import { connectionLost, HostError, hostJson, outcomeUnknown } from '../kit/host-login.ts';
@@ -110,6 +111,8 @@ const threadKey = (id: string) => `thread:${id}`;
 const withEntry = <T,>(entries: Map<string, T>, key: string, value: T) => new Map(entries).set(key, value);
 const mergeMessages = (history: Message[], sent: Message[]) => [...new Map([...history, ...sent].map(message => [message.id, message])).values()];
 const newer = (a: Preview | undefined, b: Preview | undefined) => !a || (b && Date.parse(b.createdAt) > Date.parse(a.createdAt)) ? b : a;
+/** What a contact's row shows of a message: its start, as the row is cut at its end. */
+const summary = (text: string) => plainLines(text.slice(0, 200)).join(' ') || text;
 /** The start of a message being answered, on one line. */
 const excerpt = (text: string) => Array.from(text.replace(/\s+/g, ' ').trim()).slice(0, 80).join('');
 const goneText = (name: string) => `群「${name}」已被删除或你已不在群内，已从列表移除。`;
@@ -664,7 +667,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
       const pending = row.id === undefined ? [] : confirmed.get(row.id) ?? [];
       const last = pending.at(-1) ?? newer(history.at(-1), row.last);
       return <ListRow key={row.key} name={row.name} at={last?.createdAt} unread={row.unread} pressed={row.key === key} onSelect={() => select(row)}
-        sub={last ? `${last.mine ? '你：' : ''}${last.text}`
+        sub={last ? `${last.mine ? '你：' : ''}${summary(last.text)}`
           : row.kind === 'group' ? `${row.conversation?.members?.length ?? 0} 人` : row.id ? '查看会话' : '尚未开始会话'}
         ref={element => {
           if (element) contactButtons.current.set(row.key, element);
