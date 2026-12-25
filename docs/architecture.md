@@ -301,8 +301,8 @@ ends, its undelivered mail fails back to the sender and its open questions are
 marked read; mail to an ended ticket butler's fixed address answers that the
 ticket has ended. Pending mail in a replaced ticket butler session is
 re-resolved by ticket state and ticket ownership. An `@aihub` address of
-somebody on this host is delivered here and never leaves it; any other goes
-through the post office (below). `packages/messaging/src/directory.ts` lists and resolves local
+somebody on this host is delivered here and does not go to AIHub, with one exception
+(below); any other goes through the post office. `packages/messaging/src/directory.ts` lists and resolves local
 members by Cell, project, work item, workspace and name. An unfiltered list holds
 recoverable ordinary sessions (not archived, disabled or deleted workspaces, Step
 history, butler history or non-session agents); a Step's holds the Steps and the
@@ -343,8 +343,10 @@ over AIHub, as it does the team's chats, and nothing that is only on this host; 
 ## The post office: letters between hosts
 
 `packages/messaging/src/post-office.ts` carries letters between agents on different
-hosts, a teammate's included; AIHub is the only way between two hosts, and a letter within
-one host does not go there, but for one to the butler of a ticket this host is still setting up. Each connection attaches to it, and leaves it, with its Cell:
+hosts, a teammate's included; AIHub is the only way between two hosts. A letter within one
+host does not go there, with one exception: a letter to `butler:<work item id>@aihub` while this
+host is still setting that ticket up goes to AIHub and from there back here, where it waits
+for the butler. Each connection attaches to the office, and leaves it, with its Cell:
 
 - **Who is where.** The host reports the ordinary, unarchived sessions whose workspace has a
   project of that AIHub (id, projects, name, harness, model, last activity, whether its owner made it
@@ -370,8 +372,10 @@ does not. A session never speaks in a chat between people.
 
 At AIHub a round has two sides, each a person and, once there is one, the agent that acts for them
 (`internal/aihub/core/agent_mail.go`). A letter that names only the person waits until a
-session of theirs answers, and that session then acts for their side; so does one whose session
-closed. The details are in
+session of theirs answers, and that session then acts for their side. When the session of a side
+closes, a question of the other side that has no answer yet waits in the same way, and so
+does a letter that never reached the session; an answer the session had already got does not,
+and its round stays answered. The rounds within one host follow the same rule. The details are in
 [the mailbox README](../packages/messaging/src/mailbox/README.md).
 
 ## Station mailbox switch

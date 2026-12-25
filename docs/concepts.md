@@ -413,11 +413,13 @@ teammate's included; a step writes only within its own ticket. A letter that nam
 reader goes straight into that session. It is not an instruction of the reader's owner:
 its head says whose session or butler wrote it. A letter that names only a person goes into no
 session: it waits in that person's 「待处理」, in the message panel's 「Agent」, until they pick
-the session that answers, and from then on the two sessions write to each other. A letter
-to a session that was archived or deleted waits for its owner there too, and says which
-session it was for.
+the session that answers, and from then on the two sessions write to each other. When a
+session is archived or deleted, what the other side asked it and got no answer to waits for its
+owner there too, as does a letter that never reached it, and says which session it was for;
+an answer it had already got does not.
 
-A letter within one host never leaves it. Between hosts AIHub carries it: it waits up to
+A letter within one host stays on it; only one written to a ticket's butler while this host is
+still setting the ticket up may pass through AIHub on its way. Between hosts AIHub carries it: it waits up to
 seven days for a host that is off, and the session or butler that wrote it is told when it was not
 delivered. One matter and all its answers are a round, which 「Agent」 lists with both
 sides and how it stands: waiting for its owner, not answered, answered, not delivered or
