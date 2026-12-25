@@ -13,7 +13,7 @@ import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { classifyExitFacts } from '../task/classify.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
 import { CallProgress } from './call-progress.ts';
-import { compactionNotice, DeliveryRefused, markTurn, markUsageReady } from './types.ts';
+import { compactionNotice, DeliveryRefused, markTurn, markUsageReady, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '@polyforge/settings/service';
 import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundTask, piExtensionHandshake, piForegroundAgent } from '../pi-extensions.ts';
@@ -159,6 +159,8 @@ class PiRuntime implements Runtime {
   private turn?: Turn;
   private stop?: Promise<void>;
   private assistantError?: string;
+  /** The retries Pi made of the call that fails now. */
+  private retries = 0;
   private observed: RuntimeOptions = {};
   private readonly policy?: PolicyLaunch;
   // Background commands and sub-agents of the Bundle extensions still running; they end with this Pi process.
@@ -507,16 +509,26 @@ class PiRuntime implements Runtime {
         this.assistantError = message.stopReason === 'error' && typeof message.errorMessage === 'string'
           ? message.errorMessage.slice(0, 2000) : undefined;
       }
+    } else if (event.type === 'auto_retry_start') {
+      this.retries = Number(event.attempt) || 0;
+    } else if (event.type === 'auto_retry_end' && event.success === true) {
+      // One that gave up comes before the turn's end, whose error row names the count.
+      this.retries = 0;
     } else if (event.type === 'agent_settled') {
       this.running = false;
       this.observed.busy = false;
       this.toolInputs.clear();
       const aborted = event.aborted === true;
       const error = this.assistantError;
+      const { retries } = this;
       this.assistantError = undefined;
+      this.retries = 0;
       if (turn) turn.settled = { aborted };
       for (const id of this.dialogs.keys()) this.closeDialog(id);
-      if (error && !aborted) this.input.onEvent({ type: 'prompt_error', errorMessage: error });
+      if (error && !aborted) {
+        this.input.onEvent({ type: 'message_end', message: turnErrorNotice(error, retries) });
+        this.input.onEvent({ type: 'prompt_error', errorMessage: error, recorded: true });
+      }
     } else if (event.type === 'compaction_end' && !this.running) {
       // A compaction ends without an agent round: an options read it made busy must not stick until the next round.
       this.observed.busy = false;

@@ -40,7 +40,7 @@ for await (const line of createInterface({ input: process.stdin })) {
       : cmd.type === 'prompt' ? { disposition: 'started' }
       : cmd.type === 'get_session_stats' && delayedUsage ? delayedUsage : {};
     say({ type: 'response', command: cmd.type, success: true, id: cmd.id, data });
-    if (cmd.type === 'follow_up') {
+    if (cmd.type === 'steer') {
       say({ type: 'message_end', message: { role: 'user', content: cmd.message } });
       say({ type: 'agent_settled', aborted: false });
     }

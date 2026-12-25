@@ -415,3 +415,40 @@ test('the wakes\' line names what woke the turn and how it ended, apart from wha
   assert.equal(line([agent, { title: '某项通知' }]).state, ' 等 2 项 · 1 项已完成');
   assert.deepEqual(line([], [], 12), { title: '', state: '', rest: '12 次工具调用' });
 });
+
+const failure = (id: string): Row => ({ id, role: 'notice', error: true, failed: true });
+const wakeUp = (id: string): Row => ({ id, role: 'notice' });
+/** What a page shows with every fold closed. */
+const folded = (rows: Row[], options = settled) => layoutTurns(rows, options).flatMap(turn => turn.kind === 'flat' ? ids(turn.rows)!
+  : [turn.anchor, ...turn.process.filter(row => turn.shown.includes(row)), ...turn.current, turn.final, ...turn.after, ...turn.wake?.shown ?? []]
+    .flatMap(row => row?.id ?? []));
+
+test('a turn that failed ends in its error row, live and read back: it starts no round, counts as none and stays outside the fold', () => {
+  for (const options of [settled, { running: false, interrupted: true }]) {
+    // Nothing but the error; the error after a call; the error after some words, alone and with a process before them.
+    assert.deepEqual(shape([user('u'), failure('e')], options), [{ flat: ['u', 'e'] }]);
+    assert.deepEqual(shape([user('u'), tool('t'), failure('e')], options), [{ flat: ['u', 't', 'e'] }]);
+    assert.deepEqual(shape([user('u'), reply('a'), failure('e')], options), [{ flat: ['u', 'a', 'e'] }]);
+    const worked = [user('u'), tool('t'), reply('a'), failure('e')];
+    assert.deepEqual(folded(worked, options), ['u', 'a', 'e']);
+    assert.deepEqual(rounds(worked, options).map(({ woken, compacted }) => [woken, compacted]), [[0, 0]]);
+    // The context was compacted after the answer, then the model failed.
+    const compacted = [user('u'), tool('t'), reply('a'), { id: 'c', role: 'notice', compaction: true } as Row, failure('e')];
+    assert.deepEqual(folded(compacted, options), ['u', 'a', 'e']);
+    assert.deepEqual(rounds(compacted, options).map(turn => turn.compacted), [1]);
+  }
+});
+
+test('a wake that failed shows its error beside the wake\'s line; an error before a wake is no part of that wake', () => {
+  const failed = [user('u'), tool('t'), reply('a'), wakeUp('n'), failure('e')];
+  assert.deepEqual(wakes(failed), [{ rows: ['n', 'e'], shown: ['e'] }]);
+  assert.deepEqual(rounds(failed).map(turn => turn.woken), [0]);
+  // The turn failed, then its background work ended: the error keeps its place, while the wake runs and once it answered.
+  const woken = [user('u'), tool('t'), failure('e'), wakeUp('n'), tool('t2')];
+  assert.deepEqual(folded(woken, { running: true, interrupted: false }), ['u', 'e']);
+  assert.deepEqual(wakes(woken, { running: true, interrupted: false }), [{ rows: ['n', 't2'], shown: [] }]);
+  assert.deepEqual(layoutTurns([user('u'), failure('e'), wakeUp('n'), tool('t2')], { running: true, interrupted: false })
+    .map(turn => turn.kind === 'turn' && ids(turn.process)), [[]]);
+  assert.deepEqual(folded([...woken, reply('b')]), ['u', 'e', 'b']);
+  assert.deepEqual(rounds([...woken, reply('b')]).map(turn => turn.woken), [1]);
+});

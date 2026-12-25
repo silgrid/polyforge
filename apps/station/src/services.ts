@@ -442,9 +442,8 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         const source = message.source === 'user' ? 'user' as const : 'agent' as const;
         const text = stepMailText(message, view.round);
         try {
-          const mode = session.harness === 'pi' ? 'followUp' as const : 'steer' as const;
           const result = !formal && host.status().running
-            ? await service.admit({ id, text, sendId: message.id, source, mode })
+            ? await service.admit({ id, text, sendId: message.id, source, mode: 'steer' })
             : await service.deliver(owner, { id, text, sendId: message.id, source: formal ? 'user' : source });
           if (result === 'queued') return { outcome: 'accepted', queued: true };
           if ('accepted' in result) return result.accepted ? { outcome: 'accepted' } : later(result.reason);

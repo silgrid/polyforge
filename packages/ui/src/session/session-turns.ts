@@ -39,6 +39,8 @@ export type TurnRow = {
   model?: ModelRef;
   /** A notice row that marks a compaction of the context rather than a wake. */
   compaction?: boolean;
+  /** A notice row that says why the turn's model failed: the end of its round, neither a wake nor a round's start. */
+  error?: boolean;
   /** The reply being written, with no text yet: it heads its turn but has nothing to show beside a wake's line. */
   pending?: boolean;
   /** Work that failed: a wake's line does not hide it. */
@@ -103,14 +105,14 @@ const isReply = (row: TurnRow) => !row.tool && !row.silent && row.role === 'assi
 const working = (row: TurnRow) => Boolean(row.tool);
 
 /**
- * Rows' answer, as pi-web findFinalAssistantIndex: their last reply. The rows after it show after it when a call is among
- * them; thinking alone folds.
+ * Rows' answer, as pi-web findFinalAssistantIndex: their last reply. The rows after it show after it when a call or an
+ * error is among them; thinking alone folds.
  */
 function answerOf<T extends TurnRow>(rows: readonly T[]): { final?: T; after: T[] } {
   const at = rows.findLastIndex(isReply);
   if (at < 0) return { after: [] };
   const after = rows.slice(at + 1);
-  return { final: rows[at], after: after.some(working) ? after : [] };
+  return { final: rows[at], after: after.some(row => working(row) || row.error) ? after : [] };
 }
 
 /** The replies of `visible`, in order, whose model differs from the one shown before them (the head's first). */
@@ -125,13 +127,14 @@ function switchedAmong<T extends TurnRow>(visible: readonly T[], headModel?: Mod
   return switched;
 }
 
-const isWake = (row: TurnRow | undefined) => row?.role === 'notice' && !row.compaction;
+const opensRound = (row: TurnRow) => row.role === 'notice' && !row.error;
+const isWake = (row: TurnRow) => opensRound(row) && !row.compaction;
 
 /** A turn's body in rounds: a notice row (or a run of them) starts one, as a compaction row does. */
 function splitRounds<T extends TurnRow>(body: readonly T[]): T[][] {
   const rounds: T[][] = [[]];
   body.forEach((row, index) => {
-    if (row.role === 'notice' && index > 0 && body[index - 1].role !== 'notice') rounds.push([]);
+    if (opensRound(row) && index > 0 && !opensRound(body[index - 1])) rounds.push([]);
     rounds.at(-1)!.push(row);
   });
   return rounds;
@@ -207,7 +210,7 @@ const roundsStarted = (rounds: readonly TurnRow[][], by: (row: TurnRow) => boole
 
 /**
  * A turn whose wakes since round `since` have not answered: the turn before them as it had ended — with no reply in it,
- * folded, as nothing of it waits to be read — and those wakes after it. A compaction inside a wake is part of it.
+ * folded but for its error, as nothing else of it waits to be read — and those wakes after it. A compaction inside a wake is part of it.
  */
 function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, head }: { anchor?: T; head: Heading<T> }): TurnLayout<T> {
   const earlier = rounds.slice(0, since).flat();
@@ -216,12 +219,12 @@ function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, h
   const shown = rows.filter(row => row.failed || (isReply(row) && !row.pending));
   const { final } = before ?? {};
   const base = before?.kind === 'turn' && final ? before : {
-    process: final ? [] : earlier, final, after: final ? earlier.slice(earlier.indexOf(final) + 1) : [], shown: [], durationMs: undefined,
+    process: final ? [] : earlier.filter(row => !row.error), final, after: final ? earlier.slice(earlier.indexOf(final) + 1) : [], shown: [], durationMs: undefined,
     woken: final ? 0 : roundsStarted(rounds, isWake), compacted: final ? 0 : roundsStarted(rounds, row => Boolean(row.compaction)),
     messages: 0, tools: final ? 0 : earlier.filter(row => row.tool).length, answered: Boolean(final), open: false,
   };
   const switchedFolded = switchedAmong([...base.shown, ...(final ? [final] : []), ...shown], head.head?.model);
-  return { ...base, kind: 'turn', anchor, ...head, current: [], wake: { rows, shown }, switchedFolded,
+  return { ...base, kind: 'turn', anchor, ...head, current: final ? [] : earlier.filter(row => row.error), wake: { rows, shown }, switchedFolded,
     finalSwitchedFolded: Boolean(final && switchedFolded.has(final)) };
 }
 
@@ -229,7 +232,7 @@ function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, h
  * A turn of several rounds. Running, stopped before an answer, or ended with no reply in its last round: the
  * rounds before the last one fold, the last one stays open after the fold — the same live and read back. Ended with an
  * answer: everything but the answer, and the calls after it, folds. Either way, folded, each earlier round's last reply
- * shows after the head; the fold starts folded. The answer comes from the last round alone, as pi-web starts a group at
+ * and error show after the head; the fold starts folded. The answer comes from the last round alone, as pi-web starts a group at
  * each wake. Wakes that have not answered lay out apart (wakeLayout).
  */
 function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head, last, running, interrupted }: {
@@ -241,10 +244,14 @@ function roundsLayout<T extends TurnRow>(rounds: T[][], { anchor, segment, head,
   // Stopped, the last round stays open as it ran instead.
   const closing: { final?: T; after: T[] } = live || (last && interrupted) ? { after: [] } : answerOf(rounds.at(-1)!);
   const final = closing.final ?? (live ? undefined : roundAnswer(body));
-  const after = closing.final ? closing.after : [];
+  // An answer of an earlier round, or of one that failed: the errors since follow it.
+  const after = closing.final ? closing.after : final ? body.slice(body.indexOf(final)).filter(row => row.error) : [];
   const opened = live || !final;
   const process = opened ? earlier.flat() : body.filter(row => row !== final && !after.includes(row));
-  const shown = earlier.flatMap(round => { const answer = roundAnswer(round); return answer && answer !== final ? [answer] : []; });
+  const shown = earlier.flatMap(round => {
+    const answer = roundAnswer(round);
+    return round.filter(row => row !== final && !after.includes(row) && (row === answer || row.error));
+  });
   const current = opened ? rounds.at(-1)! : [];
   if (!process.length && !final?.thinking) return { kind: 'flat', rows: segment, ...(final ? { final } : {}), ...head };
   const durationMs = anchor?.timestamp !== undefined && final?.timestamp !== undefined && final.timestamp >= anchor.timestamp

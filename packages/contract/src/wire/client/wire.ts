@@ -304,11 +304,11 @@ export function backgroundTranscript(value: unknown, agentId: string): Backgroun
 
 /**
  * A notice row of the history (`role: 'notice'`): background work that ended and woke the agent, a compaction, or the
- * mark of a round the runtime began with nothing to note (`wake`, which the page does not show).
+ * mark of a round the runtime began with nothing to note (`wake`, which the page does not show), or why a turn failed.
  */
 export function historyNotice(value: unknown, entryId: string): HistoryNotice | undefined {
   const row = record(value);
-  if (row.role !== 'notice' || !['background_task', 'subagent', 'compaction', 'wake'].includes(row.source as string)) return;
+  if (row.role !== 'notice' || !['background_task', 'subagent', 'compaction', 'wake', 'error'].includes(row.source as string)) return;
   const text = Object.values(textBlocks(row.content)).join('\n').trim();
   if (!text) return;
   return { entryId, source: row.source as HistoryNotice['source'], text: text.slice(0, 4_000), ...(epochMs(row.timestamp) ? { timestamp: row.timestamp } : {}) };
@@ -378,6 +378,11 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
       return;
     }
     case 'agent_start': return { type: 'started' };
+    case 'auto_retry_start': {
+      const { attempt, maxAttempts } = event;
+      return isCount(attempt) && isCount(maxAttempts) ? { type: 'retry', attempt, maxAttempts } : undefined;
+    }
+    case 'auto_retry_end': return { type: 'retry-end' };
     case 'tool_execution_start':
     case 'tool_execution_update':
     case 'tool_execution_end':
@@ -438,7 +443,8 @@ export function agentEvent(value: unknown, id: string): Event | undefined {
     }
     case 'prompt_error':
     case 'extension_error':
-      return { type: 'notice', text: String(event.errorMessage ?? event.error ?? '主机报告了运行错误。').slice(0, 2000) };
+      return { type: 'notice', text: String(event.errorMessage ?? event.error ?? '主机报告了运行错误。').slice(0, 2000),
+        ...(event.recorded === true ? { recorded: true as const } : {}) };
   }
 }
 

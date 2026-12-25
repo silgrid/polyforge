@@ -97,7 +97,7 @@ function main() {
     const text = blocks.filter(block => block && block.type === 'text' && typeof block.text === 'string')
       .map(block => block.text).join('');
     const trimmed = text.trim();
-    if (['rich', 'cancel', 'cancel-late', 'ignore-cancel', 'permission', 'permission-allow', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
+    if (['rich', 'cancel', 'cancel-late', 'cancel-error', 'ignore-cancel', 'permission', 'permission-allow', 'permission-persistent', 'permission-persistent-deny', 'unknown-request', 'chunked', 'batch', 'exit', 'refusal', 'prompt-error', 'silent', 'tool-hang', 'tool-silent', 'delay', 'tool-complete', 'tool-result-first', 'tool-replace', 'assistant-image', 'model-config'].includes(trimmed)) return trimmed;
     return config.scenario || 'normal';
   }
 
@@ -110,6 +110,11 @@ function main() {
         send(update(sessionId, { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'late tail' } }));
         finishPrompt({ stopReason: 'cancelled' });
       }, 90);
+      return;
+    }
+    if (activePrompt?.scenario === 'cancel-error') {
+      error(activePrompt.id, -32000, 'fixture prompt cancelled');
+      activePrompt = undefined;
       return;
     }
     if (activePrompt) finishPrompt({ stopReason: 'cancelled' });
@@ -136,7 +141,7 @@ function main() {
       finishPrompt({ stopReason: 'refusal' });
       return;
     }
-    if (scenario === 'cancel' || scenario === 'cancel-late') {
+    if (scenario === 'cancel' || scenario === 'cancel-late' || scenario === 'cancel-error') {
       send(update(sessionId, { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'waiting for cancel' } }));
       return;
     }

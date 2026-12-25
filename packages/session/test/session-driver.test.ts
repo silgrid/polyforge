@@ -370,7 +370,7 @@ test('a resumed Pi admits owner mail before the brief and echoes the request onl
   const rows = sessions(options).store.history(id, 10).messages as { requestId?: string }[];
   assert.deepEqual(rows.map(row => row.requestId), ['owner-mail', undefined]);
   const commands = readFileSync(join(cwd, 'logs', 'fakepi.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(commands.filter(c => c.message).map(c => [c.type, c.message]), [['prompt', 'hold'], ['follow_up', 'continue the step']]);
+  assert.deepEqual(commands.filter(c => c.message).map(c => [c.type, c.message]), [['prompt', 'hold'], ['steer', 'continue the step']]);
 });
 
 test('SIGKILL during a real child turn keeps the partial record and a fresh service can resume', { timeout }, async t => {

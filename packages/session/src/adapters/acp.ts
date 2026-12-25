@@ -20,7 +20,7 @@ import { noteStepProcesses } from '../runtime/proc/procinfo_darwin.ts';
 import { stepEnv } from '../runtime/proc/stepenv.ts';
 import { projectImageBlocks } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
-import { markTurn } from './types.ts';
+import { markTurn, turnErrorNotice } from './types.ts';
 import type { Adapter, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 
 export const acpStateName = 'acp-session.json';
@@ -520,6 +520,12 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     emit({ type: 'extension_ui_request', id, method: 'select', title: `ACP 请求使用 ${subject}`, options: labels, expiresAt });
   }
 
+  /** Reports that `current` failed. A turn the user stopped leaves no row, whatever its agent answered to the stop. */
+  function turnFailed(current: Turn, error: string): void {
+    if (!current.cancelled) emit({ type: 'message_end', message: turnErrorNotice(error) });
+    emit(markTurn({ type: 'prompt_error', errorMessage: error, ...(current.cancelled ? {} : { recorded: true }) }, current.token));
+  }
+
   async function finishTurn(response: AcpResponse): Promise<void> {
     if (!turn) return;
     const current = turn;
@@ -528,7 +534,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     const parsed = acpPromptResult(response);
     flushSegment();
     clearApprovals(current, true);
-    if (!parsed.ok) emit({ type: 'prompt_error', errorMessage: (parsed.error ?? 'ACP prompt failed').slice(0, 2000) });
+    if (!parsed.ok) turnFailed(current, (parsed.error ?? 'ACP prompt failed').slice(0, 2000));
     const usage = !response.error ? acpResultUsage(response.result) : null;
     if (usage) {
       totals = {
@@ -747,7 +753,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         if (closing || exited || turn !== current) return;
         current.settled = true;
         turn = undefined;
-        emit(markTurn({ type: 'prompt_error', errorMessage: 'ACP session/prompt failed before a response' }, current.token));
+        turnFailed(current, 'ACP session/prompt failed before a response');
         emit(markTurn({ type: 'agent_settled' }, current.token));
         current.resolveDone();
       });

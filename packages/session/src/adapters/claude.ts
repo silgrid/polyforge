@@ -1240,7 +1240,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.type === 'system' && raw.subtype === 'init') wake();
     if (raw.type === 'command_lifecycle') return lifecycle(raw);
     if (!turn?.nativeActive) return;
-    if (raw.type === 'stream_event') {
+    if (raw.type === 'system' && raw.subtype === 'api_retry') {
+      // As Pi reports its own. Claude names no end of one: the reply's words, or the turn's end, are it.
+      emit({ type: 'auto_retry_start', attempt: raw.attempt, maxAttempts: raw.max_retries });
+    } else if (raw.type === 'stream_event') {
       stream(record(raw.event));
     } else if (raw.type === 'assistant') {
       const message = record(raw.message);

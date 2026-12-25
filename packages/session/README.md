@@ -13,7 +13,8 @@ not a request. No new network operation is mounted here. Session refusals are
   records. Ordinary sessions default to interactive. One-shot tasks use `tasks.run`,
   not `start` or `resume`.
 - `await deliver(principal, { id, text, mode?, images?, sendId? }, signal?)`
-  starts a turn or queues a message (follow-up unless steering). Delivery is
+  starts a turn, or hands a running one the message before its next model call
+  (`mode: 'followUp'`, Pi only: once the turn ends). Delivery is
   acceptance, not completion. Subscribe before sending. The event sink receives
   `(session/<id>, 'session.row', frame)` and `step.ended` for a step turn end,
   including aborted and interrupted turns. The caller decides whether it got a handoff.

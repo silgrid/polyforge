@@ -36,11 +36,11 @@ for (const harness of ['pi', 'claude'] as const) {
     const receipt = await mailbox.answer(scope, run, 'please continue', 'usr_root');
     assert.equal(receipt.disposition, 'queued');
     assert.equal(receipt.delivered, false);
-    assert.deepEqual(sends, [`${harness === 'pi' ? 'followUp' : 'steer'}:please continue`]);
+    assert.deepEqual(sends, ['steer:please continue']);
     const sender = mailbox.local({ kind: 'agent', address: 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee@localhost' });
     await sender.send({ to: `agent:${id}@localhost`, text: 'agent note' });
     assert.equal(sends.at(-1)?.includes('agent note'), true);
-    assert.equal(sends.at(-1)?.startsWith(`${harness === 'pi' ? 'followUp' : 'steer'}:`), true);
+    assert.equal(sends.at(-1)?.startsWith('steer:'), true);
     const lookup = () => mailbox.message(scope, receipt.id);
     const message = await lookup();
     assert.equal(message?.by, 'usr_root');

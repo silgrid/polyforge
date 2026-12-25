@@ -15,6 +15,7 @@ const paths = {
   flow: 'M6 4v12m0-6h9a4 4 0 0 0 4-4M3 4a3 3 0 1 0 6 0 3 3 0 1 0-6 0m0 15a3 3 0 1 0 6 0 3 3 0 1 0-6 0M16 4a3 3 0 1 0 6 0 3 3 0 1 0-6 0',
   refresh: 'M20 7v5h-5m4.5-1A8 8 0 1 0 20 15',
   close: 'm6 6 12 12M18 6 6 18',
+  warning: 'M12 3 2 20h20zm0 7v4m0 3v.01',
   prompt: 'M3 4h18v13H9l-6 4zm4 5h10m-10 4h7',
   // A file: an attachment's outline; `document` with lines (a tool's file edit); `tick` the plan card's lighter check.
   file: 'M6 3h8l4 4v14H6zM14 3v4h4',

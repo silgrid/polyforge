@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { cloneRepo, gitStderr, runGit } from '../taskrepo/index.ts';
 import { agyStepRefusal, cleanupDispatch, conciseRule, STEP_WORKSPACE_RULES_ENV, type Dispatch, type Harness, type Start, type StepAccess } from '@polyforge/session/service';
 import { candidatePicksOf, harnessFacts, modelRef, readCandidate, type LaneHeader, type LanePin, type LaneStep } from '@polyforge/contract';
+import { ERROR_CODES } from '@polyforge/contract/host';
 import type { FrozenSettings } from '@polyforge/workspace';
 import type { Mailbox, MailDispatch, MailPrincipal, Message, Project as MailScope } from '@polyforge/messaging';
 import type { workflow } from '@polyforge/workflow';
@@ -141,7 +142,11 @@ async function materialize(root: string, wi: string, claim: Claim, header: LaneH
 
 export function lifecycle(options: ToolOptions, cleanup: (session: string) => void) {
   const { root, hub, guard, sessions } = options;
-  type Entry = { wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string } };
+  type Entry = {
+    wi: string; step: string; dispatch: Issued; pending?: string; stopBrief?: () => void; brief?: { text: string; dispatch: string };
+    /** The butler's notes of this round: the one its brief or promotion notice carries, and those sent since. */
+    notes: Set<string>;
+  };
   const issued = new Map<string, Entry>();
   const stepTails = new Map<string, Promise<unknown>>();
   const stopEpoch = new Map<string, number>();
@@ -415,6 +420,21 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     entry.stopBrief = stopBrief;
     return 'waiting';
   }
+  /** One attempt, unlike a brief: the butler learns of a refusal and sends a letter, so a later retry would tell the step twice. */
+  async function sendNote({ wi, step, session, context }: { wi: string; step: string; session: string; context: string },
+    p: ToolPrincipal, signal?: AbortSignal) {
+    const entry = issued.get(session)!;
+    if (entry.notes.has(context)) return;
+    const refused = (reason: string) => new PfError(ERROR_CODES.ErrDaemonConflict,
+      `附言没送进正在跑的步骤 ${step}：${reason}。步骤照常在跑；改用 pf msg send --to agent:${guard.members(wi).agents[step]}@localhost --text '<原文>' 发给它，信会排队等到能送`);
+    if (entry.stopBrief) throw refused('本轮说明还没送到');
+    let result: unknown;
+    try { result = await sessions!.deliver(p, { id: session, text: `管家附言：${context}` }, signal); }
+    catch (error) { throw refused((error instanceof PfError ? error.detail : errorText(error)).replace(/[.。]$/, '')); }
+    const { accepted, reason } = (result ?? {}) as { accepted?: boolean; reason?: string };
+    if (accepted === false) throw refused(reason ?? '会话现在收不了');
+    entry.notes.add(context);
+  }
   function awakeOf(wi: string, step: string, run: Run) {
     if (run.status !== 'active') return undefined;
     if (run.awaiting === 'session' && run.session && run.step === step && issued.has(run.session)) {
@@ -443,6 +463,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     entry.stopBrief = undefined;
     const pending = entry.pending;
     entry.pending = undefined;
+    if (context) entry.notes.add(context);
     sessions?.promote?.(session);
     const notice = `正式轮次 ${active.round}，当前步骤 ${step}${context ? `；管家附言：${context}` : ''}。`;
     const text = pending ? `${notice}\n\n${pending}` : notice;
@@ -466,7 +487,10 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
     const explicit = candidateSpec(harness, model, effort);
     const awake = awakeOf(wi, step, run);
     if (awake) {
-      if (awake.formal) return { session: awake.session, step, round: run.round };
+      if (awake.formal) {
+        if (context) await sendNote({ wi, step, session: awake.session, context }, p, signal);
+        return { session: awake.session, step, round: run.round };
+      }
       if (!explicit) return promote(wi, step, awake.session, awake.model, context, p, signal);
       await close(awake.session);
       await markWokenStopped(wi, step, awake.session);
@@ -499,7 +523,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
         }
       }
       dispatch.bind?.(id);
-      const entry: Entry = { wi, step, dispatch };
+      const entry: Entry = { wi, step, dispatch, notes: new Set(context ? [context] : []) };
       issued.set(id, entry);
       await options.mailbox?.hold?.(id);
       const active = await guard.apply(wi, { kind: 'step.started', step, session: id, ...(selected && { model: selected }) }, run);
@@ -593,7 +617,7 @@ export function lifecycle(options: ToolOptions, cleanup: (session: string) => vo
           } catch (error) { d.revoke(); throw error; }
         }
         const sessionId = id!;
-        const entry: Entry = { wi, step, dispatch: dispatch!, ...(resumed ? {} : { pending: text }) };
+        const entry: Entry = { wi, step, dispatch: dispatch!, notes: new Set(), ...(resumed ? {} : { pending: text }) };
         issued.set(sessionId, entry);
         if (abandoned()) { await cleanup(); return { state: 'queued', step }; }
         await options.mailbox?.hold?.(sessionId);
