@@ -76,7 +76,7 @@ const Window = 300
 //
 // Memory bound: per bucket at most ReplayQuota entries ≈300 B each
 // ≈150 KiB for a saturating bucket (≈600 KiB for a machine id saturating
-// all four aihub lanes); the total is 512 × (buckets holding entries
+// several aihub lanes); the total is 512 × (buckets holding entries
 // younger than two TTLs) — Check prunes the caller's own bucket on every
 // check and sweeps every bucket once per TTL, so an idle machine's expired
 // entries are dropped by the first check after a TTL since the last sweep

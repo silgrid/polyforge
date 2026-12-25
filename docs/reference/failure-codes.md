@@ -17,7 +17,8 @@ capsule) are defined on the [concepts page](../concepts.md).
 | `CORE-410` | Cross-machine holder deregistered (or the WI has no holder machine): the queried work item's machine row is gone. | The owner re-registers the machine or the WI is re-claimed elsewhere; `pf watch` will then resolve the new holder. |
 | `CORE-413` | Message text/artifact over the bound (16384 bytes text; 4 MiB artifact). | Shorten the text or read a smaller artifact. |
 | `CORE-422` | Secret-shaped message content, or a `pf feedback issue` draft's (key prefix, 64-hex run, PEM private key, cloud/LLM key). | Remove the secret; nothing was stored. |
-| `CORE-429` | Anti-flood cap: 60 messages per sender per rolling 60 s. | Wait and retry; excess stores no row. |
+| `CORE-429` | Anti-flood cap: 60 messages per person, and 60 letters per agent, per rolling 60 s. | Wait and retry (a letter's refusal says how long in `Retry-After`); excess stores no row. |
+| `CORE-409` + `TICKET_NOT_RUNNING` | A letter that opens a round with a ticket butler (`butler:<wi_…>@aihub`) whose ticket no machine is running. Nothing was stored. | Write to the person instead, or again once the ticket runs. |
 | `CORE-501` | The holder machine does not advertise the requested capability (`progress.query` / `artifact.read`). | Upgrade that machine's daemon; no fallback data is invented. |
 | `CORE-503` | The holder did not answer the relayed query within 5 s (or the relay dropped it). | Retry `pf watch`; an aihub restart drops in-flight relays by design. |
 | `CORE-504` | The holder machine's heartbeat is stale; stale progress is never rendered. | Restart/repair that machine (detail names it and the heartbeat age) or re-claim the work item. |

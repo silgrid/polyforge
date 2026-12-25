@@ -460,7 +460,8 @@ func storedTx(tx *sql.Tx, machineID, operatorID string, r api.MailReceipt, now s
 // agent's host, and answers how many. A letter waiting for a person to pick
 // a session does not age; from the pick on it does, so its wait starts at
 // the first letter of the unbroken run the agent now acting wrote for the
-// side.
+// side, or at its last one when a closed session's late letter ended the
+// run.
 func (m *AdminManager) ExpireMail(now time.Time) (int64, error) {
 	res, err := m.db.Exec(`UPDATE messages AS msg SET undelivered_at=?1
 		WHERE msg.from_agent IS NOT NULL AND msg.delivered_at IS NULL AND msg.bounced_at IS NULL AND msg.undelivered_at IS NULL
@@ -469,7 +470,9 @@ func (m *AdminManager) ExpireMail(now time.Time) (int64, error) {
 				WHERE NOT `+agentGoneSQL("r.agent")+`
 				AND COALESCE((SELECT MIN(t.created_at) FROM messages t WHERE t.conversation_id=msg.conversation_id
 					AND t.from_start<>msg.from_start AND t.seq>COALESCE((SELECT MAX(o.seq) FROM messages o
-						WHERE o.conversation_id=msg.conversation_id AND o.from_start<>msg.from_start AND o.from_agent<>r.agent),0)),'')<?2)`,
+						WHERE o.conversation_id=msg.conversation_id AND o.from_start<>msg.from_start AND o.from_agent<>r.agent),0)),
+					(SELECT MAX(t.created_at) FROM messages t WHERE t.conversation_id=msg.conversation_id
+						AND t.from_start<>msg.from_start AND t.from_agent=r.agent),'')<?2)`,
 		now.UTC().Format(time.RFC3339Nano), now.Add(-mailKeep).UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return 0, err
