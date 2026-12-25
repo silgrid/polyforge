@@ -14,11 +14,11 @@ const accountLabels = { 'signed-in': '已登录', 'signed-out': '未登录', una
 
 /**
  * A harness's account on the host, a block of the Harness page's 授权 section: its state, its sign-in and, where
- * harnessFacts says so, its sign-out; signed in, its quota (HarnessQuota.tsx) under a line of its own. The host says what to do next: the page to open, a code to type there, a code to
- * paste back. `hidden`: the page shows another harness; the block stays mounted, so a sign-in in progress goes on
- * (unmounting cancels it). `active`: the account is read while it is shown, and again at each new `revision` (the page's
- * 「刷新」). 「开始登录」 is the block's one primary while signed out; signed in, 「重新登录」 is secondary, and in a
- * sign-in under way 「提交」 leads.
+ * harnessFacts says so, its sign-out; signed in, its quota (HarnessQuota.tsx) under a line of its own. The host says
+ * what to do next: the page to open, a code to type there, a code to paste back. `hidden`: the page shows another
+ * harness; the block stays mounted, so a sign-in in progress goes on (unmounting cancels it). `active`: the account is
+ * read while it is shown, and again at each new `revision` (the page's 「刷新」). 「开始登录」 is the block's one primary while
+ * signed out; signed in, 「重新登录」 is secondary, and in a sign-in under way 「提交」 leads.
  */
 export function HarnessAccount({ harness, connected, device, active, hidden, onAuthenticated, revision: pageRevision = 0 }: {
   harness: Harness;
