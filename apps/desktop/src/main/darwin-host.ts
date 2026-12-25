@@ -217,6 +217,8 @@ export type DarwinMenuState = {
   paused: boolean; openAtLogin: boolean; step?: string; offer?: string; previous?: string;
   /** A development client with a non-development host installed: the host needs reinstalling. */
   reinstall?: boolean;
+  /** The installed host's next package is on its way, before the operation's own steps. */
+  downloading?: { received?: number; total?: number };
 };
 export type DarwinMenuActions = {
   open(): void; pause(paused: boolean): void; openAtLogin(on: boolean): void; install(): void; rollback(): void; uninstall(): void; quit(): void;
@@ -225,8 +227,11 @@ export type DarwinMenuActions = {
 const phaseText = { absent: '本机主机未安装', unfinished: '本机主机安装没有完成', running: '本机主机运行中', crashing: '本机主机反复崩溃，正在重启', operating: '主机操作进行中' };
 
 export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appName: string = 'Polyforge'): MenuItemConstructorOptions[] {
-  const head = s.phase === 'operating' && s.step ? `${phaseText.operating}：${s.step}` : s.phase === 'running' && s.paused ? '本机主机已暂停接活' : phaseText[s.phase];
   const idle = s.phase === 'running' || s.phase === 'crashing';
+  const free = idle && !s.downloading;
+  const { received, total } = s.downloading ?? {};
+  const head = idle && s.downloading ? `正在下载更新…${received !== undefined && total ? ` ${Math.floor(received / total * 100)}%` : ''}` :
+    s.phase === 'operating' && s.step ? `${phaseText.operating}：${s.step}` : s.phase === 'running' && s.paused ? '本机主机已暂停接活' : phaseText[s.phase];
   return [
     { label: head, enabled: false },
     { label: `打开 ${appName}`, click: () => a.open() },
@@ -234,12 +239,12 @@ export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions, appNam
     ...(idle ? [{ label: s.paused ? '恢复接活' : '暂停接活', click: () => a.pause(!s.paused) }] : []),
     ...(s.phase === 'absent' || s.phase === 'unfinished' ?
       [{ label: s.phase === 'absent' ? '安装本机主机' : '重新安装本机主机', click: () => a.install() }] :
-      s.offer && idle ? [
+      s.offer && free ? [
         ...(s.reinstall ? [{ label: '本机主机需要重装', enabled: false }] : []),
         { label: s.reinstall ? `重新安装本机主机到 ${s.offer}` : `更新本机主机到 ${s.offer}`, click: () => a.install() },
       ] : []),
-    ...(s.previous && idle ? [{ label: `回到上一版本 ${s.previous}`, click: () => a.rollback() }] : []),
-    ...(idle ? [{ label: '卸载本机主机…', click: () => a.uninstall() }] : []),
+    ...(s.previous && free ? [{ label: `回到上一版本 ${s.previous}`, click: () => a.rollback() }] : []),
+    ...(free ? [{ label: '卸载本机主机…', click: () => a.uninstall() }] : []),
     { label: '开机自启', type: 'checkbox', checked: s.openAtLogin, click: () => a.openAtLogin(!s.openAtLogin) },
     { type: 'separator' },
     { label: '退出（停止本机主机）', click: () => a.quit() },

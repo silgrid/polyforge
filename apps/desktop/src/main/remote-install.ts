@@ -11,6 +11,7 @@ import { aihubAddress } from '../shared/aihub-upgrade.ts';
 import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import { LAUNCHER_NATIVE_CHECK, NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
+import type { NativeRemoteBridge } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
 import type { NativeManage, NativePrepared, NativePreflight, NativeProgress, NativeRecoverOutcome, NativeRemote, NativeRemoteProgress } from '../shared/native-remote.ts';
 import type { HostStartResult, HostStatus } from '@polyforge/host';
@@ -25,6 +26,7 @@ import { isRecord, record } from '@polyforge/contract';
 import { AihubUpgrader } from './aihub-upgrade.ts';
 import { nativeIntentKey, nativeUIFlow } from './remote-install-native.ts';
 import type { NativeDesktop } from './remote-install-native.ts';
+import { LOCAL_ID } from './remote-workstations.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
 import type { LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
 
@@ -68,6 +70,8 @@ export type RemoteInstallDeps = {
   notifyAihubUpgrade?(aihub: string, job: AihubUpgradeJob | null): void;
   login?: LoginOptions;
   native?: NativeDesktop;
+  /** The update card of this Mac's own host page, which has no SSH login (darwin-host-app.ts); undefined without a local host. */
+  localUpdate?(...args: Parameters<NativeRemoteBridge['update']>): Promise<Awaited<ReturnType<NativeRemoteBridge['update']>> | undefined>;
 };
 
 /** After the session's open succeeds: update or add the saved row, then bind the row's SSH target. A saved id only
@@ -560,12 +564,17 @@ export class RemoteInstaller {
   /**
    * The update card of the host page showing saved host `hostId` (§5.2), over that host's saved SSH target with the app
    * key: 'check' prepares the newest version in the background and answers what is waiting; 'start' launches the
-   * prepared upgrade confirmed by the card click; 'poll' follows the operation.
+   * prepared upgrade confirmed by the card click; 'poll' follows the operation. This Mac's own page asks the local host.
    */
   async nativeUpdate(hostId: string | undefined, action: unknown): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>> {
     const desktop = this.deps.native;
+    if (action !== 'check' && action !== 'start' && action !== 'poll') return failure('not-found');
+    if (hostId === LOCAL_ID) {
+      try { return await this.deps.localUpdate?.(action) ?? failure('not-found'); }
+      catch (error) { return nativeFailure(error, 'localUpdate'); }
+    }
     const target = hostId === undefined ? undefined : (await this.targets())[hostId];
-    if (!desktop || !target || (action !== 'check' && action !== 'start' && action !== 'poll')) return failure('not-found');
+    if (!desktop || !target) return failure('not-found');
     const key = await (await this.sshStore()).appKey();
     const login = await this.login(target, { privateKey: key.privateKey });
     if (!login.ok) return this.loginFailure(login, 'key');

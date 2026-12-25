@@ -60,3 +60,16 @@ test('a management poll that reads committed upgrade first hands the same result
   const third = await core.nativeUpdate(hostId, 'poll');
   assert.equal(third.ok, true); assert.equal(third.progress, null);
 });
+test('local host update card: this Mac\'s own page gets the local update, another host\'s page still goes over its SSH login', async () => {
+  const asked: string[] = [];
+  const prepared = { version, source: { type: 'channel', channel: 'rc' } } as const;
+  const { core } = installer({ native: desktop, localUpdate: async action => { asked.push(action); return { ok: true, prepared }; } });
+  for (const action of ['check', 'start', 'poll']) assert.deepEqual(await core.nativeUpdate('local', action), { ok: true, prepared });
+  assert.deepEqual(asked, ['check', 'start', 'poll']);
+  assert.equal((await core.nativeUpdate('local', 'uninstall')).ok, false);
+  // No saved SSH login: the refusal is the SSH path's own, not the local host's answer.
+  for (const id of [hostId, undefined]) assert.equal((await core.nativeUpdate(id, 'check')).ok, false);
+  assert.equal(asked.length, 3);
+  // An app without a local host has nothing to answer.
+  assert.equal((await installer({ native: desktop }).core.nativeUpdate('local', 'check')).ok, false);
+});

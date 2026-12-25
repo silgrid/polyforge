@@ -9,7 +9,7 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   mobileAccess: ['login', 'setEnabled', 'state'],
   remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget',
     'identity', 'onAihubUpgrade', 'onCheckProgress', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
-  nativeRemote: ['action', 'available', 'check', 'onCheckProgress', 'update'],
+  nativeRemote: ['action', 'available', 'check', 'onCheckProgress', 'onUpdateChange', 'update'],
   onSettingsRequest: [],
   appUpdate: ['check', 'onChange', 'state'],
   updateChannel: ['get', 'set'],

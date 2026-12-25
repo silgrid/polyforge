@@ -50,7 +50,7 @@ import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
 import { classifyVersionAnswer, connectionReportAfterProbe, hostVersionIssue, offlineReasonOf } from './offline-reason.ts';
 import { NATIVE_MIN_HOST, NativeClientError } from '../shared/native-remote.ts';
-import { LAUNCHER_WORKSTATIONS_REFRESH } from '../shared/native-remote-bridge.ts';
+import { LAUNCHER_WORKSTATIONS_REFRESH, NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -299,6 +299,10 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
     await writeFile(file, script, { mode: 0o700 });
     const failure = await shell.openPath(file);
     if (failure) throw new Error(failure);
+  },
+  async hostOffer() {
+    const reply = await darwinLocal?.update('check');
+    return reply?.ok ? reply.prepared?.version : undefined;
   },
   changed() { refreshUpdateMenu(); },
 }, currentChannels);
@@ -1382,6 +1386,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   },
   aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, replaceHost,
   readdressed: applyReaddressed,
+  localUpdate: async action => darwinLocal?.update(action),
   native: {
   clientVersion,
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
@@ -1613,6 +1618,10 @@ void app.whenReady().then(() => {
       appName,
       clientVersion,
       changed: announce,
+      updateChanged() {
+        for (const host of allHosts()) if (host.id === LOCAL_ID && !host.contents.isDestroyed()) host.contents.send(NATIVE_REMOTE_IPC.updateChanged);
+      },
+      channelName: currentChannelName,
       tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
       notify: body => new Notification({ title: appName, body }).show(),
       confirm: async (message, confirm) => (await dialog.showMessageBox({ type: 'warning', message, buttons: ['取消', confirm], defaultId: 0, cancelId: 0 })).response === 1,
