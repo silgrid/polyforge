@@ -88,6 +88,10 @@ test('agy account routes are owner-only: device rejected, login input and logout
   ] as const) {
     assert.equal((await app.api(method, path, body, app.device)).status, 403, `${method} ${path} device`);
   }
+  // A body no route would take: the phone is refused before it is read.
+  const unread = await fetch(app.origin + signIn, { method: 'POST', body: 'x',
+    headers: { origin: app.origin, cookie: app.device, 'content-type': 'text/plain' } });
+  assert.equal(unread.status, 403);
   assert.deepEqual(await app.calls(), [], 'the host ran nothing for the phone');
   assert.equal((await app.api('GET', '/api/harnesses', undefined, app.device)).status, 200);
   const before = await app.api('GET', account, undefined, app.owner);

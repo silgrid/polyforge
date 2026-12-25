@@ -191,6 +191,17 @@ test('logout invalidates an in-flight status so it cannot return the previous si
   assert.deepEqual(await account.status(), entry('signed-out'));
 });
 
+test('a status asked for during a logout answers with the state after it', { timeout: 30_000 }, async t => {
+  const fx = await fixture(t, 'logout-slow');
+  const account = accountFor(fx.binary);
+  later(t, () => account.close());
+  await writeFile(join(fx.root, 'state'), 'signed-in\n');
+  const loggingOut = account.action('owner', { action: 'sign-out' });
+  await waitFor(async () => (await fx.calls()).some(call => call.opcode === 'logout'), Boolean);
+  assert.deepEqual(await account.status(), entry('signed-out'));
+  assert.deepEqual(await loggingOut, signedOut);
+});
+
 test('close stops a queued status during a slow logout without launching another child', { timeout: 15_000 }, async t => {
   const fx = await fixture(t, 'logout-slow');
   const account = accountFor(fx.binary);
