@@ -13,7 +13,10 @@ import { createRoot } from 'react-dom/client';
 import { NativeHostUpdate } from '../src/renderer/NativeHostUpdateCard.tsx';
 import { registerRefreshParticipant } from '../src/renderer/refresh-check.ts';
 import '../src/renderer/style.css';
-const bridge = { update: action => window.__update(action) };
+const listeners = new Set();
+// '?menu': an app whose main process tells the page of an update it did not start; an older one has no such member.
+const bridge = { update: action => window.__update(action), ...(location.search === '?menu' && {
+  onUpdateChange(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; } }) };
 let reloads = 0, control;
 const flushCalls = [], parts = new Map();
 function Fixture() {
@@ -25,6 +28,7 @@ function Fixture() {
 createRoot(document.getElementById('root')).render(<Fixture />);
 window.__fixture = {
   get reloads() { return reloads; }, get flushCalls() { return flushCalls; },
+  notify: () => { for (const listener of listeners) listener(); }, get listeners() { return listeners.size; },
   setHostKey: key => control?.setHostKey(key), setMounted: value => control?.setMounted(value),
   addParticipant(id, spec = {}) {
     const item = { dirty: spec.dirty ?? true, off: () => {} };
@@ -68,12 +72,13 @@ test.beforeEach(async ({ context }) => {
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
 });
 const prepared = { version: '0.3.0-rc.6', source: { type: 'channel' as const, channel: 'rc' as const } };
-type Reply = { ok: boolean; prepared?: typeof prepared | null; progress?: { status: string; events: { step: string; ev: string; detail?: string }[]; op?: { id: string; kind: string } } | null; code?: string; message?: string };
+type Reply = { ok: boolean; prepared?: typeof prepared | null; progress?: { status: string; events: { step: string; ev: string; detail?: string }[]; op?: { id: string; kind: string };
+  local?: true; reason?: string; download?: { received: number; total?: number } } | null; code?: string; message?: string };
 const running: Reply = { ok: true, progress: { status: 'running', events: [] } };
 const committed: Reply = { ok: true, progress: { status: 'committed', events: [] } };
 const card = (page: Page, name: string) => page.getByRole('region', { name });
 const polls = (calls: string[]) => calls.filter(action => action === 'poll').length;
-async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>; check?: Reply | Promise<Reply>; start?: Reply | Promise<Reply>; polls?: (Reply | Promise<Reply>)[] } = {}) {
+async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>; check?: Reply | Promise<Reply>; start?: Reply | Promise<Reply>; polls?: (Reply | Promise<Reply>)[]; menu?: boolean } = {}) {
   const calls: string[] = [], queue = [...(options.polls ?? [])];
   let polled = false;
   const withOp = (reply: Reply) => reply.progress && !reply.progress.op && ['running', 'waiting', 'committed', 'rolled-back', 'failed'].includes(reply.progress.status)
@@ -90,7 +95,7 @@ async function setup(page: Page, options: { initialPoll?: Reply | Promise<Reply>
     return { ok: false, message: 'unexpected action' };
   });
   await page.clock.install();
-  await page.goto(url);
+  await page.goto(options.menu ? `${url}?menu` : url);
   return { calls, queue };
 }
 const reloads = (page: Page) => page.evaluate(() => (window as unknown as { __fixture: { reloads: number } }).__fixture.reloads);
@@ -318,4 +323,93 @@ test('non-upgrade and no-op blocked/expired operations are ignored without stayi
     await page.clock.fastForward(2000); await expect(card(page, '主机更新')).toHaveCount(0);
     expect(await reloads(page)).toBe(0);
   }
+});
+
+const local = (status: string, rest: Partial<NonNullable<Reply['progress']>> = {}, id = 'op_local'): Reply =>
+  ({ ok: true, progress: { status, local: true, op: { id, kind: 'upgrade' }, events: [], ...rest } });
+const at = (step: string) => ({ events: [{ step, ev: 'step' }] });
+test('local host: the card shows the download, then the steps, and refreshes once', async ({ page }) => {
+  await setup(page, { menu: true, check: { ok: true, prepared }, polls: [local('running', { download: { received: 45, total: 100 } }),
+    local('running', { download: { received: 45 } }), local('running', at('stop')), local('committed', at('commit'))] });
+  await page.getByRole('button', { name: '更新' }).click();
+  const summary = page.locator('.native-host-update-summary'), bar = page.getByRole('progressbar', { name: '主机更新进度' });
+  await expect(card(page, '主机更新')).toBeVisible();
+  await page.clock.fastForward(2000);
+  await expect(summary).toHaveText('正在下载 45%');
+  await expect(bar).toHaveAttribute('aria-valuenow', '0.45');
+  // Without a total there is no share to show.
+  await page.clock.fastForward(2000);
+  await expect(summary).toHaveText('正在下载…');
+  await expect(bar).toBeVisible();
+  await expect(bar).not.toHaveAttribute('aria-valuenow');
+  await page.clock.fastForward(2000);
+  await expect(summary).toHaveText('停止服务…');
+  expect(await reloads(page)).toBe(0);
+  await page.clock.fastForward(2000);
+  await expect(summary).toHaveText('主机已更新。');
+  await expect.poll(() => reloads(page)).toBe(1);
+  await control(page, 'notify');
+  await page.clock.fastForward(4000);
+  expect(await reloads(page)).toBe(1);
+});
+test('local host: an update started from the menu shows at once and is followed to its one refresh', async ({ page }) => {
+  const { calls, queue } = await setup(page, { menu: true });
+  await expect.poll(() => calls).toEqual(['poll', 'check']);
+  // Another operation of the host: nothing to show.
+  await control(page, 'notify');
+  await expect.poll(() => polls(calls)).toBe(2);
+  await expect(page.getByRole('region')).toHaveCount(0);
+  queue.push(local('running', { download: { received: 1, total: 3 } }), local('running', at('verify')), local('committed'));
+  await control(page, 'notify');
+  await expect(page.locator('.native-host-update-summary')).toHaveText('正在下载 33%');
+  await control(page, 'notify');
+  await expect(page.locator('.native-host-update-summary')).toHaveText('验证…');
+  await page.clock.fastForward(2000);
+  await expect(page.getByText('主机已更新。')).toBeVisible();
+  await expect.poll(() => reloads(page)).toBe(1);
+  expect(calls).not.toContain('start');
+  await control(page, 'setMounted', false);
+  expect(await page.evaluate(() => (window as unknown as { __fixture: { listeners: number } }).__fixture.listeners)).toBe(0);
+});
+test('local host: an update that ended before the page read it still shows its end', async ({ page }) => {
+  const { calls, queue } = await setup(page, { menu: true });
+  await expect.poll(() => calls).toEqual(['poll', 'check']);
+  queue.push(local('committed'));
+  await control(page, 'notify');
+  await expect(page.getByText('主机已更新。')).toBeVisible();
+  await expect.poll(() => reloads(page)).toBe(1);
+});
+for (const [status, reason, text] of [['failed', '更新失败：主机启动后迟迟没有就绪', '更新失败：主机启动后迟迟没有就绪'],
+  ['rolled-back', undefined, '更新未完成，主机已回到原版本。']] as const) {
+  test(`local host: an update that ends ${status} says so without a refresh, and the next one takes its place`, async ({ page }) => {
+    const { queue } = await setup(page, { menu: true, initialPoll: local('running'), polls: [local(status, reason ? { reason } : {})] });
+    await expect(card(page, '主机更新')).toBeVisible();
+    await page.clock.fastForward(2000);
+    await expect(page.locator('.native-host-update-summary')).toHaveText(text);
+    expect(await reloads(page)).toBe(0);
+    queue.push(local('running', at('stop'), 'op_next'), local('committed', {}, 'op_next'));
+    await control(page, 'notify');
+    await expect(page.locator('.native-host-update-summary')).toHaveText('停止服务…');
+    await page.clock.fastForward(2000);
+    await expect.poll(() => reloads(page)).toBe(1);
+  });
+}
+test('local host: unsent work holds the refresh after an update from the menu, with the reason and 手动刷新', async ({ page }) => {
+  const { calls, queue } = await setup(page, { menu: true });
+  await expect.poll(() => calls).toEqual(['poll', 'check']);
+  await control(page, 'addParticipant', 'files', { dirty: true });
+  queue.push(local('running'), local('committed'));
+  await control(page, 'notify');
+  await expect(card(page, '主机更新')).toBeVisible();
+  await page.clock.fastForward(2000);
+  await expect(page.getByText(/文件栏.*手动刷新/)).toBeVisible();
+  await expect(page.getByText('主机已更新。')).toBeVisible();
+  // The end was read once; a later word of it changes nothing.
+  await control(page, 'notify');
+  await expect.poll(() => polls(calls)).toBe(4);
+  await expect(page.getByText('主机已更新。')).toBeVisible();
+  expect(await reloads(page)).toBe(0);
+  await control(page, 'setDirty', 'files', false);
+  await page.getByRole('button', { name: '手动刷新' }).click();
+  await expect.poll(() => reloads(page)).toBe(1);
 });
