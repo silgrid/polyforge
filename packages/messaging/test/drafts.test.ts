@@ -1,17 +1,16 @@
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { setImmediate as turn } from 'node:timers/promises';
-import type { MessageDraft } from '@polyforge/contract/host';
 import { createDrafts } from '../src/drafts.ts';
 import { createTeam, type TeamHub } from '../src/team-messages.ts';
 
 const user = { kind: 'user' } as const;
 const signal = new AbortController().signal;
 const unused = () => assert.fail('unexpected hub call');
-type Asked = { session: string; sendId: string; text: string; wanted(): boolean; end(error?: Error): void };
+type Asked = { session: string; sendId: string; text: string; wanted(): boolean; entered(): void; end(error?: Error): void; stops: number };
 
 /** The drafts of a host whose sessions `S` and `T` answer when a test says so, and its team chat over a fake AIHub. */
 function host(t: TestContext, { state, version = 2 }: { state?: string; version?: number | null } = {}) {
@@ -20,7 +19,12 @@ function host(t: TestContext, { state, version = 2 }: { state?: string; version?
   const sessions = new Map([['S', '发布说明'], ['T', '另一个']]);
   const asked: Asked[] = [], changes: string[] = [], logged: string[] = [];
   const drafts = createDrafts({ state: dir, log: line => logged.push(line), session: id => sessions.get(id),
-    ask: (session, input) => new Promise<void>((resolve, reject) => { asked.push({ session, ...input, end: error => error ? reject(error) : resolve() }); }),
+    ask(session, input) {
+      const { promise: ended, resolve, reject } = Promise.withResolvers<void>();
+      const row: Asked = { session, ...input, end: error => error ? reject(error) : resolve(), stops: 0 };
+      asked.push(row);
+      return { ended, async stop() { row.stops++; reject(new Error('aborted')); } };
+    },
     changed: ({ id, state: now }) => changes.push(`${id} ${now}`) });
   const sent: Record<string, unknown>[] = [];
   const hub: TeamHub = {
@@ -41,8 +45,9 @@ function host(t: TestContext, { state, version = 2 }: { state?: string; version?
     team.send(user, { profile: 'hub', verify() {}, resolve: async () => ({ cwd: '/w', projects: [] }), session: 'login', key: requested, body }, signal);
   const start = (change: Record<string, unknown> = {}) => drafts.start({ profile: 'hub', conversation: 'conv_a', group: false, name: '张三',
     messages: [{ id: 'msg_in', from: '张三', text: '周五能发吗？\n给个准信' }], session: 'S', ...change });
-  const stateOf = (id: string) => drafts.list().find(row => row.id === id)?.state;
-  return { dir, drafts, sessions, asked, changes, logged, sent, send, start, stateOf };
+  const rowOf = (id: string) => drafts.list().find(row => row.id === id)!;
+  const stateOf = (id: string) => rowOf(id).state;
+  return { dir, rowOf, drafts, sessions, asked, changes, logged, sent, send, start, stateOf };
 }
 
 test('the chosen session is asked under the draft\'s own number, with the messages, the wish and what not to do', async t => {
@@ -92,16 +97,25 @@ test('a second text replaces the first, and the end of the reply leaves it alone
 });
 
 test('a reply that ended without a draft is said so, and a later text is still taken', async t => {
-  const { drafts, start, asked, stateOf, changes, logged } = host(t);
+  const { drafts, start, asked, stateOf, rowOf, changes, logged } = host(t);
   const { id } = start(), other = start({ conversation: 'conv_g', session: 'T' });
+  asked[0]!.entered();
   asked[0]!.end();
   asked[1]!.end(new Error('the harness did not start'));
   await turn();
   assert.deepEqual([stateOf(id), stateOf(other.id)], ['unwritten', 'unwritten']);
   assert.equal(changes.at(-1), `${other.id} unwritten`);
   assert.match(logged.join('\n'), /the harness did not start/);
+  assert.equal(rowOf(id).reason, undefined);
+  assert.equal(rowOf(other.id).reason, '没能把问题交给会话：the harness did not start');
+  const cut = start({ conversation: 'conv_c' });
+  asked[2]!.entered();
+  asked[2]!.end(new Error('Session stopped.'));
+  await turn();
+  assert.deepEqual([stateOf(cut.id), rowOf(cut.id).reason], ['unwritten', undefined]);
   drafts.write('S', { id, text: '补上' });
-  assert.equal(stateOf(id), 'written');
+  drafts.write('T', { id: other.id, text: '也补上' });
+  assert.deepEqual([rowOf(other.id).state, rowOf(other.id).reason], ['written', undefined]);
 });
 
 test('a deleted session leaves what it had not written as not written', async t => {
@@ -117,18 +131,20 @@ test('a deleted session leaves what it had not written as not written', async t 
 });
 
 test('a restarted host keeps every draft; one it was still waiting for is not written', async t => {
-  const { dir, drafts, start } = host(t);
-  const working = start(), written = start({ conversation: 'conv_g' });
+  const { dir, drafts, start, asked } = host(t);
+  const working = start(), written = start({ conversation: 'conv_g' }), queued = start({ conversation: 'conv_q' });
+  asked[0]!.entered();
   drafts.write('S', { id: written.id, text: '写好了' });
   // A killed append leaves half a line.
   appendFileSync(join(dir, 'message-drafts.jsonl'), '{"id":"draft_half');
   const again = host(t, { state: dir });
-  assert.deepEqual([again.stateOf(working.id), again.stateOf(written.id)], ['unwritten', 'written']);
+  assert.deepEqual([working, written, queued].map(row => [again.stateOf(row.id), again.rowOf(row.id).reason]), [
+    ['unwritten', undefined], ['written', undefined], ['unwritten', '主机重启时还在排队，问题没有交给会话，请重新交一次。']]);
   assert.equal(again.asked.length, 0);
   again.drafts.write('S', { id: working.id, text: '重启以后写的' });
   const third = host(t, { state: dir }).drafts.list();
   assert.deepEqual(third.find(row => row.id === working.id)!.text, '重启以后写的');
-  assert.equal(third.length, 2);
+  assert.equal(third.length, 3);
 });
 
 test('the draft goes out with its mark, once, and then takes no other text', async t => {
@@ -143,7 +159,7 @@ test('the draft goes out with its mark, once, and then takes no other text', asy
   assert.equal(stateOf(id), 'sent');
   assert.equal(changes.filter(line => line === `${id} sent`).length, 1);
   assert.throws(() => drafts.write('S', { id, text: '再改' }), { code: 'CORE-409' });
-  assert.equal(drafts.done(id).state, 'sent');
+  assert.equal((await drafts.done(id)).state, 'sent');
 });
 
 test('an AIHub too old for the mark still gets the message, without it', async t => {
@@ -164,14 +180,44 @@ test('while the AIHub has not said its version the message keeps its mark', asyn
   assert.equal(sent[0]!.ai_drafted, true);
 });
 
-test('a message of one\'s own ends that chat\'s waiting drafts and carries no mark', async t => {
+test('messages of one\'s own carry no mark and leave the chat\'s drafts as they are', async t => {
   const { drafts, start, send, sent, stateOf } = host(t);
   const direct = start(), group = start({ conversation: 'conv_g', group: true, name: '群' });
-  drafts.write('S', { id: direct.id, text: '好的' });
-  await send({ to: 'peer', text: '我自己写的' });
-  assert.deepEqual(sent, [{ to: 'peer', conversation_id: '', text: '我自己写的' }]);
-  assert.deepEqual([stateOf(direct.id), stateOf(group.id)], ['done', 'working']);
-  assert.throws(() => drafts.write('S', { id: direct.id, text: '再改' }), { code: 'CORE-409' });
+  drafts.write('S', { id: group.id, text: '好的' });
+  await send({ to: 'peer', text: '稍等' });
+  await send({ conversation: 'conv_g', text: '我先说一句' });
+  assert.deepEqual(sent.map(row => row.ai_drafted), [undefined, undefined]);
+  assert.deepEqual([stateOf(direct.id), stateOf(group.id)], ['working', 'written']);
+  drafts.write('S', { id: direct.id, text: '写好了' });
+  assert.equal(stateOf(direct.id), 'written');
+});
+
+test('a draft of another chat, another AIHub or no one is refused before anything is sent', async t => {
+  const { drafts, start, send, sent, stateOf } = host(t);
+  const group = start({ conversation: 'conv_g', group: true, name: '群' }), elsewhere = start({ profile: 'other' });
+  for (const { id } of [group, elsewhere]) drafts.write('S', { id, text: '好的' });
+  for (const body of [{ to: 'peer', draft: group.id }, { to: 'peer', draft: elsewhere.id }, { to: 'peer', draft: 'draft_none' }]) {
+    await assert.rejects(send({ text: '好的', ...body }), { code: 'HTTP-400', detail: '这条草稿不是这个聊天的，没有发出去。' });
+  }
+  assert.deepEqual(sent, []);
+  assert.deepEqual([stateOf(group.id), stateOf(elsewhere.id)], ['written', 'written']);
+});
+
+test('a change adds one short row to the file, and the page reads what it shows', async t => {
+  const { dir, drafts, start, asked, rowOf } = host(t);
+  const long = '很长的一段。\n'.repeat(150);
+  const draft = start({ messages: [{ id: 'msg_1', from: '张三', text: long }, { id: 'msg_2', from: '我', text: '看看' }], note: '委婉一点' });
+  asked[0]!.entered();
+  drafts.write('S', { id: draft.id, text: '好的' });
+  await drafts.done(draft.id);
+  const lines = readFileSync(join(dir, 'message-drafts.jsonl'), 'utf8').trim().split('\n');
+  assert.equal(lines.filter(line => line.includes('很长的一段')).length, 1);
+  assert.ok(lines.slice(1).every(line => line.length < 200), 'the later rows are short');
+  const { at, changedAt, first, ...row } = rowOf(draft.id);
+  assert.ok(at <= changedAt && first.startsWith('很长的一段。 很长的一段。') && first.length <= 81);
+  assert.deepEqual(row, { id: draft.id, state: 'done', profile: 'hub', conversation: 'conv_a', group: false, name: '张三', count: 2,
+    session: 'S', sessionName: '发布说明', text: '好的' });
+  assert.deepEqual(host(t, { state: dir }).rowOf(draft.id), rowOf(draft.id));
 });
 
 test('a send AIHub did not confirm leaves the draft waiting', async t => {
@@ -188,20 +234,36 @@ test('handing the same chat over again ends the earlier draft, and its question 
   const second = start({ session: 'T' });
   assert.deepEqual([first, elsewhere, second].map(row => stateOf(row.id)), ['done', 'working', 'working']);
   assert.deepEqual(asked.map(row => row.wanted()), [false, true, true]);
+  assert.deepEqual(asked.map(row => row.stops), [0, 0, 0]);
   assert.throws(() => drafts.write('S', { id: first.id, text: '晚了' }), { code: 'CORE-409' });
   asked[0]!.end();
   await turn();
   assert.equal(stateOf(first.id), 'done');
 });
 
-test('the owner marks a draft done', async t => {
-  const { drafts, start, stateOf, changes } = host(t);
+test('stopping a draft its session works on ends it and stops the session', async t => {
+  const { drafts, start, asked, stateOf, changes, logged } = host(t);
   const { id } = start();
-  assert.equal(drafts.done(id).state, 'done');
-  drafts.done(id);
+  assert.equal((await drafts.done(id)).state, 'done');
+  await drafts.done(id);
   assert.equal(stateOf(id), 'done');
+  assert.equal(asked[0]!.stops, 1);
   assert.deepEqual(changes, [`${id} working`, `${id} done`]);
-  assert.throws(() => drafts.done('draft_none'), { code: 'CORE-404' });
+  assert.deepEqual(logged, []);
+  assert.throws(() => drafts.write('S', { id, text: '晚了' }), { code: 'CORE-409', detail: '这次起草已经停止，不用再写。' });
+  await assert.rejects(drafts.done('draft_none'), { code: 'CORE-404' });
+});
+
+test('a draft that is written, or was not, is put away without stopping its session', async t => {
+  const { drafts, start, asked, stateOf } = host(t);
+  const written = start(), unwritten = start({ conversation: 'conv_g' });
+  drafts.write('S', { id: written.id, text: '好的' });
+  asked[1]!.end();
+  await turn();
+  await drafts.done(written.id);
+  await drafts.done(unwritten.id);
+  assert.deepEqual([stateOf(written.id), stateOf(unwritten.id)], ['done', 'done']);
+  assert.deepEqual(asked.map(row => row.stops), [0, 0]);
 });
 
 test('drafts are listed latest change first, each under its session\'s present name', async t => {
@@ -210,7 +272,7 @@ test('drafts are listed latest change first, each under its session\'s present n
   sessions.set('S', '改了名');
   await new Promise(resolve => setTimeout(resolve, 5));
   drafts.write('S', { id: first.id, text: '好的' });
-  assert.deepEqual(drafts.list().map((row: MessageDraft) => [row.id, row.sessionName]), [[first.id, '改了名'], [second.id, '另一个']]);
+  assert.deepEqual(drafts.list().map(row => [row.id, row.sessionName]), [[first.id, '改了名'], [second.id, '另一个']]);
 });
 
 test('what the page cannot have meant is refused and nothing is asked', async t => {

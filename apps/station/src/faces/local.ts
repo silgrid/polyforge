@@ -94,6 +94,6 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     'GET /api/local-messages/status': call => action(call, 'status'),
     'GET /api/message-drafts': call => host(call, () => ({ drafts: svc.drafts.list() })),
     'POST /api/message-drafts': call => host(call, async () => ({ draft: svc.drafts.start(await readJson(call.req)) })),
-    'POST /api/message-drafts/{id}/done': call => host(call, () => ({ draft: svc.drafts.done(call.params.id) })),
+    'POST /api/message-drafts/{id}/done': call => host(call, async () => ({ draft: await svc.drafts.done(call.params.id) })),
   };
 }

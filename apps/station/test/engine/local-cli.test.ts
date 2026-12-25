@@ -217,8 +217,8 @@ test('only the chosen session drafts', { timeout: 20_000 }, async t => {
   assert.deepEqual(await draft({ PF_STATION_SESSION: a.id }, '周五下午发\n放心'), { code: 0, stdout: `drafted ${id}; the owner sends it\n`, stderr: '' });
   assert.deepEqual([services.drafts.list()[0]!.state, services.drafts.list()[0]!.text], ['written', '周五下午发\n放心']);
   assert.deepEqual(await json(['msg', 'draft', id, '--text', '改一版'], { PF_STATION_SESSION: a.id }), { id, state: 'written' });
-  services.drafts.done(id);
-  assert.match((await draft({ PF_STATION_SESSION: a.id })).stderr, /CORE-409: 这条草稿已经办完了/);
+  await services.drafts.done(id);
+  assert.match((await draft({ PF_STATION_SESSION: a.id })).stderr, /CORE-409: 这次起草已经停止/);
   for (const args of [[id], ['--text', 'x'], [id, 'more', '--text', 'x']]) {
     assert.match((await pf(['msg', 'draft', ...args], { PF_STATION_SESSION: a.id })).stderr, /msg draft: expected <draft id> and --text/);
   }

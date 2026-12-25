@@ -566,20 +566,31 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const { name, auto } = calledBy(session);
       return name ?? auto ?? '新会话';
     },
-    async ask(id, { sendId, text, wanted }) {
-      for (;;) {
-        const session = service.store.sessions.get(id);
-        if (!session || !wanted()) return;
-        service.hostFor(session);
-        const admitted = service.admit({ id, text, sendId, source: 'user' });
-        const result = admitted instanceof Promise ? await admitted : admitted;
-        if (result.outcome === 'accepted') return result.turn.done;
-        if (result.outcome === 'refused') throw new PfError('', result.detail ?? result.reason);
-        // The session is busy: the message waits here for its end.
-        await new Promise<void>(resolve => {
-          const stop = service.onAvailable(id, 'user', () => { stop(); resolve(); });
-        });
+    ask(id, { sendId, text, wanted, entered }) {
+      let answering = false;
+      async function run() {
+        for (;;) {
+          const session = service.store.sessions.get(id);
+          if (!session || !wanted()) return;
+          service.hostFor(session);
+          const admitted = service.admit({ id, text, sendId, source: 'user' });
+          const result = admitted instanceof Promise ? await admitted : admitted;
+          if (result.outcome === 'refused') throw new PfError('', result.detail ?? result.reason);
+          if (result.outcome === 'accepted') {
+            answering = true;
+            try {
+              await result.turn.submitted;
+              entered();
+              return await result.turn.done;
+            } finally { answering = false; }
+          }
+          // The session is busy: the message waits here for its end.
+          await new Promise<void>(resolve => {
+            const off = service.onAvailable(id, 'user', () => { off(); resolve(); });
+          });
+        }
       }
+      return { ended: run(), async stop() { if (answering) await service.hosts.get(id)?.abort(); } };
     },
     changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
   const directory = createDirectory(() => {

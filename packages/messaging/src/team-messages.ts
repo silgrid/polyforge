@@ -34,6 +34,7 @@ const historyUnavailable = '无法读取会话正文。';
 const projectsUnavailable = '无法读取项目成员。';
 const readUnavailable = '无法标记会话已读。';
 const sendUnknown = '无法确认消息是否已发送，请刷新核对。';
+const draftElsewhere = '这条草稿不是这个聊天的，没有发出去。';
 const conversationMissing = '未找到当前账号的团队会话。';
 const groupGone = '此群聊已删除或你已不在群内。';
 const createUnknown = '无法确认群聊是否已创建，请刷新核对。';
@@ -96,7 +97,7 @@ export type TeamHub = {
   leave(target: Target, conversation: string): Promise<unknown>;
 };
 /** What a send needs of the host: the drafts of its sessions, and how new an AIHub is (null before it said). */
-export type TeamPorts = { version(profile: string): number | null; drafts: Pick<Drafts, 'ready' | 'sent'> };
+export type TeamPorts = { version(profile: string): number | null; drafts: Pick<Drafts, 'find' | 'sent'> };
 
 function declined(result: unknown): result is PfRefusal {
   return result instanceof PfRefusal && result.declined;
@@ -150,10 +151,14 @@ function withoutSeq({ seq: _seq, from: _from, ...message }: Sequenced): Message 
   return message;
 }
 
+/** The head of a message, on one line. */
+export function headOf(text: string): string {
+  const chars = Array.from(text.replace(/\s+/g, ' ').trim());
+  return chars.length > previewChars ? `${chars.slice(0, previewChars).join('')}…` : chars.join('');
+}
+
 function preview(message: Sequenced): Preview & { seq: number } {
-  const chars = Array.from(message.text.replace(/\s+/g, ' ').trim());
-  const text = chars.length > previewChars ? `${chars.slice(0, previewChars).join('')}…` : chars.join('');
-  return { text, createdAt: message.createdAt, mine: message.mine, seq: message.seq };
+  return { text: headOf(message.text), createdAt: message.createdAt, mine: message.mine, seq: message.seq };
 }
 
 async function eachLimited<T>(items: T[], limit: number, work: (item: T) => Promise<void>) {
@@ -418,7 +423,8 @@ function createTeamCell(hub: TeamHub) {
       return { unread: seq >= conversation.lastSeq ? 0 : conversation.unread };
     },
 
-    async send(target: Target, input: SendInput, aiDrafted: boolean, verify: Verify) {
+    /** `draftOf`: the conversation of the draft the text began as; `marked`: it goes out as an AI's. */
+    async send(target: Target, input: SendInput, draftOf: string | undefined, marked: boolean, verify: Verify) {
       const key = 'to' in input ? input.to : input.conversation;
       const { text } = input;
       if (sends.has(key)) throw new PfError('HTTP-409', '此收件人已有发送请求正在处理。');
@@ -451,9 +457,11 @@ function createTeamCell(hub: TeamHub) {
           if (existing.kind !== 'group') throw new PfError('HTTP-400', '私聊请按联系人 ID 发送。');
           send = { to: '', conversation_id: input.conversation };
         }
+        if (draftOf !== undefined && !conversations) throw new PfError('HTTP-503', conversationsUnavailable);
+        if (draftOf !== undefined && draftOf !== existing?.id) throw new PfError('HTTP-400', draftElsewhere);
 
         const result = await hub.send(target, { ...send, text, ...(input.replyTo && { reply_to: input.replyTo }),
-          ...(aiDrafted && { ai_drafted: true }) });
+          ...(marked && { ai_drafted: true }) });
         try {
           verify();
         } catch (error) {
@@ -596,10 +604,11 @@ export function createTeam(connect: (profile: string) => TeamHub, { version, dra
       if (!request) {
         if (requests.size >= messageRetryLimit) throw new PfError('HTTP-429', '发送请求过多，请稍后再试。');
         // the receipt answers this request's retries too: no request's end takes its calls out of the queue
-        const draft = typeof raw.draft === 'string' && drafts.ready(raw.draft) ? raw.draft : undefined;
-        const marks = (version(profile) ?? AgentMailVersion) >= AgentMailVersion;
-        const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, draft !== undefined && marks, verify).then(sent => {
-          drafts.sent(profile, sent.conversationId, draft);
+        const id = raw.draft as string | undefined, draft = id === undefined ? undefined : drafts.find(id);
+        if (id !== undefined && draft?.profile !== profile) throw new PfError('HTTP-400', draftElsewhere);
+        const written = draft?.state === 'written', marks = (version(profile) ?? AgentMailVersion) >= AgentMailVersion;
+        const receipt = cell.send({ cwd: target.cwd, projects: target.projects }, input, draft?.conversation, written && marks, verify).then(sent => {
+          if (written) drafts.sent(id!);
           return sent;
         });
         const pending = { fingerprint, receipt, expiresAt: Infinity };

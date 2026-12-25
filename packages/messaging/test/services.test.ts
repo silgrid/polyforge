@@ -8,7 +8,7 @@ const user = { kind: 'user' } as const;
 const signal = new AbortController().signal;
 const verify = () => {};
 const unused = () => assert.fail('unexpected hub call');
-const ports = { version: () => 2, drafts: { ready: () => false, sent() {} } };
+const ports = { version: () => 2, drafts: { find: () => undefined, sent() {} } };
 
 test('unavailable scope leaves a readable empty listing, but refuses writes', async () => {
   const team = createTeam(() => { throw new Error('unexpected lookup'); }, ports);

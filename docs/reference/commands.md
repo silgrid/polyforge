@@ -1145,7 +1145,7 @@ up, and the session that wrote it is told once.
 a chat (「@AI」 in the team chat). The question the owner's page writes into the session names the draft id. Nothing is
 sent: the text waits in the chat's composer until the owner sends it, and another call replaces it.
 Only the session the owner chose writes it: any other session, or a terminal, is `AUTH-403`; a step,
-a task or a ticket butler is `DAEMON-403`; an unknown id is `CORE-404`; one that was sent or is done
+a task or a ticket butler is `DAEMON-403`; an unknown id is `CORE-404`; one that was sent, or that the owner stopped,
 `CORE-409`; an empty text, or one longer than a chat message, `CORE-400`. `--json` is `{"id","state":"written"}`.
 
 A delivered letter's first line names its id and sender. For a session's letter it adds

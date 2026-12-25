@@ -13,7 +13,7 @@ const timeout = 30_000;
 /** Sessions of the real session service whose replies end when the test says so. */
 async function station(t: TestContext) {
   const state = await mkdtemp(join(tmpdir(), 'station-drafts-'));
-  const prompts: string[] = [], settle = new Map<string, () => void>();
+  const prompts: string[] = [], aborts: string[] = [], settle = new Map<string, () => void>();
   let refuse: Error | undefined;
   const adapter: Adapter = { available: async () => true, async start({ id, onEvent, onExit }) {
     settle.set(id, () => onEvent({ type: 'agent_settled' }));
@@ -24,7 +24,10 @@ async function station(t: TestContext) {
         onEvent({ type: 'agent_start' });
         onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
       },
-      async deliver() { assert.fail('a draft is never put into a running reply'); }, async abort() {}, close() { onExit(); },
+      async deliver() { assert.fail('a draft is never put into a running reply'); }, async abort() {
+        aborts.push(id);
+        onEvent({ type: 'agent_settled' });
+      }, close() { onExit(); },
     };
   } };
   const services = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } }, undefined, () => {});
@@ -42,7 +45,7 @@ async function station(t: TestContext) {
     for (const end = Date.now() + 20_000; !held(); await delay(10)) assert.ok(Date.now() < end, what);
   };
   const stateOf = (id: string) => drafts.list().find(row => row.id === id)!.state;
-  return { services, sessions, drafts, prompts, told, create, start, until, stateOf, end: (id: string) => settle.get(id)!(),
+  return { state, sessions, drafts, prompts, aborts, told, create, start, until, stateOf, end: (id: string) => settle.get(id)!(),
     failStarts: (error: Error) => { refuse = error; } };
 }
 
@@ -81,7 +84,7 @@ test('a busy session takes the question once its reply ends, unless the chat was
 });
 
 test('a session that is deleted or does not start leaves its draft not written', { timeout }, async t => {
-  const { sessions, prompts, create, start, until, stateOf, failStarts } = await station(t);
+  const { sessions, drafts, prompts, create, start, until, stateOf, failStarts } = await station(t);
   const gone = await create(), draft = start(gone);
   await until(() => prompts.length === 1, 'the question reaches the session');
   await sessions.erase(owner, { id: gone, removeWorktrees: false });
@@ -89,6 +92,52 @@ test('a session that is deleted or does not start leaves its draft not written',
   failStarts(new Error('no login'));
   const second = start(await create());
   await until(() => stateOf(second.id) === 'unwritten', 'the start that failed is seen');
+  assert.match(drafts.list().find(row => row.id === second.id)!.reason!, /^没能把问题交给会话：/);
+});
+
+test('stopping a draft stops the reply that works on it, and the session goes on with what waits', { timeout }, async t => {
+  const { sessions, drafts, prompts, aborts, told, create, start, until, stateOf, end } = await station(t);
+  const id = await create(), draft = start(id), next = start(id, 'conv_2');
+  await until(() => prompts.length === 1 && sessions.hosts.get(id)!.status().running, 'the question reaches the session');
+  assert.equal((await drafts.done(draft.id)).state, 'done');
+  assert.deepEqual(aborts, [id]);
+  await until(() => prompts.length === 2, 'the next question is asked');
+  assert.ok(prompts[1]!.includes(next.id));
+  assert.equal(stateOf(draft.id), 'done');
+  assert.equal(told.filter(state => state === 'unwritten').length, 0);
+  assert.throws(() => drafts.write(id, { id: draft.id, text: '晚了' }), { code: 'CORE-409' });
+  end(id);
+  await until(() => stateOf(next.id) === 'unwritten', 'the next reply ended');
+});
+
+test('stopping a draft that waits its turn, or one whose reply is over, leaves what the session does alone', { timeout }, async t => {
+  const { sessions, drafts, prompts, aborts, create, start, until, stateOf, end } = await station(t);
+  const id = await create(), over = start(id);
+  await until(() => prompts.length === 1, 'the question reaches the session');
+  end(id);
+  await until(() => stateOf(over.id) === 'unwritten', 'the reply ended');
+  const running = sessions.turn(owner, { id, text: '手上的事' });
+  await until(() => prompts.length === 2, 'the session works on something else');
+  const waiting = start(id, 'conv_2');
+  await drafts.done(waiting.id);
+  await drafts.done(over.id);
+  assert.deepEqual([stateOf(waiting.id), stateOf(over.id), sessions.hosts.get(id)!.status().running], ['done', 'done', true]);
+  end(id);
+  await running;
+  await delay(50);
+  assert.deepEqual([aborts, prompts.length], [[], 2]);
+});
+
+test('after a restart a question the session never got is told from one it did not answer', { timeout }, async t => {
+  const { state, prompts, create, start, until } = await station(t);
+  const id = await create(), working = start(id), waiting = start(id, 'conv_2');
+  await until(() => prompts.length === 1, 'the question reaches the session');
+  await delay(20);
+  const adapter = { available: async () => true, start: () => assert.fail('nothing is asked again') } as unknown as Adapter;
+  const again = stationServices({ state, workspace: state, adapters: { pi: adapter, claude: adapter } }, undefined, () => {}).drafts.list();
+  const reason = (draft: { id: string }) => { const row = again.find(({ id: own }) => own === draft.id)!; return [row.state, row.reason]; };
+  assert.deepEqual(reason(working), ['unwritten', undefined]);
+  assert.deepEqual(reason(waiting), ['unwritten', '主机重启时还在排队，问题没有交给会话，请重新交一次。']);
 });
 
 test('an archived session is not asked', { timeout }, async t => {

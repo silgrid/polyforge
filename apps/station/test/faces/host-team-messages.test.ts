@@ -133,7 +133,10 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   for (const method of ['GET', 'POST', 'DELETE']) station.hub(method, '/api/v1/{rest...}', answer);
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
-  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { version: () => 2, drafts: { ready: draft => draft === 'draft_ready', sent() {} } })));
+  const draftsSent: string[] = [];
+  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { version: () => 2, drafts: { sent: draft => { draftsSent.push(draft); },
+    find: draft => ({ draft_ready: { profile: 'fixture-cell', conversation: id, state: 'written' as const },
+      draft_stopped: { profile: 'fixture-cell', conversation: id, state: 'done' as const } })[draft] } })));
   /** Every AIHub request the station's pf made: its Cell and the request. */
   const allCalls = async () => station.seen.filter(entry => entry.includes('|') && entry.split('|')[1]!.split(' ')[1]!.startsWith('/aihub/'))
     .map(entry => {
@@ -162,7 +165,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
     if (path.startsWith(`${api}?`) && method === 'POST' && messageKey) headers['idempotency-key'] = messageKey;
     return served.raw(path, { method, body, headers, signal });
   }
-  return { ...served, raw, a, b, pairs, state, station, calls, allCalls, waitForCall, replies, release: (name: string) => writeFile(join(root, name), '') };
+  return { ...served, draftsSent, raw, a, b, pairs, state, station, calls, allCalls, waitForCall, replies, release: (name: string) => writeFile(join(root, name), '') };
 }
 
 function markAmbient(t: TestContext) {
@@ -715,8 +718,15 @@ test('a message goes out marked only as the draft waiting to be sent, and whoeve
   const posted = async (draft: string) => (await f.raw(at(api), { method: 'POST', body: { to: peer, text: '好的', draft } })).body.message;
   assert.equal((await posted('draft_ready')).aiDrafted, true);
   assert.equal((await f.calls()).at(-1), `POST /api/v1/messages ${JSON.stringify({ to: peer, text: '好的', ai_drafted: true })}`);
-  await posted('draft_unknown');
+  await posted('draft_stopped');
   assert.equal((await f.calls()).at(-1), sendArgs(peer, '好的'));
+  assert.deepEqual(f.draftsSent, ['draft_ready']);
+  await f.replies({ list: json({ conversations: [conversation, group] }), history: json({ messages: [{ ...received, ai_drafted: true }, sent] }) });
+  for (const body of [{ conversation: groupId, draft: 'draft_ready' }, { to: otherPeer, draft: 'draft_ready' }, { to: peer, draft: 'draft_unknown' }]) {
+    assert.deepEqual(await f.raw(at(api), { method: 'POST', body: { text: '好的', ...body } }),
+      { status: 400, body: { error: '这条草稿不是这个聊天的，没有发出去。' } });
+  }
+  assert.equal((await f.calls()).filter(isSend).length, 2);
   assert.deepEqual((await f.raw(at(`${api}/${id}`))).body.messages.map((row: { aiDrafted?: true }) => row.aiDrafted), [true, undefined]);
 });
 
