@@ -748,6 +748,119 @@ func TestDeployV0317ProjectSettingsSQL(t *testing.T) {
 	})
 }
 
+// ---- the real agent mail dir ----
+
+// newV0318World is a server whose database holds a direct chat, a group and
+// their read cursors in the shape before the window.
+func newV0318World(t *testing.T) *deployWorld {
+	t.Helper()
+	d := newSQLWorldVers(t, "v0.3.17", []string{"v0.3.18"}, []sqlVer{{"v0.3.18",
+		realSQLOf(t, "v0.3.18", "upgrade.sql"), realSQLOf(t, "v0.3.18", "rollback.sql"), realSQLOf(t, "v0.3.18", "probe.sql")}}, nil)
+	seed := realSQLOf(t, "v2.20.6", "upgrade.sql")
+	seed = seed[strings.Index(seed, "CREATE TABLE IF NOT EXISTS conversations"):] + realSQLOf(t, "v2.20.7", "upgrade.sql") + realSQLOf(t, "v0.3.0", "upgrade.sql") + `
+INSERT INTO conversations(id, kind, direct_key, created_at) VALUES ('conv_d','direct','u1-u2','2026-12-01T00:00:00Z');
+INSERT INTO conversations(id, kind, name, created_by, created_at) VALUES ('conv_g','group','team','u1','2026-12-01T00:00:01Z');
+INSERT INTO conversation_members(conversation_id, user_id, delivered_seq, read_seq, joined_at) VALUES
+  ('conv_d','u1',0,1,'2026-12-01T00:00:00Z'), ('conv_d','u2',0,0,'2026-12-01T00:00:00Z'), ('conv_g','u1',1,2,'2026-12-01T00:00:01Z');
+INSERT INTO messages(id, conversation_id, sender_id, text, created_at) VALUES
+  ('msg_1','conv_d','u1','hi','2026-12-01T00:00:02Z'), ('msg_2','conv_g','u1','all','2026-12-01T00:00:03Z');
+`
+	py := `import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript(sys.stdin.read())
+c.commit()`
+	cmd := exec.Command("python3", "-I", "-c", py, d.dbPath())
+	cmd.Stdin = strings.NewReader(seed)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("chat fixture: %v\n%s", err, out)
+	}
+	return d
+}
+
+// chatRows answers every chat row of the fixture db in columns both shapes
+// have.
+func chatRows(t *testing.T, dbPath string) string {
+	t.Helper()
+	py := `import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+for q in ("select id, kind, direct_key, name, created_by, created_at from conversations order by id",
+          "select conversation_id, user_id, delivered_seq, read_seq, joined_at from conversation_members order by 1, 2",
+          "select seq, id, conversation_id, sender_id, text, created_at from messages order by seq"):
+    for r in c.execute(q): print(r)`
+	out, err := exec.Command("python3", "-I", "-c", py, dbPath).CombinedOutput()
+	if err != nil {
+		t.Fatalf("chat rows: %v\n%s", err, out)
+	}
+	return string(out)
+}
+
+func TestDeployV0318AgentMailSQL(t *testing.T) {
+	t.Run("good deploy, then nothing to apply", func(t *testing.T) {
+		d := newV0318World(t)
+		before := chatRows(t, d.dbPath())
+		if n := strings.Count(before, "\n"); n != 7 {
+			t.Fatalf("the fixture carries %d chat rows, want 7\n%s", n, before)
+		}
+		out, err := d.run("", "v0.3.18", "--confirm", "v0.3.18")
+		if err != nil {
+			t.Fatalf("deploy failed: %v\n%s", err, out)
+		}
+		for _, want := range []string{
+			"upgrade SQL v0.3.18: not yet applied (probe: 2) - runs in the window",
+			"upgrade SQL:    applied v0.3.18", "deployed=v0.3.18 previous=v0.3.17",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q\n%s", want, out)
+			}
+		}
+		if got := chatRows(t, d.dbPath()); got != before {
+			t.Errorf("chat rows after the deploy:\n%s\nwant\n%s", got, before)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "conversations"); !hasCol(cols, "to_agent") || !hasCol(cols, "done_at") {
+			t.Errorf("conversations columns after the deploy: %v", cols)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "messages"); !hasCol(cols, "from_agent") || !hasCol(cols, "ai_drafted") {
+			t.Errorf("messages columns after the deploy: %v", cols)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "agents"); !hasCol(cols, "machine_id") {
+			t.Errorf("agents columns after the deploy: %v", cols)
+		}
+	})
+	t.Run("post-swap failure rolls it back, and a retry applies it", func(t *testing.T) {
+		d := newV0318World(t)
+		before := chatRows(t, d.dbPath())
+		env := d.env
+		d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.18")
+		out, err := d.run("", "v0.3.18", "--confirm", "v0.3.18")
+		if exitCode(err) != 10 {
+			t.Fatalf("want exit 10, got %v\n%s", err, out)
+		}
+		if !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.18") {
+			t.Errorf("no schema rollback line\n%s", out)
+		}
+		if got := chatRows(t, d.dbPath()); got != before {
+			t.Errorf("chat rows after the rollback:\n%s\nwant\n%s", got, before)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "conversations"); hasCol(cols, "to_agent") || !hasCol(cols, "created_by") {
+			t.Errorf("conversations columns after the rollback: %v", cols)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "messages"); hasCol(cols, "from_agent") || hasCol(cols, "ai_drafted") {
+			t.Errorf("messages columns after the rollback: %v", cols)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "agents"); len(cols) != 0 {
+			t.Errorf("the rollback left agents: %v", cols)
+		}
+		d.env = env
+		out, err = d.run("", "v0.3.18", "--confirm", "v0.3.18")
+		if err != nil || !strings.Contains(out, "upgrade SQL:    applied v0.3.18") {
+			t.Fatalf("the retry: %v\n%s", err, out)
+		}
+		if got := chatRows(t, d.dbPath()); got != before {
+			t.Errorf("chat rows after the retry:\n%s\nwant\n%s", got, before)
+		}
+	})
+}
+
 // ---- the real deploy/sql tree ----
 
 // rc1SQLThrough is the newest deploy/sql dir of the tree the v0.3.0-rc.1

@@ -317,7 +317,7 @@ func TestDeployDateFormDevBuildOrder(t *testing.T) {
 	t.Run("over the rc with its tree's sql dirs", func(t *testing.T) {
 		d := newDeployWorld(t, "v0.3.0-rc.5")
 		d.release("v0.3.0-rc.5", true, digOld, digOld)
-		for _, v := range []string{"v0.3.0", "v0.3.17"} {
+		for _, v := range []string{"v0.3.0", "v0.3.18"} {
 			dir := filepath.Join(d.repo, "deploy", "sql", v)
 			wf(t, filepath.Join(dir, "upgrade.sql"), testUpgradeSQL, 0o644)
 			wf(t, filepath.Join(dir, "rollback.sql"), testRollbackSQL, 0o644)
@@ -328,8 +328,8 @@ func TestDeployDateFormDevBuildOrder(t *testing.T) {
 		d.release(target, true, digNew, digNew)
 		out, err := d.run("", target, "--dry-run")
 		if err != nil || strings.Contains(out, "OLDER") ||
-			!strings.Contains(out, "upgrade SQL candidates (dry-run - the probes run at deploy time): v0.3.0 v0.3.17") {
-			t.Fatalf("a date-form development target over rc.5 is an upgrade naming v0.3.0 and v0.3.17: %v\n%s", err, out)
+			!strings.Contains(out, "upgrade SQL candidates (dry-run - the probes run at deploy time): v0.3.0 v0.3.18") {
+			t.Fatalf("a date-form development target over rc.5 is an upgrade naming v0.3.0 and v0.3.18: %v\n%s", err, out)
 		}
 	})
 	for _, old := range []string{"v0.3.0.dev.1", "v0.3.0"} {
