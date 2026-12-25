@@ -6,6 +6,7 @@ import { AgentMailVersion } from '@polyforge/hub/host';
 import { AihubTransportError, AihubDecodeError, AihubError, decodeStruct, machineNotRegistered, type AihubClient } from '@polyforge/hub';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { createMailbox, LocalActor, LocalAddress, LocalMessageStatus, LocalSendInput, LocalSendResult, HubAddress } from './mailbox/index.ts';
+import { notStarter } from './mailbox/rounds.ts';
 import { outbox, type Outgoing } from './mailbox/outbox.ts';
 
 /** AIHub: the longest letter, in bytes. */
@@ -17,7 +18,9 @@ const settleMs = 300;
 
 /** What one AIHub connection lends the post office. */
 export type HubLine = {
-  client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone'>;
+  client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone' | 'listAgents'>;
+  /** This host's machine id there. */
+  machine: string;
   /** The machine_face_version of the last heartbeat answer; null before the first one. */
   version(): number | null;
   /** The AIHub user this host works for. */
@@ -37,11 +40,15 @@ export type PostOfficePorts = {
    */
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
   now?(): number;
-  /** How long `send` waits for AIHub's answer before it leaves the letter to be sent later. */
+  /** How long a command waits for AIHub's answer: `send` then leaves the letter to be sent later. */
   answerMs?: number;
 };
 export type PostInput = { to: string; text: string; profile?: string } & Pick<LocalSendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
 export type PostResult = Omit<LocalSendResult, 'to' | 'from'> & { from: string; to: string };
+/** What narrows the agents AIHub is asked for: a session's name or `butler`, a ticket by id or slug, a project. */
+export type AgentSearch = { name?: string; wi?: string; project?: string };
+/** One AIHub's part of a listing: its most recently active agents of other hosts, or why it has none to give. */
+export type AgentsThere = { profile: string; user: string; agents: api.AgentEntry[]; more: boolean; missing?: string };
 export type PostOffice = ReturnType<typeof createPostOffice>;
 
 type Writer = { from: string; box: LocalAddress; wi?: string };
@@ -223,6 +230,26 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       return to.kind === 'butler' ? Boolean((await line.client.getWorkItem(to.id)).id) : undefined;
     } catch (error) { return passing(error) ? undefined : false; }
   }
+  /** AIHub's answer to a command, in time; an AIHub that cannot be reached is said so in plain words, the particulars logged. */
+  async function answered<T>(line: Line, asked: Promise<T>): Promise<T> {
+    const late = new AbortController();
+    try {
+      return await Promise.race([asked, sleep(answerMs, undefined, { signal: late.signal }).then(() => {
+        throw new PfError('CORE-409', `AIHub「${line.profile}」没有答复`);
+      })]);
+    } catch (error) {
+      if (!(error instanceof AihubTransportError)) throw error;
+      log(`${line.profile}: ${errorText(error)}`);
+      throw new PfError('CORE-409', `连不上 AIHub「${line.profile}」`, undefined, { cause: error });
+    } finally { late.abort(); }
+  }
+  /** One page of an AIHub's directory; its own search is by part of a word, so a name is matched here. */
+  async function search(line: Line, { name, wi, project }: AgentSearch, rest: Record<string, string>) {
+    const { agents, next_cursor: next } = await answered(line, line.client.listAgents({ ...rest,
+      ...(name !== undefined && name !== 'butler' && { q: name }), ...(wi && { wi }), ...(project && { project }) }));
+    const called = (agent: api.AgentEntry) => agent.address.startsWith('butler:') ? 'butler' : agent.name;
+    return { agents: (agents ?? []).filter(agent => name === undefined || called(agent) === name), more: Boolean(next) };
+  }
   async function pick(writer: Writer, to: ParsedAddress, named: string | undefined): Promise<Line> {
     const able = linesFor(writer, named);
     if (able.length === 1) return able[0]!;
@@ -251,7 +278,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   async function fetched(writer: Writer, id: string, named: string | undefined) {
     const able = linesFor(writer, named);
     if (able.length > 1) throw new PfError('CORE-409', `连着几个 AIHub，用 --profile 写明是哪一个：${able.map(line => line.profile).join('、')}。`);
-    const [line] = able, message = decodeStruct(api.Message, await line!.client.getMessage(id));
+    const [line] = able, message = decodeStruct(api.Message, await answered(line!, line!.client.getMessage(id)));
     if (!message.from_agent) throw new PfError('CORE-409', '聊天由人发，会话里不能回单聊和群里的消息。');
     return { profile: line!.profile, conversation: message.conversation_id, peer: `${message.from_agent}@aihub` as HubAddress };
   }
@@ -394,7 +421,13 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       const writer = writerOf(actor);
       const { profile: over, conversation } = known ?? await fetched(writer, id, profile);
       if (!conversation) throw new PfError('CORE-409', '这封信还没有发到 AIHub，不能标。');
-      await lineOf(over).client.setRoundDone(conversation, done, writer.from);
+      const line = lineOf(over);
+      try { await answered(line, line.client.setRoundDone(conversation, done, writer.from)); }
+      catch (error) {
+        // AIHub refuses an agent it does not know with the same code.
+        if (error instanceof AihubError && error.code === 'AUTH-403' && error.detail.startsWith('only the agent acting for')) throw notStarter(error);
+        throw error;
+      }
     },
     /** How a letter that went over AIHub stands; undefined for one that did not. */
     status(actor: LocalActor, id: string): Omit<LocalMessageStatus, 'to'> & { to: string } | undefined {
@@ -409,6 +442,24 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
     },
     /** The machine_face_version a connection's AIHub last named; null before that. */
     version: (profile: string): number | null => lines.get(profile)?.version() ?? null,
+    /** The agents of any host that go by a name, each with the AIHub that has it; refused where the writer could not write to them. */
+    async find(actor: LocalActor, selector: AgentSearch, profile?: string): Promise<{ profile: string; address: HubAddress }[]> {
+      const found = await Promise.all(linesFor(writerOf(actor), profile).map(async line =>
+        (await search(line, selector, { limit: '200' })).agents.map(({ address }) => ({ profile: line.profile, address: `${address}@aihub` as HubAddress }))));
+      return found.flat();
+    },
+    /** The agents of other hosts, from every AIHub the reader belongs to (the owner: all), or the one named. */
+    async agentsThere(actor: LocalActor, selector: AgentSearch, profile?: string): Promise<AgentsThere[]> {
+      const reader = actor.kind === 'user' ? undefined : writerOf(actor);
+      const asked = [...lines.values()].filter(line => !line.builtin && (profile === undefined || line.profile === profile) &&
+        (!reader || speaksFor(line, reader)));
+      return Promise.all(asked.map(async line => {
+        const none = { profile: line.profile, user: line.user(), agents: [], more: false };
+        if (line.version() !== null && !carries(line)) return { ...none, missing: `AIHub「${line.profile}」版本太旧，要先升级` };
+        try { return { ...none, ...await search(line, selector, { not_machine: line.machine }) }; }
+        catch (error) { return { ...none, missing: asPfError(error)?.detail ?? errorText(error) }; }
+      }));
+    },
     /** The connections that carry letters now. */
     serving: () => [...lines.values()].filter(carries).map(line => line.profile),
   };

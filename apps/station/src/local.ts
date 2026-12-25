@@ -2,7 +2,7 @@ import {
   canonicalAgentAddress, OwnerLocalAddress, parseAddress, parseSendTarget, type SendTargetInput,
 } from '@polyforge/contract';
 import type { Claims, Identity } from '@polyforge/contract/host';
-import { PfError } from '@polyforge/kernel';
+import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import {
   butlerAddress, localAddress,
   type Directory, type DirectoryActor, type LocalActor, type LocalAddress, type LocalMailbox, type LocalMessageStatus,
@@ -220,6 +220,42 @@ export function localList(svc: LocalServices, ctx: LocalActorContext, filter: Me
   return svc.directory.list(ctx.directoryActor, filter);
 }
 
+/**
+ * An agent of `pf agent list`. One of this host has the directory's fields; one of another host, its AIHub's: its owner
+ * and host by name, and no workspace or state, which are not told there.
+ */
+export type ListedAgent = Omit<Member, 'address' | 'workspace' | 'harness' | 'state'> & {
+  address: string; workspace?: string; harness?: string; state?: string; own: boolean; owner?: string; host?: string; projects?: string[];
+};
+/**
+ * `aihubs`: the AIHubs asked, when there are several: a row's `scope.cell` says which one it is from. `more`: those that
+ * have further agents; `missing`: those whose agents are not in it, and why.
+ */
+export type AgentListing = { agents: ListedAgent[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
+
+/** The agents a caller may write to, the most recently active first; a step's are its own ticket's, in the order of its address book. */
+export async function agentListing(svc: LocalServices, ctx: LocalActorContext, filter: MemberFilter): Promise<AgentListing> {
+  const here = localList(svc, ctx, filter).map((member): ListedAgent => ({ ...member, own: true }));
+  if (ctx.kind === 'step') return { agents: here };
+  const { includeArchived: _all, ...narrowing } = filter, { role, harness, model } = filter;
+  const name = filter.name ?? filter.member, project = filter.project ?? ctx.scope?.project;
+  const there = role === 'step' || filter.workspace !== undefined || filter.state !== undefined ? []
+    : await svc.office?.agentsThere(ctx.actor, { ...(name && { name }), ...(filter.wi && { wi: filter.wi }), ...(project && { project }) },
+      filter.cell ?? ctx.profile) ?? [];
+  const away = there.flatMap(({ profile, user, agents }) => agents.map((agent): ListedAgent => {
+    const wi = agent.address.startsWith('butler:') ? agent.address.slice('butler:'.length) : undefined;
+    return { address: `${agent.address}@aihub`, role: wi ? 'butler' : 'session', ...(wi && { member: 'butler' }), ...(agent.name && { title: agent.name }),
+      ...(agent.harness && { harness: agent.harness }), ...(agent.model && { model: agent.model }), scope: { cell: profile, ...(wi && { wi }) },
+      projects: agent.projects ?? [], own: agent.user_id === user, owner: agent.user_name, host: agent.machine_name, lastActiveAt: agent.last_active_at };
+  })).filter(agent => (role ? agent.role === role : agent.role === 'session' || Object.keys(narrowing).length > 0) &&
+    (!harness || agent.harness === harness) && (!model || agent.model === model));
+  const at = ({ lastActiveAt = '' }: ListedAgent) => lastActiveAt;
+  const more = there.filter(part => part.more).map(part => part.profile);
+  const missing = there.flatMap(({ profile, missing: reason }) => reason ? [{ profile, reason }] : []);
+  return { agents: [...here, ...away].sort((a, b) => at(a) < at(b) ? 1 : at(a) > at(b) ? -1 : 0),
+    ...(there.length > 1 && { aihubs: there.map(part => part.profile) }), ...(more.length && { more }), ...(missing.length && { missing }) };
+}
+
 export function localShow(svc: LocalServices, ctx: LocalActorContext, input: SendTargetInput): MemberResolution {
   const parsed = parseSendTarget(input);
   if (!parsed.ok) return { kind: 'unavailable', reason: parsed.reason };
@@ -307,6 +343,29 @@ export async function sendAway(svc: LocalServices, ctx: Pick<LocalActorContext, 
   return svc.office.send(ctx.actor, { ...carried, to: String(to), text: sendText(text), ...(profile && { profile }) });
 }
 
+/** Where at AIHub a session finds the member it names, when none of this host fits; undefined leaves the refusal to this host. */
+async function memberAway(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<{ profile: string; address: string } | undefined> {
+  const parsed = parseSendTarget(input as SendTargetInput);
+  // AIHub does not know which workspace a session is in.
+  if (ctx.kind !== 'session' || !svc.office || !parsed.ok || parsed.target.kind !== 'member' || parsed.target.workspace !== undefined) return undefined;
+  const here = svc.directory.resolve(ctx.directoryActor, parsed.target);
+  if (here.kind !== 'unavailable' || here.reason !== 'not-found') return undefined;
+  const { member, wi, project } = parsed.target;
+  let found;
+  try { found = await svc.office.find(ctx.actor, { name: member, ...(wi && { wi }), ...(project && { project }) }, ctx.profile); }
+  catch (error) {
+    const refused = asPfError(error);
+    throw new PfError(refused?.code ?? 'CORE-409', `本机没有「${member}」，AIHub 上也没查成：${refused?.detail ?? errorText(error)}`, undefined, { cause: error });
+  }
+  if (!found.length) {
+    throw new PfError('CORE-404', `本机和 AIHub 上都没有找到「${member}」。对方没公开的会话按名字查不到：可以用 --to user:<用户号>@aihub 写给他本人，或者用 --to 写会话的地址。`);
+  }
+  if (found.length === 1) return found[0];
+  const profiles = [...new Set(found.map(row => row.profile))];
+  throw new PfError('CORE-409', `有几个「${member}」，用 --to 写明是哪一个${profiles.length > 1 ? '，并用 --profile 写明 AIHub' : ''}：${
+    found.map(row => profiles.length > 1 ? `${row.address}（${row.profile}）` : row.address).join('、')}。`);
+}
+
 export async function localSend(svc: LocalServices, ctx: LocalActorContext, input: LocalSendInput): Promise<LetterResult> {
   const ref = typeof input.aboutWi === 'string' && input.aboutWi.trim() !== '' ? { wi: input.aboutWi.trim() } : undefined;
   const carried: Carried = {
@@ -315,7 +374,9 @@ export async function localSend(svc: LocalServices, ctx: LocalActorContext, inpu
     ...(ctx.scope && (ctx.kind === 'step' || ctx.kind === 'butler') && { scope: ctx.scope }),
     ...(ctx.workItem && { workItem: ctx.workItem }), ...(ctx.step && { step: ctx.step }),
   };
-  const away = input.member === undefined && await sendAway(svc, ctx, input.to, input.text, carried);
+  const member = input.member === undefined ? undefined : await memberAway(svc, ctx, input);
+  const away = input.member === undefined ? await sendAway(svc, ctx, input.to, input.text, carried)
+    : member && await sendAway(svc, { ...ctx, profile: member.profile }, member.address, input.text, carried);
   if (away) return away;
   const to = await resolveTarget(svc, ctx, input);
   const box: LocalMailbox = svc.mailbox.local(ctx.actor);
@@ -338,7 +399,16 @@ export async function localStatus(svc: LocalServices, ctx: LocalActorContext, id
   return svc.office?.status(ctx.actor, id.trim()) ?? svc.mailbox.local(ctx.actor).status(id.trim());
 }
 
-export type LocalAction = 'self' | 'list' | 'show' | 'send' | 'reply' | 'inbox' | 'status';
+/** Marks the matter a letter is about done, or (`done: false`) takes that back; only the agent that started it. */
+export async function localDone(svc: LocalServices, ctx: LocalActorContext, input: { id?: unknown; done?: unknown }): Promise<{ id: string; done: boolean }> {
+  if (typeof input.id !== 'string' || input.id.trim() === '') throw new PfError('CORE-400', 'Expected message id.');
+  if (ctx.kind === 'user') throw new PfError('AUTH-403', '「办完了」由发起这件事的会话标；人在消息面板的「Agent」里点。');
+  const id = input.id.trim(), done = input.done !== false;
+  await (svc.office ? svc.office.done(ctx.actor, id, done, ctx.profile) : svc.mailbox.local(ctx.actor).done(id, done));
+  return { id, done };
+}
+
+export type LocalAction = 'self' | 'list' | 'show' | 'send' | 'reply' | 'inbox' | 'status' | 'done';
 
 export function showSelector(query: { get(name: string): string | null }): SendTargetInput {
   return Object.fromEntries((['to', 'member', 'wi', 'project', 'workspace'] as const).map(key => [key, query.get(key) ?? undefined]));
@@ -352,16 +422,17 @@ export function inboxQuery(query: { get(name: string): string | null }): Query {
 }
 
 export async function localAction(svc: LocalServices, ctx: LocalActorContext, action: LocalAction,
-  input: { body?: LocalSendInput & { id?: unknown; text?: unknown }; query?: { get(name: string): string | null } } = {}): Promise<unknown> {
+  input: { body?: LocalSendInput & { id?: unknown; text?: unknown; done?: unknown }; query?: { get(name: string): string | null } } = {}): Promise<unknown> {
   const query = input.query;
   const body = input.body ?? {};
   switch (action) {
     case 'self': return localSelf(svc, ctx);
-    case 'list': return localList(svc, ctx, query ? localFilter(query) : {});
+    case 'list': return agentListing(svc, ctx, query ? localFilter(query) : {});
     case 'show': return localShow(svc, ctx, query ? showSelector(query) : {});
     case 'send': return localSend(svc, ctx, body);
     case 'reply': return localReply(svc, ctx, body);
     case 'inbox': return localInbox(svc, ctx, query ? inboxQuery(query) : {});
+    case 'done': return localDone(svc, ctx, body);
     case 'status': return localStatus(svc, ctx, query?.get('id') ?? undefined);
   }
 }

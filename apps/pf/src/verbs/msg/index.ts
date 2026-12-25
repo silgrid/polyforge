@@ -1,20 +1,20 @@
 import { decode, api, encodeDocument, marshal, OrderedObject } from '@polyforge/contract/host';
 import { parseAddress, parseSendTarget } from '@polyforge/contract';
-import { WrappedError } from '@polyforge/kernel';
+import { PfError, WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 import { dispatchTool } from '../run/index.ts';
 
 import { finish, finishRead, finishLine, printTable } from '../../render/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/messaging';
 import { socket } from '@polyforge/contract';
-import { stationClient } from '@polyforge/execution';
+import { isButler, stationClient } from '@polyforge/execution';
 import { withStationSession } from '../../transport/index.ts';
 import { diagnosticString } from '@polyforge/kernel';
 import { stepAccessRefusal } from '../../kernel/stepctx.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { padRunes } from '../../render/index.ts';
 
-const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status|draft';
+const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status|done|draft';
 
 const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
 
@@ -24,6 +24,7 @@ const msgVerb: Verb = {
     '       pf msg send [--to <agent address> | --member <name> [--wi <id>] [--project <name>] [--workspace <path>]]\n' +
     '                   --text <text> [--about-wi <wi>]\n' +
     '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
+    '       pf msg done <id> [--undo]\n' +
     '       pf msg inbox --agent [--since <id>] [--unread]\n' +
     '       pf msg draft <draft id> --text <text>\n' +
     '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
@@ -48,7 +49,7 @@ const msgVerb: Verb = {
         const wi = f.string('wi', '', 'with --member: only members of this work item');
         const workspace = f.string('workspace', '', 'with --member: only members in this workspace');
         const conv = f.string('conversation', '', 'conversation id you are a member of (a group\'s address)');
-        const text = f.string('text', '', 'message text (<=4096 bytes)');
+        const text = f.string('text', '', 'message text (at most 16 KB)');
         const about = f.string('about-wi', '', 'work item the message is about; with --to butler, the running ticket whose butler gets it (a step\'s letter always goes to its own ticket\'s butler)');
         const replyTo = f.string('reply-to', '', 'optional message id in the same conversation');
         const title = f.string('title', '', 'question for the owner');
@@ -69,25 +70,26 @@ const msgVerb: Verb = {
           }
         }
         if (to.value !== '' && conv.value !== '') throw new Error('msg send: --to and --conversation are exclusive');
+        const inSession = (cli.env.PF_STATION_SESSION ?? '').trim() !== '' || isButler(cli.env);
+        if (conv.value !== '' && inSession) {
+          throw new PfError('AUTH-403', '聊天由人发，会话里不能在单聊和群里说话。写给某个人的 AI 用 --to <用户>，等他选一个会话来回。');
+        }
         const parsedUser = parseAddress(to.value);
         const teamUserId = !localTarget && to.value !== 'owner' && to.value !== 'butler' && conv.value === ''
           ? (parsedUser?.kind === 'user' && parsedUser.domain === 'aihub' ? parsedUser.id
             : /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(to.value) ? to.value : undefined)
           : undefined;
-        const stationMarker = (cli.env.PF_STATION_SESSION ?? '').trim() !== '';
-        if (teamUserId !== undefined && stationMarker) {
+        if (teamUserId !== undefined && inSession) {
           if (left.length !== 0 || replyTo.value || title.value || options.items.length || text.value === '') {
             throw new Error('msg send: team send expects --text and one user target');
           }
           if (project.value !== '') cli.bindProject(project.value);
           const raw = await stationClient(withStationSession(await cli.engine(), cli.env))(socket.msgSend, { body: {
-            to: teamUserId, text: text.value, ...(project.value !== '' && { project: project.value }),
+            to: `user:${teamUserId}@aihub`, text: text.value, ...(project.value !== '' && { project: project.value }),
             ...(about.value !== '' && { ref: { wi: about.value } }),
           } });
-          finishRead(cli, raw, JSON.parse, (m: { id: string; conversation_id?: string; warning?: string }) => {
-            cli.stdout.write(`sent ${m.id} to ${teamUserId}${m.conversation_id ? ` (conversation ${m.conversation_id})` : ''}\n`);
-            if (m.warning) cli.stdout.write(`${m.warning}\n`);
-          });
+          finishRead(cli, raw, JSON.parse, (m: { id: string; state: string }) =>
+            cli.stdout.write(`sent ${m.id} to ${teamUserId} (${m.state})\n`));
           return;
         }
         if (parsedUser?.kind === 'user' && parsedUser.domain === 'aihub') {
@@ -196,6 +198,14 @@ const msgVerb: Verb = {
         finishRead(cli, raw, JSON.parse, (s: { id: string; state: string; reason?: string; from: string; to: string; read: boolean }) =>
           cli.stdout.write(`${s.id}  ${s.state}${s.reason ? ` (${s.reason})` : ''}  ${s.from} -> ${s.to}  ${s.read ? 'read' : 'unread'}\n`));
         return;
+      }
+      case 'done': {
+        const f = subFlags(cli, 'msg done');
+        const undo = f.bool('undo', false, 'take the mark back');
+        const left = parseCommandArgs(f, rest);
+        if (left.length !== 1) throw new Error('msg done: expected exactly one message id');
+        const raw = await (await localClient(cli))(socket.msgLocalDone, { body: { id: left[0]!, done: !undo.value } });
+        return finishLine(cli, raw, undo.value ? `${left[0]!} is open again\n` : `${left[0]!} is done\n`);
       }
       case 'ack': {
         const f = subFlags(cli, 'msg ack');
@@ -315,7 +325,9 @@ async function contactsAcrossCells(cli: CliContext, cells: readonly string[]): P
   finish(cli, raw, () => printTable(cli.stdout, ['CELL', 'ID', 'NAME'], doc.contacts.map((c) => [c.cell, c.id, msgText(c.display_name)])));
 }
 
-type DirectoryRow = { address: string; role: string; member?: string; title?: string; workspace: string; state: string; scope: { wi?: string } };
+type DirectoryRow = { address: string; role: string; member?: string; title?: string; workspace: string; state: string; scope: { cell?: string; wi?: string } };
+type ListedRow = Omit<DirectoryRow, 'workspace' | 'state'> & { workspace?: string; state?: string; own: boolean; owner?: string; host?: string; lastActiveAt?: string };
+type Listing = { agents: ListedRow[]; aihubs?: string[]; more?: string[]; missing?: { profile: string; reason: string }[] };
 
 const agentVerb: Verb = {
   usage: 'pf agent start --role step <wi> <step> [--harness H --model M [--effort E]] [--resume] [--context TEXT|@file]\n' +
@@ -351,10 +363,14 @@ const agentVerb: Verb = {
         for (const key of keys) if (flags[key].value !== '') query.set(key, flags[key].value);
         if (all.value) query.set('all', 'true');
         const raw = await (await localClient(cli))(socket.agentList, { query });
-        finishRead(cli, raw, JSON.parse, (rows: DirectoryRow[]) => {
-          for (const row of rows) {
-            cli.stdout.write(`${row.scope.wi ?? '-'}  ${row.role}  ${row.address}  ${row.member ?? '-'}  ${row.title ?? '-'}  ${row.workspace}  ${row.state}\n`);
+        finishRead(cli, raw, JSON.parse, ({ agents, aihubs, more, missing }: Listing) => {
+          for (const row of agents) {
+            cli.stdout.write([row.scope.wi, row.role, row.address, row.member, row.title && msgText(row.title), row.workspace, row.state,
+              row.own ? '我' : msgText(row.owner), row.host ? msgText(row.host) : '本机', row.lastActiveAt,
+              ...aihubs ? [row.host && row.scope.cell] : []].map(value => value || '-').join('  ') + '\n');
           }
+          for (const profile of more ?? []) cli.stdout.write(`AIHub「${profile}」上还有更多没列出：用 --name、--project 或 --wi 缩小范围。\n`);
+          for (const { reason } of missing ?? []) cli.stdout.write(`别的主机上的没有列全：${reason}。\n`);
         });
         return;
       }

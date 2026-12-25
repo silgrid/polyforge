@@ -7,7 +7,7 @@ import type { Drafts } from './drafts.ts';
 
 type Data = Record<string, unknown>;
 
-const textMaxBytes = 4096; // internal/common/api/messaging.go
+const textMaxBytes = 16 * 1024; // internal/common/api/messaging.go
 const groupNameBytes = 128; // AIHub: a group name of at most 128 bytes
 const groupMaxMembers = 64; // AIHub: at most 64 members, the creator included
 const historyLimit = 50;
@@ -205,7 +205,7 @@ function validSend(input: Data): SendInput {
   if (!Object.keys(input).every(key => [direct ? 'to' : 'conversation', 'text', 'reply_to', 'draft'].includes(key)) || !messageText(text) ||
       (direct ? !token(to, userId) : !token(conversation, conversationId)) ||
       (reply_to !== undefined && !token(reply_to, messageId)) || (draft !== undefined && typeof draft !== 'string')) {
-    throw new PfError('HTTP-400', '收件人或正文无效（正文最多 4096 字节）。');
+    throw new PfError('HTTP-400', '收件人或正文无效（正文最多 16 KB）。');
   }
   return { ...(direct ? { to: to as string } : { conversation: conversation as string }), text, ...(typeof reply_to === 'string' && { replyTo: reply_to }) };
 }

@@ -93,6 +93,7 @@ export const executionRoutes = [
   ...([
     [socket.agentSelf, 'self'], [socket.agentList, 'list'], [socket.agentShow, 'show'],
     [socket.msgLocalSend, 'send'], [socket.msgLocalReply, 'reply'], [socket.msgLocalInbox, 'inbox'], [socket.msgLocalStatus, 'status'],
+    [socket.msgLocalDone, 'done'],
   ] as const).map(([op, action]) => hostRoute(op, ({ services, body, query, req }) =>
     localAction(localServices(services), stationLocalContext(services, req.identity, req.headers), action, { body, query }))),
   hostRoute(socket.msgLocalDraft, ({ services, body, req }) => {

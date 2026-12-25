@@ -133,7 +133,7 @@ export class FakeAihub {
 
   line(machine: string, version: () => number | null = () => 2, builtin = false): HubLine {
     return {
-      version, builtin, user: () => this.machines.get(machine)!,
+      version, builtin, machine, user: () => this.machines.get(machine)!,
       client: {
         reportAgents: async ({ agents }) => {
           this.#signed(machine);
@@ -157,6 +157,13 @@ export class FakeAihub {
           this.#reach();
           return (this.projects.get(project) ?? []).filter(user => user !== this.machines.get(machine)).map(id => ({ id, display_name: id }));
         },
+        listAgents: async params => {
+          this.#reach();
+          const rows = [...this.agents.values()].filter(row => !row.closed && row.machine !== params?.not_machine &&
+            (!params?.q || row.name?.includes(params.q)) && (!params?.project || row.projects?.includes(params.project)));
+          return { agents: rows.map(({ id, name, projects, machine: on, last_active_at }) => ({ address: `agent:${id}`, ...(name && { name }), projects,
+            user_id: this.machines.get(on)!, user_name: `名字-${this.machines.get(on)}`, machine_id: on, machine_name: on.replace(/^m-/, ''), last_active_at })) };
+        },
         getWorkItem: async wi => {
           this.#reach();
           if (!this.tickets.has(wi)) throw new AihubError('CORE-404', 'work item not found');
@@ -166,7 +173,7 @@ export class FakeAihub {
           this.#reach();
           const round = this.letters.find(row => row.conversation_id === id)?.conversation;
           if (!round) throw new AihubError('CORE-404', 'conversation not found');
-          if (agent && round.from.agent !== agent) throw new AihubError('AUTH-403', 'only the agent that started it');
+          if (agent && round.from.agent !== agent) throw new AihubError('AUTH-403', `only the agent acting for the side that started conversation ${id} marks it, not ${agent}`);
           round.done = done ? this.letters.length : undefined;
         },
       },

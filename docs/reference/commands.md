@@ -1052,6 +1052,7 @@ pf msg send --to <agent address> | --member <name> [--wi <id>] [--project <name>
             --text <text> [--about-wi <wi>]
 pf msg reply <id> --text <text>
 pf msg status <id>
+pf msg done <id> [--undo]
 pf msg inbox --agent [--since <id>] [--unread]
 pf msg draft <draft id> --text <text>
 ```
@@ -1080,14 +1081,33 @@ send the text with the `pf msg send` the refusal names, which queues. Every sess
 `agent:<UUID>@localhost` member address from the run's opening; `pf agent list`
 shows them, and a resumed or reworked session keeps the same address.
 
-These local directory and mailbox commands use the station's host-scoped directory and local mailbox and
-need no AIHub or Cell mapping. `pf agent` lists recoverable local agents and
-shows one resolved member; `--to` and `--member` are mutually exclusive.
-`pf agent list` without a filter shows a session or a person the ordinary
-sessions, and a step the steps and the butler of its own ticket; each row starts
-with the work item, or `-` when there is none. `--member <name>` looks in the
+These directory and mailbox commands use the station's host-scoped directory and local mailbox; for
+the agents of this host they need no AIHub or Cell mapping. `pf agent show` resolves one member of
+this host; `--to` and `--member` are mutually exclusive.
+`pf agent list` joins this host's agents with those of other hosts, the most recently active
+first. From AIHub come the owner's own sessions and the ones teammates made public (the ticket
+butlers too, once a filter is given), out of each AIHub the caller's workspace is bound to (a
+person: each connected one; `--cell` or `--profile` names one). A ticket butler sees its own
+project there unless `--project` names another. Without a filter it shows a session or a person
+the ordinary sessions. A step gets the steps and the butler of its own ticket, nothing from
+AIHub. Each row is work item, role, address, member, name, workspace, state, owner (「我」 for
+one's own), host (「本机」 for this one) and the time of the last activity, `-` where there is
+none: AIHub tells no workspace or state, so `--workspace` and `--state` leave its agents out, and
+`--all` adds archived sessions of this host only. Only the first page (50) of each AIHub is read;
+a last line says when there are more, and why an AIHub's agents are missing (it is too old, it cannot
+be reached, it did not answer in ten seconds). When several AIHubs were asked, a last column names the
+one a row is from (`-` for this host's). `--json` is
+`{"agents":[…],"aihubs":[<profile>],"more":[<profile>],"missing":[{"profile","reason"}]}`: `aihubs` only
+when several were asked, each row's being `scope.cell`, and the last two only when there is something to say; a row has `address`, `role`, `member`, `title`,
+`workspace`, `harness`, `model`, `state`, `scope`, `own`, `owner`, `host`, `projects` and
+`lastActiveAt`, without `owner` and `host` for this host's.
+`--member <name>` looks in the
 caller's own ticket when a step or a ticket butler asks, and among every member
-otherwise; `--wi`, `--project` and `--workspace` narrow it. `pf msg send` refuses
+otherwise; `--wi`, `--project` and `--workspace` narrow it. When none of this host fits, a
+session's `pf msg send --member` goes on at AIHub: a session by its whole name there, a running
+ticket's butler as `butler` with `--wi` (id or `<project>#<seq>`); not with `--workspace`, which
+AIHub does not know. Found nowhere it is `CORE-404`, which says that a session its owner has not made
+public is not found by name. `pf msg send` refuses
 `--wi` and `--workspace` without `--member`: the ticket a letter is about is
 `--about-wi`. A name several
 members share returns the candidates instead of choosing one. When two AIHubs
@@ -1126,6 +1146,11 @@ letter comes to it. A letter to a session of this host that was archived or dele
 the owner and says which session it was for. `reply` goes back the way the letter came: over
 the AIHub it is from, or here; a message id this host does not have is read from the one AIHub
 that is connected, or from `--profile`'s.
+
+`pf msg done <id>` marks the matter that a letter belongs to done, by any of its letters, and
+`--undo` takes that back; a new letter opens it again by itself. Only the agent that started the
+matter may (`AUTH-403` for the other side); a person marks it in the message panel, and a step
+has no such matters. It works the same for a matter on this host and one over AIHub.
 
 A letter over AIHub is written to disk first. `sent` means AIHub has it; `pending` means it
 goes out by itself once AIHub answers again (no connection, a 5xx, or the sender's limit, whose
@@ -1172,8 +1197,9 @@ conversation's members, passed through unchanged from the server; `kind`
 tells a `direct` row from a `group` row, and a group row adds `name` and
 `created_by` (the human list prints a group's `name=`). Groups (polyforge#288):
 `--reply-to <msg>` quotes a message of the same conversation, direct or group;
-the page shows it on the message as `replyTo`. Inside a session `--to <user>` is not a chat message but a letter
-that waits for that person to pick a session (above).
+the page shows it on the message as `replyTo`. Chat is between people: inside a session or a ticket butler
+`--to <user>` is not a chat message but a letter that waits for that person to pick a
+session (above), and `--conversation` is refused (`AUTH-403`, 「聊天由人发」).
 
 `pf msg group create --name <name> --member <user> [--member <user> ...]`
 creates a named group of the caller (its creator) and the listed human
@@ -1226,14 +1252,12 @@ project and needs `--profile` there.
 Send/list/members/group/ack/show/contacts are data-plane verbs and are refused inside a
 workflow step, except the local `msg send` to the steps and the butler of its own ticket, `msg reply`,
 `msg status`, `msg inbox --agent` and `pf agent self|list|show`; `analyze` is an execution-plane daemon POST and is refused
-there too. The daemon advances the operator's separate delivery cursor as it
-delivers (group messages included); delivery never clears unread, and none
-of the ack, the delivery, the group routes (create, read one conversation,
+there too. None of the ack, the group routes (create, read one conversation,
 add, leave, delete) or the project member route is reachable by a step agent (a
 step holds no aihub key and the daemon's proxy refuses agent callers). `--json` is the server/daemon payload passthrough (assembled by pf for `contacts`). Messages
 address a human user or a conversation the sender belongs to only — a WI,
 machine or broadcast is not an address; secret-shaped content is refused before storing (`CORE-422`), text
-over 4096 bytes is `CORE-413`, and the per-sender flood cap is `CORE-429`.
+over 16 KB is `CORE-413`, and the per-sender flood cap is `CORE-429`.
 An AIHub older than v0.3.0 has no groups: there `group create` answers
 `HTTP-405`, `members` and `group add|leave|delete` `HTTP-404`, and
 `send --conversation` `CORE-400` (`unknown field "conversation_id"`) —

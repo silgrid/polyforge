@@ -11,6 +11,7 @@ export type DirectorySession = {
   inFlight?: boolean;
   model?: string;
   state?: string;
+  lastActiveAt?: string;
   workspace?: string;
   workspaceState?: 'active' | 'disabled' | 'deleted';
   butler?: { cell: string; project: string; generation: number; wi?: string };
@@ -188,6 +189,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
         harness: session?.harness ?? execution.harness ?? 'pi',
         ...(model && { model }),
         state,
+        ...(session?.lastActiveAt && { lastActiveAt: session.lastActiveAt }),
         scope: { cell: execution.cell, project: execution.project, wi: execution.wi },
         ...(sessionId && { dispatch: { step, round: current ? execution.round ?? 0 : 0, session: sessionId } }),
       };
@@ -213,6 +215,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
       workspace: ws, harness: session.harness,
       ...(session.model && { model: session.model }),
       state: session.state ?? (session.inFlight ? 'running' : 'idle'),
+      ...(session.lastActiveAt && { lastActiveAt: session.lastActiveAt }),
       scope: { ...(project?.cell && { cell: project.cell }), ...(project?.project && { project: project.project }) },
     });
   }
@@ -248,7 +251,7 @@ function buildMembers(input: DirectoryInput, includeArchived: boolean): Member[]
       workspace: cleanPath(mapping?.workspace ?? execution.workspace ?? butler.workspace ?? session?.workspace ?? session?.cwd ?? ''),
       harness: butler.harness ?? session?.harness ?? 'pi',
       ...(model && { model }),
-      state: butler.state, scope: { cell: butler.cell, project: butler.project, wi: butler.wi },
+      state: butler.state, ...(session?.lastActiveAt && { lastActiveAt: session.lastActiveAt }), scope: { cell: butler.cell, project: butler.project, wi: butler.wi },
       generation: butler.generation,
     });
   }

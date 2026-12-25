@@ -605,6 +605,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
         // What runs now: the flag on disk also stays set for a turn the host's stop cut off.
         inFlight: service.hosts.get(session.id)?.status().running === true,
         ...(model && { model: model.provider ? `${model.provider}/${model.id}` : model.id }),
+        lastActiveAt: new Date(service.store.lastMessageAt(session)).toISOString(),
         ...(workspace && { workspace }),
         workspaceState: state,
         ...(session.butler && { butler: session.butler }),

@@ -24,6 +24,7 @@ export const socket = {
   msgLocalReply: op('socket', 'POST /msg/local/reply', ['user', 'step', 'butler']),
   msgLocalInbox: op('socket', 'GET /msg/local/inbox', ['user', 'step', 'butler']),
   msgLocalStatus: op('socket', 'GET /msg/local/status', ['user', 'step', 'butler']),
+  msgLocalDone: op('socket', 'POST /msg/local/done', owner),
   msgLocalDraft: op('socket', 'POST /msg/local/draft', user),
   postJobsCancel: op('socket', 'POST /jobs/{wi}/cancel', owner),
   postOpsPause: op('socket', 'POST /ops/pause', user),

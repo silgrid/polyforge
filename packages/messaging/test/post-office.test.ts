@@ -380,6 +380,26 @@ test('with several AIHubs that may have the reader the letter names one; an answ
   assert.deepEqual([red.posts.length, blue.posts.map(letter => letter.reply_to)], [0, [undefined, undefined, undefined, sent.id, sent.id]]);
 });
 
+test('the agents of other hosts are listed for each AIHub the reader belongs to, and one that does not answer is named', { timeout: 30_000 }, async t => {
+  const { hub, one, two, turn } = pair(t);
+  one.sessions.set(X, { projects: [] });
+  await turn();
+  const names = (parts: Awaited<ReturnType<typeof one.office.agentsThere>>) => parts.map(part => [part.profile, part.agents.map(row => row.name).sort(), part.missing]);
+  assert.deepEqual(names(await one.office.agentsThere(agent(A), {})), [['red', ['乙的会话', '乙的第二个'], undefined]]);
+  assert.deepEqual(names(await one.office.agentsThere(user, { name: '乙的会话' })), [['red', ['乙的会话'], undefined]]);
+  assert.deepEqual(await one.office.agentsThere(agent(X), {}), []);
+  assert.deepEqual(await one.office.agentsThere(agent(A), {}, 'blue'), []);
+  assert.deepEqual(await one.office.find(agent(A), { name: '乙的会话' }), [{ profile: 'red', address: `agent:${B}@aihub` }]);
+  hub.offline = true;
+  assert.equal((await one.office.agentsThere(agent(A), {}))[0]!.missing, '连不上 AIHub「red」');
+  assert.match(one.logs.at(-1)!, /red: .*ECONNREFUSED/);
+  // The list waits for a silent AIHub only as long as a letter does.
+  two.office.attach('blue', { ...hub.line('m-two'), client: { ...hub.line('m-two').client, listAgents: () => new Promise(() => {}) } });
+  two.sessions.get(B)!.projects = ['blue'];
+  assert.deepEqual(names(await two.office.agentsThere(agent(B), {})), [['blue', [], 'AIHub「blue」没有答复']]);
+  await assert.rejects(two.office.find(agent(B), { name: '排查 401' }), refused('CORE-409', /^AIHub「blue」没有答复$/));
+});
+
 test('a letter that cannot be taken in holds up nothing behind it: a closed session is reported, a full disk stops until it is not', async t => {
   const { hub, one, two, turn } = pair(t);
   await turn();
@@ -595,7 +615,7 @@ test("done over AIHub is marked in the letter's round, by the starting side", as
   await turn();
   const sent = await one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '查一下' });
   await turn();
-  await assert.rejects(two.office.done(agent(B), sent.id), refused('AUTH-403', /only the agent that started it/));
+  await assert.rejects(two.office.done(agent(B), sent.id), refused('AUTH-403', /^只有发起这件事的会话能标「办完了」。$/));
   await one.office.done(agent(A), sent.id);
   assert.ok(hub.letters[0]!.conversation.done);
   await one.office.done(agent(A), sent.id, false);
