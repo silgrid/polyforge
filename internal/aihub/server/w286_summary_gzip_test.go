@@ -228,6 +228,64 @@ func TestSummaryChildCount(t *testing.T) {
 	}
 }
 
+// TestSummaryCarriesWaitingOn: a row names what its work item waits on,
+// as the work item itself does, and has no waiting_on key when it waits
+// on nothing — never set or cleared, by null or by an empty value.
+func TestSummaryCarriesWaitingOn(t *testing.T) {
+	e := newSrvEnv(t)
+	patch := func(id string, value any) {
+		t.Helper()
+		if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+id, e.key, map[string]any{"waiting_on": value}, nil); code != http.StatusOK {
+			t.Fatalf("waiting_on %v: %d %s", value, code, raw)
+		}
+	}
+	const body = "## 验收\n\n- AC1 it works\n"
+	owner := w286CreateWI(t, e, map[string]any{"goal": "waits on the owner", "bundle_name": "develop", "content": body})
+	if code, raw := e.do(t, "PATCH", "/api/v1/work-items/"+owner, e.key,
+		map[string]any{"bundle_name": nil, "waiting_on": "owner"}, nil); code != http.StatusOK {
+		t.Fatalf("unbind and mark: %d %s", code, raw)
+	}
+	dependency := w286CreateWI(t, e, map[string]any{"goal": "waits on another", "bundle_name": "develop"})
+	patch(dependency, "dependency:alpha#1")
+	never := w286CreateWI(t, e, map[string]any{"goal": "waits on nothing", "bundle_name": "develop"})
+	nulled := w286CreateWI(t, e, map[string]any{"goal": "wait cleared by null", "bundle_name": "develop"})
+	patch(nulled, "owner")
+	patch(nulled, nil)
+	emptied := w286CreateWI(t, e, map[string]any{"goal": "wait cleared by an empty value", "bundle_name": "develop"})
+	patch(emptied, "owner")
+	patch(emptied, "")
+
+	var sum struct {
+		Items []map[string]json.RawMessage `json:"items"`
+	}
+	if code, raw := e.do(t, "GET", "/api/v1/work-items/summary?project=alpha", e.key, nil, &sum); code != http.StatusOK {
+		t.Fatalf("summary list: %d %s", code, raw)
+	}
+	rows := map[string]map[string]json.RawMessage{}
+	for _, row := range sum.Items {
+		var id string
+		_ = json.Unmarshal(row["id"], &id)
+		rows[id] = row
+	}
+	for id, want := range map[string]string{owner: "owner", dependency: "dependency:alpha#1"} {
+		var wi api.WorkItem
+		if code, raw := e.do(t, "GET", "/api/v1/work-items/"+id, e.key, nil, &wi); code != http.StatusOK || wi.WaitingOn == nil || *wi.WaitingOn != want {
+			t.Fatalf("work item %s waits on %v, want %s: %d %s", id, wi.WaitingOn, want, code, raw)
+		}
+		if got := string(rows[id]["waiting_on"]); got != `"`+want+`"` {
+			t.Errorf("summary row of %s: waiting_on = %s, want %q", id, got, want)
+		}
+	}
+	if status, bundle := string(rows[owner]["status"]), string(rows[owner]["bundle_name"]); status != `"ready"` || bundle != "null" {
+		t.Errorf("the marked row is status %s bundle %s, want ready without a bundle", status, bundle)
+	}
+	for _, id := range []string{never, nulled, emptied} {
+		if got, has := rows[id]["waiting_on"]; rows[id] == nil || has {
+			t.Errorf("summary row of %s: waiting_on = %s (row %v), want no key", id, got, rows[id])
+		}
+	}
+}
+
 // TestGzipBusinessFace: a large /api/v1/ answer is gzip compressed for
 // a client that accepts gzip and plain otherwise, decompressing to the
 // same body; small answers and q=0 stay plain. Vary names Accept-Encoding;
