@@ -49,11 +49,24 @@ not a request. No new network operation is mounted here. Session refusals are
   It returns text, fresh token count, `tokenCapped` and the prompt/report rows.
   Cancellation closes the process group. The analysis manager owns dispatch
   token lifetimes, retries and report retention. `probe(principal, {harness})`
-  checks adapter availability. Claude login remains the `ClaudeAccount` service.
+  checks adapter availability. The harnesses' accounts are a
+  service of their own (below).
 - `limits.stallWindowMs` sets the silence reminder (negative disables);
   `limits.stepTimeoutMs` sets the cumulative limit for this turn. `step.stalled`,
   `step.overtime` and `step.model_wait` are notifications, not workflow decisions.
   Execution associates the session ID with its run and decides on a continuation.
+
+Harness accounts (`src/harness/account/`, entered through `createHarnessAccounts`
+alone) list a harness's accounts, sign in and, where the harness can, sign out.
+`sign-in.ts` holds the rules every harness shares: a sign-in belongs to the host
+login that started it, one runs at a time for each harness, it ends after ten
+minutes, on cancel, with that login or with the host, and never runs beside a
+sign-out. An `AccountProvider` is one harness's side: its product name, reading
+its accounts, starting a sign-in that reports the link to open, the code to type
+there or the wish for a pasted text, and an optional sign-out. It need not start
+a process; `command-sign-in.ts` serves the ones that do. A new harness is a
+provider, its row in `providers.ts` and `account` in the contract's
+`harnessFacts`.
 
 Pi steps load the same Agent extension with built-in types only. Supply `PF_STEP`
 with the step environment and a private `PI_CODING_AGENT_DIR` when configured.

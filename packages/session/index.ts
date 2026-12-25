@@ -36,8 +36,6 @@ export { createHarnessInstructions, maxInstructionsRequestBytes } from './src/ha
 export { createSessionDefaults } from './src/session-defaults.ts';
 export { createSubagentSettings, claudeSettings } from './src/subagent-settings.ts';
 export { claudeTranscript } from './src/adapters/claude-fork.ts';
-export { maxClaudeLoginRequestBytes } from './src/claude-account.ts';
-export { AgyAccount, maxAgyLoginRequestBytes } from './src/agy-account.ts';
 export { accountProviders, createHarnessAccounts, maxSignInRequestBytes } from './src/harness/account/index.ts';
 export { agyCommandEnv, agyManagedEnv, withAgyEnv } from './src/runtime/proc/env.ts';
 export { agyInstructionsLocation, agyInstructionsPath } from './src/harness-instructions.ts';
@@ -53,7 +51,6 @@ export type { StepAccess, Access } from './src/access/index.ts';
 export { createPiAdapter } from './src/adapters/pi.ts';
 export { createClaudeAdapter } from './src/adapters/claude.ts';
 export { createAcpAdapter } from './src/adapters/acp.ts';
-export { ClaudeAccount } from './src/claude-account.ts';
 export { createHarnesses, savedRegistry, minimumHarnessVersions, minimumAgyVersion } from './src/harnesses.ts';
 export type {
   AgyInstaller, AgyInstallInput, AgyInstallResult, AntigravityRow, AntigravitySource,
