@@ -777,6 +777,7 @@
   gap: 10px;
   color: var(--muted);
   font-size: calc(13px * var(--pf-ui-scale, 1));
+  overflow-wrap: anywhere;
 }
 
 /* What the at-work line counts: a thinking block's seconds, the size of a call's arguments so far. */
@@ -809,6 +810,7 @@
 .session-process,
 .session-process-body {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 8px;
 }
