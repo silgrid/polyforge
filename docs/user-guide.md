@@ -347,7 +347,8 @@ yours are never covered: it waits until you have sent them, or press
 「换成它写的」. A draft you cleared does not come back by itself. Change it as
 you like; it goes out only when you send it, and the message then reads
 「AI 生成」 for everyone in the chat. 「停止」 ends the draft while the session
-works on it, 「不要了」 once it is written. When it says 没写出来, open the
+works on it, 「不要了」 once it is written; words you changed stay in the box.
+When it says 没写出来, open the
 session and go on there.
 
 「成员」 at the head of a group lists who is in it. Whoever created the group

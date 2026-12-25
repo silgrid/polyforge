@@ -278,8 +278,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
   const [drafts, setDrafts] = useState(() => new Map<string, string>());
   // What a session wrote into a message box, as it was put there: its draft's ID says so when the text goes out.
   const [filled, setFilled] = useState(() => new Map<string, { id: string; text: string }>());
-  const filledNow = useRef(filled);
-  filledNow.current = filled;
+  const boxes = useRef({ drafts, filled });
+  boxes.current = { drafts, filled };
   useUnsentDraft('团队消息', [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text));
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
   const [histories, setHistories] = useState(() => new Map<string, Message[]>());
@@ -489,8 +489,9 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
     const ended = await endDraft(id);
     leave(id);
     put(ended);
-    // Its text may have come while it was being stopped.
-    if (key !== undefined && filledNow.current.get(key)?.id === id) {
+    // The box as it is by now: the text may have come, or been changed, meanwhile. What the owner changed stays, still marked as the draft's.
+    const held = key === undefined ? undefined : boxes.current.filled.get(key);
+    if (key !== undefined && held?.id === id && boxes.current.drafts.get(key) === held.text) {
       setDrafts(current => withEntry(current, key, ''));
       forget(key);
     }

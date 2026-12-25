@@ -1392,6 +1392,29 @@ test('ask AI: 停止 puts the line away, and one that did not stop keeps it, say
   expect(posts()).toEqual([{ to: 'target-zhou', text: '我的话' }]);
 });
 
+test('ask AI: 不要了 leaves a reply the owner changed in the box, and it goes out marked; written anew after clearing it does not', async ({ page }) => {
+  await openChat(page);
+  for (const cleared of [false, true]) {
+    await askAI(page);
+    await writes(page, written);
+    await expect(reply(page, '周遥')).toHaveValue(written);
+    await reply(page, '周遥').press('End');
+    await reply(page, '周遥').pressSequentially('我改过');
+    await strip(page).getByRole('button', { name: '不要了', exact: true }).click();
+    await expect(strip(page)).toHaveCount(0);
+    await expect(reply(page, '周遥')).toHaveValue(`${written}我改过`);
+    if (cleared) {
+      await reply(page, '周遥').fill('');
+      await reply(page, '周遥').pressSequentially('自己写的');
+    }
+    await sendButton(page).click();
+    await expect(reply(page, '周遥')).toHaveValue('');
+  }
+  expect(posts()).toEqual([{ to: 'target-zhou', text: `${written}我改过`, draft: 'draft_1' }, { to: 'target-zhou', text: '自己写的' }]);
+  await expect(bubble(page, '我改过').getByText('AI 生成', { exact: true })).toBeVisible();
+  await expect(bubble(page, '自己写的').getByText('AI 生成', { exact: true })).toHaveCount(0);
+});
+
 test('ask AI: a reply the owner cleared does not come back by itself, after a reload neither; what is written instead is the owner\'s own', async ({ page }) => {
   await openChat(page);
   await askAI(page);
