@@ -57,5 +57,5 @@ export const addMention = (mentions: readonly SessionMention[] = [], { address, 
 export function mentionBlock(mentions: readonly SessionMention[]): string {
   if (!mentions.length) return '';
   return ['［要联系的会话］', ...mentions.map(({ name, place, address, profile }) =>
-    `- ${name}（${place}），地址 ${address}：用 \`pf ${profile ? `--profile ${profile} ` : ''}msg send --to ${address}\` 联系，回信会送到本会话。`)].join('\n');
+    `- ${name}（${place}），地址 ${address}：用 \`pf ${profile ? `--profile ${profile} ` : ''}msg send --to ${address} --text "要说的话"\` 联系，回信会送到本会话。`)].join('\n');
 }

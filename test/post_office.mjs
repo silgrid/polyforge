@@ -17,7 +17,7 @@ function commands(text) {
     return [...text.matchAll(/^RUN (.+)$/gm)].map(([, args]) => JSON.parse(args).map(arg => arg === '{id}' ? letter : arg));
   }
   const words = text.split('\n\n')[0];
-  return [...text.matchAll(/：用 `pf (.+?)` 联系/g)].map(([, command]) => [...command.split(' '), '--text', words]);
+  return [...text.matchAll(/：用 `pf (.+?)` 联系/g)].map(([, command]) => [...command.split(' ').slice(0, -1), words]);
 }
 
 export const createBrain = ({ sessionId: session }) => ({

@@ -586,7 +586,7 @@ async function pick(page: Page, name: '本机会话' | '其他主机', option: R
 }
 const sentText = (item: Request) => item.postDataJSON().message as string;
 const line = (name: string, place: string, address: string, profile = '') =>
-  `- ${name}（${place}），地址 ${address}：用 \`pf ${profile}msg send --to ${address}\` 联系，回信会送到本会话。`;
+  `- ${name}（${place}），地址 ${address}：用 \`pf ${profile}msg send --to ${address} --text "要说的话"\` 联系，回信会送到本会话。`;
 
 /** The message goes to this session with each chosen session's address behind it; the box and the chips show names only. */
 export async function checkMentionSent(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
