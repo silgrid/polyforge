@@ -1,13 +1,14 @@
 export type CardGroupValue = 'waiting' | 'running' | 'queue';
-export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_analysis' | 'parked' | 'running' | 'butler_starting'
-  | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
+export type CardStatusValue = 'awaiting_answer' | 'stuck' | 'butler_down' | 'awaiting_check' | 'awaiting_analysis' | 'parked' | 'running'
+  | 'butler_starting' | 'wrapping' | 'paused' | 'start_failed' | 'queued' | 'ready' | 'draft';
 export type WorkItemDisplayStatus = CardStatusValue | 'awaiting_release' | 'done' | 'canceled' | 'failed';
 export const cardGroups = [
   { value: 'waiting', label: '卡住了，等你' }, { value: 'running', label: '运行中' }, { value: 'queue', label: '队列' },
 ] as const satisfies readonly { value: CardGroupValue; label: string }[];
 export const cardStatuses = [
   { value: 'awaiting_answer', label: '等你回答', group: 'waiting' }, { value: 'stuck', label: '停票等你', group: 'waiting' },
-  { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'awaiting_analysis', label: '等你确认', group: 'queue' },
+  { value: 'butler_down', label: '票管家没起来', group: 'waiting' }, { value: 'awaiting_check', label: '等你核对', group: 'queue' },
+  { value: 'awaiting_analysis', label: '等你确认', group: 'queue' },
   { value: 'parked', label: '出错搁置', group: 'waiting' }, { value: 'running', label: '运行中', group: 'running' },
   { value: 'butler_starting', label: '票管家启动中', group: 'running' },
   { value: 'wrapping', label: '收尾中', group: 'running' }, { value: 'paused', label: '已暂停', group: 'running' },
@@ -17,6 +18,7 @@ export const cardStatuses = [
 /** The 队列 group's sections in the order they show, each with the statuses it holds. */
 export const queueSections = [
   { value: 'line', label: '排队中', statuses: ['start_failed', 'queued', 'ready'] },
+  { value: 'check', label: '等你核对', statuses: ['awaiting_check'] },
   { value: 'confirm', label: '等你确认', statuses: ['awaiting_analysis'] },
   { value: 'draft', label: '草稿', statuses: ['draft'] },
 ] as const satisfies readonly { value: string; label: string; statuses: readonly CardStatusValue[] }[];
@@ -30,7 +32,7 @@ export const displayStatusReads: Readonly<Record<WorkItemDisplayStatus, readonly
   awaiting_answer: ['running', 'paused', 'wrapping'], paused: ['running', 'paused', 'wrapping'],
   stuck: ['running', 'paused', 'parked', 'wrapping'], butler_down: ['running', 'paused', 'wrapping'],
   butler_starting: ['running', 'paused', 'wrapping'],
-  running: ['running', 'wrapping'], awaiting_analysis: ['needs_owner'], awaiting_release: ['needs_owner'],
+  running: ['running', 'wrapping'], awaiting_check: ['ready'], awaiting_analysis: ['needs_owner'], awaiting_release: ['needs_owner'],
   queued: ['ready'], ready: ['ready'], parked: ['parked', 'running', 'paused'], start_failed: ['ready', 'running', 'needs_owner'], wrapping: ['wrapping'], draft: ['draft'],
   done: ['done'], canceled: ['canceled'], failed: ['failed'],
 };
@@ -79,6 +81,8 @@ export type CardStatusFacts = {
   /** A ready ticket: its workflow, its predecessors not done, and its place in the project's queue on this host. */
   ready?: Pick<LocalQueueFacts, 'auto' | 'closed' | 'unread'> & {
     workflow: boolean; blockers: readonly Blocker[];
+    /** Its `waiting_on` is the owner: without a workflow, the work is done and the owner checks it. */
+    waitsOnOwner?: boolean;
     /** The queue was read; `listed`: the ticket's row in it. */
     read: boolean; listed?: { reason?: string };
     /** An earlier run of it still lies on this host: auto_run passes it by, a submit moves the run away. */
@@ -101,10 +105,12 @@ export function waitingWords(blockers: readonly Blocker[]): string | undefined {
 /** Whether a ticket's card and page offer 「开跑」: only a ready one that says nothing against it. */
 export const startable = (status: string, reason?: string) => status === 'ready' && !reason;
 /**
- * A ready ticket nobody submitted. `ready` without a reason is one a person may start; every other one has its reason:
- * what blocks it, that the host cannot tell yet or, with auto_run, why the host has not started it.
+ * A ready ticket nobody submitted. One that only waits for its owner's check comes first, whatever its queue says.
+ * `ready` without a reason is one a person may start; every other one has its reason: what blocks it, that the host
+ * cannot tell yet or, with auto_run, why the host has not started it.
  */
-function readyState({ workflow, auto, closed, blockers, read, listed, unread, ran }: NonNullable<CardStatusFacts['ready']>): CardState {
+function readyState({ workflow, waitsOnOwner, auto, closed, blockers, read, listed, unread, ran }: NonNullable<CardStatusFacts['ready']>): CardState {
+  if (!workflow && waitsOnOwner) return { status: 'awaiting_check', group: 'queue', reason: '已经做完，等你核对；核对通过后关票' };
   if (!workflow) return { status: 'ready', group: 'queue', reason: '没有工作流，不能开跑：要先在会话里审查一次' };
   if (closed) return { status: 'ready', group: 'queue', reason: closed };
   const held = waitingWords(blockers) ?? listed?.reason ?? (read ? undefined : unread ?? '正在读就绪队列');

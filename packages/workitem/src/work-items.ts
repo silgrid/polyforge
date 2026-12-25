@@ -1278,7 +1278,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       throw failure(pfStatus(result), message.slice(0, 2_000), { ...(result.code ? { code: result.code } : {}), ok: false, outcome: 'refused',
         stage: ready ? 'after_ready' : 'before_ready' satisfies SubmitStage });
     }
-    if (action === 'confirm') return { ok: true, action };
+    if (action !== 'submit') return { ok: true, action };
     const claimed = record(result);
     const queuedReason = line(claimed?.queued_reason, Infinity);
     return { ok: true, action, state: claimed?.state === 'claimed' ? 'claimed' : 'queued', ...(queuedReason ? { queuedReason } : {}) } satisfies SubmitReply;
