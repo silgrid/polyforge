@@ -687,6 +687,8 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   const after = await mine.list({ pending: 0, away: 1, local: 0, done: 1 }, true);
   assert.deepEqual(Object.values(after.groups).map(group => [group.total, group.rows.length]), [[1, 0], [1, 1], [1, 0], [2, 1]]);
   assert.equal(after.groups.done!.rows[0]!.title, '能跑通吗');
+  // Which of them are the AIHub's.
+  assert.deepEqual(after.hubs, [{ profile: 'red', total: { pending: 0, away: 1, done: 1 } }]);
   await mine.done(there.id, false, there.profile);
   assert.equal((await mine.list(all, true)).groups.away!.total, 2);
 
@@ -695,7 +697,8 @@ test('the agent index puts each round in one group, says who wrote whom, and cou
   assert.deepEqual([device.groups.local, device.groups.pending!.total, device.groups.done!.total, device.notices], [undefined, 0, 0, []]);
   assert.equal(waits.state, 'delivered');
   hub.offline = true;
-  assert.deepEqual((await mine.list(all, true)).missing, [{ profile: 'red', reason: '连不上 AIHub「red」' }]);
+  const cut = await mine.list(all, true);
+  assert.deepEqual([cut.missing, cut.hubs], [[{ profile: 'red', reason: '连不上 AIHub「red」' }], []]);
   await assert.rejects(mine.letters(there.id, 'red'), refused('CORE-409', /^连不上 AIHub「red」$/));
   // A silent AIHub is waited for once, however many states are asked of it.
   one.office.detach('red');
