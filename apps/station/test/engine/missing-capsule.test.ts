@@ -7,7 +7,7 @@ import test, { type TestContext } from 'node:test';
 import { ownerAnswers, type Connection } from '@polyforge/execution';
 import { formatLane } from '@polyforge/workflow';
 import { readConfig } from '@polyforge/settings/service';
-import { recordingHub } from '../../../../test/ts/hub.mts';
+import { recordingHub, udsCall } from '../../../../test/ts/hub.mts';
 import { parseEngineArgs } from '../../src/engine/index.ts';
 import { production } from '../../src/production.ts';
 
@@ -58,7 +58,7 @@ async function fixture(t: TestContext) {
     await station.start();
     return station;
   };
-  return { tickets, index, capsules, brief, pins, ended, start, aihub, remote };
+  return { tickets, index, capsules, brief, pins, ended, start, aihub, remote, socket: join(root, 'station.sock') };
 }
 const user = { kind: 'user' } as const;
 
@@ -191,18 +191,33 @@ test('a directory an earlier engine left for the same ticket is untouched by a s
   assert.deepEqual(scene(), before);
 });
 
+/** A ticket claimed here while a letter to its butler came in; the clone fails, so the claim stays and no run opens. */
+async function claimedWithLetter(t: TestContext) {
+  const host = await fixture(t), wi = 'wi_first', station = await host.start();
+  host.aihub.claimed = async () => {
+    await station.services.office.receive('default', { queries: [], messages: [{ id: 'msg_early', seq: 1, conversation_id: 'conv_1', to_agent: `butler:${wi}`,
+      from_agent: 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee', sender_id: 'usr_2', sender_name: '王五', text: '在吗', created_at: new Date().toISOString() }] });
+  };
+  rmSync(join(host.remote, `${wi}.git`), { recursive: true });
+  try { await assert.rejects(station.services.hub('default').tools.call(user, '/run/start', { wi })); }
+  catch (error) { await station.close(); throw error; }
+  assert.ok(existsSync(join(host.index, '.claims', wi)));
+  return { ...host, wi, station };
+}
+
+test('cancelling a ticket claimed here before its run opened tells the owner of the letters its butler never got', async t => {
+  const { index, socket, wi, station } = await claimedWithLetter(t);
+  try {
+    assert.equal((await udsCall(socket, 'POST', `/jobs/${wi}/cancel`, { 'content-type': 'application/json' }, '{}')).status, 200);
+    assert.ok(!existsSync(join(index, '.claims', wi)));
+    assert.deepEqual((await station.services.mailbox.local({ kind: 'user' }).inbox()).map(row => [row.id, row.notice, row.workItem]), [['failure:msg_early', true, wi]]);
+  } finally { await station.close(); }
+});
+
 for (const how of ['parked', 'held elsewhere', 'given up before the crash', 'refused when claimed again'] as const) {
   test(`a claim let go before its run opened here (${how}) tells the owner of the letters its butler never got`, async t => {
-    const { index, ended, start, aihub, remote } = await fixture(t), wi = 'wi_first';
-    const initial = await start();
-    aihub.claimed = async () => {
-      await initial.services.office.receive('default', { queries: [], messages: [{ id: 'msg_early', seq: 1, conversation_id: 'conv_1', to_agent: `butler:${wi}`,
-        from_agent: 'agent:0faf1898-ea66-41bb-8a09-6fa48381bdee', sender_id: 'usr_2', sender_name: '王五', text: '在吗', created_at: new Date().toISOString() }] });
-    };
-    // The clone fails, so the claim stays and no run opens.
-    rmSync(join(remote, `${wi}.git`), { recursive: true });
-    try { await assert.rejects(initial.services.hub('default').tools.call(user, '/run/start', { wi })); } finally { await initial.close(); }
-    assert.ok(existsSync(join(index, '.claims', wi)));
+    const { index, ended, start, aihub, wi, station: initial } = await claimedWithLetter(t);
+    await initial.close();
     aihub.stale = how === 'held elsewhere';
     aihub.held = how === 'refused when claimed again';
     if (how === 'given up before the crash') {
