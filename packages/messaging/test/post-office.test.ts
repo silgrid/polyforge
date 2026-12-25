@@ -26,7 +26,7 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
   const got: { session: string; message: Message }[] = [];
   const logs: string[] = [];
   const tickets = new Map<string, 'open' | 'ended' | 'claimed'>();
-  const clock = { ahead: 0, ready: true, busy: false, transcript: new Set<string>() };
+  const clock = { ahead: 0, ready: true, busy: false, transcript: new Set<string>(), entering: undefined as Promise<void> | undefined };
   const fixed: LocalAddress = `session:${BUTLER}`;
   const mailbox = createMailbox({
     state, bus: { publish() {}, snapshotOf() {} }, projectOf: () => ({ hub: 'red', project: 'other' }), async deliver() {},
@@ -48,9 +48,12 @@ function host(t: TestContext, options: { sessions?: Record<string, Session>; sta
       const session = address.slice('session:'.length);
       if ((options.noMembers || (session !== BUTLER && session !== STEP)) && !sessions.has(session)) return { outcome: 'failed', reason: 'session-not-found' };
       if (sessions.get(session)?.archived) return { outcome: 'failed', reason: 'session-archived' };
-      got.push({ session, message });
-      mailbox.sessionRow(session, { type: 'message_end', message: { role: 'user', requestId: message.id } });
-      return { outcome: 'accepted' };
+      const enter = () => {
+        got.push({ session, message });
+        mailbox.sessionRow(session, { type: 'message_end', message: { role: 'user', requestId: message.id } });
+        return { outcome: 'accepted' as const };
+      };
+      return clock.entering ? clock.entering.then(enter) : enter();
     },
   });
   const office = createPostOffice({ state, mailbox, log: line => logs.push(line), now: () => Date.now() + clock.ahead, answerMs: options.answerMs ?? 2_000,
@@ -169,6 +172,24 @@ test('a session archived for a moment while AIHub is told gets its letter once, 
     for (let n = 0; n < 3; n++) await turn();
     assert.deepEqual([one.texts(A), answer.delivered_at], [['改了'], 'now'], `early: ${early}`);
   }
+});
+
+test('a letter on its way into a session that is archived meanwhile is not given back', async t => {
+  const { one, answer, gone, turn } = await unreadAnswer(t), row = one.sessions.get(A)!, { promise, resolve } = Promise.withResolvers<void>();
+  row.archived = false;
+  one.clock.entering = promise;
+  await turn();
+  row.archived = true;
+  // Giving it back would wait for the delivery under way.
+  const turns = (async () => { for (let n = 0; n < 2; n++) await turn(); })();
+  await Promise.race([turns, sleep(2_000)]);
+  const seen = [gone(), answer.delivered_at, one.got.length];
+  resolve();
+  await turns;
+  assert.deepEqual(seen, [[], 'now', 0]);
+  await until('the letter is in', () => one.got.length === 1);
+  for (let n = 0; n < 2; n++) await turn();
+  assert.deepEqual([gone(), one.texts(A)], [[], ['改了']]);
 });
 
 test('a letter in the transcript of a session was read, whatever a killed host failed to note', async t => {
