@@ -145,7 +145,7 @@ pf file review <id> --skip '<the owner's words>'  # the owner said: no review
   from what it read; each item is its own subsection headed `### <n>. <标题>`.
   Read mechanically: item 1 (the review) and item 4's last line (the edges):
   1. 改动范围：改哪些文件和模块，末尾三种行，各自单独成行、不加列表符号、不加反引号：
-     - `组件：N 个（<仓库>:<组件>、…）`，名字取自该仓库 `.polyforge/verify-scope.conf` 的 `component=`；没碰到任何组件写 `组件：0 个`；测试和说明文档不单独算，只登记要改的产品代码的组件（整张票只改它们时，登记它们所测、所说明的那块的）；
+     - `组件：N 个（<仓库>:<组件>、…）`，名字取自该仓库 `.polyforge/verify-scope.conf` 的 `component=`；没碰到任何组件写 `组件：0 个`；测试和说明文档不单独算，只登记要改的产品代码的组件（整张票只改它们时，登记它们所测、所说明的那块的）；说明文档指 README、docs 这类只给人读的，技能、车道说明、配置和脚本照常登记；
      - `底层：是（<理由>）` 或 `底层：否（<理由>）`，改别的改动所依赖的共享接口、状态名、线协议或存储 schema 时为「是」；
      - `涉及路径：<仓库>:<路径>, …`，用来核对车道的 `fits`，不能漏写。
   2. 测试用例：每条验收对应的测试名与所在文件、输入、独立推导的期望值（从需求推出，不照抄实现的输出）、至少一个反例或边界用例；
