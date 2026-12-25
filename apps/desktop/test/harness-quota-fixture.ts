@@ -10,8 +10,8 @@ export const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, 
 export const ok = (meters: QuotaMeter[], checkedAt = at(25, 9, 57)): AccountQuota => ({ status: 'ok', checkedAt, dataAt: checkedAt, meters });
 /** The longest labels a harness really answers with. */
 export const long: QuotaMeter[] = ['Gemini Models', 'Claude and GPT models'].flatMap((group, index) => [
-  { type: 'window' as const, id: `${index}-week`, label: `${group} 每周`, usedPercent: 100, resetsAt: at(28, 23, 59) },
-  { type: 'window' as const, id: `${index}-5h`, label: `${group} 5 小时`, ...(index ? {} : { usedPercent: 42, resetsAt: at(25, 12, 45) }) },
+  { type: 'limit' as const, id: `${index}-week`, label: `${group} 每周`, usedPercent: 100, resetsAt: at(28, 23, 59) },
+  { type: 'limit' as const, id: `${index}-5h`, label: `${group} 5 小时`, ...(index ? {} : { usedPercent: 42, resetsAt: at(25, 12, 45) }) },
 ]);
 
 /** Answers for `harness` as its host does; `quota` is what it keeps, `posts` what the page asked it. */

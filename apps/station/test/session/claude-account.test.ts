@@ -110,7 +110,7 @@ test('account status requires the owner cookie and projects only recognized stat
   assert.equal(signedOut.cache, 'no-store');
   assert.deepEqual(signedOut.body, { accounts: [{ id: 'default', state: 'signed-out', detail: 'none' }] });
   process.env[fixtureMode] = 'signed-in';
-  assert.deepEqual((await api(statusPath, cookie)).body, 
+  assert.deepEqual((await api(statusPath, cookie)).body,
     { accounts: [{ id: 'default', state: 'signed-in', credential: 'login', detail: 'oauth_token' }] });
   process.env[fixtureMode] = 'secret-method';
   assert.deepEqual((await api(statusPath, cookie)).body, { accounts: [{ id: 'default', state: 'signed-in' }] });
@@ -121,7 +121,7 @@ test('account status requires the owner cookie and projects only recognized stat
     assert.doesNotMatch(raw, /fixture-secret/);
   }
   process.env.PF_STATION_CLAUDE = join(root, 'missing');
-  assert.deepEqual((await api(statusPath, cookie)).body, 
+  assert.deepEqual((await api(statusPath, cookie)).body,
     { accounts: [{ id: 'default', state: 'unavailable', reason: '主机未找到可用的 Claude Code。' }] });
 });
 

@@ -2,7 +2,7 @@
 // signed in says nothing about it (harness-account.ts): an API key can have a balance, a login a window.
 
 /** A share of a time window. What the harness does not say is absent, never 0. */
-export type QuotaWindow = { type: 'window'; id: string; label: string; usedPercent?: number; resetsAt?: string };
+export type QuotaWindow = { type: 'limit'; id: string; label: string; usedPercent?: number; resetsAt?: string };
 /** An amount left, in decimal strings; `unit` (a currency, a credit) when the harness names one. */
 export type QuotaBalance = {
   type: 'balance'; label: string; total: string; unit?: string; parts?: { label: string; total: string }[];

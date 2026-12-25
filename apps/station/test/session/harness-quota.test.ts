@@ -105,8 +105,8 @@ test('reading the quota runs nothing; a refresh and an interval answer with it, 
   const answers = [await api('POST', agy, { action: 'refresh' }, owner), await api('POST', claude, { action: 'refresh' }, owner),
     await api('POST', claude, { interval: 30 }, owner), await api('GET', agy, undefined, owner)];
   assert.deepEqual(answers.map(({ status }) => status), [200, 200, 200, 200]);
-  assert.deepEqual(shown(answers[0]!.body)?.meters, [{ type: 'window', id: 'gemini-5h', label: 'Gemini Models 5 小时', usedPercent: 75 }]);
-  assert.deepEqual(shown(answers[1]!.body)?.meters, [{ type: 'window', id: 'session', label: '5 小时', usedPercent: 42 }]);
+  assert.deepEqual(shown(answers[0]!.body)?.meters, [{ type: 'limit', id: 'gemini-5h', label: 'Gemini Models 5 小时', usedPercent: 75 }]);
+  assert.deepEqual(shown(answers[1]!.body)?.meters, [{ type: 'limit', id: 'session', label: '5 小时', usedPercent: 42 }]);
   assert.equal(answers[2]!.body.interval, 30);
   assert.deepEqual(answers[3]!.body, answers[0]!.body);
   const ran = await calls();

@@ -568,7 +568,7 @@ exit status of `agy login --status` (0 signed in, 1 signed out), and runs `agy l
 What those accounts have used (`packages/session/src/harness/quota/`) is
 `GET /api/settings/accounts/{harness}/quota`: `{supported, interval, nextAt?, note?, accounts: {<id>:
 {status: 'ok' | 'unavailable' | 'failed', checkedAt, dataAt?, meters}}}`, a meter a time window
-(`{type: 'window', id, label, usedPercent?, resetsAt?}`) or a balance (`{type: 'balance', label, total,
+(`{type: 'limit', id, label, usedPercent?, resetsAt?}`) or a balance (`{type: 'balance', label, total,
 unit?, parts?}`, amounts in decimal strings). It answers what is kept and runs nothing; what a harness
 does not say is absent, never 0. `POST` on the same path takes `{action: 'refresh'}`, which queries the
 signed-in accounts one after the other — the same query while one runs, the last result within 60 s of

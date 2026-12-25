@@ -36,7 +36,7 @@ export function claudeMeters(stdout: string, known: boolean): QuotaMeter[] | und
     const scope = object(limit.scope);
     const name = object(scope?.model)?.display_name ?? object(scope?.surface)?.display_name;
     const label = Object.hasOwn(labels, kind) ? labels[kind]! : kind;
-    return { type: 'window', id: name ? `${kind}:${name}` : kind, label: name ? `${label} ${name}` : label, ...windowReading(percent, resetsAt) };
+    return { type: 'limit', id: name ? `${kind}:${name}` : kind, label: name ? `${label} ${name}` : label, ...windowReading(percent, resetsAt) };
   });
 }
 

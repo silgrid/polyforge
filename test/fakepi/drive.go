@@ -190,6 +190,9 @@ type planAction struct {
 // plan is the whole scripted behavior of one derivation.
 type plan struct {
 	ProjectExitLimit int `json:"project_exit_limit,omitempty"`
+	// ProjectNotes: the butler persona hands an owner's reply to a step that already runs again. Only for a step that is
+	// held: one that ends meanwhile would be dispatched a second time.
+	ProjectNotes bool `json:"project_notes,omitempty"`
 
 	SessionTurn  bool         `json:"session_turn,omitempty"`
 	ProjectSteps []string     `json:"project_steps,omitempty"`
