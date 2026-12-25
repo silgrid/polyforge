@@ -17,7 +17,9 @@ const settleMs = 300;
 
 /** What one AIHub connection lends the post office. */
 export type HubLine = {
-  client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone'>;
+  client: Pick<AihubClient, 'reportAgents' | 'sendAgentLetter' | 'reportMail' | 'getMessage' | 'projectContacts' | 'getWorkItem' | 'setRoundDone' | 'listAgents'>;
+  /** This host's machine id there. */
+  machine: string;
   /** The machine_face_version of the last heartbeat answer; null before the first one. */
   version(): number | null;
   /** The AIHub user this host works for. */
@@ -37,11 +39,15 @@ export type PostOfficePorts = {
    */
   butler(profile: string, wi: string): LocalAddress | 'ended' | undefined;
   now?(): number;
-  /** How long `send` waits for AIHub's answer before it leaves the letter to be sent later. */
+  /** How long `send` waits for AIHub's answer before it leaves the letter to be sent later, and a listing before it goes without. */
   answerMs?: number;
 };
 export type PostInput = { to: string; text: string; profile?: string } & Pick<LocalSendInput, 'ref' | 'options' | 'inputId' | 'scope' | 'workItem' | 'step'>;
 export type PostResult = Omit<LocalSendResult, 'to' | 'from'> & { from: string; to: string };
+/** What narrows the agents AIHub is asked for: a session's name or `butler`, a ticket by id or slug, a project. */
+export type AgentSearch = { name?: string; wi?: string; project?: string };
+/** One AIHub's part of a listing: its most recently active agents of other hosts, or why it has none to give. */
+export type AgentsThere = { profile: string; user: string; agents: api.AgentEntry[]; more: boolean; missing?: string };
 export type PostOffice = ReturnType<typeof createPostOffice>;
 
 type Writer = { from: string; box: LocalAddress; wi?: string };
@@ -222,6 +228,13 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
       }
       return to.kind === 'butler' ? Boolean((await line.client.getWorkItem(to.id)).id) : undefined;
     } catch (error) { return passing(error) ? undefined : false; }
+  }
+  /** One page of an AIHub's directory; its own search is by part of a word, so a name is matched here. */
+  async function search(line: Line, { name, wi, project }: AgentSearch, rest: Record<string, string>) {
+    const { agents, next_cursor: next } = await line.client.listAgents({ ...rest,
+      ...(name !== undefined && name !== 'butler' && { q: name }), ...(wi && { wi }), ...(project && { project }) });
+    const called = (agent: api.AgentEntry) => agent.address.startsWith('butler:') ? 'butler' : agent.name;
+    return { agents: (agents ?? []).filter(agent => name === undefined || called(agent) === name), more: Boolean(next) };
   }
   async function pick(writer: Writer, to: ParsedAddress, named: string | undefined): Promise<Line> {
     const able = linesFor(writer, named);
@@ -406,6 +419,29 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         return { id, state: state.state, ...(state.state === 'failed' && { reason: state.reason }), at: letter.at, read: false,
           from: `${letter.from}@aihub` as HubAddress, to: letter.to, ...(letter.replyTo && { replyTo: letter.replyTo }) };
       }
+    },
+    /** The agents of any host that go by a name, each with the AIHub that has it; refused where the writer could not write to them. */
+    async find(actor: LocalActor, selector: AgentSearch, profile?: string): Promise<{ profile: string; address: HubAddress }[]> {
+      const found = await Promise.all(linesFor(writerOf(actor), profile).map(async line =>
+        (await search(line, selector, { limit: '200' })).agents.map(({ address }) => ({ profile: line.profile, address: `${address}@aihub` as HubAddress }))));
+      return found.flat();
+    },
+    /** The agents of other hosts, from every AIHub the reader belongs to (the owner: all), or the one named. */
+    async agentsThere(actor: LocalActor, selector: AgentSearch, profile?: string): Promise<AgentsThere[]> {
+      const reader = actor.kind === 'user' ? undefined : writerOf(actor);
+      const asked = [...lines.values()].filter(line => !line.builtin && (profile === undefined || line.profile === profile) &&
+        (!reader || speaksFor(line, reader)));
+      return Promise.all(asked.map(async line => {
+        const none = { profile: line.profile, user: line.user(), agents: [], more: false };
+        if (line.version() !== null && !carries(line)) return { ...none, missing: 'AIHub 版本太旧，要先升级' };
+        const late = new AbortController();
+        try {
+          return { ...none, ...await Promise.race([search(line, selector, { not_machine: line.machine }),
+            sleep(answerMs, undefined, { signal: late.signal }).then(() => { throw new Error('没有答复'); })]) };
+        } catch (error) {
+          return { ...none, missing: errorText(error) };
+        } finally { late.abort(); }
+      }));
     },
     /** The connections that carry letters now. */
     serving: () => [...lines.values()].filter(carries).map(line => line.profile),

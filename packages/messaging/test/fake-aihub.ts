@@ -133,7 +133,7 @@ export class FakeAihub {
 
   line(machine: string, version: () => number | null = () => 2, builtin = false): HubLine {
     return {
-      version, builtin, user: () => this.machines.get(machine)!,
+      version, builtin, machine, user: () => this.machines.get(machine)!,
       client: {
         reportAgents: async ({ agents }) => {
           this.#signed(machine);
@@ -156,6 +156,13 @@ export class FakeAihub {
         projectContacts: async project => {
           this.#reach();
           return (this.projects.get(project) ?? []).filter(user => user !== this.machines.get(machine)).map(id => ({ id, display_name: id }));
+        },
+        listAgents: async params => {
+          this.#reach();
+          const rows = [...this.agents.values()].filter(row => !row.closed && row.machine !== params?.not_machine &&
+            (!params?.q || row.name?.includes(params.q)) && (!params?.project || row.projects?.includes(params.project)));
+          return { agents: rows.map(({ id, name, projects, machine: on, last_active_at }) => ({ address: `agent:${id}`, ...(name && { name }), projects,
+            user_id: this.machines.get(on)!, user_name: `名字-${this.machines.get(on)}`, machine_id: on, machine_name: on.replace(/^m-/, ''), last_active_at })) };
         },
         getWorkItem: async wi => {
           this.#reach();

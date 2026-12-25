@@ -660,7 +660,7 @@ export function connect(c: HubEngine, station: StationWiring, tokens: TokenRegis
     if (controller.signal.aborted) return;
     // A letter to a butler waits for its session and handbook; the engine's start does not.
     void station.mailbox.recover().catch(error => log(errorText(error)));
-    station.office?.attach(hub, { client, version: () => c.core.face.version, user: () => c.core.hb.operator, builtin: isBuiltinServer(cfg.server) });
+    station.office?.attach(hub, { client, machine, version: () => c.core.face.version, user: () => c.core.hb.operator, builtin: isBuiltinServer(cfg.server) });
     void station.office?.sync(hub).catch(error => log(errorText(error)));
     if (!validation) {
       validation = setInterval(() => void verify().catch(error => log(errorText(error))), 30_000);

@@ -271,6 +271,16 @@ test('reading a conversation is pure; opening it acknowledges exactly the shown 
   assert.equal((await acks()).length, 4);
 });
 
+test('a conversation with a message of 16 KB opens, and one a byte longer is not shown', async t => {
+  const f = await fixture(t);
+  const text = '长'.repeat(5461) + 'x';
+  await f.replies({ history: json({ messages: [{ ...received, text }], last_seq: 7 }) });
+  const shown = await f.raw(at(`${api}/${id}`));
+  assert.deepEqual([shown.status, shown.body.messages[0].text], [200, text]);
+  await f.replies({ history: json({ messages: [{ ...received, text: `${text}x` }], last_seq: 7 }) });
+  assert.notEqual((await f.raw(at(`${api}/${id}`))).status, 200);
+});
+
 test('previews are fetched once per last_seq, bounded per listing and refreshed by sends', async t => {
   const f = await fixture(t);
   const previews = async () => (await f.calls()).filter(args => args.endsWith('&limit=1'));
@@ -352,7 +362,7 @@ test('invalid route, send and group fields are refused before reading the scope 
   for (const body of [
     { to: peer, text: 'hi', profile: 'browser' }, { to: peer, text: 'hi', cwd: '/tmp', command: 'msg' },
     { to: '--to', text: 'hi' }, { to: `${peer}\n`, text: 'hi' }, { to: [peer], text: 'hi' },
-    { to: peer, text: ' \n\t' }, { to: peer, text: 'hi\0' }, { to: peer, text: '\ud800' }, { to: peer, text: '界'.repeat(1366) },
+    { to: peer, text: ' \n\t' }, { to: peer, text: 'hi\0' }, { to: peer, text: '\ud800' }, { to: peer, text: '界'.repeat(5462) },
     { conversation: '--conversation', text: 'hi' }, { to: peer, conversation: groupId, text: 'hi' }, { conversation: groupId },
   ]) assert.equal((await f.raw(at(api), { method: 'POST', body })).status, 400, JSON.stringify(body));
   assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'x'.repeat(33 * 1024) } })).status, 413);

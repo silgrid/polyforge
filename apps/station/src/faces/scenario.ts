@@ -9,7 +9,7 @@ import { PfError, failure } from '@polyforge/kernel';
 import type { Bus } from '@polyforge/events';
 import { butlerAddress, createDirectory, localAddress, type Content, type LocalAddress,
   type MailPrincipal, type Project, type createMailbox } from '@polyforge/messaging';
-import { localAction, scenarioLocalContext } from '../local.ts';
+import { localAction, localFilter, localList, scenarioLocalContext } from '../local.ts';
 import { pollEvents } from '../events.ts';
 
 type Caller = Principal & { session?: string; wi?: string };
@@ -50,7 +50,7 @@ export function scenario<Input extends object = Data>({ bus, mailbox, tools, too
     ] as const) {
       bind(operation, async (p, body, query) => {
         const result = action === 'agents'
-          ? { self: await localAction(local, context(p), 'self'), agents: await localAction(local, context(p), 'list', { query }) }
+          ? { self: await localAction(local, context(p), 'self'), agents: localList(local, context(p), localFilter(query)) }
           : action === 'inbox' && operation.face === 'http'
             ? { messages: await localAction(local, context(p), 'inbox', { query }) }
             : localAction(local, context(p), action, { body, query });

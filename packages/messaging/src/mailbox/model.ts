@@ -164,6 +164,8 @@ export type Member = {
   harness: string;
   model?: string;
   state: string;
+  /** The time of its session's last message, UTC. */
+  lastActiveAt?: string;
   scope: MemberScope;
   dispatch?: MemberDispatch;
   generation?: number;

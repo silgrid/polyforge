@@ -44,7 +44,7 @@ snapshot. Recovery includes read-but-pending inputs and migrated copies resolve 
 concrete session before the old logical box; remote agent addresses are refused.
 
 The Host-face local operations (`src/local.ts`, `src/faces/local.ts`) mount
-`GET /agent/self|list|show` and `POST /msg/local/send|reply` with
+`GET /agent/self|list|show` and `POST /msg/local/send|reply|done` with
 `GET /msg/local/inbox|status` through `bindSocket(..., 'host', ...)`, plus the
 host-user-only pages `GET|POST /api/local-messages`, `POST /api/local-messages/reply`,
 `GET /api/local-messages/status`, `GET /api/local-agents`,
