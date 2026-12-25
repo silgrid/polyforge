@@ -982,6 +982,23 @@ test('the owner\'s rounds are read past one page of the AIHub, and an AIHub too 
   assert.match((await indexOf(one).list(all, true)).missing[0]!.reason, /版本太旧/);
 });
 
+test('an AIHub too old that refuses the host\'s heartbeats is known by its missing routes, for a listing and for a letter', async t => {
+  const hub = new FakeAihub();
+  hub.machines.set('m-one', 'usr_1');
+  hub.projects.set('demo', ['usr_1', 'usr_2']);
+  hub.old = true;
+  const one = host(t, { sessions: { [A]: {} } });
+  let version: number | null = null;
+  one.office.attach('red', hub.line('m-one', () => version));
+  await assert.rejects(one.office.send(agent(A), { to: `agent:${B}@aihub`, text: '在吗' }), refused('CORE-409', /AIHub 版本太旧，要先升级/));
+  assert.deepEqual((await indexOf(one).list(all, true)).missing, [{ profile: 'red', reason: 'AIHub「red」版本太旧，要先升级' }]);
+  const [there] = await one.office.agentsThere({ kind: 'user' }, {});
+  assert.equal(there!.missing, 'AIHub「red」版本太旧，要先升级');
+  hub.old = false;
+  version = 2;
+  assert.deepEqual((await indexOf(one).list(all, true)).missing, [], 'its first heartbeat answer after the upgrade counts');
+});
+
 test('the page waits three seconds for a silent AIHub and lists the rest; a command waits its ten', { timeout: 30_000 }, async t => {
   const hub = new FakeAihub(), one = host(t, { sessions: { [A]: {}, [C]: {} }, answerMs: 10_000 });
   hub.machines.set('m-one', 'usr_1');

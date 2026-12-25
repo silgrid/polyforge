@@ -10,7 +10,7 @@ import { notFound, unavailable, type AccountProvider, type SignInReport } from '
 
 const name = 'Claude Code';
 const credentials: Readonly<Record<string, AccountCredential | undefined>> = {
-  none: undefined, oauth_token: 'login', 'claude.ai': 'login', api_key: 'api-key', api_key_helper: 'api-key', third_party: 'other',
+  none: undefined, oauth_token: 'api-key', 'claude.ai': 'login', api_key: 'api-key', api_key_helper: 'api-key', third_party: 'other',
 };
 const authorizeEndpoints = new Set([
   'https://claude.com/cai/oauth/authorize',
@@ -51,7 +51,8 @@ function parseStatus(stdout: string): AccountEntry[] {
     if (typeof answer?.loggedIn !== 'boolean') return unknown;
     const method = answer.authMethod;
     const known = typeof method === 'string' && Object.hasOwn(credentials, method) ? method : undefined;
-    const credential = known && credentials[known];
+    // Any ANTHROPIC_AUTH_TOKEN, a gateway's too, reads as oauth_token; only a sign-in names whose it is.
+    const credential = known === 'oauth_token' && (answer.email || answer.subscriptionType) ? 'login' : known && credentials[known];
     return [{ id: 'default', state: answer.loggedIn ? 'signed-in' : 'signed-out',
       ...(credential && { credential }), ...(known && { detail: known }) }];
   } catch { return unknown; }

@@ -74,8 +74,11 @@ type Line = HubLine & {
   /** The senders over their limit, each until when. */
   held: Map<string, number>;
   retryMs: number; retry?: NodeJS.Timeout; stopped: boolean;
+  /** It answered that it has no such route: too old, whether or not it takes this host's heartbeats. */
+  lacks?: boolean;
 };
 const tooOld = () => new PfError('CORE-409', 'AIHub 版本太旧，要先升级，才能给别的主机写信。');
+const oldHub = ({ profile }: Line) => `AIHub「${profile}」版本太旧，要先升级`;
 /** AIHub's refusal of a letter in its sender's words, its code and reason kept. */
 function refusalOf(error: unknown, { to, replyTo }: Outgoing): PfError {
   const refused = asPfError(error) ?? new PfError('', errorText(error));
@@ -103,6 +106,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   let changing: NodeJS.Timeout | undefined;
 
   const carries = (line: Line) => !line.builtin && (line.version() ?? 0) >= AgentMailVersion;
+  const outdated = (line: Line) => !carries(line) && (line.version() !== null || line.lacks === true);
 
   // ---- the directory -------------------------------------------------------------
 
@@ -194,8 +198,9 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   async function post(line: Line, writer: Writer, to: HubAddress, text: string, replyTo?: string): Promise<PostResult> {
     if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new PfError('CORE-400', 'Invalid message text.');
     if (Buffer.byteLength(text) > letterMaxBytes) throw new PfError('CORE-413', '跨主机的信最多 16 KB。');
-    // Before the first heartbeat answer nothing is known of the AIHub: the letter waits.
-    if (line.version() !== null && !carries(line)) throw tooOld();
+    // Before the first heartbeat answer only a missing route tells that the AIHub is too old: else the letter waits.
+    if (line.version() === null) await answered(line, line.client.listAgents({ limit: '1' }), pageAnswerMs).catch(() => {});
+    if (outdated(line)) throw tooOld();
     const id = `msg_${randomUUID().replaceAll('-', '')}`;
     line.box.add({ id, at: new Date(now()).toISOString(), from: writer.from, box: writer.box, to, text, ...(replyTo && { replyTo }) });
     const refused = new Promise<never>((_, reject) => awaited.set(id, reject));
@@ -228,7 +233,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         : named !== undefined ? `这个会话的工作空间没有绑 AIHub「${named}」的项目，寄不了。`
         : '这个会话的工作空间没有绑 AIHub 的项目，寄不了跨主机的信。');
     }
-    const known = usable.filter(line => line.version() === null || carries(line));
+    const known = usable.filter(line => !outdated(line));
     if (!known.length) throw tooOld();
     return known;
   }
@@ -252,6 +257,10 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
         throw new PfError('CORE-409', `AIHub「${line.profile}」没有答复`);
       })]);
     } catch (error) {
+      if (error instanceof AihubError && error.code === 'HTTP-404') {
+        line.lacks = true;
+        throw new PfError('CORE-409', oldHub(line), undefined, { cause: error });
+      }
       if (!(error instanceof AihubTransportError)) throw error;
       log(`${line.profile}: ${errorText(error)}`);
       throw new PfError('CORE-409', `连不上 AIHub「${line.profile}」`, undefined, { cause: error });
@@ -266,7 +275,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
   }
   /** One AIHub's part of a listing, or why it has none to give. */
   async function partOf<T extends object>(line: Line, ask: () => Promise<T>): Promise<T | { missing: string }> {
-    if (line.version() !== null && !carries(line)) return { missing: `AIHub「${line.profile}」版本太旧，要先升级` };
+    if (outdated(line)) return { missing: oldHub(line) };
     try { return await ask(); }
     catch (error) { return { missing: asPfError(error)?.detail ?? errorText(error) }; }
   }
@@ -450,7 +459,7 @@ export function createPostOffice({ state, mailbox, log, agents, butler, now = Da
           if (box === 'ended') throw new PfError('CORE-409', '票已结束');
           // No butler to write to yet: AIHub brings the letter back here once it has the claim too.
           if (box?.startsWith('butler:')) {
-            if (line.version() === null || carries(line)) break;
+            if (!outdated(line)) break;
             throw new PfError('CORE-409', '票刚领到，还在准备，稍后再写。');
           }
           if (box) return here(box);

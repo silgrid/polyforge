@@ -129,11 +129,16 @@ test('Claude Code\'s own word for its login becomes the credential, and stays th
   const accounts = createHarnessAccounts(accountProviders(() => claude), () => true);
   later(t, () => accounts.close());
   for (const [authMethod, expected] of Object.entries({
-    oauth_token: { credential: 'login', detail: 'oauth_token' }, 'claude.ai': { credential: 'login', detail: 'claude.ai' },
+    oauth_token: { credential: 'api-key', detail: 'oauth_token' }, 'claude.ai': { credential: 'login', detail: 'claude.ai' },
     api_key: { credential: 'api-key', detail: 'api_key' }, api_key_helper: { credential: 'api-key', detail: 'api_key_helper' },
     third_party: { credential: 'other', detail: 'third_party' }, none: { detail: 'none' }, toString: {}, 'fixture-secret': {},
   })) {
     await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod }));
     assert.deepEqual(await accounts.list('claude'), { accounts: [{ id: 'default', state: 'signed-in', ...expected }] }, authMethod);
+  }
+  // A token from the environment, a gateway's too, reads as oauth_token; only a sign-in names whose it is.
+  for (const whose of [{ email: 'a@example.com' }, { subscriptionType: 'max' }]) {
+    await writeFile(answer, JSON.stringify({ loggedIn: true, authMethod: 'oauth_token', ...whose }));
+    assert.equal((await accounts.list('claude')).accounts[0]!.credential, 'login', JSON.stringify(whose));
   }
 });
