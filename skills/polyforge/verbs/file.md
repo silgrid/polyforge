@@ -201,7 +201,10 @@ or the requester's own say-so. The four points and the full procedure live in
 
 `edit` flags (only the flags you pass are sent; `--label` replaces the whole
 set): `--goal`, `--content`, `--label`, `--priority`, `--milestone` (an empty
-string clears it), `--waiting-on`, `--bundle` (switch the work
+string clears it), `--waiting-on` (whom the ticket itself waits for:
+`owner` or `dependency:<slug>`; an empty string clears it; a `ready` one
+that carries it is never started by itself, and with no bundle and `owner`
+it is done and shows as 「等你核对」 — `verbs/wrap.md`), `--bundle` (switch the work
 item's workflow bundle; an empty string unbinds it — the release bundle is
 bound only by `file release confirm`),
 `--parent ""` (detaches the work item from its parent — see Parents and

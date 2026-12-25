@@ -547,7 +547,7 @@ shows — `id`, `slug`, `seq`, `project`, `goal`, `status`, `priority`,
 `parent_id`, `reporter`, `assignee` (`null` when none), `bundle_name`,
 `created_at`, `updated_at`, `closed_at`, and when present
 `session_fingerprint`, `session_machine`, `session_started_at`,
-`landing_lock` and `waiting_for` (an AIHub before dev.31 sends no
+`landing_lock`, `waiting_for` and `waiting_on` (an AIHub before dev.31 sends no
 `reporter`, `assignee`, `session_machine` or `session_started_at`) —
 plus `content_facts` `{acceptance, analysis}`, what
 the omitted content carries, and `child_count`, how many work items name
