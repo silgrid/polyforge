@@ -398,7 +398,7 @@ if (args[0] === 'auth') {
   const loginMarker = join(homedir(), '.claude', 'fixture-login');
   if (args[1] === 'status') {
     const loggedIn = existsSync(loginMarker);
-    console.log(JSON.stringify({ loggedIn, authMethod: loggedIn ? 'oauth_token' : 'none' }));
+    console.log(JSON.stringify({ loggedIn, authMethod: loggedIn ? 'claude.ai' : 'none' }));
     process.exit(loggedIn ? 0 : 1);
   }
   assert.deepEqual(args, ['auth', 'login']);
