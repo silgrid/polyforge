@@ -1541,6 +1541,7 @@ export interface WorkItemSummary {
   session_machine?: string; // SessionMachine string
   session_started_at?: string; // SessionStartedAt string
   landing_lock?: LeaseProjection | null; // LeaseProjection *api.LeaseProjection
+  waiting_on?: string; // WaitingOn string
   waiting_for?: WaitingBlocker[] | null; // WaitingFor []api.WaitingBlocker
   content_facts: ContentFacts; // ContentFacts api.ContentFacts
   child_count: number; // ChildCount int
@@ -1565,6 +1566,7 @@ export const WorkItemSummary: GoType<WorkItemSummary> = go.struct("api.WorkItemS
   go.field("session_machine", go.string, 'omitempty'),
   go.field("session_started_at", go.string, 'omitempty'),
   go.field("landing_lock", go.ptr(LeaseProjection), 'omitempty'),
+  go.field("waiting_on", go.string, 'omitempty'),
   go.field("waiting_for", go.slice(WaitingBlocker), 'omitempty'),
   go.field("content_facts", ContentFacts),
   go.field("child_count", go.int),

@@ -158,3 +158,13 @@ export async function readDarwinOp(paths: DarwinHostPaths, id: string): Promise<
   const record = text ? parseHostOpState(text) : undefined;
   return { step: record?.id === id ? record.step : last?.step };
 }
+
+/** Whether the host's last finished operation was an upgrade to this very package that rolled back: as on a remote host,
+ * the card does not offer it again by itself. An unreadable record says no. */
+export async function rolledBackLast(paths: DarwinHostPaths, { version, sha256 }: DarwinArtifact): Promise<boolean> {
+  try {
+    const last = parseHostOpState(await readFile(join(paths.hostDir, 'host-op.last.json'), 'utf8'));
+    return last.kind === 'upgrade' && last.to === version && last.source?.sha256 === sha256 &&
+      (await readDarwinOp(paths, last.id)).done === 'rolled-back';
+  } catch { return false; }
+}

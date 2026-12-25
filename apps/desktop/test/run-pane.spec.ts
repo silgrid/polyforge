@@ -4,7 +4,7 @@
 // the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { broadcast, cardOf, composer, conversation, headOf, longHistory, openPane as openWorld, pane, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
+import { broadcast, cardOf, composer, conversation, expectCountCorners, headOf, longHistory, openPane as openWorld, pane, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
   thread, tool, toQueue, toRunning, world } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
 
@@ -706,6 +706,10 @@ test('没有本机运行记录的出错搁置卡说明情况并可打开工单',
   const detail = conversation(page);
   await expect(detail.getByText('本机没有此工单的运行记录，没有可读的执行步骤。', { exact: true })).toBeVisible();
   await expect(detail.getByRole('button', { name: '打开工单' })).toBeVisible();
+});
+
+test('the attention count sits at the top right of the 运行态 button, the running count at the bottom right', async ({ page }) => {
+  await expectCountCorners(page);
 });
 
 const alpha: Ticket = { wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' };

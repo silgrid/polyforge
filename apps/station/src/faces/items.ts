@@ -80,7 +80,7 @@ export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: (() =
       await checkPlacementProject(cli, 'file create', input.project);
       return createWork(ctx, cli, input);
     }),
-    prep: (at, input) => call(input.action === 'submit' ? 'submit' : 'file analysis confirm', at, async (ctx, cli) => reopened(at.profile, input) ?? prepareWork(ctx, cli, input)),
+    prep: (at, input) => call({ submit: 'submit', confirm: 'file analysis confirm', close: 'wrap' }[input.action], at, async (ctx, cli) => reopened(at.profile, input) ?? prepareWork(ctx, cli, input)),
   };
   const work = createWorkItemsService(source, scope, limits);
   const memory = page(createMemoryService(memorySource(pf), scope), ({ url, params, verify }) => ({ query: url.searchParams, id: params.id, verify }));

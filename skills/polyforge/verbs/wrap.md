@@ -43,6 +43,22 @@ none failed is closed by AIHub as its last child closes (or as it moves
 into ready), its note one line per child; wrap it yourself when a failed
 child leaves it to a person.
 
+**Done, only the owner's check is left** (a check on a real device, say): do
+not leave the ticket in the queue as if nobody had started it, and do not wrap
+it before the check. Mark the `ready` ticket:
+
+```
+pf file edit <id> --bundle '' --waiting-on owner
+```
+
+It has no workflow then, so nothing starts it again, and the queue shows it
+under 「等你核对」. When the owner says the check passed, they press
+「核对通过，关票」 on its card or page, or you run `pf wrap <id> --note
+"所有者核对通过"`; both close it as `done` and clear the mark. When the check
+fails, `pf file edit <id> --waiting-on ''` clears the mark, and the ticket
+goes on from the session. A parent whose children all finished is closed by
+AIHub all the same, without waiting for a check.
+
 **Closes arbitrate.** The human path is this verb (or `pause`); the
 workflow's own terminal exit is closed by the daemon's recovery engine.
 Exactly one close wins: closes of one work item queue behind each other

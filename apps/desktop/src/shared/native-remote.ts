@@ -162,6 +162,10 @@ export type NativeProgress = {
   op?: { id: string; kind: HostOpState['kind']; to?: string };
   /** The polled operation is a readdress: a committed result moves the saved record, whichever session polls it. */
   readdress?: true;
+  /** This Mac's own host, updated by the app itself: a failure's `reason` is the card's text, there is no manage window to look in. */
+  local?: true;
+  /** The host package's own download, before the operation's steps: the bytes so far, and the total when the server names it. */
+  download?: { received: number; total?: number };
   events: { step: string; ev: string; detail?: string; code?: string; t?: string; attempt?: number }[];
   requestTarget?: NativeRequestTarget;
   /** The operation now holding the host, with its own event log — the busy or interruption card a blocked client shows. */

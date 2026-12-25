@@ -9,7 +9,7 @@ const settle = () => new Promise<void>(resolve => setImmediate(resolve));
 
 type Envelope = ReturnType<typeof testChannel>['envelope'];
 
-function fixture(options: { release?: string; live?: (envelope: Envelope) => Buffer | number; choice?: AppUpdateChoice; appDir?: string } = {}) {
+function fixture(options: { release?: string; live?: (envelope: Envelope) => Buffer | number; choice?: AppUpdateChoice; appDir?: string; hostOffer?: string } = {}) {
   const { channel, envelope } = testChannel();
   const calls: unknown[] = [];
   let release!: () => void;
@@ -24,6 +24,7 @@ function fixture(options: { release?: string; live?: (envelope: Envelope) => Buf
     },
     async ask(offer) { calls.push(['ask', offer]); return options.choice ?? 'later'; },
     notice(message) { calls.push(['notice', message]); },
+    async hostOffer() { return options.hostOffer; },
     copy(text) { calls.push(['copy', text]); },
     openExternal(url) { calls.push(['open', url]); },
     async runInstall(script) { calls.push(['install', script]); },
@@ -58,12 +59,16 @@ test('the choices: run the installer in Terminal, copy its command, open the hom
   assert.ok(!calls.some(call => Array.isArray(call) && ['install', 'copy', 'open', 'notice'].includes(call[0] as string)));
 });
 
-test('the same or an older version says the app is up to date', async () => {
+test('the same or an older version names the Mac app as up to date, and the local host only when it is not', async () => {
   for (const version of ['0.3.0-rc.5', '0.3.0-rc.2']) {
     const { update, calls } = fixture({ live: envelope => envelope(macPayload(version)) });
     await update.check();
-    assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] !== 'fetch'), [['notice', '已是最新版本（0.3.0-rc.5）']], version);
+    assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] !== 'fetch'), [['notice', 'Mac 应用已是最新版本（0.3.0-rc.5）。']], version);
   }
+  const { update, calls } = fixture({ live: envelope => envelope(macPayload('0.3.0-rc.5')), hostOffer: '0.3.0-rc.6' });
+  await update.check();
+  assert.deepEqual(calls.filter(call => Array.isArray(call) && call[0] === 'notice'), [['notice',
+    'Mac 应用已是最新版本（0.3.0-rc.5）。\n本机主机还可以更新到 0.3.0-rc.6：在它的页面左下角，或菜单栏图标里点更新。']]);
 });
 
 test('versions order as releases do: X.dev.N before X, the bridge rc.3.1 between rc.3 and rc.4; only a newer one is offered', async () => {
@@ -94,7 +99,7 @@ test('a non-development app reads the chosen channel and every steadier one, nev
         return { status: 200, body: keys.envelope(macPayload(version, { channel: name, arch })) };
       },
       async ask(offer) { calls.push(offer); return 'later'; }, notice(message) { calls.push(message); }, copy() {}, openExternal() {},
-      async runInstall() {}, changed() {},
+      async runInstall() {}, async hostOffer() { return undefined; }, changed() {},
     }, () => ['dev', 'rc', 'release'].map(at));
     return { result: await update.check(), calls, asked };
   };
@@ -131,7 +136,7 @@ test('a development app reads only the dev channel, whose install command is ins
       return { status: 200, body: keys.envelope(macPayload('0.3.0-dev.20261217.2', { channel: 'dev' })) };
     },
     async ask(offer) { calls.push(offer); return 'later'; }, notice(message) { calls.push(message); }, copy() {}, openExternal() {},
-    async runInstall() {}, changed() {},
+    async runInstall() {}, async hostOffer() { return undefined; }, changed() {},
   }, () => ['release', 'rc', 'dev'].map(at));
   assert.deepEqual(await update.check(), { status: 'offered', current: '0.3.0-dev.20261216.1', version: '0.3.0-dev.20261217.2' });
   assert.deepEqual(asked, ['https://dl.example.test/channels/dev/mac/manifest.json']);
@@ -145,7 +150,7 @@ test('the channel is read at each check: a switch applies to the next one', asyn
   const asked: string[] = [];
   const update = createAppUpdate('0.3.0-rc.4', '/Applications', {
     async fetch(url) { asked.push(url); return { status: 404, body: Buffer.alloc(0) }; },
-    async ask() { return 'later'; }, notice() {}, copy() {}, openExternal() {}, async runInstall() {}, changed() {},
+    async ask() { return 'later'; }, notice() {}, copy() {}, openExternal() {}, async runInstall() {}, async hostOffer() { return undefined; }, changed() {},
   }, () => [channel]);
   await update.peek();
   channel = { ...keys.channel, name: 'release', root: '/channels/release' };

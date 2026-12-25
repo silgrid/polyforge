@@ -11,8 +11,8 @@ import { refused, type Data, type ReadAt, type WorkReads } from './service.ts';
 import { failureReport, jsonOf, pfStatus, PfRefusal, readFailure, type ReadFailure } from '@polyforge/contract/host';
 import { wistatus } from '../../contract/index.ts';
 import { afterDependenciesOf, briefOf, parkedPredecessors, queueOrder, releasePlanOf, renderGateSection, ticketReviewOf } from '../../contract/index.ts';
-import { errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
-import { fileAnalysisConfirm, fileCreate, fileReadyExempt, pageWords } from './verbs/file/ops.ts';
+import { asPfError, errorText, failure, line, PfError, utf8Prefix } from '@polyforge/kernel';
+import { errorReason, fileAnalysisConfirm, fileCreate, fileReadyExempt, pageWords, worded } from './verbs/file/ops.ts';
 import { fileReleaseConfirm } from './verbs/file/release.ts';
 import { noWorkspace, submitTicket, type LaneRequires } from './verbs/submit/ops.ts';
 
@@ -288,7 +288,7 @@ export function workRow(value: unknown, pair: Readonly<{ profile: string; projec
     ...(updatedAt ? { updatedAt } : {}), ...(createdAt ? { createdAt } : {}), ...(children ? { childCount: children } : {}),
     ...(source ? { source } : {}), ...(approval ? { approval: true } : {}), ...(version ? { version } : {}),
     ...(brief ? { brief } : {}), ...(review ? { review } : {}),
-    ...(blockers.length ? { blockers } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
+    ...(row.waiting_on === 'owner' ? { waitsOnOwner: true } : {}), ...(blockers.length ? { blockers } : {}), ...(parked.length ? { blockerParked: parked } : {}) };
 }
 type WorkRow = NonNullable<ReturnType<typeof workRow>>;
 
@@ -563,12 +563,36 @@ export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action,
     const { raw } = await submitTicket(ctx, { wi, approve, onReady, laneRequires: (...lane) => cli.requiresAcceptance(...lane) });
     return jsonOf(raw);
   }
+  if (action === 'close') return closeChecked(ctx, wi);
   if (!releasePlanOf((await ctx.hub.getWorkItem(wi)).attrs).plan) return fileAnalysisConfirm(ctx, { ref: wi, approve });
   const r = await fileReleaseConfirm(ctx, { ref: wi, now: Date.now() });
   if (r.raw !== null) return r.raw;
   throw new PfError('CORE-409', r.check.result.pass
     ? `版本票在 ${r.check.ticket.status}，不在等你确认：发版门禁交给维护者之后才能确认`
     : `发版门禁没有通过，什么都没有改：\n${renderGateSection(r.check.result, new Date().toISOString())}`);
+}
+
+/**
+ * Closes a ticket that reads as `awaiting_check` as done; the AIHub decides who may. One without a workflow that is
+ * done already answers as closed: the first close's answer may have been lost. The AIHub's close itself refuses a ticket
+ * with a workflow, a session or open children and one that ended; it does not look at `waiting_on`, so a mark cleared
+ * between the read and the close does not stop it.
+ */
+async function closeChecked({ hub }: OpContext, wi: string) {
+  const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
+  const { status, bundle_name, waiting_on } = await hub.getWorkItem(wi);
+  if (status === wistatus.StatusDone && !bundle_name) return;
+  if (status !== wistatus.StatusReady || bundle_name || waiting_on !== 'owner') {
+    throw worded(new PfError('CORE-409', 'the ticket does not wait for its owner\'s check'),
+      bundle_name ? '这张票带着工作流，由工作流收尾，不能在这里关' : changed);
+  }
+  try { return await hub.wrapWorkItem(wi, { note: '所有者核对通过' }); } catch (error) {
+    const refusal = asPfError(error);
+    if (refusal?.code === 'AUTH-403') throw worded(refusal, '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点');
+    if (refusal?.code === 'CORE-410') throw worded(refusal, '这张票已经结束了，刷新后再看');
+    if (refusal?.code !== 'CORE-409') throw error;
+    throw worded(refusal, errorReason(refusal) === 'OPEN_CHILDREN' ? '这张票还有没结束的子票，子票都结束后才能关' : changed);
+  }
 }
 
 /** A work item's name in a request path: its wi_ ID or its slug; undefined for anything else. */
@@ -905,14 +929,14 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
-  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; blockers?: readonly Blocker[] },
+  function cardFactsFor(item: { id: string; status: string; project: string; version?: string; bundle_name?: string; waitsOnOwner?: boolean; blockers?: readonly Blocker[] },
     facts: LocalCardFacts): CardStatusFacts {
     const same = (row: { wi: string; project: string }) => row.wi === item.id && row.project === item.project;
     const run = facts.runs.find(same), manual = facts.manual.find(same);
     const submitted = facts.submitted.find(same);
     const queue = facts.queues?.find(entry => entry.project === item.project), listed = queue?.tickets?.find(row => row.wi === item.id);
     const closed = facts.queues && !queue ? noWorkspace : queue?.closed;
-    const ready = item.status === wistatus.StatusReady ? { workflow: Boolean(item.bundle_name), auto: queue?.auto ?? false, blockers: item.blockers ?? [],
+    const ready = item.status === wistatus.StatusReady ? { workflow: Boolean(item.bundle_name), ...(item.waitsOnOwner ? { waitsOnOwner: true } : {}), auto: queue?.auto ?? false, blockers: item.blockers ?? [],
       read: Boolean(queue?.tickets), ...(closed ? { closed } : {}), ...(queue?.unread ? { unread: queue.unread } : {}),
       ...(listed ? { listed } : {}), ...(run && !run.returnedToDraft ? { ran: true } : {}) } : undefined;
     const runFacts = run && { status: run.status, awaiting: run.awaiting, returnedToDraft: run.returnedToDraft, claimed: run.claimed,
@@ -1095,7 +1119,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     const items = page.items.map(item => {
       const job = jobs.get(JSON.stringify([item.profile, item.id, item.slug]));
       const facts = factsByProfile.get(item.profile) ?? emptyLocalCardFacts();
-      const { blockers: _blockers, ...shown } = item;
+      const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
       const withStep = { ...shown, ...(job?.currentStep ? { currentStep: job.currentStep } : {}) };
       return { ...withStep, displayStatus: deriveWorkItemState(cardFactsFor(item, facts)).status };
     }).filter(item => view === 'all' || displays.includes(item.displayStatus));
@@ -1257,8 +1281,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * A person's decision on a work item waiting on them; approve is the maintainer's approval of an AI-started ticket
-   * (the AIHub decides who may give it). A refused submit says whether the ticket was ready by then.
+   * A person's decision on a work item waiting on them, or the close of one they checked; approve is the maintainer's
+   * approval of an AI-started ticket (the AIHub decides who may give it). A refused submit says whether the ticket was
+   * ready by then.
    */
   async function prep(input: Data, { wi, action, approve }: PrepInput, verify: Verify) {
     let cell: Cell;
@@ -1288,7 +1313,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     if (kind === 'prep') {
       const { wi, action, approve } = input;
       if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'action', 'approve'].includes(key)) || !matches(wi, workItemId) ||
-          (action !== 'confirm' && action !== 'submit') || (approve !== undefined && typeof approve !== 'boolean')) {
+          (action !== 'confirm' && action !== 'submit' && action !== 'close') || (approve !== undefined && typeof approve !== 'boolean')) {
         throw refused(400, '工单 ID 或操作无效。');
       }
       return prep(input, { wi, action, approve }, verify);
@@ -1380,7 +1405,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const predates = read instanceof PfRefusal && (read.code === 'HTTP-404' || read.code === 'HTTP-405');
         const reason = listed ? undefined : predates ? 'AIHub 的版本还没有运行记录' : pfMessage(read);
         const noteFields = listed ? (notes ? { notes } : {}) : { notesError: reason ? `${notesUnavailable}：${reason}。` : `${notesUnavailable}。` };
-        const { blockers: _blockers, ...shown } = item;
+        const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
         const { status: displayStatus, reason: displayReason } = deriveWorkItemState(cardFactsFor(item, (await localFacts(cell)).facts));
         return { item: { ...shown, ...(content !== undefined ? { content } : {}), ...(comments ? { comments } : {}), ...noteFields,
           displayStatus, ...(displayReason ? { displayReason } : {}) } };

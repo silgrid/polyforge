@@ -145,8 +145,10 @@ test.describe(`iPhone ${width}×${height}`, () => {
     await expect(rail(page)).toBeVisible();
     await expect(rail(page).getByRole('button', { name: '设置', exact: true })).toBeVisible();
     await expect(rail(page).getByRole('button', { name: 'AIHub', exact: true })).toBeVisible();
-    // The drawer lies over the whole window: its content starts below the status bar.
-    expect(await rail(page).evaluate(element => getComputedStyle(element).paddingTop)).toBe('59px');
+    // The drawer lies over the whole window: its content starts below the status bar, its foot ends above the home indicator.
+    expect(await rail(page).evaluate(element => [getComputedStyle(element).paddingTop, getComputedStyle(element).paddingBottom]))
+      .toEqual(['59px', '34px']);
+    await insideSafeArea(page, '.shell-rail-footer');
     await shot(page, info, '02-session-list');
     expect(await swipe(page)).toBe(true);
     await expect(rail(page)).toBeHidden();

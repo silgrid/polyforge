@@ -3,7 +3,7 @@
 // with its steps at the top, a step's flyout covers the screen and its next model can be changed there. 「队列」: a ticket is
 // talked through and confirmed from its card.
 import { expect, test } from '@playwright/test';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, headOf, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, expectCountCorners, headOf, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -57,6 +57,10 @@ test('手机上设置读不了的项目：两个页签都写原因和到电脑�
     expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1);
     if (process.env.RUN_PANE_SHOTS && page.viewportSize()!.width === 360) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/unread-${name === '运行卡片' ? 'run' : 'queue'}-360.png` });
   }
+});
+
+test('the attention count sits at the top right of the 运行态 button, the running count at the bottom right', async ({ page }) => {
+  await expectCountCorners(page);
 });
 
 test('the cards fill the screen; a project tab filters them', async ({ page, request }) => {

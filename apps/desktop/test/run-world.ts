@@ -136,3 +136,36 @@ export async function shot(page: Page, env: string, name: string) {
     await page.screenshot({ path: `${dir}/${name}-${theme}.png`, animations: 'disabled' });
   }
 }
+
+/** The two counts on the 运行态 button as boxes from its centre: what waits for the owner, and what runs. */
+const toolCounts = (page: Page) => tool(page).evaluate(button => {
+  const { left, top, width, height } = button.getBoundingClientRect();
+  const from = (name: string) => {
+    const count = button.querySelector(`.${name}`)?.getBoundingClientRect();
+    return count && { left: count.left - left - width / 2, right: count.right - left - width / 2,
+      top: count.top - top - height / 2, bottom: count.bottom - top - height / 2 };
+  };
+  return { attention: from('shell-tool-attention-count'), running: from('shell-tool-count') };
+});
+
+/** With both counts, then only the red one: the red at the button's top right, the running one at its bottom right, apart. */
+export async function expectCountCorners(page: Page) {
+  const running: Ticket = { wi: 'wi_a', slug: 'polyforge#500', goal: '登录页修复' };
+  const waiting: Ticket = { wi: 'wi_c', slug: 'docs#700', goal: '安装说明分页', waiting: true };
+  const middle = (from: number, to: number) => (from + to) / 2;
+  await openPane(page, world(running, waiting));
+  await expect(tool(page).locator('.shell-tool-count')).toHaveText('1');
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
+  const both = await toolCounts(page);
+  for (const count of [both.attention!, both.running!]) expect(middle(count.left, count.right)).toBeGreaterThan(0);
+  expect(middle(both.attention!.top, both.attention!.bottom)).toBeLessThan(0);
+  expect(middle(both.running!.top, both.running!.bottom)).toBeGreaterThan(0);
+  expect(both.attention!.bottom).toBeLessThanOrEqual(both.running!.top);
+  // A phone's bar is little taller than its buttons: the red one stays whole under the window's top edge.
+  expect((await tool(page).locator('.shell-tool-attention-count').boundingBox())!.y).toBeGreaterThanOrEqual(0);
+
+  await openPane(page, world(waiting));
+  await expect(tool(page).locator('.shell-tool-attention-count')).toHaveText('1');
+  await expect(tool(page).locator('.shell-tool-count')).toHaveCount(0);
+  expect((await toolCounts(page)).attention).toEqual(both.attention);
+}
