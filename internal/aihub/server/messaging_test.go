@@ -2,10 +2,11 @@ package server
 
 // messaging_test.go: POST /api/v1/messages/ack, a Bearer route: it is not
 // reachable without a key and moves the caller's own read cursor, forward
-// only.
+// only; and the AI-drafted mark POST /api/v1/messages takes.
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -61,5 +62,42 @@ func TestMessagingAckRoute(t *testing.T) {
 	}
 	if list, err := e.admin.ListConversations(alice.ID, false); err != nil || len(list) != 1 || list[0].Unread != 0 {
 		t.Fatalf("ack did not clear unread: %+v %v", list, err)
+	}
+}
+
+// TestChatAIDrafted: the mark a send carries is stored and every reader
+// gets it back; a message without it grows no key.
+func TestChatAIDrafted(t *testing.T) {
+	e := newSrvEnv(t)
+	p := groupPeers(t, e, "ai-alice", "ai-bob")
+	alice, bob := p[0], p[1]
+	var g api.Conversation
+	if code, raw := e.do(t, "POST", "/api/v1/conversations", alice.key,
+		api.CreateGroup{Name: "drafts", Members: []string{bob.id}}, &g); code != http.StatusOK {
+		t.Fatalf("create: %d %s", code, raw)
+	}
+	for _, c := range []struct {
+		name string
+		req  api.SendMessage
+	}{
+		{"a direct message", api.SendMessage{To: bob.id}},
+		{"a group message", api.SendMessage{ConversationID: g.ID}},
+	} {
+		for _, drafted := range []bool{true, false} {
+			c.req.Text, c.req.AIDrafted = "hello", drafted
+			var sent, read api.Message
+			code, raw := e.do(t, "POST", "/api/v1/messages", alice.key, c.req, &sent)
+			if code != http.StatusOK || sent.AIDrafted != drafted || strings.Contains(string(raw), "ai_drafted") != drafted {
+				t.Fatalf("%s sent with ai_drafted %v: %d %s", c.name, drafted, code, raw)
+			}
+			if code, raw := e.do(t, "GET", "/api/v1/messages/"+sent.ID, bob.key, nil, &read); code != http.StatusOK || read != sent {
+				t.Fatalf("%s reads back as %d %s, want %+v", c.name, code, raw, sent)
+			}
+			var page api.MessagePage
+			if code, raw := e.do(t, "GET", "/api/v1/conversations/"+sent.ConversationID+"/messages", bob.key, nil, &page); code != http.StatusOK ||
+				len(page.Messages) == 0 || page.Messages[len(page.Messages)-1] != sent {
+				t.Fatalf("%s in the history: %d %s, want %+v last", c.name, code, raw, sent)
+			}
+		}
 	}
 }

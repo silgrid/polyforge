@@ -150,13 +150,11 @@ pf msg contacts
   creator) and the listed human users. The name is one line of at most 128
   bytes; at least one member besides you, at most 64 in all; you are always
   a member, and a repeated id counts once. `--json` is the new row.
-  The station creates `agents:<project>` for cross-machine mail. AIHub lets
-  the project's only human start that group alone; do not invite outsiders.
 - `group add <conversation> --member <user> …`: only the group's creator,
   while still a member, adds; an existing member is skipped, and the group
-  stays within 64 members. A newcomer's read and delivery cursors start at
-  the group's newest message: no unread backlog and no replayed delivery,
-  but the whole history reads. `--json` is the updated row.
+  stays within 64 members. A newcomer sees only the messages after its
+  joining; one who left and is added back is a newcomer again. `--json` is
+  the updated row.
 - `group leave <conversation>`: you leave — your member row is deleted, so
   you neither read nor write the group afterwards (its messages stay). The
   creator may leave too; the group then takes no new members and nobody
