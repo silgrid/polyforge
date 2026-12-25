@@ -9,6 +9,7 @@ export * from './dashboard.ts';
 export * from './debug.ts';
 export * from './envelope.ts';
 export * from './harness-account.ts';
+export * from './harness-quota.ts';
 export * from './harness-env.ts';
 export * from './health.ts';
 export * from './harness-options.ts';

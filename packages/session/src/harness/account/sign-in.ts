@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import type { AccountEntry, HarnessAccounts, SignInStatus } from '@polyforge/contract';
 import { failure } from '@polyforge/kernel';
 import type { Data } from '../../errors.ts';
+import type { QuotaSource } from '../quota/index.ts';
 
 export const maxSignInRequestBytes = 4 * 1024;
 const maxInputBytes = 2048;
@@ -28,14 +29,18 @@ export type SignInRun = {
   stop(): void;
 };
 
-/** One harness's side: its product name, its accounts, its sign-in and, where it has one, its sign-out. */
+/** One harness's side: its product name, its accounts, its sign-in and, where it has them, its sign-out and its quota. */
 export type AccountProvider = {
   name: string;
   /** `signal` aborts with the host's shutdown: what runs by then is killed, nothing starts after. */
   read(signal: AbortSignal): Promise<AccountEntry[]>;
   signIn(report: SignInReport): SignInRun;
   signOut?(signal: AbortSignal): Promise<void>;
+  quota?: QuotaSource;
 };
+
+/** Accounts no longer the ones known so far: these ids are signed out; without ids, a sign-in or sign-out ended. */
+export type AccountsChanged = (ids?: string[]) => void;
 
 export const notFound = (name: string) => `主机未找到可用的 ${name}。`;
 export const unavailable = (name: string): AccountEntry[] => [{ id: 'default', state: 'unavailable', reason: notFound(name) }];
@@ -61,11 +66,13 @@ export class HarnessAccountService {
   private readonly provider: AccountProvider;
   private readonly ownerActive: (token: string) => boolean;
   private readonly timeoutMs: number;
+  private readonly changed: AccountsChanged;
 
-  constructor(provider: AccountProvider, ownerActive: (token: string) => boolean, timeoutMs: number) {
+  constructor(provider: AccountProvider, ownerActive: (token: string) => boolean, timeoutMs: number, changed: AccountsChanged) {
     this.provider = provider;
     this.ownerActive = ownerActive;
     this.timeoutMs = timeoutMs;
+    this.changed = changed;
   }
 
   get busy(): boolean { return this.attempt !== undefined && !this.attempt.over; }
@@ -78,6 +85,8 @@ export class HarnessAccountService {
     this.reads.add(read);
     try {
       const accounts = await read;
+      const signedOut = accounts.filter(({ state }) => state === 'signed-out').map(({ id }) => id);
+      if (signedOut.length) this.changed(signedOut);
       return { accounts: this.closed ? unavailable(name) : accounts };
     } finally { this.reads.delete(read); }
   }
@@ -149,6 +158,7 @@ export class HarnessAccountService {
           attempt.over = true;
           this.stop(attempt, signedIn ? 'done' : 'failed', signedIn ? `${name} 登录完成。` : `${name} 登录失败。`);
           clearInterval(attempt.timer);
+          if (signedIn) this.changed();
           if (this.attempt === attempt && this.ownerActive(owner)) {
             attempt.timer = setTimeout(() => this.forget(attempt), retentionMs).unref();
           } else this.forget(attempt);
@@ -172,6 +182,7 @@ export class HarnessAccountService {
     this.signingOut = this.provider.signOut(this.shutdown.signal);
     try { await this.signingOut; }
     finally { this.signingOut = undefined; }
+    this.changed();
     if (ended) this.forget(ended);
     return this.accounts();
   }
