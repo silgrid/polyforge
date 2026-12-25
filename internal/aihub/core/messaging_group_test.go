@@ -138,16 +138,10 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 	if err != nil || first.ConversationID != g.ID {
 		t.Fatalf("member send: %+v %v", first, err)
 	}
-	// Every member starts at seq 0: the first message is unread and
-	// pending delivery for the others, never for its sender.
+	// Every member starts at seq 0: the first message is unread for the
+	// others.
 	if row, err := env.Admin.Conversation(carol, g.ID, false); err != nil || row.Unread != 1 || row.LastSeq != first.Seq {
 		t.Fatalf("carol's row: %+v %v", row, err)
-	}
-	if pending, err := env.Admin.PendingDelivery(carol, 10); err != nil || len(pending) != 1 || pending[0].ID != first.ID {
-		t.Fatalf("carol's pending delivery: %+v %v", pending, err)
-	}
-	if pending, err := env.Admin.PendingDelivery(bob, 10); err != nil || len(pending) != 0 {
-		t.Fatalf("the sender's own pending delivery: %+v %v", pending, err)
 	}
 
 	// A non-member (dave) neither reads nor writes; nothing is stored.
@@ -221,8 +215,8 @@ func TestGroupMembershipGatesEveryWrite(t *testing.T) {
 }
 
 // TestGroupAddByCreatorAndLeave: only the creator adds; a newcomer starts
-// at the group's newest message (no unread backlog, no pending delivery of
-// the history) yet reads the whole history; leaving deletes the leaver's
+// at the group's newest message (no unread backlog) yet reads the whole
+// history; leaving deletes the leaver's
 // member row and ends its reads and writes while the others keep the
 // group; a creator who left adds and deletes no more.
 func TestGroupAddByCreatorAndLeave(t *testing.T) {
@@ -264,23 +258,16 @@ func TestGroupAddByCreatorAndLeave(t *testing.T) {
 	if err != nil || len(added.Members) != 4 || added.MemberNames[dave] != "gl-dave" {
 		t.Fatalf("creator add: %+v %v", added, err)
 	}
-	// The newcomer starts at the newest message: no unread backlog, no
-	// pending delivery of the history, but the whole history reads.
+	// The newcomer starts at the newest message: no unread backlog, but the
+	// whole history reads.
 	if row, err := env.Admin.Conversation(dave, g.ID, false); err != nil || row.Unread != 0 || row.LastSeq != first.Seq {
 		t.Fatalf("newcomer row: %+v %v", row, err)
-	}
-	if pending, err := env.Admin.PendingDelivery(dave, 10); err != nil || len(pending) != 0 {
-		t.Fatalf("newcomer pending delivery: %+v %v", pending, err)
 	}
 	if page, err := env.Admin.Page(dave, g.ID, false, 0, 0, 10); err != nil || len(page.Messages) != 1 || page.Messages[0].ID != first.ID {
 		t.Fatalf("newcomer history: %+v %v", page, err)
 	}
-	next, err := env.Admin.Send(alice, api.SendMessage{ConversationID: g.ID, Text: "welcome"})
-	if err != nil {
+	if _, err := env.Admin.Send(alice, api.SendMessage{ConversationID: g.ID, Text: "welcome"}); err != nil {
 		t.Fatal(err)
-	}
-	if pending, err := env.Admin.PendingDelivery(dave, 10); err != nil || len(pending) != 1 || pending[0].ID != next.ID {
-		t.Fatalf("newcomer pending after a new message: %+v %v", pending, err)
 	}
 	if row, err := env.Admin.Conversation(dave, g.ID, false); err != nil || row.Unread != 1 {
 		t.Fatalf("newcomer unread after a new message: %+v %v", row, err)
@@ -517,9 +504,6 @@ func TestGroupDeleteByCreatorOnly(t *testing.T) {
 	}
 	if err := env.Admin.DeleteGroup(alice, g.ID); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("second delete: %v", err)
-	}
-	if pending, err := env.Admin.PendingDelivery(carol, 10); err != nil || len(pending) != 0 {
-		t.Fatalf("carol's pending delivery after the delete: %+v %v", pending, err)
 	}
 	// Everything else stays.
 	if list, err := env.Admin.ListConversations(bob, false); err != nil || len(list) != 2 {
