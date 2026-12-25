@@ -1,13 +1,13 @@
 import { api, jsonOf, PfRefusal, settled, wire, type Pf } from '@polyforge/contract/host';
 import { PfError } from '@polyforge/kernel';
 import { alertsList, projectsGet, whoami } from '@polyforge/hub';
-import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend } from '@polyforge/messaging';
+import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgGroupRemove, msgMessages, msgSend } from '@polyforge/messaging';
 import { hubRows, readRegistry, whoamiOf } from '@polyforge/hub/host';
 import { issue, preview } from '@polyforge/host';
 import { resolveHost } from '@polyforge/settings';
 import { createFeedback, createGitIdentity, debug, resources, type createGitHub, type createHostHealth,
   type DebugSources, type FeedbackOps, type startResourceSampler } from '@polyforge/host/station';
-import { createAlerts, createTeam, type TeamHub } from '@polyforge/messaging/station';
+import { createAlerts, createTeam, type TeamHub, type TeamPorts } from '@polyforge/messaging/station';
 import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type WorkspaceScope } from '@polyforge/workspace';
 import { join } from 'node:path';
 import { maxWorkspaceShells } from '@polyforge/files';
@@ -36,6 +36,9 @@ export function teamHub(pf: Pf, profile: string): TeamHub {
     send: (target, input) => call(target, 'msg send', async ctx => jsonOf(await msgSend(ctx, { ...input, about_wi: '' })), 8000),
     create: (target, input) => call(target, 'msg group create', async ctx => jsonOf(await msgGroupCreate(ctx, input)), 8000),
     remove: (target, conversation) => call(target, 'msg group delete', async ctx => jsonOf(await msgGroupDelete(ctx, { conversation })), 8000),
+    addMembers: (target, conversation, members) => call(target, 'msg group add', async ctx => jsonOf(await msgGroupAdd(ctx, { conversation, members })), 8000),
+    removeMember: (target, conversation, user) => call(target, 'msg group remove', async ctx => jsonOf(await msgGroupRemove(ctx, { conversation, user })), 8000),
+    leave: (target, conversation) => call(target, 'msg group leave', async ctx => jsonOf(await msgGroupLeave(ctx, { conversation })), 8000),
   };
 }
 
@@ -44,8 +47,8 @@ export const searchAgents = (pf: Pf): LocalPagePorts['searchAgents'] => ({ profi
   settled(pf.hub('agents list', { cwd, profile }, ({ hub }) =>
     hub.listAgents({ ...(q && { q }), ...(after && { after }), limit: String(limit), not_machine: notMachine }), { timeoutMs: 5000, signal }));
 
-export function teamPages(pf: Pf, scope: WorkspaceScope): PageBindings {
-  const team = createTeam(profile => teamHub(pf, profile));
+export function teamPages(pf: Pf, scope: WorkspaceScope, ports: TeamPorts): PageBindings {
+  const team = createTeam(profile => teamHub(pf, profile), ports);
   function input({ url: { searchParams: query }, verify }: PageCall) {
     queryKeys(query, ['profile', 'workspace']);
     const profile = query.get('profile');
@@ -72,6 +75,9 @@ export function teamPages(pf: Pf, scope: WorkspaceScope): PageBindings {
     'POST /api/team-messages/{id}/read': page(team.markRead, async call => ({ ...conversation(call), body: await readJson(call.req, 1024) })),
     'POST /api/team-groups': page(team.createGroup, async call => ({ ...input(call), body: await readJson(call.req, 16 * 1024) })),
     'DELETE /api/team-groups/{id}': page(team.deleteGroup, conversation),
+    'POST /api/team-groups/{id}/members': page(team.addMembers, async call => ({ ...conversation(call), body: await readJson(call.req, 16 * 1024) })),
+    'DELETE /api/team-groups/{id}/members/{user}': page(team.removeMember, call => ({ ...conversation(call), user: call.params.user })),
+    'POST /api/team-groups/{id}/leave': page(team.leaveGroup, conversation),
   };
 }
 
@@ -158,11 +164,11 @@ export function githubPages(github: ReturnType<typeof createGitHub>): PageBindin
 
 export function host(pf: Pf, cwd: string, scope: WorkspaceScope, state: string, github: ReturnType<typeof createGitHub>,
   health: ReturnType<typeof createHostHealth>, sources: DebugSources, sampler: ReturnType<typeof startResourceSampler>,
-  roots?: { proc: string; cgroup: string }): PageBindings {
+  team: TeamPorts, roots?: { proc: string; cgroup: string }): PageBindings {
   const check = (call: PageCall) => noQuery(call, 'The health check route does not accept query parameters.');
   const limits = { max: maxStreams, heartbeatMs, maxQueuedBytes: maxBufferedBytes, maxTerminals: maxWorkspaceShells };
   return {
-    ...teamPages(pf, scope), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
+    ...teamPages(pf, scope, team), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
     // the managed include files live in the host's own config directory, never the account's ~/.config/polyforge
     ...identityPages(createGitIdentity({ configDir: join(state, 'config') })), ...githubPages(github),
     'GET /api/workstation/debug': page(debug, ({ url, token }) => ({ query: url.searchParams, sources, token, limits })),

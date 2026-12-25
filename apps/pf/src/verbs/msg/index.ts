@@ -14,7 +14,7 @@ import { stepAccessRefusal } from '../../kernel/stepctx.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { padRunes } from '../../render/index.ts';
 
-const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status';
+const actions = 'send|list|members|group|inbox|ack|show|contacts|reply|status|draft';
 
 const localClient = async (cli: CliContext) => stationClient(withStationSession(cli.engineFor(cli.explicitProfile(), cli.hostSocket()), cli.env));
 
@@ -25,6 +25,7 @@ const msgVerb: Verb = {
     '                   --text <text> [--about-wi <wi>]\n' +
     '       pf msg reply <id> --text <text> | pf msg status <id>\n' +
     '       pf msg inbox --agent [--since <id>] [--unread]\n' +
+    '       pf msg draft <draft id> --text <text>\n' +
     '       pf msg send (--to <user> | --conversation <id>) --text <text> [--about-wi <wi>] [--reply-to <msg>]\n' +
     '       pf msg list [--conversation <id>] [--after <seq>] [--before <seq>] [--limit N]\n' +
     '       pf msg members <conversation>\n' +
@@ -180,6 +181,14 @@ const msgVerb: Verb = {
         finishRead(cli, raw, JSON.parse, (r: { id: string; to: string; state: string }) =>
           cli.stdout.write(`sent ${r.id} to ${r.to} (${r.state})\n`));
         return;
+      }
+      case 'draft': {
+        const f = subFlags(cli, 'msg draft');
+        const text = f.string('text', '', 'the reply, as the owner may send it');
+        const left = parseCommandArgs(f, rest);
+        if (left.length !== 1 || text.value === '') throw new Error('msg draft: expected <draft id> and --text');
+        const raw = await (await localClient(cli))(socket.msgLocalDraft, { body: { id: left[0]!, text: text.value } });
+        return finishLine(cli, raw, `drafted ${left[0]!}; the owner sends it\n`);
       }
       case 'status': {
         if (rest.length !== 1) throw new Error('msg status: expected exactly one message id');

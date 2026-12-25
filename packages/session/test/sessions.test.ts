@@ -501,3 +501,80 @@ test('a retiring slot exit admits the waiting turn and a late old exit leaves th
   await waiting;
   assert.equal(service.hosts.get(id)?.status().running, false);
 });
+
+/** An idle session whose first message is in its history, and a listener that waits for it as a queued message does. */
+async function idleSession(t: import('node:test').TestContext, more: Partial<Adapter> = {}) {
+  const state = mkdtempSync(join(tmpdir(), 'sessions-idle-'));
+  t.after(() => rmSync(state, { recursive: true, force: true }));
+  const prompts: string[] = [];
+  const adapter: Adapter = {
+    available: async () => true,
+    async start(input) {
+      return {
+        async prompt(text) {
+          prompts.push(text);
+          input.onEvent({ type: 'message_end', message: { role: 'user', content: [{ type: 'text', text }] } });
+          input.onEvent({ type: 'prompt_done' });
+        },
+        async configure() {}, async abort() {}, close() { input.onExit(); },
+      };
+    },
+    ...more,
+  };
+  const service = sessions({ state, workspace: state, adapters: { pi: adapter, claude: adapter } });
+  const { id } = await service.start(principal, { harness: 'pi', cwd: state });
+  t.after(() => service.stop(principal, { id }));
+  await service.turn(principal, { id, text: 'first', source: 'user' });
+  /** Sends `text` as soon as the session, now busy, is free. */
+  const queue = (text: string) => {
+    assert.equal((service.admit({ id, text, source: 'user' }) as { outcome: string }).outcome, 'deferred');
+    const off = service.onAvailable(id, 'user', () => { off(); void service.admit({ id, text, source: 'user' }); });
+  };
+  const until = async (count: number) => {
+    for (const end = Date.now() + 20_000; prompts.length < count; await tick()) assert.ok(Date.now() < end, `prompt ${count}`);
+  };
+  return { service, host: service.hosts.get(id)!, prompts, queue, until };
+}
+
+for (const outcome of ['done', 'failed'] as const) {
+  test(`a message queued while the session forks goes once the fork is ${outcome}`, { timeout: 30_000 }, async t => {
+    const { host, prompts, queue, until } = await idleSession(t);
+    const gate = Promise.withResolvers<void>();
+    const fork = host.fork(async () => gate.promise).catch(() => {});
+    queue('queued');
+    if (outcome === 'done') gate.resolve(); else gate.reject(new Error('disk full'));
+    await fork;
+    await until(2);
+    assert.deepEqual(prompts, ['first', 'queued']);
+  });
+}
+
+test('a message queued while the model changes goes once it changed', { timeout: 30_000 }, async t => {
+  const model = { id: 'm1', provider: 'p' };
+  const gate = Promise.withResolvers<void>();
+  const { host, prompts, queue, until } = await idleSession(t, { catalog: async () => { await gate.promise; return { models: [model] } as never; } });
+  const change = host.configureHarness({ model }, () => {});
+  queue('queued');
+  gate.resolve();
+  await change;
+  await until(2);
+  assert.deepEqual(prompts, ['first', 'queued']);
+});
+
+test('a message queued while an earlier one is edited waits behind the edited one, and goes when the edit fails', { timeout: 30_000 }, async t => {
+  const { host, prompts, queue, until } = await idleSession(t);
+  const failing = Promise.withResolvers<{ resumeAt?: string }>();
+  const failed = host.edit('edited', [], 'row', () => failing.promise, () => {}).catch(() => {});
+  queue('queued');
+  failing.reject(new Error('no such row'));
+  await failed;
+  await until(2);
+  assert.deepEqual(prompts, ['first', 'queued']);
+  const rewound = Promise.withResolvers<{ resumeAt?: string }>();
+  const edit = host.edit('edited', [], 'row', () => rewound.promise, () => {});
+  queue('behind');
+  rewound.resolve({});
+  await edit;
+  await until(4);
+  assert.deepEqual(prompts.slice(2), ['edited', 'behind']);
+});

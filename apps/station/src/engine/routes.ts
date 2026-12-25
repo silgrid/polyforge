@@ -95,6 +95,10 @@ export const executionRoutes = [
     [socket.msgLocalSend, 'send'], [socket.msgLocalReply, 'reply'], [socket.msgLocalInbox, 'inbox'], [socket.msgLocalStatus, 'status'],
   ] as const).map(([op, action]) => hostRoute(op, ({ services, body, query, req }) =>
     localAction(localServices(services), stationLocalContext(services, req.identity, req.headers), action, { body, query }))),
+  hostRoute(socket.msgLocalDraft, ({ services, body, req }) => {
+    const { id, state } = services.drafts.write(stationSessionID(services, req.headers), body);
+    return { id, state };
+  }),
   route(socket.msgSend, async call => {
     const ctx = mail(call);
     const { to, from } = call.body;

@@ -1,5 +1,6 @@
 import { PfRefusal, type AihubAgents, type api, type LocalAgent } from '@polyforge/contract/host';
 import { sessionIDOf } from '@polyforge/messaging';
+import type { Drafts } from '@polyforge/messaging/station';
 import type { Sessions } from '@polyforge/session/service';
 import { cellsOf, scopePairs, type WorkspaceScope } from '@polyforge/workspace';
 import { HttpError, json, queryKeys, readJson, requestAborted } from '../http.ts';
@@ -11,6 +12,7 @@ export type AgentSearch = { q?: string; after?: string; limit: number; notMachin
 type HubAt = { profile: string; cwd: string; signal: AbortSignal };
 export type LocalPagePorts = {
   sessions: Pick<Sessions, 'rows' | 'store'>;
+  drafts: Pick<Drafts, 'list' | 'start' | 'done'>;
   scope: WorkspaceScope;
   workspaceOf(cwd: string): string | undefined;
   /** The connected AIHubs and this host's machine on each. */
@@ -90,5 +92,8 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
     'POST /api/local-messages': call => host(call, async ctx => localAction(svc, ctx, 'send', { query: call.url.searchParams, body: await read(call) })),
     'POST /api/local-messages/reply': call => host(call, async ctx => localAction(svc, ctx, 'reply', { query: call.url.searchParams, body: await read(call) })),
     'GET /api/local-messages/status': call => action(call, 'status'),
+    'GET /api/message-drafts': call => host(call, () => ({ drafts: svc.drafts.list() })),
+    'POST /api/message-drafts': call => host(call, async () => ({ draft: svc.drafts.start(await readJson(call.req)) })),
+    'POST /api/message-drafts/{id}/done': call => host(call, async () => ({ draft: await svc.drafts.done(call.params.id) })),
   };
 }

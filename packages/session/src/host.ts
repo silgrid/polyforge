@@ -406,7 +406,10 @@ export class SessionHost {
       if (!sameAccess(requested, access)) this.store.update(this.session, { access });
       // A runtime takes its point at launch: one running with another stops, and the next prompt starts it anew.
       if (runtime && slot && !(active && sameAccess(active, access))) this.interrupt(slot, 'The permission profile will apply on the next launch.');
-    } finally { this.controlling = false; }
+    } finally {
+      this.controlling = false;
+      this.onIdle?.();
+    }
     return this.permissionsSnapshot(capability);
   }
 
@@ -463,7 +466,10 @@ export class SessionHost {
         // even if the browser disconnects while the runtime acknowledges it.
       }
       this.store.update(this.session, { requested });
-    } finally { this.controlling = false; }
+    } finally {
+      this.controlling = false;
+      this.onIdle?.();
+    }
     return this.optionsSnapshot();
   }
 
@@ -586,7 +592,13 @@ export class SessionHost {
       verify();
       this.authorizeCommand();
       ({ resumeAt } = await rewind());
-    } finally { this.controlling = false; }
+    } catch (error) {
+      this.controlling = false;
+      this.onIdle?.();
+      throw error;
+    }
+    // The edited prompt goes first: whoever waits for the session is told once that one ended.
+    this.controlling = false;
     void this.prompt(text, images, resumeAt === undefined ? undefined : { resumeAt, cut: rowId }, sendId).catch(() => undefined);
   }
 
@@ -675,7 +687,10 @@ export class SessionHost {
     verify();
     this.forkLock = lock;
     try { return await run(verify); }
-    finally { this.forkLock = undefined; }
+    finally {
+      this.forkLock = undefined;
+      this.onIdle?.();
+    }
   }
 
   private busy(): PfError {

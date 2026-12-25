@@ -25,3 +25,4 @@ export * from './envdecl.ts';
 export * from './schedule-order.ts';
 export * from './queue-order.ts';
 export type * from './agent-directory.ts';
+export type * from './message-draft.ts';

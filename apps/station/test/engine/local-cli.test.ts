@@ -196,6 +196,34 @@ test('real station host routes serve the local CLI directory and mailbox without
   assert.match(taskCli.stderr, /refused inside a task agent/);
 });
 
+test('only the chosen session drafts', { timeout: 20_000 }, async t => {
+  const { services, router, pf, json, stepEnv, tokens, a, b, stepSession, butlerSession } = await localCli(t);
+  const { id } = services.drafts.start({ profile: 'default', conversation: 'conv_1', group: false, name: '张三',
+    messages: [{ id: 'msg_1', from: '张三', text: '周五能发吗？' }], session: a.id });
+  const draft = (env: Record<string, string>, text = '好的') => pf(['msg', 'draft', id, '--text', text], env);
+  const butlerToken = tokens.mint({ kind: 'butler', cell: 'default', project: 'fixture', session: butlerSession.id, wi: 'wi_2', step: '', round: 0, spawnN: 2 });
+  for (const [env, why] of [[{ PF_STATION_SESSION: b.id }, /AUTH-403: 只有被选中的会话能写这条草稿。/], [{}, /AUTH-403/],
+    [stepEnv, /refused inside a workflow step/], [{ PF_ACTOR: 'butler', PF_BUTLER_TOKEN: butlerToken }, /DAEMON-403/]] as const) {
+    const refused = await draft(env);
+    assert.equal(refused.code, 1);
+    assert.match(refused.stderr, why);
+  }
+  // The step's token itself, without the CLI's own refusal.
+  const claims = { kind: 'step' as const, cell: 'default', project: 'fixture', session: stepSession.id, wi: 'wi_1', step: 'work', round: 1, spawnN: 2 };
+  const direct = await router.dispatch({ method: 'POST', path: '/msg/local/draft', body: Buffer.from(JSON.stringify({ id, text: '不该写' })) }, { kind: 'step', claims });
+  assert.equal(direct.status, 403);
+  assert.equal(services.drafts.list()[0]!.state, 'working');
+
+  assert.deepEqual(await draft({ PF_STATION_SESSION: a.id }, '周五下午发\n放心'), { code: 0, stdout: `drafted ${id}; the owner sends it\n`, stderr: '' });
+  assert.deepEqual([services.drafts.list()[0]!.state, services.drafts.list()[0]!.text], ['written', '周五下午发\n放心']);
+  assert.deepEqual(await json(['msg', 'draft', id, '--text', '改一版'], { PF_STATION_SESSION: a.id }), { id, state: 'written' });
+  await services.drafts.done(id);
+  assert.match((await draft({ PF_STATION_SESSION: a.id })).stderr, /CORE-409: 这次起草已经停止/);
+  for (const args of [[id], ['--text', 'x'], [id, 'more', '--text', 'x']]) {
+    assert.match((await pf(['msg', 'draft', ...args], { PF_STATION_SESSION: a.id })).stderr, /msg draft: expected <draft id> and --text/);
+  }
+});
+
 test('the channel flag is refused', { timeout: 20_000 }, async t => {
   const { pf } = await localCli(t);
   for (const args of [['agent', 'list'], ['agent', 'show', '--member', 'work'], ['msg', 'send', '--member', 'work', '--text', 'x']]) {

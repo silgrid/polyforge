@@ -510,8 +510,9 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     ...items(pf, workspace, workspaces.scope, aihub.defaultHub, { localCards: profile => services.hubs.get(profile)?.cardFacts?.() ?? emptyLocalCardFacts(),
       retryClaimed: (profile, wi) => services.hubs.get(profile)?.retryClaimed?.(wi), closed: services.sources.closed }),
     ...files(preview, readRoot, writeRoot, filePlace, fileReadOnly),
-    ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler, resourceRoots),
-    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, sessions: services.sessions,
+    ...hostPages(pf, workspace, workspaces.scope, state, github, health, debugSources, resourceSampler,
+      { version: services.office.version, drafts: services.drafts }, resourceRoots),
+    ...localPages({ directory: services.directory, mailbox: services.mailbox, office: services.office, drafts: services.drafts, sessions: services.sessions,
       scope: workspaces.scope, workspaceOf: workspaces.workspaceOf, hubs: () => services.hubs,
       ticketSlug(profile, wi) {
         const slug = services.hubs.get(profile)?.guard.list().find(run => run.wi === wi)?.lane.slug;

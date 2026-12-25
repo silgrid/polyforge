@@ -35,6 +35,13 @@ test('the letters, registrations and receipts of a machine are signed; what a pe
   ]);
 });
 
+test('a member is taken out of a group by id, and a message a session drafted says so', async () => {
+  const { hub, calls } = client();
+  await hub.removeGroupMember('conv_1', 'usr_2');
+  await hub.sendMessage({ to: 'usr_2', text: '好的', ai_drafted: true });
+  assert.deepEqual(calls(), ['DELETE /api/v1/conversations/conv_1/members/usr_2 ', 'POST /api/v1/messages {"to":"usr_2","text":"好的","ai_drafted":true}']);
+});
+
 test('a refusal carries how long its Retry-After asks to wait, and nothing without one', async () => {
   const letter = { id: 'msg_1', from_agent: 'agent:a', to_agent: 'agent:b', text: 'x' };
   const body = { code: 'CORE-429', detail: 'slow down' };
