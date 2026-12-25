@@ -15,6 +15,12 @@ export const toQueue = (page: Page) => pane(page).getByRole('tab', { name: /^队
 export const toRunning = (page: Page) => pane(page).getByRole('tab', { name: /^运行态/ }).click();
 /** One of the 队列 tab's cards, whole. */
 export const queueCard = (page: Page, ref: string) => pane(page).getByRole('region', { name: '队列卡片' }).getByRole('listitem').filter({ has: page.getByRole('button', { name: new RegExp(`^${ref} `) }) });
+/** Where the parts of a 队列 card's first line and its title are painted, its buttons in order. */
+export const headOf = (card: Locator) => card.evaluate(node => {
+  const box = (part: Element) => { const { left, right, top, bottom } = part.getBoundingClientRect(); return { left, right, top, bottom }; };
+  const all = (selector: string) => [...node.querySelectorAll(selector)].map(box);
+  return { card: box(node), title: all('.queue-card-open')[0]!, number: all('b')[0]!, tags: all('.queue-tag'), acts: all('.desktop-button') };
+});
 export const cardOf = (page: Page, ref: string) => pane(page).getByRole('button', { name: new RegExp(`^${ref}`) });
 export const at = (minutes: number) => new Date(Date.UTC(2026, 11, 23, 10, minutes)).toISOString();
 

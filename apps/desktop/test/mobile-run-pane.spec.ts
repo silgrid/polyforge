@@ -3,7 +3,7 @@
 // with its steps at the top, a step's flyout covers the screen and its next model can be changed there. 「队列」: a ticket is
 // talked through and confirmed from its card.
 import { expect, test } from '@playwright/test';
-import { ask, at, broadcast, cardOf, catalogs, composer, conversation, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, world, writes } from './run-world.ts';
+import { ask, at, broadcast, cardOf, catalogs, composer, conversation, headOf, longHistory, openPane, pane, queueCard, queueWorld, shot, stepCell, stepFlyout, tool, toQueue, toRunning, world, writes } from './run-world.ts';
 
 test.describe.configure({ timeout: 60_000 });
 
@@ -228,6 +228,13 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 44�
   await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 409,
     json: { ok: false, outcome: 'refused', stage: 'before_ready', error: 'polyforge#633 的验收缺 AC2 的命令' } }), { times: 1 });
   const card = queueCard(page, 'polyforge#633'), confirm = card.getByRole('button', { name: '确认并开跑' });
+  // The two buttons keep together, above the title and off the number and the tags.
+  const { title, number, tags, acts } = await headOf(card);
+  expect(acts).toHaveLength(2);
+  expect(acts[1]!.top).toBe(acts[0]!.top);
+  expect(acts[1]!.left).toBeGreaterThan(acts[0]!.right);
+  expect(acts[0]!.bottom).toBeLessThanOrEqual(title.top);
+  for (const part of [number, ...tags]) expect(acts[0]!.left >= part.right || acts[0]!.top >= part.bottom).toBe(true);
   await confirm.tap();
   await expect(card.getByRole('alert')).toHaveText('没有开跑：polyforge#633 的验收缺 AC2 的命令');
   await card.evaluate(node => node.scrollIntoView({ block: 'center' }));
@@ -235,8 +242,12 @@ test('队列：开聊把话填进会话，确认只提交一次；按钮高 44�
   await confirm.tap();
   await expect(card).toContainText('正在开跑');
   expect(await writes(page)).toEqual([{ prep: { wi: 'wi_ask', profile: 'default', workspace: '/fixture/work', action: 'submit', approve: true } }]);
-  await queueCard(page, 'polyforge#634').getByRole('button', { name: '开聊 polyforge#634' }).tap();
   const choice = page.getByRole('dialog', { name: '选择会话开聊' });
+  await queueCard(page, 'sandbox#91').getByRole('button', { name: '再聊聊 sandbox#91' }).tap();
+  await expect(choice).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(choice).toBeHidden();
+  await queueCard(page, 'polyforge#634').getByRole('button', { name: '开聊 polyforge#634' }).tap();
   await choice.getByRole('button', { name: /Pi 历史/ }).tap();
   await expect(pane(page)).toBeHidden();
   await expect(page.getByLabel('消息', { exact: true })).toHaveValue(/^用聊票技能和我聊 polyforge#634：/);

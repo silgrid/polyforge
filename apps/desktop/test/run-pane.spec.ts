@@ -4,7 +4,7 @@
 // the butler and run routes (test/butler-fixture.mjs); run-world.ts builds tickets in any state.
 import { expect, test } from '@playwright/test';
 import type { Locator, Page, TestInfo } from '@playwright/test';
-import { broadcast, cardOf, composer, conversation, longHistory, openPane as openWorld, pane, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
+import { broadcast, cardOf, composer, conversation, headOf, longHistory, openPane as openWorld, pane, queueCard, queueCards, queueWorld, shot as themes, stepCell, stepFlyout,
   thread, tool, toQueue, toRunning, world } from './run-world.ts';
 import type { Ticket } from './run-world.ts';
 
@@ -224,6 +224,41 @@ test('队列页签：五种状态分三段，照主机的顺序，各有自己�
   await toRunning(page);
   await toQueue(page);
   await expect(filter.getByRole('button', { name: /^sandbox/ })).toHaveAttribute('aria-pressed', 'true');
+});
+
+/** Drags the right panel's edge until the panel is `width` wide. */
+async function panelWidth(page: Page, width: number) {
+  const handle = page.getByRole('separator', { name: '调整右栏宽度', exact: true }), box = (await handle.boundingBox())!;
+  const x = box.x + box.width / 2, y = box.y + box.height / 2, now = Number(await handle.getAttribute('aria-valuenow'));
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + now - width, y, { steps: 4 });
+  await page.mouse.up();
+  await expect(handle).toHaveAttribute('aria-valuenow', String(width));
+}
+
+test('the confirm buttons sit beside the ticket number', async ({ page }) => {
+  await openWorld(page, queueWorld());
+  await toQueue(page);
+  const cards = [{ ref: 'polyforge#633', buttons: 2 }, { ref: 'sandbox#91', buttons: 1 }];
+  for (const width of [560, 480, 280]) {
+    await panelWidth(page, width);
+    for (const { ref, buttons } of cards) {
+      const { card, title, number, tags, acts } = await headOf(queueCard(page, ref));
+      const at = `${ref} at ${width}`;
+      expect(acts, at).toHaveLength(buttons);
+      // On one line, at the card's right edge, above the title: no row of their own under it.
+      expect(new Set(acts.map(act => act.top)).size, at).toBe(1);
+      expect(Math.abs(card.right - acts.at(-1)!.right - 13), at).toBeLessThanOrEqual(1);
+      for (const act of acts) {
+        expect(act.bottom, at).toBeLessThanOrEqual(title.top);
+        expect(act.left, at).toBeGreaterThan(card.left);
+        for (const part of [number, ...tags]) expect(act.left >= part.right || act.top >= part.bottom, at).toBe(true);
+      }
+      if (width >= 480) expect(acts[0]!.top < number.bottom && acts[0]!.bottom > number.top, at).toBe(true);
+    }
+    await themes(page, 'QUEUE_SHOTS', `desktop-confirm-${width}`);
+  }
 });
 
 test('被占的、等前置的票只写在等什么，没有「开跑」，开没开自动开跑都一样；开着时马上轮到的也没有；没被挡的就绪票才有', async ({ page }) => {

@@ -78,13 +78,15 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     const error = queued ? undefined : state?.error;
     return <li key={key} className="queue-card" data-status={status}>
       <div className="queue-card-head">
-        {draft && <span className="queue-card-no" aria-hidden="true">{index + 1}</span>}
-        <b title={ref}>{ref}</b>
-        {!draft && !confirm && labels.workStatus({ value: status })}
-        {confirm && row.verdict && <span className="queue-tag" data-tone={tones[row.verdict]}>{verdicts[row.verdict]}</span>}
-        {priority && <span className="queue-tag" data-tone={row.priority === 'low' ? undefined : 'high'}>优先级 {priority}</span>}
-        {row.butlerMade && <span className="queue-tag">自动建</span>}
-        {!confirm && (run || talk)}
+        <div className="queue-card-ref">
+          {draft && <span className="queue-card-no" aria-hidden="true">{index + 1}</span>}
+          <b title={ref}>{ref}</b>
+          {!draft && !confirm && labels.workStatus({ value: status })}
+          {confirm && row.verdict && <span className="queue-tag" data-tone={tones[row.verdict]}>{verdicts[row.verdict]}</span>}
+          {priority && <span className="queue-tag" data-tone={row.priority === 'low' ? undefined : 'high'}>优先级 {priority}</span>}
+          {row.butlerMade && <span className="queue-tag">自动建</span>}
+        </div>
+        {(talk || run) && <div className="queue-card-acts">{talk}{run}</div>}
       </div>
       <button type="button" className="queue-card-open" data-card={key} title={title} aria-label={`${ref} ${title}`.trim()}
         {...(queued && { 'aria-haspopup': 'dialog', 'aria-expanded': key === expanded })} onClick={() => onOpen(row)}>
@@ -94,7 +96,6 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
       {!draft && !confirm && lineNotes(row, error).map(note => <p key={note}>{note}</p>)}
       {noWorkflow && confirm && <p>没有工作流，不能开跑：要先在会话里审查一次。</p>}
       {confirm && row.approval && !noWorkflow && <p>这张票是 AI 建的，点「确认并开跑」也表示你同意做这件事。</p>}
-      {confirm && (talk || run) && <div className="queue-card-acts">{talk}{run}</div>}
       {error && <p className="run-error" role="alert">{error}</p>}
     </li>;
   }

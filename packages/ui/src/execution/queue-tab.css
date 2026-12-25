@@ -15,8 +15,14 @@
 .queue-card[data-status='start_failed']:hover { background: color-mix(in srgb, var(--hover) 50%, var(--red-bg)); }
 .queue-card[data-status='awaiting_analysis'], .queue-card:has(> [aria-expanded='true']) { border-color: var(--blue); }
 .queue-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.queue-card-head > b { overflow: hidden; font: var(--pf-ui-medium, 500) calc(12.5px * var(--pf-ui-scale, 1)) / 1.5 var(--pf-font-mono); text-overflow: ellipsis; white-space: nowrap; }
-.queue-card-head > .desktop-button { margin-inline-start: auto; }
+.queue-card-head b { overflow: hidden; font: var(--pf-ui-medium, 500) calc(12.5px * var(--pf-ui-scale, 1)) / 1.5 var(--pf-font-mono); text-overflow: ellipsis; white-space: nowrap; }
+.queue-card-ref { display: contents; }
+/* Beside two buttons the tags wrap first, so that the buttons stay on the number's line; without the room for that they
+   go under it together. */
+.queue-card-head:has(.desktop-button + .desktop-button) { align-items: baseline; }
+.queue-card-head:has(.desktop-button + .desktop-button) > .queue-card-ref { display: flex; flex: 1 1 calc(220px * var(--pf-ui-scale, 1)); flex-wrap: wrap;
+  align-items: center; gap: 4px 8px; min-width: 0; }
+.queue-card-acts { display: flex; flex: none; gap: 8px; margin-inline-start: auto; }
 .queue-card-no { min-width: 18px; color: var(--muted); }
 .queue-tag { flex: none; padding: 0 7px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .queue-tag[data-tone='high'] { background: var(--amber-bg); color: var(--amber); }
@@ -35,5 +41,4 @@
 .queue-card dl > div { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; }
 .queue-card dt { color: var(--muted); }
 .queue-card dd { margin: 0; overflow-wrap: anywhere; }
-.queue-card-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .run-pane[data-phone] :is(.queue-card, .run-empty) .desktop-button { min-height: 44px; padding-inline: 16px; }
