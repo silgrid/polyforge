@@ -4,7 +4,7 @@ import type { butlerPf } from '@polyforge/execution';
 import { createBus, topics } from '@polyforge/events';
 import { Slots, ownerAnswers, recordOwnerAnswer, returnedToDraft, ticketOpen, type Guard, type LedgerEntry, type Run, type runTools } from '@polyforge/execution';
 import { butlerAddress, createDirectory, createMailbox, deliveryText, formalOwner, sameDispatch, sessionIDOf, type DirectoryContribution, type LocalAddress, type MailDispatch, type MemberMailboxPort, type Message, type Project } from '@polyforge/messaging';
-import { createPostOffice } from '@polyforge/messaging/station';
+import { createDrafts, createPostOffice } from '@polyforge/messaging/station';
 import { sessions, useRefusal, type Harness, type Session, type SessionOptions, type TurnLimits } from '@polyforge/session/service';
 import { readLetter, type HarnessUse } from '@polyforge/contract';
 import { defaultMaxConcurrentJobs } from '@polyforge/settings';
@@ -559,6 +559,29 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
       const { butler } = connection.guard.members(wi);
       return run.status === 'done' || run.status === 'fail' ? 'ended' : butler ? `session:${butler}` : undefined;
     } });
+  const drafts = createDrafts({ state: options.state, log,
+    session(id) {
+      const session = service.store.sessions.get(id);
+      if (!session || session.kind || session.dispatch || session.archived || workspaceState(session.cwd) !== 'active') return undefined;
+      const { name, auto } = calledBy(session);
+      return name ?? auto ?? '新会话';
+    },
+    async ask(id, { sendId, text, wanted }) {
+      for (;;) {
+        const session = service.store.sessions.get(id);
+        if (!session || !wanted()) return;
+        service.hostFor(session);
+        const admitted = service.admit({ id, text, sendId, source: 'user' });
+        const result = admitted instanceof Promise ? await admitted : admitted;
+        if (result.outcome === 'accepted') return result.turn.done;
+        if (result.outcome === 'refused') throw new PfError('', result.detail ?? result.reason);
+        // The session is busy: the message waits here for its end.
+        await new Promise<void>(resolve => {
+          const stop = service.onAvailable(id, 'user', () => { stop(); resolve(); });
+        });
+      }
+    },
+    changed: ({ id, state }) => { bus.publish(topics.drafts, 'draft.changed', { id, state }); } });
   const directory = createDirectory(() => {
     const sessionRows = [...service.store.sessions.values()].map(session => {
       const workspace = options.workspaces?.of(session.cwd);
@@ -592,7 +615,7 @@ export function stationServices(options: SessionOptions, bus = createBus(), log:
     await mailbox.recover().catch(error => log(errorText(error)));
   }
   return { recheckTicket(profile: string, wi: string) { const connection = hubs.get(profile); if (connection) recheckTicket(profile, connection, wi); },
-    bus, sessions: service, slots, mailbox, directory, office, hub, hubs, sources, reconcile, log,
+    bus, sessions: service, slots, mailbox, directory, office, drafts, hub, hubs, sources, reconcile, log,
     bindExecutionCell(profile: string, cell: FormalCell) { formalCells.set(profile, cell); },
     unbindExecutionCell(profile: string) { formalCells.delete(profile); },
     async replyOwnerAnswer({ scope, mail, text }: { scope: Project; mail: Message; text: string }) {

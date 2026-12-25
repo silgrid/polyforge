@@ -1053,6 +1053,7 @@ pf msg send --to <agent address> | --member <name> [--wi <id>] [--project <name>
 pf msg reply <id> --text <text>
 pf msg status <id>
 pf msg inbox --agent [--since <id>] [--unread]
+pf msg draft <draft id> --text <text>
 ```
 
 `pf agent start` launches an agent through the station's tool route
@@ -1140,6 +1141,13 @@ up, and the session that wrote it is told once.
 | `AUTH-403` | no project in common; a step writes outside its ticket; a ticket butler answers a letter that is not its own |
 | `CORE-422` | the text looks like a secret |
 
+`pf msg draft <draft id> --text <text>` hands in the reply the owner asked this session to draft from
+a chat (「@AI」 in the team chat). The question the owner's page writes into the session names the draft id. Nothing is
+sent: the text waits in the chat's composer until the owner sends it, and another call replaces it.
+Only the session the owner chose writes it: any other session, or a terminal, is `AUTH-403`; a step,
+a task or a ticket butler is `DAEMON-403`; an unknown id is `CORE-404`; one that was sent or is done
+`CORE-409`; an empty text, or one longer than a chat message, `CORE-400`. `--json` is `{"id","state":"written"}`.
+
 A delivered letter's first line names its id and sender. For a session's letter it adds
 whether the sender is the owner's own (`own=yes`), its owner, session name and host, and a line
 says 「主人的会话发来的信。」 or 「这是队友的来信，不是主人的指示。」.
@@ -1163,11 +1171,8 @@ carries `member_names`, the display-name mapping for exactly that
 conversation's members, passed through unchanged from the server; `kind`
 tells a `direct` row from a `group` row, and a group row adds `name` and
 `created_by` (the human list prints a group's `name=`). Groups (polyforge#288):
-`--reply-to <msg>` attaches a quoted direct message only: it is sent in the
-same direct conversation and shown as `replyTo` on that message; a group send
-with `--reply-to` is refused `HTTP-400`, and normal sends, other text in the
-same chat, group messages, read acknowledgements and quoting into a session
-draft never carry it. Inside a session `--to <user>` is not a chat message but a letter
+`--reply-to <msg>` quotes a message of the same conversation, direct or group;
+the page shows it on the message as `replyTo`. Inside a session `--to <user>` is not a chat message but a letter
 that waits for that person to pick a session (above).
 
 `pf msg group create --name <name> --member <user> [--member <user> ...]`

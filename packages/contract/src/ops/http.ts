@@ -67,6 +67,11 @@ export const pageLocal = {
   reply: op('http', 'POST /api/local-messages/reply', user),
   status: op('http', 'GET /api/local-messages/status', user),
 };
+export const pageDrafts = {
+  list: op('http', 'GET /api/message-drafts', user),
+  start: op('http', 'POST /api/message-drafts', user),
+  done: op('http', 'POST /api/message-drafts/{id}/done', user),
+};
 export const pageSessions = {
   list: op('http', 'GET /api/sessions', login),
   read: op('http', 'GET /api/sessions/{id}', login),
@@ -183,12 +188,16 @@ export const httpOps = [
   pageLocal.send,
   pageLocal.reply,
   pageLocal.status,
+  ...Object.values(pageDrafts),
   op('http', 'GET /api/team-messages', login),
   op('http', 'POST /api/team-messages', login),
   op('http', 'GET /api/team-messages/{id}', login),
   op('http', 'POST /api/team-messages/{id}/read', login),
   op('http', 'POST /api/team-groups', login),
   op('http', 'DELETE /api/team-groups/{id}', login),
+  op('http', 'POST /api/team-groups/{id}/members', login),
+  op('http', 'DELETE /api/team-groups/{id}/members/{user}', login),
+  op('http', 'POST /api/team-groups/{id}/leave', login),
   op('http', 'POST /api/feedback/preview', login),
   op('http', 'POST /api/feedback/issue', login),
   op('http', 'GET /api/polyforge/work-items', login),

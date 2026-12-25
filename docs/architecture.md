@@ -315,7 +315,7 @@ persisted nor an explicit id exists; the display name remains separate, and
 existing persisted ids keep priority.
 
 The station serves the directory and local mailbox through its Host-face
-operations (`/agent/self|list|show` and `/msg/local/send|reply|inbox|status`)
+operations (`/agent/self|list|show` and `/msg/local/send|reply|inbox|status|draft`)
 and the host-user page routes under `/api/local-*`; the Engine router keeps
 `bindSocket(..., 'host', ...)` so none of them needs a routed Cell. The host
 identities are verified at that boundary: a local CLI user is the ordinary

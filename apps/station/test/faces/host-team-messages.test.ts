@@ -94,6 +94,8 @@ function verbOf(req: FakeRequest): string {
   if (req.path === '/api/v1/messages/ack') return 'ack';
   if (req.path === '/api/v1/messages') return req.json()?.conversation_id ? 'send-group' : 'send';
   if (req.method === 'POST' && req.path === '/api/v1/conversations') return 'group-create';
+  if (conversation && req.path.includes('/members')) return req.method === 'POST' ? 'group-add' : 'group-remove';
+  if (conversation && req.path.endsWith('/leave')) return 'group-leave';
   if (req.method === 'DELETE' && conversation) return 'group-delete';
   return 'unknown';
 }
@@ -131,7 +133,7 @@ async function fixture(t: TestContext, options: { unreadable?: boolean; pairs?: 
   for (const method of ['GET', 'POST', 'DELETE']) station.hub(method, '/api/v1/{rest...}', answer);
   const pairs = (options.pairs ?? defaultPairs)(a, b);
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
-  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope)));
+  const served = await serveRoute(t, signedIn(teamPages(station.pf, scope, { version: () => 2, drafts: { ready: draft => draft === 'draft_ready', sent() {} } })));
   /** Every AIHub request the station's pf made: its Cell and the request. */
   const allCalls = async () => station.seen.filter(entry => entry.includes('|') && entry.split('|')[1]!.split(' ')[1]!.startsWith('/aihub/'))
     .map(entry => {
@@ -354,6 +356,7 @@ test('invalid route, send and group fields are refused before reading the scope 
     { to: '--to', text: 'hi' }, { to: `${peer}\n`, text: 'hi' }, { to: [peer], text: 'hi' },
     { to: peer, text: ' \n\t' }, { to: peer, text: 'hi\0' }, { to: peer, text: '\ud800' }, { to: peer, text: '界'.repeat(1366) },
     { conversation: '--conversation', text: 'hi' }, { to: peer, conversation: groupId, text: 'hi' }, { conversation: groupId },
+    { to: peer, text: 'hi', reply_to: 'x' }, { conversation: groupId, text: 'hi', draft: 7 },
   ]) assert.equal((await f.raw(at(api), { method: 'POST', body })).status, 400, JSON.stringify(body));
   assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'x'.repeat(33 * 1024) } })).status, 413);
   assert.equal((await f.raw(at(api), { method: 'POST', body: { to: peer, text: 'hi' }, messageKey: null })).status, 400);
@@ -367,6 +370,10 @@ test('invalid route, send and group fields are refused before reading the scope 
   assert.equal((await f.raw(at(groupsApi), { method: 'DELETE' })).status, 405);
   assert.equal((await f.raw(at(`${groupsApi}/${groupId}`), { method: 'POST', body: {} })).status, 405);
   assert.equal((await f.raw(at(`${groupsApi}/--profile`), { method: 'DELETE' })).status, 400);
+  for (const body of [{}, { members: [] }, { members: ['--member'] }, { members: [peer, peer] }, { members: [peer], name: 'x' }]) {
+    assert.equal((await f.raw(at(`${groupsApi}/${groupId}/members`), { method: 'POST', body })).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await f.raw(at(`${groupsApi}/${groupId}/members/--profile`), { method: 'DELETE' })).status, 400);
   assert.deepEqual(await f.allCalls(), []);
   assert.deepEqual(f.state.asked, []);
 });
@@ -681,7 +688,7 @@ test('a request that ends while its pf calls wait for a slot runs none of them l
 });
 
 
-test('direct replies keep reply_to through send and show, while groups reject it before any Hub call', async t => {
+test('replies keep reply_to through send and show, in a direct conversation and in a group', async t => {
   const f = await fixture(t);
   await f.replies({ send: json({ ...sent, text: '回复', reply_to: received.id }) });
   const sentReply = await f.raw(at(api), { method: 'POST', body: { to: peer, text: '回复', reply_to: received.id }, messageKey: randomUUID() });
@@ -689,13 +696,63 @@ test('direct replies keep reply_to through send and show, while groups reject it
   assert.equal(sentReply.body.message.replyTo, received.id);
   assert.deepEqual(JSON.parse((await f.calls()).filter(isSend).at(-1)!.slice('POST /api/v1/messages '.length)),
     { to: peer, text: '回复', reply_to: received.id });
-  const before = (await f.calls()).length;
-  assert.equal((await f.raw(at(api), { method: 'POST', body: { conversation: groupId, text: 'x', reply_to: received.id }, messageKey: randomUUID() })).status, 400);
-  assert.equal((await f.calls()).length, before);
+  await f.replies({ list: json({ conversations: [group] }),
+    'send-group': json({ ...sent, conversation_id: groupId, text: '群里回', reply_to: received.id }) });
+  const inGroup = await f.raw(at(api), { method: 'POST', body: { conversation: groupId, text: '群里回', reply_to: received.id } });
+  assert.equal(inGroup.body.message.replyTo, received.id);
+  assert.equal((await f.calls()).at(-1), `POST /api/v1/messages ${JSON.stringify({ conversation_id: groupId, text: '群里回', reply_to: received.id })}`);
   await f.replies({ history: json({ messages: [{ ...received, reply_to: sent.id }] }) });
   const detail = await f.raw(at(`${api}/${id}`));
   assert.equal(detail.body.messages[0].replyTo, sent.id);
   await f.replies({ history: json({ messages: [{ ...received, conversation_id: groupId, reply_to: sent.id }] }),
     list: json({ conversations: [conversation, group] }) });
-  assert.equal((await f.raw(at(`${api}/${groupId}`))).body.messages[0].replyTo, undefined);
+  assert.equal((await f.raw(at(`${api}/${groupId}`))).body.messages[0].replyTo, sent.id);
+});
+
+test('a message goes out marked only as the draft waiting to be sent, and whoever reads the chat sees the mark', async t => {
+  const f = await fixture(t);
+  await f.replies({ send: json({ ...sent, text: '好的', ai_drafted: true }), history: json({ messages: [{ ...received, ai_drafted: true }, sent] }) });
+  const posted = async (draft: string) => (await f.raw(at(api), { method: 'POST', body: { to: peer, text: '好的', draft } })).body.message;
+  assert.equal((await posted('draft_ready')).aiDrafted, true);
+  assert.equal((await f.calls()).at(-1), `POST /api/v1/messages ${JSON.stringify({ to: peer, text: '好的', ai_drafted: true })}`);
+  await posted('draft_unknown');
+  assert.equal((await f.calls()).at(-1), sendArgs(peer, '好的'));
+  assert.deepEqual((await f.raw(at(`${api}/${id}`))).body.messages.map((row: { aiDrafted?: true }) => row.aiDrafted), [true, undefined]);
+});
+
+test('groups: the creator adds and removes members, and any member leaves', async t => {
+  const f = await fixture(t);
+  const theirs = { ...group, id: 'conv_theirs', created_by: peer }, two = { ...group, members: [owner, peer] };
+  const members = `${groupsApi}/${groupId}/members`;
+  await f.replies({ list: json({ conversations: [conversation, two, theirs] }),
+    'group-add': json(group), 'group-remove': json({ ok: true }), 'group-leave': json({ ok: true }) });
+  assert.deepEqual(await f.raw(at(members), { method: 'POST', body: { members: [otherPeer] } }), { status: 200, body: { conversation: projectedGroup } });
+  assert.equal((await f.calls()).at(-1), `POST /api/v1/conversations/${groupId}/members ${JSON.stringify({ members: [otherPeer] })}`);
+  assert.deepEqual(await f.raw(at(`${members}/${peer}`), { method: 'DELETE' }), { status: 200, body: { ok: true } });
+  assert.equal((await f.calls()).at(-1), `DELETE /api/v1/conversations/${groupId}/members/${peer}`);
+  assert.deepEqual(await f.raw(at(`${groupsApi}/conv_theirs/leave`), { method: 'POST' }), { status: 200, body: { left: true } });
+  assert.equal((await f.calls()).at(-1), 'POST /api/v1/conversations/conv_theirs/leave');
+
+  const writes = async () => (await f.calls()).filter(args => !args.startsWith('GET ')).length, before = await writes();
+  assert.deepEqual(await f.raw(at(`${groupsApi}/conv_theirs/members`), { method: 'POST', body: { members: [otherPeer] } }),
+    { status: 403, body: { error: '只有群的创建者可以给群聊加人。' } });
+  assert.deepEqual(await f.raw(at(`${groupsApi}/conv_theirs/members/${otherPeer}`), { method: 'DELETE' }),
+    { status: 403, body: { error: '只有群的创建者可以从群聊移人。' } });
+  assert.deepEqual(await f.raw(at(`${groupsApi}/${id}/leave`), { method: 'POST' }), { status: 400, body: { error: '只能退出群聊。' } });
+  assert.equal((await f.raw(at(`${groupsApi}/conv_gone/leave`), { method: 'POST' })).status, 404);
+  assert.equal(await writes(), before);
+});
+
+test('groups: why a member change did not happen is said, an AIHub too old to remove members included', async t => {
+  const f = await fixture(t);
+  const members = `${groupsApi}/${groupId}/members`, listing = { list: json({ conversations: [group] }) };
+  await f.replies({ ...listing, 'group-add': refuse('CORE-404', 'user "ghost" is not a human user'),
+    'group-remove': refuse('HTTP-404', '404 page not found'), 'group-leave': refuse('AUTH-403', 'not a member') });
+  assert.deepEqual(await f.raw(at(members), { method: 'POST', body: { members: ['ghost'] } }),
+    { status: 404, body: { error: 'CORE-404: user "ghost" is not a human user', code: 'CORE-404', ok: false, outcome: 'refused' } });
+  assert.deepEqual(await f.raw(at(`${members}/${peer}`), { method: 'DELETE' }), { status: 409, body: { error: 'AIHub 版本太旧，升级后才能移人。' } });
+  assert.deepEqual(await f.raw(at(`${groupsApi}/${groupId}/leave`), { method: 'POST' }), { status: 404, body: { error: '此群聊已删除或你已不在群内。' } });
+  await f.replies({ ...listing, 'group-remove': refuse('CORE-404', `user "${peer}" is not a member of group ${groupId}`), 'group-add': json({ ok: true }) });
+  assert.match((await f.raw(at(`${members}/${peer}`), { method: 'DELETE' })).body.error, /is not a member/);
+  assert.equal((await f.raw(at(members), { method: 'POST', body: { members: [peer] } })).body.outcome, 'unknown');
 });
