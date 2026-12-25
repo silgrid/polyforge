@@ -449,6 +449,18 @@ test('「核对通过，关票」没收到结果而票已经关掉：当作关�
   await expect(queueCard(page, 'polyforge#633').getByRole('button', { name: /^polyforge#633/ })).toBeFocused();
 });
 
+for (const [what, failure] of [['这个项目', { profile: 'default', project: 'polyforge' }], ['它所在的 AIHub', { profile: 'default' }]] as const) {
+  test(`「核对通过，关票」没收到结果，重读又没读到${what}：不说已关票`, async ({ page }) => {
+    await openWorld(page, queueWorld());
+    await page.route('**/api/polyforge/prep', route => route.fulfill({ status: 502, json: { ok: false, outcome: 'unknown', error: 'AIHub 没有回应。' } }));
+    await page.route('**/api/polyforge/cards', route => route.fulfill({ json: { failures: [{ ...failure, reason: 'AIHub 没有回应' }],
+      cards: queueCards().filter(item => 'project' in failure && item.project !== failure.project) } }));
+    await queueCard(page, 'polyforge#654').getByRole('button', { name: /^核对通过，关票/ }).click();
+    await expect(page.getByText('polyforge#654 没有收到结果，可能已经关掉：AIHub 没有回应。可以再点一次。')).toBeVisible();
+    await expect(page.getByText('已关票')).toHaveCount(0);
+  });
+}
+
 test('用键盘关票：焦点到下一张卡片，没有下一张就到这一段的标题，队列空了到「队列」标签', async ({ page }) => {
   const check = (n: number) => ({ ...queueCards().find(card => card.wi === 'wi_check')!, key: `wi:default:wi_${n}`, wi: `wi_${n}`, slug: `polyforge#${n}` });
   await openWorld(page, { ...queueWorld(), cards: [check(1), check(2), check(3)] });

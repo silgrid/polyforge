@@ -13,7 +13,7 @@ import { useInboxRefresh } from './LivePanels.tsx';
 import { readButlers, runAsks, type ButlerRow, type ButlerView } from './butler-client.ts';
 import type { WorkLabels } from './ButlerAsk.tsx';
 import type { SettingsHarnessCatalogs } from '@polyforge/ui/kit/state';
-import { groupRunCards, type CardsRead, type OpenTicketChat, type WaitingLine } from './cards.ts';
+import { groupRunCards, unreadIn, type CardsRead, type OpenTicketChat, type WaitingLine } from './cards.ts';
 import './jobs-pane.css';
 import './run-pane.css';
 
@@ -96,8 +96,7 @@ export function RunPane({ connectionKey, open, opened, onClose, butlers, cards, 
   const first = [...groups.waiting.flatMap(line => line.kind === 'card' ? [line.row] : []), ...groups.running].find(hasConversation);
   const last = useRef<CardRow>(undefined);
   const kept = last.current?.key === chosen?.key ? last.current : undefined;
-  // A read that left the ticket's project out does not say that the ticket ended.
-  const unread = kept && (!cards.rows || cards.failures.some(item => item.profile === kept.profile && (!item.project || item.project === kept.project)));
+  const unread = kept && (!cards.rows || unreadIn(cards.failures, kept));
   const own = cards.rows?.find(row => row.key === chosen?.key && hasConversation(row)) ?? (unread ? kept : undefined);
   const row = own ?? (phone ? undefined : first);
   useLayoutEffect(() => {

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { queueSections, startable, type CardRow, type CardsTruncated } from '@polyforge/contract';
 import { Button, toast } from '@polyforge/ui/kit/components';
 import type { WorkLabels } from './ButlerAsk.tsx';
-import type { CardsRead, OpenTicketChat } from './cards.ts';
+import { unreadIn, type CardsRead, type OpenTicketChat } from './cards.ts';
 import { closeCard, submitCard, toastClosed } from './PrepReady.tsx';
 import { cardRef, cardTitle } from './RunCards.tsx';
 import './queue-tab.css';
@@ -66,13 +66,14 @@ export function QueueTab({ open, rows, truncated, shows, filtered, labels, expan
     busy.current.delete(key);
     tell(error ? { error } : undefined);
     if (!error) return;
-    const read = await reload(), now = read?.find(item => item.key === key);
+    const read = await reload(), now = read?.rows.find(item => item.key === key);
     // It left the queue, and its card with it, or waits in the line, whose cards show no refusal. One with a card runs
-    // after all, which answers a submit but not a close; a close whose answer was lost and left no card is done.
+    // after all, which answers a submit but not a close; a close whose answer was lost is done when the
+    // project was read and has no card of it.
     if (read && (now?.group !== 'queue' || (failure.close && now.status === 'queued'))) {
       settled.current = places;
       tell();
-      if (!now && failure.close === 'unknown') toastClosed(cardRef(row));
+      if (!now && failure.close === 'unknown' && !unreadIn(read.failures, row)) toastClosed(cardRef(row));
       else if (!now || failure.close) toast(`${cardRef(row)} ${error}`, { tone: 'error' });
       return;
     }
