@@ -16,12 +16,12 @@ import { sentAttachments } from '../kit/session-upload.ts';
 
 export function Composer({ state: pane }: { state: ReturnType<typeof useSessionPane> }) {
   const { session, updateComposer, onForgetFork, location, harnessChoice, onManageConnections, readOnly, record,
-    showLocation, unavailable, history, tools, status, loading, ready, attachments, references, attaching, editing,
+    showLocation, unavailable, history, tools, status, loading, ready, attachments, references, mentions, attaching, editing,
     pending, sending, stopPending, stopOverdue, dialogs, tasks, setDetail, reveal, setReveal, error, fileLinks, usage, input,
     summaryId, summaryToggle, summaryOpen, setSummaryOpen, feedback, sessionOptions, noModels, permissions, queuedMessages,
     queuePanel, offline, canOperate, submit, dropQueued, retryQueued, cancelEdit, addAttachments, stop, canRefresh,
     refreshHistory, answer, messages, harness, state, needsConfirmation, tone, forkPhase, showStop, stopDisabled, stopButton,
-    elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference, landmark } = pane;
+    elsewhere, place, unstarted, actions, composerOpen, composerForm, menus, textarea, removeReference, removeMention, landmark } = pane;
   const embedded = landmark !== 'main' || record;
   if (record) return <div className="session-dock"><div className="session-dock-column">
     <div className="session-notices">{error && <p className="session-notice" role="alert">{error}</p>}</div>
@@ -99,6 +99,13 @@ export function Composer({ state: pane }: { state: ReturnType<typeof useSessionP
                 blocked={!canOperate || forkPhase === 'submitting'} />}
               <ContextMeter usage={usage} harness={session.harness} showUnknown={embedded} />
             </>}>
+            {mentions && mentions.length > 0 && <ul className="session-references" aria-label="要联系的会话">
+              {mentions.map(({ address, name, place }) => <li key={address}>
+                <button type="button" aria-label={`移除要联系的会话 ${name}`} title="移除要联系的会话"
+                  onClick={() => removeMention(address)}><SessionIcon name="close" /></button>
+                <span>要联系的会话 · {name}（{place}）</span>
+              </li>)}
+            </ul>}
             {references.length > 0 && <ul className="session-references" aria-label="已附上的记忆">
               {references.map(item => <li key={item.id} title={item.truncated ? '正文超过 100,000 字符，只附上开头部分。' : undefined}>
                 <button type="button" aria-label={`移除记忆引用 ${item.title}`} title="移除记忆引用"

@@ -1246,6 +1246,8 @@ export function createFixture({ tls, assets, buildWeb } = {}) {
         }
         if (butler?.route(response, method, pathname, searchParams, input)) return;
         if (pathname === '/api/inbox' && method === 'GET') return json(response, []);
+        // The composer's 「@」 menu (apps/station/src/faces/local.ts); a spec that needs sessions routes its own.
+        if (pathname === '/api/local-agents' || pathname === '/api/aihub-agents') return json(response, { agents: [] });
         if (pathname === '/api/butler' && method === 'GET') return json(response, { rows: [], handoverThreshold: 600_000 });
         if (pathname === '/api/polyforge/cards' && method === 'GET') {
           const project = job?.slug?.replace(/#\d+$/, '') ?? 'polyforge';

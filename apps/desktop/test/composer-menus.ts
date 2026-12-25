@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts
+// carries: packages/ui/src/session/ComposerMenus.tsx, packages/ui/src/session/composer-menu.css, packages/ui/src/session/slash-commands.ts, packages/ui/src/session/file-fuzzy.ts, packages/ui/src/session/useMentionSearch.ts, packages/ui/src/session/session-mentions.ts, packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/kit/session-upload.ts, packages/ui/src/kit/requests/page-transport.ts, packages/contract/src/wire/client/page-client.ts
 // Shared by session-composer-menus.spec.ts (desktop) and mobile-composer-menus.spec.ts (phones): the composer's 「/」
 // command palette and 「@」 file menu, one popup over the message box. A keyboard walks
 // it with ↑↓ and chooses with Tab or Enter; on a phone Enter breaks the line and a tap chooses.
@@ -278,6 +278,7 @@ export async function checkFileMenu(page: Page, request: APIRequestContext, kind
   await message.pressSequentially('看一下 @');
   await checkPlaced(page, menu);
   await expect(menu.getByRole('status')).toHaveText('文件 · 11 个匹配项');
+  expect(await names(menu)).toHaveLength(8);
   expect((await names(menu)).slice(0, 4)).toEqual(['docs/', 'README.md', 'src/', 'my notes/']);
 
   // Filtering by name; the chosen file closes its token with a space and the caret after it.
@@ -363,4 +364,264 @@ export async function checkEditedDraft(page: Page, request: APIRequestContext) {
   await message.pressSequentially(' 和 @REA');
   await expect(menu).toBeVisible();
   expect((await names(menu))[0]).toBe('README.md');
+}
+
+const hour = 3_600_000;
+const sessionId = (last: number) => `00000000-0000-4000-8000-${String(last).padStart(12, '0')}`;
+const local = (last: number, name: string, ago: number, extra: object = {}) => ({ address: `agent:${sessionId(last)}@localhost`, role: 'session',
+  session: sessionId(last), name, projects: ['polyforge'], mailed: false, lastMessageAt: Date.now() - ago * hour, ...extra });
+/** Eleven sessions and a butler to choose from; this session, a step and a session without a name of its own among them. */
+const localAgents = [
+  ...Array.from({ length: 9 }, (_, index) => local(index + 1, `旧会话 ${9 - index}`, 40 - index)),
+  local(20, '登录 "改造"', 2, { title: '登录 "改造"' }),
+  local(21, `第一行\n${'长'.repeat(60)}`, 3, { projects: ['web'] }),
+  local(22, 'butler', 1, { role: 'butler', workItem: 'polyforge#640' }),
+  local(23, 'review', 0, { role: 'step', member: 'review', workItem: 'polyforge#640' }),
+  { ...local(24, 'Pi 历史', 0), session: 'seed-pi' },
+];
+const remote = (index: number, name: string, extra: object = {}) => ({ address: `agent:${sessionId(100 + index)}`, name, projects: ['polyforge'],
+  user_id: 'u_me', user_name: '我', machine_id: 'm-pf-dev', machine_name: 'pf-dev', last_active_at: new Date(Date.now() - index * hour).toISOString(), ...extra });
+const teammate = { user_id: 'u_zhang', user_name: '张三', machine_id: 'm-zhang', machine_name: 'zhang-mac' };
+const remoteAgents = [
+  remote(0, '部署'), remote(1, '登录改造', teammate), remote(2, '登录改造'),
+  { ...remote(3, '', teammate), address: 'butler:wi_652', work_item: 'polyforge#652' },
+  ...Array.from({ length: 8 }, (_, index) => remote(index + 4, `远处 ${index + 1}`)),
+];
+type AihubAnswer = { status?: number; json: object } | undefined;
+/** Answers the two session lists; `aihub` may refuse or hold an answer back. The searches asked of the AIHub, in order. */
+async function routeSessions(page: Page, aihub?: (search: URLSearchParams) => AihubAnswer | Promise<AihubAnswer>) {
+  const asked: { q: string | null; after: string | null; session: string | null }[] = [];
+  await page.route('**/api/local-agents', route => route.fulfill({ json: { agents: localAgents } }));
+  await page.route('**/api/aihub-agents?*', async route => {
+    const search = new URL(route.request().url()).searchParams;
+    const q = search.get('q');
+    asked.push({ q, after: search.get('after'), session: search.get('session') });
+    const other = await aihub?.(search);
+    if (other) { await route.fulfill(other).catch(() => undefined); return; }
+    const found = remoteAgents.filter(row => !q || [row.name, row.machine_name, row.user_name, ...row.projects].some(word => word.includes(q)));
+    const from = Number(search.get('after') ?? 0);
+    await route.fulfill({ json: { agents: found.slice(from, from + 8), me: 'u_me', ...(from + 8 < found.length && { next_cursor: String(from + 8) }) } });
+  });
+  return asked;
+}
+const group = (page: Page, name: '本机会话' | '其他主机' | '文件') => fileMenu(page).getByRole('listbox', { name, exact: true });
+const slow = { timeout: 20_000 };
+const more = (list: Locator) => list.getByRole('option', { name: '再加载 8 个', exact: true });
+
+/** An empty 「@」: eight of this host's sessions, of the other hosts' and of the files; 「…」 adds eight to its own group. */
+export async function checkMentionGroups(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
+  await openComposerSession(page, request);
+  const asked = await routeSessions(page);
+  await page.route('**/api/sessions/seed-pi/file-index', route => route.fulfill({ json: {
+    files: Array.from({ length: 20 }, (_, index) => `file-${String(index).padStart(2, '0')}.ts`), truncated: false } }));
+  await box(page).pressSequentially('问一下 @');
+  const [here, there, files] = [group(page, '本机会话'), group(page, '其他主机'), group(page, '文件')];
+  await expect(there.locator('.composer-menu-name')).toHaveCount(8, slow);
+  await expect(here.locator('.composer-menu-name')).toHaveCount(8, slow);
+  await expect(files.locator('.composer-menu-name')).toHaveCount(8, slow);
+  await checkPlaced(page, fileMenu(page));
+  await expect(fileMenu(page).getByRole('status')).toHaveText('文件 · 20 个匹配项');
+  // The latest active first; a session nobody named goes by its first message's first 40 characters; no step, not this session.
+  expect(await names(here)).toEqual(['#640 的票管家', '登录 "改造"', `第一行 ${'长'.repeat(36)}`, ...[1, 2, 3, 4, 5].map(index => `旧会话 ${index}`)]);
+  expect((await names(there)).slice(0, 4)).toEqual(['部署', '登录改造', '登录改造', '#652 的票管家']);
+  // Same name, two hosts: each row says where it is, with its project and when it was last active.
+  const same = there.getByRole('option', { name: /^登录改造/ });
+  await expect(same).toHaveText(['登录改造张三 · zhang-macpolyforge1小时前', '登录改造我的 pf-devpolyforge2小时前']);
+  await expect(here.getByRole('option').nth(1)).toHaveText('登录 "改造"polyforge2小时前');
+  // A long name gives way: every row's time stays whole.
+  for (const time of await here.locator('.composer-menu-time').all()) {
+    expect(await time.evaluate(span => span.scrollWidth <= span.clientWidth + 1 && span.getBoundingClientRect().right <= span.closest('.composer-menu')!.getBoundingClientRect().right)).toBe(true);
+  }
+  const width = page.viewportSize()!.width;
+  await page.screenshot({ path: info.outputPath(`mention-empty-${width}.png`), animations: 'disabled' });
+
+  const press = async (list: Locator) => kind === 'touch' ? more(list).tap() : more(list).click();
+  await press(here);
+  await expect(here.locator('.composer-menu-name')).toHaveCount(12, slow);
+  await expect(more(here)).toHaveCount(0);
+  await expect(files.locator('.composer-menu-name')).toHaveCount(8);
+  await press(there);
+  await expect(there.locator('.composer-menu-name')).toHaveCount(12, slow);
+  await expect(more(there)).toHaveCount(0);
+  await press(files);
+  await expect(files.locator('.composer-menu-name')).toHaveCount(16, slow);
+  await expect(box(page)).toBeFocused();
+  await expect(box(page)).toHaveValue('问一下 @');
+  await page.screenshot({ path: info.outputPath(`mention-more-${width}.png`), animations: 'disabled' });
+  expect(asked).toEqual([{ q: null, after: null, session: 'seed-pi' }, { q: null, after: '8', session: 'seed-pi' }]);
+}
+
+/** Typing on searches by session, host, teammate and project; an answer for an earlier word is dropped. */
+export async function checkMentionSearch(page: Page, request: APIRequestContext, info: TestInfo) {
+  await openComposerSession(page, request);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const asked = await routeSessions(page, async search => {
+    if (search.get('q') !== '登') return undefined;
+    await held;
+    return { json: { agents: [remote(50, '晚到的结果')], me: 'u_me' } };
+  });
+  const message = box(page);
+  const [here, there] = [group(page, '本机会话'), group(page, '其他主机')];
+  const found = async (word: string, local: string[], others: string[]) => {
+    await message.fill('');
+    await message.pressSequentially(`@${word}`);
+    await expect(there.locator('.composer-menu-name')).toHaveText(others, slow);
+    await expect(here.locator('.composer-menu-name')).toHaveText(local, slow);
+  };
+  await message.pressSequentially('@登');
+  await expect.poll(() => asked.some(row => row.q === '登'), slow).toBe(true);
+  await message.pressSequentially('录');
+  await expect.poll(() => asked.some(row => row.q === '登录'), slow).toBe(true);
+  await expect(there.locator('.composer-menu-name')).toHaveText(['登录改造', '登录改造'], slow);
+  release();
+  await page.waitForTimeout(300);
+  await expect(there.locator('.composer-menu-name')).toHaveText(['登录改造', '登录改造']);
+  await expect(here.locator('.composer-menu-name')).toHaveText(['登录 "改造"']);
+  await page.screenshot({ path: info.outputPath(`mention-search-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+  await found('张三', [], ['登录改造', '#652 的票管家']);
+  await found('zhang', [], ['登录改造', '#652 的票管家']);
+  await found('web', [`第一行 ${'长'.repeat(36)}`], []);
+  // Typed in one go, a word is asked for once.
+  const before = asked.length;
+  await message.fill('');
+  await message.fill('@部署');
+  await expect(there.locator('.composer-menu-name')).toHaveText(['部署'], slow);
+  expect(asked.slice(before).map(row => row.q)).toEqual(['部署']);
+  // An address opens nothing.
+  await message.fill('foo@登录');
+  await expect(fileMenu(page)).toHaveCount(0);
+}
+
+/** An answer that comes in above the marked row leaves the mark, and Enter, on it. */
+export async function checkMentionMark(page: Page, request: APIRequestContext) {
+  await openComposerSession(page, request);
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await routeSessions(page, async search => {
+    if (search.get('q') !== 'chat') return undefined;
+    await held;
+    return { json: { agents: [remote(1, 'chat 会话')], me: 'u_me' } };
+  });
+  await box(page).pressSequentially('@chat');
+  await expect(chosen(fileMenu(page))).toHaveText('ChatInput.tsx', slow);
+  release();
+  await expect(group(page, '其他主机').locator('.composer-menu-name')).toHaveText(['chat 会话'], slow);
+  await expect(chosen(fileMenu(page))).toHaveText('ChatInput.tsx');
+  await page.keyboard.press('Enter');
+  await expect(box(page)).toHaveValue('@src/components/ChatInput.tsx ');
+}
+
+/** The AIHub cannot be read: its group says why, this host's sessions and the files can be chosen as before. */
+export async function checkMentionWithoutAihub(page: Page, request: APIRequestContext, info: TestInfo) {
+  await openComposerSession(page, request);
+  const reason = 'AIHub 版本太旧，升级后才能选其他主机的会话。';
+  await routeSessions(page, () => ({ status: 409, json: { error: reason } }));
+  const message = box(page);
+  await message.pressSequentially('@');
+  await expect(fileMenu(page).getByText(reason)).toBeVisible(slow);
+  await expect(group(page, '本机会话').locator('.composer-menu-name')).toHaveCount(8, slow);
+  await expect(group(page, '文件').locator('.composer-menu-name')).toHaveCount(8, slow);
+  await page.screenshot({ path: info.outputPath(`mention-aihub-old-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+  await group(page, '文件').getByRole('option', { name: /README\.md/ }).click();
+  await expect(message).toHaveValue('@README.md ');
+  await message.pressSequentially('@640');
+  await group(page, '本机会话').getByRole('option', { name: /#640 的票管家/ }).click();
+  await expect(message).toHaveValue('@README.md @#640 的票管家 ');
+  await expect(chips(page)).toContainText('#640 的票管家（本机）');
+}
+
+/** A paired device cannot read the session lists: it asks for none and lists the files as before. */
+export async function checkMentionOnDevice(page: Page, request: APIRequestContext) {
+  const asked = await routeSessions(page);
+  let local = 0;
+  page.on('request', item => { if (item.url().includes('/api/local-agents')) local++; });
+  await page.route('**/api/web-auth', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), device: { id: 'dev_1', name: 'phone' } } });
+  });
+  await openComposerSession(page, request);
+  const before = local;
+  await box(page).pressSequentially('@');
+  await expect(group(page, '文件').locator('.composer-menu-name')).toHaveCount(8, slow);
+  await expect(fileMenu(page).getByRole('listbox')).toHaveCount(1);
+  await expect(fileMenu(page).locator('.composer-menu-head').getByRole('status')).toHaveText('文件 · 11 个匹配项');
+  expect([asked, local - before]).toEqual([[], 0]);
+}
+
+const chips = (page: Page) => page.getByRole('list', { name: '要联系的会话', exact: true }).getByRole('listitem');
+async function pick(page: Page, name: '本机会话' | '其他主机', option: RegExp, kind: Kind = 'keys') {
+  const row = group(page, name).getByRole('option', { name: option });
+  await expect(row).toBeVisible(slow);
+  await (kind === 'touch' ? row.tap() : row.click());
+}
+const sentText = (item: Request) => item.postDataJSON().message as string;
+const line = (name: string, place: string, address: string, profile = '') =>
+  `- ${name}（${place}），地址 ${address}：用 \`pf msg send --to ${address}${profile}\` 联系，回信会送到本会话。`;
+
+/** The message goes to this session with each chosen session's address behind it; the box and the chips show names only. */
+export async function checkMentionSent(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
+  await openComposerSession(page, request);
+  await routeSessions(page);
+  const message = box(page);
+  await message.pressSequentially('请 @改造');
+  await pick(page, '本机会话', /登录/, kind);
+  await expect(message).toHaveValue('请 @登录 改造 ');
+  await expect(fileMenu(page)).toHaveCount(0);
+  await message.pressSequentially('和 @部');
+  await pick(page, '其他主机', /部署/, kind);
+  // The same one again is one chip.
+  await message.pressSequentially('@部');
+  await pick(page, '其他主机', /部署/, kind);
+  await expect(message).toHaveValue('请 @登录 改造 和 @部署 @部署 ');
+  await expect(chips(page)).toHaveText(['要联系的会话 · 登录 "改造"（本机）', '要联系的会话 · 部署（我的 pf-dev）']);
+  await expect(page.locator('.session-composer')).not.toContainText('agent:');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+  await page.screenshot({ path: info.outputPath(`mention-chips-${page.viewportSize()!.width}.png`), animations: 'disabled' });
+  await message.pressSequentially('对一下环境变量');
+  const [prompt] = await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
+  expect(sentText(prompt)).toBe(['请 @登录 改造 和 @部署 @部署 对一下环境变量', '', '［要联系的会话］',
+    line('登录 "改造"', '本机', `agent:${sessionId(20)}@localhost`), line('部署', '我的 pf-dev', `agent:${sessionId(100)}@aihub`)].join('\n'));
+  await expect(chips(page)).toHaveCount(0);
+  await expect(message).toHaveValue('');
+}
+
+/** A chip taken off takes its address with it; with several AIHubs connected the command names the one. */
+export async function checkMentionRemoved(page: Page, request: APIRequestContext) {
+  await openComposerSession(page, request);
+  await routeSessions(page, () => ({ json: { agents: [remote(0, '部署'), remoteAgents[3]], me: 'u_me', profile: 'work' } }));
+  const message = box(page);
+  await message.pressSequentially('@');
+  await pick(page, '其他主机', /#652 的票管家/);
+  await message.pressSequentially('@');
+  await pick(page, '其他主机', /部署/);
+  await expect(chips(page)).toHaveCount(2);
+  await page.getByRole('button', { name: '移除要联系的会话 部署', exact: true }).click();
+  await expect(chips(page)).toHaveText(['要联系的会话 · #652 的票管家（张三 · zhang-mac）']);
+  await expect(message).toBeFocused();
+  const [prompt] = await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
+  expect(sentText(prompt)).toBe(['@#652 的票管家 @部署', '', '［要联系的会话］',
+    line('#652 的票管家', '张三 · zhang-mac', 'butler:wi_652@aihub', ' --profile work')].join('\n'));
+  await release(page, request);
+  await message.pressSequentially('@');
+  await pick(page, '其他主机', /部署/);
+  await page.getByRole('button', { name: '移除要联系的会话 部署', exact: true }).click();
+  const [plain] = await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
+  expect(sentText(plain)).toBe('@部署 ');
+}
+
+/** A message that did not go comes back into the composer with its chips. */
+export async function checkMentionRestored(page: Page, request: APIRequestContext) {
+  await openComposerSession(page, request);
+  await routeSessions(page);
+  await page.route('**/api/agent/seed-pi', route => route.request().postDataJSON()?.type === 'prompt'
+    ? route.fulfill({ status: 400, json: { error: '主机拒绝了这条消息。', accepted: false } }) : route.fallback());
+  const message = box(page);
+  await message.pressSequentially('@部');
+  await pick(page, '其他主机', /部署/);
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(chips(page)).toHaveCount(0);
+  await page.getByRole('button', { name: '改后重发', exact: true }).click(slow);
+  await expect(message).toHaveValue('@部署 ');
+  await expect(chips(page)).toHaveText(['要联系的会话 · 部署（我的 pf-dev）']);
 }

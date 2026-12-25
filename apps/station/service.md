@@ -57,14 +57,15 @@ address and show delivery state. A row of `GET /api/local-agents` has, beside th
 directory's fields, `name` (the session's name in `GET /api/sessions`; a step or
 ticket butler goes by its member name), `mailed` (the owner and the session
 have written to each other, in either direction), `session`, `workItem`,
-`projects` and `lastMessageAt`; `state` is `running` only while a
-turn runs now. `GET /api/aihub-agents?session=&q=&after=` answers eight agents of
-other machines at a time from the directory of the AIHub that session's workspace is
-bound to, with `me` (the AIHub user this host acts for) and, while several AIHubs are
-connected, `profile`; why it cannot be read is the refusal's text. The local routes never need an AIHub login or a selected
-project, and a paired device receives 403 on every local route while keeping
-the human team-message routes. The panel hides the local tab on a device so
-it makes no local requests on mount, tab switch or reconnect. `faces/host.ts`
+`projects` and `lastMessageAt`; `state` is `running` only while a turn runs now.
+`GET /api/aihub-agents?session=&q=&after=` answers eight agents of other machines
+at a time, from the directory of the AIHub that session's workspace is bound to,
+with `me` (the AIHub user this host acts for) and, while several AIHubs are
+connected, `profile`; why it cannot be read is the refusal's text. The other
+routes never need an AIHub login or a selected project, and a paired device
+receives 403 on every one of them while keeping the human team-message routes.
+The panel hides the local tab on a device, and the composer's 「@」 menu its
+sessions, so neither makes such a request there. `faces/host.ts`
 passes direct `reply_to` through the team-message send path without forcing an
 empty value.
 

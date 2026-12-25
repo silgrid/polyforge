@@ -98,6 +98,13 @@ test('改后重发 puts the message back before what was written since, its stag
   assert.deepEqual(written.references.map(item => item.id), ['m2']);
 });
 
+test('改后重发 brings the sessions the message named back beside those named since, each once', { timeout: 5_000 }, () => {
+  const session = (address: string) => ({ address, name: address, place: '本机' });
+  const kept = restoreDraft({ draft: '', attachments: [], references: [], mentions: [session('b'), session('c')] },
+    { draft: '@a @b', attachments: [], references: [], mentions: [session('a'), session('b')] });
+  assert.deepEqual(kept.mentions?.map(item => item.address), ['a', 'b', 'c']);
+});
+
 test('改后重发 of a message whose outcome is unknown leaves out its edit, which may have gone', { timeout: 5_000 }, () => {
   const restore = { draft: '改过的', attachments: [], references: [], editing: 'u1' };
   const empty: PendingDraft = { draft: '', attachments: [], references: [] };
