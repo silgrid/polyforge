@@ -1277,8 +1277,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
   }
 
   /**
-   * A person's decision on a work item waiting on them, or the close of one they checked; approve is the maintainer's approval of an AI-started ticket
-   * (the AIHub decides who may give it). A refused submit says whether the ticket was ready by then.
+   * A person's decision on a work item waiting on them, or the close of one they checked; approve is the maintainer's
+   * approval of an AI-started ticket (the AIHub decides who may give it). A refused submit says whether the ticket was
+   * ready by then.
    */
   async function prep(input: Data, { wi, action, approve }: PrepInput, verify: Verify) {
     let cell: Cell;
