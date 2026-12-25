@@ -104,6 +104,7 @@
 /* What goes along to the session picked (session-chooser.tsx). */
 .carried-messages { display: grid; gap: 6px; }
 .carried-messages > p { display: flex; justify-content: space-between; align-items: center; margin: 0; }
+.carried-messages > p > button { color: var(--blue); }
 .carried-messages > input { width: 100%; min-width: 0; }
 /* The session picker (design desktop-surfaces.css #modal .choice). The rows stack as blocks, each as tall as its title
    of at most two lines and the line under it: grid rows under the list's max-height had shrunk below their content. */
@@ -128,7 +129,7 @@
 .pane-workspace[data-single='true'] .pane-canvas, .pane-workspace[data-single='true'] .pane-placement { position: absolute; inset: 0; }
 /* A finger's targets on a phone, the dialog's own buttons included. */
 @media (max-width: 700px) and (pointer: coarse) {
-  .pane-session-picker :is(.shell-button, .pane-session-search input), .carried-messages > input { min-height: 44px; }
+  .pane-session-picker :is(.shell-button, .pane-session-search input), .carried-messages > input, .carried-messages > p > button { min-height: 44px; }
   .desktop-dialog.ticket-chat .desktop-button { min-height: 44px; }
   .desktop-dialog.ticket-chat .desktop-dialog-close { width: 44px; }
 }

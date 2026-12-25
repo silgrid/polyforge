@@ -8,6 +8,7 @@ import { useBackLayer } from '../kit/mobile-shell.ts';
 import { ListEnd } from '../kit/PagedList.tsx';
 import { usePoll } from '../kit/poll.ts';
 import { Button, toast, useClosed } from '../kit/ui/index.ts';
+import { endDraft } from './message-drafts.ts';
 import { asksOwner, openable, partyName, roundParties, roundStates, type TakenRound } from './agent-round.ts';
 import { ListRow, timeLabel, WorkItemLink } from './parts.tsx';
 import './agent-rounds.css';
@@ -41,8 +42,9 @@ function storeFolds(folded: ReadonlySet<AgentRoundGroup>) {
 /**
  * What the owner's agents dealt with, read again every 15 s. A closed tab asks for the counts alone, a folded group for
  * its count, so the unread count shows on a closed panel too: what waits for the owner, and the reminders not read yet.
+ * `drafted`: when a draft for the owner's chats last changed, which reads them at once.
  */
-export function useAgentRounds(enabled: boolean, open: boolean) {
+export function useAgentRounds(enabled: boolean, open: boolean, drafted?: string) {
   const [data, setData] = useState<AgentIndex>();
   const [error, setError] = useState<string>();
   const [loading, setLoading] = useState(enabled);
@@ -50,14 +52,13 @@ export function useAgentRounds(enabled: boolean, open: boolean) {
   const [shown, setShown] = useState(steps);
   const [folded, setFolded] = useState(storedFolds);
   const [unfinished, setUnfinished] = useState(false);
-  const asked = useRef<string>(undefined);
+  const answered = useRef<string>(undefined);
   const lost = useReadAgain(() => setRefresh(value => value + 1));
   const wanted = (group: AgentRoundGroup) => !open || folded.has(group) || (unfinished && group === 'done') ? 0 : shown[group];
   const query = new URLSearchParams(agentRoundGroups.map(group => [group, String(wanted(group))])).toString();
   usePoll(async signal => {
     // A failed repeat keeps what is shown; a read the owner asked for says what went wrong.
-    const first = asked.current !== `${refresh} ${query}`;
-    asked.current = `${refresh} ${query}`;
+    const first = answered.current !== `${refresh} ${query}`;
     if (first) { setLoading(true); setError(undefined); }
     try {
       const next = await hostJson(`${endpoint}?${query}`, { signal, timeoutMs: 30_000 }) as AgentIndex;
@@ -71,8 +72,10 @@ export function useAgentRounds(enabled: boolean, open: boolean) {
       if (connectionLost(caught)) { lost(); return; }
       if (first) setError(errorText(caught));
     }
-    if (!signal.aborted) setLoading(false);
-  }, enabled ? 15_000 : undefined, [enabled, refresh, query], enabled);
+    if (signal.aborted) return;
+    answered.current = `${refresh} ${query}`;
+    setLoading(false);
+  }, enabled ? 15_000 : undefined, [enabled, refresh, query, drafted], enabled);
 
   return { data, error, loading, shown, folded, unfinished, setUnfinished,
     unread: (data?.groups.pending?.total ?? 0) + (data?.notices.filter(notice => !notice.read).length ?? 0),
@@ -127,6 +130,9 @@ function ReminderCards({ cards, onOpenWorkItem }: { cards: ReturnType<typeof rem
   </details>);
 }
 
+/** Of a draft: the owner may still end it. */
+const waiting = ({ state }: OpenRound) => state !== 'sent' && state !== 'done';
+
 /** A round as it is open: `state` is not known right after it was taken back from 已归档. */
 type OpenRound = Omit<AgentRound, 'state'> & { state?: AgentRound['state'] };
 function RoundState({ state }: Pick<OpenRound, 'state'>) {
@@ -172,7 +178,7 @@ function useLetters(round: OpenRound | undefined) {
 const reminders = 'reminders';
 
 /**
- * Agent: every round of letters the owner's agents wrote, in four groups, under the system reminders. There is nothing to
+ * Agent: every round of letters the owner's agents wrote and the replies they draft, in four groups, under the system reminders. There is nothing to
  * write in: what is to be said is said in a session. A phone shows the list or the open round.
  */
 export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSession, onTake }: {
@@ -228,13 +234,14 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
   async function mark(target: OpenRound, done: boolean) {
     setMarking(true);
     try {
-      await hostJson(at(target, '/done'), { method: 'POST', body: { done }, signal: new AbortController().signal, timeoutMs: 30_000 });
+      if (target.draft) await endDraft(target.id);
+      else await hostJson(at(target, '/done'), { method: 'POST', body: { done }, signal: new AbortController().signal, timeoutMs: 30_000 });
       // The next read says how it stands once it is taken back.
       if (!closed.current) setChosen(current => current && current !== reminders && roundKey(current) === roundKey(target)
         ? { ...target, state: done ? 'done' : undefined } : current);
       rounds.moved(target, done);
       rounds.reload();
-    } catch (caught) { toast(`没有标上：${errorText(caught)}`, { tone: 'error' }); }
+    } catch (caught) { toast(`${target.draft ? '没有停下' : '没有标上'}：${errorText(caught)}`, { tone: 'error' }); }
     finally { if (!closed.current) setMarking(false); }
   }
 
@@ -271,14 +278,15 @@ export function AgentRounds({ open, rounds, listWidth, onOpenWorkItem, onOpenSes
             {round.state !== 'pending' && <span className="agent-round-actions">
               {target?.session ? <Button size="small" onClick={() => onOpenSession(target.session!)}>打开会话</Button>
                 : target?.wi && onOpenWorkItem && <Button size="small" onClick={() => onOpenWorkItem(target.wi!)}>打开工单</Button>}
-              <Button size="small" busy={marking} onClick={() => void mark(round, round.state !== 'done')}>{round.state === 'done' ? '还没完' : '办完了'}</Button>
+              {(!round.draft || waiting(round)) && <Button size="small" busy={marking} onClick={() => void mark(round, round.state !== 'done')}>
+                {round.draft ? round.state === 'working' ? '停止' : '不要了' : round.state === 'done' ? '还没完' : '办完了'}</Button>}
             </span>}
           </div>
           <div className="agent-round-parties"><span>{roundParties(round)}</span><RoundState state={round.state} /></div>
           <div ref={stream} className="team-messages-stream">
             {letters && <ol aria-label="来往">{letters.map(letter => <li key={letter.id} className="team-messages-bubble" data-mine={!letter.from.agent && letter.from.mine}>
               <div className="team-messages-meta"><strong>{partyName(letter.from, true)}</strong>{letter.from.agent && <span className="agent-mark">AI</span>}
-                <time dateTime={letter.at} title={letter.at}>{timeLabel(letter.at)}</time></div>
+                {letter.at !== undefined && <time dateTime={letter.at} title={letter.at}>{timeLabel(letter.at)}</time>}</div>
               <p>{letter.text}</p>
               {letter.undelivered && <p className="agent-undelivered">{round.profile ? '这封信 7 天没有送到，不再送了。' : '这封信没有送到。'}</p>}
             </li>)}</ol>}

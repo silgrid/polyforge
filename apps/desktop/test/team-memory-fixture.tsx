@@ -62,8 +62,7 @@ function Fixture() {
   }
   return <div className="app-shell" data-theme="light">
     <div style={{ ...shell, width: 520 }}>
-      <TeamMessages open icon={Icon} scope={scope} onClose={() => undefined} onUnread={setUnread} quoteTarget={session}
-        onQuote={() => Symbol()} onOpenWorkItem={id => setOpened(current => [...current, id])}
+      <TeamMessages open icon={Icon} scope={scope} onClose={() => undefined} onUnread={setUnread} onOpenWorkItem={id => setOpened(current => [...current, id])}
         contactsWidth={contactsWidth} onContactsWidth={setContactsWidth} onOpenSession={() => undefined} onTakeRound={() => undefined} />
     </div>
     <output className="shell-visually-hidden" aria-label="打开的工单">{opened.join(' ')}</output>

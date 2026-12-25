@@ -1,8 +1,9 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { CommandOutcomeUnknown, errorText } from '@polyforge/contract';
 import { isCount, randomUuid } from '@polyforge/contract';
+import type { MessageDraft } from '@polyforge/contract/host';
 import { ScopePicker, useScope } from '../kit/ScopePicker.tsx';
 import type { DataScope, Scope } from '../kit/ScopePicker.tsx';
 import { useClientState } from '../kit/client-state.ts';
@@ -17,24 +18,19 @@ import { useReadAgain } from '../kit/after-outage.ts';
 import { useUnsentDraft } from '../kit/unsent-draft.ts';
 import { AgentRounds, useAgentRounds } from './AgentRounds.tsx';
 import type { TakenRound } from './agent-round.ts';
+import { DraftStrip } from './DraftStrip.tsx';
+import { ContactChoice, GroupMembers } from './GroupMembers.tsx';
+import { endDraft, useMessageDrafts, waits, type ChatAsk, type MessageDrafts } from './message-drafts.ts';
 import { ListRow, RefreshButton, timeLabel, Unread, unreadText, WorkItemLink, type PanelIcon } from './parts.tsx';
+import { at, groupAt, groupMemberLimit, groupsEndpoint, request, type Contact, type Conversation, type Params, type Preview } from './team-request.ts';
 
 const endpoint = '/api/team-messages';
-const groupsEndpoint = '/api/team-groups';
-const textLimitBytes = 4096; // Workstation messaging API limit.
+const textLimitBytes = 16 * 1024; // AIHub's message limit.
 const groupNameLimitBytes = 128; // AIHub's group name limit.
-const groupMemberLimit = 63; // AIHub's 64 members per group, the creator included.
 const utf8 = new TextEncoder();
 
-type Contact = { id: string; name: string };
-type Preview = { text: string; createdAt: string; mine: boolean };
-/** A direct conversation names its peer; a group its members, their names and its creator. */
-type Conversation = Contact & {
-  kind: 'direct' | 'group'; peer?: string; unread: number; last?: Preview;
-  members?: string[]; memberNames?: Record<string, string>; createdBy?: string;
-};
 /** A group message names its author: `sender` is the user ID, `senderName` the name the workstation resolved for it. */
-type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; sender?: string; senderName?: string };
+type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; aiDrafted?: true; sender?: string; senderName?: string };
 type Project = { name: string; members: string[] };
 type Listing = {
   contacts: Contact[]; conversations: Conversation[]; projects: Project[]; projectsUnavailable?: string; unavailable?: string;
@@ -44,19 +40,16 @@ type Listing = {
 type Thread = { messages: Message[]; unread: number; newestSeq?: number };
 type Row = { key: string; id?: string; kind: 'direct' | 'group'; peer?: string; name: string; unread: number; last?: Preview; conversation?: Conversation };
 type Attempt = { phase: 'sending' } | { phase: 'rejected' | 'unknown' | 'reviewed'; error: string };
-type Params = Readonly<Record<string, string>>;
 /** 团队's list column's width (px) and its bounds. */
 type ListWidth = { width: number; min: number; max: number };
-export type TeamQuoteInsertion = { receipt: symbol; inserted: boolean };
 type Props = {
   open: boolean;
   blocked?: string;
   icon: PanelIcon;
   onClose: () => void;
   onUnread: (count: number) => void;
-  quoteTarget?: string;
-  insertion?: TeamQuoteInsertion;
-  onQuote: (text: string) => symbol | undefined;
+  /** 「@AI」: a session is picked for a chat's messages; absent for a paired device, which reaches none. */
+  onAsk?: (ask: ChatAsk) => void;
   /** Opens a work item by the reference a message carries: a `wi_…` ID or a `<project>#<seq>` slug. */
   onOpenWorkItem?: (id: string) => void;
   /** The contact list width the owner chose; the workstation keeps it with the page's UI state. */
@@ -73,14 +66,6 @@ type Props = {
 };
 
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
-const at = (path: string, params: Params) => `${path}?${new URLSearchParams(params)}`;
-
-/**
- * A GET, or a write. A write the workstation marks `outcome: 'unknown'` (or that got no readable answer) may have taken
- * effect (outcomeUnknown); any other refusal wrote nothing. A refusal's `status` tells a deleted or forbidden group.
- */
-const request = (url: string, signal: AbortSignal, write?: { method: 'POST' | 'DELETE'; body?: unknown; requestId?: string }) =>
-  hostJson(url, { signal, timeoutMs: 30_000, ...(write && { method: write.method, body: write.body, requestId: write.requestId }) });
 
 async function readListing(params: Params, signal: AbortSignal): Promise<Listing> {
   // The workstation omits projects when the Cell's projects cannot be read at all.
@@ -103,9 +88,10 @@ async function markRead(params: Params, id: string, seq: number, signal: AbortSi
 }
 
 /** Sends to a contact (`to`) or into a group (`conversation`). */
-async function postMessage(params: Params, target: { to: string; reply_to?: string } | { conversation: string }, text: string, signal: AbortSignal) {
+async function postMessage(params: Params, target: { to: string } | { conversation: string }, text: string,
+  extra: { reply_to?: string; draft?: string }, signal: AbortSignal) {
   const { message, conversationId } = await request(at(endpoint, params), signal,
-    { method: 'POST', body: { ...target, text }, requestId: randomUuid() }) as { message: Message; conversationId: string };
+    { method: 'POST', body: { ...target, text, ...extra }, requestId: randomUuid() }) as { message: Message; conversationId: string };
   if (!message.mine || message.text !== text || !nonempty(conversationId)) {
     throw new CommandOutcomeUnknown('主机返回的发送回执不完整。');
   }
@@ -180,13 +166,7 @@ function CreateGroup({ params, contacts, onClose, onCreated, onUnknown }: {
     </>}>
     <Field label="群名"><input aria-label="群名" required value={name} readOnly={locked} maxLength={groupNameLimitBytes}
       placeholder="例如 首期评审组" onChange={event => setName(event.target.value)} /></Field>
-    <fieldset disabled={locked}>
-      <legend>成员（{members.length} 人）</legend>
-      {contacts.length ? <ul>{contacts.map(contact => <li key={contact.id}><label>
-        <input type="checkbox" checked={members.includes(contact.id)} onChange={event => setMembers(current => event.target.checked
-          ? [...current, contact.id] : current.filter(member => member !== contact.id))} />
-        <span>{contact.name || contact.id}</span></label></li>)}</ul> : <p className="team-messages-note">暂无联系人</p>}
-    </fieldset>
+    <ContactChoice contacts={contacts} chosen={members} onChange={setMembers} disabled={locked} legend={`成员（${members.length} 人）`} empty="暂无联系人" />
     {state.error && <ErrorDetail className="desktop-form-error" detail={state.detail}>{state.error}</ErrorDetail>}
   </Dialog>;
 }
@@ -230,7 +210,8 @@ export function TeamMessages({ scope, workspaceRevision, onOpenSession, onTakeRo
   const [refreshSlot, setRefreshSlot] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<'team' | 'agent'>('team');
   const [teamUnread, setTeamUnread] = useState(0);
-  const agents = useAgentRounds(!blocked, open && tab === 'agent');
+  const drafts = useMessageDrafts(!blocked && props.onAsk !== undefined);
+  const agents = useAgentRounds(!blocked, open && tab === 'agent', drafts.drafts[0]?.changedAt);
   useEffect(() => { if (!ready) setTeamUnread(0); }, [ready]);
   const unread = blocked ? 0 : teamUnread + agents.unread;
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
@@ -272,7 +253,7 @@ export function TeamMessages({ scope, workspaceRevision, onOpenSession, onTakeRo
     {blocked ? <p className="team-messages-note" role="status">{blocked}</p> : <>
       <div className="team-messages-body" hidden={tab !== 'team'}>
         {/* One inbox per AIHub: a refreshed scope keeps drafts and the open conversation. */}
-        {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} refreshSlot={refreshSlot} {...props} list={list}
+        {status.kind === 'ready' ? <TeamInbox key={range.option?.profile} params={range.params} refreshSlot={refreshSlot} {...props} list={list} drafts={drafts} onOpenSession={onOpenSession}
           open={open && tab === 'team'} onUnread={setTeamUnread} onContactsWidth={width => props.onContactsWidth(clampWidth(width))} />
           : status.kind === 'loading' ? <p className="team-messages-note" role="status">正在读取工作空间…</p>
             : status.kind === 'error' ? <div className="team-messages-note"><ErrorDetail detail={status.detail}>{status.message}</ErrorDetail>
@@ -287,31 +268,43 @@ export function TeamMessages({ scope, workspaceRevision, onOpenSession, onTakeRo
   </aside>;
 }
 
-function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, insertion, onQuote, onOpenWorkItem, list: { width, min, max },
-  onContactsWidth }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision' | 'contactsWidth' | 'onOpenSession' | 'onTakeRound'> & { params: Params; refreshSlot: HTMLElement | null; list: ListWidth }) {
+function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSession, onOpenWorkItem, list: { width, min, max }, onContactsWidth,
+  drafts: { drafts: replies, error: repliesError, aside, put, leave } }: Omit<Props, 'scope' | 'blocked' | 'workspaceRevision' | 'contactsWidth' | 'onTakeRound'> &
+  { params: Params; refreshSlot: HTMLElement | null; list: ListWidth; drafts: MessageDrafts }) {
   const [listing, setListing] = useState<Listing>();
   // A contact keeps its draft/attempt key when the workstation first assigns it a conversation ID.
   const [bindings, setBindings] = useState(() => new Map<string, string>());
   const [selected, setSelected] = useState<string>();
   const [drafts, setDrafts] = useState(() => new Map<string, string>());
-  useUnsentDraft('团队消息', [...drafts.values()].some(text => text.trim()));
+  // What a session wrote into a message box, as it was put there: its draft's ID says so when the text goes out.
+  const [filled, setFilled] = useState(() => new Map<string, { id: string; text: string }>());
+  const filledNow = useRef(filled);
+  filledNow.current = filled;
+  useUnsentDraft('团队消息', [...drafts].some(([key, text]) => text.trim() && filled.get(key)?.text !== text));
   const [attempts, setAttempts] = useState(() => new Map<string, Attempt>());
   const [histories, setHistories] = useState(() => new Map<string, Message[]>());
   const [confirmed, setConfirmed] = useState(() => new Map<string, Message[]>());
   const [refresh, setRefresh] = useState<{ verify?: Attempt; key?: string }>({});
   const [indexResult, setIndexResult] = useState<{ token: typeof refresh; error?: string }>();
   const [detailResult, setDetailResult] = useState<{ id: string; token: typeof refresh; error?: string }>();
-  const [receipt, setReceipt] = useState<{ row: string; id: symbol }>();
   const [collapsed, setCollapsed] = useState(false);
   const [notice, setNotice] = useState<string>();
   const [creating, setCreating] = useState(false);
   const [removal, setRemoval] = useState<{ id: string; phase: 'confirm' | 'sending' | 'failed'; error?: string; detail?: string }>();
   const [replying, setReplying] = useState<Message>();
+  /** The messages picked for 「@AI」, while the owner picks. */
+  const [picked, setPicked] = useState<ReadonlySet<string>>();
+  const [membersShown, setMembersShown] = useState(false);
   // Whether the removal's confirmation is still on screen: closing it never waits for the delete.
   const removalShown = useRef(removal);
   removalShown.current = removal;
   const closed = useClosed();
   const stream = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const composer = useCallback((node: HTMLTextAreaElement | null) => {
+    box.current = node;
+    return continueMarkdownLists(node);
+  }, []);
   const backButton = useRef<HTMLButtonElement>(null);
   const focusAfterSelection = useRef<{ row?: string }>(undefined);
   const contactButtons = useRef(new Map<string, HTMLButtonElement>());
@@ -352,6 +345,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
   const canSend = Boolean(active && (active.kind === 'group' ? id : active.peer) && !refreshing && (!id || (detail && !detail.error))
     && !sending && attempt?.phase !== 'unknown' && !oversized && draft.trim());
   const owner = listing?.owner;
+  const ask = id === undefined ? undefined : replies.find(row => waits(row) && row.conversation === id && row.profile === params.profile);
+  const fill = key === undefined ? undefined : filled.get(key);
   const removable = active?.kind === 'group' && owner !== undefined && active.conversation?.createdBy === owner;
 
   useEffect(() => {
@@ -452,8 +447,9 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
   useEffect(() => () => sendRequest.current?.abort(), []);
   useEffect(() => { onUnread(unread); }, [onUnread, unread]);
   useLayoutEffect(() => {
-    if (stream.current) stream.current.scrollTop = stream.current.scrollHeight;
-  }, [id, history, sent]);
+    // Whoever picks messages reads up in the chat.
+    if (stream.current && !picked) stream.current.scrollTop = stream.current.scrollHeight;
+  }, [id, history, sent]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const target = focusAfterSelection.current;
     if (!target || !open) return;
@@ -461,6 +457,45 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
     if (target.row === undefined) backButton.current?.focus({ preventScroll: true });
     else contactButtons.current.get(target.row)?.focus({ preventScroll: true });
   }, [selected, open]);
+
+  function putIn(key: string, { id, text = '' }: MessageDraft) {
+    setDrafts(current => withEntry(current, key, text));
+    setFilled(current => withEntry(current, key, { id, text }));
+  }
+  function forget(key: string) {
+    setFilled(current => {
+      const next = new Map(current);
+      next.delete(key);
+      return next;
+    });
+  }
+  // What a session wrote goes into an empty box, or in place of what one wrote before that nobody changed; never into a
+  // message on its way.
+  useLayoutEffect(() => {
+    if (key === undefined || ask?.state !== 'written' || attempt?.phase === 'sending' || attempt?.phase === 'unknown') return;
+    if (fill && draft === fill.text ? fill.id !== ask.id || fill.text !== ask.text : !draft.trim() && !aside.has(ask.id)) putIn(key, ask);
+  }, [key, ask, draft, fill, attempt?.phase, aside]);
+
+  /** `typed`: what one input event put in, null of one that says nothing of it. */
+  function write(key: string, value: string, typed: string | null) {
+    setDrafts(current => withEntry(current, key, value));
+    // Cleared, or all of it typed over: the words are the owner's own from here on.
+    if (fill && (!value.trim() || typed === value)) {
+      leave(fill.id);
+      forget(key);
+    }
+  }
+  async function endAsk({ id }: MessageDraft) {
+    const ended = await endDraft(id);
+    leave(id);
+    put(ended);
+    // Its text may have come while it was being stopped.
+    if (key !== undefined && filledNow.current.get(key)?.id === id) {
+      setDrafts(current => withEntry(current, key, ''));
+      forget(key);
+    }
+    box.current?.focus({ preventScroll: true });
+  }
 
   function reload() {
     if (sendRequest.current || refreshing) return;
@@ -476,8 +511,8 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
     const { key, peer, name, id, kind } = active;
     setAttempts(current => withEntry(current, key, { phase: 'sending' }));
     try {
-      const target = kind === 'group' && id ? { conversation: id } : { to: peer!, ...(replying && { reply_to: replying.id }) };
-      const result = await postMessage(params, target, draft, controller.signal);
+      const result = await postMessage(params, kind === 'group' && id ? { conversation: id } : { to: peer! }, draft,
+        { ...(replying && { reply_to: replying.id }), ...(fill && { draft: fill.id }) }, controller.signal);
       if (controller.signal.aborted) return;
       const deliveredTo = listing?.conversations.find(row => row.id === result.conversationId);
       if (kind === 'group' ? result.conversationId !== id : deliveredTo && deliveredTo.peer !== peer) {
@@ -490,6 +525,11 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
         ...current, conversations: [...current.conversations, { id: result.conversationId, kind: 'direct', peer, name, unread: 0 }],
       } : current);
       setDrafts(current => current.get(key) === draft ? withEntry(current, key, '') : current);
+      if (fill) {
+        leave(fill.id);
+        forget(key);
+        if (ask?.id === fill.id) put({ ...ask, state: 'sent' });
+      }
       setReplying(undefined);
       setAttempts(current => {
         const next = new Map(current);
@@ -520,8 +560,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
     const groupId = row.id;
     setRemoval({ id: groupId, phase: 'sending' });
     try {
-      const { deleted } = await request(at(`${groupsEndpoint}/${encodeURIComponent(groupId)}`, params), new AbortController().signal,
-        { method: 'DELETE' });
+      const { deleted } = await request(groupAt(groupId, params), new AbortController().signal, { method: 'DELETE' });
       if (deleted !== true) throw new CommandOutcomeUnknown('主机返回的删群回执不完整。');
       if (closed.current || removalShown.current?.id !== groupId) toast(`已删除群「${row.name}」。`);
       dropGroup(groupId, row.name, `已删除群「${row.name}」。`);
@@ -545,22 +584,49 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
     return message.senderName || (sender ? row.conversation?.memberNames?.[sender] || contactNames.get(sender) || sender : '对方');
   }
 
-  function quote(message: Message, row: Row) {
-    const source = senderName(message, row);
-    const ref = message.aboutWi ? ` · ${message.aboutWi}` : '';
-    const body = message.text.split(/\r\n|\r|\n/).map(line => line ? `> ${line}` : '>').join('\n');
-    const id = onQuote(`[引用团队消息] ${source} · ${row.name}${ref}\n${body}`);
-    setReceipt(id ? { row: row.key, id } : undefined);
+  /** What a message answers: who wrote it and how it starts; one that is not among the messages shown is only said to be earlier. */
+  function answered({ replyTo }: Message, row: Row) {
+    if (replyTo === undefined) return null;
+    const source = messages.find(message => message.id === replyTo);
+    return <p className="team-messages-quoted">{source ? `${senderName(source, row)}：${excerpt(source.text)}` : '引用了更早的一条消息'}</p>;
+  }
+
+  /** 「@AI」: hands messages of the open chat, in its order, to a session the shell lets the owner pick. */
+  function askAI(ids: ReadonlySet<string>, row: Row) {
+    onAsk!({
+      asked: { profile: params.profile!, conversation: row.id!, group: row.kind === 'group', name: row.name,
+        messages: messages.filter(message => ids.has(message.id)).map(message =>
+          ({ id: message.id, from: message.mine ? '我' : senderName(message, row), text: message.text })) },
+      ...(!picked && { onMore: () => setPicked(ids) }),
+      onStarted(draft) {
+        put(draft);
+        setPicked(undefined);
+      },
+    });
+  }
+  function pick(id: string, on: boolean) {
+    setPicked(current => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
+
+  /** Leaves the open chat; its unsent words stay. */
+  function leaveThread() {
+    setRemoval(undefined);
+    setReplying(undefined);
+    setPicked(undefined);
+    setMembersShown(false);
   }
 
   function select(row: Row) {
     if (row.key === key) return;
     focusAfterSelection.current = {};
     setDetailResult(undefined);
-    setReceipt(undefined);
     setNotice(undefined);
-    setRemoval(undefined);
-    setReplying(undefined);
+    leaveThread();
     setSelected(row.key);
   }
 
@@ -607,7 +673,6 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
     return parts.length ? [...parts, text.slice(at)] : text;
   }
 
-  const quoted = receipt?.row === key && receipt?.id === insertion?.receipt ? insertion : undefined;
   const direct = rows.filter(row => row.kind === 'direct');
   const groups = rows.filter(row => row.kind === 'group');
   const removing = removal && removal.id === id ? removal : undefined;
@@ -639,15 +704,22 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
                 focusAfterSelection.current = { row: active.key };
                 setCollapsed(false);
                 setSelected(undefined);
-                setReceipt(undefined);
-                setRemoval(undefined);
-                setReplying(undefined);
+                leaveThread();
               }}>← 消息列表</button>
               <h3 title={active.name}>{active.name}</h3>
               {active.kind === 'group' && <small>{active.conversation?.members?.length ?? 0} 人</small>}
-              {removable && !removing && <button type="button" className="shell-button team-messages-link team-messages-danger"
-                onClick={() => setRemoval({ id: active.id!, phase: 'confirm' })}>删群</button>}
+              {active.kind === 'group' && <span className="team-messages-thread-actions">
+                {removable && !removing && <button type="button" className="shell-button team-messages-link team-messages-danger"
+                  onClick={() => setRemoval({ id: active.id!, phase: 'confirm' })}>删群</button>}
+                <Button size="small" onClick={() => setMembersShown(true)}>成员</Button>
+              </span>}
             </div>
+            {membersShown && active.conversation && <GroupMembers params={params} group={active.conversation} owner={owner} contacts={contacts}
+              onReload={reload} onClose={() => setMembersShown(false)} onGone={text => {
+                setMembersShown(false);
+                dropGroup(active.id!, active.name, text);
+              }} onChanged={members => setListing(current => current && ({ ...current,
+                conversations: current.conversations.map(row => row.id === active.id ? { ...row, ...members } : row) }))} />}
             {removing && <ConfirmDialog title={`删除群「${active.name}」？`} danger busy={removing.phase === 'sending'}
               message={<>
                 <p>群内全部消息将一并删除，所有成员都看不到。</p>
@@ -657,29 +729,47 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
               onConfirm={() => void removeGroup(active)} onCancel={() => setRemoval(undefined)} />}
             <div ref={stream} className="team-messages-stream">
               {messages.length > 0 && <ol aria-label="会话消息">{messages.map(message =>
-                <li key={message.id} className="team-messages-bubble" data-mine={message.mine}>
+                <li key={message.id} className="team-messages-bubble" data-mine={message.mine} data-picked={picked?.has(message.id) || undefined}>
                   <div className="team-messages-meta"><strong>{senderName(message, active)}</strong>
+                    {message.aiDrafted && <span className="agent-mark">AI 生成</span>}
                     <time dateTime={message.createdAt} title={message.createdAt}>{timeLabel(message.createdAt)}</time></div>
+                  {answered(message, active)}
                   <p>{messageBody(message.text)}</p>
                   <div className="team-messages-actions">{message.aboutWi && (onOpenWorkItem
                     ? <WorkItemLink id={message.aboutWi} open={onOpenWorkItem} />
                     : <span className="team-messages-ref">{message.aboutWi}</span>)}
-                    {active.kind === 'direct' && <button className="shell-button team-messages-link" type="button"
-                      onClick={() => setReplying(message)}>回复此消息</button>}
-                    <button className="shell-button team-messages-link" type="button" disabled={!quoteTarget}
-                      title={quoteTarget && `追加到「${quoteTarget}」的草稿`} onClick={() => quote(message, active)}>引用到会话草稿</button>
+                    {picked ? <label className="team-messages-pick"><input type="checkbox" checked={picked.has(message.id)}
+                      onChange={event => pick(message.id, event.target.checked)} />选这条</label> : <>
+                      <button className="shell-button team-messages-link" type="button" onClick={() => {
+                        setReplying(message);
+                        box.current?.focus({ preventScroll: true });
+                      }}>引用</button>
+                      {onAsk && <button className="shell-button team-messages-link" type="button" onClick={() => askAI(new Set([message.id]), active)}>@AI</button>}
+                    </>}
                   </div>
                 </li>)}</ol>}
               {detail?.error ? <p className="team-messages-note" role="alert">{detail.error}</p>
                 : id && !detail && !history ? <p className="team-messages-note" role="status">正在读取会话…</p>
                 : !messages.length ? <p className="team-messages-note">暂无消息</p> : null}
             </div>
-            {quoted && <p className="team-messages-note" role="status">{quoted.inserted
-              ? '已填入当前会话草稿。' : '会话草稿空间不足，未添加引用。'}</p>}
-            {replying && active.kind === 'direct' && <p className="team-messages-note team-messages-quote-preview" role="status">
-              回复 {senderName(replying, active)}：{excerpt(replying.text)}
-              <button type="button" className="shell-button team-messages-link" onClick={() => setReplying(undefined)}>取消回复</button></p>}
-            <form className="team-messages-reply" onSubmit={event => void send(event)}>
+            {picked && <div className="team-messages-reply"><div className="team-messages-strip">
+              <span role="status">已选 {picked.size} 条</span>
+              <span className="team-messages-strip-end">
+                <button type="button" className="shell-button team-messages-link" onClick={() => setPicked(undefined)}>取消</button>
+                <button type="button" className="shell-button team-messages-link" disabled={!picked.size} onClick={() => askAI(picked, active)}><b>@AI</b></button>
+              </span>
+            </div></div>}
+            <form className="team-messages-reply" hidden={picked !== undefined} onSubmit={event => void send(event)}>
+              {repliesError && <p className="team-messages-feedback" role="alert">读不到 AI 起草的进度：{repliesError}</p>}
+              {ask && <DraftStrip key={ask.id} draft={ask} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
+                onOpen={() => onOpenSession(ask.session)} onEnd={() => endAsk(ask)} onUse={() => {
+                  putIn(active.key, ask);
+                  box.current?.focus({ preventScroll: true });
+                }} />}
+              {replying && <div className="team-messages-strip">
+                <span role="status">引用 {senderName(replying, active)}：{excerpt(replying.text)}</span>
+                <span className="team-messages-strip-end">
+                  <button type="button" className="shell-button team-messages-link" onClick={() => setReplying(undefined)}>取消</button></span></div>}
               {attempt && attempt.phase !== 'sending' && <div className="team-messages-feedback">
                 {attempt.phase === 'unknown'
                   ? <ErrorDetail detail={attempt.error}>发送结果未知，草稿已保留，请刷新核对。</ErrorDetail>
@@ -688,12 +778,12 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, quoteTarget, ins
                 {attempt.phase === 'unknown' && <button type="button" className="shell-button team-messages-link"
                   disabled={refreshing || sending} onClick={reload}>刷新核对</button>}
               </div>}
-              <textarea ref={continueMarkdownLists} rows={2} aria-label={`给 ${active.name} 的消息`} placeholder="写一条消息…" value={draft}
+              <textarea ref={composer} rows={2} aria-label={`给 ${active.name} 的消息`} placeholder="写一条消息…" value={draft}
                 aria-invalid={oversized || undefined}
-                onChange={event => setDrafts(current => withEntry(current, active.key, event.target.value))} />
-              {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes} 字节，草稿已保留。</p>}
+                onChange={event => write(active.key, event.target.value, (event.nativeEvent as InputEvent).data ?? null)} />
+              {oversized && <p className="team-messages-feedback" role="status">正文最多 {textLimitBytes / 1024} KB，草稿已保留。</p>}
               <Button kind="primary" type="submit" disabled={!canSend}>{attempt?.phase === 'sending' ? '发送中…'
-                : attempt?.phase === 'reviewed' ? '确认重新发送' : messages.length ? '回复' : '发送'}</Button>
+                : attempt?.phase === 'reviewed' ? '确认重新发送' : '发送'}</Button>
             </form>
           </> : <>
             {notice && <p className="team-messages-note" role="status">{notice}</p>}

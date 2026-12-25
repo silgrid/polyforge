@@ -148,7 +148,7 @@ test('four watched panes and two terminals in two windows hold one event stream 
   const opened: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/stream') opened.push(request.url()); });
   await signIn(page);
-  await expect.poll(async () => describe(await streams(page))).toEqual([['topic host', 'topic mailbox/owner']]);
+  await expect.poll(async () => describe(await streams(page))).toEqual([['topic drafts', 'topic host', 'topic mailbox/owner']]);
   expect(opened).toHaveLength(1);
 
   // Four panes, each running a turn, so each watches its session.
@@ -176,8 +176,8 @@ test('four watched panes and two terminals in two windows hold one event stream 
   await startTerminal(second);
 
   await expect.poll(async () => describe(await streams(page))).toEqual([
-    ['terminal home', 'topic host', 'topic mailbox/owner'],
-    ['terminal home', 'topic host', 'topic mailbox/owner', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
+    ['terminal home', 'topic drafts', 'topic host', 'topic mailbox/owner'],
+    ['terminal home', 'topic drafts', 'topic host', 'topic mailbox/owner', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
   ]);
   expect(opened).toHaveLength(1);
   // Once the windows are quiet, each holds exactly one long-lived request: its event stream.
@@ -201,8 +201,8 @@ test('four watched panes and two terminals in two windows hold one event stream 
   expect((await request.post('/__fixture/drop', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(shell.getByRole('status')).toHaveText('终端连接已断开。');
   await expect.poll(async () => describe(await streams(page))).toEqual([
-    ['terminal home', 'topic host', 'topic mailbox/owner'],
-    ['topic host', 'topic mailbox/owner', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
+    ['terminal home', 'topic drafts', 'topic host', 'topic mailbox/owner'],
+    ['topic drafts', 'topic host', 'topic mailbox/owner', 'watch extra-one', 'watch extra-two', 'watch seed-claude', 'watch seed-pi'],
   ]);
   expect(opened).toHaveLength(2);
   await expect(page.getByText(/实时事件已连接/)).toHaveCount(4);

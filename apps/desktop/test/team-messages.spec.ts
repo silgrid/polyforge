@@ -1,4 +1,4 @@
-// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
+// carries: packages/ui/src/messaging/TeamMessages.tsx, packages/ui/src/messaging/AgentRounds.tsx, packages/ui/src/messaging/agent-round.ts, packages/ui/src/messaging/message-drafts.ts, packages/ui/src/messaging/DraftStrip.tsx, packages/ui/src/messaging/GroupMembers.tsx, packages/ui/src/messaging/team-request.ts, packages/ui/src/messaging/parts.tsx, packages/ui/src/messaging/agent-rounds.css, apps/desktop/src/renderer/session-chooser.tsx, packages/ui/src/messaging/team-messages.css, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/kit/client-state.ts, packages/ui/src/kit/markdown-list-continuation.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -7,6 +7,7 @@ import type { Server } from 'node:https';
 import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import type { MessageDraft } from '@polyforge/contract/host';
 import type { AgentIndex, AgentNotice, AgentParty, AgentRound, AgentRoundGroup, AgentRoundLetter } from '@polyforge/contract';
 import { goToSettings } from './settings-nav.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
@@ -28,7 +29,7 @@ const workspaceIndex = { root: '/workspace', hostRoot: null, unregistered: [], c
 const scope = (profile = 'public') => `?${new URLSearchParams({ profile })}`;
 const fixedDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' }).format(new Date());
 const at = (time: string) => `${fixedDate}T${time}:00+08:00`;
-type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; sender?: string; senderName?: string };
+type Message = { id: string; text: string; createdAt: string; mine: boolean; aboutWi?: string; replyTo?: string; aiDrafted?: true; sender?: string; senderName?: string };
 const message = (id: string, text: string, time: string, mine = false, aboutWi?: string): Message => ({
   id, text, createdAt: at(time), mine, aboutWi,
 });
@@ -65,7 +66,7 @@ let origin: string;
 let index: typeof conversations;
 let threads: typeof histories;
 let calls: { method?: string; path: string; search: string; cookie: boolean; auth?: string; input?: unknown }[];
-let groupMode: 'ok' | 'delete-fails-once';
+let groupMode: 'ok' | 'delete-fails-once' | 'old-aihub';
 let mode: 'success' | 'unknown' | 'lost' | 'rejected';
 let unavailable: string | undefined;
 let failDetail: string | undefined;
@@ -76,10 +77,15 @@ let groupGates: Promise<void>[];
 type Round = AgentRound & { letters: AgentRoundLetter[]; before?: AgentRound['state'] };
 let rounds: Round[];
 let notices: AgentNotice[];
+type Reply = MessageDraft & { messages: { id: string; from: string; text: string }[] };
+/** The replies sessions draft, as the host keeps them. */
+let replies: Reply[];
+/** Why the host refuses the next hand-over or stop. */
+let refuses: string | undefined;
 /** The page is a paired device's: the host leaves out what is on this host alone. */
 let pairedDevice: boolean;
 /** What the team inbox asked: the agents' rounds beside it belong to no Cell. */
-const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/agent-rounds'));
+const teamCalls = () => calls.filter(call => !call.path.startsWith('/api/agent-rounds') && !call.path.startsWith('/api/message-drafts'));
 /** A ticket that did not start, as the host writes the reminder; an old one has neither `slug` nor `reason`. */
 const waitReminder = (n: number, extra: Partial<AgentNotice> = {}): AgentNotice => ({ id: `ready-wait:public:wi_wait${n}:${at('08:29')}`,
   text: `polyforge#${n} 提交后一直没开跑：主机没有空位`, at: at('08:29'), read: false, wi: `wi_wait${n}`, slug: `polyforge#${n}`, reason: '主机没有空位', ...extra });
@@ -119,10 +125,18 @@ function sampleRounds(): Round[] {
     round('conv_proxy', main, zhang, 'done', [[main, '第 3 步超时', day(1)], [zhang, '要先开测试环境的代理。', day(1, '10:06')]], { profile: 'public', before: 'answered' }),
   ].map(row => row.id === 'conv_lost' ? { ...row, letters: row.letters.map(letter => ({ ...letter, undelivered: true as const })) } : row);
 }
+/** How the host lists a draft among the rounds. */
+function replyRound({ id, first, state, changedAt, name, session, sessionName, messages, text }: Reply): Round {
+  const to = named(sessionName, session);
+  return { id, draft: true, title: first, state: ({ working: 'working', written: 'drafted', unwritten: 'unwritten', sent: 'sent', done: 'done' } as const)[state],
+    lastId: changedAt, lastAt: changedAt, from: { mine: true, chat: name }, to,
+    letters: [...messages.map(row => ({ id: row.id, text: row.text, from: row.from === '我' ? you : { mine: false, person: row.from } })),
+      ...(text === undefined ? [] : [{ id, text, from: to }])] };
+}
 /** What the host answers of each group for the counts asked. */
 function agentIndex(asked: URLSearchParams): AgentIndex {
-  const groupOf = ({ state, profile }: Round): AgentRoundGroup => state === 'pending' || state === 'done' ? state : profile ? 'away' : 'local';
-  const rows = rounds.filter(row => !pairedDevice || row.profile).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
+  const groupOf = ({ state, profile }: Round): AgentRoundGroup => state === 'pending' ? state : state === 'done' || state === 'sent' ? 'done' : profile ? 'away' : 'local';
+  const rows = [...rounds, ...replies.map(replyRound)].filter(row => !pairedDevice || row.profile).sort((a, b) => Date.parse(b.lastAt) - Date.parse(a.lastAt));
   return { missing: [], notices: pairedDevice ? [] : notices, groups: Object.fromEntries((['pending', 'away', ...pairedDevice ? [] : ['local'], 'done'] as const).map(group => {
     const own = rows.filter(row => groupOf(row) === group);
     return [group, { total: own.length, rows: own.slice(0, Number(asked.get(group))).map(({ letters: _letters, before: _before, ...row }) => row) }];
@@ -134,8 +148,10 @@ const panel = (page: Page) => page.getByRole('complementary', { name: '团队消
 const thread = (page: Page) => panel(page).getByRole('region', { name: '消息对话', exact: true });
 const row = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true });
 const reply = (page: Page, name: string) => thread(page).getByRole('textbox', { name: `给 ${name} 的消息`, exact: true });
-const quote = (page: Page, text: string) => thread(page).getByRole('listitem').filter({ hasText: text })
-  .getByRole('button', { name: '引用到会话草稿', exact: true });
+const bubble = (page: Page, text: string) => thread(page).getByRole('listitem').filter({ hasText: text });
+const strip = (page: Page) => thread(page).getByRole('group', { name: 'AI 起草', exact: true });
+const sendButton = (page: Page) => thread(page).getByRole('button', { name: '发送', exact: true });
+const picker = (page: Page) => page.getByRole('dialog', { name: '@ 哪个会话？', exact: true });
 const composer = (page: Page, id: string) => page.locator(`.conversation-pane[data-session="${id}"]`)
   .getByRole('textbox', { name: '消息', exact: true });
 const selectedPane = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -177,13 +193,13 @@ test.beforeAll(async ({}, testInfo) => {
     const cookie = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
     if (path === '/api/workspaces' && request.method === 'GET') return cookie ? json(response, workspaceIndex) : json(response, {}, 401);
     const groups = path === groupsEndpoint || path.startsWith(`${groupsEndpoint}/`);
-    const local = path.startsWith('/api/agent-rounds') || path === '/api/inbox/ack';
+    const local = path.startsWith('/api/agent-rounds') || path === '/api/inbox/ack' || path.startsWith('/api/message-drafts');
     if (!local && path !== endpoint && !path.startsWith(`${endpoint}/`) && !groups) {
       fallback.call(https, request, response);
       return;
     }
     const method = request.method;
-    let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[] } | undefined;
+    let input: { to?: unknown; conversation?: unknown; text?: string; reply_to?: unknown; seq?: unknown; name?: string; members?: string[]; draft?: string } | undefined;
     if (method === 'POST') {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk);
@@ -198,9 +214,26 @@ test.beforeAll(async ({}, testInfo) => {
         notice.read = true;
         return json(response, { ok: true });
       }
+      if (path === '/api/message-drafts') {
+        if (method === 'GET') return json(response, { drafts: replies });
+        if (refuses) return json(response, { error: refuses }, 409);
+        const { messages, session, note: _note, ...chat } = input as unknown as Reply & { note: string };
+        for (const row of replies) if (row.conversation === chat.conversation && !['sent', 'done'].includes(row.state)) row.state = 'done';
+        const now = new Date().toISOString();
+        const draft: Reply = { ...chat, messages, session, id: `draft_${replies.length + 1}`, state: 'working', first: messages[0]!.text.replace(/\s+/g, ' ').slice(0, 80),
+          count: messages.length, sessionName: { 'seed-pi': 'Pi 历史', 'seed-claude': 'Claude 历史' }[session] ?? `回复${chat.name}`, at: now, changedAt: now };
+        replies.unshift(draft);
+        return json(response, { draft });
+      }
+      if (path.startsWith('/api/message-drafts/')) {
+        const draft = replies.find(row => path === `/api/message-drafts/${row.id}/done`)!;
+        if (refuses) return json(response, { error: refuses }, 502);
+        draft.state = 'done';
+        return json(response, { draft });
+      }
       if (path === '/api/agent-rounds') return json(response, agentIndex(searchParams));
       const [, , , id, done] = path.split('/').map(decodeURIComponent);
-      const target = rounds.find(row => row.id === id && row.profile === (searchParams.get('profile') ?? undefined));
+      const target = [...rounds, ...replies.map(replyRound)].find(row => row.id === id && row.profile === (searchParams.get('profile') ?? undefined));
       if (!target) return json(response, { error: '找不到这件事。' }, 404);
       if (!done) return json(response, { letters: target.letters });
       const back = target.before ?? 'answered';
@@ -219,7 +252,7 @@ test.beforeAll(async ({}, testInfo) => {
     }
     if (groups) {
       await groupGates.shift();
-      if (method === 'POST') {
+      if (method === 'POST' && path === groupsEndpoint) {
         const conversation: Conversation = { id: `group-${index.length}`, kind: 'group', name: input!.name!, unread: 0, createdBy: owner,
           members: [owner, ...input!.members!], memberNames: Object.fromEntries([[owner, '我'],
             ...input!.members!.map(id => [id, contacts.find(contact => contact.id === id)?.name ?? id])]) };
@@ -231,9 +264,24 @@ test.beforeAll(async ({}, testInfo) => {
         groupMode = 'ok';
         return json(response, { error: '主机暂时无法删除群聊。' }, 503);
       }
-      const id = decodeURIComponent(path.slice(groupsEndpoint.length + 1));
+      const [id, part, user] = path.slice(groupsEndpoint.length + 1).split('/').map(decodeURIComponent);
       const group = index.find(item => item.id === id && item.kind === 'group');
       if (!group) return json(response, { error: '群聊不存在或你已不在群内。' }, 404);
+      if (part === 'leave') {
+        index = index.filter(item => item !== group);
+        return json(response, { left: true });
+      }
+      if (part === 'members') {
+        if (group.createdBy !== owner) return json(response, { error: '只有群的创建者可以给群聊加人。' }, 403);
+        if (user === undefined) {
+          group.members!.push(...input!.members!);
+          for (const id of input!.members!) group.memberNames![id] = contacts.find(contact => contact.id === id)!.name;
+          return json(response, { conversation: group });
+        }
+        if (groupMode === 'old-aihub') return json(response, { error: 'AIHub 版本太旧，升级后才能移人。' }, 409);
+        group.members = group.members!.filter(member => member !== user);
+        return json(response, { ok: true });
+      }
       if (group.createdBy !== owner) return json(response, { error: '只有群的创建者可以删除群聊。' }, 403);
       index = index.filter(item => item !== group);
       threads.delete(id);
@@ -260,20 +308,25 @@ test.beforeAll(async ({}, testInfo) => {
     const group = index.find(item => item.kind === 'group' && item.id === input?.conversation);
     const replyTo = typeof input?.reply_to === 'string' ? input.reply_to : undefined;
     const keys = Object.keys(input ?? {});
-    const validKeys = keys.length === (replyTo ? 3 : 2) && keys.every(key => ['to', 'conversation', 'text', 'reply_to'].includes(key));
-    if (method !== 'POST' || path !== endpoint || (!peer && !group) || !input?.text?.trim() || !validKeys || (group && replyTo)) {
+    const validKeys = keys.length === 2 + Number(replyTo !== undefined) + Number(input?.draft !== undefined) &&
+      keys.every(key => ['to', 'conversation', 'text', 'reply_to', 'draft'].includes(key));
+    if (method !== 'POST' || path !== endpoint || (!peer && !group) || !input?.text?.trim() || !validKeys) {
       return json(response, { error: '无效收件人或内容' }, 400);
     }
     const outcome = mode;
     if (outcome === 'rejected') return json(response, { error: '收件人暂不可用' }, 409);
     const conversationId = group?.id ?? index.find(item => item.peer === peer!.id)?.id ?? `opened/${peer!.id}`;
-    const sent = { ...message(`sent-${posts().length}`, input.text, '09:44', true), ...(replyTo && { replyTo }) };
+    const reply = replies.find(row => row.id === input!.draft);
+    if (input.draft !== undefined && reply?.conversation !== conversationId) return json(response, { error: '这条草稿不是这个聊天的，没有发出去。' }, 400);
+    const sent = { ...message(`sent-${posts().length}`, input.text, '09:44', true), ...(replyTo && { replyTo }),
+      ...(reply?.text !== undefined && reply.state !== 'sent' && { aiDrafted: true as const }) };
     if (!threads.has(conversationId)) {
       threads.set(conversationId, []);
       index.push({ id: conversationId, kind: 'direct', name: peer!.name, peer: peer!.id, unread: 0 });
     }
     threads.get(conversationId)!.push(sent);
     await postGate;
+    if (reply && outcome === 'success') reply.state = 'sent';
     if (outcome === 'lost') {
       response.writeHead(200, { 'content-type': 'application/json', 'content-length': '10000' });
       response.write('{"message":', () => response.destroy());
@@ -309,6 +362,8 @@ test.beforeEach(async ({ page }) => {
   detailGates = new Map();
   postGate = undefined;
   groupGates = [];
+  replies = [];
+  refuses = undefined;
   rounds = [];
   pairedDevice = false;
   notices = [{ id: 'failure:reply:demo:me:r1', text: 'Delivery failed for r1: session-not-found', at: at('09:49'), read: false, session: '同名实例' }];
@@ -334,7 +389,6 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await openRow(page, '周遥');
   await expect(thread(page).getByRole('button', { name: '← 消息列表', exact: true })).toBeFocused();
   await expect(thread(page).getByText(original, { exact: true })).toBeVisible();
-  await expect(quote(page, original)).toBeDisabled();
   await expect(toggle(page)).toHaveAccessibleDescription('1 条未读');
   expect(index.find(item => item.id === zhouId)!.unread).toBe(0);
   expect(reads()).toEqual([['POST', `${endpoint}/${encodeURIComponent(zhouId)}/read`, { seq: threads.get(zhouId)!.length }]]);
@@ -374,9 +428,9 @@ test('same-origin cookie inbox, unread counts, direct replies, and group convers
   await expect(toggle(page)).toHaveAccessibleDescription('3 条未读');
   await expect(row(page, '周遥')).toHaveAccessibleDescription('3 条未读');
   await expect(row(page, '首期评审组')).not.toHaveAccessibleDescription(/未读/);
-  await reply(page, '何澄').fill('草'.repeat(1366));
+  await reply(page, '何澄').fill('草'.repeat(5462));
   await expect(thread(page).getByRole('button', { name: '发送', exact: true })).toBeDisabled();
-  await expect(thread(page).getByRole('status')).toHaveText('正文最多 4096 字节，草稿已保留。');
+  await expect(thread(page).getByRole('status')).toHaveText('正文最多 16 KB，草稿已保留。');
   expect(posts()).toEqual([]);
   await reply(page, '何澄').fill('第一条消息');
   await thread(page).getByRole('button', { name: '发送', exact: true }).click();
@@ -398,7 +452,7 @@ test('unknown outcome retains the draft, requires a readable refresh, and never 
   await signIn(page);
   await toggle(page).click();
   await openRow(page, '周遥');
-  const sendButton = thread(page).getByRole('button', { name: '回复', exact: true });
+  const sendButton = thread(page).getByRole('button', { name: '发送', exact: true });
   const verify = thread(page).getByRole('button', { name: '刷新核对', exact: true });
   const text = '回执丢失但后台已写入。';
   mode = 'unknown';
@@ -444,31 +498,10 @@ test('lost first-send response is reconciled by server conversation ID; explicit
   expect(posts()).toEqual([{ to: 'target-he', text: draft }, { to: 'target-he', text: draft }]);
 });
 
-test('quote follows the active split draft, preserving text and project memory', async ({ page, request }, testInfo) => {
+test('the contacts width and the open panel are kept across a reload, and the list folds beside an open chat', async ({ page }, testInfo) => {
   await signIn(page);
-  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
-  await composer(page, 'seed-pi').fill('左侧原草稿');
-  await selectedPane(page).locator('summary[aria-label="窗格布局"]').click();
-  await selectedPane(page).getByRole('button', { name: '左右分屏', exact: true }).click();
-  await rail(page).getByRole('button', { name: 'Claude 历史 Claude Code', exact: true }).click();
-  await composer(page, 'seed-claude').fill('右侧原草稿');
   await toggle(page).click();
   await openRow(page, '周遥');
-  await quote(page, '你看一下').click();
-  const rightDraft = `右侧原草稿\n\n[引用团队消息] 周遥 · 周遥 · polyforge#286\n${multiline.split('\n').map(line => line ? `> ${line}` : '>').join('\n')}`;
-  await expect(thread(page).getByRole('status')).toHaveText('已填入当前会话草稿。');
-  await expect(composer(page, 'seed-claude')).toHaveValue(rightDraft);
-  await expect(composer(page, 'seed-pi')).toHaveValue('左侧原草稿');
-  await composer(page, 'seed-pi').click();
-  await quote(page, original).click();
-  await expect(composer(page, 'seed-pi')).toHaveValue(`左侧原草稿\n\n[引用团队消息] 周遥 · 周遥 · polyforge#286\n> ${original}`);
-  await expect(composer(page, 'seed-claude')).toHaveValue(rightDraft);
-  await rail(page).getByRole('button', { name: '记忆', exact: true }).click();
-  await expect(page.getByRole('heading', { name: '记忆', exact: true })).toBeVisible();
-  await expect(quote(page, original)).toBeDisabled();
-  // The sidebar's session row leaves the memory page (no 「返回会话」, owner 2026-12-02).
-  await rail(page).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
-  await expect(quote(page, original)).toBeEnabled();
 
   await page.setViewportSize({ width: 390, height: 844 });
   const divider = panel(page).getByRole('separator', { name: '调整联系人列表宽度', exact: true });
@@ -483,10 +516,6 @@ test('quote follows the active split draft, preserving text and project memory',
   await panel(page).getByRole('button', { name: '展开联系人', exact: true }).click();
   await expect(row(page, '周遥')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('client-team-messages-390x844.png') });
-  expect(posts()).toEqual([]);
-  const trace = await (await request.get(`${origin}/__fixture/trace`, { ignoreHTTPSErrors: true })).json() as { type?: string }[];
-  expect(trace.filter(item => item.type === 'prompt')).toEqual([]);
-
   // The workstation keeps the contacts width and the open side panel across reloads.
   await page.setViewportSize({ width: 1440, height: 980 });
   await page.reload();
@@ -511,13 +540,13 @@ test('late history and send results stay with their conversation and connection'
   const delayedPost = Promise.withResolvers<void>();
   postGate = delayedPost.promise;
   await reply(page, '陈嘉').fill('只属于陈嘉的回执');
-  await thread(page).getByRole('button', { name: '回复', exact: true }).click();
+  await thread(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect.poll(posts).toHaveLength(1);
   await openRow(page, '周遥');
   await reply(page, '周遥').fill('周遥草稿');
   delayedPost.resolve();
   postGate = undefined;
-  await expect(thread(page).getByRole('button', { name: '回复', exact: true })).toBeEnabled();
+  await expect(thread(page).getByRole('button', { name: '发送', exact: true })).toBeEnabled();
   await expect(reply(page, '周遥')).toHaveValue('周遥草稿');
   await expect(thread(page).getByText('只属于陈嘉的回执')).toHaveCount(0);
   await openRow(page, '陈嘉');
@@ -527,7 +556,7 @@ test('late history and send results stay with their conversation and connection'
   const delayedSignoutPost = Promise.withResolvers<void>();
   postGate = delayedSignoutPost.promise;
   await reply(page, '陈嘉').fill('旧连接在途消息');
-  await thread(page).getByRole('button', { name: '回复', exact: true }).click();
+  await thread(page).getByRole('button', { name: '发送', exact: true }).click();
   await expect.poll(posts).toHaveLength(2);
   // Signing out is on Settings → 主机 (the station menu lists workstations only).
   await page.getByRole('button', { name: '设置', exact: true }).click();
@@ -1138,21 +1167,420 @@ test('quoting a direct message previews, cancels, and sends reply_to only for th
   await signIn(page);
   await toggle(page).click();
   await openRow(page, '周遥');
-  const bubble = thread(page).getByRole('listitem').filter({ hasText: original });
-  await bubble.getByRole('button', { name: '回复此消息', exact: true }).click();
-  await expect(thread(page).getByRole('status').filter({ hasText: '回复 周遥：' })).toBeVisible();
-  await thread(page).getByRole('button', { name: '取消回复', exact: true }).click();
-  await expect(thread(page).getByRole('status').filter({ hasText: '回复 周遥：' })).toHaveCount(0);
+  const quoted = thread(page).getByRole('status').filter({ hasText: '引用 周遥：' });
+  await bubble(page, original).getByRole('button', { name: '引用', exact: true }).click();
+  await expect(quoted).toBeVisible();
+  await expect(reply(page, '周遥')).toBeFocused();
+  await thread(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(quoted).toHaveCount(0);
   await reply(page, '周遥').fill('普通消息');
-  await thread(page).getByRole('button', { name: '回复', exact: true }).click();
+  await sendButton(page).click();
   await expect.poll(() => posts()).toEqual([{ to: 'target-zhou', text: '普通消息' }]);
-  await bubble.getByRole('button', { name: '回复此消息', exact: true }).click();
+  await bubble(page, original).getByRole('button', { name: '引用', exact: true }).click();
   await reply(page, '周遥').fill('引用回复');
-  await thread(page).getByRole('button', { name: '回复', exact: true }).click();
+  await sendButton(page).click();
   await expect.poll(() => posts()).toEqual([{ to: 'target-zhou', text: '普通消息' }, { to: 'target-zhou', text: '引用回复', reply_to: 'zhou-1' }]);
-  await expect(thread(page).getByRole('status').filter({ hasText: '回复 周遥：' })).toHaveCount(0);
+  await expect(quoted).toHaveCount(0);
+  await expect(bubble(page, '引用回复')).toContainText(`周遥：${original}`);
+  await expect(bubble(page, '普通消息').locator('.team-messages-quoted')).toHaveCount(0);
+});
+
+test('quote in a group: the message names whom it answers, and one no longer shown is only said to be earlier', async ({ page }) => {
+  threads.get('team-review')!.push({ ...message('review-2', '早的那条', '09:36'), sender: contacts[1].id, senderName: '陈嘉', replyTo: 'gone' });
+  await signIn(page);
+  await toggle(page).click();
   await openRow(page, '首期评审组');
-  await expect(thread(page).getByRole('button', { name: '回复此消息', exact: true })).toHaveCount(0);
+  await expect(bubble(page, '早的那条').locator('.team-messages-quoted')).toHaveText('引用了更早的一条消息');
+  await bubble(page, '审查已通过').getByRole('button', { name: '引用', exact: true }).click();
+  await expect(thread(page).getByRole('status').filter({ hasText: '引用 周遥：步骤能力档的审查已通过。' })).toBeVisible();
+  await reply(page, '首期评审组').fill('好');
+  await sendButton(page).click();
+  await expect.poll(() => posts()).toEqual([{ conversation: 'team-review', text: '好', reply_to: 'review-1' }]);
+  await expect(bubble(page, '好').locator('.team-messages-quoted')).toHaveText('周遥：步骤能力档的审查已通过。');
+});
+
+const members = (page: Page) => page.getByRole('dialog', { name: '成员', exact: true });
+async function openMembers(page: Page, own = false) {
+  if (own) index.find(row => row.id === 'team-review')!.createdBy = owner;
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, '首期评审组');
+  await thread(page).getByRole('button', { name: '成员', exact: true }).click();
+}
+
+test('group members: whoever did not create the group sees them, takes nobody out, and leaves after a word', async ({ page }) => {
+  await openMembers(page);
+  await expect(members(page).getByRole('listitem')).toHaveText(['你', '周遥创建人', '陈嘉']);
+  await expect(members(page).getByRole('button', { name: /移出|拉进群/ })).toHaveCount(0);
+  await members(page).getByRole('button', { name: '退出群聊', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: '退出群「首期评审组」？', exact: true });
+  await confirm.getByRole('button', { name: '取消', exact: true }).click();
+  expect(groupCalls()).toEqual([]);
+  await members(page).getByRole('button', { name: '退出群聊', exact: true }).click();
+  await confirm.getByRole('button', { name: '退出', exact: true }).click();
+  await expect(members(page)).toHaveCount(0);
+  await expect(row(page, '首期评审组')).toHaveCount(0);
+  await expect(thread(page).getByRole('status')).toHaveText('已退出群「首期评审组」。');
+  expect(groupCalls()).toEqual([['POST', `${groupsEndpoint}/team-review/leave`, {}]]);
+});
+
+test('group members: the creator adds contacts who are not in it and takes one out', async ({ page }) => {
+  await openMembers(page, true);
+  await expect(members(page).getByRole('button', { name: '退出群聊', exact: true })).toHaveCount(0);
+  await expect(members(page).getByRole('button', { name: '拉进群', exact: true })).toBeDisabled();
+  await expect(members(page).getByRole('checkbox')).toHaveCount(1);
+  await members(page).getByRole('checkbox', { name: '何澄', exact: true }).check();
+  await members(page).getByRole('button', { name: '拉进群', exact: true }).click();
+  await expect(members(page).getByRole('region', { name: '群成员' }).getByRole('listitem')).toHaveText(['你创建人', '周遥移出', '陈嘉移出', '何澄移出']);
+  await expect(members(page).getByText('联系人都在群里了')).toBeVisible();
+  await members(page).getByRole('button', { name: '移出 陈嘉', exact: true }).click();
+  await page.getByRole('dialog', { name: '把 陈嘉 移出群「首期评审组」？', exact: true }).getByRole('button', { name: '移出', exact: true }).click();
+  await expect(members(page).getByRole('region', { name: '群成员' }).getByRole('listitem')).toHaveText(['你创建人', '周遥移出', '何澄移出']);
+  await members(page).getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(thread(page).locator('.team-messages-thread-head')).toContainText('3 人');
+  expect(groupCalls()).toEqual([['POST', `${groupsEndpoint}/team-review/members`, { members: ['target-he'] }],
+    ['DELETE', `${groupsEndpoint}/team-review/members/target-chen`, undefined]]);
+});
+
+test('group members: an AIHub too old to take one out says so, and the list stays', async ({ page }) => {
+  groupMode = 'old-aihub';
+  await openMembers(page, true);
+  await members(page).getByRole('button', { name: '移出 陈嘉', exact: true }).click();
+  await page.getByRole('dialog', { name: /^把 陈嘉 移出/ }).getByRole('button', { name: '移出', exact: true }).click();
+  await expect(members(page).getByRole('alert')).toHaveText('AIHub 版本太旧，升级后才能移人。');
+  await expect(members(page).getByRole('region', { name: '群成员' }).getByRole('listitem')).toHaveCount(3);
+});
+
+// ---- 「@AI」 --------------------------------------------------------------------
+
+/** The host tells the page that a draft changed. */
+async function changed(page: Page, change: () => void) {
+  change();
+  replies.sort((a, b) => b.changedAt.localeCompare(a.changedAt));
+  expect((await page.request.post(`${origin}/__fixture/publish`, { data: { topic: 'drafts', kind: 'draft.changed' } })).ok()).toBe(true);
+}
+/** A session hands its text in (`pf msg draft`). */
+const writes = (page: Page, text: string, draft = replies[0]!) =>
+  changed(page, () => { Object.assign(draft, { state: 'written', text, changedAt: new Date().toISOString() }); });
+async function openChat(page: Page, name = '周遥') {
+  await signIn(page);
+  await toggle(page).click();
+  await openRow(page, name);
+}
+/** 「@AI」 under one message, for the session of that name. */
+async function askAI(page: Page, text = original, session = 'Pi 历史') {
+  await bubble(page, text).getByRole('button', { name: '@AI', exact: true }).click();
+  await picker(page).getByRole('button', { name: new RegExp(`^${session}`) }).click();
+  await expect(picker(page)).toHaveCount(0);
+}
+const handed = () => calls.filter(call => call.method === 'POST' && call.path === '/api/message-drafts').map(call => call.input);
+const progress = (page: Page) => strip(page).getByRole('status');
+const written = '有用到，两处：登录回调和用户列表。';
+
+test('ask AI: a session gets the message and the wish, the owner goes on in the chat, and the reply waits in the box to be sent', async ({ page }) => {
+  await openChat(page);
+  await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
+  await expect(picker(page).getByText('带上 1 条消息', { exact: true })).toBeVisible();
+  await picker(page).getByRole('textbox', { name: '想怎么处理', exact: true }).fill('委婉一点');
+  await picker(page).getByRole('button', { name: /^Pi 历史/ }).click();
+  await expect(picker(page)).toHaveCount(0);
+  expect(handed()).toEqual([{ profile: 'public', conversation: zhouId, group: false, name: '周遥', session: 'seed-pi', note: '委婉一点',
+    messages: [{ id: 'zhou-1', from: '周遥', text: original }] }]);
+  // Nothing was opened: the chat stays, and what is typed goes out as ever.
+  await expect(progress(page)).toHaveText('会话「Pi 历史」正在处理');
+  await expect(page.getByRole('heading', { name: '选择会话', exact: true })).toBeVisible();
+  await reply(page, '周遥').fill('稍等，我看一下');
+  await sendButton(page).click();
+  await expect(bubble(page, '稍等')).toHaveCount(1);
+  await expect(progress(page)).toHaveText('会话「Pi 历史」正在处理');
+  await expect(reply(page, '周遥')).toHaveValue('');
+
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写的，可以改；发出后会标「AI 生成」');
+  expect(posts()).toHaveLength(1);
+  await reply(page, '周遥').press('End');
+  await reply(page, '周遥').pressSequentially('周五前切完。');
+  await sendButton(page).click();
+  await expect(reply(page, '周遥')).toHaveValue('');
+  await expect(strip(page)).toHaveCount(0);
+  expect(posts()).toEqual([{ to: 'target-zhou', text: '稍等，我看一下' }, { to: 'target-zhou', text: `${written}周五前切完。`, draft: 'draft_1' }]);
+  await expect(bubble(page, '周五前切完').getByText('AI 生成', { exact: true })).toBeVisible();
+  await expect(bubble(page, '稍等').getByText('AI 生成', { exact: true })).toHaveCount(0);
+  // The host's word that it was sent brings nothing back.
+  await changed(page, () => undefined);
+  await expect(reply(page, '周遥')).toHaveValue('');
+});
+
+test('ask AI: several messages are picked in the chat and go along in its order; a refused hand-over can be tried again', async ({ page }) => {
+  await openChat(page);
+  await bubble(page, '收到，谢谢').getByRole('button', { name: '@AI', exact: true }).click();
+  await picker(page).getByRole('button', { name: '再选几条', exact: true }).click();
+  await expect(picker(page)).toHaveCount(0);
+  await expect(thread(page).getByText('已选 1 条', { exact: true })).toBeVisible();
+  await expect(reply(page, '周遥')).toBeHidden();
+  await expect(thread(page).getByRole('button', { name: '引用', exact: true })).toHaveCount(0);
+  await bubble(page, original).getByRole('checkbox', { name: '选这条', exact: true }).check();
+  await bubble(page, '收到，谢谢').getByRole('checkbox').uncheck();
+  await bubble(page, original).getByRole('checkbox').uncheck();
+  await expect(thread(page).getByRole('button', { name: '@AI', exact: true })).toBeDisabled();
+  await bubble(page, '收到，谢谢').getByRole('checkbox').check();
+  await bubble(page, original).getByRole('checkbox').check();
+  await expect(thread(page).getByText('已选 2 条', { exact: true })).toBeVisible();
+  await thread(page).getByRole('button', { name: '@AI', exact: true }).click();
+  await expect(picker(page).getByText('带上 2 条消息', { exact: true })).toBeVisible();
+  await expect(picker(page).getByRole('button', { name: '再选几条', exact: true })).toHaveCount(0);
+  refuses = '这个会话现在不能用，请换一个。';
+  await picker(page).getByRole('button', { name: /^Pi 历史/ }).click();
+  await expect(picker(page).getByRole('alert')).toHaveText(refuses);
+  refuses = undefined;
+  await picker(page).getByRole('button', { name: /^Claude 历史/ }).click();
+  await expect(progress(page)).toHaveText('会话「Claude 历史」正在处理');
+  await expect(reply(page, '周遥')).toBeVisible();
+  await expect(thread(page).getByRole('checkbox')).toHaveCount(0);
+  expect(handed().at(-1)).toMatchObject({ session: 'seed-claude', messages: [{ id: 'zhou-1', from: '周遥' }, { id: 'zhou-3', from: '我' }] });
+  // 取消 goes back to writing.
+  await bubble(page, original).getByRole('button', { name: '@AI', exact: true }).click();
+  await picker(page).getByRole('button', { name: '再选几条', exact: true }).click();
+  await thread(page).getByRole('button', { name: '取消', exact: true }).click();
+  await expect(reply(page, '周遥')).toBeVisible();
+});
+
+test('ask AI: words being typed are not covered; once they are sent and the box is empty the reply goes in', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await reply(page, '周遥').fill('我先说一句');
+  await writes(page, written);
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写好了，没有动你已经写的内容');
+  await expect(reply(page, '周遥')).toHaveValue('我先说一句');
+  await sendButton(page).click();
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  expect(posts()).toEqual([{ to: 'target-zhou', text: '我先说一句' }]);
+  // Or the owner takes it in place of its own words.
+  await sendButton(page).click();
+  await expect(strip(page)).toHaveCount(0);
+  await reply(page, '周遥').fill('又一句');
+  await askAI(page);
+  await writes(page, '第二份');
+  await strip(page).getByRole('button', { name: '换成它写的', exact: true }).click();
+  await expect(reply(page, '周遥')).toHaveValue('第二份');
+  await expect(progress(page)).toContainText('写的，可以改');
+  await expect(strip(page).getByRole('button', { name: '换成它写的', exact: true })).toHaveCount(0);
+});
+
+test('ask AI: 停止 puts the line away, and one that did not stop keeps it, says why and stops with the next press; 不要了 takes the text back', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await reply(page, '周遥').fill('我的话');
+  refuses = '会话没有停下。';
+  const stop = strip(page).getByRole('button', { name: '停止', exact: true });
+  await stop.click();
+  await expect(strip(page).getByRole('alert')).toHaveText('没有停下：会话没有停下。');
+  await expect(progress(page)).toHaveText('会话「Pi 历史」正在处理');
+  refuses = undefined;
+  await stop.click();
+  await expect(strip(page)).toHaveCount(0);
+  await expect(reply(page, '周遥')).toHaveValue('我的话');
+  await sendButton(page).click();
+  await askAI(page);
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  await strip(page).getByRole('button', { name: '不要了', exact: true }).click();
+  await expect(strip(page)).toHaveCount(0);
+  await expect(reply(page, '周遥')).toHaveValue('');
+  expect(replies.map(row => row.state)).toEqual(['done', 'done']);
+  expect(posts()).toEqual([{ to: 'target-zhou', text: '我的话' }]);
+});
+
+test('ask AI: a reply the owner cleared does not come back by itself, after a reload neither; what is written instead is the owner\'s own', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  await reply(page, '周遥').fill('');
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写好了');
+  await expect(reply(page, '周遥')).toHaveValue('');
+  await page.reload();
+  await openRow(page, '周遥');
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写好了');
+  await expect(reply(page, '周遥')).toHaveValue('');
+  await strip(page).getByRole('button', { name: '换成它写的', exact: true }).click();
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  // All of it typed over is a text of the owner's own too.
+  await reply(page, '周遥').press('ControlOrMeta+a');
+  await reply(page, '周遥').pressSequentially('我自己写');
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写好了，没有动你已经写的内容');
+  await sendButton(page).click();
+  await expect(bubble(page, '我自己写')).toHaveCount(1);
+  await expect(reply(page, '周遥')).toHaveValue('');
+  expect(posts()).toEqual([{ to: 'target-zhou', text: '我自己写' }]);
+});
+
+test('ask AI: a rewritten reply takes the place of one nobody changed, and leaves one the owner changed', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  await writes(page, '第二版');
+  await expect(reply(page, '周遥')).toHaveValue('第二版');
+  await reply(page, '周遥').press('End');
+  await reply(page, '周遥').pressSequentially('，我改过');
+  await writes(page, '第三版');
+  await expect(progress(page)).toHaveText('会话「Pi 历史」写好了，没有动你已经写的内容');
+  await expect(reply(page, '周遥')).toHaveValue('第二版，我改过');
+  await sendButton(page).click();
+  await expect(strip(page)).toHaveCount(0);
+  await expect(reply(page, '周遥')).toHaveValue('');
+  expect(posts()).toEqual([{ to: 'target-zhou', text: '第二版，我改过', draft: 'draft_1' }]);
+});
+
+test('ask AI: a reload keeps the line, another chat\'s box stays its own, and a second hand-over takes the first one\'s place', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await page.reload();
+  await openRow(page, '周遥');
+  await expect(progress(page)).toHaveText('会话「Pi 历史」正在处理');
+  await openRow(page, '陈嘉');
+  await expect(strip(page)).toHaveCount(0);
+  await writes(page, written);
+  await expect.poll(() => calls.filter(call => call.path === '/api/message-drafts').length).toBeGreaterThanOrEqual(4);
+  await expect(reply(page, '陈嘉')).toHaveValue('');
+  await openRow(page, '周遥');
+  await expect(reply(page, '周遥')).toHaveValue(written);
+  await askAI(page, '你看一下', 'Claude 历史');
+  await expect(progress(page)).toHaveText('会话「Claude 历史」正在处理');
+  // The first one's text, still in the box, gives way like any nobody changed.
+  await writes(page, '第二份');
+  await expect(reply(page, '周遥')).toHaveValue('第二份');
+  expect(replies.map(row => [row.session, row.state])).toEqual([['seed-claude', 'written'], ['seed-pi', 'done']]);
+});
+
+test('ask AI: a session that wrote nothing can be opened to go on; one the question never reached says why', async ({ page }) => {
+  await openChat(page);
+  await askAI(page);
+  await changed(page, () => { replies[0]!.state = 'unwritten'; });
+  await expect(progress(page)).toHaveText('会话「Pi 历史」没写出来');
+  await strip(page).getByRole('button', { name: '打开会话', exact: true }).click();
+  await expect(composer(page, 'seed-pi')).toBeVisible();
+  await changed(page, () => { replies[0]!.reason = '主机重启时还在排队，问题没有交给会话，请重新交一次。'; });
+  await expect(progress(page)).toHaveText('会话「Pi 历史」没写出来：主机重启时还在排队，问题没有交给会话，请重新交一次。');
+  await expect(strip(page).getByRole('button', { name: '打开会话', exact: true })).toHaveCount(0);
+  // Written late, it is taken all the same.
+  await writes(page, written);
+  await expect(reply(page, '周遥')).toHaveValue(written);
+});
+
+test('ask AI: a new session is named after the chat and opens no pane', async ({ page }) => {
+  await openChat(page, '首期评审组');
+  await bubble(page, '审查已通过').getByRole('button', { name: '@AI', exact: true }).click();
+  await picker(page).getByRole('button', { name: '新建会话', exact: true }).click();
+  await expect(progress(page)).toHaveText('会话「回复首期评审组」正在处理');
+  expect(handed()).toEqual([expect.objectContaining({ conversation: 'team-review', group: true, name: '首期评审组', session: expect.stringMatching(/^fixture-/),
+    messages: [{ id: 'review-1', from: '周遥', text: '步骤能力档的审查已通过。' }] })]);
+  await expect(page.getByRole('heading', { name: '选择会话', exact: true })).toBeVisible();
+  await expect(rail(page).getByRole('button', { name: /^回复首期评审组/ })).toHaveCount(1);
+});
+
+test('ask AI: a paired device has 引用 and 成员, no 「@AI」, and asks for no drafts', async ({ page, context }) => {
+  await context.addCookies([{ name: 'pi_web_session', value: 'fixture.token', url: origin }]);
+  await page.route('**/api/web-auth', route => route.request().method() === 'GET'
+    ? route.fulfill({ json: { enabled: true, authenticated: true, device: { id: 'device-1', name: 'Phone' } } }) : route.fallback());
+  await page.reload();
+  calls = [];
+  await toggle(page).click();
+  await openRow(page, '首期评审组');
+  await expect(bubble(page, '审查已通过').getByRole('button')).toHaveText(['引用']);
+  await expect(thread(page).getByRole('button', { name: '成员', exact: true })).toBeVisible();
+  expect(calls.filter(call => call.path.startsWith('/api/message-drafts'))).toEqual([]);
+});
+
+/** Nothing in the panel or a dialog is wider than the screen or scrolls sideways. */
+const fitsScreen = (page: Page) => page.evaluate(() => [document.documentElement, ...document.querySelectorAll('.team-messages, .team-messages *, dialog[open], dialog[open] *')]
+  .filter(node => node.checkVisibility() && ((node.scrollWidth > node.clientWidth + 1 && !['hidden', 'visible', 'clip'].includes(getComputedStyle(node).overflowX)) ||
+    node.getBoundingClientRect().right > innerWidth + 1)).map(node => `${node.tagName}.${node.className}`));
+for (const width of [390, 360]) test.describe(`ask AI at ${width}`, () => {
+  test.use({ viewport: { width, height: 844 }, isMobile: true, hasTouch: true });
+  test(`ask AI: on a phone the window, the picking and every line over the box fit the screen (${width})`, async ({ page }) => {
+    const long = 'averyveryverylongwordwithoutanyspacesaveryveryverylongwordwithoutanyspaces';
+    threads.get('team-review')![0]!.text = `${long} 步骤能力档的审查已通过`;
+    index.find(row => row.id === 'team-review')!.createdBy = owner;
+    await openChat(page, '首期评审组');
+    await bubble(page, long).getByRole('button', { name: '@AI', exact: true }).click();
+    await expect(picker(page)).toBeVisible();
+    expect(await fitsScreen(page)).toEqual([]);
+    await picker(page).getByRole('button', { name: '再选几条', exact: true }).click();
+    await expect(thread(page).getByText('已选 1 条')).toBeVisible();
+    expect(await fitsScreen(page)).toEqual([]);
+    await thread(page).getByRole('button', { name: '@AI', exact: true }).click();
+    await picker(page).getByRole('button', { name: /^Pi 历史/ }).click();
+    await expect(progress(page)).toBeVisible();
+    await expect(panel(page)).toBeVisible();
+    await changed(page, () => { replies[0]!.sessionName = long; });
+    await expect(progress(page)).toContainText(long);
+    expect(await fitsScreen(page)).toEqual([]);
+    await reply(page, '首期评审组').fill('我的话');
+    await bubble(page, long).getByRole('button', { name: '引用', exact: true }).click();
+    await writes(page, `${long}${long}`);
+    await expect(progress(page)).toContainText('没有动你已经写的内容');
+    expect(await fitsScreen(page)).toEqual([]);
+    for (const name of ['换成它写的', '打开会话', '不要了']) expect((await strip(page).getByRole('button', { name, exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(40);
+    await strip(page).getByRole('button', { name: '换成它写的', exact: true }).click();
+    await sendButton(page).click();
+    await expect(bubble(page, 'AI 生成')).toHaveCount(1);
+    expect(await fitsScreen(page)).toEqual([]);
+    await thread(page).getByRole('button', { name: '成员', exact: true }).click();
+    await expect(members(page)).toBeVisible();
+    expect(await fitsScreen(page)).toEqual([]);
+  });
+});
+
+/** Three drafts of three chats: at work, written, and one that was sent. */
+const draft = (id: string, state: MessageDraft['state'], name: string, first: string, time: string, extra: Partial<Reply> = {}): Reply => ({ id, state, profile: 'public',
+  conversation: `conv_${id}`, group: false, name, first, count: 1, session: 'seed-pi', sessionName: 'Pi 历史', at: at(time), changedAt: at(time),
+  messages: [{ id: `${id}-1`, from: name, text: first }], ...extra });
+const sampleReplies = () => [draft('d1', 'working', '张三', '旧字段可以保留到周五', '10:05'),
+  draft('d2', 'written', '李四', '测试环境周四就能用', '10:00', { text: '那就定周四下午。', messages: [{ id: 'd2-1', from: '李四', text: '测试环境周四就能用' }, { id: 'd2-2', from: '我', text: '我看看' }] }),
+  draft('d3', 'sent', '登录改造群', '联调定周四还是周五？', '09:58', { group: true, text: '周四。' })];
+
+test('drafts in the agent index: 本机 has those that are not sent, 写好了，没发 stands out, sent ones are in 已归档', async ({ page }) => {
+  replies = sampleReplies();
+  await openAgent(page);
+  await expect(groupHead(page, '本机')).toHaveText('本机25');
+  await expect.poll(() => texts(roundRows(page, '本机').locator('small, .agent-round-state')).then(rows => rows.slice(0, 4)))
+    .toEqual(['和张三的聊天 → Pi 历史', '处理中', '和李四的聊天 → Pi 历史', '写好了，没发']);
+  await expect(roundRow(page, '测试环境周四').locator('.agent-round-state')).toHaveAttribute('data-asks');
+  await expect(roundRow(page, '旧字段可以保留').locator('.agent-round-state')).not.toHaveAttribute('data-asks');
+  // They wait in 本机 and count as nothing unread.
+  await expect(agentTab(page)).toHaveAccessibleDescription('4 条未读');
+  await groupHead(page, '已归档').click();
+  await expect(roundRow(page, '联调定周四')).toContainText('已发送');
+
+  await roundRow(page, '测试环境周四').click();
+  await expect(openRound(page).getByRole('listitem')).toHaveText(['李四测试环境周四就能用', '你我看看', 'Pi 历史AI那就定周四下午。']);
+  await openRound(page).getByRole('button', { name: '不要了', exact: true }).click();
+  await expect(roundRow(page, '测试环境周四').locator('.agent-round-state')).toHaveText('办完了');
+  await expect(openRound(page).getByRole('button', { name: /不要了|还没完/ })).toHaveCount(0);
+  // A change the host tells of shows without waiting for the next read.
+  await writes(page, '好', replies.find(row => row.id === 'd1'));
+  await expect(roundRow(page, '旧字段可以保留').locator('.agent-round-state')).toHaveText('写好了，没发');
+  await roundRow(page, '旧字段可以保留').click();
+  await openRound(page).getByRole('button', { name: '打开会话', exact: true }).click();
+  await expect(composer(page, 'seed-pi')).toBeVisible();
+});
+
+test.describe('at 390', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test('drafts in the agent index: on a phone the list and an open draft scroll nothing sideways', async ({ page }) => {
+    const long = 'averyveryverylongwordwithoutanyspacesaveryveryverylongwordwithoutanyspaces';
+    replies = [draft('d1', 'written', `长名字${long}`, long, '10:05', { text: `${long}${long}`, sessionName: long })];
+    await openAgent(page, []);
+    await expect(roundRow(page, long)).toBeVisible();
+    expect(await fitsScreen(page)).toEqual([]);
+    await roundRow(page, long).click();
+    await expect(openRound(page).getByRole('button', { name: '不要了', exact: true })).toBeVisible();
+    await expect(openRound(page).getByRole('listitem')).toHaveCount(2);
+    expect(await fitsScreen(page)).toEqual([]);
+  });
 });
 
 async function openAgent(page: Page, sample = sampleRounds()) {

@@ -3,12 +3,14 @@ import type { AgentParty, AgentRound, AgentRoundLetter, AgentRoundState } from '
 
 export const roundStates: Record<AgentRoundState, string> = {
   pending: '待处理', waiting: '没回', working: '处理中', answered: '已回', undelivered: '没送到', done: '办完了',
+  drafted: '写好了，没发', unwritten: '没写出来', sent: '已发送',
 };
 /** The states that ask something of the owner. */
-export const asksOwner = (state?: AgentRoundState) => state === 'pending' || state === 'undelivered';
+export const asksOwner = (state?: AgentRoundState) => state === 'pending' || state === 'undelivered' || state === 'drafted';
 
 /** A side as a row names it; `letter`: as the head of a letter does. */
-export function partyName({ mine, person = '', agent, name, workItem, host }: AgentParty, letter = false): string {
+export function partyName({ mine, person = '', chat, agent, name, workItem, host }: AgentParty, letter = false): string {
+  if (chat !== undefined) return `和${chat}的聊天`;
   const whose = mine ? '' : `${person}的`;
   if (!agent) return mine ? '你' : person;
   if (agent === 'butler') return `${whose}${mine || !workItem ? '' : ' '}${workItem ? `#${workItem.slice(workItem.lastIndexOf('#') + 1)} 的` : ''}票管家`;
