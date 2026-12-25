@@ -35,7 +35,9 @@ function visit(node: Parent, source: (node: Nodes) => string, shown: (note: Foot
     if (child.type === 'definition') return [paragraph(source(child)), child];
     if (child.type === 'footnoteDefinition' && !shown(child)) return [paragraph(source(child))];
     if (child.type === 'list' && child.ordered) {
-      for (const item of child.children) item.data = { hProperties: { value: /^\d+/.exec(source(item))?.[0] } };
+      const numbers = child.children.map(item => /^\d+/.exec(source(item))?.[0]);
+      // A list written `1.` `1.` `1.` leaves the counting to Markdown.
+      if (new Set(numbers).size > 1) child.children.forEach((item, n) => { item.data = { hProperties: { value: numbers[n] } }; });
     }
     if ('children' in child) visit(child, source, shown);
     return [child];

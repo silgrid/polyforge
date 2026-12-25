@@ -2497,7 +2497,7 @@ for (const kind of ['chat', 'letter'] as const) {
   test(`Markdown: a ${kind} loses no word its writer meant as plain text`, async ({ page }) => {
     await signIn(page);
     const items = (await openTexts(page, kind, ['工期大概 3~5 天，测试 7~9 天，~~不加人~~', '[设计稿]: https://example.com/a', '[注意]: 明天上线\n[负责人]: 陈嘉',
-      '[^2]: 没有人引用的注', '见说明[^1] 和 [文档][d]\n\n[^1]: 说明在这里\n\n[d]: https://example.com/d', '1. 可以\n3. 先不做\n   1. 里面的\n   5. 里面又一条\n4. 再说'])).locator('.session-markdown');
+      '[^2]: 没有人引用的注', '见说明[^1] 和 [文档][d]\n\n[^1]: 说明在这里\n\n[d]: https://example.com/d', '1. 可以\n3. 先不做\n   1. 里面的\n   5. 里面又一条\n4. 再说', '1. 甲\n1. 乙\n1. 丙'])).locator('.session-markdown');
     expect(await lines(items.nth(0))).toEqual(['工期大概 3~5 天，测试 7~9 天，不加人']);
     await expect(items.nth(0).locator('del')).toHaveText('不加人');
     expect(await lines(items.nth(1))).toEqual(['[设计稿]: https://example.com/a']);
@@ -2507,6 +2507,9 @@ for (const kind of ['chat', 'letter'] as const) {
     await expect(items.nth(4).getByRole('link', { name: '文档', exact: true })).toHaveAttribute('href', 'https://example.com/d');
     await expect(items.nth(4).getByText('说明在这里')).toHaveCount(1);
     expect(await items.nth(5).locator('li').evaluateAll(nodes => nodes.map(node => (node as HTMLLIElement).value))).toEqual([1, 3, 1, 5, 4]);
+    // One number for all of them leaves the counting to Markdown.
+    await expect(items.nth(6).locator('li')).toHaveCount(3);
+    await expect(items.nth(6).locator('li[value]')).toHaveCount(0);
   });
 
   test(`Markdown: a path under this host's ports or files in a ${kind} is no link, for its writer's host may be another`, async ({ page }) => {
