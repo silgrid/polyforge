@@ -1997,6 +1997,10 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 	if v.Content != nil {
 		content = *v.Content
 	}
+	waitingOn := ""
+	if v.WaitingOn != nil {
+		waitingOn = *v.WaitingOn
+	}
 	return api.WorkItemSummary{
 		ID: v.ID, Slug: v.Slug, Seq: v.Seq, ProjectName: v.ProjectName, Goal: v.Goal,
 		Status: v.Status, Priority: v.Priority, ParentID: v.ParentID,
@@ -2004,7 +2008,7 @@ func SummaryOf(v WIView, children int) api.WorkItemSummary {
 		CreatedAt: v.CreatedAt, UpdatedAt: v.UpdatedAt, ClosedAt: v.ClosedAt,
 		SessionFingerprint: v.SessionFingerprint, SessionMachine: v.SessionMachine,
 		SessionStartedAt: v.SessionStartedAt, LeaseProjection: v.LeaseProjection,
-		WaitingFor: v.WaitingFor, ContentFacts: api.ContentFactsOf(content), ChildCount: children,
+		WaitingOn: waitingOn, WaitingFor: v.WaitingFor, ContentFacts: api.ContentFactsOf(content), ChildCount: children,
 	}
 }
 
