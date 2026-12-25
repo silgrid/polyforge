@@ -3131,6 +3131,12 @@
           "omitempty": true
         },
         {
+          "name": "waiting_on",
+          "go": "WaitingOn",
+          "type": "string",
+          "omitempty": true
+        },
+        {
           "name": "waiting_for",
           "go": "WaitingFor",
           "type": "[]api.WaitingBlocker",

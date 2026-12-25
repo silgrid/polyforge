@@ -106,6 +106,8 @@ export function workItemsStation(root: string, cells: Record<string, FakeCell>, 
   // a confirm's one PATCH of the work item (ready, a version ticket's release lane bound)
   s.hub('PATCH', '/api/v1/work-items/{wi}', req => answer(req, 'door', '', ['resume', req.path.split('/')[4]!]));
 
+  s.hub('POST', '/api/v1/work-items/{wi}/wrap', req => answer(req, 'wrap', '', ['wrap', req.path.split('/')[4]!]));
+
   return Object.assign(s as FakeStation, {
     replies: async (next: Record<string, WorkReply> = {}) => { replies = next; },
     log, stdins,

@@ -87,6 +87,9 @@ type WorkItemSummary struct {
 	SessionMachine     string           `json:"session_machine,omitempty"`
 	SessionStartedAt   string           `json:"session_started_at,omitempty"`
 	LeaseProjection    *LeaseProjection `json:"landing_lock,omitempty"`
+	// WaitingOn is the work item's own waiting_on, omitted when it waits on
+	// nothing: a cleared one is stored as null or as "".
+	WaitingOn string `json:"waiting_on,omitempty"`
 	// WaitingFor is the full list's derived waiting_for: the unfinished
 	// blockers of a ready work item (omitted when it waits on nobody).
 	WaitingFor   []WaitingBlocker `json:"waiting_for,omitempty"`

@@ -92,6 +92,9 @@
         "array",
         "null"
       ]
+    },
+    "waiting_on": {
+      "type": "string"
     }
   },
   "required": [

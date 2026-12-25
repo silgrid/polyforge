@@ -94,7 +94,7 @@ filters, order and limit, each without its ticket body — no `content`,
 `project`, `goal`, `status`, `priority`, `parent_id`, `reporter`,
 `assignee` (`null` when none), `bundle_name`, `created_at`, `updated_at`,
 `closed_at`, and when present `session_fingerprint`, `session_machine`,
-`session_started_at`, `landing_lock` and `waiting_for` (`reporter`,
+`session_started_at`, `landing_lock`, `waiting_for` and `waiting_on` (`reporter`,
 `assignee` and the two session fields from a dev.31 AIHub on), plus
 `content_facts` `{acceptance, analysis}` — what the
 omitted content carries, which the marks below read in its place, so the
