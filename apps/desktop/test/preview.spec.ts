@@ -1,4 +1,4 @@
-// carries: apps/station/src/faces/files.ts, packages/ui/src/files/PreviewDialog.tsx, packages/ui/src/files/preview-dialog.css, packages/ui/src/kit/preview-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/WebTab.tsx, packages/ui/src/session/web-tab.css, packages/ui/src/kit/web-tab-context.ts, packages/ui/src/session/SessionPanes.tsx, apps/desktop/src/renderer/index.html, packages/files/src/preview-frame.ts, packages/files/src/www.ts
+// carries: apps/station/src/faces/files.ts, packages/ui/src/files/PreviewDialog.tsx, packages/ui/src/files/preview-dialog.css, packages/ui/src/kit/preview-link.ts, packages/ui/src/kit/SafeSessionMarkdown.tsx, apps/desktop/src/renderer/App.tsx, apps/desktop/src/renderer/useDesktop.tsx, apps/desktop/src/renderer/pages/*, packages/ui/src/session/WebTab.tsx, packages/ui/src/session/web-tab.css, packages/ui/src/kit/web-tab-context.ts, packages/ui/src/session/SessionPanes.tsx, packages/ui/src/kit/ImageZoom.tsx, packages/ui/src/kit/image-zoom.ts, apps/desktop/src/renderer/index.html, packages/files/src/preview-frame.ts, packages/files/src/www.ts
 // 端口: the rail's 「端口 N」 lists the ports a dev server listens on inside the host — command, folder and who started it — in a popover above it; a row
 // opens the port in a 网页 tab of the selected pane, 新窗口 in a new tab. The tab's iframe is the host's preview origin
 // (its name on another port): the frame page there (packages/files/src/preview-frame.ts, served here as the host serves
@@ -20,6 +20,7 @@ import { dirname, join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Frame, FrameLocator, Page } from '@playwright/test';
 import { createWww, serveFrame } from '../../station/src/faces/files.ts';
+import { imageBox, tiledPng } from './image-zoom-fixture.ts';
 
 const ports = [
   { port: 5173, process: 'node vite --base /preview/5173/', cwd: 'work/app', owner: { kind: 'session', id: 'seed-pi' } },
@@ -44,7 +45,7 @@ let previewServer: Server | undefined;
 /** The folder of the registered workspace `work`, whose www/ the preview origin serves, and what was read of it. */
 let workspace: string;
 let filesRead: string[] = [];
-const put = (path: string, text: string) => {
+const put = (path: string, text: string | Buffer) => {
   mkdirSync(dirname(join(workspace, 'www', path)), { recursive: true });
   writeFileSync(join(workspace, 'www', path), text);
 };
@@ -602,6 +603,197 @@ test('⌘/Ctrl-click and a middle click open a static page in a page of its own,
   await backToSession(page);
   await link(page, '旧版').click();
   await expect(shownPage(page, '/files/work/v1.2').getByRole('heading')).toHaveText('一点二版', slow);
+});
+
+const picture = tiledPng(1200, 800);
+const pictureData = `data:image/png;base64,${picture.toString('base64')}`;
+const svgPicture = '<svg xmlns="http://www.w3.org/2000/svg" width="300" height="200"><rect width="300" height="200" fill="teal"/></svg>';
+const zoomed = (page: Page) => page.getByRole('dialog', { name: /^图片预览/ });
+/** Long enough for a click's picture to be read and shown: what has not opened by then does not open. */
+const settle = (page: Page) => page.waitForTimeout(500);
+
+/** The report's tab, its page `body`, once its pictures have loaded. */
+async function openPictures(page: Page, request: APIRequestContext, body: string) {
+  put('report/shot.png', picture);
+  put('report/drawing.svg', svgPicture);
+  put('report/index.html', `<!doctype html><title>截图报告</title><h1>截图报告</h1>${body}`);
+  await openFilesReply(page, request);
+  await link(page, '测试报告').first().click();
+  const frame = shownPage(page, reportBase);
+  await expect(frame.getByRole('heading', { name: '截图报告' })).toBeVisible(slow);
+  await loaded(frame);
+  await expect(webTabs(page)).toHaveText(['截图报告'], slow);
+  return frame;
+}
+/** The frame page hears a shown page's clicks once that page has loaded, its pictures included. */
+const loaded = (frame: FrameLocator) =>
+  expect.poll(() => frame.locator('html').evaluate(html => html.ownerDocument.readyState), slow).toBe('complete');
+
+/** The zoom, open: it fits, the wheel enlarges it, and Esc closes it with the focus back on the tab's page. */
+async function zoomsAndCloses(page: Page, base: string) {
+  const dialog = zoomed(page);
+  await expect(dialog).toBeVisible(slow);
+  const fit = await imageBox(dialog);
+  await page.mouse.move(fit.x + fit.width / 2, fit.y + fit.height / 2);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(async () => (await imageBox(dialog)).width, slow).toBeGreaterThan(fit.width * 1.2);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(tabOf(page, base).locator('iframe')).toBeFocused();
+}
+
+test('a click on a static page picture zooms it, one kept in a file or in the page itself', async ({ page, request }) => {
+  // In lines of 76, as `base64` writes them.
+  const wrapped = pictureData.replace(/,.*/, data => data.replace(/.{76}/g, '$&\n'));
+  const frame = await openPictures(page, request, `<img src="shot.png" alt="登录页" width="300"><img src="${wrapped}" alt="内嵌图" width="300"><div style="height:4000px"></div>`);
+  const kept = frame.getByRole('img', { name: '登录页' });
+  await kept.hover();
+  await expect(kept).toHaveCSS('cursor', 'zoom-in');
+  await kept.click();
+  await expect(zoomed(page).locator('.image-zoom-image')).toHaveJSProperty('naturalWidth', 1200, slow);
+  await shoot(page, 'web-tab-zoom');
+  const started = page.waitForEvent('download');
+  await zoomed(page).getByRole('button', { name: '下载', exact: true }).click();
+  expect((await started).suggestedFilename()).toBe('shot.png');
+  await zoomsAndCloses(page, reportBase);
+  // The keys are the shown page's again.
+  await expect.poll(() => frame.locator('html').evaluate(html => html.ownerDocument.hasFocus()), slow).toBe(true);
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => frame.locator('html').evaluate(html => html.scrollTop), slow).toBeGreaterThan(100);
+  await frame.getByRole('img', { name: '内嵌图' }).click();
+  await zoomsAndCloses(page, reportBase);
+  // The tab is where it was, its page not loaded again.
+  await expect(tabOf(page, reportBase).getByLabel('网页地址')).toHaveValue('/files/work/report/');
+  await expect(webTabs(page)).toHaveText(['截图报告']);
+  expect(reads('/files/work/report/')).toBe(1);
+});
+
+test('a picture the pointer rested on before the page had loaded shows the zoom\'s cursor on the next move', async ({ page, request }) => {
+  put('report/shot.png', picture);
+  put('report/index.html', '<!doctype html><h1>截图报告</h1><img src="shot.png" alt="普通图" width="300" height="200"><img src="late.png" alt="">');
+  let release = () => {};
+  const held = new Promise<void>(resolve => { release = resolve; });
+  await page.route('**/late.png', async route => { await held; await route.abort(); });
+  await openFilesReply(page, request);
+  await link(page, '测试报告').first().click();
+  const frame = shownPage(page, reportBase);
+  const image = frame.getByRole('img', { name: '普通图' });
+  await image.hover();
+  expect(await image.evaluate(element => element.ownerDocument.readyState)).not.toBe('complete');
+  release();
+  await loaded(frame);
+  await image.hover({ position: { x: 20, y: 20 } });
+  await expect(image).toHaveCSS('cursor', 'zoom-in', slow);
+});
+
+test('a picture that links to itself zooms at the first click; ⌘/Ctrl-click, and one that cannot be shown, open the link', async ({ page, request }) => {
+  const frame = await openPictures(page, request, `<a href="./shot.png"><img src="shot.png" alt="本页打开" width="200"></a>
+<a href="shot.png" target="_blank"><img src="shot.png" alt="新页打开" width="200"></a>
+<a href="drawing.svg"><img src="drawing.svg" alt="矢量图" width="200"></a>`);
+  const popups: string[] = [];
+  page.context().on('page', opened => popups.push(opened.url()));
+  const address = tabOf(page, reportBase).getByLabel('网页地址');
+  for (const name of ['本页打开', '新页打开']) {
+    const image = frame.getByRole('img', { name });
+    await image.hover();
+    await expect(image).toHaveCSS('cursor', 'zoom-in');
+    await image.click();
+    await zoomsAndCloses(page, reportBase);
+  }
+  expect(popups).toEqual([]);
+  await expect(address).toHaveValue('/files/work/report/');
+  const opens = async (how: Parameters<ReturnType<Page['locator']>['click']>[0]) => {
+    const [popup] = await Promise.all([page.context().waitForEvent('page'), frame.getByRole('img', { name: '新页打开' }).click(how)]);
+    await popup.waitForURL(`${preview}/files/work/report/shot.png`);
+    await popup.close();
+    await expect(zoomed(page)).toHaveCount(0);
+  };
+  await opens({ modifiers: ['ControlOrMeta'] });
+  // The host page shows no SVG, and the file read at the click is gone: each opens as its link would.
+  await frame.getByRole('img', { name: '矢量图' }).click();
+  await expect(address).toHaveValue('/files/work/report/drawing.svg', slow);
+  await tabOf(page, reportBase).getByRole('button', { name: '后退' }).click();
+  await expect(address).toHaveValue('/files/work/report/', slow);
+  await expect(frame.getByRole('img', { name: '新页打开' })).toHaveJSProperty('complete', true, slow);
+  await loaded(frame);
+  rmSync(join(workspace, 'www/report/shot.png'));
+  await opens({});
+  await frame.getByRole('img', { name: '本页打开' }).click();
+  await expect(tabOf(page, reportBase).getByRole('heading', { name: '找不到这个文件' })).toBeVisible(slow);
+});
+
+test('a click the page keeps does not zoom: a picture that links elsewhere or sits in a button, one the page handles, ⌘/Ctrl-click, an SVG', async ({ page, request }) => {
+  const frame = await openPictures(page, request, `<img src="shot.png" alt="普通图" width="200">
+<button onclick="document.title = '按钮收到'"><img src="shot.png" alt="按钮里的图" width="200"></button>
+<img src="shot.png" alt="页面处理的图" width="200" onclick="event.preventDefault(); document.title = '页面收到'">
+<img src="drawing.svg" alt="矢量图" width="200"><a href="b.html"><img src="shot.png" alt="链接到别处的图" width="200"></a>`);
+  await frame.getByRole('img', { name: '矢量图' }).click();
+  for (const modifier of ['Meta', 'Control', 'Shift', 'Alt'] as const) await frame.getByRole('img', { name: '普通图' }).click({ modifiers: [modifier] });
+  await settle(page);
+  await expect(zoomed(page)).toHaveCount(0);
+  for (const [name, title] of [['按钮里的图', '按钮收到'], ['页面处理的图', '页面收到']]) {
+    await frame.getByRole('img', { name }).click();
+    await expect(webTabs(page), name).toHaveText([title], slow);
+    await settle(page);
+    await expect(zoomed(page), name).toHaveCount(0);
+  }
+  // The same page's plain picture zooms, so none of the above was silent for want of a listener.
+  await frame.getByRole('img', { name: '普通图' }).click();
+  await expect(zoomed(page)).toBeVisible(slow);
+  await page.keyboard.press('Escape');
+  await expect(zoomed(page)).toHaveCount(0);
+  await frame.getByRole('img', { name: '链接到别处的图' }).click();
+  await expect(frame.getByRole('heading')).toHaveText('报告第二页', slow);
+  await settle(page);
+  await expect(zoomed(page)).toHaveCount(0);
+});
+
+test('a picture file in a tab zooms', async ({ page, request }) => {
+  await openPictures(page, request, '');
+  const address = tabOf(page, reportBase).getByLabel('网页地址');
+  await address.fill('/files/work/report/shot.png');
+  await address.press('Enter');
+  const image = shownPage(page, reportBase).locator('img');
+  await expect(image).toHaveJSProperty('naturalWidth', 1200, slow);
+  await loaded(shownPage(page, reportBase));
+  await image.click();
+  await zoomsAndCloses(page, reportBase);
+  await expect(address).toHaveValue('/files/work/report/shot.png');
+});
+
+test('only a shown static page zooms: not a dev page\'s picture, nor a forged message of another picture or a hidden tab', async ({ page, request }) => {
+  /** A message from the frame page of `base`'s tab, whose origin the shown page shares. */
+  const forge = async (base: string, src: string) => {
+    const frame = page.frames().find(each => each.parentFrame() === page.mainFrame() && new URL(each.url()).searchParams.get('to')?.startsWith(`${base}/`));
+    await frame!.evaluate(([src, home]) => parent.postMessage({ pf: 'web-tab', kind: 'image', src, name: 'x.png' }, home), [src, host]);
+  };
+  await openPictures(page, request, '<img src="shot.png" alt="普通图" width="300">');
+  const svgData = `data:image/svg+xml;base64,${Buffer.from(svgPicture).toString('base64')}`;
+  for (const src of [`${preview}/files/work/report/shot.png`, '/files/work/report/shot.png', svgData, 'data:text/html;base64,PGI+', 'javascript:1']) {
+    await forge(reportBase, src);
+  }
+  await settle(page);
+  await expect(zoomed(page)).toHaveCount(0);
+
+  await (await openPorts(page, 2)).getByRole('button', { name: '在网页标签打开端口 5173' }).click();
+  await expect(devPage(page, 5173).getByRole('heading')).toHaveText('fixture preview /preview/5173/', slow);
+  await devFrame(page, 5173).evaluate(src => {
+    const image = document.createElement('img');
+    Object.assign(image, { src, alt: '开发页的图', width: 300 });
+    document.body.append(image);
+  }, pictureData);
+  await devPage(page, 5173).getByRole('img', { name: '开发页的图' }).click();
+  await forge('/preview/5173', pictureData);
+  await expect(tabOf(page, reportBase)).toBeHidden();
+  await forge(reportBase, pictureData);
+  await settle(page);
+  await expect(zoomed(page)).toHaveCount(0);
+
+  // Shown again, the same message of the static page opens it.
+  await webTabs(page).first().click();
+  await expect(tabOf(page, reportBase)).toBeVisible();
+  await forge(reportBase, pictureData);
+  await expect(zoomed(page)).toBeVisible(slow);
 });
 
 test.describe('on a 390 px phone', () => {

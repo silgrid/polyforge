@@ -22,6 +22,7 @@ import { createOrigins } from '@polyforge/identity/host';
 import { frame } from '@polyforge/files';
 import { createStation } from '../../src/station.ts';
 import { later, stop } from '../../../../test/fixtures/teardown.ts';
+import { registeredFolders } from '../fixtures/workspaces.ts';
 import { listener, useTable } from './files-listeners.ts';
 import { openWebSocket } from './files-preview-ws.ts';
 
@@ -85,11 +86,14 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
   later(t, () => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
   const web = join(root, 'web');
+  const state = join(root, 'state');
   await mkdir(workspace);
+  await mkdir(state);
   await mkdir(web);
   await writeFile(join(web, 'index.html'), '<!doctype html><title>page</title>');
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30142',
-    PF_STATION_STATE: join(root, 'state'), PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web, ...env });
+    PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), PF_STATION_WEB: web, ...env });
+  config.pfCalls = await registeredFolders(state, [workspace]);
   useTable(root, t);
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
@@ -290,6 +294,22 @@ test('the frame page: the host origin may frame it alone, its script reports to 
   assert.equal((await send(port, 'GET', '/frame/?to=%2Fpreview%2F5173%2F', { host: previewHost, ...framed })).status, 401);
   assert.equal((await send(port, 'GET', '/frame/?to=%2Fpreview%2F5173%2F', { host, ...framed })).status, 404);
   assert.equal((await at('/frame/other', framed)).status, 404);
+});
+
+test('the frame page reads a picture of its own origin, which the host page may not', T, async t => {
+  const { at, workspace } = await station(t);
+  await mkdir(join(workspace, 'www', 'report'), { recursive: true });
+  await writeFile(join(workspace, 'www', 'report', 'shot.png'), 'png bytes');
+  const page = await at('/frame/?to=%2Ffiles%2Fwork%2Freport%2F', { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'iframe' });
+  assert.equal(page.status, 200, page.text);
+  const policy = String(page.headers['content-security-policy']).split('; ');
+  assert.deepEqual(policy.filter(rule => /^(default|connect)-src/.test(rule)), ["default-src 'none'", "connect-src 'self'"]);
+  const path = '/files/work/report/shot.png';
+  const read = await at(path, { 'sec-fetch-site': 'same-origin', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' });
+  assert.equal(read.status, 200, read.text);
+  assert.equal(read.headers['content-type'], 'image/png');
+  assert.equal(read.text, 'png bytes');
+  assert.equal((await at(path, { 'sec-fetch-site': 'same-site', 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' })).status, 403);
 });
 
 /** The frame page's script run on a page of the preview origin with `to`: what it holds, says and does when told. */
