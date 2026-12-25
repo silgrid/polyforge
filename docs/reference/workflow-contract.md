@@ -257,7 +257,9 @@ current step and round, settings, recent results and open questions.
 promotes a step session asynchronously: an awake step is promoted in the same session (an
 explicit model replaces it), `--resume` continues its previous session (a step
 that never started opens a new one), and without `--resume` a step that has already replied
-and exited may open a new session. A resumed Step replays a formal owner answer before its
+and exited may open a new session. With `--context`, a step already running its formal round gets the
+text in its running session, in the same round; a session that does not take it fails the command, and
+the text goes by `pf msg send` instead. A resumed Step replays a formal owner answer before its
 brief. After a station restart, the Guard ledger's direct continuation of the
 same claim, ticket, session and step (`step.ended` with `station_restart`,
 then `step.started` without an intervening decision or other dispatch)

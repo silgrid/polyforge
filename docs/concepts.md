@@ -148,7 +148,8 @@ checkout and write its own `artifacts/` records, but does not change the code
 under review or commit; only the dispatched step may hand off, so a woken
 step's reply is not a conclusion. Dispatching an awake step promotes that same
 session (the formal round arrives in the promotion notice), `--resume` keeps
-the previous session and a step that never started opens a new one. Mail from
+the previous session and a step that never started opens a new one, and a note for
+a step already in its formal round goes into its running session. Mail from
 the owner or other tickets only queues. A tool step
 (sync, publish, merge) stops all awake members before running and queues mail
 until it ends; `pf run stop` also stops them for that moment only, so later
