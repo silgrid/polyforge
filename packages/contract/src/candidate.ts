@@ -23,7 +23,11 @@ export type HarnessFacts = {
   readonly effortFlag: string | null;
   readonly uses: Readonly<Record<HarnessUse, boolean>>;
   readonly install: 'npm' | 'agy' | 'external';
-  readonly login: 'pi-auth' | 'claude-account' | 'agy-account' | 'none';
+  /**
+   * The harness's own account, signed in to on the host; false when it has none. `ownerOnly`: a paired phone neither
+   * reads nor changes it. The page and the station's routes read this; the host's account service reads its providers.
+   */
+  readonly account: false | { readonly signOut: boolean; readonly ownerOnly: boolean };
   readonly model: { readonly requiresProvider: boolean; readonly effortTiming: 'runtime' | 'catalog' };
   readonly features: {
     readonly fork: boolean;
@@ -41,16 +45,16 @@ const baseFeatures = { fork: true, resume: true, backgroundTasks: true, subagent
 export const harnessFacts: Readonly<Record<CandidateHarness, HarnessFacts>> = {
   pi: {
     displayName: 'Pi', pickerName: 'pi', command: 'pi', efforts: piEfforts, effortFlag: '--thinking', uses: allUses,
-    install: 'npm', login: 'pi-auth', model: { requiresProvider: true, effortTiming: 'runtime' }, features: baseFeatures,
+    install: 'npm', account: false, model: { requiresProvider: true, effortTiming: 'runtime' }, features: baseFeatures,
   },
   claude: {
     displayName: 'Claude Code', pickerName: 'Claude Code', command: 'claude', efforts: claudeEfforts, effortFlag: '--effort', uses: allUses,
-    install: 'npm', login: 'claude-account', model: { requiresProvider: false, effortTiming: 'catalog' }, features: baseFeatures,
+    install: 'npm', account: { signOut: false, ownerOnly: false }, model: { requiresProvider: false, effortTiming: 'catalog' }, features: baseFeatures,
   },
   antigravity: {
     displayName: 'Antigravity', pickerName: 'antigravity', command: 'agy', efforts: Object.freeze([]), effortFlag: null,
     uses: Object.freeze({ interactive: true, step: true, butler: true, task: false }),
-    install: 'agy', login: 'agy-account', model: Object.freeze({ requiresProvider: false, effortTiming: 'runtime' }),
+    install: 'agy', account: Object.freeze({ signOut: true, ownerOnly: true }), model: Object.freeze({ requiresProvider: false, effortTiming: 'runtime' }),
     features: Object.freeze({ fork: false, resume: true, backgroundTasks: false, subagents: false, usage: true }),
   },
 } satisfies Record<CandidateHarness, HarnessFacts>;
