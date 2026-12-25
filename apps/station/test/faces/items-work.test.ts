@@ -1692,12 +1692,13 @@ test('「核对通过，关票」 closes a ticket that waits for the check with 
     ['with a workflow', { ...checked, bundle_name: 'develop' }, undefined, 409, '这张票带着工作流，由工作流收尾，不能在这里关'],
     ['the mark cleared', { ...checked, waiting_on: null }, undefined, 409, changed],
     ['back to a draft', { ...checked, status: 'draft' }, undefined, 409, changed],
-    ['closed meanwhile', { ...checked, status: 'done', waiting_on: null }, undefined, 409, changed],
+    ['canceled meanwhile', { ...checked, status: 'canceled', waiting_on: null }, undefined, 409, changed],
+    ['done by its workflow', { ...checked, status: 'done', bundle_name: 'develop' }, undefined, 409, '这张票带着工作流，由工作流收尾，不能在这里关'],
     ['another project', { ...checked, project: 'other', slug: 'other#286' }, undefined, 403, workOutOfScope],
     ['not its reporter', checked, onExit('AUTH-403', 'wrap requires reporter, maintainer or admin'), 403, '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点'],
     ['open children', checked, onExit('CORE-409', 'work item has 1 child ticket(s) that are not terminal', 'OPEN_CHILDREN'), 409, '这张票还有没结束的子票，子票都结束后才能关'],
     ['a workflow bound between the read and the close', checked, onExit('CORE-409', 'work item has bundle "develop"'), 409, changed],
-    ['closed between the read and the close', checked, onExit('CORE-410', 'work item is already terminal (done)', 'TERMINAL_STATE'), 410, changed],
+    ['ended between the read and the close', checked, onExit('CORE-410', 'work item is already terminal (done)', 'TERMINAL_STATE'), 410, '这张票已经结束了，刷新后再看'],
   ];
   for (const [name, ticket, wrap, status, error] of cases) {
     f.station.reset();
@@ -1708,6 +1709,10 @@ test('「核对通过，关票」 closes a ticket that waits for the check with 
   }
   await f.replies({ 'file show': { json: checked }, wrap: onExit('CORE-503', 'unavailable') });
   assert.equal((await close()).body.outcome, 'unknown', 'an answer that never came may have closed it');
+  f.station.reset();
+  await f.replies({ 'file show': { json: { ...checked, status: 'done', waiting_on: null } } });
+  const again = await close();
+  assert.deepEqual([again.status, again.body, written(f)], [200, { ok: true, action: 'close' }, []], 'it had: the second press says so and sends nothing');
 });
 
 test('a draft or waiting ticket carries its plan review; one past the preparation does not', async t => {

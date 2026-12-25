@@ -573,12 +573,15 @@ export async function prepareWork(ctx: OpContext, cli: CliContext, { wi, action,
 }
 
 /**
- * Closes a ticket in `awaiting_check` as done; the AIHub decides who may. One that left that status since the page
- * showed it is refused, here or by the AIHub's own check.
+ * Closes a ticket that reads as `awaiting_check` as done; the AIHub decides who may. One without a workflow that is
+ * done already answers as closed: the first close's answer may have been lost. The AIHub's close itself refuses a ticket
+ * with a workflow, a session or open children and one that ended; it does not look at `waiting_on`, so a mark cleared
+ * between the read and the close does not stop it.
  */
 async function closeChecked({ hub }: OpContext, wi: string) {
   const changed = '这张票已经变了，不再等你核对，没有关；刷新后再看';
   const { status, bundle_name, waiting_on } = await hub.getWorkItem(wi);
+  if (status === wistatus.StatusDone && !bundle_name) return;
   if (status !== wistatus.StatusReady || bundle_name || waiting_on !== 'owner') {
     throw worded(new PfError('CORE-409', 'the ticket does not wait for its owner\'s check'),
       bundle_name ? '这张票带着工作流，由工作流收尾，不能在这里关' : changed);
@@ -586,7 +589,8 @@ async function closeChecked({ hub }: OpContext, wi: string) {
   try { return await hub.wrapWorkItem(wi, { note: '所有者核对通过' }); } catch (error) {
     const refusal = asPfError(error);
     if (refusal?.code === 'AUTH-403') throw worded(refusal, '只有工单的报告人、项目维护者或管理员能关这张票，请他们来点');
-    if (refusal?.code !== 'CORE-409' && refusal?.code !== 'CORE-410') throw error;
+    if (refusal?.code === 'CORE-410') throw worded(refusal, '这张票已经结束了，刷新后再看');
+    if (refusal?.code !== 'CORE-409') throw error;
     throw worded(refusal, errorReason(refusal) === 'OPEN_CHILDREN' ? '这张票还有没结束的子票，子票都结束后才能关' : changed);
   }
 }
