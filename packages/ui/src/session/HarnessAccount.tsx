@@ -152,11 +152,11 @@ export function HarnessAccount({ harness, connected, device, active, hidden, onA
   return <section className="pf-settings-account" data-quota={compact || undefined} aria-label={`${name} 登录`} hidden={hidden}>
     <div className="pf-settings-harness-line">
       <div className="pf-settings-grow">
-        <div className="pf-settings-harness-connection-name"><strong title={compact ? about : undefined}>{name} 登录</strong>
+        <div className="pf-settings-harness-connection-name"><strong title={compact && !quota.without ? about : undefined}>{name} 登录</strong>
           <span role="status"><StatusBadge label={status} tone={signedIn ? 'green' : undefined} /></span>
           {compact && <QuotaAge quota={quota.quota} />}
         </div>
-        {!compact && <p className="pf-settings-muted">{about}</p>}
+        {(!compact || quota.without) && <p className="pf-settings-muted">{about}</p>}
       </div>
       <div className="pf-settings-actions">
         {compact && quota.quota?.supported && <Button kind="icon" icon={<Icon name="refresh" />} aria-label={`刷新 ${name} 额度`} title="刷新额度"

@@ -16,14 +16,16 @@ const intervals: Readonly<Record<QuotaInterval, string>> = { 0: '关闭', 30: '3
 /** A harness's quota as its host keeps it, read while `shown` and again at each new `revision`. */
 export function useHarnessQuota(harness: Harness, shown: boolean, revision: string) {
   const [quota, setQuota] = useState<HarnessQuota>();
-  const [error, setError] = useState('');
+  const [readError, setReadError] = useState('');
+  // Why the user's own refresh was refused: a read of what is kept does not answer it.
+  const [refusal, setRefusal] = useState('');
   const [pending, setPending] = useState(false);
   // A read that began before a write or a new login answers with what was there before it.
   const epoch = useRef(0);
   const accept = (next?: HarnessQuota) => {
     epoch.current++;
     setQuota(next);
-    setError('');
+    setReadError('');
   };
   usePoll(async signal => {
     const began = epoch.current;
@@ -31,18 +33,26 @@ export function useHarnessQuota(harness: Harness, shown: boolean, revision: stri
       const next = await readQuota(harness, signal);
       if (!signal.aborted && began === epoch.current) accept(next);
     } catch (failure) {
-      if (!signal.aborted && !connectionLost(failure)) setError(errorText(failure));
+      if (!signal.aborted && !connectionLost(failure)) setReadError(errorText(failure));
     }
   }, shown ? readMs : undefined, [harness, shown, revision], shown);
-  const update = async (action: QuotaAction) => accept(await updateQuota(harness, action));
+  async function update(action: QuotaAction) {
+    setRefusal('');
+    accept(await updateQuota(harness, action));
+  }
   return {
-    quota, error, pending,
+    quota, pending, error: refusal || readError,
+    /** The harness has no figures for this account, whose kind of login may be why. */
+    without: quota !== undefined && (!quota.supported || quota.accounts.default?.status === 'unavailable'),
     /** Another login: nothing of the last one's shows. */
-    forget: () => accept(),
+    forget() {
+      setRefusal('');
+      accept();
+    },
     choose: (interval: QuotaInterval) => update({ interval }),
     async refresh() {
       setPending(true);
-      try { await update({ action: 'refresh' }); } catch (failure) { setError(errorText(failure)); }
+      try { await update({ action: 'refresh' }); } catch (failure) { setRefusal(errorText(failure)); }
       finally { setPending(false); }
     },
   };

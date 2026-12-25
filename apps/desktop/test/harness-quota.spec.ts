@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { HarnessQuota } from '@polyforge/contract';
-import { at, expectFits, long, meter, ok, serveQuota, signIn } from './harness-quota-fixture.ts';
+import { at, expectFits, long, meter, now, ok, serveQuota, signIn } from './harness-quota-fixture.ts';
 import { goToSettings, settingsDialog, settingsPage } from './settings-nav.ts';
 
 // 设置 › Harness › 安装与登录: what a signed-in account has used, under its line, and how often the host asks.
@@ -33,7 +33,16 @@ test('each window says what is used and when it resets, 80% and more in the warn
   await expect(meter(account, '每周')).toHaveText('每周80%12-28 08:00 重置');
   await expect(meter(account, '每周 Opus')).toHaveText('每周 Opus0%已过重置时间');
   await expect(meter(account, 'monthly_new')).toHaveText('monthly_new未知重置时间未知');
-  await expect(meter(account, '每周').getByRole('meter')).toHaveAttribute('aria-valuenow', '80');
+  await expect(account.getByRole('meter', { name: '每周已用', exact: true })).toHaveAttribute('aria-valuenow', '80');
+  /** What a bar's filled part measures against the whole, and its colour. */
+  const filled = (name: string) => account.getByRole('meter', { name: `${name}已用`, exact: true }).evaluate(node => {
+    const { width, backgroundColor } = getComputedStyle(node, '::after');
+    return { percent: Math.round(100 * parseFloat(width) / node.getBoundingClientRect().width), colour: backgroundColor };
+  });
+  await expect.poll(async () => (await filled('每周')).percent).toBe(80);
+  await expect.poll(async () => (await filled('5 小时')).percent).toBe(79);
+  await expect.poll(async () => (await filled('每周 Opus')).percent).toBe(0);
+  expect((await filled('每周')).colour).not.toBe((await filled('5 小时')).colour);
   await expect(meter(account, 'monthly_new').getByRole('meter')).toHaveCount(0);
   const colour = (name: string) => meter(account, name).getByText(/%$/).evaluate(node => getComputedStyle(node).color);
   expect(await colour('每周')).not.toBe(await colour('5 小时'));
@@ -68,21 +77,29 @@ test('an account never queried, one that failed, one without figures and a harne
   const colour = await old.evaluate(node => getComputedStyle(node).color);
   await reread({ supported: true, interval: 0, accounts: { default: { status: 'failed', checkedAt: at(25, 9, 57), meters: [] } } });
   await expect(account.getByText('查询失败 · 额度未知', { exact: true })).toBeVisible();
+  // How it is signed in stands in the name's tooltip, and in sight where that may be why there are no figures.
+  const login = account.getByText('官方 Claude Code CLI · claude.ai', { exact: true });
+  await expect(login).toHaveCount(0);
+  await expect(account.getByTitle('官方 Claude Code CLI · claude.ai', { exact: true })).toHaveText('Claude Code 登录');
   await reread({ supported: true, interval: 0, accounts: { default: { status: 'unavailable', checkedAt: at(25, 9, 57), meters: [] } } });
   await expect(account.getByText('查不到额度 · 09:57 查询', { exact: true })).toBeVisible();
+  await expect(login).toBeVisible();
   await expect(account.getByRole('meter')).toHaveCount(0);
   await reread({ supported: true, interval: 0, accounts: { default: ok([]) } });
+  await expect(login).toHaveCount(0);
   await expect(account.getByText('09:57 更新', { exact: true })).toBeVisible();
   await expect(account.getByText('没有额度限制的窗口', { exact: true })).toBeVisible();
   expect(await account.getByText('09:57 更新', { exact: true }).evaluate(node => getComputedStyle(node).color), 'out of date stands out').not.toBe(colour);
   await reread({ supported: false, interval: 0, accounts: {} });
   await expect(account.getByText('不支持查询额度', { exact: true })).toBeVisible();
+  await expect(login).toBeVisible();
   await expect(refresh).toHaveCount(0);
   await expect(every).toHaveCount(0);
   expect(host.posts, 'the page\'s own 刷新 asks the harness nothing').toEqual([]);
 });
 
-test('刷新 asks the harness once and shows its answer; a refusal says why and leaves the figures', async ({ page }) => {
+test('刷新 asks the harness once and shows its answer; a refusal says why, until the next one, and leaves the figures', async ({ page }) => {
+  await page.clock.install({ time: now });
   const { host, account, refresh } = await open(page, 'claude', { supported: true, interval: 0, accounts: { default: ok([week(10)]) } });
   await expect(meter(account, '每周')).toContainText('10%');
   const answer = Promise.withResolvers<void>();
@@ -99,6 +116,34 @@ test('刷新 asks the harness once and shows its answer; a refusal says why and 
   await expect(account.getByRole('alert')).toHaveText('主机正在关闭。');
   await expect(meter(account, '每周')).toContainText('11%');
   await expect(refresh).toBeEnabled();
+  // Reading what the host keeps goes on, and does not take the refusal away.
+  const { reads } = host;
+  host.quota = { supported: true, interval: 0, accounts: { default: ok([week(12)], at(25, 10)) } };
+  await page.clock.runFor(16_000);
+  await expect(meter(account, '每周')).toContainText('12%');
+  expect(host.reads).toBeGreaterThan(reads);
+  await expect(account.getByRole('alert')).toHaveText('主机正在关闭。');
+  host.post = undefined;
+  await refresh.click();
+  await expect(account.getByRole('alert')).toHaveCount(0);
+});
+
+test('the quota is read while its harness is the one shown, and not behind another', async ({ page }) => {
+  await page.clock.install({ time: now });
+  const { host, account, harnesses } = await open(page, 'claude', { supported: true, interval: 0, accounts: { default: ok([week(10)]) } });
+  await expect(meter(account, '每周')).toBeVisible();
+  let { reads } = host;
+  await page.clock.runFor(16_000);
+  await expect.poll(() => host.reads).toBeGreaterThan(reads);
+  await harnesses.getByRole('button', { name: 'Pi', exact: true }).click();
+  await expect(account).toHaveCount(0);
+  ({ reads } = host);
+  await page.clock.runFor(46_000);
+  // A read asked for by now has reached the host before the page's next one.
+  await page.evaluate(() => fetch('/api/settings/accounts/claude/quota'));
+  expect(host.reads).toBe(reads + 1);
+  await harnesses.getByRole('button', { name: 'Claude Code', exact: true }).click();
+  await expect.poll(() => host.reads).toBeGreaterThan(reads + 1);
 });
 
 test('the interval is the host\'s to keep, beside what the harness says to know first; a refused one goes back', async ({ page }) => {

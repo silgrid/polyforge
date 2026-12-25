@@ -46,8 +46,9 @@ says how one account's quota is read, as time windows, balances or both, the
 default interval of the host's own queries and a note to show beside it;
 without it the page says that the harness cannot be asked. When it is queried,
 what is kept and what a new login drops are the same for every harness. The
-routes and the account block of the Harness page need no change. Native protocol details stay in the adapters. The generic
-ACP adapter (`packages/session/src/adapters/acp.ts`) is assembled only through
+routes and the account block of the Harness page need no change. Native
+protocol details stay in the adapters. The generic ACP adapter
+(`packages/session/src/adapters/acp.ts`) is assembled only through
 explicit test injection; it is not a registered candidate, and its
 `session/new` / `session/resume` id mapping and initialize capability
 negotiation do not expose a product harness option. Its updates decode into
