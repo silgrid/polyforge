@@ -93,7 +93,7 @@ function wakeStart({ entryIds, messages, tools, notices = [] }: History): number
     if (message.entryId && (message.role === 'user' || message.text.trim())) rows.set(message.entryId, message.role === 'user' ? 'user' : 'reply');
   }
   for (const tool of tools) rows.set(tool.entryId, 'call');
-  for (const notice of notices) if (notice.source !== 'compaction') rows.set(notice.entryId, 'wake');
+  for (const notice of notices) if (notice.source !== 'compaction' && notice.source !== 'error') rows.set(notice.entryId, 'wake');
   const user = entryIds.findLastIndex(id => rows.get(id) === 'user');
   let opener = Math.max(0, user), start: number | undefined, last: string | undefined;
   for (let at = user + 1; at < entryIds.length; at++) {

@@ -963,6 +963,13 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
       emit({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 overloaded' });
       continue;
     }
+    if (prompt === 'retried') {
+      // Claude 2.1.355 calls the API again after a failure, one frame before each wait.
+      for (const attempt of [1, 2]) emit({ type: 'system', subtype: 'api_retry', attempt, max_retries: 10, retry_delay_ms: 559, error_status: 503,
+        error: 'server_error' });
+      finish('重试后好了');
+      continue;
+    }
     if (prompt === 'linger') {
       // A process that outlives its stdin and ignores SIGTERM: closing it ends with SIGKILL.
       process.on('SIGTERM', () => {});

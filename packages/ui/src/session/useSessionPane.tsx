@@ -952,7 +952,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           waitForModel();
           lastStopped = false;
           setTurnFailed(false);
-          activity.clear();
+          // A retry starts so too: the line keeps saying it until the model writes.
+          activity.restart();
           dispatchTools({ type: 'turn-start' });
           ++serial;
           report({ running: true, awaiting: false });
@@ -960,6 +961,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           // A turn that background work woke starts with its notice row (store.ts), which no live event carries.
           void readHistory();
           break;
+        case 'retry': activity.retrying(event); break;
+        case 'retry-end': activity.retrying(undefined); break;
         case 'snapshot':
           staleStream = false;
           replayRead = undefined;
@@ -996,7 +999,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           if (event.message.role === 'user') heard(undefined, event.message);
           break;
         case 'tool': {
-          modelHeard();
+          // A background sub-agent's progress is no word of the turn's own model.
+          if (event.phase !== 'agent') modelHeard();
           const seq = ++arrival.current;
           if (event.phase === 'start') {
             activity.endCall(event.toolCallId);
@@ -1034,7 +1038,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
           break;
         case 'notice':
           lastNotice = event.text;
-          setError(event.text);
+          if (!event.recorded) setError(event.text);
           if (current.running) setTurnFailed(true);
           break;
         case 'lost':
@@ -1140,6 +1144,7 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
     function modelHeard() {
       heardModel.current = true;
       setWaitingSince(undefined);
+      activity.retrying(undefined);
     }
 
     async function send(text: string, images: ImageAttachment[], delivery?: DeliveryMode, editOf?: string, request?: { id: string; retry?: true }) {

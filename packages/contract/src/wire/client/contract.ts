@@ -113,9 +113,9 @@ export type Message = {
 /**
  * A history row that is neither prompt nor reply: background work (`background_task`) or a background sub-agent
  * (`subagent`) that ended and woke the agent. The round it opens has no prompt: it continues the turn before it, the
- * notice in place.
+ * notice in place. `error`: why the turn it ends in failed, the runtime's own error after the first line.
  */
-export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction' | 'wake'; text: string; timestamp?: number };
+export type HistoryNotice = { entryId: string; source: 'background_task' | 'subagent' | 'compaction' | 'wake' | 'error'; text: string; timestamp?: number };
 /** What an isolated sub-agent's worktree holds against the commit it started from (the host's live reading). */
 export type WorktreeChanges = { commits: number; dirty: number; untracked: number; files: number; insertions: number; deletions: number; stat: string };
 /**
@@ -260,6 +260,10 @@ export type Event =
   | { type: 'dialog-closed'; id: string }
   | { type: 'compaction-end'; aborted: boolean }
   | { type: 'started' }
+  // The runtime calls the model again after a failure: the retry it waits for or makes now, of how many. A `started` follows
+  // each of Pi's; Claude reports no end.
+  | { type: 'retry'; attempt: number; maxAttempts: number }
+  | { type: 'retry-end' }
   // The texts are a bounded preview (at most 20 items, each clipped); the counts are complete.
   | { type: 'queue'; steeringCount: number; followUpCount: number; steering?: string[]; followUp?: string[] }
   // Sent on connect when known and after each model run; persists across workstation restarts.
@@ -278,7 +282,8 @@ export type Event =
   | { type: 'activity'; index: number; kind: 'thinking' }
   | { type: 'activity'; index: number; kind: 'toolcall'; toolName: string; id?: string; bytes: number }
   | { type: 'activity-end'; index: number }
-  | { type: 'notice'; text: string }
+  // `recorded`: the history has a row that says it.
+  | { type: 'notice'; text: string; recorded?: true }
   // `notRunning`: a Step session whose host is not live (its record view reads history until it runs).
   | { type: 'lost'; text: string; notRunning?: true }
   // A terminal channel (`openTerminal`): output is base64 bytes; `exit` is the host ending it, with its reason.

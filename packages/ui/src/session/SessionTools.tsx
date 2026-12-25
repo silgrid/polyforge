@@ -313,7 +313,7 @@ function ProcessFold({ id, label, wake, now, defaultOpen, reveal, children, afte
 /** A row of the transcript: a message (rendered once its turn says whether it shows its model), a call, or a node. */
 type Row = {
   node?: ReactNode; message?: { value: Message; index: number }; run?: ToolRun; notice?: HistoryNotice; role?: Message['role'] | 'notice'; key?: string;
-  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; silent?: boolean; thinking?: boolean;
+  timestamp?: number; tool?: boolean; model?: ModelRef; compaction?: boolean; error?: boolean; silent?: boolean; thinking?: boolean;
   pending?: boolean; failed?: boolean;
 };
 
@@ -339,12 +339,13 @@ function answerView(value: Message) {
  */
 export type MessageLook = { switched: boolean; final: boolean };
 
-const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文', wake: '' };
+const noticeSource = { background_task: '后台任务', subagent: '子 Agent', compaction: '上下文', wake: '', error: '模型错误' };
 
 /** The card that started background work `id`: the one whose sub-agent has that id, or whose result names it. */
 export type NoticeTarget = (id: string) => ToolRun | undefined;
 
-const noticeFailed = ({ text }: HistoryNotice) => {
+const noticeFailed = ({ source, text }: HistoryNotice) => {
+  if (source === 'error') return true;
   const parsed = parseNotice(text);
   return parsed?.kind !== 'compaction' && parsed?.status === 'failed';
 };
@@ -365,13 +366,14 @@ function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target
   const { title, card } = noticeTitle(notice.text, target);
   const raw = !parsed && notice.text.includes('\n');
   const body = work ? Boolean(work.command || work.output || work.more || work.reason || work.signal) : raw;
-  const state = work?.status;
+  const failure = notice.source === 'error';
+  const state = failure ? 'failed' : work?.status;
   return <div className="session-notice-row" data-source={notice.source}>
     <div className="session-notice-card" data-state={state} data-open={open || undefined}>
       <div className="session-notice-head">
         <button type="button" className="session-notice-toggle" aria-expanded={body ? open : undefined} disabled={!body}
           title={notice.text.length > 200 ? `${notice.text.slice(0, 200)}…` : notice.text} onClick={() => setOpen(!open)}>
-          <SessionIcon name={notice.source === 'subagent' ? 'spark' : notice.source === 'compaction' ? 'flow' : 'terminal'} />
+          <SessionIcon name={notice.source === 'subagent' ? 'spark' : notice.source === 'compaction' ? 'flow' : failure ? 'warning' : 'terminal'} />
           <span className="session-notice-title"><span className="session-sr-only">{noticeSource[notice.source]}：</span>{title}</span>
           {work && <span className="session-notice-state">{noticeState(work)}</span>}
           {work && noticeTime(work) && <span className="session-notice-time">{noticeTime(work)}</span>}
@@ -389,7 +391,7 @@ function NoticeRow({ notice, target, onLocate }: { notice: HistoryNotice; target
         {work?.signal && <p>信号 <code>{work.signal}</code></p>}
         {work?.output && <p>{work.kind === 'agent' ? '记录' : '输出'} <code>{work.output}</code></p>}
         {work?.more && <pre className="session-notice-more" tabIndex={0}>{work.more}</pre>}
-        {raw && <pre className="session-notice-more" tabIndex={0}>{notice.text}</pre>}
+        {raw && <pre className="session-notice-more" tabIndex={0}>{failure ? notice.text.slice(notice.text.indexOf('\n') + 1) : notice.text}</pre>}
       </div>}
     </div>
   </div>;
@@ -531,7 +533,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
         node: <RowView key={`notice:${notice.entryId}`} row={{ kind: 'notice', notice }} render={savedRows} />,
         notice, role: 'notice' as const, key: notice.entryId, timestamp: notice.timestamp,
         ...(noticeFailed(notice) ? { failed: true } : {}),
-        ...(notice.source === 'compaction' ? { compaction: true } : {}),
+        ...(notice.source === 'compaction' ? { compaction: true } : notice.source === 'error' ? { error: true } : {}),
       } }];
     }),
   ].sort((a, b) => a.at - b.at);
@@ -603,7 +605,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
 
   /** A wake's line, and, on the turn in progress, what it is at now. */
   function wakeLine(list: Row[], inProgress: boolean) {
-    const notices = list.flatMap(({ notice, compaction }) => notice && !compaction ? [notice] : []);
+    const notices = list.flatMap(({ notice, compaction, error }) => notice && !compaction && !error ? [notice] : []);
     const noted = notices.filter(notice => notice.source !== 'wake');
     const causes = noted.map((notice): WakeCause => {
       const work = parseNotice(notice.text);
@@ -669,7 +671,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
           ...(final ? renderRows([final, ...after], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
         {renderRows(turn.process, turn)}
         {thought}
-      </ProcessFold> : [...folded(false), ...(final ? renderRows([final, ...after], { final, switched: turn.switchedFolded }) : [])],
+      </ProcessFold> : [...folded(false), ...renderRows(current), ...(final ? renderRows([final, ...after], { final, switched: turn.switchedFolded }) : [])],
       ...(wake && !line ? renderRows(wake.rows, turn) : []),
       ...(wake && line ? [<ProcessFold key={`wake:${last ? 'last' : id}`} id={`${foldKey}:wake:${wake.rows[0]!.key ?? wake.rows[0]!.run?.key}`}
         wake={wake.rows.length - wake.shown.length} label={line.label} now={line.now} defaultOpen={false}

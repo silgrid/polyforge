@@ -77,6 +77,8 @@ let sessionTotals;
 // The id of a manual compaction held until a stop ('hold'), which cancels it as Pi does (abortCompaction), or until
 // the release marker ends it normally.
 let compacting;
+// How a turn of 'model error …' ends when it is stopped: what Pi reports between the abort request and its response.
+let stopModelError;
 const compaction = process.env.PF_STATION_PI_FIXTURE_COMPACTION;
 for await (const line of lines(process.stdin)) {
   const command = JSON.parse(line);
@@ -184,6 +186,54 @@ for await (const line of lines(process.stdin)) {
       }
       if (command.message === 'refuse') {
         respond(undefined, 'fixture prompt refused');
+        break;
+      }
+      if (command.message.startsWith('model error ')) {
+        // Failed provider calls as Pi 1.11.0's RPC reports them: each try an empty reply with its error, and before each of
+        // `retries` an auto_retry_start whose wait a stop can end. After the last retry Pi gives up, or, by `end`: 'recover'
+        // answers (its next call then fails with `later`), 'wait' waits for one more retry until a stop, 'answering' writes a reply until a stop. `text`: what the
+        // failing reply had written.
+        const { error, retries = 0, end, text, later } = JSON.parse(command.message.slice('model error '.length));
+        const reply = { role: 'assistant', provider: model.provider, model: model.id, timestamp: Date.now() };
+        const failed = { ...reply, content: text ? [{ type: 'text', text }] : [], stopReason: 'error', errorMessage: error };
+        const said = (message, start = message) => { send({ type: 'message_start', message: start }); send({ type: 'message_end', message }); };
+        const waitRetry = attempt => {
+          send({ type: 'agent_end', willRetry: true });
+          send({ type: 'auto_retry_start', attempt, maxAttempts: 3, delayMs: 300, errorMessage: error });
+        };
+        const settle = aborted => { holding = false; send({ type: 'agent_settled', aborted }); };
+        respond({ disposition: 'started' });
+        holding = true;
+        send({ type: 'agent_start' });
+        send({ type: 'message_end', message: { role: 'user', content: command.message } });
+        for (let attempt = 1; attempt <= retries; attempt++) { said(failed); waitRetry(attempt); send({ type: 'agent_start' }); }
+        if (end === 'recover') {
+          said({ ...reply, content: [{ type: 'text', text: '好了' }], stopReason: 'stop' }, { ...reply, content: [] });
+          send({ type: 'auto_retry_end', success: true, attempt: retries });
+          if (later) said({ ...failed, errorMessage: later });
+          send({ type: 'agent_end', willRetry: false });
+          settle(false);
+        } else if (end === 'wait') {
+          said(failed);
+          waitRetry(retries + 1);
+          stopModelError = () => {
+            send({ type: 'auto_retry_end', success: false, attempt: retries + 1, finalError: 'Retry cancelled' });
+            settle(true);
+          };
+        } else if (end === 'answering') {
+          send({ type: 'message_start', message: { ...reply, content: [] } });
+          send({ type: 'message_update', assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: '半句' } });
+          stopModelError = () => {
+            send({ type: 'message_end', message: { ...reply, content: [{ type: 'text', text: '半句' }], stopReason: 'aborted', errorMessage: 'Request was aborted' } });
+            send({ type: 'agent_end', willRetry: false });
+            settle(true);
+          };
+        } else {
+          said(failed);
+          send({ type: 'agent_end', willRetry: false });
+          if (retries) send({ type: 'auto_retry_end', success: false, attempt: retries, finalError: error });
+          settle(false);
+        }
         break;
       }
       if (command.message === 'report usage') {
@@ -332,6 +382,8 @@ for await (const line of lines(process.stdin)) {
         send({ id: compacting, type: 'response', command: 'compact', success: false, error: 'Compaction cancelled' });
         compacting = undefined;
       }
+      stopModelError?.();
+      stopModelError = undefined;
       if (holding) {
         holding = false;
         if (!browserQueue) send({ type: 'agent_start' });
