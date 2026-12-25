@@ -137,6 +137,7 @@ type AgentFilter struct {
 	WorkItem   string // id or <project>#<seq>: this ticket's butler alone
 	Q          string // one word in the agent's, machine's, owner's or a project's name
 	Closed     bool   // closed sessions too
+	Scope      string // the project id the caller's key is scoped to: nothing outside it
 	Limit      int
 	After      string // the previous page's NextCursor
 }
@@ -161,12 +162,13 @@ func (m *AdminManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList
 				(SELECT json_group_array(name) FROM (SELECT vp.name FROM projects vp
 					WHERE vp.id IN (SELECT value FROM json_each(dir.project_ids))
 						AND (u.id=?1 OR vp.id IN (`+sharedProjectsSQL("dir.project_ids", "?1", "u.id")+`))
+						AND (?11='' OR vp.id=?11)
 					ORDER BY vp.name)) AS projects
 			FROM dir JOIN machines mc ON mc.id=dir.machine_id JOIN users u ON u.id=mc.operator_id
 		)
 		SELECT address, name, work_item, public, projects, user_id, user_name, machine_id, machine_name, harness, model, last_active_at, closed_at
 		FROM seen
-		WHERE (user_id=?1 OR (public=1 AND projects<>'[]'))
+		WHERE ((user_id=?1 AND ?11='') OR ((user_id=?1 OR public=1) AND projects<>'[]'))
 			AND (?2='' OR (SELECT name FROM projects WHERE id=?2 OR name=?2) IN (SELECT value FROM json_each(projects)))
 			AND (?3='' OR machine_id=?3) AND machine_id<>?4
 			AND (?5='' OR work_item=?5 OR address='butler:' || ?5)
@@ -174,7 +176,7 @@ func (m *AdminManager) ListAgents(userID string, f AgentFilter) (*api.AgentsList
 			AND (?7 OR closed_at='')
 			AND (?8='' OR last_active_at<?8 OR (last_active_at=?8 AND address>?9))
 		ORDER BY last_active_at DESC, address LIMIT ?10`,
-		userID, f.Project, f.Machine, f.NotMachine, f.WorkItem, strings.TrimSpace(f.Q), f.Closed, at, address, limit+1)
+		userID, f.Project, f.Machine, f.NotMachine, f.WorkItem, strings.TrimSpace(f.Q), f.Closed, at, address, limit+1, f.Scope)
 	if err != nil {
 		return nil, err
 	}

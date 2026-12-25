@@ -94,6 +94,74 @@ func TestAgentMailAccess(t *testing.T) {
 			t.Fatalf("alice finds %q after leaving", got)
 		}
 	})
+	t.Run("a butler is written to and writes within its ticket's project", func(t *testing.T) {
+		e, a, b := world(t)
+		// The two stay colleagues in beta.
+		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, b.user); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.admin.AddMember(e.adminProjectID(t, "beta"), a.user, "writer"); err != nil {
+			t.Fatal(err)
+		}
+		b.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{{ID: "sb", Projects: []string{"beta"}, LastActiveAt: "2030-01-01T00:00:00Z"}}}, nil)
+		wi := newRunningWI(t, e, "m-b")
+		butler := "butler:" + wi
+		m := a.writes(t, "agent:sa", butler, "x")
+		answer := b.writes(t, butler, m.ID, "y")
+		plain := a.writes(t, "agent:sa", "agent:sb", "between sessions")
+		for name, gone := range map[string]string{"the other person": a.user, "the one who runs it": b.user} {
+			e.sql(t, `DELETE FROM project_members WHERE user_id=?1 AND project_id=?2`, gone, e.adminProjectID(t, "alpha"))
+			for _, status := range []string{api.StatusRunning, api.StatusParked} {
+				machine := any("m-b")
+				if status == api.StatusParked {
+					machine = nil
+				}
+				e.ticketAt(t, wi, status, machine)
+				a.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo("agent:sa", answer.ID, name+" left"))
+			}
+			e.ticketAt(t, wi, api.StatusRunning, "m-b")
+			b.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo(butler, m.ID, name+" left"))
+			b.refused(t, api.ErrAuthForbidden, "POST", letterPath, letterTo(butler, a.user, name+" left"))
+			a.writes(t, "agent:sa", plain.ID, "sessions go on")
+			if err := e.admin.AddMember(e.adminProjectID(t, "alpha"), gone, "writer"); err != nil {
+				t.Fatal(err)
+			}
+			a.writes(t, "agent:sa", answer.ID, name+" is back")
+		}
+	})
+	t.Run("a key scoped to a project finds that project's agents", func(t *testing.T) {
+		e, a, b := world(t)
+		if _, err := e.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, b.user); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.admin.AddMember(e.adminProjectID(t, "beta"), a.user, "writer"); err != nil {
+			t.Fatal(err)
+		}
+		row := func(id string, projects ...string) api.AgentRow {
+			return api.AgentRow{ID: id, Projects: projects, Public: true, LastActiveAt: "2030-01-01T00:00:00Z"}
+		}
+		a.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{row("sa", "alpha"), row("sa-beta", "beta"), row("sa-none")}}, nil)
+		b.must(t, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{row("sb", "alpha", "beta"), row("sb-beta", "beta")}}, nil)
+		if got := a.directory(t, ""); got != "agent:sa agent:sa-beta agent:sa-none agent:sb agent:sb-beta" {
+			t.Fatalf("an unscoped key finds %q", got)
+		}
+		key, err := e.admin.CreateAPIKey(a.user, "scoped", "alpha")
+		if err != nil {
+			t.Fatal(err)
+		}
+		scoped := a
+		scoped.key = key.Plain
+		var list api.AgentsList
+		scoped.person().must(t, "GET", "/api/v1/agents", nil, &list)
+		if len(list.Agents) != 2 || list.Agents[0].Address != "agent:sa" || list.Agents[1].Address != "agent:sb" || strings.Join(list.Agents[1].Projects, " ") != "alpha" {
+			t.Fatalf("a key scoped to alpha finds %+v", list.Agents)
+		}
+		for _, q := range []string{"q=beta", "project=beta"} {
+			if got := scoped.directory(t, q); got != "" {
+				t.Fatalf("with ?%s it finds %q", q, got)
+			}
+		}
+	})
 	t.Run("a machine speaks for its own sessions only", func(t *testing.T) {
 		e, a, b := world(t)
 		a2 := newMailHost(t, e, a.user, a.key, "m-a2")
@@ -358,6 +426,27 @@ func TestAgentMailReachesOnlyItsHost(t *testing.T) {
 	}
 	b.takes(t)
 
+	// A notice alone answers its sender's host at once, and a session that
+	// opens wakes the host for what waited.
+	lost := a.writes(t, "agent:sa", "agent:sb", "lost")
+	told := poll(long, a)
+	if n, err := e.admin.ExpireMail(time.Now().Add(8 * 24 * time.Hour)); err != nil || n != 1 {
+		t.Fatalf("the sweep gave up %d (%v)", n, err)
+	}
+	e.srv.pending.signal()
+	if r := <-told[0]; len(r.in.Messages) != 0 || len(r.in.Undelivered) != 1 || r.in.Undelivered[0].ID != lost.ID || r.took >= long {
+		t.Fatalf("the notice was answered after %s: %+v", r.took, r.in)
+	}
+	a.receipts(t, api.MailSenderTold, "agent:sa", lost.ID)
+	b.reports(t)
+	kept := a.writes(t, "agent:sa", "agent:sb", "for later")
+	opened := poll(long, b)
+	b.reports(t, "sb")
+	if r := <-opened[0]; len(r.in.Messages) != 1 || r.in.Messages[0].ID != kept.ID || r.took >= long {
+		t.Fatalf("the session opened, its host was answered after %s: %+v", r.took, r.in)
+	}
+	b.takes(t)
+
 	// A letter to a person, or to a session that closed, answers nobody.
 	all := poll(short, a, b, b2)
 	a.writes(t, "agent:sa", b.user, "for bob")
@@ -489,10 +578,16 @@ func TestAgentDirectory(t *testing.T) {
 	if n := len(list.Agents); n != 3 || list.Agents[2].Address != "agent:sb2" || list.Agents[2].ClosedAt == "" || list.Agents[0].ClosedAt != "" {
 		t.Fatalf("with the closed ones: %+v", list.Agents)
 	}
-	// A stopped ticket's butler leaves it too.
-	e.ticketAt(t, wi, api.StatusParked, nil)
-	if got := a.directory(t, "wi="+wi); got != "" {
-		t.Fatalf("a parked ticket's butler: %q", got)
+	// The butler is listed while its ticket runs or wraps up.
+	for _, c := range []struct {
+		status  string
+		machine any
+		want    string
+	}{{api.StatusWrapping, "m-b", butler}, {api.StatusPaused, "m-b", ""}, {api.StatusParked, nil, ""}} {
+		e.ticketAt(t, wi, c.status, c.machine)
+		if got := a.directory(t, "wi="+wi); got != c.want {
+			t.Fatalf("a %s ticket's butler: %q, want %q", c.status, got, c.want)
+		}
 	}
 	b.refused(t, api.ErrCoreBadInput, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{row("sb", "", "", "alpha", "yesterday", true)}})
 	b.refused(t, api.ErrCoreBadInput, "PUT", reportPath, api.AgentsReport{Agents: []api.AgentRow{row("", "", "", "alpha", "2030-01-01T00:00:00Z", true)}})

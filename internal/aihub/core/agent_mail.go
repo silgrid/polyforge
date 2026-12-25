@@ -182,6 +182,9 @@ func openRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now string) (
 	} else if err = requireHumans(tx, []string{person}, "to_user"); err == nil {
 		err = colleaguesTx(tx, senderID, person)
 	}
+	if err == nil {
+		err = ticketMatesTx(tx, req.FromAgent, senderID, person)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -247,18 +250,52 @@ func colleaguesTx(tx *sql.Tx, a, b string) error {
 	return err
 }
 
+// ticketMatesTx refuses a letter from or to agent, when it is a butler,
+// unless both people are members of its ticket's project, running or not. A
+// deleted ticket has no project to ask about.
+func ticketMatesTx(tx *sql.Tx, agent, a, b string) error {
+	id, ok := strings.CutPrefix(agent, api.ButlerAddress)
+	if !ok {
+		return nil
+	}
+	var mates bool
+	err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM project_members x JOIN project_members y ON y.project_id=x.project_id
+			WHERE x.project_id=w.project_id AND x.user_id=?2 AND y.user_id=?3)
+		FROM work_items w WHERE w.id=?1`, id, a, b).Scan(&mates)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err == nil && !mates {
+		err = Fail(api.ErrAuthForbidden, "", "you and %s are not both members of the project of %s's ticket", b, agent)
+	}
+	return err
+}
+
+// roundSideTx answers whether agent writes for the starting side of a round
+// whose two sides are one person: the side it wrote for last, else the one
+// opposite the letter it answers.
+func roundSideTx(tx *sql.Tx, convID, agent string, answersStart bool) (bool, error) {
+	var side bool
+	err := tx.QueryRow(`SELECT from_start FROM messages WHERE conversation_id=?1 AND from_agent=?2 ORDER BY seq DESC LIMIT 1`, convID, agent).Scan(&side)
+	if errors.Is(err, sql.ErrNoRows) {
+		return !answersStart, nil
+	}
+	return side, err
+}
+
 // continueRoundTx answers the round reply_to is in and whether the letter
 // is its starting side's, and makes the sending agent the one that acts for
-// that side. The letter reopens a round marked done.
+// that side — unless it has closed since it wrote and an open one acts
+// there. The letter reopens a round marked done.
 func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now string) (convID string, fromStart bool, err error) {
 	var seq int64
-	var fromAgent, toAgent, fromPerson, toPerson, wrote string
-	var byStart bool
-	err = tx.QueryRow(`SELECT c.id, msg.seq, msg.from_agent, msg.from_start, COALESCE(c.from_agent,''), COALESCE(c.to_agent,''), `+
+	var fromAgent, toAgent, fromPerson, toPerson string
+	var byStart, closed bool
+	err = tx.QueryRow(`SELECT c.id, msg.seq, msg.from_start, `+agentGoneSQL("?2")+`, COALESCE(c.from_agent,''), COALESCE(c.to_agent,''), `+
 		roundPersonSQL("c.from_agent", "c.created_by")+`, `+roundPersonSQL("c.to_agent", "c.to_user")+`
 		FROM messages msg JOIN conversations c ON c.id=msg.conversation_id
-		WHERE msg.id=?1 AND c.kind='agent'`, req.ReplyTo).
-		Scan(&convID, &seq, &wrote, &byStart, &fromAgent, &toAgent, &fromPerson, &toPerson)
+		WHERE msg.id=?1 AND c.kind='agent'`, req.ReplyTo, req.FromAgent).
+		Scan(&convID, &seq, &byStart, &closed, &fromAgent, &toAgent, &fromPerson, &toPerson)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, Fail(api.ErrCoreNotFound, "", "reply_to letter %s", req.ReplyTo)
 	}
@@ -267,19 +304,36 @@ func continueRoundTx(tx *sql.Tx, senderID string, req api.AgentLetter, now strin
 	}
 	switch {
 	case fromPerson == toPerson && fromPerson == senderID:
-		fromStart = byStart == (wrote == req.FromAgent)
+		if fromStart, err = roundSideTx(tx, convID, req.FromAgent, byStart); err != nil {
+			return "", false, err
+		}
 	case fromPerson == senderID:
 		fromStart = true
 	case toPerson == senderID:
 	default:
 		return "", false, Fail(api.ErrAuthForbidden, "", "letter %s is in a round of two other people", req.ReplyTo)
 	}
-	acting, other, side := fromAgent, toPerson, `created_by=?2, from_agent=?3`
+	acting, receiving, other, side := fromAgent, toAgent, toPerson, `created_by=?2, from_agent=?3`
 	if !fromStart {
-		acting, other, side = toAgent, fromPerson, `to_user=?2, to_agent=?3`
+		acting, receiving, other, side = toAgent, fromAgent, fromPerson, `to_user=?2, to_agent=?3`
 	}
 	if err := colleaguesTx(tx, senderID, other); err != nil {
 		return "", false, err
+	}
+	for _, agent := range []string{receiving, req.FromAgent} {
+		if err := ticketMatesTx(tx, agent, senderID, other); err != nil {
+			return "", false, err
+		}
+	}
+	if closed && acting != req.FromAgent {
+		var gone bool
+		if err := tx.QueryRow(`SELECT `+agentGoneSQL("?1"), acting).Scan(&gone); err != nil {
+			return "", false, err
+		}
+		if !gone {
+			_, err = tx.Exec(`UPDATE conversations SET done_at=NULL WHERE id=?1`, convID)
+			return convID, fromStart, err
+		}
 	}
 	if _, err := tx.Exec(`UPDATE conversations SET done_at=NULL, `+side+` WHERE id=?1`, convID, senderID, req.FromAgent); err != nil {
 		return "", false, err
@@ -462,9 +516,10 @@ func (m *AdminManager) ListRounds(callerID, state string, before int64, limit in
 			r.from_person, fu.display_name, COALESCE(r.from_agent,''), `+agentNameSQL("r.from_agent")+`, COALESCE(`+agentMachineSQL("r.from_agent")+`,''), r.from_gone,
 			r.to_person, tu.display_name, COALESCE(r.to_agent,''), `+agentNameSQL("r.to_agent")+`, COALESCE(`+agentMachineSQL("r.to_agent")+`,''), r.to_gone,
 			r.state, r.created_at, COALESCE(r.done_at,''), r.last_id, r.last_seq, r.last_at
-		FROM rounds r JOIN users fu ON fu.id=r.from_person JOIN users tu ON tu.id=r.to_person
-		WHERE (?2='' OR ?2=CASE WHEN r.state IN ('pending','done') THEN r.state ELSE 'open' END) AND (?3<=0 OR r.last_seq<?3)
-		ORDER BY r.last_seq DESC LIMIT ?4`, callerID, state, before, limit+1)
+		FROM (SELECT * FROM rounds
+			WHERE (?2='' OR ?2=CASE WHEN state IN ('pending','done') THEN state ELSE 'open' END) AND (?3<=0 OR last_seq<?3)
+			ORDER BY last_seq DESC LIMIT ?4) r JOIN users fu ON fu.id=r.from_person JOIN users tu ON tu.id=r.to_person
+		ORDER BY r.last_seq DESC`, callerID, state, before, limit+1)
 	if err != nil {
 		return nil, err
 	}

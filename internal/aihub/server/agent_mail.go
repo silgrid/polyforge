@@ -67,14 +67,19 @@ func (s *Server) hReportAgents(w http.ResponseWriter, r *http.Request, idn *iden
 	return reply(w, http.StatusOK, out)
 }
 
-// hListAgents answers one page of the directory as the caller may see it.
+// hListAgents answers one page of the directory as the caller may see it; a
+// project-scoped key narrows it to that project.
 func (s *Server) hListAgents(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	closed, _ := strconv.ParseBool(q.Get("closed"))
+	scope := ""
+	if idn.KeyScope != nil {
+		scope = *idn.KeyScope
+	}
 	out, err := s.Admin.ListAgents(idn.UserID, core.AgentFilter{
 		Project: q.Get("project"), Machine: q.Get("machine"), NotMachine: q.Get("not_machine"),
-		WorkItem: q.Get("wi"), Q: q.Get("q"), Closed: closed, Limit: limit, After: q.Get("after"),
+		WorkItem: q.Get("wi"), Q: q.Get("q"), Closed: closed, Limit: limit, After: q.Get("after"), Scope: scope,
 	})
 	if err != nil {
 		return err

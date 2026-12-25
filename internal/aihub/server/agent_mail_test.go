@@ -441,6 +441,95 @@ func TestAgentMailExpiry(t *testing.T) {
 	}
 }
 
+// The host stored the letter, or a session answered it, while the sweep gave
+// it up: it did arrive, and the sender hears nothing else.
+func TestLateReceiptUndoesTheSweep(t *testing.T) {
+	e, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "sb", "sb2")
+	for name, arrives := range map[string]func(id string){
+		"stored":   func(id string) { b.receipts(t, api.MailStored, "agent:sb", id) },
+		"answered": func(id string) { b.writes(t, "agent:sb2", id, "answer") },
+	} {
+		m := a.writes(t, "agent:sa", "agent:sb", name)
+		if n, err := e.admin.ExpireMail(time.Now().Add(8 * 24 * time.Hour)); err != nil || n != 1 {
+			t.Fatalf("the sweep gave up %d (%v)", n, err)
+		}
+		arrives(m.ID)
+		var read api.Message
+		a.person().must(t, "GET", "/api/v1/messages/"+m.ID, nil, &read)
+		if read.DeliveredAt == "" || read.UndeliveredAt != "" {
+			t.Fatalf("%s after the sweep, the letter reads %+v", name, read)
+		}
+		if in := a.inbox(t); len(in.Undelivered) != 0 {
+			t.Fatalf("%s, and its sender is still told it was not: %+v", name, in.Undelivered)
+		}
+		a.takes(t)
+	}
+}
+
+// The second session to take a side starts the seven days again.
+func TestSecondTakeoverStartsTheWaitAgain(t *testing.T) {
+	e, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "s1", "s2")
+	ask := a.writes(t, "agent:sa", b.user, "ask")
+	extra := a.writes(t, "agent:sa", ask.ID, "extra")
+	one := b.writes(t, "agent:s1", ask.ID, "first taker")
+	two := b.writes(t, "agent:s2", ask.ID, "second taker")
+	now, day := time.Now(), 24*time.Hour
+	for id, age := range map[string]time.Duration{ask.ID: 20 * day, extra.ID: 20 * day, one.ID: 10 * day, two.ID: 2 * day} {
+		e.sql(t, `UPDATE messages SET created_at=?2, delivered_at=CASE WHEN from_start=1 THEN delivered_at ELSE 't' END WHERE id=?1`, id, now.Add(-age).UTC().Format(time.RFC3339Nano))
+	}
+	for _, c := range []struct {
+		in   time.Duration
+		want int64
+	}{{0, 0}, {4 * day, 0}, {6 * day, 1}} {
+		if n, err := e.admin.ExpireMail(now.Add(c.in)); err != nil || n != c.want {
+			t.Fatalf("%s on, the sweep gave up %d (%v), want %d", c.in, n, err, c.want)
+		}
+	}
+}
+
+// Each group of rounds pages on its own, newest letter first, every round
+// once.
+func TestRoundListPages(t *testing.T) {
+	_, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "sb")
+	want := map[string][]string{}
+	for i := 0; i < 5; i++ {
+		for group, to := range map[string]string{"open": "agent:sb", api.RoundPending: b.user, api.RoundDone: "agent:sb"} {
+			m := a.writes(t, "agent:sa", to, "x")
+			if group == api.RoundDone {
+				b.person().must(t, "POST", "/api/v1/agent-conversations/"+m.ConversationID+"/done", nil, nil)
+			}
+			want[group] = append([]string{m.ConversationID}, want[group]...)
+			want[""] = append([]string{m.ConversationID}, want[""]...)
+		}
+	}
+	for state, ids := range want {
+		got, before, pages := []string{}, int64(0), 0
+		for {
+			var list api.AgentConversationsList
+			b.person().must(t, "GET", fmt.Sprintf("/api/v1/agent-conversations?state=%s&limit=2&before=%d", state, before), nil, &list)
+			for _, c := range list.Conversations {
+				got = append(got, c.ID)
+			}
+			if list.Pending != 5 || list.Open != 5 || list.Done != 5 {
+				t.Fatalf("a page's totals: %d/%d/%d", list.Pending, list.Open, list.Done)
+			}
+			pages++
+			if before = list.NextBefore; before == 0 {
+				break
+			}
+		}
+		if strings.Join(got, " ") != strings.Join(ids, " ") || pages != (len(ids)+1)/2 {
+			t.Fatalf("state=%q in %d pages:\n%v\nwant\n%v", state, pages, got, ids)
+		}
+	}
+}
+
 // The server gives up what is overdue when it starts, not an hour later.
 func TestMailSweepRunsAtOnce(t *testing.T) {
 	e, a, b := mailPeople(t)
@@ -548,9 +637,11 @@ func TestAgentMailTicketEnds(t *testing.T) {
 			t.Fatalf("a new round to a %s ticket: %s", still, raw)
 		}
 	}
-	e.ticketAt(t, wi, api.StatusRunning, "m-b")
-	if got := b.waiting(t); got != butler+"<paused "+butler+"<parked "+butler+"<ready" {
-		t.Fatalf("running again, its host is sent %q", got)
+	for _, held := range []string{api.StatusRunning, api.StatusWrapping} {
+		e.ticketAt(t, wi, held, "m-b")
+		if got := b.waiting(t); got != butler+"<paused "+butler+"<parked "+butler+"<ready" {
+			t.Fatalf("%s again, its host is sent %q", held, got)
+		}
 	}
 	// Ended, whichever way: its person's to give out.
 	for _, end := range []string{api.StatusDone, api.StatusCanceled, api.StatusFailed} {
@@ -735,6 +826,63 @@ func TestAgentMailSameOwner(t *testing.T) {
 	// Written to oneself, the letter is one's own to give out.
 	own := a.writes(t, "agent:third", a.user, "note")
 	a.wantState(t, own.ConversationID, api.RoundPending)
+}
+
+// A session that has written in the round stays on its side, whichever
+// letter it names: its predecessor's too.
+func TestLetterSideStaysAfterTakeover(t *testing.T) {
+	e, a, _ := mailPeople(t)
+	a2 := newMailHost(t, e, a.user, a.key, "m-a2")
+	a.reports(t, "x", "z")
+	a2.reports(t, "y")
+	first := a.writes(t, "agent:x", "agent:y", "one")
+	a2.takes(t)
+	answer := a2.writes(t, "agent:y", first.ID, "two")
+	a.takes(t)
+	a.reports(t, "z")
+	a.writes(t, "agent:z", answer.ID, "three")
+	if m := a.writes(t, "agent:z", first.ID, "and to the first one"); !m.FromStart {
+		t.Fatalf("the session that took the starting side wrote for the other: %+v", m)
+	}
+	r := a.round(t, first.ConversationID)
+	if r.From.Agent != "agent:z" || r.To.Agent != "agent:y" {
+		t.Fatalf("the round's two agents: %+v", r)
+	}
+	if got, own := a2.waiting(t), a.waiting(t); got != "y<three y<and to the first one" || own != "" {
+		t.Fatalf("the other side is sent %q, the starting one %q", got, own)
+	}
+}
+
+// A letter that waited on its host while its session closed and another took
+// the side is stored and nothing more; with nobody else on the side the
+// closed session still stands for it.
+func TestClosedSessionsLateLetterReplacesNobody(t *testing.T) {
+	_, a, b := mailPeople(t)
+	a.reports(t, "sa")
+	b.reports(t, "sb", "sb2")
+	first := a.writes(t, "agent:sa", "agent:sb", "one")
+	b.takes(t)
+	more := a.writes(t, "agent:sa", first.ID, "two")
+	b.reports(t, "sb2")
+	b.writes(t, "agent:sb2", first.ID, "taking over")
+	if late := b.writes(t, "agent:sb", more.ID, "written before it closed"); late.FromStart {
+		t.Fatalf("the late letter's side: %+v", late)
+	}
+	if r := b.round(t, first.ConversationID); r.State != api.RoundAnswered || r.To.Agent != "agent:sb2" {
+		t.Fatalf("the late letter replaced the open session: %+v", r)
+	}
+	if got := b.waiting(t); got != "sb2<two" {
+		t.Fatalf("the open session is sent %q", got)
+	}
+	if got := a.waiting(t); got != "sa<taking over sa<written before it closed" {
+		t.Fatalf("the other side is sent %q", got)
+	}
+	b.reports(t)
+	other := a.writes(t, "agent:sa", b.user, "for anyone")
+	b.writes(t, "agent:sb", other.ID, "written before it closed, too")
+	if r := b.round(t, other.ConversationID); r.To.Agent != "agent:sb" || !r.To.Closed {
+		t.Fatalf("a closed session on a side nobody has: %+v", r)
+	}
 }
 
 // Two people: whose letter is answered does not matter, only who writes.
