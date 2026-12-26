@@ -931,7 +931,9 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
     }
   }
 
-  /** The current step of a ticket a session of this host works by hand, whatever its workflow; a paused one has none. */
+  /**
+   * The current step of a ticket a session of this host works by hand, whatever its workflow and any earlier run of it here;
+   * a paused one has none. */
   const heldStep = (wi: string, project: string, facts: LocalCardFacts) =>
     facts.manual.some(row => row.wi === wi && row.project === project && row.state !== 'paused') ? { currentStep: sessionLane } : {};
 
@@ -1043,7 +1045,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
         const state = deriveCardStatus(cardFactsFor(row ?? { id: wi, status: '', project, ...(slug ? { slug } : {}) }, facts));
         if (!state) continue;
         const job = jobs.get(wi);
-        const step = job?.currentStep ?? heldStep(wi, project, facts).currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
+        const step = heldStep(wi, project, facts).currentStep ?? job?.currentStep ?? (run && !run.returnedToDraft && state.group !== 'queue' ? run.step : undefined);
         const waiting = state.status === 'queued' && submitted ? (submitted.waiting ? 'waiting' : submitted.reason ? undefined : 'taking') : undefined;
         out.push({
           key: `wi:${cell.profile}:${wi}`, wi, profile: cell.profile, workspace: workspaceOf.get(`${cell.profile}\n${project}`) ?? cell.cwd,
@@ -1126,7 +1128,7 @@ export function createWorkItemsService(source: WorkSource, scope: WorkspaceScope
       const job = jobs.get(JSON.stringify([item.profile, item.id, item.slug]));
       const facts = factsByProfile.get(item.profile) ?? emptyLocalCardFacts();
       const { blockers: _blockers, waitsOnOwner: _waits, ...shown } = item;
-      const withStep = { ...shown, ...heldStep(item.id, item.project, facts), ...(job?.currentStep ? { currentStep: job.currentStep } : {}) };
+      const withStep = { ...shown, ...(job?.currentStep ? { currentStep: job.currentStep } : {}), ...heldStep(item.id, item.project, facts) };
       return { ...withStep, displayStatus: deriveWorkItemState(cardFactsFor(item, facts)).status };
     }).filter(item => view === 'all' || displays.includes(item.displayStatus));
     const report = failureReport(page.failures, workUnavailable);

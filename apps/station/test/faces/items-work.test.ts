@@ -575,6 +575,19 @@ test('a finished ticket that waits on its owner reads 「等你核对」 on its 
   assert.deepEqual(await show([item(1, {})]), { shown: { wi_c1: ['ready', 'queue', none, true] }, checks: [], ready: ['wi_c1'] });
 });
 
+test('a ticket a session holds says so though an earlier run of it lies on this host', async t => {
+  const project = 'polyforge';
+  const f = await fixture(t, { facts: { ...emptyLocalCardFacts(), manual: [{ wi, project, slug: row.slug, state: 'held' }],
+    runs: [{ wi, project, slug: row.slug, status: 'needs_owner', awaiting: 'owner', returnedToDraft: false, claimed: false, ownerPaused: false, step: 'review' }] } });
+  // The watch answers with the earlier run's snapshot.
+  await f.replies({ queue: { json: { items: [{ ...row, status: 'running' }] } }, 'file show': { json: { ...row, status: 'running' } },
+    'ops status': { json: { queue: {}, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] } },
+    watch: { json: { known: true, work_item: wi, slug: row.slug, events: [], execution: { workflow_status: 'needs_owner', current_step: 'review', steps: {} } } } });
+  const card = (await f.raw(`${prefix}/cards`)).body.cards[0], listed = (await f.raw(`${prefix}/work-items?project=${project}`)).body.items[0];
+  const { item } = (await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).body;
+  assert.deepEqual([card.step, listed.currentStep, item.currentStep], ['session', 'session', 'session']);
+});
+
 test('the queue cards of a project nothing runs in carry their facts in the host order, and a list with more than 200 is named', async t => {
   const f = await fixture(t, { pairs: multi });
   const body = '**做什么：** 关掉遥测\n**为什么：** 用户要求\n**做完后：** 不再上报\n\n## 分析\n\n### 4. 并发与依赖\n\n- 依赖：after #12\n\n## 方案审查\n\n结论：改后通过\n';

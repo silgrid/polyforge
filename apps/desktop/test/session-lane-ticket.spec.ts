@@ -18,7 +18,10 @@ const items = [
   ticket(712, '安装说明补一句', { status: 'running', displayStatus: 'running', currentStep: 'session' }),
   ticket(713, '开关的名字写错了', { status: 'needs_owner', displayStatus: 'awaiting_analysis', brief, approval: true }),
   ticket(714, '登录页修复', { status: 'ready', displayStatus: 'ready', bundle_name: 'develop' }),
+  ticket(715, '帮助页的链接', { status: 'draft', displayStatus: 'draft' }),
 ];
+const notes = [{ id: 'win_1', kind: 'notice', title: '顺手改了标点', body: '', state: 'open', step: 'session', round: 0, notedAt: '2026-12-26T10:00:00Z' },
+  { id: 'win_2', kind: 'notice', title: '构建记的一条', body: '', state: 'open', step: 'build', round: 2, notedAt: '2026-12-26T10:01:00Z' }];
 const reasons: Record<string, string> = { wi_h711: reason, wi_h713: reason };
 const card = ({ id, slug, goal }: typeof items[number], more: Record<string, unknown>) => ({ key: `wi:default:${id}`, wi: id, slug, goal, profile: 'default',
   workspace: '/fixture/work', project: 'polyforge', group: 'queue', priority: 'normal', createdAt: at(0), ...more });
@@ -38,7 +41,7 @@ async function shot(page: Page, name: string) {
 async function open(page: Page) {
   await page.route('**/api/polyforge/work-items**', route => {
     const { pathname } = new URL(route.request().url()), item = items.find(({ id }) => pathname.endsWith(`/${id}`));
-    return route.fulfill({ json: item ? { item: { ...item, content: '# 要改什么\n\n改一处文字。', ...(reasons[item.id] && { displayReason: reasons[item.id] }) } }
+    return route.fulfill({ json: item ? { item: { ...item, content: '# 要改什么\n\n改一处文字。', ...(reasons[item.id] && { displayReason: reasons[item.id] }), ...(item.id === 'wi_h712' && { notes }) } }
       : { pairs: [{ profile: 'default', project: 'polyforge' }], items } });
   });
   await openPane(page, { analyses: [], runs: {}, cards, rows: [{ cell: 'default', project: 'polyforge', pending: [] }] });
@@ -72,7 +75,7 @@ async function walk(page: Page, size: string, phone: boolean) {
   const back = async () => { if (phone) await detail(page).getByRole('button', { name: '返回列表' }).click(); };
   await row(page, 711).click();
   await expect(field(page, '工作流')).toHaveText('主会话');
-  await expect(detail(page).locator('.work-prep-decision')).toContainText(reason);
+  await expect(detail(page).locator('.work-prep-decision')).toHaveText(`已经就绪${reason}`);
   await expect(starts(page)).toHaveCount(0);
   await shot(page, `${size}-详情-就绪`);
   await back();
@@ -80,12 +83,18 @@ async function walk(page: Page, size: string, phone: boolean) {
   await expect(field(page, '工作流')).toHaveText('主会话');
   await expect(field(page, '当前步骤')).toHaveText('会话在做');
   await expect(starts(page)).toHaveCount(0);
+  await expect(detail(page).locator('.work-run-note-meta')).toHaveText([/^会话记的 · /, /^步骤 build · 第 2 轮 · /]);
   await shot(page, `${size}-详情-会话在做`);
   await back();
   await row(page, 713).click();
   await expect(detail(page).locator('.work-prep-decision')).toContainText(reason);
   await expect(detail(page)).not.toContainText('确认并开跑');
   await expect(starts(page)).toHaveCount(0);
+  await back();
+  // Filed as a draft, or put back to one by a refused claim: no review stands before it.
+  await row(page, 715).click();
+  await expect(detail(page).locator('.work-prep-decision')).toContainText(`${reason}。`);
+  await expect(detail(page)).not.toContainText('审查');
   await back();
   // Any other ticket is as it was.
   await row(page, 714).click();
