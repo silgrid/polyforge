@@ -15,6 +15,7 @@
   box-shadow: var(--shadow);
   font-size: calc(12px * var(--pf-ui-scale, 1));
   line-height: 1.35;
+  container-type: inline-size;
 }
 /* The list clips the shadow: at the sidebar's edges rather than beside the card. */
 .shell-session-list:has(> .native-host-update-card) { margin-inline: -8px; padding-inline: 8px; }
@@ -29,8 +30,12 @@
 }
 .native-host-update-card p { text-align: center; }
 .native-host-update-summary { margin-top: 3px; color: var(--muted); }
-.native-host-update-card p[data-tone='warning'] { color: var(--red); }
-.native-host-update-card p[data-tone='muted'] { color: var(--muted); }
+/* One line of 19 characters at the sidebar's own width: it may use most of the card's padding, and shrinks to fit. */
+.native-host-update-warning {
+  margin: 3px -8px 0;
+  color: var(--red);
+  font-size: clamp(10px, calc((100cqw + 16px) / 19.2), calc(11px * var(--pf-ui-scale, 1)));
+}
 .native-host-update-status {
   margin-top: 4px;
   font-size: calc(11px * var(--pf-ui-scale, 1));

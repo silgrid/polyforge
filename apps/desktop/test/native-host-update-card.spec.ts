@@ -111,13 +111,11 @@ test('the candidate card is compact, shows the version, and leaves no empty stat
   const view = card(page, '主机有新版本');
   await expect(view).toBeVisible();
   await expect(view.locator('h2')).toHaveText('主机可更新');
-  const restart = view.getByText('更新会重启主机服务', { exact: true });
+  const restart = view.getByText('更新会重启主机服务，若中断请用电脑恢复', { exact: true });
   await expect(restart).toBeVisible();
   await expect(restart).toHaveCSS('color', 'rgb(156, 51, 65)');
   const version = view.locator('.native-host-update-summary');
   await expect(version).toHaveText('新版本：0.3.0-rc.6');
-  const muted = await version.evaluate(el => getComputedStyle(el).color);
-  await expect(view.getByText('若中断请用电脑恢复。', { exact: true })).toHaveCSS('color', muted);
   await expect(view).not.toContainText('频道');
   await expect(view.locator('.native-host-update-status')).toHaveCount(0);
   await expect(view.getByRole('button', { name: '稍后' })).toBeVisible();
@@ -142,11 +140,11 @@ test('each type size is one pixel smaller and follows the interface scale', asyn
   await expect(view.locator('.native-host-update-status')).toHaveText('主机忙');
   const sizes = () => view.evaluate(element => {
     const px = (selector: string) => parseFloat(getComputedStyle(element.querySelector(selector)!).fontSize);
-    return { title: px('h2'), summary: px('.native-host-update-summary'), body: px('p:not([class])'), status: px('.native-host-update-status'), button: px('button') };
+    return { title: px('h2'), summary: px('.native-host-update-summary'), status: px('.native-host-update-status'), button: px('button') };
   });
-  expect(await sizes()).toEqual({ title: 13, summary: 12, body: 12, status: 11, button: 12 });
+  expect(await sizes()).toEqual({ title: 13, summary: 12, status: 11, button: 12 });
   await page.evaluate(() => document.documentElement.style.setProperty('--pf-ui-scale', '1.5'));
-  expect(await sizes()).toEqual({ title: 19.5, summary: 18, body: 18, status: 16.5, button: 18 });
+  expect(await sizes()).toEqual({ title: 19.5, summary: 18, status: 16.5, button: 18 });
 });
 test('pending start shows immediate indeterminate feedback until progress takes over', async ({ page }) => {
   const start = Promise.withResolvers<Reply>();
