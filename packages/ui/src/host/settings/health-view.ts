@@ -16,6 +16,8 @@ export type HealthRow = {
   id: string; group: HealthGroup; title: string; status: HealthStatus; summary: string;
   /** The judge's own words (doctor's detail), under 「原文」. */
   detail?: string;
+  /** The doctor check a row says and the connection it judged. */
+  check?: { name: string; cell?: string };
   /** 「连接 <name>」: the AIHub connection a row of a named connection judged. */
   connection?: string;
   action?: HealthAction;
@@ -24,13 +26,12 @@ export type HealthRow = {
 export type HealthInputs = {
   doctor?: HealthReport;
   origins?: HealthOrigin[];
-  disk?: HealthDisk;
+  disks?: HealthDisk[];
   services?: NativeServices & { supervisor?: UnitHealth };
   /** The Mac host's own node (tailscale-node.ts): absent while its switch is off. */
   tailscale?: TailscaleHealth;
   /** The host's own certificate's remaining days (host-health.ts): absent when it cannot be read. */
   certExpiry?: number;
-  installDisk?: HealthDisk;
   /** The host's umask (host-health.ts), four octal digits. */
   umask?: string;
   /** A Mac without the Xcode command line tools (host-health.ts). */
@@ -104,9 +105,24 @@ function doctorRows(report: HealthReport, input: HealthInputs): HealthRow[] {
       }
     }
     const named = check.cell && check.cell !== 'default' ? input.connections?.get(check.cell) ?? check.cell : undefined;
-    return { id: `doctor:${check.name}:${check.cell ?? ''}`, group: entry.group, title: entry.title, status: check.status, summary,
+    return { id: `doctor:${check.name}:${check.cell ?? ''}`, check: { name: check.name, ...(check.cell ? { cell: check.cell } : {}) },
+      group: entry.group, title: entry.title, status: check.status, summary,
       ...(check.detail ? { detail: pageWords(check.detail) } : {}), ...(named ? { connection: `连接 ${pageWords(named)}` } : {}),
       ...(action ? { action } : {}), ...(parts ? { parts } : {}) };
+  });
+}
+
+export const needsCare = (row: HealthRow) => row.status === 'fail' || row.status === 'warn';
+
+/** The rows of one title on one connection as one: the heaviest status, every sentence of what is wrong, and each one's own words. */
+function merged(rows: readonly HealthRow[]): HealthRow[] {
+  return [...Map.groupBy(rows, row => `${row.title}\n${row.check?.cell ?? ''}`).values()].map(group => {
+    if (group.length === 1) return group[0]!;
+    const heaviest = worstFirst(group)[0]!;
+    const wrong = group.filter(needsCare);
+    const action = wrong.find(row => row.action)?.action;
+    return { ...group[0]!, status: heaviest.status, summary: wrong.map(row => row.summary).join('') || heaviest.summary, action,
+      detail: group.map(row => row.check ? `${row.check.name}：${row.detail ?? ''}` : row.summary).join('\n') };
   });
 }
 
@@ -162,13 +178,14 @@ function skillsRow(problems: SkillProblem[]): HealthRow {
     (kept && `会话用的是你自己的，不是内置的：${kept}。移走后重启主机，就会用内置的。`) };
 }
 
-/** The state or install directory's disk: above 70% used 提醒, from 95% 需要处理 (df's share: used of used + available). */
-function diskRow(disk: HealthDisk, kind: 'state' | 'install'): HealthRow {
-  const share = disk.usedBytes + disk.availableBytes > 0 ? disk.usedBytes / (disk.usedBytes + disk.availableBytes) : 0;
+const holdText: Record<HealthDisk['holds'][number], string> = { state: '状态目录', install: '安装目录', workspace: '工作空间' };
+
+/** A disk: above 70% used 提醒, from 95% 需要处理 (df's share: used of used + available). `alone`: the host's directories are all on it. */
+function diskRow({ holds, usedBytes, availableBytes }: HealthDisk, alone: boolean): HealthRow {
+  const share = usedBytes + availableBytes > 0 ? usedBytes / (usedBytes + availableBytes) : 0;
   const status: HealthStatus = share >= 0.95 ? 'fail' : share > 0.7 ? 'warn' : 'pass';
-  return { id: kind === 'install' ? 'install-disk' : 'state-disk', group: 'host',
-    title: kind === 'install' ? '安装目录磁盘' : '状态目录磁盘', status,
-    summary: `已用 ${Math.floor(share * 100)}%（${formatBytes(disk.usedBytes)}，剩 ${formatBytes(disk.availableBytes)}）。${status === 'pass' ? '' : '请检查剩余空间。'}` };
+  return { id: `disk:${holds.join('+')}`, group: 'host', title: alone ? '磁盘' : `磁盘（${holds.map(hold => holdText[hold]).join('、')}）`, status,
+    summary: `已用 ${Math.floor(share * 100)}%（${formatBytes(usedBytes)}，剩 ${formatBytes(availableBytes)}）。${status === 'pass' ? '' : '请检查剩余空间。'}` };
 }
 
 const unitStateText: Record<UnitHealth['active'], string> = {
@@ -236,16 +253,16 @@ function certExpiryRow(days: number | undefined): HealthRow | undefined {
 /** Every row of a check, in the page's order: by block, then 需要处理, 提醒, 正常, 未检查, as given within each. */
 export function healthRows(input: HealthInputs): HealthRow[] {
   const rows: HealthRow[] = [];
+  // Before doctor's: in the row they share, the units' sentence stands when all is well.
+  if (input.services) rows.push(servicesRow(input.services));
   if (input.doctor) rows.push(...doctorRows(input.doctor, input), ...harnessRows(input.doctor));
   if (input.harnessNode) rows.push(harnessNodeRow(input.harnessNode));
   if (input.skills?.length) rows.push(skillsRow(input.skills));
-  if (input.services) rows.push(servicesRow(input.services));
   if (input.tailscale) rows.push({ id: 'native-tailscale', title: '内置 Tailscale 节点', group: 'host',
     status: input.tailscale === 'serving' ? 'pass' : 'warn', summary: tailscaleText[input.tailscale] });
   const cert = certExpiryRow(input.certExpiry);
   if (cert) rows.push(cert);
-  if (input.disk) rows.push(diskRow(input.disk, 'state'));
-  if (input.installDisk) rows.push(diskRow(input.installDisk, 'install'));
+  rows.push(...(input.disks ?? []).map((disk, _, all) => diskRow(disk, all.length === 1)));
   if (input.umask) rows.push(umaskRow(input.umask));
   if (input.xcodeToolsMissing) rows.push(xcodeToolsRow);
   if (input.linuxSandbox) rows.push(linuxSandboxRow(input.linuxSandbox));
@@ -253,7 +270,7 @@ export function healthRows(input: HealthInputs): HealthRow[] {
     rows.push({ id: `origin:${origin.id}`, group: 'host', title: originTitles[origin.id], status: origin.ok ? 'pass' : 'warn',
       summary: origin.ok ? `连得上 ${origin.host}。` : origin.message ?? `连不上 ${origin.host}。` });
   }
-  return rows.map((row, index) => ({ row, index })).sort((a, b) => groupOrder.indexOf(a.row.group) - groupOrder.indexOf(b.row.group) ||
+  return merged(rows).map((row, index) => ({ row, index })).sort((a, b) => groupOrder.indexOf(a.row.group) - groupOrder.indexOf(b.row.group) ||
     statusOrder[a.row.status] - statusOrder[b.row.status] || a.index - b.index).map(({ row }) => row);
 }
 
@@ -263,16 +280,16 @@ export function healthCounts(rows: readonly HealthRow[]): Record<HealthStatus, n
   return counts;
 }
 
-/** A desktop's one list: 需要处理, 提醒, 正常, 未检查, each as given. */
+/** 需要处理, 提醒, 正常, 未检查, each as given. */
 export const worstFirst = (rows: readonly HealthRow[]) => [...rows].sort((a, b) => statusOrder[a.status] - statusOrder[b.status]);
 
 /**
- * The phone's list: 需要处理 and 提醒 only, each with a page to go to — a command to copy stays on the desktop; a row's
+ * The phone's cards: 需要处理 and 提醒 only, each with a page to go to — a command to copy stays on the desktop; a row's
  * parts that need care, likewise.
  */
 export function phoneRows(rows: readonly HealthRow[]): HealthRow[] {
   const jump = (action?: HealthAction) => action?.kind === 'open' ? { action } : {};
-  return rows.filter(row => row.status === 'fail' || row.status === 'warn').map(({ action, parts, ...row }) => ({
+  return rows.filter(needsCare).map(({ action, parts, ...row }) => ({
     ...row, ...jump(action),
     ...(parts ? { parts: parts.filter(part => part.status !== 'pass').map(({ action: own, ...part }) => ({ ...part, ...jump(own) })) } : {}),
   }));

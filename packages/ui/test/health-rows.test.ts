@@ -2,7 +2,8 @@
 // 健康检查's rows from doctor's report and the check's own reads: a Chinese title, one of 2 blocks (主机, 工作空间 —
 // every row's block pinned against the health registry), one sentence and the action a row offers; a
 // row's parts (doctor's items) each with its own fix — a hint's command to copy, else the hint in the sentence; the
-// blocks in order, open where a row needs care; the phone's short list; the route's reader; no banned word anywhere.
+// checks of one title on one connection in one row; the blocks in order; the phone's list; the route's reader; no banned
+// word anywhere.
 import assert from 'node:assert/strict';
 import { healthChecks, type HealthCheck } from '@polyforge/contract';
 import { test } from 'node:test';
@@ -12,7 +13,6 @@ import type { HealthRow } from '../src/host/settings/health-view.ts';
 
 const banned = ['工作站', '客户端', '宿主机', 'Cell'];
 const doctor = {
-  ok: false,
   checks: [
     { name: 'config', status: 'pass', detail: 'loaded from /x/config.toml', cell: 'default' },
     { name: 'pf build', status: 'pass', detail: '0.3.0-dev.31' },
@@ -46,18 +46,15 @@ test('health takes the route\'s fixed states and shows read-only host rows', () 
     station: { active: 'failed', enabled: null }, hold: true, unfinished: true };
   const base = { id: 'native', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1 };
   const sizes = { totalBytes: 100, usedBytes: 30, availableBytes: 70 };
-  const run = healthRunOf({ run: { ...base, services, tailscale: 'serve-not-ready', disk: sizes, installDisk: sizes } })!;
+  const run = healthRunOf({ run: { ...base, services, tailscale: 'serve-not-ready', disks: [{ holds: ['state', 'install'], ...sizes }] } })!;
   assert.deepEqual(run.services, services);
   assert.equal(run.tailscale, 'serve-not-ready');
-  assert.deepEqual(run.disk, sizes);
-  assert.deepEqual(run.installDisk, sizes);
-  const rows = healthRows({ ...run, doctor: { ok: false, checks: [{ name: 'workspace scratch', status: 'warn', detail: 'stale' },
-    { name: 'null device', status: 'fail', detail: 'bad' }] } });
+  assert.deepEqual(run.disks, [{ holds: ['state', 'install'], ...sizes }]);
+  const rows = healthRows({ ...run, doctor: { checks: [{ name: 'workspace scratch', status: 'warn', detail: 'stale' }] } });
   assert.deepEqual(rows.filter(row => !row.id.startsWith('doctor:')).map(row => [row.id, row.group, row.status]),
-    [['native-services', 'host', 'fail'], ['native-tailscale', 'host', 'warn'], ['state-disk', 'host', 'pass'], ['install-disk', 'host', 'pass']]);
+    [['native-services', 'host', 'fail'], ['native-tailscale', 'host', 'warn'], ['disk:state+install', 'host', 'pass']]);
   assert.match(byId(rows, 'native-services')!.summary, /hold.*未完成/);
   assert.equal(byId(rows, 'doctor:workspace scratch:')!.action, undefined);
-  assert.equal(byId(rows, 'doctor:null device:')!.summary, '/dev/null 不再是空设备，请在系统中检查设备，见原文。');
   assert.doesNotMatch(JSON.stringify(rows), /重建主机容器/);
 });
 
@@ -100,60 +97,95 @@ test('doctor rows: a title and class of their own, the default connection unname
   const reach = byId(rows, 'doctor:server reach:team')!;
   assert.deepEqual([reach.title, reach.group, reach.connection, reach.action], ['连得上 AIHub', 'host', '连接 团队 AIHub',
     { kind: 'open', label: '打开连接', page: 'cells' }]);
-  assert.equal(byId(rows, 'doctor:workspace mapping:team')!.detail, 'unbound: the 连接 team maps no workspace');
+  assert.match(byId(rows, 'doctor:workspace mapping:team')!.detail!, /unbound: the 连接 team maps no workspace/);
   assert.deepEqual(byId(rows, 'doctor:git identity:')!.action, { kind: 'open', label: '去设置', page: 'github', target: { section: 'identity' } });
-  assert.equal(byId(rows, 'doctor:aihub projects:team')!.summary, '未检查：前置条件不满足，见原文。');
+  const skipped = byId(healthRows({ doctor: { checks: [{ name: 'workspace yaml', status: 'skip', detail: 'not run' }] } }), 'doctor:workspace yaml:')!;
+  assert.equal(skipped.summary, '未检查：前置条件不满足，见原文。');
   const future = byId(rows, 'doctor:a future row:')!;
   assert.deepEqual([future.title, future.group, future.summary], ['a future row', 'host', '正常']);
 });
 
-/** Every row the page can show and its block: 主机 what the host itself has (scratch and the disk too), 工作空间 what each workspace or its repositories hold. */
-const blocks: [id: string, block: 'host' | 'workspace'][] = [
-  ['doctor:pf build:', 'host'], ['doctor:daemon socket:', 'host'], ['doctor:config reload:', 'host'], ['doctor:config:', 'host'],
-  ['doctor:null device:', 'host'], ['doctor:audit tools:', 'host'], ['doctor:daemon command path:', 'host'],
-  ['doctor:git identity:', 'host'], ['doctor:server reach:', 'host'], ['doctor:auth:', 'host'],
-  ['doctor:workspace mapping:', 'workspace'], ['doctor:aihub projects:', 'workspace'], ['doctor:workspace dirs:', 'workspace'],
-  ['doctor:workspace yaml:', 'workspace'], ['doctor:workflow lanes:', 'workspace'], ['doctor:lanes available:', 'workspace'],
-  ['doctor:workspace layout:', 'workspace'], ['doctor:workspace repo clones:', 'workspace'],
-  ['doctor:light verification fallbacks:', 'workspace'], ['doctor:host prerequisites:', 'workspace'], ['doctor:environment declarations:', 'workspace'],
-  ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
-  ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
+/** Every row the page can show, its block — 主机 what the host itself has (scratch and the disk too), 工作空间 what each workspace or its repositories hold — and the checks it holds. */
+const blocks: [id: string, block: 'host' | 'workspace', checks?: string[]][] = [
+  ['doctor:pf build:', 'host', ['pf build']], ['doctor:config:', 'host', ['config']], ['doctor:daemon command path:', 'host', ['daemon command path']],
+  ['doctor:git identity:', 'host', ['git identity']], ['doctor:server reach:', 'host', ['server reach', 'auth']],
+  ['doctor:workspace mapping:', 'workspace', ['workspace mapping', 'workspace dirs', 'aihub projects']],
+  ['doctor:workspace yaml:', 'workspace', ['workspace yaml']], ['doctor:workflow lanes:', 'workspace', ['workflow lanes', 'lanes available']],
+  ['doctor:host prerequisites:', 'workspace', ['host prerequisites']], ['doctor:workspace scratch:', 'host', ['workspace scratch']],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
-  ['native-services', 'host'], ['native-tailscale', 'host'], ['host-cert', 'host'], ['state-disk', 'host'], ['install-disk', 'host'], ['umask', 'host'], ['xcode-tools', 'host'], ['session-skills', 'host'],
+  ['native-services', 'host', ['daemon socket']], ['native-tailscale', 'host'], ['host-cert', 'host'], ['disk:state+install+workspace', 'host'],
+  ['umask', 'host'], ['xcode-tools', 'host'], ['session-skills', 'host'],
   ['origin:npm', 'host'], ['origin:github', 'host'], ['linux-sandbox', 'host'],
 ];
+const registered: readonly HealthCheck[] = healthChecks.doctor;
+const paged = registered.filter(check => check.title);
 
 test('every row is in exactly one of the 2 blocks, as the assignment list says', () => {
-  const doctorNames = blocks.flatMap(([id]) => id.startsWith('doctor:') ? [id.slice('doctor:'.length, -1)] : []);
   const unit = { active: 'active', enabled: true } as const;
   const rows = healthRows({
-    doctor: { ok: true, checks: doctorNames.map(name => ({ name, status: 'pass', detail: 'ok' })),
+    doctor: { checks: paged.map(({ name }) => ({ name, status: 'pass', detail: 'ok' })),
       harnesses: { pi: { found: true, version: '0.70.0' }, claude: { found: false } } },
     harnessNode: { node: '/n', version: '24.1.0', npm: '/npm', requirements: [] },
     services: { supervisor: unit, aihub: unit, station: unit, hold: false, unfinished: false }, tailscale: 'serving', certExpiry: 30,
-    disk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, installDisk: { totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022', xcodeToolsMissing: true,
+    disks: [{ holds: ['state', 'install', 'workspace'], totalBytes: 100, usedBytes: 1, availableBytes: 99 }], umask: '0022', xcodeToolsMissing: true,
     skills: [{ skill: 'polyforge', place: '~/.claude/skills', outcome: 'kept' }],
     origins: (['npm', 'github'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     linuxSandbox: { restricted: false, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" },
   });
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length);
   const sort = (list: [string, string][]) => [...list].sort(([a], [b]) => a.localeCompare(b));
-  assert.deepEqual(sort(rows.map(row => [row.id, row.group])), sort(blocks));
+  assert.deepEqual(sort(rows.map(row => [row.id, row.group])), sort(blocks.map(([id, block]) => [id, block])));
+  assert.deepEqual(blocks.flatMap(([, , checks]) => checks ?? []).sort(), paged.map(check => check.name).sort());
+  for (const [id, , checks = []] of blocks) for (const name of checks) if (checks.length > 1) assert.match(byId(rows, id)!.detail!, new RegExp(`^${name}：ok$`, 'm'));
 });
 
-test('every registered check has exactly one pinned block and a page title', () => {
-  const names = blocks.flatMap(([id]) => id.startsWith('doctor:') ? [id.slice('doctor:'.length, -1)] : []);
-  assert.equal(names.length, 25);
-  assert.deepEqual(healthChecks.doctor.map(c => c.name).sort(), names.sort());
-  const checks = names.map(name => ({ name, status: 'pass' as const, detail: '' }));
-  for (const row of healthRows({ doctor: { ok: true, checks } })) {
-    if (row.id === 'doctor:null device:') assert.equal(row.title, '/dev/null');
-    else assert.match(row.title, /[\u4e00-\u9fff]/);
-  }
+test('the checks only the command line runs', () => {
+  assert.deepEqual(registered.filter(check => !check.title).map(check => check.name).sort(), ['audit tools', 'capsule retention', 'config reload',
+    'disk watermark', 'environment declarations', 'light verification fallbacks', 'null device', 'rebuildable artifacts', 'workspace layout', 'workspace repo clones']);
+});
+
+test('checks of one title on one connection are one row', () => {
+  type Status = 'pass' | 'fail' | 'warn' | 'skip';
+  const check = (name: string, status: Status, cell?: string) => ({ name, status, detail: `${name} says`, ...(cell ? { cell } : {}) });
+  const only = (...checks: ReturnType<typeof check>[]) => {
+    const rows = healthRows({ doctor: { checks } });
+    assert.equal(rows.length, 1);
+    return rows[0]!;
+  };
+  const connections = { kind: 'open', label: '打开连接', page: 'cells' };
+  const workspaces = { kind: 'open', label: '打开工作空间', page: 'workspaces' };
+  // Which one is wrong says its own sentence, with the row's button; the raw text names each check.
+  const auth = only(check('server reach', 'pass'), check('auth', 'fail'));
+  assert.deepEqual([auth.title, auth.status, auth.summary, auth.action, auth.detail],
+    ['连得上 AIHub', 'fail', 'AIHub 不接受这个连接的密钥。', connections, 'server reach：server reach says\nauth：auth says']);
+  const reach = only(check('server reach', 'fail'), check('auth', 'skip'));
+  assert.deepEqual([reach.status, reach.summary, reach.action], ['fail', '连不上 AIHub，见原文。', connections]);
+  // The heaviest status; every sentence of what is wrong.
+  const dirs = only(check('workspace mapping', 'warn'), check('workspace dirs', 'fail'), check('aihub projects', 'fail'));
+  assert.deepEqual([dirs.title, dirs.status, dirs.summary, dirs.action], ['工作空间目录', 'fail',
+    '有连接还没有映射工作空间：它只读数据，不执行工单。有映射的工作空间目录不存在。有映射的项目在 AIHub 上读不到。', workspaces]);
+  assert.deepEqual(only(check('workspace mapping', 'pass'), check('workspace dirs', 'fail')).action, workspaces);
+  const lanes = only(check('workflow lanes', 'pass'), check('lanes available', 'warn'));
+  assert.deepEqual([lanes.title, lanes.status, lanes.summary], ['工作流', 'warn', '这台主机没有可用的工作流：在「工作流」页新建一条。']);
+  // One 正常 and one 未检查 is 正常.
+  const half = only(check('workspace mapping', 'pass'), check('aihub projects', 'skip'));
+  assert.deepEqual([half.status, half.summary, half.action], ['pass', '正常', undefined]);
+  // One row a connection, whatever the connections' names.
+  const names = new Map([['a', '团队'], ['b', '团队']]);
+  const two = healthRows({ connections: names, doctor: { checks: [check('server reach', 'pass', 'a'), check('auth', 'pass', 'a'), check('server reach', 'pass', 'b'), check('auth', 'fail', 'b')] } });
+  assert.deepEqual(two.map(row => [row.id, row.status]), [['doctor:server reach:b', 'fail'], ['doctor:server reach:a', 'pass']]);
+  // 服务: the units' sentence, or the engine's when it does not answer; a Mac has the engine alone.
+  const unit = { active: 'active', enabled: null } as const;
+  const services = { supervisor: unit, aihub: unit, station: unit, hold: false, unfinished: false };
+  const engine = (status: Status, withUnits = true) => healthRows({ doctor: { checks: [check('daemon socket', status)] }, ...(withUnits ? { services } : {}) });
+  const units = '看管进程：运行中；AIHub：运行中；Station：运行中。hold：无；主机操作：无未完成操作。';
+  assert.deepEqual(engine('pass').map(row => [row.title, row.status, row.summary, row.detail]), [['服务', 'pass', units, `${units}\ndaemon socket：daemon socket says`]]);
+  assert.deepEqual(engine('fail').map(row => [row.status, row.summary]), [['fail', '执行引擎没有回答，请检查主机服务。']]);
+  assert.deepEqual(engine('fail', false).map(row => [row.title, row.status, row.summary]), [['服务', 'fail', '执行引擎没有回答，请检查主机服务。']]);
 });
 
 test('a project\'s tools, one part each: a hint\'s command is copied, any other says its hint', () => {
-  const rows = healthRows({ doctor: { ok: false, checks: [structuredClone(prerequisites) as never] } });
+  const rows = healthRows({ doctor: { checks: [structuredClone(prerequisites) as never] } });
   const row = byId(rows, 'doctor:host prerequisites:default')!;
   assert.deepEqual([row.status, row.summary, row.action], ['fail', '有 5 个工具没装好，逐项见下。', undefined]);
   assert.deepEqual(row.parts?.map(part => [part.title, part.status, part.action]), [
@@ -170,7 +202,7 @@ test('a project\'s tools, one part each: a hint\'s command is copied, any other 
   assert.equal(row.parts![2]!.summary, 'ieops-datachain 要求的 golangci-lint 没装好。');
   assert.equal(row.parts![5]!.summary, '已装好：gcc (Ubuntu 13.3.0) 13.3.0');
   // A missing tool opens the host section containing command_path.
-  const path = byId(healthRows({ doctor: { ok: true, checks: [{ name: 'daemon command path', status: 'warn', detail: 'the PATH …', cell: 'default', items: [
+  const path = byId(healthRows({ doctor: { checks: [{ name: 'daemon command path', status: 'warn', detail: 'the PATH …', cell: 'default', items: [
     { name: 'pf', status: 'pass', detail: '/opt/pf/bin/pf' },
     { name: 'go', status: 'warn', detail: 'does not resolve: ~/.local/bin has `go`',
       hint: 'put its directory first in `[host] command_path`' },
@@ -182,7 +214,8 @@ test('a project\'s tools, one part each: a hint\'s command is copied, any other 
 });
 
 test('the host\'s rows come before the workspaces\', what needs care first in each; a desktop lists what needs care first overall', () => {
-  const rows = healthRows({ doctor: structuredClone(doctor) as never, origins: [{ id: 'npm', host: 'registry.npmmirror.com', ok: true }] });
+  const rows = healthRows({ doctor: { ...structuredClone(doctor), checks: [...doctor.checks, { name: 'workspace yaml', status: 'skip', detail: 'not run' }] } as never,
+    origins: [{ id: 'npm', host: 'registry.npmmirror.com', ok: true }] });
   const runs = (list: typeof rows, key: 'group' | 'status') => list.map(row => row[key]).filter((value, index, all) => value !== all[index - 1]);
   assert.deepEqual(runs(rows, 'group'), ['host', 'workspace']);
   assert.deepEqual(runs(rows.filter(row => row.group === 'host'), 'status'), ['fail', 'warn', 'pass']);
@@ -196,7 +229,7 @@ test('the host\'s rows come before the workspaces\', what needs care first in ea
 });
 
 test('the phone lists 需要处理 and 提醒 only, each with a page to go to, never a copy', () => {
-  const rows = healthRows({ doctor: { ok: false, checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
+  const rows = healthRows({ doctor: { checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
     structuredClone(prerequisites)] as never } });
   const phone = phoneRows(rows);
   assert.ok(phone.every(row => row.status === 'fail' || row.status === 'warn'));
@@ -213,11 +246,11 @@ test('Harness rows: installed, missing (去安装), all missing is 需要处理'
   const claude = byId(rows, 'harness:claude')!;
   assert.deepEqual([claude.title, claude.status, claude.action], ['Harness：Claude Code', 'warn',
     { kind: 'open', label: '去安装', page: 'models', target: { harness: 'claude', section: 'install' } }]);
-  const none = healthRows({ doctor: { ok: true, checks: [], harnesses: { pi: { found: false }, claude: { found: false } } } });
+  const none = healthRows({ doctor: { checks: [], harnesses: { pi: { found: false }, claude: { found: false } } } });
   assert.deepEqual(none.filter(row => row.id.startsWith('harness:')).map(row => row.status), ['fail', 'fail']);
-  const old = healthRows({ doctor: { ok: true, checks: [], harnesses: { pi: { found: true, version: '0.1.0', version_error: 'pi 0.1.0 is older than 0.60.0' } } } });
+  const old = healthRows({ doctor: { checks: [], harnesses: { pi: { found: true, version: '0.1.0', version_error: 'pi 0.1.0 is older than 0.60.0' } } } });
   assert.deepEqual([byId(old, 'harness:pi')!.status, byId(old, 'harness:pi')!.summary], ['warn', '版本不符合要求，见原文。']);
-  const agy = (version?: string, version_error?: string) => byId(healthRows({ doctor: { ok: true, checks: [],
+  const agy = (version?: string, version_error?: string) => byId(healthRows({ doctor: { checks: [],
     harnesses: { antigravity: { found: true, ...(version ? { version } : {}), ...(version_error ? { version_error } : {}) } } } }),
     'harness:antigravity')!;
   const low = agy('1.6.0', '已安装的 Antigravity 1.6.0 低于最低支持版本 1.6.1。');
@@ -228,18 +261,18 @@ test('Harness rows: installed, missing (去安装), all missing is 需要处理'
   assert.deepEqual([supported.status, supported.summary, supported.detail, supported.title], ['pass', '已安装 1.6.1', undefined, 'Harness：Antigravity']);
 });
 
-test('the state and install disks: above 70% 提醒, from 95% 需要处理', () => {
-  const disk = (used: number, available: number) => byId(healthRows({ disk: { totalBytes: used + available, usedBytes: used, availableBytes: available } }),
-    'state-disk')!;
+test('a disk: above 70% 提醒, from 95% 需要处理, whatever it holds; with several, each title says what is on it', () => {
+  const disk = (used: number, available: number, holds: ('state' | 'install' | 'workspace')[] = ['state', 'install', 'workspace']) =>
+    ({ holds, totalBytes: used + available, usedBytes: used, availableBytes: available });
+  const one = (...given: Parameters<typeof disk>) => healthRows({ disks: [disk(...given)] })[0]!;
   const GiB = 2 ** 30;
-  assert.deepEqual([disk(50 * GiB, 50 * GiB).title, disk(50 * GiB, 50 * GiB).status, disk(50 * GiB, 50 * GiB).summary, disk(50 * GiB, 50 * GiB).group],
-    ['状态目录磁盘', 'pass', '已用 50%（50 GB，剩 50 GB）。', 'host']);
-  assert.equal(disk(71 * GiB, 29 * GiB).status, 'warn');
-  assert.match(disk(71 * GiB, 29 * GiB).summary, /^已用 71%.*请检查剩余空间。$/);
-  assert.equal(disk(95 * GiB, 5 * GiB).status, 'fail');
-  assert.equal(disk(70 * GiB, 30 * GiB).status, 'pass');
-  const install = byId(healthRows({ installDisk: { totalBytes: 100, usedBytes: 96, availableBytes: 4 } }), 'install-disk')!;
-  assert.deepEqual([install.title, install.status], ['安装目录磁盘', 'fail']);
+  assert.deepEqual([one(50 * GiB, 50 * GiB).title, one(50 * GiB, 50 * GiB).status, one(50 * GiB, 50 * GiB).summary, one(50 * GiB, 50 * GiB).group],
+    ['磁盘', 'pass', '已用 50%（50 GB，剩 50 GB）。', 'host']);
+  assert.equal(one(71 * GiB, 29 * GiB).status, 'warn');
+  assert.match(one(71 * GiB, 29 * GiB).summary, /^已用 71%.*请检查剩余空间。$/);
+  assert.equal(one(70 * GiB, 30 * GiB).status, 'pass');
+  const two = healthRows({ disks: [disk(50, 50, ['state', 'install']), disk(95, 5, ['workspace'])] });
+  assert.deepEqual(two.map(row => [row.title, row.status]), [['磁盘（工作空间）', 'fail'], ['磁盘（状态目录、安装目录）', 'pass']]);
 });
 
 test('a Mac without the Xcode command line tools gets a row with the command to copy; no other host has one', () => {
@@ -306,10 +339,10 @@ test('the Linux app row: the AppArmor install command the desktop injects, shown
 
 test('every title, summary and label says no banned word', () => {
   const texts: string[] = [];
-  for (const entry of healthChecks.doctor as readonly HealthCheck[]) texts.push(entry.title, ...Object.values(entry.fix ?? {}));
-  const rows = healthRows({ doctor: { ok: false, checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
+  for (const entry of paged) texts.push(entry.title!, ...Object.values(entry.fix ?? {}));
+  const rows = healthRows({ doctor: { checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
     structuredClone(prerequisites)] as never },
-    disk: { totalBytes: 100, usedBytes: 99, availableBytes: 1 }, umask: '0077',
+    disks: [{ holds: ['state', 'install'], totalBytes: 100, usedBytes: 99, availableBytes: 1 }, { holds: ['workspace'], totalBytes: 100, usedBytes: 99, availableBytes: 1 }], umask: '0077',
     services: { supervisor: { active: 'inactive', enabled: null }, aihub: { active: 'inactive', enabled: null },
       station: { active: 'inactive', enabled: null }, hold: false, unfinished: false },
     linuxSandbox: { restricted: true, profile: false, command: "sudo install -m 644 '/t' /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client" } });
@@ -322,16 +355,16 @@ test('every title, summary and label says no banned word', () => {
 
 test('the reader answers the route\'s answer: the last check, or undefined when there is none', () => {
   const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1200,
-    disk: { totalBytes: 100, usedBytes: 40, availableBytes: 60 }, umask: '0022' } });
-  assert.deepEqual([run?.disk, run?.umask], [{ totalBytes: 100, usedBytes: 40, availableBytes: 60 }, '0022']);
+    disks: [{ holds: ['state'], totalBytes: 100, usedBytes: 40, availableBytes: 60 }], umask: '0022' } });
+  assert.deepEqual([run?.disks, run?.umask], [[{ holds: ['state'], totalBytes: 100, usedBytes: 40, availableBytes: 60 }], '0022']);
   assert.equal(healthRunOf({}), undefined);
   assert.throws(() => healthRunOf(undefined), /无效/);
 });
 
 test('lanes available: a project with no lane warns and says where a lane is added', () => {
-  const rows = healthRows({ doctor: { ok: true, checks: [{ name: 'lanes available', status: 'warn', detail: 'no lane to run work items on in 1 mapped project(s): app', cell: 'default' }] } });
+  const rows = healthRows({ doctor: { checks: [{ name: 'lanes available', status: 'warn', detail: 'no lane to run work items on in 1 mapped project(s): app', cell: 'default' }] } });
   const row = byId(rows, 'doctor:lanes available:default')!;
-  assert.deepEqual([row.title, row.group, row.status, row.action], ['可用的工作流', 'workspace', 'warn', undefined]);
+  assert.deepEqual([row.title, row.group, row.status, row.action], ['工作流', 'workspace', 'warn', undefined]);
   assert.match(row.summary, /「工作流」页新建/);
   assert.doesNotMatch(row.summary, /初始化车道|工作流市场/);
 });

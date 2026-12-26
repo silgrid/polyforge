@@ -15,7 +15,7 @@ export const healthChecks = {
     { name: 'config', scope: 'cell', need: 0, title: '主机配置文件', group: 'host', fix: { fail: '配置文件读不出来，依赖它的检查都跳过了，见原文。' } },
     { name: 'workspace mapping', scope: 'cell', need: 0, title: '工作空间目录', group: 'workspace',
       fix: { warn: '有连接还没有映射工作空间：它只读数据，不执行工单。', fail: '工作空间映射有误，见原文。' }, action: 'workspaces' },
-    { name: 'workspace dirs', scope: 'cell', need: 1, title: '工作空间目录', group: 'workspace', fix: { fail: '有映射的工作空间目录不存在。' } },
+    { name: 'workspace dirs', scope: 'cell', need: 1, title: '工作空间目录', group: 'workspace', fix: { fail: '有映射的工作空间目录不存在。' }, action: 'workspaces' },
     { name: 'workspace layout', scope: 'cell', need: 1 },
     { name: 'workspace scratch', scope: 'cell', need: 1, title: '临时目录', group: 'host', fix: { warn: '临时目录里有过期或放错位置的内容。' } },
     { name: 'capsule retention', scope: 'cell', need: 0 },
