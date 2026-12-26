@@ -1,6 +1,6 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/HarnessQuota.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/session/account-client.ts, packages/ui/src/settings/settings/SettingsModels.tsx, packages/ui/src/settings/settings/ConnectionForm.tsx, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/session/SessionTools.tsx, packages/ui/src/session/session-turns.ts, packages/contract/src/harness-account.ts
 import { expect, test } from '@playwright/test';
-import { expectApart, link, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
+import { expectApart, expectOneGateway, link, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
 import { expectFits, meter } from './harness-quota-fixture.ts';
 import { fold, open, routeHistory, thread } from './session-quiet.ts';
 import type { Row } from './session-quiet.ts';
@@ -41,6 +41,11 @@ test('the interval stands apart from the accounts', async ({ page }) => {
   const [title, using] = [(await name('连接 团队网关', '团队网关').boundingBox())!, (await name('连接 团队网关', '使用中').boundingBox())!];
   expect(using.x - title.x - title.width).toBeGreaterThan(0);
   expect(using.x - title.x - title.width).toBeLessThanOrEqual(12);
+});
+
+test('with a gateway the page says there is only one', async ({ page }) => {
+  await serveAccounts(page, { gateway });
+  await expectOneGateway((await openAccounts(page)).auth);
 });
 
 test('two accounts and a gateway: each its own quota, one in use, which can be neither signed out nor removed', async ({ page }) => {

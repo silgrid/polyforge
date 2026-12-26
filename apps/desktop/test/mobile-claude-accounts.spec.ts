@@ -1,7 +1,7 @@
 // carries: packages/ui/src/session/HarnessAccount.tsx, packages/ui/src/session/harness-quota.css, packages/ui/src/kit/RailMenu.tsx, packages/ui/src/settings/settings/ConnectionForm.tsx
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { expectApart, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
+import { expectApart, expectOneGateway, main, openAccounts, serveAccounts, used, work } from './claude-accounts-fixture.ts';
 import { button, expectFinger, iconButton, missed } from './finger-target.ts';
 import { expectFits } from './harness-quota-fixture.ts';
 import { settingsDialog } from './settings-nav.ts';
@@ -67,4 +67,9 @@ test('switching to the gateway and adding an account work by touch @phone-390-on
   await expect(row('工作账号').getByLabel('一次性授权输入', { exact: true })).toBeVisible();
   expect(host.posts.map(({ action }) => action)).toEqual(['enable', 'add', 'start']);
   await expect(settingsDialog(page)).toBeVisible();
+});
+
+test('with a gateway the page says there is only one', async ({ page }) => {
+  await serveAccounts(page, { gateway: { name: '团队网关' } });
+  await expectOneGateway((await openAccounts(page, true)).auth);
 });
