@@ -52,7 +52,7 @@ test('health takes the route\'s fixed states and shows read-only host rows', () 
   assert.deepEqual(run.disks, [{ holds: ['state', 'install'], ...sizes }]);
   const rows = healthRows({ ...run, doctor: { checks: [{ name: 'workspace scratch', status: 'warn', detail: 'stale' }] } });
   assert.deepEqual(rows.filter(row => !row.id.startsWith('doctor:')).map(row => [row.id, row.group, row.status]),
-    [['native-services', 'host', 'fail'], ['native-tailscale', 'host', 'warn'], ['disk:state+install', 'host', 'pass']]);
+    [['native-services', 'host', 'fail'], ['native-tailscale', 'host', 'warn'], ['disk:0', 'host', 'pass']]);
   assert.match(byId(rows, 'native-services')!.summary, /hold.*未完成/);
   assert.equal(byId(rows, 'doctor:workspace scratch:')!.action, undefined);
   assert.doesNotMatch(JSON.stringify(rows), /重建主机容器/);
@@ -113,7 +113,7 @@ const blocks: [id: string, block: 'host' | 'workspace', checks?: string[]][] = [
   ['doctor:workspace yaml:', 'workspace', ['workspace yaml']], ['doctor:workflow lanes:', 'workspace', ['workflow lanes', 'lanes available']],
   ['doctor:host prerequisites:', 'workspace', ['host prerequisites']], ['doctor:workspace scratch:', 'host', ['workspace scratch']],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
-  ['native-services', 'host', ['daemon socket']], ['native-tailscale', 'host'], ['host-cert', 'host'], ['disk:state+install+workspace', 'host'],
+  ['native-services', 'host', ['daemon socket']], ['native-tailscale', 'host'], ['host-cert', 'host'], ['disk:0', 'host'],
   ['umask', 'host'], ['xcode-tools', 'host'], ['session-skills', 'host'],
   ['origin:npm', 'host'], ['origin:github', 'host'], ['linux-sandbox', 'host'],
 ];
@@ -283,6 +283,10 @@ test('a disk: above 70% 提醒, from 95% 需要处理, whatever it holds; with s
   assert.equal(one(70 * GiB, 30 * GiB).status, 'pass');
   const two = healthRows({ disks: [disk(50, 50, ['state', 'install']), disk(95, 5, ['workspace'])] });
   assert.deepEqual(two.map(row => [row.title, row.status]), [['磁盘（工作空间）', 'fail'], ['磁盘（状态目录、安装目录）', 'pass']]);
+  // Two that hold the same are still two rows.
+  const alike = healthRows({ disks: [disk(97, 3, ['workspace']), disk(75, 25, ['workspace'])] });
+  assert.deepEqual(alike.map(row => [row.title, row.status]), [['磁盘（工作空间）', 'fail'], ['磁盘（工作空间）', 'warn']]);
+  assert.equal(new Set(alike.map(row => row.id)).size, 2);
 });
 
 test('a Mac without the Xcode command line tools gets a row with the command to copy; no other host has one', () => {

@@ -7,6 +7,7 @@
 /* What a row under 「正常 N 项」 opens starts where its name does. */
 .pf-settings .pf-settings-health .pf-set-under .pf-set-under .pf-set-block { padding-inline-start: 32px; }
 .pf-settings-health { min-width: 0; }
+.pf-settings-health-toggle { cursor: pointer; }
 .pf-settings-health-counts { margin: 0; }
 .pf-settings:not([data-phone]) .pf-settings-health > [role='status'] { margin-bottom: 8px; }
 .pf-settings-health-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }

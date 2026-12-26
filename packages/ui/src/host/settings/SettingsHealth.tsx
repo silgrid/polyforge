@@ -96,7 +96,9 @@ const RowName = ({ row }: { row: HealthRow }) => <>{row.title}{row.connection &&
 function WellRows({ rows, children }: { rows: readonly HealthRow[]; children: ReactNode }) {
   const { pass, skip } = healthCounts(rows);
   const [open, setOpen] = useState(false);
-  return rows.length > 0 && <FoldRow open={open} onToggle={() => setOpen(!open)}
+  const toggle = () => setOpen(!open);
+  return rows.length > 0 && <FoldRow still open={open} onToggle={toggle}
+    control={<span className="pf-settings-muted pf-settings-health-toggle" aria-hidden onClick={toggle}>{open ? '收起' : '展开'}</span>}
     name={[pass && `正常 ${pass} 项`, skip && `未检查 ${skip} 项`].filter(Boolean).join(' · ')}>{children}</FoldRow>;
 }
 

@@ -77,7 +77,8 @@ test('健康检查 follows 此主机 in 主机\'s list; 需要处理 and 提醒 
   // The rest: names and sentences alone.
   const well = healthPage(page).getByRole('button', { name: '正常 2 项', exact: true });
   expect((await well.boundingBox())!.y).toBeGreaterThan((await shown.boundingBox())!.y);
-  await well.click();
+  await healthPage(page).getByText('展开', { exact: true }).click();
+  await expect(healthPage(page).getByText('收起', { exact: true })).toBeVisible();
   await expect(healthPage(page)).toContainText('Polyforge 版本0.3.0-dev.31');
   await expect(healthPage(page)).toContainText('新建文件的权限新建的文件是 644、文件夹是 755（umask 0022）。');
   await expect(healthPage(page).getByRole('button', { name: '复制命令', exact: true })).toHaveCount(0);

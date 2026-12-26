@@ -86,7 +86,8 @@ test('开始检查 runs the check; one list, what needs care first with its sent
   // What is well is one line, last.
   await expect(well(page)).toHaveText('正常 7 项 · 未检查 1 项');
   await expect(row(page, 'Polyforge 版本')).toHaveCount(0);
-  await well(page).click();
+  await healthPage(page).getByText('展开', { exact: true }).click();
+  await expect(healthPage(page).getByText('收起', { exact: true })).toBeVisible();
   const listed = healthPage(page).locator('.pf-fold[data-status]');
   expect(await listed.evaluateAll(rows => rows.map(item => item.getAttribute('data-status')).filter((status, index, all) => status !== all[index - 1])))
     .toEqual(['fail', 'warn', 'pass', 'skip']);
@@ -173,7 +174,7 @@ test('rows arrive while the check runs', async ({ page }) => {
   await healthPage(page).getByRole('button', { name: '开始检查', exact: true }).click();
   const list = healthPage(page).locator('.pf-set-scroll');
   await expect(healthPage(page).getByRole('status')).toHaveText('正在检查…（12 秒）· 已查 3 项');
-  await expect(list.locator(':scope > .pf-fold')).toHaveText([/^磁盘/, '正常 2 项']);
+  await expect(list.locator(':scope > .pf-fold')).toHaveText([/^磁盘/, '正常 2 项展开']);
   // The opened line keeps its place and takes the rows that come.
   await well(page).click();
   await expect(row(page, 'Polyforge 版本')).toBeVisible();
@@ -187,6 +188,26 @@ test('rows arrive while the check runs', async ({ page }) => {
   health.splice(0, health.length, some(8, { state: 'done' }));
   await expect(healthPage(page).locator('.pf-settings-page-head h2')).toHaveText('健康检查4 项要处理', { timeout: 20_000 });
   await expect(list.locator(':scope > .pf-fold')).toHaveText(arrived);
+});
+
+test('the list stays where it is while the opened line grows', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const checks = Array.from({ length: 30 }, (_, index) => ({ name: `row ${index}`, status: index < 6 ? 'warn' : 'pass', detail: 'fine' }));
+  const health = [running('r1', { doctor: { checks: checks.slice(0, 26) } })];
+  await script(page, { health });
+  await open(page);
+  await well(page).click();
+  const list = healthPage(page).locator('.pf-set-scroll');
+  // Two frames: what follows a new height has run.
+  const top = () => list.evaluate(node => new Promise<number>(done => requestAnimationFrame(() => requestAnimationFrame(() => done(node.scrollTop)))));
+  await list.evaluate(node => { node.scrollTop = 0; });
+  expect(await top()).toBe(0);
+  health.splice(0, health.length, running('r1', { doctor: { checks } }));
+  await expect(row(page, 'row 29')).toBeAttached({ timeout: 20_000 });
+  expect(await top()).toBe(0);
+  await open1(page, 'row 6');
+  await expect(row(page, 'row 6')).toContainText('原文');
+  expect(await top()).toBe(0);
 });
 
 test('a cancelled check keeps its rows', async ({ page }) => {
