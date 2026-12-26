@@ -429,18 +429,18 @@ test.describe(`on a ${screens[0].name}`, () => {
   });
 });
 
-test('a running turn with nothing streaming and no call running says it is at work', async ({ page, request }) => {
+test('a running turn says it is writing a reply, at work, or which call it waits for', async ({ page, request }) => {
   await openPi(page);
   await page.getByLabel('消息', { exact: true }).fill('想一想');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   const working = page.locator('.session-working');
-  // The fixture starts streaming at once; once that reply ends the turn is at work again.
+  // The fixture streams a reply at once: the line says it writes one.
   await expect(page.locator('[data-streaming]')).toContainText('流式');
-  await expect(working).toHaveCount(0);
+  await expect(working).toHaveText('正在回复');
   expect((await emit(request, { type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: '流式' }] } })).ok()).toBe(true);
   await expect(working).toHaveText('正在处理');
   expect((await emit(request, { type: 'tool_execution_start', toolCallId: 'r', toolName: 'read', toolKey: key(60) })).ok()).toBe(true);
-  await expect(working).toHaveCount(0);
+  await expect(working).toContainText('正在用 read');
   await expect(thread(page).locator('details.session-tool[data-state="running"] .session-tool-status')).toHaveText('运行中');
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(working).toHaveCount(0);

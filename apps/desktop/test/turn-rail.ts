@@ -1,4 +1,4 @@
-// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css
+// carries: packages/ui/src/session/SessionView.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/Composer.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-view.css, packages/ui/src/session/TurnRail.tsx
 // Shared by session-turn-rail.spec.ts (desktop) and mobile-turn-rail.spec.ts (phones): the turn rail at the session's right
 // edge (「会话轮次」, a marker per prompt). On a desktop 70% of the 13 px it had (owner 2026-12-04), its dots 4 px and the
 // current turn's 7 px; on a phone (≤700 px) as wide as the current turn's dot, the dots one size smaller (owner 2026-12-05),
@@ -40,7 +40,8 @@ export async function checkTurnRail(page: Page, look: RailLook, turns: string[],
     expect(button.scroll, `marker ${n} overflows`).toBeLessThanOrEqual(Math.ceil(button.width));
     expect(Math.abs(button.left - box.x - line), `marker ${n} starts at the line`).toBeLessThanOrEqual(0.25);
     expect(Math.abs(button.width - look.width), `marker ${n} fills the rail`).toBeLessThanOrEqual(0.25);
-    expect(button.after, `marker ${n} dot`).toBe(look.dot);
+    // A session opens at its latest turn.
+    expect(button.after, `marker ${n} dot`).toBe(n === turns.length - 1 ? look.current : look.dot);
   }
   for (const [n, value] of turns.entries()) {
     const label = `第 ${n + 1} 轮：${value}`;

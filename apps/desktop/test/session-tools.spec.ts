@@ -210,6 +210,38 @@ test('the transcript reconciles tool snapshots and outcomes across reconnects an
   await expect(read).toHaveCount(2);
 });
 
+test("a command's card is titled by its description", async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset')).ok()).toBe(true);
+  const key = (n: number) => `00000000-0000-4000-8000-${String(180 + n).padStart(12, '0')}`;
+  const row = (n: number, args: Record<string, unknown>) =>
+    ({ type: 'tool', toolKey: key(n), toolName: 'Bash', ended: true, isError: false, output: 'ok', args });
+  const rows: [string, Record<string, unknown>][] = [
+    ['u1', { role: 'user', content: '跑一下命令' }],
+    ['t1', row(1, { command: 'cd /repo && npm test -- --runInBand', description: '从干净目录重打安卓包' })],
+    ['t2', row(2, { command: 'git diff --stat' })],
+    ['a1', { role: 'assistant', content: '跑完了。' }],
+  ];
+  await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
+    messages: rows.map(([, value]) => value), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0][0], hasMore: false,
+  } } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: '设置主机', exact: true }).click();
+  await page.getByLabel('主机密钥').fill('fixture-secret');
+  await page.getByRole('button', { name: '连接', exact: true }).click();
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Pi 历史/ }).click();
+  const tools = page.getByRole('region', { name: '工具活动' });
+  await tools.locator('.session-process-toggle').click();
+  const withDescription = tools.locator('details').filter({ hasText: '从干净目录重打安卓包' });
+  await expect(withDescription.locator('summary')).toContainText('运行 从干净目录重打安卓包');
+  await expect(withDescription.locator('summary')).not.toContainText('npm test');
+  await withDescription.locator('summary').click();
+  await expect(withDescription.getByLabel('调用参数')).toContainText('cd /repo && npm test -- --runInBand');
+  // Without a description the card keeps naming the command itself.
+  const without = tools.locator('details').filter({ hasText: 'git diff --stat' });
+  await expect(without.locator('summary')).toContainText('运行 git diff --stat');
+  await expect(without.locator('summary')).not.toContainText('运行 运行');
+});
+
 test('tool cards show readable actions, arguments, file edits, plans and grouped sub-agents', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const key = (n: number) => `00000000-0000-4000-8000-${String(100 + n).padStart(12, '0')}`;
@@ -273,7 +305,7 @@ test('tool cards show readable actions, arguments, file edits, plans and grouped
   await expect(readArgs.locator('dt')).toHaveText(['path', 'limit']);
   await expect(readArgs.locator('dd')).toHaveText(['docs/upgrade.md', '40']);
   await expect(read.locator('.session-tool-name')).toHaveText('工具 read');
-  await expect(tools.locator('summary').filter({ hasText: '运行 npm test …' })).toHaveCount(1);
+  await expect(tools.locator('summary').filter({ hasText: '运行 运行测试' })).toHaveCount(1);
 
   const edit = tools.locator('details[data-kind="edit"]').filter({ hasText: 'notes.md' });
   await expect(edit.locator('summary')).toContainText('文件编辑 · notes.md');

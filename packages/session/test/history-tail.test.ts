@@ -131,6 +131,39 @@ test('a row cut short by a crash is left out of every read and dropped before th
   assert.equal(kept.at(-1), '');
 });
 
+test('turns lists every user message and nothing else', async t => {
+  const { store, id, file } = await fixture(t);
+  assert.deepEqual(store.turns(id), []);
+  const long = '长'.repeat(400);
+  const rows: Row[] = [say('u1', 'user', '第一问', { at: 1_700_000_000_000, requestId: 'req-1' }),
+    say('a1', 'assistant', '答复里写着 "message":{"role":"user"'),
+    call('t1', 'key-1'), call('t2', 'key-1', { output: '{"message":{"role":"user","content":[]}}' }),
+    // Sent while the turn runs.
+    say('u2', 'user', '插一句'),
+    { id: 'n1', message: { role: 'notice', source: 'background_task', content: [{ type: 'text', text: '"message":{"role":"user"' }] } },
+    { id: 'u3', message: { role: 'user', content: [{ type: 'image', sha256: 'a'.repeat(64), mimeType: 'image/png', size: 9 }] } },
+    { id: 'u4', message: { role: 'user', content: [{ type: 'text', text: '看图' }, { type: 'image' }, { type: 'text', text: '再说' }] } },
+    say('u5', 'user', long)];
+  await writeFile(file, rows.map(line).join(''));
+  await appendFile(file, '{"id":"torn","message":{"role":"user","content":[');
+  assert.deepEqual(store.turns(id), [{ entryId: 'u1', text: '第一问' }, { entryId: 'u2', text: '插一句' }, { entryId: 'u3', text: '' },
+    { entryId: 'u4', text: '看图\n再说' }, { entryId: 'u5', text: '长'.repeat(300) }]);
+});
+
+test('a page reads back to a given row', async t => {
+  const { store, id, file } = await fixture(t);
+  const rows = Array.from({ length: 300 }, (_, n) => n % 3 === 1 ? call(`row-${n}`, `key-${n}`) : say(`row-${n}`, n % 3 ? 'assistant' : 'user', `${n}`));
+  // The outcome of a call on the page, written after it.
+  rows[290] = call('row-290', 'key-31', { output: '结果' });
+  await writeFile(file, rows.map(line).join(''));
+  assert.deepEqual(store.history(id, 1, 'row-280', 'row-30'), reference(rows, 250, 'row-280'));
+  assert.deepEqual(store.history(id, 1, 'row-280', 'row-279'), reference(rows, 1, 'row-280'));
+  const whole = store.history(id, 1, 'row-280', 'row-0');
+  assert.deepEqual([whole.entryIds.length, whole.hasMore], [280, false]);
+  // Not a row, or one that is not before the cursor.
+  for (const from of ['not-a-row', 'row-281']) assert.throws(() => store.history(id, 1, 'row-280', from), /History cursor was not found/);
+});
+
 test('an empty or missing history reads as no rows, and a session without one is unused', async t => {
   const { store, id, file } = await fixture(t);
   assert.deepEqual(store.history(id, 50), { messages: [], entryIds: [], hasMore: false, oldestEntryId: undefined });

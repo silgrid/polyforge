@@ -77,9 +77,10 @@ type TurnLayout<T> = Heading<T> & { final?: T } & (
     shown: T[];
     /** The last round of a turn no background work woke, after the fold: open whether the process is folded or not. */
     current: T[];
-    /** The rounds woken since the last answer, folded after it, and what of them shows with their line folded: all of
-     * them when there is nothing to fold, and no line. */
-    wake?: { rows: T[]; shown: T[] };
+    /** The rounds woken since the last answer, folded after it once ended, and what of them shows with their line
+     * folded: all of them when there is nothing to fold, and no line. `open`: the wake is still running, its rows
+     * stay spread in order, no line over them. */
+    wake?: { rows: T[]; shown: T[]; open: boolean };
     /** The rows after the answer of a turn that stopped on a call: shown after it, outside the fold. */
     after: T[];
     /** Rounds a wake started, and rounds a compaction started. */
@@ -186,7 +187,7 @@ export function layoutTurns<T extends TurnRow>(rows: readonly T[], { running, in
     const said = (at: number, end?: number) => Boolean(roundAnswer(rounds.slice(at, end).flat()));
     if (wakesAt.length && ((last && running) || !said(wakesAt.at(-1)!))) {
       const since = wakesAt[wakesAt.findLastIndex((at, n) => n < wakesAt.length - 1 && said(at, wakesAt[n + 1])) + 1]!;
-      return wakeLayout(rounds, since, { anchor, head });
+      return wakeLayout(rounds, since, { anchor, head, running: last && running });
     }
     if (rounds.length > 1) return roundsLayout(rounds, { anchor, segment, head, last, running, interrupted });
     if (last && running) return { kind: 'flat', rows: segment, ...head };
@@ -214,7 +215,7 @@ const roundsStarted = (rounds: readonly TurnRow[][], by: (row: TurnRow) => boole
  * A turn whose wakes since round `since` have not answered: the turn before them as it had ended — with no reply in it,
  * folded but for its error, as nothing else of it waits to be read — and those wakes after it. A compaction inside a wake is part of it.
  */
-function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, head }: { anchor?: T; head: Heading<T> }): TurnLayout<T> {
+function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, head, running }: { anchor?: T; head: Heading<T>; running: boolean }): TurnLayout<T> {
   const earlier = rounds.slice(0, since).flat();
   const [before] = layoutTurns(anchor ? [anchor, ...earlier] : earlier, { running: false, interrupted: false });
   const rows = rounds.slice(since).flat();
@@ -226,7 +227,7 @@ function wakeLayout<T extends TurnRow>(rounds: T[][], since: number, { anchor, h
     messages: 0, tools: final ? 0 : earlier.filter(row => row.tool).length, answered: Boolean(final), open: false,
   };
   const switchedFolded = switchedAmong([...base.shown, ...(final ? [final] : []), ...shown], head.head?.model);
-  return { ...base, kind: 'turn', anchor, ...head, current: final ? [] : earlier.filter(row => row.error), wake: { rows, shown }, switchedFolded,
+  return { ...base, kind: 'turn', anchor, ...head, current: final ? [] : earlier.filter(row => row.error), wake: { rows, shown, open: running }, switchedFolded,
     finalSwitchedFolded: Boolean(final && switchedFolded.has(final)) };
 }
 

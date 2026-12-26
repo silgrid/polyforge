@@ -1,0 +1,14 @@
+// carries: packages/ui/src/session/TurnRail.tsx, packages/ui/src/session/useSessionPane.tsx, packages/ui/src/session/SessionList.tsx, packages/ui/src/session/session-history.ts, packages/ui/src/session/session-view.css, packages/ui/src/session/connection/index.ts, packages/contract/src/wire/client/page-client.ts
+// The turn rail on a phone lists the turns session-turn-list.spec.ts sees on a desktop: the same table of them (turn-list.ts).
+import { expect, test } from '@playwright/test';
+import { count, expectCurrent, expectRail, jumpToUnloaded, openList } from './turn-list.ts';
+
+test('the rail lists the desktop\'s turns, and an unloaded one is reached', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const history = await openList(page, request);
+  await expectRail(page, count);
+  await expectCurrent(page, count);
+  await jumpToUnloaded(page, history);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  expect(await page.locator('.session-thread').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+});

@@ -9,7 +9,7 @@ import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } fro
 import { isCandidateHarness } from '../../candidate.ts';
 import type { InitResult, SessionCommands, WorkspaceBrowse, WorkspaceFolder, WorkspaceFolderDeleted, WorkspaceIndex } from '../../index.ts';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TimedOut, TurnRefused, WriteRefused } from '../../index.ts';
-import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../index.ts';
+import type { Answer, Config, Harness, HarnessInstallations, History, HistoryNotice, HistoryTool, HistoryTurn, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../index.ts';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal } from '../../index.ts';
 import { backgroundOutput, backgroundTranscript, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '../../index.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '../../index.ts';
@@ -306,10 +306,14 @@ export class PageClient {
   }
 
 
-  /** `tail`: the rows a page holds, 1–200 as the host takes them. */
-  async history(id: string, before?: string, tail = 50): Promise<History> {
+  /**
+   * `tail`: the rows a page holds, 1–200 as the host takes them. `from`: the page reaches back to that row whatever
+   * `tail` says; a long session's is megabytes, so it has more time to download.
+   */
+  async history(id: string, before?: string, tail = 50, from?: string): Promise<History> {
     const response = before
-      ? await this.json(pageSessions.context, { params: { id }, query: `tail=${tail}&before=${encodeURIComponent(before)}` })
+      ? await this.json(pageSessions.context, { params: { id }, query: `tail=${tail}&before=${encodeURIComponent(before)}${from ? `&from=${encodeURIComponent(from)}` : ''}`,
+        ...(from && { timeoutMs: 65_000 }) })
       : await this.json(pageSessions.read, { params: { id }, query: `tail=${tail}` });
     const context = record(response.context);
     if ((before ? response.before !== before : response.sessionId !== id) || !Array.isArray(context.messages)) {
@@ -332,7 +336,8 @@ export class PageClient {
     });
     const cursor = validId(context.oldestEntryId) ? context.oldestEntryId : undefined;
     if (before && context.hasMore === true && (!cursor || cursor === before)) throw new Error('主机未推进历史分页。');
-    return { messages, tools, ...(notices.length ? { notices } : {}), entryIds: entryIds.filter(validId), hasMore: context.hasMore === true, before: cursor };
+    return { messages, tools, ...(notices.length ? { notices } : {}), entryIds: entryIds.filter(validId), hasMore: context.hasMore === true, before: cursor,
+      ...(response.turns !== undefined && { turns: response.turns as HistoryTurn[] }) };
   }
 
   async create(harness: Harness, cwd: string): Promise<Session> {

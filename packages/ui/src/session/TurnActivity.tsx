@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import type { Event } from '@polyforge/contract';
-import { formatBytes } from '../kit/format.ts';
+import { formatBytes, formatDuration } from '../kit/format.ts';
 
 /** A part of the reply that shows no text while the model writes it (contract.ts `activity`). */
 export type ActivityItem = { kind: 'thinking'; since: number } | { kind: 'toolcall'; toolName: string; id?: string; bytes: number };
@@ -79,13 +79,18 @@ export const atWork = <span className="session-working-dots" aria-hidden="true">
 // How long the model may stay silent after the host took a prompt before the line says it is slow (still waited for).
 const slowAfterMs = 20_000;
 
+/** The call the turn waits for: its wording (description or command, verb, or tool name) and when it started. */
+export type RunningCall = { label: string; startedAt?: number };
+
 /**
- * The turn's at-work line: what the reply is at — 「思考中 · 12 秒」, 「正在写 Write 参数 · 8.4 KB」 — or, with nothing of
- * that while the turn is `working` (SessionTools), 「已送达，等待模型… · 3 秒」 from `waitingSince` (the host took the
- * prompt, the model has written nothing yet; past slowAfterMs 「模型响应较慢，仍在等待…」), else 「正在处理」. The changing
- * count is not announced, only the line. While a failed call is made again, that alone: 「服务出错，正在重试（第 2 次，共 3 次）」.
+ * The turn's at-work line, shown while the turn runs and waits for no answer: a failed call made again alone; otherwise
+ * thinking (its seconds) or writing a call's arguments (its size); the call the turn waits for, with the time since it
+ * started (`formatDuration`); a reply being written (`speaking`); the model waited for since `waitingSince` (its
+ * seconds, past slowAfterMs 「模型响应较慢，仍在等待…」); else 「正在处理」. The changing count is not announced, only the
+ * line: its detail is hidden from screen readers.
  */
-export function WorkingLine({ activity, working, waitingSince }: { activity?: TurnActivity; working: boolean; waitingSince?: number }) {
+export function WorkingLine({ activity, working, waitingSince, call, replying = false }:
+  { activity?: TurnActivity; working: boolean; waitingSince?: number; call?: RunningCall; replying?: boolean }) {
   const [writing, setItem] = useState(activity?.current);
   const [retry, setRetry] = useState(activity?.retry);
   const [now, setNow] = useState(Date.now);
@@ -98,24 +103,30 @@ export function WorkingLine({ activity, working, waitingSince }: { activity?: Tu
   // What the failed call was writing is over.
   const item = retry ? undefined : writing;
   const thinking = item?.kind === 'thinking';
-  const waiting = !item && !retry && working && waitingSince !== undefined;
+  const active = !item && !retry ? call : undefined;
+  const waiting = !item && !retry && !active && !replying && working && waitingSince !== undefined;
+  const timed = Boolean(active?.startedAt !== undefined);
   useEffect(() => {
-    if (!thinking && !waiting) return;
+    if (!thinking && !waiting && !timed) return;
     setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
-  }, [thinking, waiting]);
-  if (!item && !retry && !working) return null;
+  }, [thinking, waiting, timed, active?.startedAt]);
+  if (!working) return null;
   // Read now: a line mounted long before the wait began has an old `now` until its timer's first tick.
-  const waited = waiting ? Math.max(0, Math.floor((Math.max(now, Date.now()) - waitingSince!) / 1_000)) : 0;
+  const clock = Math.max(now, Date.now());
+  const waited = waiting ? Math.max(0, Math.floor((clock - waitingSince!) / 1_000)) : 0;
   const label = waiting ? waited * 1_000 >= slowAfterMs ? '模型响应较慢，仍在等待…' : '已送达，等待模型…'
-    : retry ? `服务出错，正在重试（第 ${retry.attempt} 次，共 ${retry.maxAttempts} 次）` : !item ? '正在处理' : item.kind === 'thinking' ? '思考中' : `正在写 ${item.toolName} 参数`;
-  const seconds = item?.kind === 'thinking' ? Math.floor((now - item.since) / 1_000) : 0;
+    : retry ? `服务出错，正在重试（第 ${retry.attempt} 次，共 ${retry.maxAttempts} 次）`
+    : item ? item.kind === 'thinking' ? '思考中' : `正在写 ${item.toolName} 参数`
+    : active ? active.label : replying ? '正在回复' : '正在处理';
+  const seconds = item?.kind === 'thinking' ? Math.floor((clock - item.since) / 1_000) : 0;
   const detail = waiting ? `${waited} 秒` : item?.kind === 'thinking' ? seconds >= 1 ? `${seconds} 秒` : ''
-    : item && item.bytes > 0 ? formatBytes(item.bytes) : '';
-  return <div className="session-working" role="status" data-activity={item?.kind ?? (retry ? 'retry' : waiting ? 'waiting' : undefined)}>
-    <span>{label}</span>
-    {detail && <span className="session-working-detail" aria-hidden="true">{detail}</span>}
+    : item && item.bytes > 0 ? formatBytes(item.bytes)
+    : active?.startedAt !== undefined ? formatDuration(clock - active.startedAt) : '';
+  return <div className="session-working" role="status" data-activity={item?.kind ?? (retry ? 'retry' : active?.startedAt !== undefined ? 'call' : replying ? 'reply' : waiting ? 'waiting' : undefined)}>
+    <span title={label}>{label}</span>
+    {detail && <><span className="session-working-sep" aria-hidden="true"> · </span><span className="session-working-detail" aria-hidden="true">{detail}</span></>}
     {atWork}
   </div>;
 }

@@ -5,7 +5,7 @@ import { emit, fold, open, routeHistory, thread } from './session-quiet.ts';
 import { expect, send, working } from './session-turn-error.ts';
 
 // Nothing in a session's thread makes it slide sideways on a phone: a fold's line longer than the screen ends in an
-// ellipsis, and the at-work line breaks a long tool name. Each test sizes the page itself, at every phone width.
+// ellipsis, and the at-work line cuts a long tool name. Each test sizes the page itself, at every phone width.
 const widths = [360, 390, 412];
 
 const text = (value: string) => [{ type: 'text', text: value }];
@@ -50,15 +50,24 @@ test('a fold line longer than the screen ends in an ellipsis and the thread does
   }
 });
 
-test('the at-work line breaks a long tool name and the thread does not slide sideways @phone-390-only', async ({ page, request }, info) => {
+test('the at-work line cuts a long tool name and the thread does not slide sideways @phone-390-only', async ({ page, request }, info) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
   const toolName = 'mcp__project_documents__search_every_shared_folder_by_its_content';
   await open(page, /^Pi 历史/);
   await send(page, '找一下资料');
   await emit(request, 'seed-pi', { type: 'message_update', assistantMessageEvent: { type: 'toolcall_delta', contentIndex: 1, id: 'call-1', toolName, bytes: 8_602 } });
-  await expect(working(page)).toContainText(`正在写 ${toolName} 参数`);
+  const line = working(page);
+  await expect(line).toContainText(`正在写 ${toolName} 参数`);
   for (const width of widths) {
+    await page.setViewportSize({ width, height: 800 });
     await expect.poll(() => fit(page, width, '.session-working'), `at ${width}`).toEqual({ sideways: 0, past: 0 });
+    const box = (await line.boundingBox())!;
+    expect(box.height, `at ${width}`).toBeLessThan(32);
+    const label = line.locator('span').first();
+    expect(await label.evaluate(el => el.scrollWidth > el.clientWidth && getComputedStyle(el).textOverflow), `at ${width}`).toBe('ellipsis');
+    const detail = line.locator('.session-working-detail');
+    expect(await detail.evaluate(el => el.scrollWidth <= el.clientWidth), `at ${width}`).toBe(true);
+    await expect(detail).toBeInViewport();
     await page.screenshot({ path: info.outputPath(`writing-${width}.png`) });
   }
 });

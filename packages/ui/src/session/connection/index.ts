@@ -334,7 +334,8 @@ export class Workstation {
     // Step sessions are left out of the session list: history, status and watch address them directly, while
     // interactive actions need a listed session or a workflow session this page ensured.
     if (action === 'history') {
-      return state.api.history(id, input.before as string | undefined, input.tail as number | undefined);
+      return state.api.history(id, input.before as string | undefined, input.tail as number | undefined,
+        input.from as string | undefined);
     }
     if (action === 'status') {
       if (session) return state.api.status(session.id);
