@@ -139,8 +139,10 @@ function main(item, log, tests) {
   const { reds, reruns } = plan(item, log) ?? {};
   if (!reds) { console.log('日志里取不全红的测试'); return 1; }
   if (reds.length > MOST) { console.log(`红了 ${reds.length} 条，超过 ${MOST} 条`); return 1; }
+  const source = join(process.env.GATE_OUT, 'g8/source');
   for (const { names, cwd, env, argv, runs, passed } of reruns) {
-    const bin = [cwd, '.', join(process.env.GATE_OUT, 'g8/source')].map((dir) => resolve(dir, 'node_modules/.bin'));
+    // npm's own path: a program of the other copy would load its own Playwright beside the one the specs import
+    const bin = [cwd, cwd.startsWith(source) ? source : '.'].map((dir) => resolve(dir, 'node_modules/.bin'));
     for (let i = 1; i <= runs; i++) {
       const r = spawnSync(argv[0], argv.slice(1), { cwd, encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'],
         env: { ...process.env, ...env, PATH: [...bin, process.env.PATH].join(delimiter) } });

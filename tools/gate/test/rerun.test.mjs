@@ -334,6 +334,26 @@ test('red browser tests are rerun in their own project, 20 times each', (t) => {
   assert.equal(rerun(t, root, 'G8.test-browser', browserLog).code, 1);
 });
 
+test('a red test is rerun with the programs of the copy it ran in, not another copy\'s', (t) => {
+  const { root, first } = workspace(t, `import { execFileSync } from 'node:child_process';
+test('red once', () => { if (ran('red') === 1) throw new Error('red'); execFileSync('own'); });
+`);
+  const program = (dir, name, body) => {
+    mkdirSync(join(dir, 'node_modules/.bin'), { recursive: true });
+    writeFileSync(join(dir, 'node_modules/.bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  };
+  const source = join(root, 'g8/source');
+  mkdirSync(join(source, 'apps/desktop'), { recursive: true });
+  program(source, 'playwright', "printf '\\n  20 passed (1.0m)\\n'");
+  program(root, 'playwright', 'echo "You have two different versions of @playwright/test"; exit 1');
+  const browser = rerun(t, root, 'G8.test-browser', browserLog);
+  assert.equal(browser.code, 0, browser.log);
+  program(root, 'own', 'exit 0');
+  program(source, 'own', 'exit 1');
+  const unit = rerun(t, root, 'G8.unit-demo', first);
+  assert.equal(unit.code, 0, unit.log);
+});
+
 test('verify never reuses a flaky check, neither for a gate nor for a release', (t) => {
   const records = tempDir(t);
   const commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: repo, encoding: 'utf8' }).trim();
