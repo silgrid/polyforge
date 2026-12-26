@@ -135,8 +135,28 @@
 .desktop-confirm-points { display: grid; gap: 4px; margin: 0; padding-inline-start: 18px; }
 .desktop-confirm-points li { overflow-wrap: anywhere; }
 .desktop-confirm-error { color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; border-top: 1px solid var(--line); }
+.desktop-dialog-footer { justify-content: flex-end; flex-wrap: wrap; row-gap: max(5px, var(--phone-tap) - var(--phone-button)); border-top: 1px solid var(--line); }
 .desktop-dialog-footer .desktop-button { min-height: calc(28px * var(--pf-ui-scale, 1)); padding: 3px 10px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
+/* A phone's buttons: the painted box is --phone-button, and ::before reaches over it, above and below, to --phone-tap
+   (an icon button's to the sides too); a box as tall as that needs none. Where buttons wrap, the rows stand
+   --phone-tap less --phone-button apart, so that two reaches do not meet. */
+@media (max-width: 700px) and (pointer: coarse) {
+  .desktop-button, .desktop-button[data-size='small'], .desktop-dialog-footer .desktop-button { min-height: var(--phone-button); padding-inline: 12px; }
+  .desktop-button[data-kind='primary'] { padding-inline: 14px; }
+  .desktop-button[data-kind='icon'], .desktop-button[data-kind='icon'][data-size='small'] { width: var(--phone-button); padding: 0; }
+  .desktop-dialog-head .desktop-dialog-close { min-height: 28px; }
+}
+@media (pointer: coarse) {
+  :where(.desktop-button, .run-icon-button, .run-step-popover-close, .run-project-tab, .run-retry button, .butler-ask-options button, .run-session-button, .run-flyout-close, .run-flyout-open,
+    .step-flyout-rounds button, .run-conv-tools > .shell-button, .run-conv-composer > button, .session-actions button, .work-segments button,
+    .pf-inline-segments > label, .pf-inline-add-button, .pf-inline-range-reset, .pf-inline-revert, .team-messages-picker, .workspace-shell-key) { position: relative; }
+  :where(.desktop-button, .run-icon-button, .run-step-popover-close, .run-project-tab, .run-retry button, .butler-ask-options button, .run-session-button, .run-flyout-close, .run-flyout-open,
+    .step-flyout-rounds button, .run-conv-tools > .shell-button, .run-conv-composer > button, .session-actions button, .work-segments button,
+    .pf-inline-segments > label, .pf-inline-add-button, .pf-inline-range-reset, .pf-inline-revert, .team-messages-picker, .workspace-shell-key)::before {
+    position: absolute; inset: min(0px, (100% - var(--phone-tap)) / 2) 0; content: ''; }
+  :where(.desktop-button[data-kind='icon'], .run-icon-button, .run-step-popover-close, .run-flyout-close, .pf-inline-range-reset, .pf-inline-revert, .team-messages-picker, .workspace-add-row-more)::before {
+    inset-inline: min(0px, (100% - var(--phone-tap)) / 2); }
+}
 /* The Mac app's inset title bar (app-shell.css): the toolbar and brand rows move the window, and a press there never
    reaches the page. The window keeps a drag region under whatever is drawn over it unless that marks itself no-drag
    (-webkit-app-region is not inherited), and a tall dialog's head, × included, sits over those rows (12px from the top;
@@ -198,7 +218,7 @@ dialog:modal > header { -webkit-app-region: no-drag; }
 .desktop-empty-title { margin: 0; color: var(--text); font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.4; }
 .desktop-empty-text { margin: 0; white-space: pre-wrap; }
 .desktop-empty-text[role='alert'] { color: var(--red); }
-.desktop-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.desktop-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; }
 
 /* A dialog's bands are chrome, out of a selection; the dialog body stays copyable. */
 .desktop-dialog-head, .desktop-dialog-footer { user-select: none; }

@@ -52,9 +52,11 @@
 /* In a low window the cards scroll, and the conversation keeps room for a question. */
 .run-pane:not([data-phone]) .run-conv { flex: 1 0 min(460px, 85%); }
 .run-pane[data-phone] .run-conv { border-top: 0; }
-.run-pane[data-phone] .run-conv-head { grid-template-columns: 44px minmax(0, 1fr) auto; padding: 4px 8px 8px 4px; }
+.run-pane[data-phone] .run-conv-head { grid-template-columns: 36px minmax(0, 1fr) auto; padding: 6px 12px 6px 4px; }
 .run-pane[data-phone] .run-conv-head > :is(h2, .run-conv-reason) { padding: 0 6px 0 10px; }
-.run-pane[data-phone] .run-conv :is(.run-icon-button, .run-conv-composer > button) { width: 44px; height: 44px; }
-.run-pane[data-phone] .run-conv-back { font-size: calc(26px * var(--pf-ui-scale, 1)); }
-.run-pane[data-phone] .run-conv-tools > .shell-button { min-height: 44px; }
-.run-pane[data-phone] .run-conv-composer > textarea { height: 44px; padding: 10px 0; font-size: calc(16px * var(--pf-ui-scale, 1)); }
+.run-pane[data-phone] .run-conv .run-icon-button { width: var(--phone-button); height: var(--phone-button); }
+.run-pane[data-phone] .run-conv-composer > button { width: var(--phone-field); height: var(--phone-field); }
+.run-pane[data-phone] .run-conv-tools { gap: 12px; }
+.run-pane[data-phone] .run-conv-back { padding-bottom: 5px; font-size: calc(26px * var(--pf-ui-scale, 1)); line-height: 1; }
+.run-pane[data-phone] .run-conv-tools > .shell-button { min-height: var(--phone-button); }
+.run-pane[data-phone] .run-conv-composer > textarea { height: var(--phone-field); padding: 6px 0; font-size: calc(16px * var(--pf-ui-scale, 1)); }

@@ -111,7 +111,7 @@
   .list-toolbar[data-filters='1']:has(> .list-search:is([data-open], [data-filled])) > .scope-picker > .scope-picker-select { min-width: 3.5em; }
 }
 @media (max-width: 700px) {
-  .list-filter-select, .list-search { min-height: 44px; }
+  .list-filter-select, .list-search { min-height: var(--phone-field); }
   .checkbox-select-option { min-height: 40px; }
 }
 @media (max-width: 700px) {

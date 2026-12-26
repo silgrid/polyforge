@@ -66,7 +66,7 @@
 .run-step-more[open] > summary::after { transform: rotate(90deg); }
 .run-step-more > summary:hover { background: var(--hover); }
 .run-step-more-body { padding: 2px 16px 14px 104px; }
-.run-step-past-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.run-step-past-list { display: flex; flex-wrap: wrap; align-items: center; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; }
 
 /* The running step row above the composer: its look is written with the button's own specificity, ahead of .session-view/.shell-button. */
 .run-view .run-running-row { display: flex; align-items: center; gap: 9px; box-sizing: border-box; width: 100%; min-height: 44px; padding: 6px 12px;
@@ -119,9 +119,10 @@
 @media (max-width: 700px) {
   .run-view .run-steps { padding: 0 4px 1px; }
   .run-view .run-step-time { flex-basis: 100%; }
-  .run-view :is(.run-icon-button, .run-step-open, .run-step-more > summary, .run-running-row, .run-step-popover-close,
-    .run-session-button, .run-retry button, .butler-ask-options button) { min-height: 44px; }
-  .run-view .run-icon-button, .run-view .run-step-popover-close { width: 44px; }
+  .run-view :is(.run-step-open, .run-step-more > summary, .run-running-row) { min-height: 44px; }
+  .run-view :is(.run-icon-button, .run-step-popover-close,
+    .run-session-button, .run-retry button, .butler-ask-options button) { min-height: var(--phone-button); }
+  .run-view .run-icon-button, .run-view .run-step-popover-close { width: var(--phone-button); }
   .run-view .run-step-more > summary { padding-inline: 12px; }
   .run-step-card > .run-step-set { padding-inline: 12px; }
   .run-step-set .step-next-panel { inset-inline: 12px; width: auto; max-width: none; }

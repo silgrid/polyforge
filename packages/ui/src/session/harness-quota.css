@@ -26,7 +26,7 @@
   .pf-settings-account[data-quota] .pf-settings-harness-connection-name > small { flex-basis: 100%; }
   .pf-quota-login > span { display: none; }
   .pf-settings .pf-quota-login:not(:hover) { border-color: transparent; background: transparent; }
-  .pf-settings[data-phone] .pf-settings-account[data-quota] > .pf-settings-harness-line .desktop-button { min-width: 44px; }
+  .pf-settings[data-phone] .pf-settings-account[data-quota] > .pf-settings-harness-line .desktop-button { min-width: var(--phone-button); }
   .pf-quota-meters { grid-template-columns: minmax(0, 1fr) max-content max-content; }
   .pf-quota-meter { row-gap: 3px; padding-block: 4px; }
   .pf-quota-meter > .pf-settings-download-bar { grid-row: 2; grid-column: 1 / -1; }

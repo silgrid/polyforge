@@ -45,7 +45,7 @@
   .agent-columns:not([data-open]) > .team-messages-conversation, .agent-columns[data-open] > .team-messages-contacts { display: none; }
   .agent-columns > .team-messages-contacts { border-inline-start: 0; }
   .agent-back.shell-button { display: inline-flex; }
-  .agent-unfinished { min-height: 44px; padding-inline: 14px; }
-  .agent-group > h3 > button { min-height: 44px; padding-inline: 14px; }
-  .agent-columns .team-messages-row.shell-button { min-height: 54px; padding-inline: 14px; }
+  .agent-unfinished { padding-inline: 14px; }
+  .agent-group > h3 > button { min-height: var(--phone-field); padding-inline: 14px; }
+  .agent-columns .team-messages-row.shell-button { min-height: 50px; padding-inline: 14px; }
 }

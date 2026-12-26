@@ -111,12 +111,13 @@
 
 /* The key bar: its keys scroll sideways; the keyboard toggle stays at its end. */
 .workspace-shell-keybar { display: flex; flex: none; gap: 4px; padding: 4px; background: var(--sub); }
-.workspace-shell-keys { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+/* The scrolling row clips: its padding holds the finger's reach over a key. */
+.workspace-shell-keys { display: flex; flex: 1; gap: 4px; min-width: 0; margin-block: -4px; padding-block: 4px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
 .workspace-shell-keys::-webkit-scrollbar { display: none; }
 .workspace-shell-key {
   flex: none;
   min-width: 44px;
-  min-height: 44px;
+  min-height: var(--phone-field);
   padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 8px;

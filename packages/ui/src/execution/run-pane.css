@@ -46,7 +46,7 @@
 .butler-ask h4 { margin: 2px 0 4px; font-size: inherit; }
 .butler-tag { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .butler-ask-body { white-space: pre-wrap; }
-.butler-ask-options { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.butler-ask-options { display: flex; flex-wrap: wrap; gap: max(6px, var(--phone-tap) - var(--phone-button)) 6px; margin-top: 8px; }
 .butler-ask-options [data-recommended] { border-color: var(--blue); background: var(--blue-bg); }
 .butler-ask[data-inline]:not([data-done]) { padding: 10px 12px; }
 .run-pane .butler-ask[data-inline] h4 { margin-top: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 600; }
@@ -85,17 +85,19 @@
   font: calc(12px * var(--pf-ui-scale, 1))/1.5 var(--pf-font-mono); resize: vertical; }
 .butler-handbook-foot { display: flex; align-items: center; gap: 8px; width: 100%; }
 .butler-handbook-foot > p { flex: 1; min-width: 0; margin: 0; }
-/* A phone: the cards in a grid, then the conversation over the whole panel; touch targets are 44 px. */
+/* A phone: the cards in a grid, then the conversation over the whole panel. */
 .run-pane[data-inside] > .side-tabs-head { display: none; }
 .run-pane[data-phone] .run-cards { flex: 1; max-height: none; }
 .run-pane[data-phone] .run-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); margin: 0; padding: 8px 0; overflow: visible; }
 .run-pane[data-phone] .run-strip > li { width: auto; max-width: 180px; }
 .run-pane[data-phone] .run-group + .run-group { margin-top: 12px; }
-.run-pane[data-phone] .run-project-tab { padding-inline: 14px; }
-:is(.run-pane, .run-flyout)[data-phone] :is(.run-project-tab, .run-retry button, .butler-ask-options button) { min-height: 44px; }
+/* Two rows of project tabs: a finger's reach over one ends where the next row's starts. */
+.run-pane[data-phone] .run-project-tabs { --phone-tap: 38px; row-gap: 8px; }
+.run-pane[data-phone] .run-project-tab { min-height: 30px; }
+:is(.run-pane, .run-flyout)[data-phone] :is(.run-retry button, .butler-ask-options button) { min-height: var(--phone-button); }
 .run-pane[data-phone] .butler-ask-options textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
-.run-flyout[data-phone] .run-flyout-close { min-height: 44px; min-width: 44px; }
-.run-flyout[data-phone] .run-flyout-open { min-height: 44px; }
+.run-flyout[data-phone] .run-flyout-close { min-width: var(--phone-button); }
+.run-flyout[data-phone] :is(.run-flyout-close, .run-flyout-open) { min-height: var(--phone-button); }
 /* Titles take the screen's bold, small text never under 11px (the shell's type rules). */
 :is(.run-pane, .run-flyout) :is(b, strong, h3, h4, th) { font-weight: var(--pf-ui-bold, 700); }
 :is(.run-pane, .run-flyout) small { font-size: calc(11px * var(--pf-ui-scale, 1)); }

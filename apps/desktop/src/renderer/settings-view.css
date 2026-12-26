@@ -68,7 +68,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-rotate-detail { margin-bottom: 6px; }
 /* Hover greys only unselected rows; a selected row keeps its blue (settings-overlay.css list-row). */
 .pf-settings .pf-settings-list-row:not(:disabled, [aria-pressed='true']):hover { background: var(--hover); }
-.pf-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.pf-settings-actions { display: flex; align-items: center; flex-wrap: wrap; gap: max(8px, var(--phone-tap) - var(--phone-button)) 8px; min-width: 0; }
 .pf-settings-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; }
 .pf-settings-categories {
   display: grid;
@@ -308,7 +308,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 /* A phone (SettingsView data-phone, mobile-shell.ts usePhone; dev.30 M-SETTINGS after the M-DESIGN phone screens): the
    whole screen, two levels. The head is ← and the level's title (19/500), a page's path under it; the first level lists
-   the navigation's groups as cards of 48px rows (a titled group under its title, the others untitled); the second is
+   the navigation's groups as cards of 44px rows (a titled group under its title, the others untitled); the second is
    the page; a page that lists objects has a third, one object (dev.31 PHONESET). The safe areas and an iPhone's
    keyboard (--pf-keyboard-inset, app-shell.css) pad it. */
 .pf-settings[data-phone] {
@@ -322,8 +322,8 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   box-shadow: none;
   font-size: calc(14px * var(--pf-ui-scale, 1));
 }
-.pf-settings[data-phone] .pf-settings-head { justify-content: start; gap: 4px; min-height: 52px; padding: 4px 12px 4px 4px; background: var(--surface); }
-.pf-settings[data-phone] .pf-settings-head .desktop-button { flex: none; min-width: 44px; height: 44px; }
+.pf-settings[data-phone] .pf-settings-head { justify-content: start; gap: 4px; min-height: 48px; padding: 4px 12px 4px 6px; background: var(--surface); }
+.pf-settings[data-phone] .pf-settings-head .desktop-button { flex: none; min-width: var(--phone-button); }
 .pf-settings[data-phone] .pf-settings-head-title { display: grid; min-width: 0; }
 .pf-settings[data-phone] .pf-settings-head h2 { display: block; font-size: calc(19px * var(--pf-ui-scale, 1)); font-weight: 500; line-height: 1.3; }
 .pf-settings[data-phone] .pf-settings-head small { font-size: calc(12px * var(--pf-ui-scale, 1)); line-height: 1.4; }
@@ -338,7 +338,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-settings-nav-group + .pf-settings-nav-group { margin-top: 20px; }
 .pf-settings[data-phone] .pf-settings-nav-title { display: block; padding: 0 4px 6px; font-size: calc(13px * var(--pf-ui-scale, 1)); }
 .pf-settings[data-phone] .pf-settings-categories button {
-  min-height: 48px;
+  min-height: 44px;
   padding: 4px 12px 4px 14px;
   border: 1px solid var(--line);
   border-top-width: 0;
@@ -391,18 +391,24 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 }
 .pf-settings[data-phone] .pf-inline-cell { width: 100%; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
-.pf-settings[data-phone] .pf-inline-segments { display: flex; }
-.pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: inherit; }
-/* A finger's targets (44px, plan-android §2.4); a field's text follows 界面字号 with a floor of 16px (style.css's
+/* One row, whatever its words take: they wrap in their own segment. Not clipped, for the finger's reach, so its ends are round. */
+.pf-settings[data-phone] .pf-inline-segments { display: flex; flex-wrap: nowrap; overflow: visible; }
+.pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 auto; justify-content: center; min-height: var(--phone-button); padding-inline: 10px; font-size: inherit; }
+.pf-settings[data-phone] .pf-inline-segments label:first-child { border-start-start-radius: 5px; border-end-start-radius: 5px; }
+.pf-settings[data-phone] .pf-inline-segments label:last-child { border-start-end-radius: 5px; border-end-end-radius: 5px; }
+/* A phone's fields and buttons (style.css), a button on a field's line as tall as it; a field's text follows 界面字号 with a floor of 16px (style.css's
    --pf-ui-min-font, raised here), the size an iPhone does not zoom into. */
-.pf-settings[data-phone] :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea, .desktop-button) { min-height: 44px; }
+.pf-settings[data-phone] .desktop-button { min-height: var(--phone-button); }
+.pf-settings[data-phone] :is(.pf-settings-harness-download, .pf-set-form-keys, .pf-settings-account-form) .desktop-button { min-height: var(--phone-field); }
 .pf-settings[data-phone] :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea) {
+  min-height: var(--phone-field);
   --pf-ui-min-font: 16px;
   font-size: max(var(--pf-ui-min-font, 0px), calc(14px * var(--pf-ui-scale, 1)));
 }
-.pf-settings[data-phone] :is(.pf-inline-range-reset, .pf-inline-revert) { width: 44px; height: 44px; }
-/* The other finger targets of the pages: 「＋ 添加…」, a fold's summary (详情, a catalog), a list's rows. */
-.pf-settings[data-phone] :is(.pf-inline-add-button, .pf-settings-list-row, .pf-settings-harness-list button, summary) { min-height: 44px; }
+.pf-settings[data-phone] :is(.pf-inline-range-reset, .pf-inline-revert) { width: var(--phone-button); height: var(--phone-button); }
+.pf-settings[data-phone] .pf-inline-add-button { min-height: var(--phone-button); }
+/* The other finger targets of the pages: a fold's summary (详情, a catalog), a list's rows. */
+.pf-settings[data-phone] :is(.pf-settings-list-row, .pf-settings-harness-list button, summary) { min-height: 44px; }
 .pf-settings[data-phone] summary { padding-block: 12px; }
 /* What a desktop shows on hover only, shown on a phone: a subagent type's model in full, the folder a project is taken by. */
 .pf-settings[data-phone] .pf-subagent-type-badge { white-space: normal; overflow-wrap: anywhere; }
@@ -428,9 +434,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   border: 0;
   border-radius: 0;
 }
-.pf-settings[data-phone] .desktop-dialog-head { min-height: 52px; }
+.pf-settings[data-phone] .desktop-dialog-head { min-height: 48px; }
 .pf-settings[data-phone] .desktop-dialog-head h2 { font-size: calc(17px * var(--pf-ui-scale, 1)); }
-.pf-settings[data-phone] .desktop-dialog-close.desktop-button { width: 44px; }
+.pf-settings[data-phone] .desktop-dialog-close.desktop-button { width: var(--phone-button); }
 .pf-settings[data-phone] .desktop-dialog-footer .desktop-button { font-size: inherit; }
 /* 工作空间: per-AIHub project choices. */
 .pf-settings-projects { display: grid; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
@@ -657,11 +663,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings .pf-set-advanced-changed { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 
 .pf-settings[data-phone] .pf-set-page { max-width: none; }
-.pf-settings[data-phone] .pf-set-row { gap: 10px; min-height: 48px; padding: 2px 12px; }
+.pf-settings[data-phone] .pf-set-row { gap: 10px; min-height: 44px; padding: 2px 12px; }
 .pf-settings[data-phone] .pf-set-block { padding: 12px; }
 .pf-settings[data-phone] .pf-set-row-control { gap: 6px; }
 .pf-settings[data-phone] .pf-set-input { width: 180px; }
-.pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; }
+.pf-settings[data-phone] .pf-set-tip-button { width: 44px; height: 44px; margin-block: -8px; }
 .pf-settings[data-phone] .pf-set-advanced > summary { min-height: 48px; padding: 0 12px; }
 .pf-settings[data-phone] .pf-set-link { min-height: 44px; }
 .pf-settings[data-phone] .pf-set-block .pf-set-row { padding-inline: 0; }

@@ -2310,7 +2310,8 @@
   }
 }
 
-/* A phone's touch screen (plan-android §2.4): approve and answer at 44 px, the composer's stop, steer and queue too;
+/* A phone's touch screen (plan-android §2.4): approve and answer 32 px tall, the composer's stop, steer and queue 36, each pressed
+   within 44 (desktop-surfaces.css);
    long diff and code lines scroll inside their block instead of widening the
    conversation. */
 @media (max-width: 700px) and (pointer: coarse) {
@@ -2346,16 +2347,24 @@
   .session-view .session-actions > button,
   .session-view .session-actions > .session-turn,
   .session-dialog-content .session-actions button {
-    min-height: 44px;
+    min-height: var(--phone-button);
   }
 
+  /* Answers in two rows whose reaches do not meet. */
+  .session-dialog-content .session-actions {
+    gap: 12px 8px;
+  }
+
+  /* The composer's own buttons are as tall as the textarea's one row. */
   .session-view .session-actions > .session-command {
-    width: 44px;
-    height: 44px;
+    width: var(--phone-field);
+    height: var(--phone-field);
   }
 
-  /* The composer's own buttons are the 44 px above too , as tall as the
-     textarea's 44 px row: the box keeps its height. */
+  .session-composer .session-send-group .session-turn {
+    min-height: var(--phone-field);
+  }
+
   .session-composer .session-send-group {
     margin-block-end: 0;
   }
@@ -2383,8 +2392,8 @@
   /* A 120 px start (160 px on a desktop) keeps 引导, 排队 and 停止 beside the text down to a 360 px phone. */
   .session-input-row > textarea {
     flex-basis: 120px;
-    min-height: 44px;
-    padding-block: 10px;
+    min-height: var(--phone-field);
+    padding-block: 6px;
     font-size: calc(16px * var(--pf-ui-scale, 1));
   }
 }

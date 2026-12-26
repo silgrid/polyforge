@@ -34,10 +34,14 @@
 .step-flyout-note .step-flyout-none { padding: 16px 0; color: var(--muted); text-align: center; }
 
 .step-flyout[data-phone] { inset: 0; width: 100%; height: 100%; padding: env(safe-area-inset-top, 0px) 0 var(--pf-safe-bottom, 0px); border: 0; border-radius: 0; box-shadow: none; }
-.step-flyout[data-phone] > header { padding: 4px 4px 10px 14px; }
+.step-flyout[data-phone] > header { padding: 8px 12px 10px 14px; }
 .step-flyout[data-phone] .step-flyout-head { flex-wrap: wrap; gap: 0 10px; }
-.step-flyout[data-phone] .step-flyout-head .run-icon-button { width: 44px; height: 44px; }
+.step-flyout[data-phone] .step-flyout-head .run-icon-button { width: var(--phone-button); height: var(--phone-button); }
 .step-flyout[data-phone] .step-flyout-facts { order: 1; flex: 1 0 100%; }
 .step-flyout[data-phone] .step-flyout-model { padding-inline-end: 10px; }
-.step-flyout[data-phone] .step-flyout-rounds button { min-height: 44px; }
+/* The row scrolls sideways and so clips: it holds the finger's reach, and its buttons draw the frame. */
+.step-flyout[data-phone] .step-flyout-rounds { margin-block: -6px; padding-block: 6px; border: 0; }
+.step-flyout[data-phone] .step-flyout-rounds button { min-height: var(--phone-button); border-block: 1px solid var(--line); }
+.step-flyout[data-phone] .step-flyout-rounds button:first-child { border-inline-start: 1px solid var(--line); border-start-start-radius: 7px; border-end-start-radius: 7px; }
+.step-flyout[data-phone] .step-flyout-rounds button:last-child { border-inline-end: 1px solid var(--line); border-start-end-radius: 7px; border-end-end-radius: 7px; }
 .step-flyout[data-phone] .step-next-panel { inset-inline: 12px; width: auto; max-width: none; }

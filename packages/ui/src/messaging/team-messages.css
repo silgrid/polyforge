@@ -142,8 +142,9 @@
 .team-messages-picker-note[role='alert'] { color: var(--red); }
 .team-messages-feedback { min-width: 0; color: var(--muted); overflow-wrap: anywhere; }
 @media (max-width: 700px) {
-  .team-messages :is(.team-messages-link, .desktop-button, .team-messages-project summary, .team-messages-pick), .team-messages-strip button.team-messages-link { min-height: 40px; }
-  .team-messages .team-messages-picker { width: 44px; min-height: 44px; margin-inline-start: -8px; }
+  .team-messages .desktop-button { min-height: var(--phone-button); }
+  .team-messages :is(.team-messages-link, .team-messages-project summary, .team-messages-pick), .team-messages-strip button.team-messages-link { min-height: 40px; }
+  .team-messages .team-messages-picker { width: var(--phone-button); min-height: var(--phone-button); }
   .team-messages-reply textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
   .team-messages-reply:not([hidden]) { padding-inline: 8px; }
   .team-messages-strip { gap: 0 8px; padding: 0 8px; font-size: calc(12px * var(--pf-ui-scale, 1)); }

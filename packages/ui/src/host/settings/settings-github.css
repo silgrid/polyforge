@@ -11,4 +11,4 @@
   user-select: all; }
 .pf-settings-github a.desktop-button { display: inline-flex; align-items: center; text-decoration: none; }
 .pf-settings-github a.desktop-button[data-kind='primary'] { color: var(--surface); }
-.pf-settings-github .pf-settings-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pf-settings-github .pf-settings-actions { display: flex; flex-wrap: wrap; gap: max(6px, var(--phone-tap) - var(--phone-button)) 6px; }

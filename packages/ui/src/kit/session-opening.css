@@ -1,4 +1,4 @@
 /* Why no session opened (no workspace maps the project), or the workspaces to pick from. */
 .session-opening-note { margin: 0; color: var(--red); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-.session-opening-choices { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.session-opening-choices { display: flex; flex-wrap: wrap; align-items: center; gap: max(6px, var(--phone-tap) - var(--phone-button)) 6px; }
 .session-opening-choices > p { flex-basis: 100%; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

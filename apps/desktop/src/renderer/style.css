@@ -31,6 +31,12 @@
   --red: #9c3341;
   --red-bg: #ffeaec;
   --toolbar-control-height: 30px;
+  /* A phone's painted heights of a button and of a field or drop-down. --phone-tap is how tall a finger's reach over a
+     smaller button is (kit/desktop-surfaces.css): 0 but in the phone layout, so a rule that shrinks a box holds only
+     where this is 44px. */
+  --phone-button: 32px;
+  --phone-field: 36px;
+  --phone-tap: 0px;
   --toolbar-radius: 5px;
   --toolbar-inset: inset 0 0 0 1px var(--line);
   --nav: var(--sub);
@@ -64,6 +70,8 @@
 @media (max-resolution: 1.49dppx) {
   :root { --pf-ui-medium: 400; --pf-ui-bold: 600; --pf-ui-min-font: 11px; }
 }
+@media (max-width: 700px) and (pointer: coarse) { :root { --phone-tap: 44px; } }
+html[data-shell] { --phone-tap: 44px; }
 [data-theme='dark'] {
   color-scheme: dark;
   --canvas: #1e1e20;
