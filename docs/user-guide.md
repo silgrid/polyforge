@@ -364,8 +364,9 @@ Nothing checks what a picture shows: a key or a password in a screenshot goes
 out as it is. If you sent one by mistake, press 「删除」 on the picture. Only you
 can delete your images; the image is deleted from the AIHub, 「图片已删除」 stands
 in its place and the words stay. A backup or an upgrade's snapshot taken before
-that still has it, so replace the key as well. `pf backup` copies the database
-alone, without images: after a restore from it they read 「图片打不开」.
+that still has it, so replace the key as well. The AIHub's own database backup
+(`backups/aihub-<time>.db`) holds no images: after a restore from that file
+alone they read 「图片打不开」.
 
 While the button is grey, the line beside it says why: the AIHub is too
 old and has to be upgraded first, or its version is still being read.
