@@ -3,8 +3,8 @@
 // AIHub's image archive (the same aihub executable as the Bundle's built-in AIHub; the release's gate 2 checks that)
 // and its deploy package, by sha256 and size: the server downloads both and checks them before anything runs.
 import type { AihubArch, AihubSource } from '../shared/aihub-upgrade.ts';
-import { channelUrl, fetchEnvelope } from './channel.ts';
-import type { Channel, ChannelFetch } from './channel.ts';
+import { channelUrl, fetchEnvelope } from '@polyforge/host';
+import type { Channel, ChannelFetch } from '@polyforge/host';
 
 /**
  * The channel's newest shared AIHub for `arch`; the signature already vouches for every field. Throws for a pointer

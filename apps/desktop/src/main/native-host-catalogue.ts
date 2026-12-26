@@ -1,5 +1,5 @@
 import { channelsFrom, clientMinVersion, compareReleaseVersions, isDevVersion } from '@polyforge/contract';
-import { channelOf, channelUrl, newestOnChannels, webFetch, type Channel } from './channel.ts';
+import { channelOf, channelUrl, newestOnChannels, webFetch, type Channel } from '@polyforge/host';
 import type { ChannelName } from '../shared/client-app-bridge.ts';
 
 export type NativeHostSelection = Readonly<{ version: string; platform: 'linux/amd64' | 'linux/arm64'; minClient: string }>;

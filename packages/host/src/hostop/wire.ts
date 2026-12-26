@@ -84,3 +84,18 @@ export type HostOpTerminalEvent = Extract<HostOpEvent, { ev: HostOpTerminalName 
 export function isHostOpTerminalEvent(event: { ev: string }): event is HostOpTerminalEvent {
   return event.ev === 'committed' || event.ev === 'rolled-back' || event.ev === 'failed';
 }
+
+/** The state record the runtime wrote; the same schema it saves, so only v and the id are checked. */
+export function parseHostOpState(text: string): HostOpState {
+  let state: HostOpState;
+  try { state = JSON.parse(text) as HostOpState; } catch { throw new Error('invalid host-op state'); }
+  if (state?.v !== 1 || !isHostOpId(state.id)) throw new Error('invalid host-op state');
+  return state;
+}
+
+/** The event lines, one JSON record each; the last line may be a write still in flight. */
+export function parseHostOpEvents(text: string): HostOpEvent[] {
+  return text.split('\n').slice(0, -1).map(line => {
+    try { return JSON.parse(line) as HostOpEvent; } catch { throw new Error('invalid host-op event'); }
+  });
+}

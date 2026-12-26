@@ -178,6 +178,16 @@ export function githubPages(github: ReturnType<typeof createGitHub>): PageBindin
   };
 }
 
+/** This host does not update itself yet: no version to update to and no update. */
+export function updatePages(): PageBindings {
+  const input = (call: PageCall) => noQuery(call, '查询参数无效。');
+  return {
+    'GET /api/host/update/candidate': page(() => null, input),
+    'GET /api/host/update': page(() => null, input),
+    'POST /api/host/update': page(() => { throw new HttpError(409, '没有可更新的版本，请刷新页面。'); }, input),
+  };
+}
+
 export function host(pf: Pf, cwd: string, scope: WorkspaceScope, state: string, github: ReturnType<typeof createGitHub>,
   health: ReturnType<typeof createHostHealth>, sources: DebugSources, sampler: ReturnType<typeof startResourceSampler>,
   team: TeamPorts, roots?: { proc: string; cgroup: string }): PageBindings {
@@ -186,7 +196,7 @@ export function host(pf: Pf, cwd: string, scope: WorkspaceScope, state: string, 
   return {
     ...teamPages(pf, scope, team), ...alertPages(pf, cwd), ...feedbackPages(cwd, scope, feedbackOps(pf, cwd)),
     // the managed include files live in the host's own config directory, never the account's ~/.config/polyforge
-    ...identityPages(createGitIdentity({ configDir: join(state, 'config') })), ...githubPages(github),
+    ...identityPages(createGitIdentity({ configDir: join(state, 'config') })), ...githubPages(github), ...updatePages(),
     'GET /api/workstation/debug': page(debug, ({ url, token }) => ({ query: url.searchParams, sources, token, limits })),
     'GET /api/workstation/resources': page(resources, ({ url }) => ({ query: url.searchParams, history: sampler.history, roots })),
     'GET /api/host/health': page(health.read, check),

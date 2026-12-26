@@ -29,7 +29,7 @@ export type PageHandler = (call: PageCall) => void | Promise<void>;
 export type PageBindings = Record<`${string} /${string}`, PageHandler>;
 
 /** For JSON operations; streams own their response and use PageHandler directly. */
-export function page<I>(service: Service<I, Data>, input: (call: PageCall) => I | Promise<I>): PageHandler {
+export function page<I>(service: Service<I, Data | null>, input: (call: PageCall) => I | Promise<I>): PageHandler {
   return async call => {
     const signal = requestAborted(call.res);
     const value = await input(call);

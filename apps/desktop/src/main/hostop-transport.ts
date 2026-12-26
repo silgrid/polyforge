@@ -1,7 +1,7 @@
 import { posix } from 'node:path';
 import { parseProcStat } from '@polyforge/kernel';
 import {
-  isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent,
+  isHostOpKind, isHostOpSource, isHostOpTerminalEvent, parseHostOpEvents, parseHostOpState,
   type HostOpEvent, type HostOpSource, type HostOpState, type HostOpTerminalEvent,
 } from '@polyforge/host';
 import { checkHostOpId, hostOpPath, isHostVersion } from './hostop-paths.ts';
@@ -131,21 +131,6 @@ function record(text: string, label: string): Record<string, unknown> {
     if (x && typeof x === 'object' && !Array.isArray(x)) return x as Record<string, unknown>;
   } catch { /* rejected below */ }
   throw new Error(`invalid host-op ${label}`);
-}
-
-/** The state record the runtime wrote; the same schema it saves, so only v and the id are checked. */
-export function parseHostOpState(text: string): HostOpState {
-  let state: HostOpState;
-  try { state = JSON.parse(text) as HostOpState; } catch { throw new Error('invalid host-op state'); }
-  if (state?.v !== 1 || !isHostOpId(state.id)) throw new Error('invalid host-op state');
-  return state;
-}
-
-/** The event lines, one JSON record each; the last line may be a write still in flight. */
-export function parseHostOpEvents(text: string): HostOpEvent[] {
-  return text.split('\n').slice(0, -1).map(line => {
-    try { return JSON.parse(line) as HostOpEvent; } catch { throw new Error('invalid host-op event'); }
-  });
 }
 
 const readOptional = `[ -e "$1" ] || exit 44

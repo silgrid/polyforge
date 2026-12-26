@@ -1,4 +1,4 @@
-// The Mac app's 「检查更新…」: reads the live signed mac manifest (<root>/mac/manifest.json, channel.ts) of the chosen
+// The Mac app's 「检查更新…」: reads the live signed mac manifest (<root>/mac/manifest.json, @polyforge/host) of the chosen
 // channel and every steadier one (channelsFrom), verifies each with the embedded key and compares the newest with this
 // app's release (appRelease) in the release order. A development app reads only the dev channel; other apps skip it.
 // Only a newer one is offered: switching to a channel whose newest is older waits for it to catch up. A newer app is
@@ -7,8 +7,8 @@
 // an ad-hoc signed app cannot update itself that way.
 import { isDevVersion, newerRelease } from '@polyforge/contract';
 import type { ChannelPayload } from '@polyforge/contract';
-import { newestOnChannels } from './channel.ts';
-import type { Channel, ChannelFetch } from './channel.ts';
+import { newestOnChannels } from '@polyforge/host';
+import type { Channel, ChannelFetch } from '@polyforge/host';
 import type { AppUpdateCheck } from '../shared/local-workstation-bridge.ts';
 import { shellQuote } from '../shared/workstation-install.ts';
 

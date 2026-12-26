@@ -9,7 +9,7 @@ export const maxKeptBytes = 2 * 1024 * 1024;
 // A bigger answer is not kept: a repeat of its request runs again.
 const maxAnswerBytes = 64 * 1024;
 
-export type Answer = { status: number; value: Data };
+export type Answer = { status: number; value: Data | null };
 type Kept = { answer: Answer; size: number };
 
 /**
@@ -59,7 +59,7 @@ export function createRequestIds({ entries = maxKeptAnswers, bytes = maxKeptByte
         throw error;
       } finally {
         running.delete(key);
-        if (answer && answer.value.accepted !== false && answer.value.outcome !== 'refused' && res.getHeader('set-cookie') === undefined) {
+        if (answer && answer.value?.accepted !== false && answer.value?.outcome !== 'refused' && res.getHeader('set-cookie') === undefined) {
           keep(key, answer);
         }
         done.resolve();

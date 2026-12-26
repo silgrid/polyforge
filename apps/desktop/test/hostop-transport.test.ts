@@ -5,11 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
-  buildHostOpArgv, buildHostOpLaunch, inspectHostOp, parseHostOpEvents, parseHostOpState,
+  buildHostOpArgv, buildHostOpLaunch, inspectHostOp,
   pollHostOp, resumeHostOp, startHostOp,
   type ExecResult, type HostOpRequest, type HostOpTransport,
 } from '../src/main/hostop-transport.ts';
-import type { HostOpSource } from '@polyforge/host';
+import { parseHostOpEvents, parseHostOpState, type HostOpSource } from '@polyforge/host';
 
 const op = {
   id: 'op_20261211T093000Z_ab12', kind: 'upgrade',
@@ -177,18 +177,6 @@ test('launch plans preserve argument boundaries across root, user and local mode
   for (const port of [1023, 65535, 8420.5]) assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', port }), /invalid host port/);
   for (const aihubPort of [1023, 65535]) assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', aihubPort }), /invalid AIHub port/);
   for (const aihubPort of [30141, 30142]) assert.throws(() => buildHostOpArgv({ ...op, kind: 'install', port: 30141, aihubPort }), /invalid AIHub port/);
-});
-
-test('parses v1 state and complete events, without interpreting detail as arguments', () => {
-  assert.deepEqual(parseHostOpState(JSON.stringify(state)), state);
-  for (const invalid of [{ v: 2 }, { id: 'bad id' }]) {
-    assert.throws(() => parseHostOpState(JSON.stringify({ ...state, ...invalid })), /invalid host-op state/);
-  }
-  const failed = event('failed', { code: 'busy', detail: "$(printf 'not a command')" });
-  const progress = event('start', { t: '2026-12-11T09:29:59Z' });
-  assert.deepEqual(parseHostOpEvents(jsonl(failed, progress) + '{"t":'), [failed, progress]);
-  assert.deepEqual(parseHostOpEvents(JSON.stringify(event('committed'))), []);
-  assert.throws(() => parseHostOpEvents(jsonl(failed) + '{invalid}\n'), /invalid host-op event/);
 });
 
 test('last event wins over stale or unreadable lock; older terminal events do not win', async t => {

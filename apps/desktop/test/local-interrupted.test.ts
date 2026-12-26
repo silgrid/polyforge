@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import ts from 'typescript';
 import { cleanupInterruptedOp, darwinHostPaths } from '../src/main/darwin-host.ts';
-import { parseHostOpState } from '../src/main/hostop-transport.ts';
+import { parseHostOpState } from '@polyforge/host';
 
 const file = new URL('../src/main/index.ts', import.meta.url);
 const source = ts.createSourceFile(file.pathname, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);

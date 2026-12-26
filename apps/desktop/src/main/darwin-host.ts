@@ -5,10 +5,10 @@ import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import { readMode, writeFileAtomic } from '@polyforge/kernel';
 import {
-  isHostOpOwnerAlive, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket, tailscaledArgs, type HostOpState, type TailscaleCli,
+  isHostOpOwnerAlive, parseHostOpEvents, parseHostOpState, SERVICE_START_MARKER_RE, tailscaleCliPath, tailscaleSocket, tailscaledArgs,
+  type HostOpState, type TailscaleCli,
 } from '@polyforge/host';
 import { openHostLog, superviseDarwinHost } from './darwin-supervisor.ts';
-import { parseHostOpEvents, parseHostOpState } from './hostop-transport.ts';
 
 export const MAC_HOST_PORT = 30143;
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';

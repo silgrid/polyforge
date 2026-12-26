@@ -7,8 +7,8 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { isDevVersion, parseHostVersion } from '@polyforge/contract';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
-import { buildHostOpArgv, buildHostOpLaunch, parseHostOpEvents, parseHostOpState } from './hostop-transport.ts';
-import { newHostOpId, readNativeRelease, type HostOpSource } from '@polyforge/host';
+import { buildHostOpArgv, buildHostOpLaunch } from './hostop-transport.ts';
+import { newHostOpId, parseHostOpEvents, parseHostOpState, readNativeRelease, type HostOpSource } from '@polyforge/host';
 import { pickOffer } from '../shared/native-remote.ts';
 
 const platform = 'darwin/arm64';

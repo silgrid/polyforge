@@ -3,8 +3,8 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import {
-  applyTailscaleServe, isHostOpOwnerAlive, newHostOpId, parseTailscaleStatus, tailscaleDnsName, tailscaleHealth, tailscaleLogin,
-  TailscaleOpError, type HostOpState, type TailscaleCli,
+  applyTailscaleServe, isHostOpOwnerAlive, newHostOpId, parseHostOpState, parseTailscaleStatus, tailscaleDnsName, tailscaleHealth,
+  tailscaleLogin, TailscaleOpError, type HostOpState, type TailscaleCli,
 } from '@polyforge/host';
 import type { MobileAccessBridge, MobileAccessResult, MobileAccessState } from '@polyforge/ui/kit/browser';
 import { CLIENT_MOBILE_ACCESS } from '../shared/client-app-bridge.ts';
@@ -18,7 +18,6 @@ import {
   currentRelease, darwinOp, darwinReaddress, localHostOffer, prepareDarwinRelease,
   preparedRelease, readDarwinOp, rolledBackLast, startDarwinOp, type DarwinArtifact, type OpChild, type OpLaunch,
 } from './darwin-host-release.ts';
-import { parseHostOpState } from './hostop-transport.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
 import { detectOtherPf } from './other-pf.ts';
 import { WORKSTATION_COPY } from '@polyforge/ui/kit/state';

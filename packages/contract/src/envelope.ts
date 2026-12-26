@@ -2,8 +2,8 @@
 //   {"key":"<name>-<first 16 hex of sha256(SPKI DER)>","payload":"<base64(payload bytes)>","signature":"<base64(Ed25519)>"}
 // The signature covers the payload's raw bytes; the payload is read only after it verifies (no JSON
 // canonicalisation), and every payload carries schema, kind, channel, version and published. The one reader of the
-// Mac app (main/channel.ts) and, through tools/release/lib/envelope.mjs, of the release kit and the home page's build;
-// conformance/tables/envelope-vectors.json pins it. Isomorphic: the caller brings the Ed25519 check.
+// host and the Mac app (packages/host/src/channel.ts) and, through tools/release/lib/envelope.mjs, of the release kit
+// and the home page's build; conformance/tables/envelope-vectors.json pins it. Isomorphic: the caller brings the Ed25519 check.
 import { releaseVersion } from './versions.ts';
 
 export const maxEnvelopeBytes = 64 * 1024;

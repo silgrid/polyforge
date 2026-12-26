@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { maxEnvelopeBytes } from '@polyforge/contract';
 import { readNativeHostCatalogue } from '../src/main/native-host-catalogue.ts';
-import type { Channel } from '../src/main/channel.ts';
+import type { Channel } from '@polyforge/host';
 import { testChannel } from './fixtures/channel-keys.ts';
 
 const { channel, envelope } = testChannel('dev');

@@ -13,9 +13,12 @@ export {
 export { PTY_ENTRY, requiredFiles, nativeFilename, readNativeRelease } from './native-layout.ts';
 export { health } from './health.ts';
 export {
+  channelOf, channelUrl, fetchEnvelope, newestOnChannels, openEnvelope, webFetch, type Channel, type ChannelFetch,
+} from './channel.ts';
+export {
   HOST_OP_STEPS, type HostOpEvent, type HostOpKind, type HostOpOwner, type HostOpPhase, type HostOpRequest,
   type HostOpSource, type HostOpState, type HostOpStep, type HostOpTerminalEvent, type HostOpTerminalName,
-  isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent, newHostOpId,
+  isHostOpId, isHostOpKind, isHostOpSource, isHostOpTerminalEvent, newHostOpId, parseHostOpEvents, parseHostOpState,
 } from './hostop/wire.ts';
 export { currentOwner, isHostOpOwnerAlive, lockCommand, lockHeldExit, processOwner, withHostOpLock } from './hostop/platform.ts';
 export type {

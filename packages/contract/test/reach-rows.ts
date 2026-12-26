@@ -112,6 +112,8 @@ const http = [
     'GET /api/workstation/resources',
     'GET|DELETE /api/workstation/terminals',
     'GET|POST /api/host/health',
+    'GET /api/host/update/candidate',
+    'GET|POST /api/host/update',
     'GET /api/preview/ports',
     'GET|POST /api/harnesses',
     'GET|PATCH /api/client-state',

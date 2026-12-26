@@ -40,6 +40,12 @@ export const pageJobs = {
   readDispatch: op('http', 'GET /api/polyforge/override', login),
   writeDispatch: op('http', 'POST /api/polyforge/override', login),
 };
+// The page's update card. A step or task agent reaches none of these.
+export const pageHostUpdate = {
+  candidate: op('http', 'GET /api/host/update/candidate', login),
+  progress: op('http', 'GET /api/host/update', login),
+  start: op('http', 'POST /api/host/update', login),
+};
 export const pageButler = {
   rows: op('http', 'GET /api/butler', login),
 };
@@ -127,6 +133,7 @@ export const httpOps = [
   op('http', 'DELETE /api/workstation/terminals', login),
   op('http', 'GET /api/host/health', login),
   op('http', 'POST /api/host/health', login),
+  ...Object.values(pageHostUpdate),
   op('http', 'GET /api/preview/ports', login),
   pageHarnesses.read,
   pageHarnesses.write,
