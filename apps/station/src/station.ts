@@ -8,7 +8,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { harnessFacts, isCandidateHarness, matchWorkspace, nameProviders, workflowIdPattern } from '@polyforge/contract';
 import type { DebugHolds, MaintenanceHold } from '@polyforge/contract';
-import { createGitHub, createHostHealth, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
+import { createGitHub, createHostHealth, startDailyCleaning, startResourceSampler, watchHostMemory, type DebugSources } from '@polyforge/host/station';
 import { hostTlsPaths } from '@polyforge/host';
 import type { Adapter } from '@polyforge/session/service';
 import { authorize } from '@polyforge/identity';
@@ -30,7 +30,7 @@ import { stationServices } from './services.ts';
 import { offlinePf, pfEnv, withRegistry } from './assemble.ts';
 import { configFile } from '@polyforge/settings';
 import { customWorkflowsDir, workflow } from '@polyforge/workflow';
-import { registeredWorkspacePaths } from '@polyforge/workspace';
+import { refreshNotes, registeredWorkspacePaths } from '@polyforge/workspace';
 import type { EngineLaunch, EngineOptions } from './engine/index.ts';
 import { createHostAihub } from '@polyforge/hub/host';
 import { emptyLocalCardFacts } from '@polyforge/contract';
@@ -328,6 +328,11 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const hostMemory = watchHostMemory(frame => events.broadcast(frame), resourceRoots);
   // The 主机资源 curves' history, from this start on (host-resource-history.ts).
   const resourceSampler = startResourceSampler(resourceRoots);
+  const dailyCleaning = startDailyCleaning({ pf: config.pf, env: pfEnv(), log: line => console.log(line) });
+  // Without a config of its own (a test's station) `roots` answers the account's: their files are not this station's to write.
+  for (const root of pf.configPath ? roots() : []) {
+    try { refreshNotes(root); } catch (error) { console.warn(`[workspace] ${root} 的说明没有刷新：${errorText(error)}`); }
+  }
   const forks = new Set<Promise<Session>>();
   // A write sent again with its request ID after its answer was lost runs once (request-ids.ts).
   const requestIds = createRequestIds();
@@ -1101,6 +1106,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
     const shellClosed = workspaceShell.close();
     hostMemory.stop();
     resourceSampler.stop();
+    dailyCleaning.stop();
     events.close();
     clearTimeout(butlerAlign);
     const closingHosts = Array.from(hosts.values(), host => host.close());

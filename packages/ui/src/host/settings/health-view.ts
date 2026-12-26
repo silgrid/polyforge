@@ -104,6 +104,9 @@ function doctorRows(report: HealthReport, input: HealthInputs): HealthRow[] {
         action = undefined;
       }
     }
+    // What scratch/keep takes (doctor's items): the owner's to delete, no warning.
+    const keep = check.name === 'workspace scratch' && check.items?.[0]?.detail;
+    if (keep) summary = `${summary.replace(/。?$/, '。')}长期目录 scratch/keep 占 ${formatBytes(Number(keep))}，不会自动清。`;
     const named = check.cell && check.cell !== 'default' ? input.connections?.get(check.cell) ?? check.cell : undefined;
     return { id: `doctor:${check.name}:${check.cell ?? ''}`, check: { name: check.name, ...(check.cell ? { cell: check.cell } : {}) },
       group: entry.group, title: entry.title, status: check.status, summary,

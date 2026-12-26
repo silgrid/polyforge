@@ -85,3 +85,14 @@ test('健康检查 follows 此主机 in 主机\'s list; 需要处理 and 提醒 
   await expect(healthPage(page).locator('.pf-settings-health-group')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
+
+test('the scratch row says what keep takes', async ({ page }) => {
+  const scratch = { name: 'workspace scratch', status: 'pass', detail: 'x', items: [{ name: 'scratch/keep bytes', status: 'pass', detail: String(1.2 * 2 ** 30) }] };
+  await page.route('**/api/host/health', route => route.fulfill({ json: { run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z',
+    elapsedMs: 12_000, disks: [], doctor: { checks: [scratch] } } } }));
+  await openSettings(page);
+  await nav(page).getByRole('button', { name: '健康检查', exact: true }).click();
+  await healthPage(page).getByRole('button', { name: '正常 1 项', exact: true }).click();
+  await expect(healthPage(page)).toContainText('临时目录正常。长期目录 scratch/keep 占 1.2 GB，不会自动清。');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
+});
