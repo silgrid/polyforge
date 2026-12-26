@@ -113,6 +113,7 @@ test('login shows only the official URL, accepts one private code, refreshes sta
   console.log = console.error = console.warn = (...parts: unknown[]) => { logged.push(parts.map(String).join(' ')); };
   later(t, () => { [console.log, console.error, console.warn] = saved; });
   assert.equal((await account.status()).state, 'signed-out');
+  await assert.rejects(() => account.action('owner', { action: 'sign-out' }), { httpStatus: 409, message: /此账号还没有登录。$/ });
   await assert.rejects(() => account.action('owner', { action: 'start', argv: ['--help'] }), /不支持的字段/);
   const first = await account.action('owner', { action: 'start' });
   assert.equal(first.state, 'running');

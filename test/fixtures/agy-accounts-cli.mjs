@@ -54,6 +54,9 @@ async function answer({ id, method, params }) {
     if (!existsSync(file(params.sessionId))) return error('No such conversation.');
     session = params.sessionId;
     result({ models });
+  } else if (method === 'session/set_model') {
+    if (params.modelId === 'only-default' && name !== 'antigravity-cli') error(`${signIn} has no model only-default.`);
+    else result({});
   } else if (method === 'session/prompt') {
     const text = params.prompt.map(block => block.text).join('');
     log({ event: 'prompt', session, text });

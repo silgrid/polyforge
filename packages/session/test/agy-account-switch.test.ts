@@ -24,7 +24,9 @@ function host(t: TestContext) {
   later(t, () => Promise.all([...service.hosts.keys()].map(id => service.close(id))));
   return {
     ...h, service, events,
-    async open() { return (await service.start(user, { harness: 'antigravity', cwd: h.workspace })).id; },
+    async open(model?: string) {
+      return (await service.start(user, { harness: 'antigravity', cwd: h.workspace, ...(model && { requested: { model: { id: model } } }) })).id;
+    },
     say: (id: string, text: string) => service.turn(user, { id, text, source: 'user' }),
     /** The rows of the page, a notice by its source. */
     page: (id: string) => service.store.history(id, 100).messages.flatMap(message => {
@@ -93,4 +95,16 @@ test('an account that cannot resume the conversation: the page has agy\'s own wo
   await h.use('default');
   await h.say(id, 'three');
   assert.deepEqual(h.prompts(), [['one', asDefault], ['three', asDefault]]);
+});
+
+test('an account without the session\'s model: the page has agy\'s own words, and the message is not sent', T, async t => {
+  const h = host(t);
+  const b = await h.add('B');
+  const id = await h.open('only-default');
+  await h.say(id, 'one');
+  await h.use(b);
+  const words = `${asB} has no model only-default.`;
+  await assert.rejects(h.say(id, 'two'), { message: words });
+  assert.deepEqual(h.events.filter(event => event.type === 'prompt_error').map(({ errorMessage }) => errorMessage), [words]);
+  assert.deepEqual(h.prompts(), [['one', asDefault]]);
 });

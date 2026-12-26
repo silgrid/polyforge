@@ -653,6 +653,13 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
     return resultObject(method, response);
   }
 
+  /** The page shows only a PfError's words: the agent's own say why this conversation cannot go on. */
+  async function callToResume(...[method, params, timeoutMs]: Parameters<typeof call>): Promise<Record<string, unknown>> {
+    const response = await frames.request(method, params, { timeoutMs }).response;
+    if (response.error) throw new PfError('', response.error.message);
+    return resultObject(method, response);
+  }
+
   try {
     await spawned;
     const init = await call('initialize', {
@@ -679,13 +686,10 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       if (!resumeSupported) {
         throw new Error('ACP agent does not support session/resume; refusing to start a new session');
       }
-      const response = await frames.request('session/resume', {
+      const resumed = await callToResume('session/resume', {
         sessionId: mapping.sessionId, cwd: input.cwd, mcpServers: [],
         ...(options.policy?.sessionParams?.(input) ?? {}),
-      }, { timeoutMs: options.handshakeTimeoutMs ?? defaultHandshakeMs }).response;
-      // The page shows only a PfError's words: the agent's own say why this conversation cannot go on.
-      if (response.error) throw new PfError('', response.error.message);
-      const resumed = resultObject('session/resume', response);
+      }, options.handshakeTimeoutMs ?? defaultHandshakeMs);
       if (resumed.sessionId !== undefined && (typeof resumed.sessionId !== 'string' || !resumed.sessionId)) {
         throw new Error('ACP session/resume returned an invalid session id');
       }
@@ -710,15 +714,15 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       modeId = typeof reply.modeId === 'string' && reply.modeId ? reply.modeId : options.policy.defaultMode;
     }
     const wantedModel = input.requested?.model?.id;
-    if (wantedModel) await applyModel(wantedModel);
+    if (wantedModel) await applyModel(wantedModel, mapping ? callToResume : call);
   } catch (error) {
     await stopProcess();
     throw error;
   }
 
-  async function applyModel(id: string): Promise<void> {
+  async function applyModel(id: string, send = call): Promise<void> {
     if (!modelsSupported) throw new Error('ACP session does not advertise models');
-    const reply = await call('session/set_model', { sessionId, modelId: id }, options.optionTimeoutMs ?? defaultOptionMs);
+    const reply = await send('session/set_model', { sessionId, modelId: id }, options.optionTimeoutMs ?? defaultOptionMs);
     const returned = reply.modelId;
     if (returned !== undefined && (typeof returned !== 'string' || !returned || returned !== id)) {
       throw new Error(`ACP session did not apply requested model ${id}${typeof returned === 'string' && returned ? `: ${returned}` : ''}`);

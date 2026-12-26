@@ -575,7 +575,7 @@ test('standard resume capability objects apply requested models and a missing ma
   assert.deepEqual(methods(entries, launches[1]!.pid).slice(0, 2), ['initialize', 'session/resume']);
   assert.ok(!methods(entries, launches[1]!.pid).includes('session/load'));
 
-  await assert.rejects(h.launch({ requested: { model: { id: 'nope' } } }), /session\/set_model failed \(-32602\): unknown model/);
+  await assert.rejects(h.launch({ requested: { model: { id: 'nope' } } }), { name: 'PfError', message: 'unknown model' });
   assert.equal((await h.entries()).filter(entry => entry.kind === 'launch').length, 3);
 
   const fresh = await environment(t);

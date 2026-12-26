@@ -208,7 +208,8 @@ export class HarnessAccountService {
     const { accounts, gateway } = await this.accounts();
     const row = [...accounts, gateway].find(row => row?.id === id);
     if (row?.can?.includes(action) || action === 'enable' && row?.inUse) return;
-    throw failure(409, row?.inUse ? '正在使用的账号不能退出登录或移除，请先启用另一个。' : action === 'remove' ? '默认账号不能移除。'
+    const signedOut = action === 'sign-out' && accounts.some(account => account.id === id && account.state !== 'signed-in');
+    throw failure(409, row?.inUse && !signedOut ? '正在使用的账号不能退出登录或移除，请先启用另一个。' : action === 'remove' ? '默认账号不能移除。'
       : id === gatewayAccount ? '还没有可用的网关，请先保存它的地址和密钥。' : '此账号还没有登录。');
   }
 
