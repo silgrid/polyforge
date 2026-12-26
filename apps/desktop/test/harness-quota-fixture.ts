@@ -7,6 +7,7 @@ import type { AccountEntry, AccountQuota, HarnessQuota, QuotaMeter } from '@poly
 export const now = new Date(2026, 11, 25, 10, 0);
 export const at = (day: number, hour: number, minute = 0) => new Date(2026, 11, day, hour, minute).toISOString();
 
+export const label = { claude: 'Claude Code', antigravity: 'Antigravity' };
 export const ok = (meters: QuotaMeter[], checkedAt = at(25, 9, 57)): AccountQuota => ({ status: 'ok', checkedAt, dataAt: checkedAt, meters });
 /** The longest labels a harness really answers with. */
 export const long: QuotaMeter[] = ['Gemini Models', 'Claude and GPT models'].flatMap((group, index) => [
@@ -22,7 +23,7 @@ export async function serveQuota(page: Page, harness: 'claude' | 'antigravity', 
     claude: { state: 'ready', version: '2.1.355' }, antigravity: { state: 'ready', version: '1.6.1' } } } })).ok()).toBe(true);
   await page.clock.setFixedTime(now);
   await page.route(`**/api/settings/accounts/${harness}`, route => route.fulfill({ json: { accounts: [
-    { id: 'default', state: host.signedIn ? 'signed-in' : 'signed-out', ...(harness === 'claude' && { detail: 'claude.ai' }), ...host.account }] } }));
+    { id: 'default', state: host.signedIn ? 'signed-in' : 'signed-out', ...(harness === 'claude' ? { detail: 'claude.ai' } : host.signedIn && { can: ['rename', 'sign-out'] }), ...host.account }] } }));
   await page.route(`**/api/settings/accounts/${harness}/quota`, async route => {
     if (route.request().method() === 'GET') { host.reads++; return route.fulfill({ json: host.quota }); }
     const body = route.request().postDataJSON();

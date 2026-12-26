@@ -5,7 +5,7 @@ import { errorText, firstAccount, gatewayAccount, harnessFacts } from '@polyforg
 import type { AccountAction, AccountEntry, Harness, HarnessAccounts, SignInAction, SignInStatus } from '@polyforge/contract';
 import { readAccounts, readSignIn, updateSignIn } from './account-client.ts';
 import { QuotaAge, QuotaIntervalRow, QuotaMeters, useHarnessQuota } from './HarnessQuota.tsx';
-import { AddRow, Button, ConfirmActionDialog, Empty, GroupField, Icon, InlineAdd, RailMenu, RowForm, StatusBadge, useConfirmAction } from '@polyforge/ui/kit/components';
+import { AddRow, Button, ConfirmActionDialog, Empty, GroupField, Icon, InlineAdd, RailMenu, RowForm, SettingBlock, StatusBadge, useConfirmAction } from '@polyforge/ui/kit/components';
 import type { RailMenuItem } from '@polyforge/ui/kit/components';
 import { usePhone } from '../kit/mobile-shell.ts';
 import type { ConnectionUse } from '../kit/settings/connection-types.ts';
@@ -16,16 +16,19 @@ const stateLabels = { running: '等待你完成授权', done: '登录流程已�
 const accountLabels = { 'signed-in': '已登录', 'signed-out': '未登录', unavailable: '不可用', unknown: '状态未知' };
 
 const switched = '正在跑的这一轮用原来的账号跑完，各会话从下一条消息起用新账号。';
+// Antigravity does not say what a session still runs: the switch does not wait for it.
+const agySwitched = `${switched}换的时候，会话开着的开发服务器会停掉。`;
 const nameCheck = (value: string) => value ? undefined : '请输入名字。';
 const MoreIcon = () => <Icon name="more" />;
 
-// Said once on this device: what a switch to the gateway may send there.
-const warnedKey = 'polyforge.gateway-warned';
-function warned() {
-  try { return globalThis.localStorage?.getItem(warnedKey) === '1'; } catch { return false; }
+// Each said once on this device: what a switch to the gateway, or between Antigravity's accounts, may send there.
+const gatewayWarned = 'polyforge.gateway-warned';
+const agyWarned = 'polyforge.agy-account-warned';
+function warned(key: string) {
+  try { return globalThis.localStorage?.getItem(key) === '1'; } catch { return false; }
 }
-function setWarned() {
-  try { globalThis.localStorage?.setItem(warnedKey, '1'); } catch { /* storage denied: said again next time */ }
+function setWarned(key: string) {
+  try { globalThis.localStorage?.setItem(key, '1'); } catch { /* storage denied: said again next time */ }
 }
 
 /** Stands for the account until the host answered. */
@@ -41,7 +44,8 @@ const unread: { id: string } & Partial<AccountEntry> = { id: firstAccount };
  *
  * Where the harness keeps several (`several` of harnessFacts), the account alone reads as any other harness's; with a
  * second one or a gateway each is a row by its name, the one in use marked, 「启用」 on the others, the rest in its 「⋯」.
- * `connections` renders the harness's gateway and what adds one, with how the gateway stands among the accounts.
+ * `connections` renders the harness's gateway and what adds one, with how the gateway stands among the accounts;
+ * Antigravity has none, and what adds an account stands here.
  */
 export function HarnessAccount({ harness, connected, device, active, onAuthenticated, revision: pageRevision = 0, connections }: {
   harness: Harness;
@@ -55,6 +59,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
 }) {
   const { displayName: name, account: facts } = harnessFacts[harness];
   const { signOut, ownerOnly, several } = facts || { signOut: false, ownerOnly: false, several: false };
+  const agy = harness === 'antigravity';
   const enabled = connected && !(ownerOnly && device);
   const [listed, setListed] = useState<HarnessAccounts>();
   const [revision, refresh] = useState(0);
@@ -78,7 +83,8 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   // As 「添加连接」 beside it adds its own.
   const Add = phone ? InlineAdd : AddRow;
   const removing = useConfirmAction<string>();
-  const warning = useConfirmAction();
+  /** The account, or the gateway, a first switch would go to. */
+  const warning = useConfirmAction<string>();
   const anySignedIn = Boolean(listed?.accounts.some(({ state }) => state === 'signed-in'));
   const quota = useHarnessQuota(harness, enabled && active && anySignedIn, `${revision}/${pageRevision}`);
 
@@ -182,7 +188,9 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   // A harness with one account takes no account in its actions.
   const of = (id: string) => id === firstAccount ? {} : { account: id };
   const signInTo = (id: string) => command({ action: 'start', ...of(id) }, id);
-  const enable = (id: string) => command({ action: 'enable', account: id }, id);
+  const warnedKey = agy ? agyWarned : gatewayWarned;
+  const enable = (id: string) => (agy || id === gatewayAccount) && !warned(warnedKey) ? warning.ask(id)
+    : void command({ action: 'enable', account: id }, id);
 
   async function add(accountName: string) {
     const { accounts } = await send({ action: 'add', name: accountName }) as HarnessAccounts;
@@ -210,11 +218,12 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
   const quotaError = quota.error && <p className="pf-settings-error" role="alert">{quota.error}</p>;
   const interval = (action?: ReactNode) => quota.quota?.supported && <QuotaIntervalRow quota={quota.quota} onInterval={quota.choose} action={action} />;
   const using = <StatusBadge label="使用中" tone="blue" />;
-  const enableButton = (id: string, run: () => void) => <Button size={id === gatewayAccount ? 'small' : 'regular'} disabled={pending} onClick={run} aria-label={`启用 ${id === gatewayAccount ? gateway!.name
-    : rows.find(row => row.id === id)!.name}`}>启用</Button>;
+  const nameOf = (id?: string) => id === gatewayAccount ? gateway?.name : rows.find(row => row.id === id)?.name;
+  const enableButton = (id: string) => <Button size={id === gatewayAccount ? 'small' : 'regular'} disabled={pending} onClick={() => enable(id)}
+    aria-label={`启用 ${nameOf(id)}`}>启用</Button>;
   /** What a row says under itself: that sessions change over with their next message, or why it was refused. */
   const said = (id: string, inUse?: boolean) => <>
-    {inUse && switchedTo === id && <p className="pf-settings-muted" role="status">{switched}</p>}
+    {inUse && switchedTo === id && <p className="pf-settings-muted" role="status">{agy ? agySwitched : switched}</p>}
     {failed.on === id && <p className="pf-settings-error" role="alert">{failed.message}</p>}
   </>;
 
@@ -259,7 +268,7 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
             {signOut && signedIn && (!several || can.includes('sign-out')) && !running && <Button icon={<Icon name="key" />} disabled={!usable || pending}
               onClick={() => void command({ action: 'sign-out' }, id)}>退出登录</Button>}
           </>}
-          {many && can.includes('enable') && enableButton(id, () => void enable(id))}
+          {many && can.includes('enable') && enableButton(id)}
           {!(many && signedIn) && <Button icon={<Icon name="key" />} kind={signedIn || running || (many && !inUse) ? undefined : 'primary'}
             disabled={!usable || locked} {...(compact && { 'aria-label': '重新登录', title: '重新登录', className: 'pf-quota-login' })}
             onClick={() => void signInTo(id)}>{compact ? <span>重新登录</span> : signedIn && !keyed ? '重新登录' : '开始登录'}</Button>}
@@ -311,11 +320,13 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
 
   const gatewayUse: ConnectionUse | undefined = gateway && {
     badge: gateway.inUse && using,
-    action: gateway.can.includes('enable') && enableButton(gatewayAccount, () => warned() ? void enable(gatewayAccount) : warning.ask(true)),
+    action: gateway.can.includes('enable') && enableButton(gatewayAccount),
     note: <>{!gateway.inUse && !gateway.can.includes('enable') && <p className="pf-settings-muted">密钥还没存好，重新填写后才能启用。</p>}
       {said(gatewayAccount, gateway.inUse)}</>,
   };
-  const removed = rows.find(({ id }) => id === removing.subject)?.name;
+  const adding = several && listed && <Add label="添加账号" values={{ name: '' }} disabled={!enabled || locked} onSave={draft => add(draft.name)}>
+    <GroupField name="name" label="名字" placeholder="例如 工作账号" layout={phone ? undefined : 'bare'} maxLength={60} validate={nameCheck} />
+  </Add>;
   return <>
     {rows.map(block)}
     {gateway?.manual && <section className="pf-set-block pf-settings-account" data-row aria-label={gateway.name}>
@@ -329,12 +340,11 @@ export function HarnessAccount({ harness, connected, device, active, onAuthentic
       {gatewayUse?.note}
     </section>}
     {many && anySignedIn && quota.quota && <div className="pf-set-block pf-settings-account pf-quota-shared">{interval(refreshQuota)}{quotaError}</div>}
-    {connections?.(gatewayUse, several && listed && <Add label="添加账号" values={{ name: '' }} disabled={!enabled || locked} onSave={draft => add(draft.name)}>
-      <GroupField name="name" label="名字" placeholder="例如 工作账号" layout={phone ? undefined : 'bare'} maxLength={60} validate={nameCheck} />
-    </Add>)}
-    <ConfirmActionDialog action={removing} title={`移除「${removed}」？`} confirmLabel="移除" points={['只从列表里摘掉，不退出登录，也不删数据。', '想再用它，要重新添加并登录。']}
+    {!agy ? connections?.(gatewayUse, adding) : adding && (phone ? <SettingBlock>{adding}</SettingBlock> : <div className="pf-add-bar">{adding}</div>)}
+    <ConfirmActionDialog action={removing} title={`移除「${nameOf(removing.subject)}」？`} confirmLabel="移除" points={['只从列表里摘掉，不退出登录，也不删数据。', '想再用它，要重新添加并登录。']}
       onConfirm={id => send({ action: 'remove', account: id })} />
-    <ConfirmActionDialog action={warning} title={`改用「${gateway?.name}」？`} confirmLabel="启用" danger={false} points={[`以前的对话、代码和项目记忆可能会发给${gateway?.manual ? '它连的服务' : '这个网关'}。`]}
-      onConfirm={async () => { await send({ action: 'enable', account: gatewayAccount }); setWarned(); }} />
+    <ConfirmActionDialog action={warning} title={`改用「${nameOf(warning.subject)}」？`} confirmLabel="启用" danger={false}
+      points={[agy ? '已有的对话会发给这个账号。' : `以前的对话、代码和项目记忆可能会发给${gateway?.manual ? '它连的服务' : '这个网关'}。`]}
+      onConfirm={async id => { await send({ action: 'enable', account: id }); setWarned(warnedKey); }} />
   </>;
 }
