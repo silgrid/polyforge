@@ -128,7 +128,7 @@ test('a quiet page says 正常 with its three sections and no issue list; the pa
   await expect(page_).toContainText('http/1.1');
   const stream = panel(page).getByRole('region', { name: '事件流', exact: true });
   await expect(stream).toContainText('已连接');
-  await expect(stream).toContainText('会话 1/4');
+  await expect(stream).toContainText('会话 1/16');
   await expect(stream).toContainText(/本页的流在主机上在/);
   // The session row: its sidebar title on the screen, marked as this page's.
   const host = panel(page).getByRole('region', { name: '主机', exact: true });

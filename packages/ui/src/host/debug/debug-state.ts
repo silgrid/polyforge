@@ -13,7 +13,7 @@ export const debugTickMs = 1_000;
 export const debugPollMs = 2_000;
 export const debugPollTimeoutMs = 5_000;
 /** One page stream's channels of each kind (station/src/event-stream.ts maxStreamWatches, maxStreamTerminals). */
-export const streamChannels = 4;
+export const streamChannels = { watches: 16, terminals: 4 };
 const occupiedMs = 1_000;
 const stuckMs = 25_000;
 /** Two heartbeats missed: one short of the watchdog that ends the stream. */

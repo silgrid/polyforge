@@ -262,7 +262,7 @@ function StreamSection({ input }: { input: DebugInput }) {
     {live && live.openedAt !== null && <Row label="时间" sub={silent !== null ? <Freshness ageMs={silent} /> : undefined}>
       {joinParts([`打开于 ${ago(now - live.openedAt)}`, silent !== null && `上次收到数据 ${ago(silent)}`])}</Row>}
     {live && <Row label="帧">{`数据帧 ${live.frames} · 心跳 ${live.heartbeats}`}</Row>}
-    {live && <Row label="频道">{`会话 ${live.watches}/${streamChannels} · 终端 ${live.terminals}/${streamChannels}`}</Row>}
+    {live && <Row label="频道">{`会话 ${live.watches}/${streamChannels.watches} · 终端 ${live.terminals}/${streamChannels.terminals}`}</Row>}
     {page.lastEnd && <Row label="上次结束">{`${endLabels[page.lastEnd.reason]} · ${ago(now - page.lastEnd.at)}`}</Row>}
     {snapshot && hostTime !== null && <>
       <Row label="本页的流在主机上" tone={live?.id && !self ? 'warning' : undefined}>
