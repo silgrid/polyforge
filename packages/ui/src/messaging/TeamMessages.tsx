@@ -740,7 +740,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
         {listing.unavailable || '无法读取团队消息。'}</p>
       : <div className="team-messages-columns" data-collapsed={collapsed}
         style={{ '--team-contacts-width': `${width}px` } as CSSProperties}>
-        <section className="team-messages-conversation" aria-label="消息对话">
+        <section className="team-messages-conversation" aria-label="消息对话" data-keyboard-slide={active ? '' : undefined}>
           {active ? <>
             <div className="team-messages-thread-head">
               <button ref={backButton} className="shell-button team-messages-link" type="button" onClick={() => {
@@ -770,7 +770,7 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
               </>}
               confirmLabel={removing.phase === 'sending' ? '正在删群…' : removing.phase === 'failed' ? '重试删群' : '确认删群'}
               onConfirm={() => void removeGroup(active)} onCancel={() => setRemoval(undefined)} />}
-            <div ref={stream} className="team-messages-stream">
+            <div ref={stream} className="team-messages-stream" data-slide="list">
               {messages.length > 0 && <WorkRefs.Provider value={refs}><ol aria-label="会话消息">{messages.map(message =>
                 <li key={message.id} className="team-messages-bubble" data-mine={message.mine} data-picked={picked?.has(message.id) || undefined}>
                   <div className="team-messages-meta"><strong>{senderName(message, active)}</strong>
@@ -797,14 +797,14 @@ function TeamInbox({ params, refreshSlot, open, icon, onUnread, onAsk, onOpenSes
                 : id && !detail && !history ? <p className="team-messages-note" role="status">正在读取会话…</p>
                 : !messages.length ? <p className="team-messages-note">暂无消息</p> : null}
             </div>
-            {picked && <div className="team-messages-reply"><div className="team-messages-strip">
+            {picked && <div className="team-messages-reply" data-slide="input"><div className="team-messages-strip">
               <span role="status">已选 {picked.size} 条</span>
               <span className="team-messages-strip-end">
                 <button type="button" className="shell-button team-messages-link" onClick={endPicking}>取消</button>
                 <button type="button" className="shell-button team-messages-link" disabled={!picked.size} onClick={event => askAI(event.currentTarget, picked, active)}><b>@AI</b></button>
               </span>
             </div></div>}
-            <form className="team-messages-reply" hidden={picked !== undefined} onSubmit={event => void send(event)}>
+            <form className="team-messages-reply" data-slide="input" hidden={picked !== undefined} onSubmit={event => void send(event)}>
               {repliesError && <p className="team-messages-feedback" role="alert">读不到 AI 起草的进度：{repliesError}</p>}
               {ask && <DraftStrip key={ask.id} draft={ask} marked={!listing.outdated} place={fill?.id === ask.id && fill.text === ask.text ? 'box' : draft.trim() ? 'waiting' : 'left'}
                 onOpen={() => onOpenSession(ask.session)} onEnd={() => endAsk(ask)} onUse={() => {

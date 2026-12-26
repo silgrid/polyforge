@@ -44,6 +44,7 @@ export type PageBridge = {
   platform?: 'android' | 'ios';
   onBack?(listener: () => boolean): () => void;
   onBottomInset?(listener: (px: number) => void): () => void;
+  onKeyboard?(listener: (px: number) => void): () => void;
   saveFile?(source: AppFileSource, name: string, mime: string): Promise<AppFileResult>;
   readClipboard?(): Promise<{ text: string; truncated: boolean } | null>;
 };

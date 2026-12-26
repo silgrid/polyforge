@@ -26,9 +26,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeAnimationTarget
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.fillMaxSize
@@ -172,6 +174,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun onStop() { pageLoad.foreground(false); run(watch.setForeground(false)); super.onStop() }
 
+    @OptIn(ExperimentalLayoutApi::class) // imeAnimationTarget
     @Composable
     private fun Root() {
         val dark = when (m.themeSource) { "dark" -> true; "light" -> false; else -> isSystemInDarkTheme() }
@@ -180,12 +183,13 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         val pageCanvas = m.pageCanvas.takeIf { m.screen == Screen.Web && m.loading == null && m.webError == null && m.webGate == null }
         val darkBars = pageCanvas?.let { !SystemBars.darkIcons(it) } ?: dark
         LaunchedEffect(m.screen, m.webHost, m.ts.mode, m.webGate) { syncWatch() }
-        // The navigation bar a keyboard leaves uncovered, as the page pads it (PageEdge).
+        // The navigation bar and where the keyboard is going, as the page makes room for them (PageEdge).
         val density = LocalDensity.current
         val navPx = WindowInsets.navigationBars.getBottom(density)
-        val imePx = WindowInsets.ime.getBottom(density)
-        LaunchedEffect(navPx, imePx, density.density) { pageEdge.set(PageEdge.pageBottom(navPx, imePx, density.density)) }
-        val edge = m.pageEdge && m.screen == Screen.Web
+        val ime = WindowInsets.ime
+        val bottom = PageEdge.pageBottom(m.webBottom, navPx, density.density) { ime.getBottom(density) }
+        val keyboard = Math.round(WindowInsets.imeAnimationTarget.getBottom(density) / density.density)
+        LaunchedEffect(bottom, keyboard) { pageEdge.set(bottom); pageEdge.setKeyboard(keyboard) }
         LaunchedEffect(darkBars) {
             val t = android.graphics.Color.TRANSPARENT
             enableEdgeToEdge(if (darkBars) SystemBarStyle.dark(t) else SystemBarStyle.light(t, t),
@@ -195,12 +199,16 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
             Surface(Modifier.fillMaxSize(), color = pageCanvas?.let { androidx.compose.ui.graphics.Color(it) } ?: LocalPf.current.canvas,
                 contentColor = LocalPf.current.text) {
                 // plan §2.2 窗口区域: system bars, cutout and IME as padding (bottom = max(ime, navigation bar)); a page
-                // that pads its own bottom (edge) has the WebView under the navigation bar, padded by the keyboard only.
+                // that pads its own bottom has the WebView under the navigation bar, padded by the keyboard only, one that
+                // makes room for the keyboard too under both, never resized by it (WebBottom).
                 Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
                     val web = shell
                     if (web != null) {
-                        Column(Modifier.fillMaxSize().windowInsetsPadding(
-                            if (edge) WindowInsets.ime.only(WindowInsetsSides.Bottom) else WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom))) {
+                        Column(Modifier.fillMaxSize().windowInsetsPadding(when (if (m.screen == Screen.Web) m.webBottom else WebBottom.ALL) {
+                            WebBottom.ALL -> WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)
+                            WebBottom.KEYBOARD -> WindowInsets.ime.only(WindowInsetsSides.Bottom)
+                            WebBottom.NONE -> WindowInsets(0)
+                        })) {
                             if (m.screen == Screen.Web) WebBanner(m)
                             AndroidView(factory = { web.container }, modifier = Modifier.fillMaxSize(),
                                 update = { it.visibility = if (m.screen == Screen.Web) View.VISIBLE else View.INVISIBLE })
@@ -657,7 +665,9 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun theme(value: String, canvas: Int?) { m.themeSource = value; m.pageCanvas = canvas }
 
-    override fun pageEdge() { pageEdge.declare(); m.pageEdge = true }
+    override fun pageEdge() { pageEdge.declare(); m.webBottom = pageEdge.web }
+
+    override fun pageKeyboard() { pageEdge.declareKeyboard(); m.webBottom = pageEdge.web }
 
     override fun mainFrameFailed(message: String, httpStatus: Int, tls: Boolean) {
         if (m.screen != Screen.Web) return
@@ -674,7 +684,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun pageDocument(gen: Int) {
         pageLoad.document(gen)
         pageConnection.hello()
-        pageEdge.hello(); m.pageEdge = false
+        pageEdge.hello(); m.webBottom = pageEdge.web
     }
 
     override fun retryConnection() {

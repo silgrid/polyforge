@@ -191,9 +191,9 @@ export function handleBack(doc: Document = document, win: Window = window) {
 // ---- The soft keyboard ----
 
 /**
- * How much of the layout viewport the soft keyboard covers. Zero where the app or the browser shrinks the page for it
- * (the Android app pads the WebView by the IME inset; Chrome with interactive-widget=resizes-content); small changes
- * (a browser's address bar) are no keyboard. A visual viewport panned down (`offsetTop`, WebKit's pan to the focused
+ * How much of the layout viewport the soft keyboard covers. Zero where the browser shrinks the page for it (Chrome with
+ * interactive-widget=resizes-content), as an Android app from before onKeyboard does; small changes (a browser's
+ * address bar) are no keyboard. A visual viewport panned down (`offsetTop`, WebKit's pan to the focused
  * field) leaves that much less to lift: the lifted content still ends at the keyboard's top edge as seen.
  */
 export function keyboardInset(layoutHeight: number, viewport: { height: number; offsetTop: number } | null | undefined) {
@@ -205,21 +205,30 @@ export function keyboardInset(layoutHeight: number, viewport: { height: number; 
 const typing = (element: Element | null): element is HTMLElement =>
   element instanceof HTMLElement && element.matches('textarea, input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]), [contenteditable="true"]');
 
-/**
- * Keeps the focused field (the composer) above the keyboard: --pf-keyboard-inset for app-shell.css, then scrolls it in.
- * In the iPhone app the keyboard always covers the page (WKWebView keeps its size; the home indicator's safe area lies
- * under the keyboard, app-shell.css takes the larger of the two) and WebKit pans the page up to the field: the page lifts
- * its content by the inset instead and scrolls the window back to the top, so the top bar stays in view.
- */
-function watchKeyboard(win: Window, root: HTMLElement, ios: boolean) {
-  const viewport = win.visualViewport;
-  let last = -1;
+/** Scrolls the focused field in, also 300 ms after its focus: a keyboard already open reports nothing then. */
+function watchField(win: Window) {
   // Only a touch screen has a soft keyboard: a desktop window's resize or focus moves nothing.
   const touch = win.matchMedia('(pointer: coarse)');
   const reveal = () => {
     const active = win.document.activeElement;
     if (touch.matches && typing(active)) active.scrollIntoView({ block: 'nearest' });
   };
+  win.document.addEventListener('focusin', event => { if (touch.matches && typing(event.target as Element)) win.setTimeout(reveal, 300); });
+  return reveal;
+}
+
+/**
+ * Keeps the focused field (the composer) above the keyboard: --pf-keyboard-inset for app-shell.css, then, once the size
+ * has stopped changing, scrolls it in.
+ * In the iPhone app the keyboard always covers the page (WKWebView keeps its size; the home indicator's safe area lies
+ * under the keyboard, app-shell.css takes the larger of the two) and WebKit pans the page up to the field: the page lifts
+ * its content by the inset instead and scrolls the window back to the top, so the top bar stays in view.
+ */
+function watchKeyboard(win: Window, root: HTMLElement, ios: boolean) {
+  const viewport = win.visualViewport;
+  const reveal = watchField(win);
+  let last = -1;
+  let settled: number | undefined;
   const update = () => {
     const covered = viewport ? win.innerHeight - viewport.height : 0;
     // WebKit's pan hides the top bar: scroll back to the top; the scroll event then lifts the content by the whole cover.
@@ -229,16 +238,101 @@ function watchKeyboard(win: Window, root: HTMLElement, ios: boolean) {
       last = inset;
       root.style.setProperty('--pf-keyboard-inset', `${inset}px`);
     }
-    // The page has its new size by the next frame.
-    win.requestAnimationFrame(reveal);
+    win.clearTimeout(settled);
+    settled = win.setTimeout(reveal, 120);
   };
   viewport?.addEventListener('resize', update);
   // WebKit's pan to the focused field moves the visual viewport without resizing it.
   if (ios) viewport?.addEventListener('scroll', update);
   win.addEventListener('resize', update);
-  // The keyboard opens after the focus; the resize above reveals the field then, this covers a keyboard already open.
-  win.document.addEventListener('focusin', event => { if (touch.matches && typing(event.target as Element)) win.setTimeout(reveal, 300); });
   update();
+}
+
+/** The keyboard's own motion on Android. */
+const slideMotion = 'translate 285ms cubic-bezier(0.2, 0, 0, 1)';
+/** How far a part is moved right now, midway too. */
+const moved = (part: Element) => parseFloat(getComputedStyle(part).translate.split(' ')[1] ?? '0');
+
+/**
+ * The Android app's keyboard covers the page, and the app says its final height once, as it starts to move
+ * (`onKeyboard`). What the field stands in slides along: a `data-keyboard-slide` block with one `data-slide="list"`,
+ * its messages, the other `data-slide` parts going with the composer. The page is laid out once, at the taller size
+ * of the two, before a closing slide and in the frame an opening one ends in, so no frame of the slide lays it out and
+ * neither end jumps. A field elsewhere (设置, a dialog) is laid out at once and scrolled in.
+ */
+function slideKeyboard(app: Bridge, win: Window, root: HTMLElement) {
+  const reveal = watchField(win);
+  let bar = 0;
+  /** The keyboard's height the page is laid out for. */
+  let laid = 0;
+  let block: HTMLElement | null = null;
+
+  // The keyboard lies over the navigation bar: its strip goes in the same frame.
+  const lay = (height: number) => {
+    laid = height;
+    root.style.setProperty('--pf-keyboard-inset', `${height}px`);
+    root.style.setProperty('--pf-app-inset-bottom', `${height ? 0 : bar}px`);
+  };
+  const move = (transition: string, list: string, rest: string) => {
+    for (const part of block?.querySelectorAll<HTMLElement>('[data-slide]') ?? []) {
+      part.style.transition = transition;
+      part.style.translate = part.dataset.slide === 'list' ? list : rest;
+    }
+  };
+  // Menus standing on a button that moved place themselves again.
+  const settle = () => {
+    win.dispatchEvent(new Event('resize'));
+    reveal();
+  };
+  const stop = () => {
+    move('', '', '');
+    delete block?.dataset.sliding;
+  };
+
+  app.onBottomInset?.(px => {
+    bar = px;
+    lay(laid);
+  });
+  app.onKeyboard!(height => {
+    const active = win.document.activeElement;
+    // Closing may come with the focus gone: the block that slid up then.
+    const next = typing(active) ? active.closest<HTMLElement>('[data-keyboard-slide]') : block;
+    if (next !== block) stop();
+    block = next;
+    if (!block || !shown(block)) {
+      lay(height);
+      settle();
+      return;
+    }
+    const list = block.querySelector<HTMLElement>('[data-slide="list"]')!;
+    const foot = block.querySelector<HTMLElement>('[data-slide="input"]')!;
+    if (height < laid) {
+      const bottom = foot.getBoundingClientRect().bottom, top = list.scrollTop;
+      lay(height);
+      // The taller list may have pulled its scroll back: both are held where they stood.
+      const scrolled = list.scrollTop - top, lowered = foot.getBoundingClientRect().bottom - bottom;
+      move('none', `0 ${moved(list) + scrolled}px`, `0 ${moved(foot) - lowered}px`);
+      block.getBoundingClientRect();
+    }
+    const rise = height === laid ? 0 : height - (laid || bar + parseFloat(getComputedStyle(block).paddingBottom));
+    let scroll = 0;
+    // A list at its end stays there: up by what the shorter one will scroll, nothing while its messages still fit.
+    if (rise && list.scrollHeight - list.scrollTop - list.clientHeight < 80) {
+      list.scrollTop = list.scrollHeight;
+      const end = list.lastElementChild!.getBoundingClientRect().bottom + parseFloat(getComputedStyle(list).paddingBottom);
+      scroll = Math.max(0, rise + end - list.getBoundingClientRect().bottom);
+    }
+    block.dataset.sliding = '';
+    move(slideMotion, `0 ${-scroll}px`, `0 ${-rise}px`);
+    // A slide turned round midway ends the one before without this.
+    void Promise.all(foot.getAnimations().map(motion => motion.finished)).then(() => {
+      const top = list.scrollTop + scroll;
+      stop();
+      lay(height);
+      if (scroll) list.scrollTop = top;
+      settle();
+    }, () => {});
+  });
 }
 
 /**
@@ -252,6 +346,10 @@ export function installMobileShell(win: Window = window) {
   platform = shellPlatform(app, win.navigator.userAgent);
   if (platform) root.dataset.shell = platform;
   if (typeof app?.onBack === 'function') app.onBack(() => handleBack(win.document, win));
+  if (app?.onKeyboard) {
+    slideKeyboard(app, win, root);
+    return;
+  }
   // The navigation bar under the page is one more bottom safe area (--pf-safe-bottom, style.css).
   if (typeof app?.onBottomInset === 'function') {
     app.onBottomInset(px => root.style.setProperty('--pf-app-inset-bottom', `${Number.isFinite(px) && px > 0 ? Math.round(px) : 0}px`));
