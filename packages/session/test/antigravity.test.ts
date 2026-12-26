@@ -449,7 +449,7 @@ test('agy catalog still cleans the created session when the agent exits right af
   const fx = await acpFixture(t);
   saveEnv(t, { S4_ACP_FIXTURE_LOG: fx.log, S4_ACP_FIXTURE_CLOSE_STDIN_AFTER: 'session/new' });
   const got = await createAntigravityAdapter(() => fx.bin).catalog!(fx.cwd);
-  assert.ok(got === null || (got.models.length === 2 && got.defaultModel.id === 'acp-fixture-model'));
+  assert.ok(got === null || (got.models.length === 2 && got.defaultModel?.id === 'acp-fixture-model'));
   const { created, cleanups } = await cleanupRun(fx.log, 'cleanup after the agent closed stdin');
   assert.equal(cleanups.length, 1);
   assert.deepEqual(cleanups[0]!.args, ['conversations', 'clean', '--yes', created]);
