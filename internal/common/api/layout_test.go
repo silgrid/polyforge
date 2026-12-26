@@ -37,7 +37,7 @@ var layoutChecked = []any{
 	KnownRedWaive{},
 	RunSummaryWrite{}, RunSummaryRecord{},
 	ForceEndSessionRequest{}, HolderOffline{},
-	Message{}, SendMessage{}, MachineInbox{},
+	Message{}, MessageImage{}, SendMessage{}, SendMessageImage{}, MachineInbox{},
 	AgentRow{}, AgentsReport{}, AgentsReported{}, AgentEntry{}, AgentsList{}, AgentLetter{}, AgentMail{},
 	MailReceipt{}, MailReceipts{}, AgentParty{}, AgentConversation{}, AgentConversationsList{}, AgentDone{},
 }

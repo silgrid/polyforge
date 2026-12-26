@@ -25,6 +25,7 @@ import (
 	"testing"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 // addUsers inserts n writer users named prefix-i through the Core.
@@ -434,6 +435,67 @@ func TestAihubRestore(t *testing.T) {
 			t.Fatal("a snapshot inside the data dir must be refused")
 		}
 	})
+}
+
+// A chat image is one file for the store, its snapshot and the restored
+// store, and reads after the restore, also when its sender deleted it (the
+// file and all) after the snapshot; a file half written is not linked.
+func TestSnapshotChatImagesAreLinkedAndReadAfterARestore(t *testing.T) {
+	dir := initStore(t)
+	addUsers(t, dir, "chat", 2)
+	open := func() (*core.AdminManager, func()) {
+		db, err := core.Open(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := core.NewAdminManager(db)
+		m.DataDir = dir
+		return m, func() { db.Close() }
+	}
+	png := []byte("\x89PNG\r\n\x1a\na screenshot")
+	m, done := open()
+	users, _, err := m.ListUsers()
+	if err != nil || len(users) != 3 {
+		t.Fatalf("users: %d %v", len(users), err)
+	}
+	from := users[1].ID
+	sent, err := m.Send(from, api.SendMessage{To: users[2].ID, Text: "图", Images: []api.SendMessageImage{{Mime: "image/png", Data: png}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := sent.Images[0].ID
+	done()
+	image, half := filepath.Join("chat-images", id), filepath.Join("chat-images", "."+id+".1.tmp")
+	if err := os.WriteFile(filepath.Join(dir, half), png[:9], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(t.TempDir(), "snaps", "s1")
+	if _, err := Snapshot(dir, snap); err != nil {
+		t.Fatal(err)
+	}
+	if !sameFile(t, filepath.Join(dir, image), filepath.Join(snap, image)) {
+		t.Fatal("the image must be a hard link of the store's file")
+	}
+	if sameFile(t, filepath.Join(dir, half), filepath.Join(snap, half)) {
+		t.Fatal("a half-written image must be a copy")
+	}
+
+	m, done = open()
+	if err := m.DeleteImage(from, sent.ID, id, false); err != nil {
+		t.Fatal(err)
+	}
+	done()
+	if _, err := Restore(dir, snap, filepath.Join(filepath.Dir(dir), "aside")); err != nil {
+		t.Fatal(err)
+	}
+	if !sameFile(t, filepath.Join(dir, image), filepath.Join(snap, image)) {
+		t.Fatal("the restored image must be a hard link of the snapshot's file")
+	}
+	m, done = open()
+	defer done()
+	if _, got, err := m.ReadImage(users[2].ID, sent.ID, id, false); err != nil || !bytes.Equal(got, png) {
+		t.Fatalf("the image after the restore: %q %v", got, err)
+	}
 }
 
 // TestImmutableGitObjectRe pins which git files a snapshot links.

@@ -1838,7 +1838,7 @@ database by `VACUUM INTO` — a consistent copy that carries a killed
 server's committed WAL frames — whose `integrity_check` must answer `ok`
 (else `aihub-integrity-failed`, no snapshot left), the bare repos'
 immutable git objects (loose objects and `pack-*.pack/.idx/.rev/.bitmap/.mtimes`)
-as hard links, every other file of `D` but the lock and the live
+and the chat images (`chat-images/`) as hard links, every other file of `D` but the lock and the live
 database files as a copy. `S/manifest.json` records the database's size,
 sha256 and integrity, every table's row count, the store's schema set
 and the pf version; the tree is built under `S.partial`, fsynced and

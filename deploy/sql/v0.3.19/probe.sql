@@ -1,0 +1,11 @@
+-- deploy/sql/v0.3.19/probe.sql — structural applied-check of upgrade.sql
+-- (images in chat messages).
+--
+-- deploy.sh executes this read-only against the live database BEFORE the
+-- switch window; `pf aihub migrate` runs it inside its transaction. The
+-- FINAL statement answers one value:
+--   0        the message_images table exists — skip this version
+--   nonzero  it is missing — apply upgrade.sql
+-- A binary carrying this version that opened the store wrote the table
+-- through its Core DDL, so the probe answers 0 there.
+SELECT 1 - (SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'message_images');

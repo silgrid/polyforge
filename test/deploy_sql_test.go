@@ -752,10 +752,15 @@ func TestDeployV0317ProjectSettingsSQL(t *testing.T) {
 
 // newV0318World is a server whose database holds a direct chat, a group and
 // their read cursors in the shape before the window.
-func newV0318World(t *testing.T) *deployWorld {
+func newV0318World(t *testing.T) *deployWorld { return newChatWorld(t, "v0.3.17", "v0.3.18", "") }
+
+// newChatWorld is a server at from whose deploy to ver carries ver's real
+// SQL; its database holds a direct chat and a group in the v0.3.0 shape, and
+// after runs on them.
+func newChatWorld(t *testing.T, from, ver, after string) *deployWorld {
 	t.Helper()
-	d := newSQLWorldVers(t, "v0.3.17", []string{"v0.3.18"}, []sqlVer{{"v0.3.18",
-		realSQLOf(t, "v0.3.18", "upgrade.sql"), realSQLOf(t, "v0.3.18", "rollback.sql"), realSQLOf(t, "v0.3.18", "probe.sql")}}, nil)
+	d := newSQLWorldVers(t, from, []string{ver}, []sqlVer{{ver,
+		realSQLOf(t, ver, "upgrade.sql"), realSQLOf(t, ver, "rollback.sql"), realSQLOf(t, ver, "probe.sql")}}, nil)
 	seed := realSQLOf(t, "v2.20.6", "upgrade.sql")
 	seed = seed[strings.Index(seed, "CREATE TABLE IF NOT EXISTS conversations"):] + realSQLOf(t, "v2.20.7", "upgrade.sql") + realSQLOf(t, "v0.3.0", "upgrade.sql") + `
 INSERT INTO conversations(id, kind, direct_key, created_at) VALUES ('conv_d','direct','u1-u2','2026-12-01T00:00:00Z');
@@ -764,7 +769,7 @@ INSERT INTO conversation_members(conversation_id, user_id, delivered_seq, read_s
   ('conv_d','u1',0,1,'2026-12-01T00:00:00Z'), ('conv_d','u2',0,0,'2026-12-01T00:00:00Z'), ('conv_g','u1',1,2,'2026-12-01T00:00:01Z');
 INSERT INTO messages(id, conversation_id, sender_id, text, created_at) VALUES
   ('msg_1','conv_d','u1','hi','2026-12-01T00:00:02Z'), ('msg_2','conv_g','u1','all','2026-12-01T00:00:03Z');
-`
+` + after
 	py := `import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.executescript(sys.stdin.read())
@@ -857,6 +862,55 @@ func TestDeployV0318AgentMailSQL(t *testing.T) {
 		}
 		if got := chatRows(t, d.dbPath()); got != before {
 			t.Errorf("chat rows after the retry:\n%s\nwant\n%s", got, before)
+		}
+	})
+}
+
+// ---- the real chat images dir ----
+
+func TestDeployV0319ChatImagesSQL(t *testing.T) {
+	world := func(t *testing.T) *deployWorld {
+		return newChatWorld(t, "v0.3.18", "v0.3.19", realSQLOf(t, "v0.3.18", "upgrade.sql"))
+	}
+	t.Run("good deploy", func(t *testing.T) {
+		d := world(t)
+		before := chatRows(t, d.dbPath())
+		out, err := d.run("", "v0.3.19", "--confirm", "v0.3.19")
+		if err != nil {
+			t.Fatalf("deploy failed: %v\n%s", err, out)
+		}
+		for _, want := range []string{
+			"upgrade SQL v0.3.19: not yet applied (probe: 1) - runs in the window",
+			"upgrade SQL:    applied v0.3.19", "deployed=v0.3.19 previous=v0.3.18",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output lacks %q\n%s", want, out)
+			}
+		}
+		if cols := dbTableCols(t, d.dbPath(), "message_images"); !hasCol(cols, "message_id") || !hasCol(cols, "deleted_at") {
+			t.Errorf("message_images columns after the deploy: %v", cols)
+		}
+		if got := chatRows(t, d.dbPath()); got != before {
+			t.Errorf("chat rows after the deploy:\n%s\nwant\n%s", got, before)
+		}
+	})
+	t.Run("post-swap failure rolls it back, and a retry applies it", func(t *testing.T) {
+		d := world(t)
+		before, env := chatRows(t, d.dbPath()), d.env
+		d.env = append(append([]string{}, env...), "FAKE_BAD_IMG=polyforge/aihub:v0.3.19")
+		out, err := d.run("", "v0.3.19", "--confirm", "v0.3.19")
+		if exitCode(err) != 10 || !strings.Contains(out, "schema: rolled back by the rollback.sql of v0.3.19") {
+			t.Fatalf("want exit 10 and a schema rollback line, got %v\n%s", err, out)
+		}
+		if cols := dbTableCols(t, d.dbPath(), "message_images"); len(cols) != 0 {
+			t.Errorf("the rollback left message_images: %v", cols)
+		}
+		if got := chatRows(t, d.dbPath()); got != before {
+			t.Errorf("chat rows after the rollback:\n%s\nwant\n%s", got, before)
+		}
+		d.env = env
+		if out, err = d.run("", "v0.3.19", "--confirm", "v0.3.19"); err != nil || !strings.Contains(out, "upgrade SQL:    applied v0.3.19") {
+			t.Fatalf("the retry: %v\n%s", err, out)
 		}
 	})
 }

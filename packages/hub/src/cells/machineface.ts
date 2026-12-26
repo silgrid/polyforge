@@ -57,9 +57,11 @@ export function initialFace(chosenRole: string, launcher: string): MachineFaceSt
 }
 
 /** Go api.MachineFaceVersion. */
-export const MachineFaceVersion = 2;
+export const MachineFaceVersion = 3;
 /** The first machine_face_version whose AIHub keeps the agent directory and carries agents' letters. */
 export const AgentMailVersion = 2;
+/** The first machine_face_version whose AIHub takes images in a chat message; an older one refuses the send. */
+export const MessageImagesVersion = 3;
 
 /**
  * The capability card the heartbeat carries: the machine-face methods this station answers (Go api.FullCapability).

@@ -16,12 +16,22 @@ import {
   CRASHPOINTS, ERROR_CODES, ERROR_CODE_TABLE, api, cli, marshal, protocol,
   type GoField, type GoType,
 } from '../src/contract/index.ts';
+import { messageImageLimits, messageImageTypes } from '../src/message-images.ts';
 import { generate, repoRoot, stale } from '../scripts/gen-contract.ts';
 
 const readJSON = (rel: string) => JSON.parse(readFileSync(join(repoRoot, rel), 'utf8'));
 
 test('src/contract/gen/ is current (node packages/contract/scripts/gen-contract.ts regenerates it)', () => {
   assert.deepEqual(stale(generate()), []);
+});
+
+test('a chat message takes the images AIHub does', () => {
+  const go = readFileSync(join(repoRoot, 'internal/common/api/messaging.go'), 'utf8');
+  const { count, bytes, totalBytes } = messageImageLimits;
+  assert.match(go, new RegExp(`MessageImagesMax += ${count}\n`));
+  assert.match(go, new RegExp(`MessageImageMaxBytes += ${bytes >> 20} << 20\n`));
+  assert.match(go, new RegExp(`MessageImagesMaxBytes += ${totalBytes >> 20} << 20\n`));
+  assert.ok(go.includes(`MessageImageTypes = []string{${messageImageTypes.map(type => `"${type}"`).join(', ')}}`));
 });
 
 /** "WorkItem.schema.json" → "WorkItem" (the generator's tsName). */

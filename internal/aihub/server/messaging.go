@@ -4,7 +4,8 @@ package server
 // All routes are Bearer-authenticated; read access is conversation member
 // (a global admin also reads a direct conversation it is not in, never
 // such a group), write access (send, ack, leave) member only, and adding
-// members to a group, removing them or deleting it its creator only.
+// members to a group, removing them or deleting it its creator only. An
+// image is read by whoever reads its message and deleted by its sender only.
 // The strict decoders refuse unknown fields, so a message's only addresses
 // are a human user (`to`) and a conversation the sender belongs to
 // (`conversation_id`) — no WI/machine/broadcast/bulk address exists.
@@ -23,8 +24,14 @@ import (
 	"github.com/silgrid/polyforge/internal/common/api"
 )
 
-func decodeBodyStrict(r *http.Request, v any) error {
-	dec := json.NewDecoder(io.LimitReader(r.Body, 1<<20))
+// sendBodyMax bounds the send's body alone: its images' bytes
+// (api.MessageImagesMaxBytes) take a third more as base64.
+const sendBodyMax = 8 << 20
+
+func decodeBodyStrict(r *http.Request, v any) error { return decodeBodyWithin(r, 1<<20, v) }
+
+func decodeBodyWithin(r *http.Request, max int64, v any) error {
+	dec := json.NewDecoder(io.LimitReader(r.Body, max))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil {
 		return core.Fail(api.ErrCoreBadInput, "", "invalid body: %v", err)
@@ -34,7 +41,7 @@ func decodeBodyStrict(r *http.Request, v any) error {
 
 func (s *Server) hSendMessage(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	var req api.SendMessage
-	if err := decodeBodyStrict(r, &req); err != nil {
+	if err := decodeBodyWithin(r, sendBodyMax, &req); err != nil {
 		return err
 	}
 	msg, err := s.Admin.Send(idn.UserID, req)
@@ -70,6 +77,26 @@ func (s *Server) hGetMessage(w http.ResponseWriter, r *http.Request, idn *identi
 		return err
 	}
 	return reply(w, http.StatusOK, msg)
+}
+
+// hGetMessageImage answers one image's bytes.
+func (s *Server) hGetMessageImage(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	img, data, err := s.Admin.ReadImage(idn.UserID, r.PathValue("id"), r.PathValue("image"), idn.Role == "admin")
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", img.Mime)
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	_, _ = w.Write(data)
+	return nil
+}
+
+// hDeleteMessageImage deletes one image of the caller's own message.
+func (s *Server) hDeleteMessageImage(w http.ResponseWriter, r *http.Request, idn *identity) error {
+	if err := s.Admin.DeleteImage(idn.UserID, r.PathValue("id"), r.PathValue("image"), idn.Role == "admin"); err != nil {
+		return err
+	}
+	return reply(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (s *Server) hAckMessage(w http.ResponseWriter, r *http.Request, idn *identity) error {

@@ -145,12 +145,16 @@ func (m *AdminManager) Page(callerID, convID string, isAdmin bool, after, before
 			page.LastSeq = msg.Seq
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close() // addImages asks again on the one connection
 	if order == "DESC" {
 		for i, j := 0, len(page.Messages)-1; i < j; i, j = i+1, j-1 {
 			page.Messages[i], page.Messages[j] = page.Messages[j], page.Messages[i]
 		}
 	}
-	return page, rows.Err()
+	return page, m.addImages(page.Messages)
 }
 
 // Get reads one message the caller may see; a group's message from before
@@ -172,7 +176,8 @@ func (m *AdminManager) Get(callerID, messageID string, isAdmin bool) (*api.Messa
 	if err != nil {
 		return nil, err
 	}
-	return &msg, nil
+	one := []api.Message{msg}
+	return &one[0], m.addImages(one)
 }
 
 // ListConversations answers the conversations the caller may see (its

@@ -439,3 +439,32 @@ test('an AUTH-401 for an unregistered machine asks for a heartbeat; other refusa
   assert.equal(answer.status, 401);
   assert.equal(asked, 2, 'a forwarded refusal asks too');
 });
+
+test('aihub client: images go with a chat message, come back as their bytes and are deleted one by one', async () => {
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(2 << 20, 0xc3)]);
+  const sent: { method: string; uri: string; body: string }[] = [];
+  let answer: { status: number; type: string; body: Buffer | string } = { status: 200, type: 'application/json', body: '{"id":"msg_1"}' };
+  const c = new AihubClient('http://hub.invalid', 'k', { transport: { async send(x) {
+    if (x.signal.aborted) throw x.signal.reason;
+    sent.push({ method: x.method, uri: x.requestURI, body: x.body?.toString('utf8') ?? '' });
+    return { status: answer.status, headers: { 'content-type': [answer.type] }, body: Buffer.from(answer.body as string) };
+  } } });
+  await c.sendMessage({ to: 'usr_2', text: '[图片]', images: [{ mime: 'image/png', data: png }, { mime: 'image/gif', data: 'R0lGODlh' }] });
+  assert.deepEqual(JSON.parse(sent.pop()!.body), { to: 'usr_2', text: '[图片]',
+    images: [{ mime: 'image/png', data: png.toString('base64') }, { mime: 'image/gif', data: 'R0lGODlh' }] });
+
+  answer = { status: 200, type: 'image/png', body: png };
+  const image = await c.getMessageImage('msg_1', 'img_1');
+  assert.equal(image.mime, 'image/png');
+  assert.ok(image.data.equals(png));
+  await assert.rejects(c.getMessageImage('msg_1', 'img_1', { signal: AbortSignal.abort() }), AihubTransportError);
+  answer = { status: 200, type: 'application/json', body: '{"ok":true}' };
+  await c.deleteMessageImage('msg_1', 'img/1');
+  assert.deepEqual(sent, [
+    { method: 'GET', uri: '/api/v1/messages/msg_1/images/img_1', body: '' },
+    { method: 'DELETE', uri: '/api/v1/messages/msg_1/images/img%2F1', body: '' },
+  ]);
+  answer = { status: 404, type: 'application/json', body: '{"code":"CORE-404","detail":"image img_1 was deleted by its sender","extra":{"reason":"IMAGE_DELETED"}}' };
+  await assert.rejects(c.getMessageImage('msg_1', 'img_1'),
+    (error: unknown) => error instanceof AihubError && error.code === 'CORE-404' && error.extra?.text === '{"reason":"IMAGE_DELETED"}');
+});

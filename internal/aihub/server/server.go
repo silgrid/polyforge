@@ -96,6 +96,7 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		live:         newLiveTable(),
 	}
 	s.WIs.SetLeases(s.Leases)
+	s.Admin.DataDir = dataDir
 	s.routes()
 	return s
 }
@@ -220,6 +221,8 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/v1/messages", s.auth(s.hSendMessage))
 	m.HandleFunc("POST /api/v1/messages/ack", s.auth(s.hAckMessage))
 	m.HandleFunc("GET /api/v1/messages/{id}", s.auth(s.hGetMessage))
+	m.HandleFunc("GET /api/v1/messages/{id}/images/{image}", s.auth(s.hGetMessageImage))
+	m.HandleFunc("DELETE /api/v1/messages/{id}/images/{image}", s.auth(s.hDeleteMessageImage))
 	m.HandleFunc("GET /api/v1/conversations", s.auth(s.hListConversations))
 	m.HandleFunc("POST /api/v1/conversations", s.auth(s.hCreateGroup))
 	m.HandleFunc("GET /api/v1/conversations/{id}", s.auth(s.hGetConversation))

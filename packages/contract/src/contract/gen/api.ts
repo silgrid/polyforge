@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 109 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 109;
+/** The 111 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 111;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -1127,6 +1127,7 @@ export interface Message {
   reply_to?: string; // ReplyTo string
   created_at: string; // CreatedAt string
   ai_drafted?: boolean; // AIDrafted bool
+  images?: MessageImage[] | null; // Images []api.MessageImage
   from_agent?: string; // FromAgent string
   from_agent_name?: string; // FromAgentName string
   sender_name?: string; // SenderName string
@@ -1144,12 +1145,27 @@ export const Message: GoType<Message> = go.struct("api.Message", () => [
   go.field("reply_to", go.string, 'omitempty'),
   go.field("created_at", go.string),
   go.field("ai_drafted", go.bool, 'omitempty'),
+  go.field("images", go.slice(MessageImage), 'omitempty'),
   go.field("from_agent", go.string, 'omitempty'),
   go.field("from_agent_name", go.string, 'omitempty'),
   go.field("sender_name", go.string, 'omitempty'),
   go.field("from_start", go.bool, 'omitempty'),
   go.field("delivered_at", go.string, 'omitempty'),
   go.field("undelivered_at", go.string, 'omitempty'),
+]);
+
+/** api.MessageImage (conformance/schema/api/MessageImage.schema.json) */
+export interface MessageImage {
+  id: string; // ID string
+  mime: string; // Mime string
+  size: number; // Size int64
+  deleted?: boolean; // Deleted bool
+}
+export const MessageImage: GoType<MessageImage> = go.struct("api.MessageImage", () => [
+  go.field("id", go.string),
+  go.field("mime", go.string),
+  go.field("size", go.int),
+  go.field("deleted", go.bool, 'omitempty'),
 ]);
 
 /** api.MessagePage (conformance/schema/api/MessagePage.schema.json) */
@@ -1514,6 +1530,7 @@ export interface SendMessage {
   about_wi?: string; // AboutWI string
   reply_to?: string; // ReplyTo string
   ai_drafted?: boolean; // AIDrafted bool
+  images?: SendMessageImage[] | null; // Images []api.SendMessageImage
 }
 export const SendMessage: GoType<SendMessage> = go.struct("api.SendMessage", () => [
   go.field("to", go.string, 'omitempty'),
@@ -1522,6 +1539,17 @@ export const SendMessage: GoType<SendMessage> = go.struct("api.SendMessage", () 
   go.field("about_wi", go.string, 'omitempty'),
   go.field("reply_to", go.string, 'omitempty'),
   go.field("ai_drafted", go.bool, 'omitempty'),
+  go.field("images", go.slice(SendMessageImage), 'omitempty'),
+]);
+
+/** api.SendMessageImage (conformance/schema/api/SendMessageImage.schema.json) */
+export interface SendMessageImage {
+  mime: string; // Mime string
+  data: Uint8Array | string | null; // Data []uint8
+}
+export const SendMessageImage: GoType<SendMessageImage> = go.struct("api.SendMessageImage", () => [
+  go.field("mime", go.string),
+  go.field("data", go.bytes),
 ]);
 
 /** api.SessionAttachRequest (conformance/schema/api/SessionAttachRequest.schema.json) */

@@ -2308,6 +2308,12 @@
           "omitempty": true
         },
         {
+          "name": "images",
+          "go": "Images",
+          "type": "[]api.MessageImage",
+          "omitempty": true
+        },
+        {
           "name": "from_agent",
           "go": "FromAgent",
           "type": "string",
@@ -2341,6 +2347,32 @@
           "name": "undelivered_at",
           "go": "UndeliveredAt",
           "type": "string",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/MessageImage.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.MessageImage",
+      "fields": [
+        {
+          "name": "id",
+          "go": "ID",
+          "type": "string"
+        },
+        {
+          "name": "mime",
+          "go": "Mime",
+          "type": "string"
+        },
+        {
+          "name": "size",
+          "go": "Size",
+          "type": "int64"
+        },
+        {
+          "name": "deleted",
+          "go": "Deleted",
+          "type": "bool",
           "omitempty": true
         }
       ]
@@ -3062,6 +3094,27 @@
           "go": "AIDrafted",
           "type": "bool",
           "omitempty": true
+        },
+        {
+          "name": "images",
+          "go": "Images",
+          "type": "[]api.SendMessageImage",
+          "omitempty": true
+        }
+      ]
+    },
+    "api/SendMessageImage.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.SendMessageImage",
+      "fields": [
+        {
+          "name": "mime",
+          "go": "Mime",
+          "type": "string"
+        },
+        {
+          "name": "data",
+          "go": "Data",
+          "type": "[]uint8"
         }
       ]
     },

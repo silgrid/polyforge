@@ -14,6 +14,7 @@ import {
   MachineRoleInteractive,
   MachineRoleRunner,
   MachineFaceVersion,
+  MessageImagesVersion,
   applyHeartbeat,
   assembleHubIdentity,
   faceHeartbeat,
@@ -38,6 +39,13 @@ function faceHub(t: Parameters<typeof tempDir>[0]) {
 }
 
 const beat = (r: Partial<api.MachineHeartbeatResult>): api.MachineHeartbeatResult => ({ registered: false, machine_id: 'm-face', operator_id: '', ...r });
+
+test('the machine face version is the one AIHub answers, and images in chat messages came with 3', () => {
+  const go = readFileSync(join(import.meta.dirname, '../../../../internal/common/api/machines_face.go'), 'utf8');
+  assert.equal(/^const MachineFaceVersion = (\d+)$/m.exec(go)?.[1], String(MachineFaceVersion));
+  assert.equal(MessageImagesVersion, 3);
+  assert.ok(MachineFaceVersion >= MessageImagesVersion);
+});
 
 test('the heartbeat card advertises only the methods the station answers: no message.deliver', T, (t) => {
   const { core } = faceHub(t);

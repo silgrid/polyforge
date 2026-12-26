@@ -29,6 +29,15 @@
     "id": {
       "type": "string"
     },
+    "images": {
+      "items": {
+        "$ref": "MessageImage.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "reply_to": {
       "type": "string"
     },

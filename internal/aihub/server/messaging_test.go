@@ -6,6 +6,7 @@ package server
 
 import (
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -90,12 +91,12 @@ func TestChatAIDrafted(t *testing.T) {
 			if code != http.StatusOK || sent.AIDrafted != drafted || strings.Contains(string(raw), "ai_drafted") != drafted {
 				t.Fatalf("%s sent with ai_drafted %v: %d %s", c.name, drafted, code, raw)
 			}
-			if code, raw := e.do(t, "GET", "/api/v1/messages/"+sent.ID, bob.key, nil, &read); code != http.StatusOK || read != sent {
+			if code, raw := e.do(t, "GET", "/api/v1/messages/"+sent.ID, bob.key, nil, &read); code != http.StatusOK || !reflect.DeepEqual(read, sent) {
 				t.Fatalf("%s reads back as %d %s, want %+v", c.name, code, raw, sent)
 			}
 			var page api.MessagePage
 			if code, raw := e.do(t, "GET", "/api/v1/conversations/"+sent.ConversationID+"/messages", bob.key, nil, &page); code != http.StatusOK ||
-				len(page.Messages) == 0 || page.Messages[len(page.Messages)-1] != sent {
+				len(page.Messages) == 0 || !reflect.DeepEqual(page.Messages[len(page.Messages)-1], sent) {
 				t.Fatalf("%s in the history: %d %s, want %+v last", c.name, code, raw, sent)
 			}
 		}
