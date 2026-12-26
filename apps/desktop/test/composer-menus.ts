@@ -281,7 +281,7 @@ export async function checkFileMenu(page: Page, request: APIRequestContext, kind
   await message.pressSequentially('看一下 @');
   await checkPlaced(page, menu);
   await expect(menu.getByRole('status')).toHaveText('文件 · 11 个匹配项');
-  expect(await names(menu)).toHaveLength(8);
+  expect(await names(menu)).toHaveLength(firstRows(kind));
   expect((await names(menu)).slice(0, 4)).toEqual(['docs/', 'README.md', 'src/', 'my notes/']);
 
   // Filtering by name; the chosen file closes its token with a space and the caret after it.
@@ -331,14 +331,14 @@ export async function checkFileMenu(page: Page, request: APIRequestContext, kind
   expect(await prompts(request)).toBe(0);
 }
 
-/** An index the host's cap cut short says so in the menu's head. */
+/** An index the host's cap cut short says so in the menu's head, with how many files it lists. */
 export async function checkTruncatedIndex(page: Page, request: APIRequestContext) {
   await openComposerSession(page, request);
   await page.route('**/api/sessions/seed-pi/file-index', route => route.fulfill({ json: { files: ['a.md', 'b/c.md'], truncated: true } }));
   await box(page).pressSequentially('@');
   const menu = fileMenu(page);
   await checkPlaced(page, menu);
-  await expect(menu.getByRole('status')).toHaveText('文件 · 3 个匹配项 · 索引不完整');
+  await expect(menu.getByRole('status')).toHaveText('文件 · 3 个匹配项 · 只列出前 2 个文件');
 }
 
 /**
@@ -429,9 +429,11 @@ async function routeSessions(page: Page, aihub?: (search: URLSearchParams) => Ai
 }
 const group = (page: Page, name: '本机会话' | '其他主机' | '文件') => fileMenu(page).getByRole('listbox', { name, exact: true });
 const slow = { timeout: 20_000 };
-const more = (list: Locator) => list.getByRole('option', { name: '再加载 8 个', exact: true });
+/** How many rows a group shows first, and 「…」 adds. */
+const firstRows = (kind: Kind) => kind === 'touch' ? 5 : 8;
+const more = (list: Locator, kind: Kind) => list.getByRole('option', { name: `再加载 ${firstRows(kind)} 个`, exact: true });
 
-/** An empty 「@」: eight of this host's sessions, of the other hosts' and of the files; 「…」 adds eight to its own group. */
+/** An empty 「@」: eight (a phone: five) of this host's sessions, of the other hosts' and of the files; 「…」 adds as many to its own group. */
 export async function checkMentionGroups(page: Page, request: APIRequestContext, kind: Kind, info: TestInfo) {
   await openComposerSession(page, request);
   const asked = await routeSessions(page);
@@ -439,13 +441,12 @@ export async function checkMentionGroups(page: Page, request: APIRequestContext,
     files: Array.from({ length: 20 }, (_, index) => `file-${String(index).padStart(2, '0')}.ts`), truncated: false } }));
   await box(page).pressSequentially('问一下 @');
   const [here, there, files] = [group(page, '本机会话'), group(page, '其他主机'), group(page, '文件')];
-  await expect(there.locator('.composer-menu-name')).toHaveCount(8, slow);
-  await expect(here.locator('.composer-menu-name')).toHaveCount(8, slow);
-  await expect(files.locator('.composer-menu-name')).toHaveCount(8, slow);
+  const first = firstRows(kind);
+  for (const list of [there, here, files]) await expect(list.locator('.composer-menu-name')).toHaveCount(first, slow);
   await checkPlaced(page, fileMenu(page));
   await expect(fileMenu(page).getByRole('status')).toHaveText('文件 · 20 个匹配项');
   // The latest active first; a session nobody named goes by its first message's first 40 characters; no step, not this session.
-  expect(await names(here)).toEqual(['#640 的票管家', '登录 "改造"', `第一行 ${'长'.repeat(36)}`, ...[1, 2, 3, 4, 5].map(index => `旧会话 ${index}`)]);
+  expect(await names(here)).toEqual(['#640 的票管家', '登录 "改造"', `第一行 ${'长'.repeat(36)}`, ...[1, 2, 3, 4, 5].map(index => `旧会话 ${index}`)].slice(0, first));
   expect((await names(there)).slice(0, 4)).toEqual(['部署', '登录改造', '登录改造', '#652 的票管家']);
   // Same name, two hosts: each row says where it is, with its project and when it was last active.
   const same = there.getByRole('option', { name: /^登录改造/ });
@@ -458,16 +459,18 @@ export async function checkMentionGroups(page: Page, request: APIRequestContext,
   const width = page.viewportSize()!.width;
   await page.screenshot({ path: info.outputPath(`mention-empty-${width}.png`), animations: 'disabled' });
 
-  const press = async (list: Locator) => kind === 'touch' ? more(list).tap() : more(list).click();
-  await press(here);
-  await expect(here.locator('.composer-menu-name')).toHaveCount(12, slow);
-  await expect(more(here)).toHaveCount(0);
-  await expect(files.locator('.composer-menu-name')).toHaveCount(8);
-  await press(there);
-  await expect(there.locator('.composer-menu-name')).toHaveCount(12, slow);
-  await expect(more(there)).toHaveCount(0);
+  const press = async (list: Locator) => kind === 'touch' ? more(list, kind).tap() : more(list, kind).click();
+  // Twelve sessions in each group: a phone's second press shows the last two, and reads nothing more.
+  for (const list of [here, there]) {
+    for (const count of kind === 'touch' ? [10, 12] : [12]) {
+      await press(list);
+      await expect(list.locator('.composer-menu-name')).toHaveCount(count, slow);
+    }
+    await expect(more(list, kind)).toHaveCount(0);
+    await expect(files.locator('.composer-menu-name')).toHaveCount(first);
+  }
   await press(files);
-  await expect(files.locator('.composer-menu-name')).toHaveCount(16, slow);
+  await expect(files.locator('.composer-menu-name')).toHaveCount(2 * first, slow);
   await expect(box(page)).toBeFocused();
   await expect(box(page)).toHaveValue('问一下 @');
   await page.screenshot({ path: info.outputPath(`mention-more-${width}.png`), animations: 'disabled' });
@@ -560,24 +563,6 @@ export async function checkMentionWithoutAihub(page: Page, request: APIRequestCo
   await expect(chips(page)).toContainText('#640 的票管家（本机）');
 }
 
-/** A paired device cannot read the session lists: it asks for none and lists the files as before. */
-export async function checkMentionOnDevice(page: Page, request: APIRequestContext) {
-  const asked = await routeSessions(page);
-  let local = 0;
-  page.on('request', item => { if (item.url().includes('/api/local-agents')) local++; });
-  await page.route('**/api/web-auth', async route => {
-    const response = await route.fetch();
-    await route.fulfill({ response, json: { ...await response.json(), device: { id: 'dev_1', name: 'phone' } } });
-  });
-  await openComposerSession(page, request);
-  const before = local;
-  await box(page).pressSequentially('@');
-  await expect(group(page, '文件').locator('.composer-menu-name')).toHaveCount(8, slow);
-  await expect(fileMenu(page).getByRole('listbox')).toHaveCount(1);
-  await expect(fileMenu(page).locator('.composer-menu-head').getByRole('status')).toHaveText('文件 · 11 个匹配项');
-  expect([asked, local - before]).toEqual([[], 0]);
-}
-
 const chips = (page: Page) => page.getByRole('list', { name: '要联系的会话', exact: true }).getByRole('listitem');
 async function pick(page: Page, name: '本机会话' | '其他主机', option: RegExp, kind: Kind = 'keys') {
   const row = group(page, name).getByRole('option', { name: option });
@@ -613,6 +598,22 @@ export async function checkMentionSent(page: Page, request: APIRequestContext, k
     line('登录 "改造"', '本机', `agent:${sessionId(20)}@localhost`), line('部署', '我的 pf-dev', `agent:${sessionId(100)}@aihub`)].join('\n'));
   await expect(chips(page)).toHaveCount(0);
   await expect(message).toHaveValue('');
+}
+
+/** A phone paired with the host lists the sessions as its owner's login does; one chosen goes out with its address. */
+export async function checkMentionOnDevice(page: Page, request: APIRequestContext) {
+  await page.route('**/api/web-auth', async route => {
+    const response = await route.fetch();
+    await route.fulfill({ response, json: { ...await response.json(), device: { id: 'dev_1', name: 'phone' } } });
+  });
+  await openComposerSession(page, request);
+  await routeSessions(page);
+  await box(page).pressSequentially('@');
+  for (const name of ['本机会话', '其他主机', '文件'] as const) await expect(group(page, name).locator('.composer-menu-name')).toHaveCount(5, slow);
+  await pick(page, '其他主机', /部署/, 'touch');
+  await expect(box(page)).toHaveValue('@部署 ');
+  const [prompt] = await Promise.all([page.waitForRequest(isPrompt), page.getByRole('button', { name: '发送', exact: true }).click()]);
+  expect(sentText(prompt)).toBe(['@部署', '', '［要联系的会话］', line('部署', '我的 pf-dev', `agent:${sessionId(100)}@aihub`)].join('\n'));
 }
 
 /** A chip taken off takes its address with it; with several AIHubs connected the command names the one. */

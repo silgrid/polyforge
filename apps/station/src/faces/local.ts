@@ -25,21 +25,25 @@ export type LocalPagePorts = {
   who(at: HubAt): Promise<{ owner?: string }>;
   searchAgents(at: HubAt, search: AgentSearch): Promise<api.AgentsList | PfRefusal>;
 };
-/** What the page shows at once, and adds with each 「…」. */
+/** How many of the AIHub's agents one answer has. */
 const agentsPage = 8;
 /** The most rounds of one group a page asks for. */
 const maxRounds = 1000;
 
 /**
- * Local directory pages for a signed-in host user; devices and other principals never reach them. A device reads the
- * rounds over AIHub, as it does the team's messages, and none of this host's own.
+ * Local directory pages for a signed-in host user. Of these a device reads the two session lists, as that user does, and
+ * the rounds over AIHub, as it does the team's messages, but no round of this host's own. No other principal reaches them.
  */
 export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
-  async function host(call: PageCall, run: (ctx: ReturnType<typeof localUserContext>) => Promise<unknown> | unknown) {
-    if (call.principal.kind !== 'user') throw new HttpError(403, '本机功能仅限主机用户。');
+  type Run = (ctx: ReturnType<typeof localUserContext>) => Promise<unknown> | unknown;
+  async function answer(call: PageCall, run: Run) {
     call.verify();
     const value = await run(localUserContext());
     json(call.res, 200, value as Record<string, unknown>);
+  }
+  async function host(call: PageCall, run: Run) {
+    if (call.principal.kind !== 'user') throw new HttpError(403, '本机功能仅限主机用户。');
+    await answer(call, run);
   }
   async function round(call: PageCall, run: (id: string, profile: string | undefined) => Promise<Record<string, unknown>>) {
     queryKeys(call.url.searchParams, ['profile']);
@@ -75,7 +79,7 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
       ...(owner && { me: owner }), ...(hubs.size > 1 && { profile }) };
   }
   return {
-    'GET /api/local-agents': call => host(call, async ctx => {
+    'GET /api/local-agents': call => answer(call, async ctx => {
       const rows = new Map(svc.sessions.rows(call.principal).sessions.map(row => [row.id, row]));
       const pairs = await scopePairs(svc.scope, undefined) ?? [];
       const { store } = svc.sessions;
@@ -96,7 +100,7 @@ export function localPages(svc: LocalServices & LocalPagePorts): PageBindings {
       });
       return { self: localSelf(svc, ctx), agents };
     }),
-    'GET /api/aihub-agents': call => host(call, () => aihubAgents(call)),
+    'GET /api/aihub-agents': call => answer(call, () => aihubAgents(call)),
     'GET /api/local-agents/show': call => host(call, ctx => localAction(svc, ctx, 'show', { query: call.url.searchParams })),
     'GET /api/agent-rounds': async call => {
       const query = call.url.searchParams;

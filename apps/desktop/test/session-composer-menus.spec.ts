@@ -4,7 +4,7 @@
 import { test } from '@playwright/test';
 import {
   checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
-  checkMentionGroups, checkMentionMark, checkMentionOnDevice, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent,
+  checkMentionGroups, checkMentionMark, checkMentionRemoved, checkMentionRestored, checkMentionSearch, checkMentionSent,
   checkMentionWithoutAihub, checkTruncatedIndex,
 } from './composer-menus.ts';
 
@@ -24,7 +24,7 @@ test('typing @ after whitespace opens the file menu: it filters, drills into fol
   await checkFileMenu(page, request, 'keys', info);
 });
 
-test('a file index cut short by the host\'s cap says the index is incomplete', async ({ page, request }) => {
+test('a file index cut short by the host\'s cap says how many files it lists', async ({ page, request }) => {
   await checkTruncatedIndex(page, request);
 });
 
@@ -54,10 +54,6 @@ test('mention a session: an answer that comes in above the marked row leaves Ent
 
 test('mention a session: when the AIHub cannot be read its group says why and the rest can be chosen', async ({ page, request }, info) => {
   await checkMentionWithoutAihub(page, request, info);
-});
-
-test('mention a session: a paired device lists the files only', async ({ page, request }) => {
-  await checkMentionOnDevice(page, request);
 });
 
 test('send a mention: the message goes to this session with the addresses behind it, the box shows names', async ({ page, request }, info) => {

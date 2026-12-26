@@ -1794,8 +1794,8 @@ export function useSessionPane({ transport, session, connection, onSettled, onAc
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
     canCreate: Boolean(onNewSession), phone, run: runCommand,
-    // A paired device cannot read the session lists, a workflow's session has no mailbox, and an answer takes words only.
-    ...(!connection.device && !workflow && !onAnswer && { mention: (session: SessionMention) =>
+    // A workflow's session has no mailbox, and an answer takes words only.
+    ...(!workflow && !onAnswer && { mention: (session: SessionMention) =>
       updateComposer(current => ({ ...current, mentions: addMention(current.mentions, session) })) }) });
   // The box holds only the textarea and 发送/停止 (with 引导 / 排队 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.

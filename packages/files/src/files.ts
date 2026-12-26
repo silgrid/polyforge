@@ -183,6 +183,9 @@ const searchLimits: SearchLimits = { matches: 20, scanned: 200_000 };
 /** Folders the search does not enter: a repository's object store and installed packages. */
 const unsearched = new Set(['.git', 'node_modules']);
 
+/** Folders the index leaves out at a workspace's root: its tickets' copies of the code, and temporary output. */
+const unlisted = new Set(['capsules', 'scratch']);
+
 /** A failure that leaves one folder or file out of a walk (it went away, or cannot be opened); any other is thrown. */
 function skipped(error: unknown): void {
   const code = (error as NodeJS.ErrnoException).code;
@@ -241,9 +244,9 @@ function gitListing(location: string): Promise<{ files: Set<string>; folders: Se
  * GET /api/sessions/<id>/file-index: the regular files below the session's working directory, as paths relative to it,
  * for the composer's 「@」 menu (the page filters them). The same walk as the search's: breadth-first, each folder's
  * names in order, so shallower files come first; folders never entered through a symlink, .git and
- * node_modules left out. In a git repository only what git lists (gitListing): what .gitignore ignores is left out, and
- * a folder holding none of git's files is not entered. At most `limits.files` paths and `limits.scanned` entries read;
- * `truncated` says a cap cut the list short.
+ * node_modules left out, and at the workspace's root `unlisted` too. In a git repository only what git lists
+ * (gitListing): what .gitignore ignores is left out, and a folder holding none of git's files is not entered. At most
+ * `limits.files` paths and `limits.scanned` entries read; `truncated` says a cap cut the list short.
  */
 export async function indexSessionFiles(workspace: string, cwd: string, query: string, limits = indexLimits) {
   if (query) throw failure(400, 'The file index does not accept query parameters.');
@@ -263,6 +266,7 @@ export async function indexSessionFiles(workspace: string, cwd: string, query: s
       for (const { name, directory } of await folderEntries(root, segments, count) ?? []) {
         const path = [...segments, name].join('/');
         if (directory) {
+          if (cwd === workspace && !segments.length && unlisted.has(name)) continue;
           const whole = all || git!.whole.has(path);
           if (!unsearched.has(name) && segments.length + 2 <= maxPathDepth && (whole || git!.folders.has(path))) {
             queue.push({ segments: [...segments, name], all: whole });
