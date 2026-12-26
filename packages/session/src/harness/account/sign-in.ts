@@ -41,8 +41,11 @@ export type SeveralAccounts = {
   save(accounts: SavedAccounts): void;
   /** Makes what the new account `id` keeps its sign-in in. */
   create(id: string): void;
-  /** Its own configuration, nothing put over it: whether that comes to the first account's login, and what else is in it. */
-  unpicked(signal: AbortSignal): Promise<{ login: boolean; gateway?: Pick<AccountGateway, 'name' | 'manual'> & { ready: boolean } }>;
+  /**
+   * Its own configuration, nothing put over it: whether that comes to the first account's login, and what else is in it.
+   * Absent where it is that login and never another: the one account there is can then be signed out of while in use.
+   */
+  unpicked?(signal: AbortSignal): Promise<{ login: boolean; gateway?: Pick<AccountGateway, 'name' | 'manual'> & { ready: boolean } }>;
 };
 
 /** One harness's side: its product name, its accounts, its sign-in and, where it has them, its sign-out and its quota. */
@@ -78,7 +81,9 @@ const status = ({ id, state, message, link, code, input }: Attempt): SignInStatu
 
 /** The rows with what can be asked of each. Without one picked, the harness's own configuration says which is in use. */
 function listed(accounts: AccountEntry[], { names, picked }: SavedAccounts,
-  { login, gateway }: Awaited<ReturnType<SeveralAccounts['unpicked']>>): HarnessAccounts {
+  unpicked: Awaited<ReturnType<NonNullable<SeveralAccounts['unpicked']>>> | undefined): HarnessAccounts {
+  const { login, gateway } = unpicked ?? { login: true };
+  const alone = !unpicked && accounts.length === 1;
   const used = picked ?? (gateway && !login ? gatewayAccount : firstAccount);
   const state = (id: string, ready: boolean, can: AccountAbility[]) => id === used ? { inUse: true as const, can }
     : { can: ready ? ['enable' as const, ...can] : can };
@@ -86,7 +91,7 @@ function listed(accounts: AccountEntry[], { names, picked }: SavedAccounts,
     accounts: accounts.map(account => {
       const { id } = account, signedIn = account.state === 'signed-in';
       return { ...account, name: names[id]!, ...state(id, signedIn, ['rename',
-        ...(id !== used && signedIn ? ['sign-out' as const] : []), ...(id !== used && id !== firstAccount ? ['remove' as const] : [])]) };
+        ...((id !== used || alone) && signedIn ? ['sign-out' as const] : []), ...(id !== used && id !== firstAccount ? ['remove' as const] : [])]) };
     }),
     ...(gateway && { gateway: { id: gatewayAccount, name: gateway.name, ...(gateway.manual && { manual: true as const }),
       ...state(gatewayAccount, gateway.ready, []) } }),
@@ -118,14 +123,14 @@ export class HarnessAccountService {
     if (this.closed) return { accounts: unavailable(name) };
     const { signal } = this.shutdown;
     const saved = several?.load();
-    const read = Promise.all([this.provider.read(signal, saved ? Object.keys(saved.names) : [firstAccount]), several?.unpicked(signal)]);
+    const read = Promise.all([this.provider.read(signal, saved ? Object.keys(saved.names) : [firstAccount]), several?.unpicked?.(signal)]);
     this.reads.add(read);
     try {
       const [accounts, unpicked] = await read;
       const signedOut = accounts.filter(({ state }) => state === 'signed-out').map(({ id }) => id);
       if (signedOut.length) this.changed(signedOut, false);
       if (this.closed) return { accounts: unavailable(name) };
-      return saved && unpicked ? listed(accounts, saved, unpicked) : { accounts };
+      return saved ? listed(accounts, saved, unpicked) : { accounts };
     } finally { this.reads.delete(read); }
   }
 

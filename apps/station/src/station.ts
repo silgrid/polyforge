@@ -122,7 +122,7 @@ export function createStation(config: Config, nativeAdapters: Partial<Record<Har
   const harnesses = providedHarnesses ?? createHarnesses(config, undefined, undefined, undefined, { registeredWorkspaces: roots });
   const { executable } = harnesses;
   const allAdapters: Record<Harness, Adapter> = { pi: nativeAdapters.pi, claude: nativeAdapters.claude,
-    antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity'), () => harnesses.ready('antigravity')) };
+    antigravity: nativeAdapters.antigravity ?? createAntigravityAdapter(() => executable('antigravity'), state, () => harnesses.ready('antigravity')) };
   // Each request is answered on the origin its Host names (origins.ts).
   const origins = createOrigins(config.origin, { preview: config.previewOrigin, native: config.native });
   const auth = new Auth(config.password, state);

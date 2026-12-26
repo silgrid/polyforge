@@ -15,7 +15,7 @@ const link = 'https://antigravity.google/oauth/authorize?response_type=code&clie
 
 const account = '/api/settings/accounts/antigravity';
 const signIn = `${account}/sign-in`;
-const signedOut = { accounts: [{ id: 'default', state: 'signed-out' }] };
+const signedOut = { accounts: [{ id: 'default', name: '默认账号', state: 'signed-out', inUse: true, can: ['rename'] }] };
 
 async function serve(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-station-agy-account-'));
@@ -84,6 +84,7 @@ test('agy account routes are owner-only: device rejected, login input and logout
   for (const [method, path, body] of [
     ['GET', account, undefined], ['GET', `${signIn}?id=missing`, undefined],
     ['POST', signIn, { action: 'start' }], ['POST', signIn, { action: 'sign-out' }],
+    ['POST', signIn, { action: 'add', name: 'B' }], ['POST', signIn, { action: 'enable', account: 'default' }],
     ['POST', '/api/harnesses', { harness: 'antigravity' }], ['POST', '/api/harnesses', { harness: 'antigravity', action: 'update' }],
   ] as const) {
     assert.equal((await app.api(method, path, body, app.device)).status, 403, `${method} ${path} device`);

@@ -64,6 +64,8 @@ export interface AcpCatalogSession {
   command: string;
   cwd: string;
   env: NodeJS.ProcessEnv;
+  /** Those of the account it was made on, which go before a subcommand. */
+  accountArgs: readonly string[];
 }
 
 export interface AcpCatalogCleanup extends AcpCatalogSession {
@@ -72,6 +74,8 @@ export interface AcpCatalogCleanup extends AcpCatalogSession {
 
 export interface AcpAdapterOptions {
   args?: readonly string[];
+  /** The account in use, read at every start; its arguments go before `args`. Absent for a harness of one account. */
+  account?(): { key: string; name: string; args: readonly string[] };
   env?: Readonly<Record<string, string>>;
   policy?: AcpPolicy;
   /** Whether the executable is currently usable (installed, supported version); absent checks the path only. */
@@ -209,7 +213,9 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
   if (options.available && !await options.available()) throw new Error('ACP executable is not available.');
   const command = await select();
   if (!command) throw new Error('ACP executable not found.');
-  const child = spawn(command, [...(options.args ?? []), ...(policyLaunch?.args ?? [])], { cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const account = options.account?.();
+  const accountArgs = account?.args ?? [];
+  const child = spawn(command, [...accountArgs, ...(options.args ?? []), ...(policyLaunch?.args ?? [])], { cwd: input.cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
   const spawned = new Promise<void>((resolve, reject) => {
     child.once('spawn', resolve);
     child.once('error', reject);
@@ -673,10 +679,13 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
       if (!resumeSupported) {
         throw new Error('ACP agent does not support session/resume; refusing to start a new session');
       }
-      const resumed = await call('session/resume', {
+      const response = await frames.request('session/resume', {
         sessionId: mapping.sessionId, cwd: input.cwd, mcpServers: [],
         ...(options.policy?.sessionParams?.(input) ?? {}),
-      }, options.handshakeTimeoutMs ?? defaultHandshakeMs);
+      }, { timeoutMs: options.handshakeTimeoutMs ?? defaultHandshakeMs }).response;
+      // The page shows only a PfError's words: the agent's own say why this conversation cannot go on.
+      if (response.error) throw new PfError('', response.error.message);
+      const resumed = resultObject('session/resume', response);
       if (resumed.sessionId !== undefined && (typeof resumed.sessionId !== 'string' || !resumed.sessionId)) {
         throw new Error('ACP session/resume returned an invalid session id');
       }
@@ -691,7 +700,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
         throw new Error('ACP session/new did not return a session id');
       }
       sessionId = created.sessionId;
-      onSessionCreated?.({ sessionId, command, cwd: input.cwd, env });
+      onSessionCreated?.({ sessionId, command, cwd: input.cwd, env, accountArgs });
       await saveMapping(input.stateDir, sessionId);
       applySession(created);
     }
@@ -721,6 +730,7 @@ async function start(input: RuntimeInput, select: SelectAcp, options: AcpAdapter
 
   return {
     protocol: 'acp',
+    ...(account && { account: account.key }),
     continuable: true,
     access: () => closing || exited ? undefined : activeAccess,
     permissionsBusy: () => false,
@@ -832,6 +842,7 @@ function startCatalogCleanup(cleanup: NonNullable<AcpAdapterOptions['cleanupSess
 export function createAcpAdapter(select: SelectAcp, options: AcpAdapterOptions = {}): Adapter {
   return {
     protocol: 'acp',
+    ...(options.account && { account: options.account }),
     ...(options.policy?.sessionRefusal ? { accessCapability: async () => ({
       refusal: access => sameAccess(access, allowAll) ? undefined : options.policy!.sessionRefusal!(access),
     }) } : {}),

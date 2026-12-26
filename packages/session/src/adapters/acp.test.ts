@@ -162,17 +162,17 @@ test('mapping writes are atomic 0600 files under a 0700 state directory and keep
   assert.equal(await second.exit, undefined);
 });
 
-test('resume refusal, unknown id, missing capability, bad mapping and bad protocol fail clearly without new or load', opts, async t => {
+test('a refused resume and an unknown id give the agent\'s own words, missing capability, bad mapping and bad protocol fail clearly without new or load', opts, async t => {
   const h = await environment(t);
   const seed = await h.launch();
   await seed.runtime.close();
   await seed.exit;
 
-  for (const [args, pattern] of [
-    [['--resume=reject'], /ACP session\/resume failed \(-32002\): fixture resume refused/],
-    [['--resume=unknown'], /ACP session\/resume failed \(-32001\): fixture session not found/],
+  for (const [args, words] of [
+    [['--resume=reject'], { name: 'PfError', message: 'fixture resume refused' }],
+    [['--resume=unknown'], { name: 'PfError', message: 'fixture session not found' }],
   ] as const) {
-    await assert.rejects(h.launch({ args }), pattern);
+    await assert.rejects(h.launch({ args }), words);
   }
   let entries = await h.entries();
   let lastPid = entries.filter(entry => entry.kind === 'launch').at(-1)!.pid;
