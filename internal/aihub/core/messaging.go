@@ -1,14 +1,16 @@
 package core
 
 // messaging.go: user-to-user conversations with append-only history (no
-// message is edited or removed; a direct conversation is permanent, a
-// group lives until its creator deletes it) and per-member read cursors.
+// message is edited or removed, only an image of one; a direct
+// conversation is permanent, a group lives until its creator deletes it)
+// and per-member read cursors.
 // This file is the write path of the chat: one direct 1:1 conversation per
 // sorted user pair, created by the pair's first message, and a member's
 // send to a conversation it is in. Text is bounded, secret-shaped content
 // is refused BEFORE any conversation or message write, and the anti-flood
 // cap is per sender per process. The groups are messaging_group.go, the
-// reads and the read cursor messaging_read.go.
+// reads and the read cursor messaging_read.go, a message's images
+// messaging_images.go.
 
 import (
 	"database/sql"
@@ -32,7 +34,9 @@ const (
 // Send stores one message after the secret scan, address/bound checks and
 // the flood cap; it answers the stored row. The address is exactly one of
 // req.To (the pair's direct conversation, created by its first message)
-// and req.ConversationID (a conversation the sender is a member of).
+// and req.ConversationID (a conversation the sender is a member of). The
+// images' files are written before the transaction that names them; a send
+// refused or failed after that takes them away again.
 func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message, error) {
 	if strings.TrimSpace(senderID) == "" {
 		return nil, Fail(api.ErrAuthUnauthorized, "", "sender required")
@@ -60,6 +64,9 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 	if name, hit := secretpat.Scan(req.AboutWI); hit {
 		return nil, Fail(api.ErrCoreSecret, "", "message refused: secret-shaped content (%s) is never stored or sent", name)
 	}
+	if err := checkImages(req.Images); err != nil {
+		return nil, err
+	}
 	if !byID {
 		// The recipient must be a human user (machines are not addresses).
 		if err := requireHumans(m.db, []string{req.To}, "to"); err != nil {
@@ -69,6 +76,16 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 			return nil, Fail(api.ErrCoreBadInput, "", "a direct message needs a different recipient")
 		}
 	}
+	images, err := m.storeImages(req.Images)
+	if err != nil {
+		return nil, err
+	}
+	stored := false
+	defer func() {
+		if !stored {
+			m.dropImages(imageIDs(images))
+		}
+	}()
 	tx, err := m.db.Begin()
 	if err != nil {
 		return nil, err
@@ -120,11 +137,15 @@ func (m *AdminManager) Send(senderID string, req api.SendMessage) (*api.Message,
 	if err != nil {
 		return nil, err
 	}
+	if err := insertImagesTx(tx, id, images); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return &api.Message{ID: id, Seq: seq, ConversationID: convID, SenderID: senderID,
-		Text: req.Text, AboutWI: req.AboutWI, ReplyTo: req.ReplyTo, CreatedAt: now, AIDrafted: req.AIDrafted}, nil
+	stored = true
+	return &api.Message{ID: id, Seq: seq, ConversationID: convID, SenderID: senderID, Text: req.Text,
+		AboutWI: req.AboutWI, ReplyTo: req.ReplyTo, CreatedAt: now, AIDrafted: req.AIDrafted, Images: images}, nil
 }
 
 // allowSend applies the rolling per-sender cap.

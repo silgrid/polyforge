@@ -366,6 +366,7 @@ export interface AnalysisFacts {
 
 const p = segment;
 const wi = escapeWorkItemRef;
+const messageImage = (message: string, image: string) => '/api/v1/messages/' + p(message) + '/images/' + p(image);
 
 /** One AIHub server's client. */
 export class AihubClient {
@@ -1029,6 +1030,7 @@ export class AihubClient {
 
   // ---- messaging -------------------------------------------------------------
 
+  /** One chat message, its images with it (`data`: the bytes); only an AIHub from MessageImagesVersion on takes images. */
   sendMessage(req: api.SendMessage): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/messages', new GoTypedBody(api.SendMessage, req));
   }
@@ -1070,6 +1072,16 @@ export class AihubClient {
   }
   getMessage(id: string): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/messages/' + p(id));
+  }
+  /** One image of a message the caller may see: its type and its bytes, as sent. One its sender deleted is refused CORE-404, extra.reason IMAGE_DELETED. */
+  async getMessageImage(message: string, image: string, opts?: CallOptions): Promise<{ mime: string; data: Buffer }> {
+    const ans = await this.#roundTrip('GET', messageImage(message, image), null, this.#stamp(), opts?.signal);
+    if (ans.status !== 200) throw this.#fail(ans);
+    return { mime: hget(ans.headers, 'content-type'), data: ans.body };
+  }
+  /** Deletes one image of the caller's own message for good; deleting it again succeeds. */
+  deleteMessageImage(message: string, image: string): Promise<Buffer | null> {
+    return this.#raw('DELETE', messageImage(message, image));
   }
   /** Advances the caller's read cursor; the server's answer unchanged (not even trimmed). */
   acknowledge(convID: string, seq: number | bigint): Promise<Buffer> {

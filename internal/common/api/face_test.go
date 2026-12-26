@@ -24,7 +24,7 @@ func TestMachineFaceRoundTrip(t *testing.T) {
 		Superseded: true, SupersededBy: "m2"}
 	raw, _ = json.Marshal(res)
 	var r backResult
-	if err := json.Unmarshal(raw, &r); err != nil || r.MachineFaceVersion != 2 || r.SupersededBy != "m2" {
+	if err := json.Unmarshal(raw, &r); err != nil || r.MachineFaceVersion != MachineFaceVersion || r.SupersededBy != "m2" {
 		t.Fatalf("result round-trip: %v %s", err, raw)
 	}
 }

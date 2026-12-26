@@ -8,8 +8,8 @@ package aihub
 // snapshot: the database is copied by VACUUM INTO (a consistent copy that
 // carries the WAL's committed frames), the copy passes integrity_check and
 // its per-table row counts go into manifest.json; the bare repos' immutable
-// git objects (loose objects, pack/idx/rev/bitmap/mtimes) are hard-linked,
-// every other file is copied. Everything is written under S.partial,
+// git objects (loose objects, pack/idx/rev/bitmap/mtimes) and the files of
+// the chat images are hard-linked, every other file is copied. Everything is written under S.partial,
 // fsynced, and renamed to S — a snapshot directory that exists is whole.
 //
 // restore: the snapshot is checked (manifest, its schema set against the
@@ -82,6 +82,11 @@ var snapshotSkip = map[string]bool{
 // true copy.
 var immutableGitObjectRe = regexp.MustCompile(`^git/.+/objects/(?:[0-9a-f]{2}/[0-9a-f]{38,62}|pack/pack-[0-9a-f]{40,64}\.(?:pack|idx|rev|bitmap|mtimes))$`)
 
+// chatImageRe matches the file of a chat image (core/messaging_images.go),
+// which is written under another name, renamed into place and never
+// rewritten: a hard link is a true copy of it too.
+var chatImageRe = regexp.MustCompile(`^chat-images/img_[0-9A-Za-z]+$`)
+
 // snapshotManifest is manifest.json.
 type snapshotManifest struct {
 	Format    int    `json:"format"`
@@ -138,7 +143,7 @@ func snapshotMain(argv []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "pf aihub snapshot: %v\n", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "aihub snapshot: %s (database %d bytes, integrity ok, %d tables; %d git objects linked, %d files copied)\n",
+	fmt.Fprintf(stdout, "aihub snapshot: %s (database %d bytes, integrity ok, %d tables; %d git objects and chat images linked, %d files copied)\n",
 		*out, m.DB.Size, len(m.Tables), m.Files.Linked, m.Files.Copied)
 	return 0
 }
@@ -262,7 +267,7 @@ func Snapshot(dataDir, out string) (*snapshotManifest, error) {
 		return nil, err
 	}
 
-	// 2. every other file: immutable git objects linked, the rest copied
+	// 2. every other file: immutable git objects and chat images linked, the rest copied
 	linked, copied, err := replicateTree(dataDir, partial, func(rel string) bool {
 		return !strings.Contains(rel, "/") && snapshotSkip[rel]
 	})
@@ -620,8 +625,9 @@ func fileDigest(path string) (int64, string, error) {
 
 // replicateTree recreates src's tree under dst (which exists): skip(rel)
 // leaves an entry out (rel is slash-separated, relative to src); an
-// immutable git object is hard-linked (copied across file systems),
-// every other regular file copied with its mode, a symlink recreated.
+// immutable git object or a chat image is hard-linked (copied across file
+// systems), every other regular file copied with its mode, a symlink
+// recreated.
 // Any other file type refuses.
 func replicateTree(src, dst string, skip func(rel string) bool) (linked, copied int, err error) {
 	err = filepath.WalkDir(src, func(path string, d fs.DirEntry, walkErr error) error {
@@ -661,7 +667,7 @@ func replicateTree(src, dst string, skip func(rel string) bool) (linked, copied 
 			copied++
 			return os.Symlink(link, target)
 		case d.Type().IsRegular():
-			if immutableGitObjectRe.MatchString(rel) {
+			if immutableGitObjectRe.MatchString(rel) || chatImageRe.MatchString(rel) {
 				err := os.Link(path, target)
 				if err == nil {
 					linked++

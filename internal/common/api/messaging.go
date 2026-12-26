@@ -11,6 +11,31 @@ package api
 // letter alike — over it is CORE-413.
 const MessageTextMaxBytes = 16384
 
+// The images of one person's message: at most MessageImagesMax, each at
+// most MessageImageMaxBytes and all together at most MessageImagesMaxBytes,
+// counted decoded; over a bound is CORE-413.
+const (
+	MessageImagesMax      = 4
+	MessageImageMaxBytes  = 2 << 20
+	MessageImagesMaxBytes = 4 << 20
+)
+
+// MessageImageTypes are the image formats a message takes, read off the
+// file's first bytes; another one, or one that is not the declared mime, is
+// CORE-400.
+var MessageImageTypes = []string{"image/png", "image/jpeg", "image/gif", "image/webp"}
+
+// The reasons an image refusal carries in extra.reason: more images than a
+// message takes, one too large, all together too large, a format refused,
+// and a read of one its sender deleted.
+const (
+	ReasonImageCount   = "IMAGE_COUNT"
+	ReasonImageSize    = "IMAGE_SIZE"
+	ReasonImageTotal   = "IMAGE_TOTAL"
+	ReasonImageType    = "IMAGE_TYPE"
+	ReasonImageDeleted = "IMAGE_DELETED"
+)
+
 // Conversation kinds: a direct conversation is the one 1:1 history of a
 // user pair, created by the pair's first message; a group is a named
 // conversation its creator creates, adds members to and alone deletes,
@@ -49,42 +74,63 @@ type Conversation struct {
 }
 
 // Message is one append-only message row. AIDrafted marks a person's
-// message an AI drafted. The fields after it are an agent's letter's own,
+// message an AI drafted. Images are a person's message's own, in their
+// order. The fields after it are an agent's letter's own,
 // absent on a person's message: the sending agent's address and the name
 // this reader may see ("" when it has none to show: name its owner), its
 // owner's name (SenderID is the owner), whether the side that started the
 // round wrote it, and when the receiving host stored it or it was given up
 // as undelivered.
 type Message struct {
-	ID             string `json:"id"`
-	Seq            int64  `json:"seq"`
-	ConversationID string `json:"conversation_id"`
-	SenderID       string `json:"sender_id"`
-	Text           string `json:"text"`
-	AboutWI        string `json:"about_wi,omitempty"`
-	ReplyTo        string `json:"reply_to,omitempty"`
-	CreatedAt      string `json:"created_at"`
-	AIDrafted      bool   `json:"ai_drafted,omitempty"`
-	FromAgent      string `json:"from_agent,omitempty"`
-	FromAgentName  string `json:"from_agent_name,omitempty"`
-	SenderName     string `json:"sender_name,omitempty"`
-	FromStart      bool   `json:"from_start,omitempty"`
-	DeliveredAt    string `json:"delivered_at,omitempty"`
-	UndeliveredAt  string `json:"undelivered_at,omitempty"`
+	ID             string         `json:"id"`
+	Seq            int64          `json:"seq"`
+	ConversationID string         `json:"conversation_id"`
+	SenderID       string         `json:"sender_id"`
+	Text           string         `json:"text"`
+	AboutWI        string         `json:"about_wi,omitempty"`
+	ReplyTo        string         `json:"reply_to,omitempty"`
+	CreatedAt      string         `json:"created_at"`
+	AIDrafted      bool           `json:"ai_drafted,omitempty"`
+	Images         []MessageImage `json:"images,omitempty"`
+	FromAgent      string         `json:"from_agent,omitempty"`
+	FromAgentName  string         `json:"from_agent_name,omitempty"`
+	SenderName     string         `json:"sender_name,omitempty"`
+	FromStart      bool           `json:"from_start,omitempty"`
+	DeliveredAt    string         `json:"delivered_at,omitempty"`
+	UndeliveredAt  string         `json:"undelivered_at,omitempty"`
+}
+
+// MessageImage is one image of a message, without its bytes: those are
+// GET /api/v1/messages/{id}/images/{image}. Deleted: its sender deleted it,
+// the bytes are gone.
+type MessageImage struct {
+	ID      string `json:"id"`
+	Mime    string `json:"mime"`
+	Size    int64  `json:"size"`
+	Deleted bool   `json:"deleted,omitempty"`
+}
+
+// SendMessageImage is one image of a send: its declared mime (one of
+// MessageImageTypes) and its bytes, base64 on the wire.
+type SendMessageImage struct {
+	Mime string `json:"mime"`
+	Data []byte `json:"data"`
 }
 
 // SendMessage is the POST /api/v1/messages body. It names exactly one
 // address: `to`, a human user id (the pair's direct conversation), or
 // `conversation_id`, a conversation the sender is a member of (a group's
 // one address). There is deliberately no WI/machine/broadcast address.
-// AIDrafted says an AI drafted the text the person sends.
+// AIDrafted says an AI drafted the text the person sends. Images go with
+// the text, which is never empty.
 type SendMessage struct {
-	To             string `json:"to,omitempty"`
-	ConversationID string `json:"conversation_id,omitempty"`
-	Text           string `json:"text"`
-	AboutWI        string `json:"about_wi,omitempty"`
-	ReplyTo        string `json:"reply_to,omitempty"`
-	AIDrafted      bool   `json:"ai_drafted,omitempty"`
+	To             string             `json:"to,omitempty"`
+	ConversationID string             `json:"conversation_id,omitempty"`
+	Text           string             `json:"text"`
+	AboutWI        string             `json:"about_wi,omitempty"`
+	ReplyTo        string             `json:"reply_to,omitempty"`
+	AIDrafted      bool               `json:"ai_drafted,omitempty"`
+	Images         []SendMessageImage `json:"images,omitempty"`
 }
 
 // CreateGroup is the POST /api/v1/conversations body: the group's name

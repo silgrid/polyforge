@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -264,7 +265,7 @@ func TestAgentMailResend(t *testing.T) {
 		t.Fatalf("the 61st letter in a minute = %d %s, Retry-After %q", rec.Code, rec.Body, rec.Header().Get("Retry-After"))
 	}
 	a.must(t, "POST", "/api/v1/agent-messages", letter, &again)
-	if first != again {
+	if !reflect.DeepEqual(first, again) {
 		t.Fatalf("sent again:\n%+v\nwant\n%+v", again, first)
 	}
 	a.writes(t, "agent:sa2", first.ID, "another agent has its own cap")

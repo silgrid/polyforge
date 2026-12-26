@@ -12,8 +12,8 @@ import "encoding/json"
 // response lacks it disables the cross-machine face (old hub, no shim).
 // 1: the query relay. 2: the agent directory and agent mail
 // (agent_mail.go) beside it, and ai_drafted and the removal of a member in
-// the chat.
-const MachineFaceVersion = 2
+// the chat. 3: images in a chat message (SendMessage.Images).
+const MachineFaceVersion = 3
 
 // Machine roles. Every user has at most one interactive machine; every
 // other registered machine is a runner (it still answers queries).

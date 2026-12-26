@@ -453,6 +453,7 @@ func vectors() []vector {
 		v("TransitionWorkItem", d, call("TransitionWorkItem", "p#1", js(`{"from":"draft","to":"ready","note":"filed"}`)), ok(`{}`)),
 		v("RekeyMachine", d, call("RekeyMachine", "mach 1", "cGs="), ok(`{}`)),
 		v("SendMessage", d, call("SendMessage", js(`{"to":"usr_2","text":"hi & bye","about_wi":"p#1"}`)), jsonResp(201, `{}`)),
+		v("SendMessage with images", d, call("SendMessage", js(`{"conversation_id":"conv_1","text":"[图片]","images":[{"mime":"image/png","data":"iVBORw0KGgo="},{"mime":"image/gif","data":"R0lGODlh"}]}`)), ok(`{}`)),
 		v("ListConversations", d, call("ListConversations"), ok(`{"items":[]}`)),
 		v("GetConversation", d, call("GetConversation", "conv_1"), ok(`{}`)),
 		v("CreateGroup", d, call("CreateGroup", js(`{"name":"g","members":null}`)), jsonResp(201, `{}`)),

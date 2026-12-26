@@ -11,6 +11,15 @@
     "conversation_id": {
       "type": "string"
     },
+    "images": {
+      "items": {
+        "$ref": "SendMessageImage.schema.json"
+      },
+      "type": [
+        "array",
+        "null"
+      ]
+    },
     "reply_to": {
       "type": "string"
     },

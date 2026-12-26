@@ -7,6 +7,7 @@ package core
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -192,7 +193,7 @@ func TestAgentRoundStaysOutOfTheChat(t *testing.T) {
 		t.Fatal(err)
 	}
 	read, err := w.Admin.Get(w.bob, sent.ID, false)
-	if err != nil || *read != *sent {
+	if err != nil || !reflect.DeepEqual(read, sent) {
 		t.Fatalf("a person's message reads back as %+v (%v), want %+v", read, err, sent)
 	}
 	w.exec(t, `UPDATE messages SET ai_drafted=1 WHERE id=?1`, sent.ID)

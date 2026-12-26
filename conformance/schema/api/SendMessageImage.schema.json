@@ -1,0 +1,22 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/SendMessageImage.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "data": {
+      "contentEncoding": "base64",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "mime": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "data",
+    "mime"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.SendMessageImage",
+  "type": "object"
+}

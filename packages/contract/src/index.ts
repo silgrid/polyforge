@@ -19,6 +19,7 @@ export * from './project-settings.ts';
 export * from './users.ts';
 export * from './lane.ts';
 export * from './letter.ts';
+export * from './message-images.ts';
 export * from './resources.ts';
 export type { Bridge } from './bridge.ts';
 export * from './session-tools.ts';

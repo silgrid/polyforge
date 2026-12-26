@@ -242,7 +242,8 @@ func (m *AdminManager) LeaveGroup(callerID, convID string) error {
 // its creator, while still a member, deletes: an unknown conversation is
 // CORE-404, a non-member (an admin included) AUTH-403, a direct
 // conversation CORE-400 (a pair's history is never deleted), another
-// member AUTH-403. Nothing is written on a refusal.
+// member AUTH-403. Nothing is written on a refusal. The files of its images
+// go once that is committed.
 func (m *AdminManager) DeleteGroup(callerID, convID string) error {
 	tx, err := m.db.Begin()
 	if err != nil {
@@ -252,8 +253,13 @@ func (m *AdminManager) DeleteGroup(callerID, convID string) error {
 	if err := groupCreatorTx(tx, convID, callerID, "deletes"); err != nil {
 		return err
 	}
-	// One statement takes every message: a reply_to never leaves its
-	// conversation (Send checks it), so no reference outlives the delete.
+	images, err := conversationImagesTx(tx, convID)
+	if err != nil {
+		return err
+	}
+	// One statement takes every message, its image rows with it: a reply_to
+	// never leaves its conversation (Send checks it), so no reference
+	// outlives the delete.
 	for _, q := range []string{
 		`DELETE FROM messages WHERE conversation_id=?1`,
 		`DELETE FROM conversation_members WHERE conversation_id=?1`,
@@ -263,5 +269,9 @@ func (m *AdminManager) DeleteGroup(callerID, convID string) error {
 			return err
 		}
 	}
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	m.dropImages(images)
+	return nil
 }

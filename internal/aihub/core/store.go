@@ -150,6 +150,18 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv_seq ON messages(conversation_id, seq);
 
+-- The images of people's messages (messaging_images.go): the bytes are the
+-- file chat-images/<id> of the data directory, gone once deleted_at is set.
+CREATE TABLE IF NOT EXISTS message_images (
+  id         TEXT PRIMARY KEY,
+  message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  position   INTEGER NOT NULL,
+  mime       TEXT NOT NULL,
+  size       INTEGER NOT NULL,
+  deleted_at TEXT,
+  UNIQUE (message_id, position)
+);
+
 -- The agent directory: one row per session a host registered, by its
 -- session id. auto_name, the head of the first message, stands in for a
 -- name nobody gave; public=0 keeps the row out of a teammate's directory.

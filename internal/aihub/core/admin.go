@@ -32,6 +32,10 @@ type AdminManager struct {
 	floodMu sync.Mutex
 	flood   map[string][]time.Time
 
+	// DataDir is the directory whose chat-images/ holds the files of the
+	// messages' images; server.New wires it.
+	DataDir string
+
 	// BackupKeep is how many aihub-<time>.db snapshots Backup leaves in
 	// backups/ (the newest; the one just written always among them). Zero
 	// keeps DefaultBackupKeep; aihub.Main (pf aihub) wires it to
